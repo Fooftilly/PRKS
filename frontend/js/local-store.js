@@ -3451,6 +3451,7 @@
                 return Promise.reject(localStoreError('invalid_base', 'Invalid observed role state.'));
             }
             const desired = link.state;
+            const roleKey = JSON.stringify([workId, link.person_id, link.role_type]);
             const matches = (/** @type {PrksStoredOperation} */ row) => row.entity_type === 'work' && row.entity_id === workId &&
                 WORK_ROLE_OPERATIONS.indexOf(row.operation) !== -1 &&
                 row.payload.person_id === link.person_id &&
@@ -3487,6 +3488,8 @@
                         if (!existing || (row.depends_on || []).indexOf(existing.op_id) === -1) continue;
                         await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
                             depends_on: row.depends_on.flatMap(id => id === existing.op_id ? next : [id]),
+                            // An Undo can bring the cancelled role back.
+                            ...(next.length ? {} : { waited_for_role: roleKey }),
                         })));
                     }
                 };
@@ -3525,6 +3528,12 @@
                     depends_on: [createOp, first].flatMap(row => row ? [row.op_id] : []),
                 }, localContext || null);
                 await follow([inserted.op_id]);
+                for (const row of operation === 'ADD_WORK_PERSON_ROLE' ? allRows : []) {
+                    if (!neverSent(row) || /** @type {{ waited_for_role?: unknown }} */ (row).waited_for_role !== roleKey) continue;
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                        depends_on: (row.depends_on || []).concat(inserted.op_id), waited_for_role: undefined,
+                    })));
+                }
                 setResult(inserted);
             });
         }

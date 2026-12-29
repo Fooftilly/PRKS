@@ -355,6 +355,11 @@ async function removalWaitsForTheNewRole() {
     // The new link is taken back: nothing is left to wait for.
     await save('Translator', null, null);
     assert.deepEqual((await find(removed)).depends_on, []);
+    // Another role is not the one it waited for. Undo brings that one back.
+    await save('Reviewer', '', null);
+    assert.deepEqual((await find(removed)).depends_on, []);
+    const back = await save('Translator', '', null);
+    assert.deepEqual((await find(removed)).depends_on, [back.op_id]);
 }
 
 /* ---- branching: every descendant blocked, each exactly once ---- */
