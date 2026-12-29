@@ -5,15 +5,22 @@ mounted, produced a page image, and initialized its synchronization state.
 Both browser suites use the exact same observable readiness contract.
 """
 
-def _wait_pdf_viewer(page):
-    page.wait_for_selector('[data-prks-role="pdf-viewer"] .prks-pdf-page', timeout=30000)
+def _wait_pdf_page_image(page, scope):
+    """Wait until the first PDF page inside ``scope`` shows a decoded, visible image."""
+    selector = f"{scope} .prks-pdf-page > img"
+    page.wait_for_selector(selector, timeout=30000)
     page.wait_for_function(
-        """() => {
-            const img = document.querySelector('[data-prks-role="pdf-viewer"] .prks-pdf-page > img');
+        """(selector) => {
+            const img = document.querySelector(selector);
             return !!(img && img.complete && img.naturalWidth > 0);
         }""",
+        arg=selector,
         timeout=30000,
     )
+
+
+def _wait_pdf_viewer(page):
+    _wait_pdf_page_image(page, '[data-prks-role="pdf-viewer"]')
     page.wait_for_function(
         """() => {
             const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();

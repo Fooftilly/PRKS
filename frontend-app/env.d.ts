@@ -237,6 +237,7 @@ interface PrksClassicGlobals {
   prksRegisterWorkThumbUrl?: (workId: string, rawSrc: string) => string
   prksRefreshIcons?: (root: ParentNode | Document | null) => void
   prksBindAutosizeTextareas?: (root: ParentNode | null) => void
+  prksAutosizeTextarea?: (field: HTMLTextAreaElement) => void
   prksProgressStatusIconHtml?: (status: string, opts?: { className?: string; size?: string | number }) => string
   initPrksDocTypeMenu?: (hiddenInputId: string, opts?: { disabled?: boolean; selectedValue?: string }) => void
   prksSaveWorkMetadataEdits?: (workId: string) => Promise<void>
@@ -636,8 +637,18 @@ interface PrksClassicGlobals {
   prksIsModalUnsavedConfirmOpen?: () => boolean
   prksConfirmDestructive?: (opts: PrksConfirmDestructiveOptions) => Promise<boolean>
   prksAlertDialog?: (opts: PrksAlertOptions) => Promise<void>
+  /** One record as its own page shows it, with unsent changes (`app.js`). */
+  prksRecordPreview?: (
+    kind: import('./src/features/link-card/records').LinkedKind, id: string, signal: AbortSignal,
+  ) => Promise<{ record: Record<string, unknown> | null; gone: boolean }>
+  /** False where the window is too narrow for two panes (`workspace-tabs.js`). */
+  prksWorkspaceSplitFits?: () => boolean
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
-  prksContextFromElement?: (element: Element | null) => { tabId: string; lastResolvedRoute?: { canonicalHash?: string } | null } | null
+  prksContextFromElement?: (element: Element | null) => {
+    tabId: string
+    lastResolvedRoute?: { canonicalHash?: string } | null
+    getResource?: (name: string) => unknown
+  } | null
   prksGraphFocusHash?: (kind: string, id: string) => string
   prksTabContextOwnsEntityRoute?: (
     ctx: unknown,
@@ -869,9 +880,12 @@ interface PrksClassicGlobals {
   prksMarkPeopleDomainChanged?: () => void
   prksMarkPersonGroupsDomainChanged?: () => void
   prksMarkRecentlyAddedChanged?: () => void
+  prksRefreshProcessingNavBadge?: () => Promise<void>
   prksMarkWorkBrowseDisplayChanged?: () => void
   prksMarkWorksBrowseChanged?: () => void
   prksMountPdfPreview?: unknown
+  /** Published by `components/works-pdf.js`: whether a PDF can be read, asked of the PDF engine. */
+  prksInspectPdf?: (source: Blob | string) => Promise<'readable' | 'locked' | 'damaged'>
   prksNoteLibraryEpoch?: (response: Response) => void
   prksOfflineNoteRequestFailure?: unknown
   prksOfflineNoteRequestSuccess?: unknown

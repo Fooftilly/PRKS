@@ -21,6 +21,8 @@ Common Work tasks include:
 - viewing or annotating a managed PDF;
 - opening related Concepts, Positions, Arguments/Stances, and graph context.
 
+In a wide window, **Edit metadata** opens as a wide form beside the PDF, so you can copy from the first page while you type.
+
 **Look up DOI** and **Look up ISBN** sit under the DOI and ISBN fields of the metadata editor and of a Processing card. A click asks Crossref (a DOI) or Open Library (an ISBN) once, through the PRKS server. PRKS lists the fields that differ from the form, with empty fields chosen. A Year or Published Date that disagrees with the other is not chosen, and Copy waits until the two agree. Nothing changes until you choose **Copy**, and nothing is saved until you save the form. Settings > Export names both services.
 
 To merge a duplicate file, open it and choose **More → Merge into…**. Pick the file to keep. The preview shows what moves: Versions and PDFs, tags, people and citations. Answer each difference, such as which Folder or which notes to keep, then choose **Merge**. Links to the merged file open the file you kept. A merge needs a connection to PRKS. When an upload on the Processing page has the same bytes as files already in the Library, it names them. Once you import it, **Merge into…** next to each named file opens the same dialog with that file picked as the one to keep.
@@ -122,6 +124,8 @@ When a result matches a concept alias, a project purpose, or an argument’s sou
 Research Notes live with a Work and use durable local-first operations. An image in Markdown (`![caption](https://…)`) and a video's thumbnail are shown from a copy PRKS saves the first time an editor views them, so the other site never sees who reads the note and the image survives if the site goes away. Only static JPEG, PNG, WebP or GIF images are saved (an animated GIF or an SVG is not), up to 1600 pixels on the longer edge. PRKS also supports structured research entities—Concepts, Positions, Arguments and Stances—described in [Research Network](Research-Network.md).
 
 Type `[[` in a note to link a file or a person. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
+
+Rest the pointer on such a link in the preview to see a small card: for a file its cover, authors, year, status and number of highlights; for a person the dates, the profile and the number of files; for a Concept its definition; for an Argument its text and what it responds to. **Open** goes there, **Open beside** keeps the note open next to it. With the keyboard, move to the link and press Space; on a touch screen, press the link for a moment. Escape closes the card. A link that leads nowhere says so and offers similar names. Offline, the card shows what is stored on this device.
 
 Press Ctrl+F (Cmd+F on macOS) while you write in a note to search in it; press it again for the search of the browser. Ctrl+H (Option+Cmd+F on macOS) opens **Replace** too. It changes only what is written exactly as you typed it, unless you tick **Also with other capitals and accents**. One Undo takes back **All**. **List of headings** above a note shows its sections and how many words it has; choose one to go there, also from the preview.
 

@@ -49,6 +49,7 @@ const groups = computed((): { name: PlainMessageKey; rows: Shortcut[]; hint?: st
     rows: [
       { keys: [[MOD, click], [t('shortcuts.key.middleClick')]], action: 'shortcuts.action.newTab' },
       { keys: [[ALT, click]], action: 'shortcuts.action.split' },
+      { keys: [[t('shortcuts.key.space')], [t('shortcuts.key.longPress')]], action: 'shortcuts.action.linkCard' },
     ],
   },
   {

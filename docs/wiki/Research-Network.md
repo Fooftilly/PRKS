@@ -114,4 +114,4 @@ Relevant code is primarily in:
 - `frontend/js/concept-state.js`, `position-state.js`, `argument-state.js`;
 - `frontend-app/src/features/concepts/` (Vue Concepts index/detail), `frontend-app/src/features/positions/` (Vue Positions index/detail), `frontend-app/src/features/arguments/` (Vue Arguments & Stances index/detail), `frontend/js/components/concepts.js` (shared research-index helpers + create flow), `arguments.js` (`prksCreateArgumentFromWork` only), `research-graph.js`.
 
-Use those modules plus [DESIGN.md](https://github.com/Fooftilly/PRKS/blob/master/DESIGN.md) when changing behavior; this page is an orientation map.
+Use those modules plus [Research Graph](https://github.com/Fooftilly/PRKS/blob/master/docs/ui/research-graph.md) and [DESIGN.md](https://github.com/Fooftilly/PRKS/blob/master/DESIGN.md) when changing behavior; this page is an orientation map.
