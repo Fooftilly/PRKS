@@ -438,7 +438,7 @@ describe('Tags route bridge', () => {
     await nextTick()
     rename.click()
     await flush()
-    expect(setField).toHaveBeenCalledWith('t1', 'name', 'Ethics', { value: 'Alpha', revision: 0 })
+    expect(setField).toHaveBeenCalledWith('t1', 'name', 'Ethics', { value: 'Alpha', revision: 0 }, expect.any(Map))
     expect(el.querySelector('#tags-page-alias-modal')).not.toBeNull()
     expect(name.value).toBe('Ethics')
     expect(el.querySelector('[data-tag-nav="Ethics"]')).not.toBeNull()
@@ -516,10 +516,10 @@ describe('Tags route bridge', () => {
     await show('Elsewhere', 4)
     el.querySelector<HTMLButtonElement>('#tags-page-rename-btn')!.click()
     await flush()
-    expect(setField).toHaveBeenLastCalledWith('t1', 'name', 'Mine', { value: 'Alpha', revision: 3 })
+    expect(setField).toHaveBeenLastCalledWith('t1', 'name', 'Mine', { value: 'Alpha', revision: 3 }, expect.any(Map))
     el.querySelector<HTMLButtonElement>('#tags-page-rename-btn')!.click()
     await flush()
-    expect(setField).toHaveBeenLastCalledWith('t1', 'name', 'Mine', { value: 'Elsewhere', revision: 4 })
+    expect(setField).toHaveBeenLastCalledWith('t1', 'name', 'Mine', { value: 'Elsewhere', revision: 4 }, expect.any(Map))
   })
 
   it('saves a picked color at once and keeps a color outside the fixed set as a choice', async () => {
@@ -538,7 +538,7 @@ describe('Tags route bridge', () => {
     green.checked = true
     green.dispatchEvent(new Event('change', { bubbles: true }))
     await flush()
-    expect(setField).toHaveBeenCalledWith('t1', 'color', '#3d8f6e', { value: '#123456', revision: 0 })
+    expect(setField).toHaveBeenCalledWith('t1', 'color', '#3d8f6e', { value: '#123456', revision: 0 }, expect.any(Map))
   })
 
   it('saves the last of several quick picks', async () => {

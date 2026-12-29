@@ -210,16 +210,15 @@
         });
     }
 
-    /** The last edit that this page queued, by Tag and field: the user saw it. */
-    const ownEdits = new Map();
-
     /**
      * Queue the Tag's new name or colour. A second choice made while the first
      * is on the wire waits for its answer, so that quick clicks through the
      * colours end at the last one. `base` is the acknowledged value and
      * revision that the user saw, so a newer change from elsewhere is refused.
+     * `ownEdits` keeps the last edit of the caller's pane, by Tag and field:
+     * its user saw it. Another pane has its own.
      */
-    async function setTagFieldDurably(tagId, field, value, base) {
+    async function setTagFieldDurably(tagId, field, value, base, ownEdits = new Map()) {
         const sync = root.prksSync;
         if (!sync || !sync.store || typeof sync.store.setTagField !== 'function') {
             throw new Error('Changing a tag is not available.');

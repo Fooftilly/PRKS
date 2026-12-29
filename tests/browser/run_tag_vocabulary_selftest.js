@@ -264,16 +264,20 @@ async function aSecondChoiceWaitsForTheFirstToBeAnswered() {
             tag: { ...EPISTEMOLOGY, color: body.payload.value }, affected_work_ids: [], affected_folder_ids: [] }) };
     });
     globalThis.prksSync = { store, subscribe: listener => runtime.subscribe(listener), changed: () => runtime.wake() };
-    await globalThis.prksSetTagFieldDurably("T-1", "color", "#3d8f6e", COLORED);
+    const pane = new Map();
+    await globalThis.prksSetTagFieldDurably("T-1", "color", "#3d8f6e", COLORED, pane);
     await settle();
-    const second = globalThis.prksSetTagFieldDurably("T-1", "color", "#c65d26", COLORED);
+    const second = globalThis.prksSetTagFieldDurably("T-1", "color", "#c65d26", COLORED, pane);
     await settle();
     assert.deepEqual(sent, [["#3d8f6e", 0]]);
     answer();
     await second;
     await settle();
-    runtime.stop();
     assert.deepEqual(sent, [["#3d8f6e", 0], ["#c65d26", 1]], "the last choice is the one that stays");
+    await globalThis.prksSetTagFieldDurably("T-1", "color", "#7a5cc0", COLORED, new Map());
+    await settle();
+    runtime.stop();
+    assert.deepEqual(sent[2], ["#7a5cc0", 0], "another pane did not show these edits, so the server refuses its own");
     delete globalThis.prksSync;
 }
 

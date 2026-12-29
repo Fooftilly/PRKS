@@ -3192,7 +3192,7 @@
          *
          * `observed` is the acknowledged value and its revision, as the
          * catalogue holds them, with the edit it showed in their place
-         * (`pendingOp`) and the last one this page made (`ownOp`). When one of
+         * (`pendingOp`) and the last one the same pane made (`ownOp`). When one of
          * these two was acknowledged since, its revision counts. An
          * acknowledgement of any other edit does not: the user never saw that
          * edit, so the server must refuse to replace it.

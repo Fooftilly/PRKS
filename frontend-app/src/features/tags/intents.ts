@@ -54,6 +54,15 @@ function actionMessage(err: unknown, fallback: LiveText): LiveText {
   return said ? () => said : fallback
 }
 
+/** The edits of each pane outlive its intents, which every read replaces. */
+const edits = new WeakMap<TagsIntentOwner, Map<string, string>>()
+
+function editsOf(owner: TagsIntentOwner | null): Map<string, string> {
+  const own = (owner && edits.get(owner)) ?? new Map<string, string>()
+  if (owner) edits.set(owner, own)
+  return own
+}
+
 export function ownsTags(owner: TagsIntentOwner | null | undefined, generation: number): boolean {
   if (!owner || typeof owner.isCurrent !== 'function' || !owner.isCurrent(generation)) return false
   const route = owner.lastResolvedRoute || owner.route
@@ -121,7 +130,7 @@ export function browserTagsIntents(owner: TagsIntentOwner | null, generation: nu
     setField(tagId, field, value, base) {
       const next = String(value || '').trim()
       const set = window.prksTagsSetField
-      return queue(tagId && next && set ? () => set(tagId, field, next, base) : undefined, 'change', CHANGE_FAILURE)
+      return queue(tagId && next && set ? () => set(tagId, field, next, base, editsOf(owner)) : undefined, 'change', CHANGE_FAILURE)
     },
 
     openTag(name) {
