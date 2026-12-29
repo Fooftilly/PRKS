@@ -268,18 +268,24 @@ export class ProcessingQueue {
 
   private scheduleFacts(): void {
     this.factTimer = null
-    const delay = FACT_DELAYS_MS[this.factWait]
-    if (this.closed || delay === undefined || !this.state.items.some((one) => !one.pdf)) return
+    const open = this.openFacts()
+    // Every row is asked once, also after the waits are used up.
+    const delay = FACT_DELAYS_MS[this.factWait] ?? (open.some((id) => !this.factAsks.has(id)) ? FACT_DELAYS_MS.at(-1) : undefined)
+    if (this.closed || delay === undefined || !open.length) return
     this.factWait += 1
     this.factTimer = setTimeout(() => void this.askFacts(), delay)
   }
 
-  private async askFacts(): Promise<void> {
-    // The items asked least come first, so a few that never answer cannot hold up the others.
+  /** The rows whose PDF details are still to come, those asked least first. */
+  private openFacts(): string[] {
     const times = (id: string) => this.factAsks.get(id) ?? 0
-    const wanted = this.state.items.filter((one) => !one.pdf && times(one.id) < FACT_DELAYS_MS.length)
-      .map((one) => one.id).sort((a, b) => times(a) - times(b)).slice(0, FACT_BATCH)
-    for (const id of wanted) this.factAsks.set(id, times(id) + 1)
+    return this.state.items.filter((one) => !one.pdf && times(one.id) < FACT_DELAYS_MS.length)
+      .map((one) => one.id).sort((a, b) => times(a) - times(b))
+  }
+
+  private async askFacts(): Promise<void> {
+    const wanted = this.openFacts().slice(0, FACT_BATCH)
+    for (const id of wanted) this.factAsks.set(id, (this.factAsks.get(id) ?? 0) + 1)
     const answers = await Promise.allSettled(wanted.map((id) => this.api.item(id)))
     if (this.closed) return
     for (const answer of answers) {
