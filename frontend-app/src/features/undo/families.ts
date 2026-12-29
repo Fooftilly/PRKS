@@ -25,6 +25,8 @@ export interface ChangeStep extends ChangeScope {
   readonly saved?: unknown
   /** The Tag (`tag`) or `{ person }` (`role`), so that it has a name before the server answers. */
   readonly context?: unknown
+  /** `role`: the operation that must reach the server before this step takes the link away. */
+  readonly prior?: string
   /** `playlist`: the order the file left, to give it its place back. */
   readonly order?: readonly string[]
 }
@@ -137,7 +139,7 @@ const FAMILIES: Readonly<Record<ChangeKind, Family>> = {
     },
     write: async (step, observed) => window.prksSync?.store?.saveWorkPersonRole?.(
       step.id, { person_id: step.part, role_type: step.role, state: step.before },
-      { state: observed.value, revision: observed.revision }, step.context ?? null),
+      { state: observed.value, revision: observed.revision }, step.context ?? null, undefined, step.prior ?? null),
   },
   member: {
     queued(op, scope) {

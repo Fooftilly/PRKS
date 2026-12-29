@@ -17,7 +17,7 @@ const target = window as unknown as Record<string, unknown>
 const NAMES = [
   'prksSync', 'prksDurableOperationsOrNone', 'prksObservedWorkField', 'prksReadWorkTagOptions', 'prksWorkTagBase', 'prksAcknowledgedWorkPlaylist',
   'prksSetWorkPlaylistDurably', 'prksAcknowledgedPlaylistOrder', 'prksReorderPlaylistItemsDurably',
-  'prksRepaintAfterUndo', 'prksShowChange', 'prksValueBeforeChange',
+  'prksRepaintAfterUndo', 'prksShowChange', 'prksValueBeforeChange', 'prksWorkPersonRoleBase',
 ]
 
 interface Write { holds: (rows: readonly Row[]) => boolean; order?: unknown; ordinary?: boolean }
@@ -120,6 +120,44 @@ it('offers nothing for a change that changed nothing', () => {
   showChange({ text: 'same', steps: [status('A', 'Paused', 'Paused')] })
   expect(message.text).toBe('')
   expect(canUndo()).toBe(false)
+})
+
+describe('another role', () => {
+  const role = (name: string, before: string | null, after: string | null): ChangeStep =>
+    ({ kind: 'role', id: 'W', part: 'P', role: name, before, after, revision: 1 })
+  const change = { text: 'New role', steps: [role('Translator', null, ''), role('Editor', '', null)] }
+  let save: (link: { role_type: string }) => Promise<unknown>
+
+  beforeEach(() => {
+    target.prksWorkPersonRoleBase = async (_work: string, _person: string, name: string) =>
+      ({ state: name === 'Editor' ? null : '', revision: 1 })
+    save = async (link) => ({ op_id: `undo-${link.role_type}` })
+    const { store } = target.prksSync as { store: Record<string, unknown> }
+    store.saveWorkPersonRole = (_work: string, link: { role_type: string; state: unknown }, ...rest: unknown[]) => {
+      writes.push([link.role_type, link.state, rest[3]])
+      return save(link)
+    }
+  })
+
+  it('brings the old link back before the new one goes, and the removal waits for it', async () => {
+    showChange(change)
+    await undoLast()
+    expect(writes).toEqual([['Editor', '', null], ['Translator', null, 'undo-Editor']])
+  })
+
+  it('keeps the new link when the old one cannot come back, and tries both again', async () => {
+    const works = save
+    save = async () => { throw new Error('no storage') }
+    showChange(change)
+    await undoLast()
+    expect(writes).toEqual([['Editor', '', null]])
+    expect(canUndo()).toBe(true)
+
+    save = works
+    writes = []
+    await undoLast()
+    expect(writes).toEqual([['Editor', '', null], ['Translator', null, 'undo-Editor']])
+  })
 })
 
 it('undoes only the last change', async () => {

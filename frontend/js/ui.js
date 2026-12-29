@@ -5082,6 +5082,19 @@ function prksWorkRoleUnlinkSessionStill(ctx, generation, routeName, personId, wo
         prksWorkRoleIntentStill(ctx, generation, workId, openedOnWorkId);
 }
 
+/** The Person of a link that the open file shows, so that a link that comes back has a name before the server answers. */
+function prksShownRolePerson(work, workId, personId, roleType) {
+    if (!work || String(work.id) !== workId) return null;
+    const held = prksEffectiveWorkDetailRoles(work).roles
+        .find(row => String(row.person_id || row.id) === personId && row.role_type === roleType);
+    if (!held) return null;
+    return {
+        id: personId, first_name: held.first_name || '', last_name: held.last_name || '',
+        aliases: held.aliases || '', canonical_name: prksPersonCanonicalName(held) || '',
+        credit_name: String(held.credit_name || '').trim(),
+    };
+}
+
 /**
  * Unlink a Person from this file, durably.
  *
@@ -5096,8 +5109,9 @@ async function prksRemoveWorkRoleLink({ workId, personId, roleType }) {
     const generation = ownerCtx && ownerCtx.generation;
     const route = ownerCtx && (ownerCtx.lastResolvedRoute || ownerCtx.route);
     const routeName = route && route.name;
+    const person = prksShownRolePerson(ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('work') : null, workId, personId, roleType);
     const result = await prksSaveWorkPersonRoleDurably(
-        workId, personId, roleType, null, null, null,
+        workId, personId, roleType, null, person, null,
         function () {
             return prksWorkRoleUnlinkSessionStill(
                 ownerCtx, generation, routeName, personId, workId);
@@ -5110,22 +5124,16 @@ async function prksChangeWorkPersonRole({ workId, personId, roleType }, nextRole
     const ownerCtx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     const generation = ownerCtx && ownerCtx.generation;
     const work = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('work') : null;
-    if (!work || String(work.id) !== workId) return;
-    const shown = prksEffectiveWorkDetailRoles(work).roles;
-    const held = shown.find(row => String(row.person_id || row.id) === personId && row.role_type === roleType);
-    if (!held || prksWorkHasRoleLink(shown, personId, nextRole)) return;
-    const person = {
-        id: personId, first_name: held.first_name || '', last_name: held.last_name || '',
-        aliases: held.aliases || '', canonical_name: prksPersonCanonicalName(held) || '',
-    };
+    const person = prksShownRolePerson(work, workId, personId, roleType);
+    if (!person || prksWorkHasRoleLink(prksEffectiveWorkDetailRoles(work).roles, personId, nextRole)) return;
     const still = () => prksWorkRoleIntentStill(ownerCtx, generation, workId, workId);
     const steps = [];
     let result = await prksSaveWorkPersonRoleDurably(
-        workId, personId, nextRole, String(held.credit_name || '').trim(), person,
+        workId, personId, nextRole, person.credit_name, person,
         prksWorkCardSummaryForRoleIntent(work, workId), still, null, { steps, after: null });
     if (result.code === 'saved') {
         result = await prksSaveWorkPersonRoleDurably(
-            workId, personId, roleType, null, null, null, still, null,
+            workId, personId, roleType, null, person, null, still, null,
             { steps, after: steps[0].saved ? steps[0].saved.op_id : null });
     }
     if (steps.length) {

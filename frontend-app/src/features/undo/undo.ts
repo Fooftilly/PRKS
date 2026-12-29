@@ -194,7 +194,9 @@ function neverSent(step: Step, observed: Observed): boolean {
   return !step.op || !sameValue(observed.value, step.after)
 }
 
-async function undoStep(step: Step, first: readonly QueuedOperation[], deadline: number): Promise<Outcome> {
+async function undoStep(
+  step: Step, first: readonly QueuedOperation[], deadline: number, wrote: (op: string) => void,
+): Promise<Outcome> {
   let operations = first
   let gone = 0
   for (;;) {
@@ -217,7 +219,9 @@ async function undoStep(step: Step, first: readonly QueuedOperation[], deadline:
           { holds, order: placeIn(step), ordinary: neverSent(step, base) })
         for (const row of Array.isArray(written) ? written : [written]) {
           const id = (row as { op_id?: unknown } | null | undefined)?.op_id
-          if (typeof id === 'string') sent.add(id)
+          if (typeof id !== 'string') continue
+          sent.add(id)
+          wrote(id)
         }
         return 'done'
       } catch (error) {
@@ -263,6 +267,11 @@ async function restoreOrder(op: QueuedOperation): Promise<void> {
   }
 }
 
+/** Another role is a new link, then the removal of the old one: the old one comes back first, so that the Person never loses both. */
+function undoOrder(change: Undoable): readonly Step[] {
+  return change.rest || change.steps[0]?.kind !== 'role' ? change.steps : [...change.steps].reverse()
+}
+
 /** Takes back the last change with new changes, also offline. Newer changes stay. */
 export async function undoLast(): Promise<void> {
   const change = last
@@ -281,10 +290,16 @@ export async function undoLast(): Promise<void> {
   try {
     const operations = await queue()
     const deadline = Date.now() + SAVE_WAIT_MS
-    for (const step of change.steps) {
+    let prior: string | undefined
+    for (const each of undoOrder(change)) {
+      const step = each.kind === 'role' && prior ? { ...each, prior } : each
+      if (step.kind === 'role' && left.length) {
+        left.push(step)
+        continue
+      }
       let result: Outcome
       try {
-        result = await undoStep(step, operations, deadline)
+        result = await undoStep(step, operations, deadline, (op) => { prior = op })
       } catch {
         result = 'unavailable'
       }

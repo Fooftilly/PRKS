@@ -525,7 +525,7 @@ interface PrksClassicGlobals {
       coalesceWorkTag?: (
         workId: string, tagId: string, present: boolean, baseState: boolean, baseRevision: number, tag?: unknown,
       ) => Promise<unknown>
-      saveWorkPersonRole?: (workId: string, link: object, observed: object, context: unknown) => Promise<unknown>
+      saveWorkPersonRole?: (workId: string, link: object, observed: object, context: unknown, newPerson?: object, after?: string | null) => Promise<unknown>
       discardRestored?: (opId: string) => Promise<unknown>
       /** Returns the changes held for the role to the queue. */
       resumeHeld?: () => Promise<number>
