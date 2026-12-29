@@ -489,6 +489,7 @@ useDialogLifecycle({
   focusInitial,
   closed: () => {
     details.drop()
+    uploadedItem = ''
     alike.drop()
   },
   dismissInnerLayer: closeOpenList,

@@ -715,7 +715,7 @@ ROUTES = (
          502: error("The service could not be reached or answered badly (LOOKUP_UNAVAILABLE).")},
         request=body(LookupRequest),
         description="Sends exactly one request from the server to the service. Needs the right to edit.")),
-    route("POST", COLLECTION + "/alike", alike, outcome=Outcome.NO_EFFECT, contract=Operation(
+    route("POST", COLLECTION + "/alike", alike, outcome=Outcome.NO_EFFECT, cost=Cost.SEARCH, contract=Operation(
         "findAlikeWorks", "Works that look like the one being added", _TAG,
         {200: ok(AlikeResult, "The matches, for the person to judge. Nothing was saved."),
          400: error("A field of another type.")},

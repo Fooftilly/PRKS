@@ -77,11 +77,17 @@ _VERSIONS: LiteralString = """
 SELECT work_id, doi, isbn, doc_type FROM prks.manifestations
 WHERE library_id = %(library_id)s AND work_id = ANY(%(work_ids)s::text[])
 """
+# Many files can share a title such as "Introduction": those of the author or year come before the limit.
 _NEAR_TITLE: LiteralString = _WORK + """
   AND w.id IN (
     SELECT s.work_id FROM derived.work_search s
     WHERE s.library_id = %(library_id)s AND s.title_norm OPERATOR(ext.%%) prks.search_norm(%(title)s)
-    ORDER BY ext.similarity(s.title_norm, prks.search_norm(%(title)s)) DESC, s.work_id
+    ORDER BY EXISTS (SELECT 1 FROM unnest(%(authors)s::text[]) AS name
+                     WHERE strpos(s.people_norm, prks.search_norm(name)) > 0)
+          OR EXISTS (SELECT 1 FROM prks.manifestations y
+                     WHERE y.library_id = s.library_id AND y.work_id = s.work_id AND %(year)s <> ''
+                       AND strpos(coalesce(nullif(y.year, ''), y.published_date, ''), %(year)s) > 0) DESC,
+             ext.similarity(s.title_norm, prks.search_norm(%(title)s)) DESC, s.work_id
     LIMIT %(candidates)s)
 ORDER BY w.created_at, w.id
 """
@@ -200,7 +206,8 @@ def find(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
     ours = Citation.read(probe.title, cast(dict[str, Optional[str]], probe.fields()))
     if ours.title and (ours.authors or ours.year):
         similar: list[dict[str, Any]] = []
-        for raw in scope.execute(_NEAR_TITLE, {"title": probe.title, "candidates": _CANDIDATES}):
+        for raw in scope.execute(_NEAR_TITLE, {
+                "title": probe.title, "authors": sorted(ours.authors), "year": ours.year, "candidates": _CANDIDATES}):
             row = dict(raw)
             match = alike(ours, Citation.read(row["title"], row, row["linked_author"]))
             if match == "same":

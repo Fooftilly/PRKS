@@ -45,6 +45,16 @@ describe('the check while a form is filled in', () => {
     expect(alike.works.value).toEqual([])
   })
 
+  it('drops the matches of other values at once, but not those of the same PDF', async () => {
+    const alike = check(async () => [work({ id: 'W/2', match: 'file' }), work()])
+    alike.look({ ...PROBE, processing_item_id: 'I' })
+    await vi.advanceTimersByTimeAsync(600)
+    alike.look({ ...PROBE, title: 'Another one', processing_item_id: 'I' })
+    expect(alike.works.value.map(({ id }) => id)).toEqual(['W/2'])
+    alike.look({ ...PROBE, title: 'Another one' })
+    expect(alike.works.value).toEqual([])
+  })
+
   it('says nothing when it cannot ask', async () => {
     const ask = vi.fn(async (): Promise<AlikeWork[]> => [work()])
     const alike = check(ask)
