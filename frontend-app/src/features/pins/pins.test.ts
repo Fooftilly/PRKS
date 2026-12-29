@@ -191,6 +191,20 @@ describe('the pinned places of an account', () => {
     expect(own().view().map(({ id }) => id)).toContain('F-3')
   })
 
+  it('sends a change again that another tab can still be sending, before the one that takes it back', async () => {
+    answer = () => new Promise(() => {})
+    own().pin(place('person', 'P-1'))
+    await settled()
+    const first = sent.at(-1)!.changes[0]
+    stop()
+    // The other tab: the first request is on its way, and nobody knows its answer.
+    answer = () => Response.json(server)
+    stop = registerPins(window)
+    own().unpin({ type: 'person', id: 'P-1' })
+    await settled()
+    expect(sent.filter((request) => request).at(-1)!.changes).toEqual([first, { key: expect.any(String), type: 'person', id: 'P-1', pinned: false }])
+  })
+
   it('drops a change that the server refuses, and keeps one that it did not get', async () => {
     answer = () => Response.json({ error: 'no' }, { status: 400 })
     own().pin(place('folder', 'F-2'))

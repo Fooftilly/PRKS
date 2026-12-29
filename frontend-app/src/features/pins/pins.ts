@@ -44,6 +44,8 @@ interface PinChange extends Pin {
   readonly pinned: boolean
   /** The place it goes before, null for the end. Without it, a pinned place stays where it is. */
   readonly before?: PinPlace | null
+  /** A request took it along, so the server can have it, now or later. */
+  readonly tried?: true
 }
 
 interface Held {
@@ -191,6 +193,10 @@ export function registerPins(target: Window): () => void {
     const ready = stop < 0 ? held : held.slice(0, stop)
     const sent = ready.slice(0, PINS_MAX)
     if (sent.length < ready.length) again = true
+    const names = new Set(sent.map(({ key: name }) => name))
+    if (sent.some(({ tried }) => !tried)) {
+      write({ ...read(), changes: held.map((change) => names.has(change.key) ? { ...change, tried: true } : change) })
+    }
     try {
       const answer = sent.length
         ? await sendPinChanges({
@@ -232,7 +238,8 @@ export function registerPins(target: Window): () => void {
     if (!storage.key()) return
     const held = read()
     const last = held.changes.at(-1)
-    const before = last && samePin(last, next) ? held.changes.slice(0, -1) : held.changes
+    // Another tab can still be sending the last one: the server must see it before this one.
+    const before = last && !last.tried && samePin(last, next) ? held.changes.slice(0, -1) : held.changes
     write({ ...held, changes: [...before, { ...next, key: newRequestId() }] })
     void refresh()
   }
