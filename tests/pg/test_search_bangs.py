@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
-from unittest import TestCase
+from unittest import TestCase, mock
 
 from backend.domain.organization import tag_commands
 from backend.domain.people import role_commands
@@ -62,7 +62,8 @@ class BangTests(SearchFieldsTestCase):
                                    self.work("C", published_date="1990-05-02"), self.work("D", year="c. 1985"))
         plato = self.work("E", year="399 BCE")
         self.work("F")
-        self.check({"!y 1974": [old], "!y 1970-1980": [old, span], "!y 1981-": [span, dated, vague], "!y -100": [plato],
+        month = self.work("G", published_date="2001-12")
+        self.check({"!y 2010": [], "!y 2001": [month], "!y 1974": [old], "!y 1970-1980": [old, span], "!y 1981-": [span, dated, vague, month], "!y -100": [plato],
                     "!y 1974 !y 1990": [old, dated], "!y soon": []})
 
     def test_a_journal_and_a_tag(self) -> None:
@@ -132,3 +133,16 @@ class PdfBangTests(TextTestCase):
                     self.assertEqual([row["id"] for row in rows], found)
                     self.assertEqual([row["matches"] for row in rows],
                                      [[{"field": "pdf", "text": None, "alias": None}]] * len(found))
+
+    def test_files_that_a_limit_leaves_out_do_not_push_a_match_out(self) -> None:
+        self.fake = "What it is like to be a bat."
+        wanted = self.pdf_work("Mine", "ignored")
+        work_commands.update_metadata(self.db, self.ctx, wanted, {"author_text": "Nagel"})
+        for title in ("Newer", "Newest"):
+            self.pdf_work(title, "ignored")
+        self.run_jobs()
+        with mock.patch.object(search_commands, "PDF_TEXT_LIMIT", 1):
+            for query, author in (("bat !a nagel", ""), ("bat", "nagel")):
+                with self.subTest(query=query):
+                    rows = search_commands.search(self.db, self.ctx, q=query, author=author, any_mode=True)
+                    self.assertEqual([row["id"] for row in rows], [wanted])

@@ -35,7 +35,7 @@ export interface MatchFact {
 
 /** `text` in parts: each run of words that hold a word of the search is one hit. */
 export function matchParts(text: string, query: string): MatchPart[] {
-  const wanted = query.split(/[\s\-_\p{P}]+/u).map(nameFilterKey).filter(Boolean)
+  const wanted = query.split(/[\s\-_\p{P}\p{S}]+/u).map(nameFilterKey).filter(Boolean)
   const parts: { text: string, hit: boolean }[] = []
   for (const piece of text.split(/([^\p{L}\p{N}\p{M}]+)/u).filter(Boolean)) {
     const word = /[\p{L}\p{N}]/u.test(piece)

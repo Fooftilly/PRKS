@@ -141,14 +141,16 @@ def _limited(scope: LibraryScope, q: str, limits: list[Clause], author: str, pub
 
     allowed = bangs.work_ids(scope, limits)
     if q:
-        return [row for row in _found(scope, q, "", author, publisher, any_mode) if row["id"] in allowed]
+        return [row for row in _found(scope, q, "", author, publisher, any_mode, allowed) if row["id"] in allowed]
     for ids in _allowed(scope, author, publisher):
         if ids is not None:
             allowed &= ids
     return summaries(scope, queries.by_recency(scope, sorted(allowed)))
 
 
-def _found(scope: LibraryScope, q: str, tag: str, author: str, publisher: str, any_mode: bool) -> List[dict]:
+def _found(scope: LibraryScope, q: str, tag: str, author: str, publisher: str, any_mode: bool,
+           allowed: Optional[set[str]] = None) -> List[dict]:
+    """The Works of a search. The PDF matches are cut to a number after ``allowed`` and the filters, not before."""
     from backend.domain.search import text
 
     if tag:
@@ -165,7 +167,8 @@ def _found(scope: LibraryScope, q: str, tag: str, author: str, publisher: str, a
         rows = keyword_rows(scope, q, author.strip() if author else "", publisher.strip() if publisher else "")
     if not (any_mode and q and str(q).strip()):
         return rows
-    text_ids = text.pdf_text_work_ids(scope, q, PDF_TEXT_LIMIT)
+    filtered = allowed is not None or bool((author or "").strip() or (publisher or "").strip())
+    text_ids = text.pdf_text_work_ids(scope, q, None if filtered else PDF_TEXT_LIMIT)
     if not text_ids:
         return rows
     existing = {str(w.get("id")) for w in rows if w.get("id")}
@@ -175,7 +178,8 @@ def _found(scope: LibraryScope, q: str, tag: str, author: str, publisher: str, a
         if wid not in existing
         and (author_ids is None or wid in author_ids)
         and (publisher_ids is None or wid in publisher_ids)
-    ]
+        and (allowed is None or wid in allowed)
+    ][:PDF_TEXT_LIMIT]
     if extra_ids:
         in_text = summaries(scope, [str(wid).strip() for wid in extra_ids if str(wid).strip()])
         rows.extend({**row, "matches": [{"field": "pdf", "text": None, "alias": None}]} for row in in_text)

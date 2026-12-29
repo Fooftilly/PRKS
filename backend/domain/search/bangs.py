@@ -93,16 +93,16 @@ def year_span(value: str) -> Optional[tuple[int, int]]:
     return span if span[0] <= span[1] else None
 
 
-def _stored_span(value: str) -> Optional[tuple[int, int]]:
-    """The years of a stored Year or date, whose text is free: ``c. 1970``, ``1998-1999``, ``1974-10-02``."""
-    span = year_span(value)
+def _stored_span(year: str, published_date: str) -> Optional[tuple[int, int]]:
+    """The years of a Year, whose text is free (``c. 1970``, ``1998-1999``), else of a date: ``2001-12`` is a month of 2001."""
+    span = year_span(year)
     if span is not None:
         return span
-    first = _FIRST_YEAR.search(value)
+    first = _FIRST_YEAR.search(year or published_date)
     if first is None:
         return None
-    year = _year(first[1], first[2])
-    return year, year
+    only = _year(first[1], first[2])
+    return only, only
 
 
 # -- names of a status or a type --------------------------------------------------------
@@ -190,7 +190,7 @@ WHERE n.library_id = %(library_id)s AND n.kind = 'research' AND n.body <> ''
          ELSE s.phrases LIKE ANY (part.phrase) AND prks.search_phrase(n.body) LIKE ANY (part.phrase) END) FROM part)
 """
 _YEARS_SQL: LiteralString = """
-SELECT w.id AS work_id, coalesce(nullif(btrim(m.year), ''), m.published_date, '') AS year
+SELECT w.id AS work_id, btrim(m.year) AS year, coalesce(m.published_date, '') AS published_date
 FROM prks.works w
 JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
 WHERE w.library_id = %(library_id)s AND (m.year <> '' OR m.published_date <> '')
@@ -215,12 +215,12 @@ def _years(scope: LibraryScope, value: str) -> set[str]:
     wanted = year_span(value)
     if wanted is None:
         return set()
-    spans: dict[str, Optional[tuple[int, int]]] = {}
+    spans: dict[tuple[str, str], Optional[tuple[int, int]]] = {}
     found: set[str] = set()
     for row in scope.execute(_YEARS_SQL):
-        written = str(row["year"])
+        written = (str(row["year"]), str(row["published_date"]))
         if written not in spans:
-            spans[written] = _stored_span(written)
+            spans[written] = _stored_span(*written)
         span = spans[written]
         if span is not None and span[0] <= wanted[1] and wanted[0] <= span[1]:
             found.add(str(row["work_id"]))
