@@ -1048,6 +1048,10 @@ class OwnSummaryTests(unittest.TestCase):
         with zipfile.ZipFile(download.value.path()) as document:
             self.assertIn("Why the marsh matters.", document.read("word/document.xml").decode())
 
+        dialog.locator("[data-annotated-without] a", has_text="First of the two").click()
+        dialog.wait_for(state="hidden")
+        page.wait_for_function("(id) => location.hash === `#/works/${id}`", arg=works[1])
+
 
 class PdfReplacedBytesTests(unittest.TestCase):
     """Annotation saves keep the viewer; bytes that are not its export remount it.

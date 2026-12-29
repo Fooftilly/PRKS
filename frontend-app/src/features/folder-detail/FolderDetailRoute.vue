@@ -363,7 +363,7 @@ watch(
             icon="quote"
             :compact-label="t('citations.annotated.title')"
             data-prks-role="folder-annotated-bibliography"
-            @click="openAnnotatedBibliography({ title, parts: [{ workIds: works.map((work) => workCardId(work)) }] })"
+            @click="openAnnotatedBibliography({ title, parts: [{ workIds: sorted.map((work) => workCardId(work)) }] })"
           />
           <PrksButton
             v-if="folder"

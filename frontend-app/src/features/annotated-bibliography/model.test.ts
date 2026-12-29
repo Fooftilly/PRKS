@@ -57,6 +57,16 @@ describe('the annotated bibliography', () => {
     expect(withoutSummary(files(item('W-9', 'Zec', 2000, { annote: ' \n' })))).toHaveLength(1)
   })
 
+  it('keeps the heading above a heading with files and drops empty branches', () => {
+    const part = (heading: string, level: number, ...workIds: string[]) => ({ heading, level, workIds })
+    const { blocks } = build({ headings: true, summary: false }, [
+      { workIds: [] }, part('Why?', 1), part('Empty?', 2), part('How?', 2, 'W-2'), part('Gone?', 1, 'W-9'), part('Below?', 2),
+      part('When?', 1, 'W-3'), part('Last?', 1),
+    ])
+    expect(blocks.flatMap((block) => (block.kind === 'heading' ? [[block.level, textOf(block)]] : [])))
+      .toEqual([[1, 'Why?'], [2, 'How?'], [1, 'When?']])
+  })
+
   it('sorts as chosen', () => {
     expect(order({ order: 'author' })).toEqual(['W-3', 'W-2', 'W-1'])
     expect(order({ order: 'year' })).toEqual(['W-3', 'W-1', 'W-2'])

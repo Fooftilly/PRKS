@@ -53,11 +53,18 @@ interface Group {
 
 function groupsOf(parts: readonly BibliographyPart[], files: BibliographyFiles, choices: BibliographyChoices): Group[] {
   const wanted = choices.headings ? parts : [{ workIds: parts.flatMap(({ workIds }) => workIds) }]
-  return wanted.flatMap(({ heading = '', level = 1, workIds }: BibliographyPart) => {
+  const groups = wanted.map(({ heading = '', level = 1, workIds }: BibliographyPart): Group => {
     const items = [...new Set(workIds)].flatMap((id) => files.items.get(id) ?? [])
     if (choices.order !== 'list') items.sort(COMPARE[choices.order])
-    return items.length ? [{ heading, level: Math.min(level, 6), items }] : []
+    return { heading, level, items }
   })
+  // A heading without files of its own stays while a heading under it has some.
+  const kept: Group[] = []
+  for (const group of groups.reverse()) {
+    const leads = Boolean(group.heading) && (kept[0]?.level ?? 0) > group.level
+    if (group.items.length || leads) kept.unshift(group)
+  }
+  return kept
 }
 
 /** The user's text as paragraphs: an empty line starts a new one. */
@@ -79,7 +86,7 @@ export function buildBibliography(
   const order = new Map(groups.flatMap(({ items }) => items.map((item) => [item.id, { ...item, annote: undefined }])))
   const entries = entriesById([...order.values()], resources)
   const blocks = groups.flatMap(({ heading, level, items }): Block[] => [
-    ...(heading ? [{ kind: 'heading', level, inlines: [plain(heading)] } as const] : []),
+    ...(heading ? [{ kind: 'heading', level: Math.min(level, 6), inlines: [plain(heading)] } as const] : []),
     ...items.flatMap((item): Block[] => [
       { kind: 'paragraph', role: 'bibliography', inlines: readCitationHtml(entries.get(item.id) ?? '') },
       ...(choices.summary ? paragraphs(summaryOf(item)) : []),

@@ -77,8 +77,10 @@ function stop(): void {
 
 async function readStyle(): Promise<void> {
   const wanted = style.value
-  if (resources.value?.style === wanted) return
   restyling?.abort()
+  restyling = null
+  styling.value = false
+  if (resources.value?.style === wanted) return
   const own = restyling = new AbortController()
   styling.value = true
   try {
@@ -145,10 +147,6 @@ function save(): void {
   }
 }
 
-function toFile(): void {
-  window.closeModals?.()
-}
-
 watch(style, () => { void restyle() })
 watch([title, summary, abstract, tags, headings, order], () => { done.value = NO_TEXT })
 
@@ -200,7 +198,7 @@ useDialogLifecycle({
         <PrksInlineMessage tone="warning">{{ t('citations.annotated.without', { count: unwritten.length, total: count }) }}</PrksInlineMessage>
         <ul class="annotated__files">
           <li v-for="item in unwritten" :key="item.id">
-            <a :href="`#/works/${encodeURIComponent(item.id)}`" :title="t('citations.annotated.write')" @click="toFile">{{ item.title || t('common.untitled') }}</a>
+            <a :href="`#/works/${encodeURIComponent(item.id)}`" :title="t('citations.annotated.write')">{{ item.title || t('common.untitled') }}</a>
           </li>
         </ul>
       </div>

@@ -88,6 +88,25 @@ it('says what went wrong and reads the files again', async () => {
   app.unmount()
 })
 
+it('goes back to the style it has while another one is still read', async () => {
+  const { app, dialog } = await open({ parts: [{ workIds: ['W-1'] }] })
+  let sent = (_style: string) => {}
+  ieee = new Promise<string>((resolve) => { sent = resolve })
+  const select = [...dialog.querySelectorAll('select')].find((one) => one.querySelector('option[value=ieee]'))!
+  for (const style of ['ieee', 'apa']) {
+    select.value = style
+    select.dispatchEvent(new Event('change'))
+    await flushPromises()
+  }
+  expect(dialog.querySelector('.annotated__paper')!.getAttribute('aria-busy')).toBe('false')
+  sent(ieeeStyle)
+  await flushPromises()
+  await flushPromises()
+  expect(dialog.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(false)
+  expect(dialog.querySelector('.annotated__paper')!.textContent).toContain('Mine.')
+  app.unmount()
+})
+
 it('asks for no more files than the server answers', async () => {
   const { app, dialog } = await open({ parts: [{ workIds: Array.from({ length: 501 }, (_, at) => `W-${at}`) }] })
   expect(asked).toEqual([])

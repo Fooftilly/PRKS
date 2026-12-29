@@ -216,4 +216,7 @@ it('gives the files of a project first and those of each question under it', () 
   expect(projectBibliographyParts({ questions, links })).toEqual([
     { workIds: ['W-1'] }, { heading: 'Why?', level: 1, workIds: ['W-1'] }, { heading: 'How?', level: 2, workIds: ['W-2'] },
   ])
+  expect(projectBibliographyParts({ questions, links: [links[0]!] })).toEqual([
+    { heading: 'Why?', level: 1, workIds: [] }, { heading: 'How?', level: 2, workIds: ['W-2'] },
+  ])
 })

@@ -322,10 +322,12 @@ export function elsewhereNoteId(forId: string, value: unknown): string | undefin
 /** The files that a Project cites: its own first, then those of each question under its text. */
 export function projectBibliographyParts(project: Pick<ProjectDetail, 'questions' | 'links'>): BibliographyPart[] {
   const works = (links: readonly ProjectLink[]) => links.flatMap(({ target }) => (target.type === 'work' ? [target.id] : []))
-  const under = (nodes: readonly QuestionNode[], level: number): BibliographyPart[] => nodes.flatMap(({ question, links, children }) => [
-    { heading: question.statement, level, workIds: works(links) }, ...under(children, level + 1),
-  ])
+  const under = (nodes: readonly QuestionNode[], level: number): BibliographyPart[] => nodes.flatMap(({ question, links, children }) => {
+    const workIds = works(links)
+    const below = under(children, level + 1)
+    return workIds.length || below.length ? [{ heading: question.statement, level, workIds }, ...below] : []
+  })
   const { questions, openProblems } = questionForest(project)
-  return [{ workIds: works(project.links.filter(({ question_id: question }) => !question)) }, ...under([...questions, ...openProblems], 1)]
-    .filter(({ workIds }) => workIds.length)
+  const own = works(project.links.filter(({ question_id: question }) => !question))
+  return [...(own.length ? [{ workIds: own }] : []), ...under([...questions, ...openProblems], 1)]
 }
