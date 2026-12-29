@@ -16093,12 +16093,31 @@ a.prks-project-link__title:focus-visible {
     flex: 1 1 12rem;
 }
 
-.research-graph__find-results {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    max-height: 8rem;
-    overflow: auto;
+.research-graph__find {
+    position: relative;
+    min-width: min(12rem, 100%);
+    flex: 1 1 12rem;
+}
+
+.research-graph__find > .prks-input {
+    width: 100%;
+    min-width: 0;
+}
+
+.combobox-results.research-graph__find-results {
+    max-height: min(24rem, 45vh);
+    border-top: 1px solid var(--border);
+}
+
+.research-graph__find-results > .meta-row {
+    margin: 0;
+    padding: var(--space-sm);
+}
+
+.research-graph__find-hit {
+    width: 100%;
+    color: var(--text-primary);
+    font-family: inherit;
 }
 
 .research-graph__find-hit.is-active {

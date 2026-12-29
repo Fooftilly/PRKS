@@ -6336,6 +6336,31 @@ class ResearchGraphChromeTests(_BrowserE2E):
         self.assertEqual(page.evaluate("() => window.getSelectedGraphNodeId()"), work_node)
         page.locator("#prks-graph-inspector-title").wait_for()
 
+    def test_find_lies_over_the_map_and_closes_after_a_choice(self):
+        _server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
+        self._open_graph(page)
+        find_input = page.locator('[data-prks-role="graph-find"]')
+        results = page.locator('[data-prks-role="graph-find-results"]')
+        size = "() => { const cy = prksGetResearchGraphDebug().cy; return [cy.width(), cy.height(), cy.container().getBoundingClientRect().top]; }"
+        before = page.evaluate(size)
+        find_input.fill("e")
+        results.wait_for()
+        self.assertEqual(page.evaluate(size), before)
+        self.assertTrue(results.evaluate("el => el.scrollHeight <= el.clientHeight || getComputedStyle(el).overflowY === 'auto'"))
+        chosen = results.locator('[aria-selected="true"]').get_attribute("data-graph-node")
+        find_input.press("Enter")
+        results.wait_for(state="hidden")
+        self.assertEqual(page.evaluate("() => window.getSelectedGraphNodeId()"), chosen)
+        page.wait_for_function("""(id) => {
+            const cy = prksGetResearchGraphDebug().cy;
+            const at = cy.getElementById(id).renderedPosition();
+            return Math.abs(at.x - cy.width() / 2) < 2 && Math.abs(at.y - cy.height() / 2) < 2;
+        }""", arg=chosen)
+        find_input.press("ArrowDown")
+        results.wait_for()
+        page.locator('[data-prks-role="graph-legend-toggle"]').focus()
+        results.wait_for(state="hidden")
+
     def test_mobile_selection_does_not_auto_open_overlay(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
         work_id = server.ids["work_a"]
