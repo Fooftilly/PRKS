@@ -141,6 +141,26 @@ class CrossBrowserSmokeContracts(unittest.TestCase):
         )
         self.assertNotIn("secret", collector_failure_categories(collector))
 
+    def test_a_request_the_page_cancelled_is_clean_and_a_lost_one_is_not(self):
+        from tests.e2e.harness import PageCollector
+
+        def failed(*texts):
+            collector = PageCollector.__new__(PageCollector)
+            collector.origin = "http://127.0.0.1:1"
+            collector.failed_requests = []
+            collector.external = []
+            for text in texts:
+                collector._on_failed(Mock(url="http://127.0.0.1:1/api/works", method="GET", failure=text))
+            return collector.failed_requests
+
+        for text in ("net::ERR_ABORTED", "NS_BINDING_ABORTED", "Load request cancelled"):
+            with self.subTest(cancelled=text):
+                self.assertEqual(failed(text), [])
+        for text in ("net::ERR_CONNECTION_RESET", "NS_ERROR_NET_RESET",
+                     "Connection terminated unexpectedly", None):
+            with self.subTest(lost=text):
+                self.assertEqual(failed(text), ["GET http://127.0.0.1:1/api/works"])
+
     def test_resize_loop_notice_is_bounded_and_webkit_only(self):
         from tests.e2e.harness import PageCollector
 
@@ -373,6 +393,34 @@ class CrossBrowserSmokeContracts(unittest.TestCase):
         self.assertNotIn("secret-work-title", str(caught.exception))
         self.assertEqual(page.reload.call_count, 2)
         context.close.assert_called_once()
+
+    def test_both_panes_must_show_a_page_image_before_and_after_the_reload(self):
+        page, context = Mock(), Mock()
+        page.evaluate.side_effect = lambda script, *args: (
+            {"mainTabId": "main-tab", "secondaryTree": {"tabId": "related-tab"}}
+            if script == "() => window.prksWorkspaceSnapshot()" else True
+        )
+        for missing, stage in ((1, "split_panes"), (2, "split_panes"),
+                               (3, "split_reload"), (4, "split_reload"), (None, None)):
+            results = [TimeoutError("no image") if call == missing else None for call in range(1, 5)]
+            with (
+                self.subTest(missing=missing),
+                patch("scripts.ci.cross_browser_smoke.open_app_page",
+                      return_value=(page, context, Mock(unsafe=True))),
+                patch("scripts.ci.cross_browser_smoke.wait_for_async"),
+                patch("scripts.ci.cross_browser_smoke._wait_pdf_viewer"),
+                patch("scripts.ci.cross_browser_smoke._wait_pdf_tab"),
+                patch("scripts.ci.cross_browser_smoke._wait_pdf_page_image", side_effect=results) as image,
+            ):
+                if stage is None:
+                    smoke(object(), "http://127.0.0.1:1", "synthetic", "related", engine="firefox")
+                    self.assertEqual([call.args[1] for call in image.call_args_list],
+                                     [".prks-tile--main", ".prks-tile--secondary"] * 2)
+                    continue
+                with self.assertRaises(SmokeFailure) as caught:
+                    smoke(object(), "http://127.0.0.1:1", "synthetic", "related", engine="firefox")
+                self.assertEqual((caught.exception.stage, caught.exception.cause_type),
+                                 (stage, "TimeoutError"))
 
     def test_context_cleanup_failure_has_its_own_safe_stage(self):
         page = Mock()
