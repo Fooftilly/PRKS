@@ -103,7 +103,7 @@ The icons beside each name update the saved layout, rename it, duplicate it, arc
 
 Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**.
 
-Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one.
+Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one. On the Search page, **All fields** also finds a journal or book title, place, year, DOI, ISBN and tag with its aliases, and each result names the field that matched. Put words in quotation marks to find only this phrase, for example “fundamental theory”.
 
 It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view. The highlighted result also offers **Split** on wide screens or **New tab** on narrow ones when eligible.
 

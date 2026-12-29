@@ -13766,7 +13766,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word."
+            "description": "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``\"\u2026\"``, ``\u201c\u2026\u201d``, ``\u201e\u2026\u201c``, ``\u00ab\u2026\u00bb``) are found only as this phrase."
           },
           {
             "name": "tag",
@@ -13812,7 +13812,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/WorkSummary"
+                    "$ref": "#/components/schemas/SearchResult"
                   },
                   "type": "array"
                 }
@@ -32764,6 +32764,485 @@
         ],
         "type": "object"
       },
+      "SearchMatch": {
+        "description": "A field that holds a word of the query.",
+        "properties": {
+          "field": {
+            "enum": [
+              "journal",
+              "tag",
+              "subtitle",
+              "publisher",
+              "location",
+              "year",
+              "doi",
+              "isbn",
+              "abstract",
+              "notes",
+              "pdf"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The value of the field; null for ``abstract``, ``notes`` and ``pdf``.",
+            "title": "Text"
+          },
+          "alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The alias that matched, for a ``tag`` whose name did not.",
+            "title": "Alias"
+          }
+        },
+        "required": [
+          "field",
+          "text",
+          "alias"
+        ],
+        "type": "object"
+      },
+      "SearchResult": {
+        "additionalProperties": false,
+        "description": "``GET /api/search``: a Work summary and where the search found it.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "doc_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Type"
+          },
+          "file_path": {
+            "description": "``/api/assets/<id>/content?v=<version>`` for a managed PDF, else empty.",
+            "title": "File Path",
+            "type": "string"
+          },
+          "source_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pdf",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Kind"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "thumb_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumb Url"
+          },
+          "thumb_page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumb Page"
+          },
+          "author_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Text"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "published_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Date"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "primary_manifestation_id": {
+            "title": "Primary Manifestation Id",
+            "type": "string"
+          },
+          "primary_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Asset Id"
+          },
+          "manifestation_count": {
+            "title": "Manifestation Count",
+            "type": "integer"
+          },
+          "asset_count": {
+            "title": "Asset Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_opened_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Opened At"
+          },
+          "primary_author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Author"
+          },
+          "primary_editor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Editor"
+          },
+          "linked_authors": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Authors' display names, comma separated.",
+            "title": "Linked Authors"
+          },
+          "linked_people": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedPerson"
+            },
+            "title": "Linked People",
+            "type": "array"
+          },
+          "file_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The managed PDF's recorded size (its Asset's ``byte_size``), read from the database, not the disk; null without one.",
+            "title": "File Size Bytes"
+          },
+          "abstract": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abstract"
+          },
+          "source_mime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Mime"
+          },
+          "urldate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Urldate"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "edition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edition"
+          },
+          "journal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "isbn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isbn"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Left out of a Tag filter's rows (``GET /api/search?tag=``).",
+            "title": "Folder Id"
+          },
+          "matches": {
+            "description": "The fields that hold a word of ``q``, besides the title and the credits. Empty when there is none.",
+            "items": {
+              "$ref": "#/components/schemas/SearchMatch"
+            },
+            "title": "Matches",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "doc_type",
+          "file_path",
+          "source_kind",
+          "source_url",
+          "thumb_url",
+          "thumb_page",
+          "author_text",
+          "year",
+          "published_date",
+          "provider",
+          "provider_id",
+          "primary_manifestation_id",
+          "primary_asset_id",
+          "manifestation_count",
+          "asset_count",
+          "created_at",
+          "last_opened_at",
+          "primary_author",
+          "primary_editor",
+          "linked_authors",
+          "linked_people",
+          "file_size_bytes",
+          "abstract",
+          "source_mime",
+          "urldate",
+          "publisher",
+          "location",
+          "edition",
+          "journal",
+          "volume",
+          "issue",
+          "pages",
+          "isbn",
+          "doi",
+          "updated_at",
+          "matches"
+        ],
+        "type": "object"
+      },
       "SessionLibrary": {
         "additionalProperties": false,
         "properties": {
@@ -36258,7 +36737,7 @@
       },
       "WorkSummary": {
         "additionalProperties": false,
-        "description": "``GET /api/works`` and ``GET /api/search``: the whole summary row.",
+        "description": "``GET /api/works``: the whole summary row. ``GET /api/search`` adds ``matches``.",
         "properties": {
           "id": {
             "title": "Id",

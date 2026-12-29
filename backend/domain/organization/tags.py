@@ -32,6 +32,7 @@ from backend.domain.organization.tag_color import normalized_tag_color
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.organization import lifecycle, links
 from backend.domain.processing import items as drafts
+from backend.domain.search import refresh as search_refresh
 from backend.domain.works import revisions
 
 DEFAULT_COLOR = tag_color.DEFAULT_COLOR
@@ -281,6 +282,7 @@ def add_alias(scope: LibraryScope, alias_id: str, tag_id: str, alias: Optional[s
         params = {"alias_id": alias_id, "tag_id": tag_id, "alias": al}
         scope.execute(_INSERT_ALIAS_SQL, params)
         if scope.execute(_INSERT_ALIAS_KEY_SQL, params).fetchone() is not None:
+            search_refresh.refresh_tag_works(scope, tag_id)
             return
         scope.execute(_DELETE_ALIAS_ROW_SQL, params)
         owner = _owner(scope, al)
@@ -298,7 +300,12 @@ def delete_alias(scope: LibraryScope, tag_id: str, alias: Optional[str]) -> bool
     al = rules.canonical_name(alias)
     if not al or "\x00" in al:
         return False
-    return scope.execute(_DELETE_ALIAS_SQL, {"tag_id": tag_id, "alias": al}).rowcount > 0
+    if scope.execute(_LOCK_SQL, {"tag_id": tag_id}).fetchone() is None:
+        return False
+    if scope.execute(_DELETE_ALIAS_SQL, {"tag_id": tag_id, "alias": al}).rowcount == 0:
+        return False
+    search_refresh.refresh_tag_works(scope, tag_id)
+    return True
 
 
 # -- delete and merge -----------------------------------------------------------
@@ -403,8 +410,8 @@ def merge(scope: LibraryScope, source: str, target: str, new_alias_id: str) -> d
                                 for link, owners in linked.items() for owner in owners
                                 for tag in ((source, target) if owner in moves[link] else (source,))])
     for link, owners in linked.items():
-        links.set_many(scope, link, [(owner, target) for owner in moves[link]], True)
-        links.set_many(scope, link, [(owner, source) for owner in owners], False)
+        links.set_many(scope, link, [(owner, target) for owner in moves[link]], True, refresh_search=False)
+        links.set_many(scope, link, [(owner, source) for owner in owners], False, refresh_search=False)
     drafts.retag(scope, source, target)
     lifecycle.mark_merged(scope, source, target)
     scope.execute(_MOVE_ALIASES_SQL, {"source": source, "target": target})
@@ -414,6 +421,7 @@ def merge(scope: LibraryScope, source: str, target: str, new_alias_id: str) -> d
     scope.execute(_INSERT_ALIAS_SQL, params)
     if scope.execute(_INSERT_ALIAS_KEY_SQL, params).fetchone() is None:  # pragma: no cover - key just freed
         scope.execute(_DELETE_ALIAS_ROW_SQL, params)
+    search_refresh.refresh_tag_works(scope, target)
     return {"canonical_tag_id": target, "canonical_name": names[target], **affected}
 
 

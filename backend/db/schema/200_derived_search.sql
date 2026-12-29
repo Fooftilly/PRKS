@@ -72,28 +72,113 @@ BEGIN ATOMIC
   SELECT regexp_replace(prks.search_norm(t), '[[:punct:]]+', '', 'g');
 END;
 
--- A Work's search document and infix-fallback text, from its inputs (§8.3).
--- One definition for every writer of derived.work_search: the refresh
+-- The words of a text as a quoted phrase compares them (§8.3): search_norm,
+-- one space for everything that is not a letter or a digit, and a space at
+-- both ends. A text with a "đ" has its second spelling on another line.
+-- IMMUTABLE on the same promise as prks.search_norm.
+CREATE FUNCTION prks.search_phrase(s text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT ' ' || btrim(regexp_replace(prks.search_norm(s), '[^[:alnum:]]+', ' ', 'g')) || ' ';
+END;
+
+CREATE FUNCTION prks.search_phrases(s text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT prks.search_phrase(s)
+      || CASE WHEN strpos(prks.search_fold(s), 'đ') > 0 THEN E'\n' || prks.search_phrase(prks.search_dj(s)) ELSE '' END;
+END;
+
+-- The LIKE patterns of one quoted phrase, or NULL without a letter or digit:
+-- each spelling of its "đ", and each with its hyphenated words written
+-- together, which is how prks.search_unbroken leaves a compound that a PDF
+-- breaks at its hyphen. The phrase starts and ends at a word, except next to
+-- a letter of a script that writes no spaces.
+CREATE FUNCTION prks.phrase_patterns(phrase text) RETURNS text[]
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT array_agg(DISTINCT '%'
+           || CASE WHEN words ~ '^[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]' THEN '' ELSE ' ' END
+           || words
+           || CASE WHEN words ~ '[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]$' THEN '' ELSE ' ' END
+           || '%')
+  FROM (
+    SELECT btrim(prks.search_phrase(written)) AS words
+    FROM (VALUES (phrase), (regexp_replace(phrase, '([[:alpha:]])[-‐]([[:alpha:]])', '\1\2', 'g'))) AS hyphens(h)
+    CROSS JOIN LATERAL (VALUES (h), (prks.search_dj(h))) AS spellings(written)
+  ) spelled
+  WHERE words <> '';
+END;
+
+-- The text of a PDF with the words its lines break put together again.
+CREATE FUNCTION prks.search_unbroken(s text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT replace(regexp_replace(s, '([[:alpha:]])[-‐' || chr(173) || '][ \t\r]*\n[[:space:]]*([[:lower:]])', '\1\2', 'g'),
+                 chr(173), '');
+END;
+
+-- The search document of a PDF's text (§8.3, PDF text): its words, and the
+-- words its lines break. Without positions, which do not fit a long text.
+CREATE FUNCTION prks.asset_search_doc(s text) RETURNS tsvector
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT strip(to_tsvector('prks.prks_search'::regconfig, prks.search_words(s || coalesce(
+    (SELECT ' ' || string_agg(part[1] || part[2], ' ')
+     FROM regexp_matches(s, '([[:alpha:]]+)[-‐' || chr(173) || '][ \t\r]*\n[[:space:]]*([[:lower:]][[:alpha:]]*)', 'g') AS part),
+    ''))));
+END;
+
+-- The bibliographic details and Tags of a Work, one per line, as search reads
+-- them (§8.3). An ISBN is also written without its hyphens, and a DOI with
+-- spaces for "-" and "_", because a query breaks there. A DOI is stored as
+-- typed, so its label or address goes first.
+CREATE FUNCTION prks.work_details(subtitle text, journal text, publisher text, location text, year text,
+                                  isbn text, doi text, tags text) RETURNS text
+  LANGUAGE sql IMMUTABLE PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT left(concat_ws(E'\n', nullif(subtitle, ''), nullif(journal, ''), nullif(publisher, ''),
+                        nullif(location, ''), nullif(year, ''), nullif(isbn, ''),
+                        nullif(nullif(replace(isbn, '-', ''), isbn), ''), nullif(name, ''),
+                        nullif(nullif(translate(name, '-_', '  '), name), ''), nullif(tags, '')), 50000)
+  FROM (SELECT regexp_replace(doi, '^\s*(https?://(dx\.)?doi\.org/|doi:\s*)', '', 'i') AS name) bare;
+END;
+
+-- A Work's search document, infix-fallback text and phrases, from its inputs
+-- (§8.3). One definition for every writer of derived.work_search: the refresh
 -- (backend/domain/search/refresh.py) and a Work create, which computes its
 -- new row from the values it inserts. IMMUTABLE on the same promise as
 -- prks.search_norm; nothing indexes or defaults to their output.
-CREATE FUNCTION prks.work_search_doc(title text, people text, author_text text, abstract text,
+CREATE FUNCTION prks.work_search_doc(title text, people text, author_text text, details text, abstract text,
                                      notes text) RETURNS tsvector
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
   SELECT setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(title, 50000))), 'A')
       || setweight(to_tsvector('prks.prks_search'::regconfig,
                                prks.search_words(left(people || ' ' || author_text, 50000))), 'B')
+      || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(details)), 'C')
       || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(abstract, 50000))), 'C')
       || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(notes, 50000))), 'D');
 END;
 
-CREATE FUNCTION prks.work_search_text(title text, author_text text, abstract text, notes text)
+CREATE FUNCTION prks.work_search_text(title text, author_text text, details text, abstract text, notes text)
   RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
   SELECT prks.search_norm(prks.search_words(concat_ws(' ', nullif(title, ''), nullif(author_text, ''),
-                                                      nullif(abstract, ''), nullif(notes, ''))));
+                                                      nullif(details, ''), nullif(abstract, ''), nullif(notes, ''))));
+END;
+
+-- One line per input, and per person and detail, so that no phrase runs from
+-- one of them into the next.
+CREATE FUNCTION prks.work_search_phrases(title text, people text, author_text text, details text, abstract text,
+                                         notes text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT coalesce(string_agg(prks.search_phrases(part), E'\n' ORDER BY i), '')
+  FROM unnest(ARRAY[title, author_text, abstract, notes] || string_to_array(people, E'\n')
+              || string_to_array(details, E'\n')) WITH ORDINALITY AS parts(part, i)
+  WHERE part <> '';
 END;
 
 -- One row per Work: its search document and the normalized text the
@@ -106,25 +191,31 @@ END;
 -- nothing but a Work delete waiting on, or cascading into, a derived table.
 -- The *_norm columns are plain columns that the refresh writes through
 -- prks.search_norm; nothing generates or indexes that function's output.
---   doc         title A, linked people and author text B, abstract C,
---               Research Note D (to_tsvector of prks.search_words); each
---               of the four inputs contributes its first 50000 characters
---               (at most about 700 kB of tsvector even for short distinct
+--   doc         title A, linked people and author text B, details and
+--               abstract C, Research Note D (to_tsvector of
+--               prks.search_words); each of the five inputs contributes its
+--               first 50000 characters (at most about 875 kB of tsvector even for short distinct
 --               words), so a long note can never exceed PostgreSQL's 1 MB
 --               tsvector limit and fail the command that saved it. The rest
 --               stays in text_norm.
 --   title_norm  search_spellings(displayed title)
 --   people_norm search_spellings of each linked person's name and each alias,
 --               one per line
---   text_norm   search_norm(search_words(title, author text, abstract, Research Note)):
+--   details_norm search_spellings of the bibliographic details and the Tags
+--               with their aliases (prks.work_details), one per line
+--   text_norm   search_norm(search_words(title, author text, details, abstract, Research Note)):
 --               the infix fallback's text
+--   phrases     the words of every input in order (prks.work_search_phrases),
+--               which a quoted phrase must hold
 CREATE TABLE derived.work_search (
   library_id  text        NOT NULL,
   work_id     text        PRIMARY KEY,
   doc         tsvector    NOT NULL,
   title_norm  text        NOT NULL,
   people_norm text        NOT NULL,
+  details_norm text       NOT NULL DEFAULT '',
   text_norm   text        NOT NULL,
+  phrases     text        NOT NULL DEFAULT '',
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX work_search_library ON derived.work_search (library_id, work_id);
@@ -150,6 +241,8 @@ CREATE TABLE derived.asset_text (
   truncated         boolean  NOT NULL DEFAULT false,
   text              text     NOT NULL DEFAULT '',
   doc               tsvector NOT NULL,
+  -- prks.search_phrases of the unbroken text: a quoted phrase must be in it.
+  phrases           text     NOT NULL DEFAULT '',
   updated_at        timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (asset_id, content_sha256),
   CONSTRAINT asset_text_status_text_check CHECK (status = 'indexed' OR text = '')

@@ -12,6 +12,12 @@
   },
   "format": 1,
   "functions": {
+    "prks.asset_search_doc(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.asset_search_doc(s text)\n RETURNS tsvector\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT strip(to_tsvector('prks.prks_search'::regconfig, prks.search_words((s || COALESCE(( SELECT (' '::text || string_agg((part.part[1] || part.part[2]), ' '::text))\n            FROM regexp_matches(asset_search_doc.s, (('([[:alpha:]]+)[-‐'::text || chr(173)) || '][ \\t\\r]*\\n[[:space:]]*([[:lower:]][[:alpha:]]*)'::text), 'g'::text) part(part)), ''::text))))) AS strip;\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
     "prks.create_restore_staging(uuid)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.create_restore_staging(run uuid)\n RETURNS text\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE\n  name text := 'restore_' || replace(run::text, '-', '');\nBEGIN\n  EXECUTE format('CREATE SCHEMA %I', name);\n  EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO prks_runtime', name);\n  RETURN name;\nEND\n$function$\n",
       "parallel": "u",
@@ -32,6 +38,12 @@
     },
     "prks.like_escape(text)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.like_escape(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT replace(replace(replace(s, '\\'::text, '\\\\'::text), '%'::text, '\\%'::text), '_'::text, '\\_'::text) AS replace;\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
+    "prks.phrase_patterns(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.phrase_patterns(phrase text)\n RETURNS text[]\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT array_agg(DISTINCT (((('%'::text ||\n         CASE\n             WHEN (spelled.words ~ '^[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]'::text) THEN ''::text\n             ELSE ' '::text\n         END) || spelled.words) ||\n         CASE\n             WHEN (spelled.words ~ '[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]$'::text) THEN ''::text\n             ELSE ' '::text\n         END) || '%'::text)) AS array_agg\n    FROM ( SELECT btrim(prks.search_phrase(spellings.written)) AS words\n            FROM (( VALUES (phrase_patterns.phrase), (regexp_replace(phrase_patterns.phrase, '([[:alpha:]])[-‐]([[:alpha:]])'::text, '\\1\\2'::text, 'g'::text))) hyphens(h)\n              CROSS JOIN LATERAL ( VALUES (hyphens.h), (prks.search_dj(hyphens.h))) spellings(written))) spelled\n   WHERE (spelled.words <> ''::text);\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -60,6 +72,18 @@
       "strict": true,
       "volatility": "i"
     },
+    "prks.search_phrase(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_phrase(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT ((' '::text || btrim(regexp_replace(prks.search_norm(s), '[^[:alnum:]]+'::text, ' '::text, 'g'::text))) || ' '::text);\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
+    "prks.search_phrases(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_phrases(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (prks.search_phrase(s) ||\n         CASE\n             WHEN (strpos(prks.search_fold(s), 'đ'::text) > 0) THEN ('\n'::text || prks.search_phrase(prks.search_dj(s)))\n             ELSE ''::text\n         END);\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
     "prks.search_spellings(text)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.search_spellings(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (prks.search_norm(s) ||\n         CASE\n             WHEN (strpos(prks.search_fold(s), 'đ'::text) > 0) THEN ('\n'::text || prks.search_norm(prks.search_dj(s)))\n             ELSE ''::text\n         END);\nEND\n",
       "parallel": "s",
@@ -68,6 +92,12 @@
     },
     "prks.search_token(text)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.search_token(t text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT regexp_replace(prks.search_norm(t), '[[:punct:]]+'::text, ''::text, 'g'::text) AS regexp_replace;\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
+    "prks.search_unbroken(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_unbroken(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT replace(regexp_replace(s, (('([[:alpha:]])[-‐'::text || chr(173)) || '][ \\t\\r]*\\n[[:space:]]*([[:lower:]])'::text), '\\1\\2'::text, 'g'::text), chr(173), ''::text) AS replace;\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -90,14 +120,26 @@
       "strict": true,
       "volatility": "i"
     },
-    "prks.work_search_doc(text,text,text,text,text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_doc(title text, people text, author_text text, abstract text, notes text)\n RETURNS tsvector\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (((setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(title, 50000))), 'A'::\"char\") || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(((people || ' '::text) || author_text), 50000))), 'B'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(abstract, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(notes, 50000))), 'D'::\"char\"));\nEND\n",
+    "prks.work_details(text,text,text,text,text,text,text,text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_details(subtitle text, journal text, publisher text, location text, year text, isbn text, doi text, tags text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE\nBEGIN ATOMIC\n SELECT \"left\"(concat_ws('\n'::text, NULLIF(work_details.subtitle, ''::text), NULLIF(work_details.journal, ''::text), NULLIF(work_details.publisher, ''::text), NULLIF(work_details.location, ''::text), NULLIF(work_details.year, ''::text), NULLIF(work_details.isbn, ''::text), NULLIF(NULLIF(replace(work_details.isbn, '-'::text, ''::text), work_details.isbn), ''::text), NULLIF(bare.name, ''::text), NULLIF(NULLIF(translate(bare.name, '-_'::text, '  '::text), bare.name), ''::text), NULLIF(work_details.tags, ''::text)), 50000) AS \"left\"\n    FROM ( SELECT regexp_replace(work_details.doi, '^\\s*(https?://(dx\\.)?doi\\.org/|doi:\\s*)'::text, ''::text, 'i'::text) AS name) bare;\nEND\n",
+      "parallel": "s",
+      "strict": false,
+      "volatility": "i"
+    },
+    "prks.work_search_doc(text,text,text,text,text,text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_doc(title text, people text, author_text text, details text, abstract text, notes text)\n RETURNS tsvector\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT ((((setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(title, 50000))), 'A'::\"char\") || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(((people || ' '::text) || author_text), 50000))), 'B'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(details)), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(abstract, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(notes, 50000))), 'D'::\"char\"));\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
     },
-    "prks.work_search_text(text,text,text,text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_text(title text, author_text text, abstract text, notes text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT prks.search_norm(prks.search_words(concat_ws(' '::text, NULLIF(title, ''::text), NULLIF(author_text, ''::text), NULLIF(abstract, ''::text), NULLIF(notes, ''::text)))) AS search_norm;\nEND\n",
+    "prks.work_search_phrases(text,text,text,text,text,text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_phrases(title text, people text, author_text text, details text, abstract text, notes text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT COALESCE(string_agg(prks.search_phrases(parts.part), '\n'::text ORDER BY parts.i), ''::text) AS \"coalesce\"\n    FROM unnest(((ARRAY[work_search_phrases.title, work_search_phrases.author_text, work_search_phrases.abstract, work_search_phrases.notes] || string_to_array(work_search_phrases.people, '\n'::text)) || string_to_array(work_search_phrases.details, '\n'::text))) WITH ORDINALITY parts(part, i)\n   WHERE (parts.part <> ''::text);\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
+    "prks.work_search_text(text,text,text,text,text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_text(title text, author_text text, details text, abstract text, notes text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT prks.search_norm(prks.search_words(concat_ws(' '::text, NULLIF(title, ''::text), NULLIF(author_text, ''::text), NULLIF(details, ''::text), NULLIF(abstract, ''::text), NULLIF(notes, ''::text)))) AS search_norm;\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -229,6 +271,12 @@
           "type": "tsvector"
         },
         {
+          "default": "''::text",
+          "name": "phrases",
+          "not_null": true,
+          "type": "text"
+        },
+        {
           "default": "now()",
           "name": "updated_at",
           "not_null": true,
@@ -243,6 +291,7 @@
         "asset_text_extractor_version_check": "CHECK (extractor_version > 0)",
         "asset_text_extractor_version_not_null": "NOT NULL extractor_version",
         "asset_text_library_id_not_null": "NOT NULL library_id",
+        "asset_text_phrases_not_null": "NOT NULL phrases",
         "asset_text_pkey": "PRIMARY KEY (asset_id, content_sha256)",
         "asset_text_status_check": "CHECK (status = ANY (ARRAY['indexed'::text, 'empty'::text, 'failed'::text]))",
         "asset_text_status_not_null": "NOT NULL status",
@@ -451,7 +500,19 @@
           "type": "text"
         },
         {
+          "default": "''::text",
+          "name": "details_norm",
+          "not_null": true,
+          "type": "text"
+        },
+        {
           "name": "text_norm",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "phrases",
           "not_null": true,
           "type": "text"
         },
@@ -463,9 +524,11 @@
         }
       ],
       "constraints": {
+        "work_search_details_norm_not_null": "NOT NULL details_norm",
         "work_search_doc_not_null": "NOT NULL doc",
         "work_search_library_id_not_null": "NOT NULL library_id",
         "work_search_people_norm_not_null": "NOT NULL people_norm",
+        "work_search_phrases_not_null": "NOT NULL phrases",
         "work_search_pkey": "PRIMARY KEY (work_id)",
         "work_search_text_norm_not_null": "NOT NULL text_norm",
         "work_search_title_norm_not_null": "NOT NULL title_norm",

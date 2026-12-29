@@ -937,7 +937,7 @@ ALTER TEXT SEARCH CONFIGURATION prks.prks_search
 
 Every token type that can hold a non-ASCII letter is mapped, those that mix
 letters and digits included, so `cafe2026` finds `café2026`. Each of a Work's
-four weighted inputs (title; people and author text; abstract; Research
+five weighted inputs (title; people and author text; details; abstract; Research
 Note) contributes only its first 50000 characters to its `doc`: PostgreSQL refuses a `tsvector` over 1 MB, and a longer note
 would otherwise fail the command that saved it. The full text stays in
 `text_norm`, which the infix fallback searches.
@@ -1015,10 +1015,12 @@ would otherwise fail the command that saved it. The full text stays in
 CREATE TABLE derived.work_search (
   library_id text NOT NULL,
   work_id    text PRIMARY KEY,
-  doc        tsvector NOT NULL,      -- title A, people/author text B, abstract C, notes D
+  doc        tsvector NOT NULL,      -- title A, people/author text B, details and abstract C, notes D
   title_norm text NOT NULL,          -- search_spellings(title) for trigram matching
   people_norm text NOT NULL,
-  text_norm  text NOT NULL,          -- search_norm(search_words(title, author text, abstract, notes))
+  details_norm text NOT NULL,        -- search_spellings(work_details): journal, publisher, place, year, ISBN, DOI, Tags
+  text_norm  text NOT NULL,          -- search_norm(search_words(title, author text, details, abstract, notes))
+  phrases    text NOT NULL,          -- the words of each input in order, one line per input
   updated_at timestamptz NOT NULL
 );
 CREATE INDEX work_search_doc  ON derived.work_search USING gin (doc);
@@ -1027,7 +1029,8 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
 ```
 
 - Every command that changes an input of a Work's row (its title, author
-  text, abstract or notes, or the name of a person linked to it) refreshes
+  text, details, abstract or notes, the name of a person linked to it, or a
+  Tag it has) refreshes
   that row **in the same transaction**, so metadata search is never stale,
   This is the one place where a
   command writes `derived`. The row is still derived: `prks admin
@@ -1069,9 +1072,19 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   before it collects the linked Works. Whichever runs second either waits
   and then reads the other's committed links or name (READ COMMITTED), or
   gets `40001` and is retried (SERIALIZABLE), so every linked Work ends
-  with the new name.
+  with the new name. The `tags` row orders a Tag's alias change, merge and
+  delete against a new link in the same way.
+- **Phrases.** Words in quotation marks are found only in this order and as
+  whole words. Every word of the query still finds and ranks the candidates;
+  then `phrases` must hold each phrase (`prks.phrase_patterns`). Python only
+  finds the pairs of marks. Case, accents, punctuation and line breaks do not
+  count, and no phrase runs from one input into the next. A word that a PDF
+  breaks at a line end is put together first (`prks.search_unbroken`). A
+  `tsvector` position ends at 16383, so it cannot decide a phrase in a long PDF.
+- **Where a result matched.** `GET /api/search` names, for each Work, the
+  fields that hold the words its title and credits do not (`matches`).
 - PDF text lives in `derived.asset_text(asset_id, content_sha256,
-  extractor_version, status, truncated, text, doc tsvector)`, filled by the
+  extractor_version, status, truncated, text, doc tsvector, phrases)`, filled by the
   `text.extract` job (§12.1). It is keyed by Asset and by the content hash, so
   a new working object (PG14) is a new extraction, and a stale row can never
   be served for new bytes. `text.extract` locks the Asset row `FOR SHARE`
