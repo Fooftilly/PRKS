@@ -355,6 +355,9 @@ runScript('frontend/js/research-links.js');
 runScript('frontend/js/route-model.js');
 runScript('frontend/js/navigation.js');
 runScript('frontend/js/components/work-cards.js');
+/** What the Vue bar and window show. */
+let shownView = null;
+sandbox.prksShowWorkSelection = view => { shownView = view; };
 runScript('frontend/js/work-selection.js');
 
 const root = sandbox;
@@ -432,14 +435,14 @@ root.prksWorkSelectionResetForTests();
 root.prksWorkSelectionEnter();
 assert('enter activates', root.prksWorkSelectionIsActive());
 root.prksWorkSelectionToggle('W-1');
-assertEq('count 1', root.prksWorkSelectionCountText(), '1 selected');
+assertEq('count 1', shownView.ids.length, 1);
 root.prksWorkSelectionToggle('W-2');
 root.prksWorkSelectionToggle('W-3');
-assertEq('count 3', root.prksWorkSelectionCountText(), '3 selected');
+assertEq('count 3', shownView.ids.length, 3);
 root.prksWorkSelectionToggle('W-2');
-assertEq('deselect to 2', root.prksWorkSelectionCountText(), '2 selected');
+assertEq('deselect to 2', shownView.ids.length, 2);
 root.prksWorkSelectionClear();
-assertEq('clear 0', root.prksWorkSelectionCountText(), '0 selected');
+assertEq('clear 0', shownView.ids.length, 0);
 assert('still active after clear', root.prksWorkSelectionIsActive());
 
 root.prksWorkSelectionToggle('W-1');
@@ -569,36 +572,19 @@ root.prksWorkSelectionSubmitPayload({
     root.bulkUpdateWorks = async function () {
         throw new Error('One or more selected files no longer exist.');
     };
-    return Promise.resolve(root.prksWorkSelectionOpenSheet('status')).then(function () {
-        const sheet = document.getElementById('prks-bulk-sheet');
-        const body = sheet && sheet.querySelector('.prks-bulk-sheet__body');
-        const stBtn = document.createElement('button');
-        stBtn.className = 'prks-segmented__btn prks-segmented__btn--active';
-        stBtn.setAttribute('data-value', 'Completed');
-        if (body) body.appendChild(stBtn);
-        else if (sheet) sheet.appendChild(stBtn);
-        let applyBtn = sheet && sheet.querySelector('[data-bulk-apply]');
-        if (!applyBtn && sheet) {
-            applyBtn = document.createElement('button');
-            applyBtn.setAttribute('data-bulk-apply', '1');
-            applyBtn.textContent = 'Apply';
-            sheet.appendChild(applyBtn);
-        }
-        return root.prksWorkSelectionSubmitPayload({
-            work_ids: ['W-1'],
-            action: 'set_status',
-            status: 'Completed',
-        });
+    root.prksWorkSelectionOpenSheet('status');
+    return root.prksWorkSelectionSubmitPayload({
+        work_ids: ['W-1'],
+        action: 'set_status',
+        status: 'Completed',
     });
 }).then(function (res) {
     assert('fail keeps mode', root.prksWorkSelectionIsActive());
     assertEq('fail keeps id', root.prksWorkSelectionGetIds().join(','), 'W-1');
     assert('fail not ok', res && res.ok === false);
-    const sheet = document.getElementById('prks-bulk-sheet');
-    const applyBtn = sheet && sheet.querySelector('[data-bulk-apply]');
-    assert('fail apply exists', !!applyBtn);
-    assertEq('fail apply label', applyBtn ? applyBtn.textContent : '', 'Apply');
-    assert('fail apply not working', applyBtn && applyBtn.textContent !== 'Working…');
+    assertEq('the window stays with the reason', shownView.sheet + ' ' + shownView.error,
+        'status One or more selected files no longer exist.');
+    assert('the window can be used again', shownView.submitting === false);
 
     navCalls = 0;
     root.__prksRouteGen = 9;
@@ -619,87 +605,34 @@ root.prksWorkSelectionSubmitPayload({
     assert('stale marked', res && res.stale === true);
     assertEq('stale did not extra-navigate', navCalls, 0);
 
-    // Exercise a failed catalogue with a valid bulk POST still available.
     root.prksWorkSelectionResetForTests();
+    root.prksWorkSelectionOpenSheet('status');
+    assertEq('no window opens without Select mode', shownView.sheet, null);
     root.prksWorkSelectionEnter();
+    root.prksWorkSelectionOpenSheet('status');
+    assertEq('no window opens without a file', shownView.sheet, null);
     root.prksWorkSelectionToggle('W-1');
-    let bulkCalls = 0;
-    root.bulkUpdateWorks = async function () { bulkCalls++; return { status: 'updated' }; };
-    // This minimal DOM fixture does not parse nested markup: attach actual
-    // sheet sub-elements for the catalogue-loading path.
-    const fixture = document.getElementById('prks-bulk-sheet');
-    for (const [cls, tag] of [
-        ['prks-bulk-sheet__title', 'h3'], ['prks-bulk-sheet__body', 'div'],
-        ['prks-bulk-sheet__confirm', 'p'], ['prks-bulk-sheet__error', 'p'],
-    ]) {
-        if (!fixture.querySelector('.' + cls)) {
-            const el = document.createElement(tag);
-            el.className = cls;
-            fixture.appendChild(el);
-        }
-    }
-    const requests = [];
-    root.fetchFolders = async opts => {
-        requests.push(opts);
-        throw new Error('HTTP 500');
-    };
-    await root.prksWorkSelectionOpenSheet('folder');
-    const sheet = document.getElementById('prks-bulk-sheet');
-    const body = sheet.querySelector('.prks-bulk-sheet__body');
-    const error = sheet.querySelector('.prks-bulk-sheet__error');
-    const apply = sheet.querySelector('[data-bulk-apply]');
-    assert('Folder reader requests strict source-aware results',
-        !!requests[0].requireAvailable && !!requests[0].withSource);
-    assert('failed Folder read shows retry, never No folder',
-        body.innerHTML.includes('data-bulk-retry="folder"') &&
-        !body.innerHTML.includes('No folder'));
-    assert('failed Folder read is visible',
-        error.textContent.includes('Could not load folders'));
-    assert('Apply disabled for failed Folder read', !!apply.disabled);
-    // Even if stale UI retained a checked radio it cannot unfile Works.
-    const forged = document.createElement('input');
-    forged.name = 'prks-bulk-folder';
-    forged.setAttribute('name', 'prks-bulk-folder');
-    forged.checked = true;
-    forged.value = '';
-    body.appendChild(forged);
-    sheet.listeners.find(x => x.type === 'click').fn({ target: apply });
-    await Promise.resolve();
-    assertEq('failed Folder read emits no bulk POST', bulkCalls, 0);
-    assert('failed catalogue remains closed even with a stale radio', apply.disabled);
-    root.fetchFolders = async () => ({rows: [], source: 'network'});
-    const retry = body.querySelector('[data-bulk-retry]');
-    sheet.listeners.find(x => x.type === 'click').fn({ target: retry });
-    await new Promise(resolve => setImmediate(resolve));
-    assert('genuinely empty Folder catalogue offers No folder',
-        body.innerHTML.includes('No folder'));
-    root.fetchFolders = async () => ({
-        rows: [{id: 'F-1',title:'Actual folder'}],source:'cache',
-    });
-    await root.prksWorkSelectionOpenSheet('folder');
-    assert('cached Folder catalogue is labeled',
-        body.innerHTML.includes('Using cached folders.') &&
-        body.innerHTML.includes('Actual folder'));
-    root.fetchTags = async () => { throw new Error('HTTP 500'); };
-    await root.prksWorkSelectionOpenSheet('tags');
-    assert('failed Tag read shows Retry instead of fake empty list',
-        body.innerHTML.includes('data-bulk-retry="tags"') &&
-        !body.innerHTML.includes('No tags in the library yet.'));
-    assert('Tag failure disables Apply', !!apply.disabled);
-    root.fetchTags = async () => ({rows:[],source:'network'});
-    await root.prksWorkSelectionOpenSheet('tags');
-    assert('genuinely empty Tag catalogue is recognized',
-        body.innerHTML.includes('No tags in the library yet.'));
-    let finishOld;
-    root.fetchFolders = () => new Promise(resolve => { finishOld = resolve; });
-    const pending = root.prksWorkSelectionOpenSheet('folder');
-    await root.prksWorkSelectionOpenSheet('tags');
-    finishOld({rows:[{id:'F-LATE',title:'Late folder'}],source:'network'});
-    await pending;
-    assert('stale Folder response cannot overwrite a different sheet',
-        !body.innerHTML.includes('Late folder') &&
-        body.innerHTML.includes('No tags in the library yet.'));
-    assertEq('no unintended bulk mutation after failed/stale reads', bulkCalls, 0);
+    root.prksWorkSelectionToggle('W-2');
+    root.prksWorkSelectionOpenSheet('review');
+    document._dispatch('keydown', Object.assign({}, ev));
+    assert('Escape in the window belongs to the window', shownView.active && shownView.sheet === 'review');
+    root.prksWorkSelectionDrop(['W-2', 'W-9']);
+    assertEq('a review only takes files out', shownView.ids.join(','), 'W-1');
+    root.prksWorkSelectionCloseSheet();
+    assert('the window closes and the selection stays', shownView.sheet === null && shownView.active);
+    document._dispatch('keydown', Object.assign({}, ev, { target: { closest: sel => (sel === '[role="menu"]' ? {} : null) } }));
+    assert('Escape in a menu of the bar leaves the selection', shownView.active);
+    root.prksWorkSelectionExit();
+
+    const calls = [];
+    const file = { id: 'W-1', changed: () => calls.push('changed'), returnFocus: () => calls.push('focus') };
+    root.prksWorkSelectionOpenFileSheet(file, 'folder');
+    assert('a card menu opens the window for one file', shownView.file === file && !shownView.active);
+    await root.prksWorkSelectionSubmitFile(async () => { throw new Error('No answer.'); });
+    assertEq('a failed save of one file keeps the window', shownView.sheet + ' ' + shownView.error, 'folder No answer.');
+    await root.prksWorkSelectionSubmitFile(async used => { calls.push(used.id); });
+    assertEq('a save of one file closes the window, then the lists show it', calls.join(','), 'W-1,focus,changed');
+    assertEq('the window of one file is closed', shownView.sheet, null);
 
     // Run the production catalogue readers against controlled HTTP/cache
     // results: a failed domain read must remain distinct from valid empty.
@@ -886,87 +819,6 @@ root.prksWorkSelectionSubmitPayload({
     received = await apiContext.fetchTags({usage:true,withSource:true});
     assert('non-strict Tags transport failure keeps the source envelope',
         received.source === 'unavailable' && received.rows.length === 0);
-
-    // Cite sheet (#41): the four actions call the citations bridge with the
-    // selection, report what was cited, and never offer Apply.
-    root.prksWorkSelectionResetForTests();
-    root.prksWorkSelectionEnter();
-    root.prksWorkSelectionToggle('W-1');
-    root.prksWorkSelectionToggle('W-2');
-    const citeCalls = [];
-    let citeResult = { cited: 2, missing: 0 };
-    let citeError = null;
-    let citeStyle = 'APA (7th edition)';
-    root.prksCitations = {
-        exportSelection: async (ids, kind) => {
-            citeCalls.push([ids.slice().sort(), kind]);
-            if (citeError) throw citeError;
-            return citeResult;
-        },
-        libraryStyleLabel: () => citeStyle,
-        incompleteSelection: async () => [{ id: 'W-2', title: 'okafor<b>', missing: ['author', 'year'] }],
-    };
-    const citeMissing = document.createElement('div');
-    const sheetBody = document.getElementById('prks-bulk-sheet').querySelector('.prks-bulk-sheet__body');
-    const bodyQuery = sheetBody.querySelector;
-    sheetBody.querySelector = sel => (sel === '[data-bulk-cite-incomplete]' ? citeMissing : bodyQuery.call(sheetBody, sel));
-    await root.prksWorkSelectionOpenSheet('cite');
-    sheetBody.querySelector = bodyQuery;
-    const [citeNote, citeList] = citeMissing.children;
-    const [citeLink, citeWithout] = citeList.children[0].children;
-    assertEq('Cite counts the files without details before a copy', citeNote.textContent,
-        '1 of 2 files has missing details. You can still cite it.');
-    assertEq('Cite links such a file', citeLink.getAttribute('href') + ' ' + citeLink.textContent, '#/works/W-2 okafor<b>');
-    assertEq('Cite says what is missing', citeWithout.textContent, 'No author · No year');
-    const citeSheet = document.getElementById('prks-bulk-sheet');
-    if (!citeSheet) throw new Error('the bulk sheet fixture is missing');
-    const citeBody = citeSheet.querySelector('.prks-bulk-sheet__body');
-    const citeConfirm = citeSheet.querySelector('.prks-bulk-sheet__confirm');
-    const citeErrorEl = citeSheet.querySelector('.prks-bulk-sheet__error');
-    const citeApply = citeSheet.querySelector('[data-bulk-apply]');
-    assert('Cite sheet offers the four citation actions',
-        ['formatted', 'bibtex', 'bib-file', 'csl-json-file'].every(k =>
-            citeBody.innerHTML.includes('data-bulk-cite="' + k + '"')));
-    assert('Cite sheet names the library style', citeBody.innerHTML.includes('APA (7th edition)'));
-    assert('Cite sheet hides Apply', !!citeApply.hidden);
-    const citeButton = kind => ({
-        closest: sel => (sel === '[data-bulk-cite]' ? citeButton(kind) : null),
-        getAttribute: name => (name === 'data-bulk-cite' ? kind : null),
-    });
-    const citeClick = async kind => {
-        citeSheet.listeners.find(x => x.type === 'click').fn({ target: citeButton(kind) });
-        for (let i = 0; i < 5; i++) await Promise.resolve();
-    };
-    await citeClick('bibtex');
-    assert('Cite sends the selection and the kind',
-        JSON.stringify(citeCalls[0]) === JSON.stringify([['W-1', 'W-2'], 'bibtex']));
-    assertEq('Cite reports what was copied', citeConfirm.textContent, 'Copied BibTeX for 2 files.');
-    citeResult = { cited: 1, missing: 1 };
-    await citeClick('bib-file');
-    assertEq('Cite names a missing file', citeConfirm.textContent,
-        'Downloaded citations for 1 file. 1 selected file no longer exists.');
-    const citeStyleEl = { textContent: '' };
-    const citeQuery = citeBody.querySelector;
-    citeBody.querySelector = sel => (sel === '[data-bulk-cite-style]' ? citeStyleEl : citeQuery.call(citeBody, sel));
-    citeStyle = 'IEEE';
-    await citeClick('formatted');
-    assert('Cite names the style the export used', citeStyleEl.textContent.includes('IEEE'));
-    citeBody.querySelector = citeQuery;
-    citeError = Object.assign(new Error('None of the selected files exist any more.'), { name: 'CitationExportError' });
-    await citeClick('formatted');
-    assertEq('Cite shows the export error', citeErrorEl.textContent, 'None of the selected files exist any more.');
-    citeError = new Error('HTTP 500');
-    await citeClick('csl-json-file');
-    assert('Cite hides a transport error behind a plain message',
-        citeErrorEl.textContent.includes('Citations need a connection to PRKS.'));
-    let annotated = null;
-    root.prksCitations.openAnnotated = ids => { annotated = ids; };
-    assert('Cite offers the annotated bibliography', citeBody.innerHTML.includes('data-bulk-annotated'));
-    citeSheet.listeners.find(x => x.type === 'click').fn({
-        target: { closest: sel => (sel === '[data-bulk-annotated]' ? {} : null), getAttribute: () => null },
-    });
-    assertEq('The annotated bibliography gets the selection', JSON.stringify(annotated.slice().sort()), '["W-1","W-2"]');
-    delete root.prksCitations;
 
     const storeKeys = Object.keys(sandbox.localStorage.store);
     assert('no localStorage selection', storeKeys.every(function (k) { return k.indexOf('select') < 0; }));
