@@ -53,6 +53,8 @@ interface Held {
   readonly pins: readonly Pin[]
   /** The change of the server's list that this copy holds. */
   readonly changedAt: string
+  /** Another one after each answer and each new name: a request that began before it can hold an older list. */
+  readonly stamp: string
 }
 
 export interface OwnPins {
@@ -70,7 +72,7 @@ export interface OwnPins {
   icon(place: PinPlace): string
 }
 
-const EMPTY: Held = { pins: [], changedAt: '' }
+const EMPTY: Held = { pins: [], changedAt: '', stamp: '' }
 
 /** What the sidebar and the pin buttons show. */
 export const pinned = shallowRef<readonly Pin[]>([])
@@ -93,6 +95,7 @@ function readHeld(value: unknown): Held {
   return {
     pins: Array.isArray(value.pins) ? value.pins.filter(isPin) : [],
     changedAt: typeof value.changedAt === 'string' ? value.changedAt : '',
+    stamp: typeof value.stamp === 'string' ? value.stamp : '',
   }
 }
 
@@ -167,7 +170,8 @@ export function registerPins(target: Window): () => void {
     for (const listener of listeners) listener()
   }
 
-  function write(held: Held): void {
+  function write(next: Omit<Held, 'stamp'>): void {
+    const held = { ...next, stamp: newRequestId() }
     unstored = storage.write(STORE_NAME, held) ? null : { account: account(), held }
     show()
   }
@@ -177,10 +181,15 @@ export function registerPins(target: Window): () => void {
     return typeof value === 'string' ? value : null
   }
 
-  function take(answer: Pins, sent: readonly PinChange[]): void {
+  let again = false
+
+  function take(answer: Pins, sent: readonly PinChange[], stamp: string): void {
     const now = read()
-    // Another tab can hold a later list than the answer to this one.
-    if (answer.changed_at >= now.changedAt) write({ pins: answer.pins, changedAt: answer.changed_at })
+    if (now.stamp !== stamp) {
+      // `changed_at` does not tell that a record was deleted or renamed, so only a new answer can.
+      again = true
+      if (sent.length) write({ ...now, pins: sent.reduce(applied, now.pins) })
+    } else if (answer.changed_at >= now.changedAt) write({ pins: answer.pins, changedAt: answer.changed_at })
     dropChanges(sent)
   }
 
@@ -192,7 +201,6 @@ export function registerPins(target: Window): () => void {
     })
   }
 
-  let again = false
   /** True when the server answered. */
   async function sync(): Promise<boolean> {
     const key = storage.key()
@@ -206,6 +214,7 @@ export function registerPins(target: Window): () => void {
     const ready = stop < 0 ? held : held.slice(0, stop)
     const sent = ready.slice(0, PINS_MAX)
     if (sent.length < ready.length) again = true
+    const { stamp } = read()
     try {
       const answer = sent.length
         ? await sendPinChanges({
@@ -216,7 +225,7 @@ export function registerPins(target: Window): () => void {
         : await fetchPins()
       // Another tab can sign in as somebody else while this one still shows the first account.
       if (storage.key() !== key || answer.user_id !== user) return false
-      take(answer, sent)
+      take(answer, sent, stamp)
       if ('full' in answer) tellFull(answer as PinsUpdated, sent)
       return true
     } catch (error) {

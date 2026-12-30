@@ -233,6 +233,26 @@ describe('the pinned places of an account', () => {
     expect(ids()).toEqual(['F-1', 'W-1', 'F-2'])
   })
 
+  it('takes no answer from before another tab read the list, and reads it again', async () => {
+    let reply!: () => void
+    const old = structuredClone(server)
+    answer = () => new Promise((resolve) => { reply = () => resolve(Response.json(old)) })
+    goOnline('online')
+    await settled()
+    // The folder was deleted and the file renamed: the pin list itself did not change.
+    server = { ...server, pins: [place('work', 'W-1', 'New name')] }
+    const name = Object.keys(localStorage).find((key) => key.startsWith('prks.pins.v1:'))!
+    localStorage.setItem(name, JSON.stringify({ ...JSON.parse(localStorage.getItem(name)!), pins: server.pins, stamp: 'other' }))
+    offline()
+    reply()
+    await settled()
+    expect(pinned.value).toEqual(server.pins)
+    answer = () => Response.json(server)
+    goOnline('online')
+    await settled()
+    expect(pinned.value).toEqual(server.pins)
+  })
+
   it('takes no older list, and no list of another account', async () => {
     server = { ...server, pins: [], changed_at: at(0) }
     goOnline('online')
