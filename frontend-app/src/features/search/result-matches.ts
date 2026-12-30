@@ -1,6 +1,7 @@
 import { t, type PlainMessageKey } from '../../i18n'
 import type { SearchMatch } from '../../api/generated/openapi'
 import { keyHas, nameFilterKey } from '../name-filter'
+import { parseBangs } from './bangs'
 import type { SearchResultRow } from './types'
 
 type Named = Exclude<SearchMatch['field'], 'abstract' | 'notes' | 'pdf'>
@@ -34,7 +35,7 @@ export interface MatchFact {
 
 /** `text` in parts: each run of words that hold a word of the search is one hit. */
 export function matchParts(text: string, query: string): MatchPart[] {
-  const wanted = query.split(/[\s\-_\p{P}]+/u).map(nameFilterKey).filter(Boolean)
+  const wanted = query.split(/[\s\-_\p{P}\p{S}]+/u).map(nameFilterKey).filter(Boolean)
   const parts: { text: string, hit: boolean }[] = []
   for (const piece of text.split(/([^\p{L}\p{N}\p{M}]+)/u).filter(Boolean)) {
     const word = /[\p{L}\p{N}]/u.test(piece)
@@ -56,7 +57,7 @@ export function searchMatches(work: SearchResultRow, query: string): MatchFact[]
     if (field in PLACES) return [{ label: t(PLACES[field as keyof typeof PLACES]), parts: [] }]
     if (!(field in LABELS) || !text) return []
     const value = alias ? t('search.match.alias', { name: text, alias }) : text
-    const parts = matchParts(value, query)
+    const parts = matchParts(value, parseBangs(query).text)
     // An ISBN is also found by its digits written together, which run over its groups.
     if (field === 'isbn' && !parts.some((part) => part.hit)) return [{ label: t(LABELS.isbn), parts: [{ text: value, hit: true }] }]
     return [{ label: t(LABELS[field as Named]), parts }]

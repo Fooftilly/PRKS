@@ -175,6 +175,9 @@
         'CREATE_PASSAGE',
         'SET_PASSAGE_FIELDS',
         'DELETE_PASSAGE',
+        'CREATE_NOTE',
+        'SET_NOTE_FIELD',
+        'DELETE_NOTE',
     ]);
 
     /* Bounds the ledger long before text/CRDT operations exist. A payload this
@@ -1112,6 +1115,11 @@
                 return utf8ByteLength(JSON.stringify(payload.annotation)) <= PDF_ANNOTATION_PAYLOAD_BYTES;
             }
         }
+        if ((operation === 'CREATE_NOTE' && typeof payload.text === 'string') ||
+            (operation === 'SET_NOTE_FIELD' && payload.field === 'text' && typeof payload.value === 'string')) {
+            const text = operation === 'CREATE_NOTE' ? payload.text : payload.value;
+            return utf8ByteLength(String(text)) <= WORK_RESEARCH_NOTE_BYTES;
+        }
         if (operation === 'CREATE_PASSAGE') return jsonByteLength(payload) <= PASSAGE_PAYLOAD_BYTES;
         if (PROJECT_RECORD_OPERATIONS.indexOf(operation) !== -1) {
             return jsonByteLength(payload) <= PROJECT_RECORD_PAYLOAD_BYTES;
@@ -1154,6 +1162,8 @@
     const charsRule = max => Object.freeze({ max, unit: 'chars', read: 'strip', required: false, plain: false });
     /** @type {(max: number) => PrksFieldRule} */
     const rawBytesRule = max => Object.freeze({ max, unit: 'bytes', read: 'raw', required: false, plain: false });
+    /** Markdown that the server checks as research text. @type {(max: number) => PrksFieldRule} */
+    const noteTextRule = max => Object.freeze({ max, unit: 'bytes', read: 'raw', required: false, plain: true });
     /** @type {(max: number, read: PrksFieldRule['read']) => PrksFieldRule} */
     const nameRule = (max, read) => Object.freeze({ max, unit: 'chars', read, required: true, plain: true });
     /** @type {(max: number, plain: boolean) => PrksFieldRule} */
@@ -1178,6 +1188,7 @@
             statement: nameRule(2000, 'words'), notes: textRule(100000, true), resolution: textRule(100000, true),
         },
         'project-link': { locator: lineRule(100), note: textRule(20000, true) },
+        note: { title: lineRule(240), text: noteTextRule(WORK_RESEARCH_NOTE_BYTES) },
         work: {
             title: bytesRule(64 * 1024), abstract: bytesRule(1024 * 1024), author_text: bytesRule(64 * 1024),
             year: charsRule(50), published_date: charsRule(40), thumb_url: rawBytesRule(2048),
@@ -1196,6 +1207,7 @@
         CREATE_PROJECT: 'project', SET_PROJECT_FIELDS: 'project',
         CREATE_PROJECT_QUESTION: 'project-question', SET_PROJECT_QUESTION_FIELDS: 'project-question',
         CREATE_PROJECT_LINK: 'project-link', SET_PROJECT_LINK_FIELDS: 'project-link',
+        CREATE_NOTE: 'note', SET_NOTE_FIELD: 'note',
         CREATE_WORK: 'work',
     });
 
@@ -1751,6 +1763,7 @@
         SET_WORK_SOURCE: Object.freeze(['SOURCE_REVISION_CONFLICT']),
         SET_WORK_RESEARCH_NOTE: Object.freeze(['REVISION_CONFLICT']),
         SET_WORK_PRIVATE_NOTE: Object.freeze(['REVISION_CONFLICT']),
+        SET_NOTE_FIELD: Object.freeze(['REVISION_CONFLICT']),
         SET_PROJECT_FIELDS: Object.freeze(['REVISION_CONFLICT']),
         SET_PROJECT_QUESTION_FIELDS: Object.freeze(['REVISION_CONFLICT']),
         SET_PROJECT_LINK_FIELDS: Object.freeze(['REVISION_CONFLICT']),
@@ -4834,6 +4847,121 @@
                 });
         }
 
+        /* ---- Notes: construction, title, text, deletion ---- */
+
+        /** The server refuses a lone surrogate, so none is queued.
+         * @param {string} text */
+        const wellFormedText = text => text.replace(/\p{Surrogate}/gu, '\ufffd');
+
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} noteId
+         * @returns {PrksStoredOperation[]}
+         */
+        const operationsNamingNote = (rows, noteId) => rows.filter(row => row.status !== STATUS_ACKNOWLEDGED &&
+            row.entity_type === 'note' && row.entity_id === noteId);
+
+        /**
+         * @param {unknown} fields
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        function createNote(fields) {
+            const src = isPlainObject(fields) ? fields : {};
+            const title = serverReading(wellFormedText(String(src.title == null ? '' : src.title)), 'words');
+            const text = wellFormedText(String(src.text == null ? '' : src.text));
+            return runIntent(async (request, setResult) => {
+                setResult(await insertEnvelopeIn(request, {
+                    operation: 'CREATE_NOTE', entity_type: 'note', entity_id: generateEntityId('N', uuid),
+                    payload: { title, text }, base_revision: null,
+                }, null));
+            });
+        }
+
+        /**
+         * One Save of the title or the text. It replaces only a change that was
+         * never sent; `null` when the note already holds the value.
+         * @param {unknown} noteId
+         * @param {unknown} field
+         * @param {unknown} value
+         * @param {PrksObservedField} observed
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
+        function saveNoteField(noteId, field, value, observed) {
+            if (!isNonBlankString(noteId) || (field !== 'title' && field !== 'text') || typeof value !== 'string') {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid note save.'));
+            }
+            if (!isPlainObject(observed) || typeof observed.value !== 'string' ||
+                !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
+                return Promise.reject(localStoreError('invalid_base', 'Invalid observed note state.'));
+            }
+            const stored = (/** @type {string} */ raw) =>
+                field === 'title' ? serverReading(wellFormedText(raw), 'words') : wellFormedText(raw);
+            const desired = stored(value);
+            if (field === 'text' && utf8ByteLength(desired) > WORK_RESEARCH_NOTE_BYTES) {
+                return Promise.reject(localStoreError('payload_too_large', 'Note exceeds byte limit.'));
+            }
+            return runIntent(async (request, setResult) => {
+                const mine = operationsNamingNote(await request(STORE_OPERATIONS, s => s.getAll()), noteId);
+                if (mine.some(row => row.operation === 'DELETE_NOTE' && row.status !== STATUS_CONFLICT)) {
+                    throw localStoreError('entity_deleted', 'This note is being deleted, so it cannot be edited.');
+                }
+                const createOp = creationDependency(mine, 'CREATE_NOTE', 'note', noteId,
+                    'This note could not be created on the server, so it cannot be edited.');
+                const active = mine.filter(row => row.operation === 'SET_NOTE_FIELD' && row.payload.field === field);
+                const existing = active[0];
+                if (active.length > 1 || (existing && (existing.status !== STATUS_PENDING || existing.attempt_count > 0))) {
+                    throw localStoreError('scope_busy', 'Note is syncing or needs resolution.');
+                }
+                if (existing) {
+                    if (existing.payload.value === desired) { setResult(existing); return; }
+                    await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
+                }
+                if (desired === stored(observed.value)) { setResult(null); return; }
+                setResult(await insertEnvelopeIn(request, {
+                    operation: 'SET_NOTE_FIELD', entity_type: 'note', entity_id: noteId,
+                    payload: { field, value: desired }, base_revision: observed.revision,
+                    depends_on: createOp ? [createOp.op_id] : [],
+                }, null));
+            });
+        }
+
+        /**
+         * Delete a Note; one the server never heard of folds away with its Project links.
+         * Only the creation must succeed first. An edit that was sent must only be
+         * answered: the family's `readyToSend` waits for it.
+         * @param {unknown} noteId
+         * @param {unknown} [label]
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
+        function deleteNote(noteId, label) {
+            if (!isNonBlankString(noteId)) return Promise.reject(localStoreError('invalid_envelope', 'Invalid note.'));
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const mine = operationsNamingNote(rows, noteId);
+                const already = mine.find(row => row.operation === 'DELETE_NOTE');
+                if (already && already.status !== STATUS_CONFLICT) { setResult(already); return; }
+                const creation = mine.find(row => row.operation === 'CREATE_NOTE');
+                if (creation && mine.every(neverApplied)) {
+                    await foldAwayWithLinks(request, rows, mine);
+                    setResult(null);
+                    return;
+                }
+                const waitFor = [];
+                for (const row of mine) {
+                    if (row.operation === 'CREATE_NOTE') {
+                        waitFor.push(row.op_id);
+                    } else if (row === already || (row.status === STATUS_PENDING && !row.attempt_count)) {
+                        await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                    }
+                }
+                if (already) request.conflictsChanged();
+                setResult(await insertEnvelopeIn(request, {
+                    operation: 'DELETE_NOTE', entity_type: 'note', entity_id: noteId, payload: {},
+                    base_revision: null, depends_on: waitFor,
+                }, deleteContext(label)));
+            });
+        }
+
         /* ---- Passages: capture, title, deletion ---- */
 
         /** @param {string} message @returns {Error} */
@@ -5254,7 +5382,7 @@
             work: ['CREATE_WORK', 'work'], person: ['CREATE_PERSON', 'person'],
             concept: ['CREATE_CONCEPT', 'concept'], position: ['CREATE_POSITION', 'position'],
             argument: ['CREATE_ARGUMENT', 'argument'], question: ['CREATE_PROJECT_QUESTION', 'project-question'],
-            passage: ['CREATE_PASSAGE', 'passage'],
+            passage: ['CREATE_PASSAGE', 'passage'], note: ['CREATE_NOTE', 'note'],
         });
 
         /** @param {PrksStoredOperation} row */
@@ -8458,6 +8586,7 @@
             createPosition: createPosition,
             savePositionFields: savePositionFields,
             deletePosition: deletePosition,
+            createNote, saveNoteField, deleteNote,
             createPassage, createPassageWithProjectLink, savePassageTitle, deletePassage,
             createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink, createProjectLinks, moveProjectLink,
             moveProjectLinks, settleLinkEditBase,

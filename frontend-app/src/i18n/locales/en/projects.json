@@ -63,7 +63,8 @@
     "position": "Position",
     "argument": "Argument",
     "question": "Question",
-    "passage": "Passage"
+    "passage": "Passage",
+    "note": "Note"
   },
   "detail": {
     "kicker": "Research Project",
