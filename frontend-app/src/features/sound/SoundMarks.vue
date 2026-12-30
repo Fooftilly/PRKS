@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, reactive, ref } from 'vue'
+import { nextTick, reactive, ref, watch } from 'vue'
 import { deleteMark, MarkChanged, newMarkId, saveMark, type Recording, type TimeMark } from '../../api/recordings'
 import { requestFailureText } from '../../api/failure-text'
 import PrksButton from '../../components/PrksButton.vue'
@@ -7,6 +7,7 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { newDomId } from '../../components/dom-id'
 import { t, type LiveText } from '../../i18n'
+import { useDetailEditLeave } from '../detail-edit-leave'
 import { clock, seconds } from '../places/place'
 import { dropMark, putMark } from './recordings'
 
@@ -30,6 +31,10 @@ const unsaved = ref<{ id: string; at_ms: number } | null>(null)
 const edit = reactive({ id: '', name: '', time: '', was: '', at: 0, revision: 0 })
 /** The mark that Undo makes again, under a new id: an old request must not reach it. */
 const deleted = ref<TimeMark | null>(null)
+
+const edited = () => !!edit.id && (edit.name !== edit.was || edit.time !== clock(edit.at / 1000))
+const leave = useDetailEditLeave(null, () => edited() || !!unsaved.value, () => t('sound.discardMark'))
+watch([edit, unsaved], leave.sync)
 
 const nameOf = (mark: TimeMark) => mark.name || t('sound.unnamed')
 
