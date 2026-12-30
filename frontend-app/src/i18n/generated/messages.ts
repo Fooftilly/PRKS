@@ -1634,11 +1634,15 @@ export interface MessageParams {
   'people.discardMessage': never
   'people.index.empty': never
   'people.index.filter': never
+  'people.index.letters': never
   'people.index.newPerson': never
   'people.index.noMatch': never
+  'people.index.otherMatches': never
+  'people.index.otherScripts': never
   'people.index.person': never
   'people.index.roleEmpty': { file: string | number; person: string | number; role: string | number }
   'people.index.search': never
+  'people.index.signs': never
   'people.index.unavailable': never
   'people.index.unknownRole': never
   'people.linkFile': never

@@ -21,6 +21,17 @@ class NameOrderTests(OrganizationTestCase):
         rows = self.sql("SELECT v FROM unnest(%s::text[]) v ORDER BY v COLLATE prks.name_order", (NAMES[::-1],))
         self.assertEqual([row["v"] for row in rows], NAMES)
 
+    def test_a_person_with_one_name_stands_under_it(self) -> None:
+        group = group_commands.create(self.db, self.ctx, "Thinkers")
+        for first, last in (("Voltaire", ""), ("Zeno", "Baars"), ("Plato", ""), ("Ana", "Quine")):
+            person = person_commands.create(self.db, self.ctx, {"first_name": first, "last_name": last})
+            group_commands.add_member(self.db, self.ctx, group, person)
+        listed = ["Zeno", "Plato", "Ana", "Voltaire"]
+        rows = person_commands.catalog(self.db, self.ctx)
+        self.assertEqual([row["first_name"] for row in rows if row["first_name"] in listed], listed)
+        members = group_commands.detail(self.db, self.ctx, group)["members"]
+        self.assertEqual([row["first_name"] for row in members], listed)
+
     def test_catalogs_put_numbers_in_names_in_order(self) -> None:
         for name in reversed(CHAPTERS):
             folder_commands.create(self.db, self.ctx, name)

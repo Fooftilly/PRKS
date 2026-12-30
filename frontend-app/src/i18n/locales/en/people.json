@@ -9,7 +9,11 @@
     "person": "Person",
     "empty": "No people yet.",
     "roleEmpty": "No people with the {{role}} role yet. To give a person a role, open a file and choose {{file}} in Details, or open the person and choose {{person}}.",
-    "noMatch": "No people match your search."
+    "noMatch": "No people match your search.",
+    "letters": "Jump to a letter",
+    "signs": "Numbers and signs",
+    "otherScripts": "Other scripts",
+    "otherMatches": "Found in other details"
   },
   "detail": {
     "unavailable": "Person not available offline",
