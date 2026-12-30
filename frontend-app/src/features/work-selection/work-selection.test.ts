@@ -454,6 +454,20 @@ describe('Add to…', () => {
     expect(navigate).toHaveBeenCalledWith(`#/projects/${made.entity_id}`)
   })
 
+  it('leaves out a file that left the selection while the menu or the search was open', async () => {
+    await open()
+    await show({ ids: ['W-1'] })
+    expect(get('[role="menu"]').textContent).toContain('1 file')
+    await choose('RP-1', () => expect(message.text).toBe('1 file added to Late style'))
+    await show({ active: true, ids: ['W-1', 'W-2', 'W-3'] })
+    vi.stubGlobal('prksOpenResearchPicker', (options: { onPick(id: string, type: string): void }) => {
+      void show({ ids: ['W-3'] }).then(() => options.onPick('RP-1', 'project'))
+    })
+    await open()
+    await choose('search', () => expect(queue.rows).toHaveLength(2))
+    expect(queue.rows.map(({ payload }) => (payload.target as { id: string }).id)).toEqual(['W-1', 'W-3'])
+  })
+
   it('finds every project and playlist by name', async () => {
     let offered: string[] = []
     vi.stubGlobal('prksOpenResearchPicker', (options: { items(): { id: string }[]; onPick(id: string, type: string): void }) => {

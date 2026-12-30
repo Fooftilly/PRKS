@@ -63,6 +63,12 @@ export function chosenFiles(): ChosenFile[] {
   })
 }
 
+/** `files` without those that left the selection of `session` meanwhile, as when a search is run again. */
+export function stillChosen(files: readonly ChosenFile[], session = selection.value.session): readonly ChosenFile[] {
+  const { value } = selection
+  return value.session === session ? files.filter(({ id }) => value.ids.includes(id)) : files
+}
+
 /** What a Playlist takes of these files, said before they are added. */
 export function playlistFit(files: readonly ChosenFile[]): string {
   const videos = files.filter(({ video }) => video).length
@@ -100,8 +106,10 @@ async function failed(error: unknown): Promise<void> {
 }
 
 export async function addToProject(
-  place: ProjectPlace, files: readonly ChosenFile[], session = selection.value.session,
+  place: ProjectPlace, chosen: readonly ChosenFile[], session = selection.value.session,
 ): Promise<void> {
+  const files = stillChosen(chosen, session)
+  if (!files.length) return
   try {
     const steps = await linkWorks(place, files)
     finish(session, place.label, steps, files.length - steps.length)
@@ -113,7 +121,8 @@ export async function addToProject(
 export async function addToPlaylist(
   id: string, title: string, files: readonly ChosenFile[], session = selection.value.session,
 ): Promise<void> {
-  const videos = files.filter(({ video }) => video)
+  const videos = stillChosen(files, session).filter(({ video }) => video)
+  if (!videos.length) return
   const steps: ChangeStep[] = []
   let problem = ''
   let held = 0
@@ -144,12 +153,14 @@ export async function addElsewhere(places: Places, files: readonly ChosenFile[])
   else await addToProject(picked, files, session)
 }
 
-export async function addToNewProject(files: readonly ChosenFile[]): Promise<void> {
+export async function addToNewProject(chosen: readonly ChosenFile[]): Promise<void> {
   const { session } = selection.value
   const title = (await window.prksPromptTextDialog?.({
     title: t('bulk.addTo.newProject'), requiredField: t('common.field.title'), okLabel: t('projects.index.create'),
   }))?.trim()
   if (!title) return
+  const files = stillChosen(chosen, session)
+  if (!files.length) return
   try {
     const { entity_id: id } = await projectWrite((store) => store.createProject({ title }))
     // The page of the new Project shows what it got, also when the links could not be saved.

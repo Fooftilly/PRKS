@@ -7,7 +7,7 @@ import {
 import { t } from '../../i18n'
 import PrksIcon from '../../components/PrksIcon.vue'
 import {
-  addElsewhere, addToNewProject, addToPlaylist, addToProject, chosenFiles, placeDetail, readPlaces, recentPlaces,
+  addElsewhere, addToNewProject, addToPlaylist, addToProject, chosenFiles, placeDetail, readPlaces, recentPlaces, stillChosen,
   type ChosenFile, type Places, type RecentPlace,
 } from './add-to'
 import { filesText } from './selection'
@@ -16,7 +16,8 @@ defineProps<{ disabled: boolean }>()
 
 const open = ref(false)
 const places = shallowRef<Places | null>(null)
-const files = shallowRef<readonly ChosenFile[]>([])
+const opened = shallowRef<readonly ChosenFile[]>([])
+const files = computed(() => stillChosen(opened.value))
 const recent = computed(() => places.value ? recentPlaces(places.value) : [])
 const known = computed(() => !!places.value && places.value.projects.length + places.value.playlists.length > 0)
 let pending: (() => Promise<void>) | null = null
@@ -25,7 +26,7 @@ let reads = 0
 async function onOpen(now: boolean): Promise<void> {
   open.value = now
   if (!now) return
-  files.value = chosenFiles()
+  opened.value = chosenFiles()
   places.value = null
   const mine = ++reads
   const read = await readPlaces()
