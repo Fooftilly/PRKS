@@ -35,6 +35,7 @@ import { useAlikeCheck } from '../alike/check'
 import { defaultFolderId } from './new-file/folder'
 import { loadList, runtime } from './new-file/runtime'
 import { createWorkFromPdf, pdfUploadKeys } from '../../api/works-create'
+import { keptRecording } from '../../api/archive-item'
 import { newUploadKey, type ProcessingItemPdf } from '../../api/processing-items'
 import type { PdfOrigin } from '../../api/works-create'
 import type { LookupField, LookupResult } from '../../api/metadata-lookup'
@@ -153,7 +154,7 @@ function lookForAlike(): void {
 /** The page of the item, or of the one recording that was chosen. */
 function archiveAddress(): string {
   const item = state.archive.value
-  return item && typeof item === 'object' ? state.keep.value === 'player' && (state.recording.value || (item.recordings.length === 1 && item.recordings[0]!.url)) || item.url : ''
+  return item && typeof item === 'object' ? state.keep.value === 'player' && keptRecording(item, state.recording.value)?.url || item.url : ''
 }
 
 let countFrame = 0
