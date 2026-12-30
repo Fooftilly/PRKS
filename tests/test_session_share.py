@@ -127,6 +127,7 @@ class RouteCostTests(unittest.TestCase):
         costs = {(one.method, one.pattern): one.cost for one in served_routes().routes if one.cost is not None}
         self.assertEqual(costs, {
             ("GET", "/api/search"): Cost.SEARCH,
+            ("POST", "/api/works/alike"): Cost.SEARCH,
             ("GET", "/api/notes"): Cost.SEARCH,
             ("GET", "/api/works/{work_id}/thumbnail"): Cost.RENDER,
             ("GET", "/api/works/{work_id}/page-labels"): Cost.RENDER,
@@ -134,6 +135,7 @@ class RouteCostTests(unittest.TestCase):
             ("PUT", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("POST", "/api/works/{work_id}/pdf"): Cost.RENDER,
             ("PUT", "/api/note-images/{picture_id}"): Cost.PICTURE,
+            ("PUT", "/api/persons/{person_id}/portrait"): Cost.RENDER,
             ("GET", "/api/works/{work_id}/pdf-copy"): Cost.RENDER,
             ("POST", "/api/works/{work_id}/pdf/repair"): Cost.RENDER,
             ("GET", "/api/remote-images"): Cost.FETCH,
@@ -147,6 +149,7 @@ class RouteCostTests(unittest.TestCase):
 _CHILD_CALLS = frozenset({
     "render_bounded", "transcode_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
     "is_pdf_linearized", "read_native", "read_upload", "of_asset", "extract_pdf", "extract_pdf_bounded",
+    "transcode_bounded",
     "repair_to",
 })
 _CHILD_MODULES = frozenset({"pdf_details", "pdf_facts", "pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text",
@@ -155,6 +158,8 @@ REVIEWED_CHILD_CALLS = {
     # Requests whose route declares a cost (ROUTES_THAT_START_A_CHILD).
     ("backend/api/persons.py", "_uncached"): "request",
     ("backend/api/persons.py", "profile_image"): "request",
+    ("backend/api/persons.py", "prepare"): "request",
+    ("backend/api/persons.py", "upload_portrait"): "request",
     ("backend/api/remote_images.py", "_prepare"): "request",
     ("backend/api/remote_images.py", "paste_image"): "request",
     ("backend/api/thumbnails.py", "first_page"): "request",
@@ -189,6 +194,7 @@ ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/works/{work_id}/page-labels"),
     ("PUT", "/api/works/{work_id}/page-labels"),
     ("POST", "/api/works/{work_id}/pdf"),
+    ("PUT", "/api/persons/{person_id}/portrait"),
     ("GET", "/api/works/{work_id}/pdf-copy"),
 )
 

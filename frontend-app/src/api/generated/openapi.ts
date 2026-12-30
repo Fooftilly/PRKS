@@ -272,6 +272,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the signed-in user opened and searched last */
+        get: operations["getActivity"];
+        /**
+         * Keep what the signed-in user opened and searched
+         * @description Every member may keep their own, also a reader. Each age counts from the moment of the request, so a client that sends an entry again names the age it has then.
+         */
+        put: operations["updateActivity"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/annotations/{annotation_id}": {
         parameters: {
             query?: never;
@@ -1618,6 +1639,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/persons/{person_id}/portrait": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Make a picture the Person's portrait
+         * @description PRKS keeps a copy of at most 512 pixels, encoded again without metadata, and never the file it was sent. The copy replaces any earlier portrait and clears `image_url`.
+         */
+        put: operations["putPersonPortrait"];
+        post?: never;
+        /** Take an uploaded portrait away */
+        delete: operations["deletePersonPortrait"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/persons/{person_id}/profile-image": {
         parameters: {
             query?: never;
@@ -1628,7 +1672,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A Person's cached portrait, fetched on a miss
+         * A Person's portrait; the one of image_url is fetched on a miss
          * @description A miss fetches only for a request from the PRKS page or the user (`Sec-Fetch-Site: same-origin` or `none`); any other miss is a 404 and fetches nothing. An editor's same-origin request fills the cache; a reader's request and the user's own navigation are served the image uncached.
          */
         get: operations["getPersonProfileImage"];
@@ -3158,6 +3202,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/alike": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Works that look like the one being added
+         * @description Needs the right to edit.
+         */
+        post: operations["findAlikeWorks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/bulk": {
         parameters: {
             query?: never;
@@ -3169,6 +3233,26 @@ export interface paths {
         put?: never;
         /** One action on many Works, all or nothing */
         post: operations["bulkUpdateWorks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What tells Works with the same title apart
+         * @description Needs the right to edit, as the merge that shows them does.
+         */
+        post: operations["readWorkFacts"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3446,6 +3530,61 @@ export interface components {
             /** Sessions */
             sessions: components["schemas"]["AccountSession"][];
         };
+        /** @description What the signed-in user did last, the newest first. */
+        Activity: {
+            /**
+             * Changed At
+             * @description The last change of the list. Of two answers, the later one is current.
+             */
+            changed_at: string;
+            /** Keep Searches */
+            keep_searches: boolean;
+            /** Records */
+            records: components["schemas"]["OpenedRecord"][];
+            /** Searches */
+            searches: components["schemas"]["DoneSearch"][];
+            /**
+             * User Id
+             * @description The account that did it.
+             */
+            user_id: string;
+        };
+        ActivityUpdateRequest: {
+            /**
+             * Cleared Age Ms
+             * @description Deletes every search that is at least this old, and keeps none that arrives later.
+             * @default null
+             */
+            cleared_age_ms?: number | null;
+            /**
+             * Keep Age Ms
+             * @description How many milliseconds ago `keep_searches` was chosen; now without it. A search from before the switch went back on is not kept.
+             * @default null
+             */
+            keep_age_ms?: number | null;
+            /**
+             * Keep Searches
+             * @description False deletes the kept searches and keeps no other.
+             * @default null
+             */
+            keep_searches?: boolean | null;
+            /**
+             * Opened
+             * @description A record that is gone is left out.
+             * @default []
+             */
+            opened?: components["schemas"]["OpenedRecordInput"][];
+            /**
+             * Searched
+             * @default []
+             */
+            searched?: components["schemas"]["DoneSearchInput"][];
+            /**
+             * User Id
+             * @description The account that did it. The server refuses it for another one.
+             */
+            user_id: string;
+        };
         AddPasskeyRequest: {
             credential: components["schemas"]["PasskeyCredential"];
             /**
@@ -3481,6 +3620,80 @@ export interface components {
              * @description The annotations the viewer read from the PDF bytes.
              */
             viewer_annotations: unknown[];
+        };
+        /** @description The form so far. An empty field is not compared. */
+        AlikeRequest: {
+            /**
+             * Author
+             * @description The first author.
+             * @default
+             */
+            author?: string;
+            /**
+             * Doc Type
+             * @default
+             */
+            doc_type?: string;
+            /**
+             * Doi
+             * @default
+             */
+            doi?: string;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn?: string;
+            /**
+             * Issue
+             * @default
+             */
+            issue?: string;
+            /**
+             * Processing Item Id
+             * @description The uploaded PDF, to find a Work with the same bytes.
+             * @default null
+             */
+            processing_item_id?: string | null;
+            /**
+             * Title
+             * @default
+             */
+            title?: string;
+            /**
+             * Volume
+             * @default
+             */
+            volume?: string;
+            /**
+             * Year
+             * @default
+             */
+            year?: string;
+        };
+        AlikeResult: {
+            /**
+             * Works
+             * @description At most three, the surest match first.
+             */
+            works: components["schemas"]["AlikeWork"][];
+        };
+        AlikeWork: {
+            /** Author */
+            author: string;
+            folder: components["schemas"]["MergePlace"] | null;
+            /** Id */
+            id: string;
+            /**
+             * Match
+             * @description ``file``: the same bytes. ``same``: the same DOI or ISBN, or the same title and first author or year. ``similar``: a title a few letters away and the same first author or year.
+             * @enum {string}
+             */
+            match: "file" | "same" | "similar";
+            /** Title */
+            title: string;
+            /** Year */
+            year: string;
         };
         /** @description ``GET /api/works/{id}/annotations``: the list as one JSON text (``[]`` for a missing Work). */
         AnnotationList: {
@@ -4628,6 +4841,29 @@ export interface components {
              * @enum {string}
              */
             status: "added" | "removed" | "deleted" | "updated" | "reordered";
+        };
+        DoneSearch: {
+            /**
+             * At
+             * @description UTC with a fixed width, so two of them compare as text.
+             */
+            at: string;
+            /**
+             * Results
+             * @description How many files the search found then.
+             */
+            results: number;
+            search: components["schemas"]["SavedViewSearch"];
+        };
+        DoneSearchInput: {
+            /**
+             * Age Ms
+             * @description How many milliseconds ago it happened, by the clock of the device.
+             */
+            age_ms: number;
+            /** Results */
+            results: number;
+            search: components["schemas"]["SavedViewSearch"];
         };
         DuplicateItem: {
             /** Id */
@@ -5939,8 +6175,27 @@ export interface components {
             version_credits: number;
         };
         MergeWorkRef: {
+            /** Created At */
+            created_at: string;
+            folder: components["schemas"]["MergePlace"] | null;
+            /**
+             * Highlights
+             * @description Text marked in its PDFs: highlights, underlines and strikeouts.
+             */
+            highlights: number;
             /** Id */
             id: string;
+            /** Note Words */
+            note_words: number;
+            /** Other Marks */
+            other_marks: number;
+            /**
+             * Pages
+             * @description Pages of its PDF; null without a PDF or before PRKS has read it.
+             */
+            pages: number | null;
+            /** Tags */
+            tags: number;
             /** Title */
             title: string;
         };
@@ -6066,6 +6321,41 @@ export interface components {
             error: string;
             /** Request Id */
             request_id: string;
+        };
+        OpenedRecord: {
+            /**
+             * At
+             * @description UTC with a fixed width, so two of them compare as text.
+             */
+            at: string;
+            /** Id */
+            id: string;
+            /**
+             * Page
+             * @description Where the user stopped in the PDF, counted from 1.
+             */
+            page: number | null;
+            /** Title */
+            title: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "work" | "project";
+        };
+        OpenedRecordInput: {
+            /**
+             * Age Ms
+             * @description How many milliseconds ago it happened, by the clock of the device.
+             */
+            age_ms: number;
+            /** Id */
+            id: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "work" | "project";
         };
         /** @description One numbering rule: it labels its page and every later page up to the next range. */
         PageLabelRange: {
@@ -6801,6 +7091,11 @@ export interface components {
             link_wikipedia: string | null;
             /** Links Other */
             links_other: string | null;
+            /**
+             * Portrait
+             * @description The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.
+             */
+            portrait: string | null;
             /** Updated At */
             updated_at: string;
         };
@@ -6875,6 +7170,11 @@ export interface components {
              * @description The id asked for, when it was merged into this Person; left out otherwise.
              */
             merged_from?: string;
+            /**
+             * Portrait
+             * @description The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.
+             */
+            portrait: string | null;
             /** Updated At */
             updated_at: string;
             /** Works */
@@ -7052,6 +7352,12 @@ export interface components {
             groups: components["schemas"]["MergeGroups"];
             /** Plan Token */
             plan_token: string;
+            /**
+             * Portrait
+             * @description An uploaded portrait: the kept Person takes it (`moved`), or keeps its own (`dropped`).
+             * @enum {string}
+             */
+            portrait: "none" | "moved" | "dropped";
             source: components["schemas"]["MergePersonRef"];
             target: components["schemas"]["MergePersonRef"];
         };
@@ -7125,6 +7431,50 @@ export interface components {
             link_wikipedia?: string | null;
             /** Links Other */
             links_other?: string | null;
+        };
+        /** @description The profile after a change of the portrait. */
+        PersonPortraitStored: {
+            /** About */
+            about: string | null;
+            /**
+             * Aliases
+             * @description The aliases, comma-separated; empty when none.
+             */
+            aliases: string;
+            /** Birth Date */
+            birth_date: string | null;
+            /** Created At */
+            created_at: string;
+            /** Death Date */
+            death_date: string | null;
+            /** First Name */
+            first_name: string | null;
+            /** Id */
+            id: string;
+            /** Image Url */
+            image_url: string | null;
+            /**
+             * Image Url Revision
+             * @description The revision to name in the next change.
+             */
+            image_url_revision: number;
+            /** Last Name */
+            last_name: string | null;
+            /** Link Iep */
+            link_iep: string | null;
+            /** Link Stanford Encyclopedia */
+            link_stanford_encyclopedia: string | null;
+            /** Link Wikipedia */
+            link_wikipedia: string | null;
+            /** Links Other */
+            links_other: string | null;
+            /**
+             * Portrait
+             * @description The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.
+             */
+            portrait: string | null;
+            /** Updated At */
+            updated_at: string;
         };
         /** @description One credit of the Person: the Work row, its people columns and the role. */
         PersonWork: {
@@ -9478,7 +9828,7 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** @description ``GET /api/tags``: a Tag with its aliases, by name. */
+        /** @description ``GET /api/tags``: a Tag with its aliases and field revisions, by name. */
         Tag: {
             /** Aliases */
             aliases: string[];
@@ -9486,6 +9836,8 @@ export interface components {
             color: string | null;
             /** Created At */
             created_at: string;
+            /** @description The bases a ``SET_TAG_FIELD`` is measured from. */
+            field_revisions: components["schemas"]["TagFieldRevisions"];
             /** Id */
             id: string;
             /** Name */
@@ -9530,6 +9882,12 @@ export interface components {
              */
             status: "deleted";
         };
+        TagFieldRevisions: {
+            /** Color */
+            color: number;
+            /** Name */
+            name: number;
+        };
         TagLinkRequest: {
             /** Tag Id */
             tag_id: string;
@@ -9567,6 +9925,8 @@ export interface components {
             color: string | null;
             /** Created At */
             created_at: string;
+            /** @description The bases a ``SET_TAG_FIELD`` is measured from. */
+            field_revisions: components["schemas"]["TagFieldRevisions"];
             /** Folder Count */
             folder_count: number;
             /** Id */
@@ -9966,6 +10326,41 @@ export interface components {
             /** Year */
             year: string | null;
         };
+        /** @description What tells a Work apart from another one with the same title. */
+        WorkFacts: {
+            /** Created At */
+            created_at: string;
+            folder: components["schemas"]["MergePlace"] | null;
+            /**
+             * Highlights
+             * @description Text marked in its PDFs: highlights, underlines and strikeouts.
+             */
+            highlights: number;
+            /** Id */
+            id: string;
+            /** Note Words */
+            note_words: number;
+            /** Other Marks */
+            other_marks: number;
+            /**
+             * Pages
+             * @description Pages of its PDF; null without a PDF or before PRKS has read it.
+             */
+            pages: number | null;
+            /** Tags */
+            tags: number;
+        };
+        WorkFactsList: {
+            /**
+             * Works
+             * @description In the order asked; a Work that is not in this Library is left out.
+             */
+            works: components["schemas"]["WorkFacts"][];
+        };
+        WorkFactsRequest: {
+            /** Work Ids */
+            work_ids: string[];
+        };
         /** @description ``GET /api/works/{id}/folder-state``. */
         WorkFolderState: {
             /**
@@ -10240,6 +10635,11 @@ export interface components {
             manifestation_id: string | null;
             /** Order Index */
             order_index: number;
+            /**
+             * Portrait
+             * @description The version of the portrait PRKS holds; null for none.
+             */
+            portrait: string | null;
             /** Role Type */
             role_type: string;
             /** Updated At */
@@ -10530,9 +10930,14 @@ export type AccountNotices = components['schemas']['AccountNotices'];
 export type AccountPasskey = components['schemas']['AccountPasskey'];
 export type AccountSession = components['schemas']['AccountSession'];
 export type AccountSessions = components['schemas']['AccountSessions'];
+export type Activity = components['schemas']['Activity'];
+export type ActivityUpdateRequest = components['schemas']['ActivityUpdateRequest'];
 export type AddPasskeyRequest = components['schemas']['AddPasskeyRequest'];
 export type Adopted = components['schemas']['Adopted'];
 export type AdoptRequest = components['schemas']['AdoptRequest'];
+export type AlikeRequest = components['schemas']['AlikeRequest'];
+export type AlikeResult = components['schemas']['AlikeResult'];
+export type AlikeWork = components['schemas']['AlikeWork'];
 export type AnnotationList = components['schemas']['AnnotationList'];
 export type AnnotationLocation = components['schemas']['AnnotationLocation'];
 export type AnnotationLocations = components['schemas']['AnnotationLocations'];
@@ -10612,6 +11017,8 @@ export type DeploymentSetting = components['schemas']['DeploymentSetting'];
 export type DeploymentSettings = components['schemas']['DeploymentSettings'];
 export type DismissNoticesRequest = components['schemas']['DismissNoticesRequest'];
 export type Done = components['schemas']['Done'];
+export type DoneSearch = components['schemas']['DoneSearch'];
+export type DoneSearchInput = components['schemas']['DoneSearchInput'];
 export type DuplicateItem = components['schemas']['DuplicateItem'];
 export type DuplicateWork = components['schemas']['DuplicateWork'];
 export type EmbeddedJobWorker = components['schemas']['EmbeddedJobWorker'];
@@ -10718,6 +11125,8 @@ export type NoteMentions = components['schemas']['NoteMentions'];
 export type NoteSummary = components['schemas']['NoteSummary'];
 export type NoticesDismissed = components['schemas']['NoticesDismissed'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
+export type OpenedRecord = components['schemas']['OpenedRecord'];
+export type OpenedRecordInput = components['schemas']['OpenedRecordInput'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
 export type PageLabels = components['schemas']['PageLabels'];
 export type PageLabelsRefused = components['schemas']['PageLabelsRefused'];
@@ -10773,6 +11182,7 @@ export type PersonMergePreviewRequest = components['schemas']['PersonMergePrevie
 export type PersonMergeRefusal = components['schemas']['PersonMergeRefusal'];
 export type PersonMergeRequest = components['schemas']['PersonMergeRequest'];
 export type PersonPatch = components['schemas']['PersonPatch'];
+export type PersonPortraitStored = components['schemas']['PersonPortraitStored'];
 export type PersonWork = components['schemas']['PersonWork'];
 export type PlaylistCard = components['schemas']['PlaylistCard'];
 export type PlaylistCreateRequest = components['schemas']['PlaylistCreateRequest'];
@@ -10895,6 +11305,7 @@ export type TagAliasRequest = components['schemas']['TagAliasRequest'];
 export type TagCreated = components['schemas']['TagCreated'];
 export type TagCreateRequest = components['schemas']['TagCreateRequest'];
 export type TagDeleted = components['schemas']['TagDeleted'];
+export type TagFieldRevisions = components['schemas']['TagFieldRevisions'];
 export type TagLinkRequest = components['schemas']['TagLinkRequest'];
 export type TagMerged = components['schemas']['TagMerged'];
 export type TagMergeRequest = components['schemas']['TagMergeRequest'];
@@ -10908,6 +11319,9 @@ export type WorkByteLimitedRevisions = components['schemas']['WorkByteLimitedRev
 export type WorkCreated = components['schemas']['WorkCreated'];
 export type WorkCreateRequest = components['schemas']['WorkCreateRequest'];
 export type WorkDetail = components['schemas']['WorkDetail'];
+export type WorkFacts = components['schemas']['WorkFacts'];
+export type WorkFactsList = components['schemas']['WorkFactsList'];
+export type WorkFactsRequest = components['schemas']['WorkFactsRequest'];
 export type WorkFolderState = components['schemas']['WorkFolderState'];
 export type WorkMerged = components['schemas']['WorkMerged'];
 export type WorkMergePreview = components['schemas']['WorkMergePreview'];
@@ -12088,6 +12502,80 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+        };
+    };
+    getActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The newest first. No route shows it to another member, and no backup holds it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updateActivity: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivityUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The list as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
+                };
+            };
+            /** @description A value that PRKS cannot keep. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Another account than the signed-in one did it. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
     getAnnotationLocations: {
@@ -16445,6 +16933,175 @@ export interface operations {
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             503: components["responses"]["Unavailable"];
+        };
+    };
+    putPersonPortrait: {
+        parameters: {
+            query: {
+                /** @description The `image_url` revision the user saw (`field_revisions` of the Person); 0 for a Person just created. */
+                base_revision: number;
+            };
+            header: {
+                "Content-Length": number;
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/gif": string;
+                "image/jpeg": string;
+                "image/png": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description Stored: the profile, with an empty image_url. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonPortraitStored"];
+                };
+            };
+            /** @description A bad base_revision or Content-Length, or a body shorter than it (PORTRAIT_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No Person with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The body stalled or was too slow (PORTRAIT_UPLOAD_TIMEOUT). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The portrait or `image_url` changed since `base_revision`, and nothing was written (REVISION_CONFLICT). A request that is already carried out answers 200. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No Content-Length (PORTRAIT_LENGTH_REQUIRED). */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Larger than 8 MB (PORTRAIT_TOO_LARGE). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Not sent as a JPEG, PNG, WebP or GIF (unsupported_media_type). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Not a picture PRKS can use: another format, animated, more than 25 megapixels or more than 12,000 pixels on a side (PORTRAIT_UNREADABLE). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    deletePersonPortrait: {
+        parameters: {
+            query: {
+                /** @description The `image_url` revision the user saw (`field_revisions` of the Person); 0 for a Person just created. */
+                base_revision: number;
+            };
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The profile. A portrait made from `image_url` stays. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonPortraitStored"];
+                };
+            };
+            /** @description A bad base_revision. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No Person with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The portrait or `image_url` changed since `base_revision`, and nothing was written (REVISION_CONFLICT). A request that is already carried out answers 200. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
     getPersonProfileImage: {
@@ -21720,6 +22377,49 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
+    findAlikeWorks: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlikeRequest"];
+            };
+        };
+        responses: {
+            /** @description The matches, for the person to judge. Nothing was saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlikeResult"];
+                };
+            };
+            /** @description A field of another type. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
     bulkUpdateWorks: {
         parameters: {
             query?: never;
@@ -21765,6 +22465,49 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    readWorkFacts: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkFactsRequest"];
+            };
+        };
+        responses: {
+            /** @description The facts of each Work found. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkFactsList"];
+                };
+            };
+            /** @description No ids, or more than 50. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
             409: components["responses"]["EpochChanged"];
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];

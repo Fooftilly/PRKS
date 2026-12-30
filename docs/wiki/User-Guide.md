@@ -25,7 +25,9 @@ In a wide window, **Edit metadata** opens as a wide form beside the PDF, so you 
 
 **Look up DOI** and **Look up ISBN** sit under the DOI and ISBN fields of the metadata editor and of a Processing card. A click asks Crossref (a DOI) or Open Library (an ISBN) once, through the PRKS server. PRKS lists the fields that differ from the form, with empty fields chosen. A Year or Published Date that disagrees with the other is not chosen, and Copy waits until the two agree. Nothing changes until you choose **Copy**, and nothing is saved until you save the form. Settings > Export names both services.
 
-To merge a duplicate file, open it and choose **More → Merge into…**. Pick the file to keep. The preview shows what moves: Versions and PDFs, tags, people and citations. Answer each difference, such as which Folder or which notes to keep, then choose **Merge**. Links to the merged file open the file you kept. A merge needs a connection to PRKS. When an upload on the Processing page has the same bytes as files already in the Library, it names them. Once you import it, **Merge into…** next to each named file opens the same dialog with that file picked as the one to keep.
+To merge a duplicate file, open it and choose **More → Merge into…**. Pick the file to keep. The preview shows what moves: Versions and PDFs, tags, people and citations. Answer each difference, such as which Folder or which notes to keep, then choose **Merge**. Links to the merged file open the file you kept. **Swap** keeps the other file instead. A merge needs a connection to PRKS. When an upload on the Processing page has the same bytes as files already in the Library, it names them. Once you import it, **Merge into…** next to each named file opens the same dialog with that file picked as the one to keep.
+
+New File and Files for Processing also tell you before you add a file: the same PDF is named under the chosen file, and the same or a similar title under Title. **Open it** shows the file in a new browser tab. You can always add the file anyway; its page then offers **Merge into…**.
 
 The three buttons beside **Split** choose what stands beside an open file: **Read** shows only the file, **Read + notes** adds its notes, and **Everything** adds the Details panel too. F8 goes to the next layout and Shift+F8 to the one before. PRKS remembers the layout for all files on this device. In a small window a file opens alone; on a phone the layouts are in the **More tabs** menu. The **Details panel** button at the top right closes and opens the Details panel on every page that has one. If you never used these buttons, PRKS closes Details by itself where the notes then fit beside the file.
 
@@ -104,6 +106,8 @@ The icons beside each name update the saved layout, rename it, duplicate it, arc
 ## Command palette
 
 Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**.
+
+Before you type, **Continue** shows the files and Projects that you opened last, with the page where you stopped. Press Ctrl+K and Enter to go back to the last file. **Last searches** repeats a search; **Clear** removes them on all your devices. Other members see neither. To keep no searches, turn off **Settings > General > Keep my last searches**. A backup does not hold these two lists.
 
 Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one. On the Search page, **All fields** also finds a journal or book title, place, year, DOI, ISBN and tag with its aliases, and each result names the field that matched. Put words in quotation marks to find only this phrase, for example “fundamental theory”. A file that was found by its PDF text or its Research Notes opens at the first match, with the words already in Find. **Next** and **Previous** go through the matches, and **Back to page** takes you to the page you had read to.
 
@@ -247,6 +251,6 @@ Use it to:
 - search the library
 - navigate to sections/progress views
 - create files/folders/people/groups
-- open Settings and common actions
+- open any page of Settings, change the theme, download a backup, import citations or sign out. Other words find them too, for example `dark`, `password` or `export`
 
 People, Progress, and Research sidebar shortcuts are collapsible. Active child routes stay visible without overwriting the collapsed preference.

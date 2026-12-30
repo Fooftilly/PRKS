@@ -42,10 +42,18 @@ class Created(BaseModel):
 
 # -- Tags ----------------------------------------------------------------------------
 
+class TagFieldRevisions(BaseModel):
+    model_config = _FORBID
+
+    name: int
+    color: int
+
+
 class Tag(WorkTag):
-    """``GET /api/tags``: a Tag with its aliases, by name."""
+    """``GET /api/tags``: a Tag with its aliases and field revisions, by name."""
 
     aliases: list[str]
+    field_revisions: TagFieldRevisions = Field(description="The bases a ``SET_TAG_FIELD`` is measured from.")
 
 
 class TagUsage(Tag):

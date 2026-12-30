@@ -47,6 +47,13 @@ interface PrksNavigateOptions {
 type MergeAttempt = ({ work_id: string, target_work_id: string } | { person_id: string, target_person_id: string })
   & { attempt_id: string }
 
+/** One Person in one role on one Work. */
+interface PrksWorkPersonLink {
+  workId: string
+  personId: string
+  roleType: string
+}
+
 interface PrksClassicGlobals {
   prksReadWorkMetadataState?: (workId: string) => Promise<unknown>
   prksObservedWorkField?: (workId: string, field: string) => Promise<{ value: string; revision: number } | null>
@@ -262,10 +269,12 @@ interface PrksClassicGlobals {
   prksReloadTagsVocabulary?: (
     owner: object,
     generation: number,
-    resume?: import('./src/features/tags/projection').TagsResume | null,
   ) => Promise<boolean>
   prksTagsAddAlias?: (tagId: string, alias: string) => Promise<TagsMutationOutcome>
   prksTagsRemoveAlias?: (tagId: string, alias: string) => Promise<TagsMutationOutcome>
+  prksTagsCreate?: (name: string, known: readonly unknown[]) => Promise<TagsMutationOutcome>
+  prksTagsQueueChanged?: (owner: object, generation: number) => Promise<void>
+  prksTagsSetField?: (tagId: string, field: 'name' | 'color', value: string, base: { value: string; revision: number }, ownEdits: Map<string, string>) => Promise<TagsMutationOutcome>
   prksTagsDelete?: (tagId: string, name?: string) => Promise<TagsMutationOutcome>
   prksTagsMerge?: (sourceId: string, targetId: string) => Promise<TagsMutationOutcome>
   fetchTags?: (options?: { used?: boolean; signal?: AbortSignal }) => Promise<unknown>
@@ -315,6 +324,7 @@ interface PrksClassicGlobals {
     splitPlacement?: { targetLeafTabId?: string; axis?: string; placement?: string } | null
   }) => boolean | void
   prksCloseCommandPalette?: () => void
+  prksCommandPaletteClearSearches?: () => void
   prksCommandPaletteView?: () => import('./src/palette/types').PaletteView
   prksCommandPaletteSubscribe?: (
     listener: (view: import('./src/palette/types').PaletteView) => void,
@@ -423,6 +433,14 @@ interface PrksClassicGlobals {
     replaceGroups: boolean,
   ) => void
   prksMountPersonProfileGroupPicker?: (ctx: unknown, person: unknown, editor: HTMLElement) => Promise<void> | void
+  /** The open edit session and the `image_url` revision it shows; null when that is not known. */
+  prksPersonPortraitBase?: (ctx: unknown, personId: string) => Promise<{ session: number; revision: number | null } | null>
+  /** That edit session continues from the portrait it stored: no URL, at this revision. */
+  prksMovePersonPortraitBase?: (ctx: unknown, personId: string, session: number, revision: number) => void
+  prksMarkPersonPortraitDraft?: (ctx: unknown, personId: string, changed: boolean) => void
+  /** Published by `offline-runtime.js`: the copies of a Person after a portrait change that the server answered. */
+  prksOfflineReadMark?: () => Promise<object>
+  prksOfflineReconcilePersonPortrait?: (person: import('./src/api/person-portrait').StoredPortrait, sent?: object | null) => Promise<boolean>
   savePersonProfileDraft?: (
     ctx: unknown,
     personId: string,
@@ -456,11 +474,15 @@ interface PrksClassicGlobals {
     baselineGroupIds: readonly string[],
     session: number,
     generation: number,
+    recordChanged?: boolean,
   ) => Promise<{ ok: boolean; message: string }>
   prksOpenNewPersonModalFromPeoplePage?: (owner?: object) => void
   deletePerson?: (ctx?: unknown, generation?: number) => Promise<void>
   prksTogglePersonWorksEdit?: (ctx?: unknown) => void
-  prksRemoveWorkRoleLink?: (button: HTMLButtonElement) => Promise<void>
+  prksRemoveWorkRoleLink?: (link: PrksWorkPersonLink) => Promise<void>
+  prksChangeWorkPersonRole?: (link: PrksWorkPersonLink, nextRole: string) => Promise<void>
+  prksRemoveWorkTag?: (tagId: string) => Promise<void>
+  prksEditRoleCreditOnWork?: (link: PrksWorkPersonLink & { displayName: string; canonicalName: string }) => Promise<void>
   prksPersonViewInGraph?: () => void
   prksFolderLibraryCatalogGlanceParts?: (folders: unknown) => Array<string | null>
   prksScheduleFolderLibraryGlance?: (
@@ -531,7 +553,7 @@ interface PrksClassicGlobals {
       coalesceWorkTag?: (
         workId: string, tagId: string, present: boolean, baseState: boolean, baseRevision: number, tag?: unknown,
       ) => Promise<unknown>
-      saveWorkPersonRole?: (workId: string, link: object, observed: object, context: unknown) => Promise<unknown>
+      saveWorkPersonRole?: (workId: string, link: object, observed: object, context: unknown, newPerson?: object, after?: string | null, afterIsUndo?: boolean) => Promise<unknown>
       discardRestored?: (opId: string) => Promise<unknown>
       /** Returns the changes held for the role to the queue. */
       resumeHeld?: () => Promise<number>
@@ -575,6 +597,7 @@ interface PrksClassicGlobals {
   PRKS_OFFLINE_DOMAIN_PROJECT_REFERENCES?: string
   PRKS_OFFLINE_DOMAIN_PROJECTS?: string
   prksChangesProjectLinkTargets?: (op: { operation: string; payload?: unknown }) => boolean
+  prksIsLivePendingWorkCreation?: (workId: string) => boolean
   prksProjectOperations?: () => Promise<import('./src/features/projects/records').ProjectOperation[]>
   prksProjectIdOfOperation?: (op: unknown) => string | null
   /** What an acknowledgement does to a held Project: `keep`, `write` or `drop`, with the copy to show. */
@@ -870,6 +893,14 @@ interface PrksClassicGlobals {
   prksFlushPendingPrivateNotes?: (ctx: unknown) => void
   prksFlushPendingWorkResearchNotes?: (ctx: unknown) => void
   prksFocusedRouteRecord?: () => { name?: string; params?: Record<string, string> } | null
+  /** Published by `ui.js`: links a Person to the open Work, and creates a new Person in the same write. */
+  prksLinkPersonToOpenFile?: (input: {
+    work_id: string
+    person: { id: string | number; first_name?: string; last_name?: string; aliases?: string }
+    role_type: string
+    isNew: boolean
+    stillOwns: () => boolean
+  }) => Promise<{ code: string }>
   prksFocusedEntity?: (type: string) => Partial<Record<import('./src/features/create-forms/person-template/template').PersonTemplateKey, unknown>> | null
   prksFolderPrivateNotesRecoveryDetails?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['details']
   prksFolderPrivateNotesRecoveryDiscard?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['discard']
@@ -1050,6 +1081,10 @@ interface PrksVueGlobals {
   /** Where this account stopped in each PDF (`src/features/work/reading-places.ts`). */
   prksReadingPlaces?: import('./src/features/work/reading-places').ReadingPlaces
   prksReadingPlaceStoredNames?: (key: string) => { prefixes: string[] }
+  prksActivity?: import('./src/features/activity/activity').OwnActivity
+  prksPaletteActions?: () => import('./src/palette/actions').PaletteAction[]
+  prksRunPaletteAction?: (id: string) => void
+  prksActivityStoredNames?: (key: string) => { prefixes: string[] }
   prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
   prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask
   prksToggleTaskList?: typeof import('./src/note-markdown/tasks').toggleTaskList
@@ -1067,7 +1102,7 @@ interface PrksVueGlobals {
   prksSetWorkStatus?: (workId: string, status: string, place: import('./src/features/work/work-status').StatusPlace) => Promise<boolean>
   prksShowChange?: (change: import('./src/features/undo/undo').Change) => void
   /** The value the user saw before a change, a queued one included. */
-  prksValueBeforeChange?: (scope: import('./src/features/undo/families').ChangeScope, held: import('./src/features/undo/families').ChangeValue) => Promise<Pick<import('./src/features/undo/families').ChangeStep, 'before' | 'waiting'>>
+  prksValueBeforeChange?: (scope: import('./src/features/undo/families').ChangeScope, held: import('./src/features/undo/families').ChangeValue) => Promise<Pick<import('./src/features/undo/families').ChangeStep, 'before' | 'waiting' | 'place'>>
   prksApplyNotesRole?: (ctx: unknown) => void
   prksModalHost?: import('./src/modal/types').PrksModalHostApi
   /**

@@ -183,12 +183,11 @@ needs streaming hash computation at ingest, which `put_new` provides (§10.2).
 | **Temporary / staging** | `.prks-write-*.tmp`, `.linearized_*`, thumbnail temporaries, `.prks-maintenance/restore-staging`, `rollback`, `backup`, relocation staging | no | no | by the owning operation, or by the stale sweep |
 
 **Portraits (`people/`) are canonical, but they are not Assets.** They
-are transcoded caches of a remote `image_url`, and the original remote bytes
-are not kept. They stay canonical for backup because the remote may disappear,
-which is the current inventory's choice. They use their own namespace,
-`portraits`, and are keyed by person ID plus URL hash, which is already
-path-free. If #60 or a later issue turns a portrait into a user-uploaded
-Asset, it moves into `asset-objects`.
+are transcoded pictures: a copy of a remote `image_url`, or a picture that a
+member uploaded. The original bytes are not kept. They are canonical because
+an uploaded picture exists nowhere else and a remote one may disappear. They
+use their own namespace, `portraits`. A Person has one portrait: an upload
+clears `image_url`, and a new `image_url` drops the upload.
 
 **Saved remote images (`remote-images/`) are canonical for the same reason.**
 Under PostgreSQL, a video File's thumbnail and a figure in a note that live on

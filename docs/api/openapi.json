@@ -13,6 +13,9 @@
       "name": "Passages"
     },
     {
+      "name": "activity"
+    },
+    {
       "name": "annotations"
     },
     {
@@ -1652,6 +1655,134 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/activity": {
+      "get": {
+        "operationId": "getActivity",
+        "summary": "What the signed-in user opened and searched last",
+        "tags": [
+          "activity"
+        ],
+        "responses": {
+          "200": {
+            "description": "The newest first. No route shows it to another member, and no backup holds it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "updateActivity",
+        "summary": "Keep what the signed-in user opened and searched",
+        "tags": [
+          "activity"
+        ],
+        "description": "Every member may keep their own, also a reader. Each age counts from the moment of the request, so a client that sends an entry again names the age it has then.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The list as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A value that PRKS cannot keep. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Another account than the signed-in one did it. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
           }
         },
         "security": [
@@ -9478,6 +9609,287 @@
         ]
       }
     },
+    "/api/persons/{person_id}/portrait": {
+      "parameters": [
+        {
+          "name": "person_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "deletePersonPortrait",
+        "summary": "Take an uploaded portrait away",
+        "tags": [
+          "persons"
+        ],
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "base_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The `image_url` revision the user saw (`field_revisions` of the Person); 0 for a Person just created."
+          },
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The profile. A portrait made from `image_url` stays.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonPortraitStored"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad base_revision. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No Person with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The portrait or `image_url` changed since `base_revision`, and nothing was written (REVISION_CONFLICT). A request that is already carried out answers 200. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "putPersonPortrait",
+        "summary": "Make a picture the Person's portrait",
+        "tags": [
+          "persons"
+        ],
+        "description": "PRKS keeps a copy of at most 512 pixels, encoded again without metadata, and never the file it was sent. The copy replaces any earlier portrait and clears `image_url`.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "base_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The `image_url` revision the user saw (`field_revisions` of the Person); 0 for a Person just created."
+          },
+          {
+            "name": "Content-Length",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/gif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored: the profile, with an empty image_url.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonPortraitStored"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad base_revision or Content-Length, or a body shorter than it (PORTRAIT_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No Person with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The body stalled or was too slow (PORTRAIT_UPLOAD_TIMEOUT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The portrait or `image_url` changed since `base_revision`, and nothing was written (REVISION_CONFLICT). A request that is already carried out answers 200. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "description": "No Content-Length (PORTRAIT_LENGTH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 8 MB (PORTRAIT_TOO_LARGE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not sent as a JPEG, PNG, WebP or GIF (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a picture PRKS can use: another format, animated, more than 25 megapixels or more than 12,000 pixels on a side (PORTRAIT_UNREADABLE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/persons/{person_id}/profile-image": {
       "parameters": [
         {
@@ -9491,7 +9903,7 @@
       ],
       "get": {
         "operationId": "getPersonProfileImage",
-        "summary": "A Person's cached portrait, fetched on a miss",
+        "summary": "A Person's portrait; the one of image_url is fetched on a miss",
         "tags": [
           "persons"
         ],
@@ -15894,6 +16306,91 @@
         ]
       }
     },
+    "/api/works/alike": {
+      "post": {
+        "operationId": "findAlikeWorks",
+        "summary": "Works that look like the one being added",
+        "tags": [
+          "works"
+        ],
+        "description": "Needs the right to edit.",
+        "x-prks-outcome": "no_effect",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlikeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The matches, for the person to judge. Nothing was saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlikeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field of another type. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/works/bulk": {
       "post": {
         "operationId": "bulkUpdateWorks",
@@ -15980,6 +16477,91 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/facts": {
+      "post": {
+        "operationId": "readWorkFacts",
+        "summary": "What tells Works with the same title apart",
+        "tags": [
+          "works"
+        ],
+        "description": "Needs the right to edit, as the merge that shows them does.",
+        "x-prks-outcome": "no_effect",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkFactsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The facts of each Work found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkFactsList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No ids, or more than 50. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
@@ -20164,6 +20746,119 @@
         ],
         "type": "object"
       },
+      "Activity": {
+        "additionalProperties": false,
+        "description": "What the signed-in user did last, the newest first.",
+        "properties": {
+          "user_id": {
+            "description": "The account that did it.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/OpenedRecord"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "searches": {
+            "items": {
+              "$ref": "#/components/schemas/DoneSearch"
+            },
+            "title": "Searches",
+            "type": "array"
+          },
+          "keep_searches": {
+            "title": "Keep Searches",
+            "type": "boolean"
+          },
+          "changed_at": {
+            "description": "The last change of the list. Of two answers, the later one is current.",
+            "title": "Changed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "records",
+          "searches",
+          "keep_searches",
+          "changed_at"
+        ],
+        "type": "object"
+      },
+      "ActivityUpdateRequest": {
+        "properties": {
+          "user_id": {
+            "description": "The account that did it. The server refuses it for another one.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "opened": {
+            "default": [],
+            "description": "A record that is gone is left out.",
+            "items": {
+              "$ref": "#/components/schemas/OpenedRecordInput"
+            },
+            "title": "Opened",
+            "type": "array"
+          },
+          "searched": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DoneSearchInput"
+            },
+            "title": "Searched",
+            "type": "array"
+          },
+          "cleared_age_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Deletes every search that is at least this old, and keeps none that arrives later.",
+            "title": "Cleared Age Ms"
+          },
+          "keep_searches": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "False deletes the kept searches and keeps no other.",
+            "title": "Keep Searches"
+          },
+          "keep_age_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "How many milliseconds ago `keep_searches` was chosen; now without it. A search from before the switch went back on is not kept.",
+            "title": "Keep Age Ms"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
       "AddPasskeyRequest": {
         "properties": {
           "credential": {
@@ -20248,6 +20943,133 @@
           "skipped_existing",
           "skipped_non_user",
           "skipped_known_absent"
+        ],
+        "type": "object"
+      },
+      "AlikeRequest": {
+        "description": "The form so far. An empty field is not compared.",
+        "properties": {
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "author": {
+            "default": "",
+            "description": "The first author.",
+            "title": "Author",
+            "type": "string"
+          },
+          "year": {
+            "default": "",
+            "title": "Year",
+            "type": "string"
+          },
+          "doi": {
+            "default": "",
+            "title": "Doi",
+            "type": "string"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "doc_type": {
+            "default": "",
+            "title": "Doc Type",
+            "type": "string"
+          },
+          "volume": {
+            "default": "",
+            "title": "Volume",
+            "type": "string"
+          },
+          "issue": {
+            "default": "",
+            "title": "Issue",
+            "type": "string"
+          },
+          "processing_item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The uploaded PDF, to find a Work with the same bytes.",
+            "title": "Processing Item Id"
+          }
+        },
+        "type": "object"
+      },
+      "AlikeResult": {
+        "additionalProperties": false,
+        "properties": {
+          "works": {
+            "description": "At most three, the surest match first.",
+            "items": {
+              "$ref": "#/components/schemas/AlikeWork"
+            },
+            "title": "Works",
+            "type": "array"
+          }
+        },
+        "required": [
+          "works"
+        ],
+        "type": "object"
+      },
+      "AlikeWork": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "year": {
+            "title": "Year",
+            "type": "string"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "match": {
+            "description": "``file``: the same bytes. ``same``: the same DOI or ISBN, or the same title and first author or year. ``similar``: a title a few letters away and the same first author or year.",
+            "enum": [
+              "file",
+              "same",
+              "similar"
+            ],
+            "title": "Match",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "author",
+          "year",
+          "folder",
+          "match"
         ],
         "type": "object"
       },
@@ -22948,6 +23770,55 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "DoneSearch": {
+        "additionalProperties": false,
+        "properties": {
+          "search": {
+            "$ref": "#/components/schemas/SavedViewSearch"
+          },
+          "results": {
+            "description": "How many files the search found then.",
+            "minimum": 0,
+            "title": "Results",
+            "type": "integer"
+          },
+          "at": {
+            "description": "UTC with a fixed width, so two of them compare as text.",
+            "title": "At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "search",
+          "results",
+          "at"
+        ],
+        "type": "object"
+      },
+      "DoneSearchInput": {
+        "properties": {
+          "search": {
+            "$ref": "#/components/schemas/SavedViewSearch"
+          },
+          "results": {
+            "minimum": 0,
+            "title": "Results",
+            "type": "integer"
+          },
+          "age_ms": {
+            "description": "How many milliseconds ago it happened, by the clock of the device.",
+            "minimum": 0,
+            "title": "Age Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "search",
+          "results",
+          "age_ms"
         ],
         "type": "object"
       },
@@ -26274,6 +27145,49 @@
             "title": "Id",
             "type": "string"
           },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pages of its PDF; null without a PDF or before PRKS has read it.",
+            "title": "Pages"
+          },
+          "note_words": {
+            "title": "Note Words",
+            "type": "integer"
+          },
+          "highlights": {
+            "description": "Text marked in its PDFs: highlights, underlines and strikeouts.",
+            "title": "Highlights",
+            "type": "integer"
+          },
+          "other_marks": {
+            "title": "Other Marks",
+            "type": "integer"
+          },
+          "tags": {
+            "title": "Tags",
+            "type": "integer"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -26281,6 +27195,13 @@
         },
         "required": [
           "id",
+          "created_at",
+          "folder",
+          "pages",
+          "note_words",
+          "highlights",
+          "other_marks",
+          "tags",
           "title"
         ],
         "type": "object"
@@ -26577,6 +27498,80 @@
         },
         "required": [
           "dismissed"
+        ],
+        "type": "object"
+      },
+      "OpenedRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "work",
+              "project"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the user stopped in the PDF, counted from 1.",
+            "title": "Page"
+          },
+          "at": {
+            "description": "UTC with a fixed width, so two of them compare as text.",
+            "title": "At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "title",
+          "page",
+          "at"
+        ],
+        "type": "object"
+      },
+      "OpenedRecordInput": {
+        "properties": {
+          "type": {
+            "enum": [
+              "work",
+              "project"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "age_ms": {
+            "description": "How many milliseconds ago it happened, by the clock of the device.",
+            "minimum": 0,
+            "title": "Age Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "age_ms"
         ],
         "type": "object"
       },
@@ -28171,6 +29166,18 @@
             ],
             "title": "Death Date"
           },
+          "portrait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.",
+            "title": "Portrait"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -28208,6 +29215,7 @@
           "links_other",
           "birth_date",
           "death_date",
+          "portrait",
           "created_at",
           "updated_at",
           "assigned_roles",
@@ -28467,6 +29475,18 @@
             ],
             "title": "Death Date"
           },
+          "portrait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.",
+            "title": "Portrait"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -28512,6 +29532,7 @@
           "links_other",
           "birth_date",
           "death_date",
+          "portrait",
           "created_at",
           "updated_at",
           "works",
@@ -29024,6 +30045,16 @@
           "fields": {
             "$ref": "#/components/schemas/MergeFields"
           },
+          "portrait": {
+            "description": "An uploaded portrait: the kept Person takes it (`moved`), or keeps its own (`dropped`).",
+            "enum": [
+              "none",
+              "moved",
+              "dropped"
+            ],
+            "title": "Portrait",
+            "type": "string"
+          },
           "drafts": {
             "description": "Processing drafts that credit this Person.",
             "title": "Drafts",
@@ -29038,6 +30069,7 @@
           "groups",
           "aliases",
           "fields",
+          "portrait",
           "drafts"
         ],
         "type": "object"
@@ -29292,6 +30324,175 @@
             "title": "Group Ids"
           }
         },
+        "type": "object"
+      },
+      "PersonPortraitStored": {
+        "additionalProperties": false,
+        "description": "The profile after a change of the portrait.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "aliases": {
+            "description": "The aliases, comma-separated; empty when none.",
+            "title": "Aliases",
+            "type": "string"
+          },
+          "about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "About"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "link_wikipedia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Wikipedia"
+          },
+          "link_stanford_encyclopedia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Stanford Encyclopedia"
+          },
+          "link_iep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Iep"
+          },
+          "links_other": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Links Other"
+          },
+          "birth_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birth Date"
+          },
+          "death_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Death Date"
+          },
+          "portrait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.",
+            "title": "Portrait"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "image_url_revision": {
+            "description": "The revision to name in the next change.",
+            "title": "Image Url Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "first_name",
+          "last_name",
+          "aliases",
+          "about",
+          "image_url",
+          "link_wikipedia",
+          "link_stanford_encyclopedia",
+          "link_iep",
+          "links_other",
+          "birth_date",
+          "death_date",
+          "portrait",
+          "created_at",
+          "updated_at",
+          "image_url_revision"
+        ],
         "type": "object"
       },
       "PersonWork": {
@@ -36017,7 +37218,7 @@
       },
       "Tag": {
         "additionalProperties": false,
-        "description": "``GET /api/tags``: a Tag with its aliases, by name.",
+        "description": "``GET /api/tags``: a Tag with its aliases and field revisions, by name.",
         "properties": {
           "id": {
             "title": "Id",
@@ -36048,6 +37249,10 @@
             },
             "title": "Aliases",
             "type": "array"
+          },
+          "field_revisions": {
+            "$ref": "#/components/schemas/TagFieldRevisions",
+            "description": "The bases a ``SET_TAG_FIELD`` is measured from."
           }
         },
         "required": [
@@ -36055,7 +37260,8 @@
           "name",
           "color",
           "created_at",
-          "aliases"
+          "aliases",
+          "field_revisions"
         ],
         "type": "object"
       },
@@ -36174,6 +37380,24 @@
           "affected_tag_options_work_ids",
           "affected_tag_options_folder_ids",
           "status"
+        ],
+        "type": "object"
+      },
+      "TagFieldRevisions": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "integer"
+          },
+          "color": {
+            "title": "Color",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "color"
         ],
         "type": "object"
       },
@@ -36296,6 +37520,10 @@
             "title": "Aliases",
             "type": "array"
           },
+          "field_revisions": {
+            "$ref": "#/components/schemas/TagFieldRevisions",
+            "description": "The bases a ``SET_TAG_FIELD`` is measured from."
+          },
           "work_count": {
             "title": "Work Count",
             "type": "integer"
@@ -36311,6 +37539,7 @@
           "color",
           "created_at",
           "aliases",
+          "field_revisions",
           "work_count",
           "folder_count"
         ],
@@ -37475,6 +38704,104 @@
         ],
         "type": "object"
       },
+      "WorkFacts": {
+        "additionalProperties": false,
+        "description": "What tells a Work apart from another one with the same title.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pages of its PDF; null without a PDF or before PRKS has read it.",
+            "title": "Pages"
+          },
+          "note_words": {
+            "title": "Note Words",
+            "type": "integer"
+          },
+          "highlights": {
+            "description": "Text marked in its PDFs: highlights, underlines and strikeouts.",
+            "title": "Highlights",
+            "type": "integer"
+          },
+          "other_marks": {
+            "title": "Other Marks",
+            "type": "integer"
+          },
+          "tags": {
+            "title": "Tags",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "folder",
+          "pages",
+          "note_words",
+          "highlights",
+          "other_marks",
+          "tags"
+        ],
+        "type": "object"
+      },
+      "WorkFactsList": {
+        "additionalProperties": false,
+        "properties": {
+          "works": {
+            "description": "In the order asked; a Work that is not in this Library is left out.",
+            "items": {
+              "$ref": "#/components/schemas/WorkFacts"
+            },
+            "title": "Works",
+            "type": "array"
+          }
+        },
+        "required": [
+          "works"
+        ],
+        "type": "object"
+      },
+      "WorkFactsRequest": {
+        "properties": {
+          "work_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Work Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "work_ids"
+        ],
+        "type": "object"
+      },
       "WorkFolderState": {
         "additionalProperties": false,
         "description": "``GET /api/works/{id}/folder-state``.",
@@ -38310,6 +39637,18 @@
             ],
             "title": "Links Other"
           },
+          "portrait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the portrait PRKS holds; null for none.",
+            "title": "Portrait"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -38362,6 +39701,7 @@
           "link_stanford_encyclopedia",
           "link_iep",
           "links_other",
+          "portrait",
           "created_at",
           "updated_at",
           "role_type",
