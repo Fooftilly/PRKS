@@ -608,6 +608,7 @@ its compatibility note and by the clean start:
      id         text PRIMARY KEY CHECK (id ~ '^W-[0-9A-F]{32}$'),
      title      text NOT NULL,
      abstract   text,
+     my_summary text,
      status     text NOT NULL DEFAULT 'Not Started' CHECK (status IN (…)),
      last_opened_at timestamptz,
      primary_manifestation_id  text NOT NULL,
@@ -664,15 +665,17 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Annotations | `annotations` L | `geometry jsonb`; primary key `(asset_id, id)` because the viewer mints the ID (global uniqueness of a client-minted viewer ID is not something PRKS controls) |
 | Page labels | `asset_page_labels` L | One row per Asset (#446, §11.2 "Page labels"): the labels of the uploaded file, the user's mapping as `/PageLabels` ranges, its revision, and which revision the working bytes embed |
 | Reading places | `reading_places` L | One row per member and Asset (#730): the page where the member stopped, and when. The newest place wins; a merge of Works moves it with its Asset; it is in a backup |
+| Own activity | `recent_records` L, `recent_searches` L, `recent_activity` L | Per member (#2389): the last 30 opened files and Projects and the last 10 searches, for Search or jump. A record that is gone is left out, a member who keeps no searches has none, and no backup holds them |
 | Passages | `passages` L | One row per source-anchored quotation (#50, `docs/passages.md`): written once but for `title`; belongs to its Asset and follows it through a Work merge; deleted with the Asset |
 | People | `persons` L, `person_aliases` L, `roles` L, `person_groups` L, `person_group_members` L, `person_merges` L, `publishers` L, `publisher_aliases` L | Aliases become rows with keys; `roles` replaces the `rowid` tiebreak with an explicit identity `seq` (`ORDER BY order_index, seq`); publisher names and aliases share one `UNIQUE (library_id, key)` namespace through a `publisher_keys` table (§8.1); group names unique by identity key |
 | Organization | `tags` L, `tag_aliases` L, `work_tags` L, `folders` L, `folder_files` L, `folder_tags` L, `playlists` L, `playlist_items` L, `saved_views` L, `sync_tag_lifecycle` L | `folders` identity is `UNIQUE NULLS NOT DISTINCT (library_id, parent_id, title_key)`, so root folders (`parent_id IS NULL`) share one scope; `folder_files` stays the scalar Work-to-folder membership table (`work-folder` in `docs/work-identity-model.md`), now with `UNIQUE (library_id, work_id)` so the one-folder-per-Work rule (I8) is a constraint; `playlist_items` keeps one playlist per Work; tag names and aliases share one `UNIQUE (library_id, key)` namespace through a `tag_keys` table (§8.1) |
 | Research | `concepts` L, `concept_aliases` L, `concept_parents` L, `positions` L, `arguments` L, `argument_verdicts` (global seed), `argument_target_positions` L, `argument_target_arguments` L, `argument_sources` L | Concept name and alias keys share one `UNIQUE (library_id, key)` namespace through a `concept_keys` table, replacing the full Python scan |
+| Notes | `notes` L | Free notes: a title and a Markdown text that belong to no Work (`docs/free-notes.md`) |
 | Processing | `processing_items` L, `processing_item_drafts` L, `processing_item_roles` L, `processing_item_tags` L | §11.5: a managed upload queue. No path column: an item references one `asset-objects` key; the draft, its roles and tags are deleted at import, and the item stays as a lightweight imported marker |
 | Settings | `library_settings` L, `instance_settings` | Split by scope (#612): which keys are Library-, instance- or account-scoped is decided with #612's configuration inventory |
 | Sync | `entity_revisions` L, `sync_operations` L, `request_outcomes` L | §6.6; a keyed request is `committed` or `closed`, whichever is written first (`docs/mutation-coordinator-stall-design.md`) |
 | Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `schema_migrations` | §11.3, §11.4, §12.1 |
-| Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state` | §8; excluded from backup |
+| Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state`, `free_notes` | §8; excluded from backup |
 
 ### 6.6 Revisions and the ledger
 
@@ -938,8 +941,8 @@ ALTER TEXT SEARCH CONFIGURATION prks.prks_search
 
 Every token type that can hold a non-ASCII letter is mapped, those that mix
 letters and digits included, so `cafe2026` finds `café2026`. Each of a Work's
-five weighted inputs (title; people and author text; details; abstract; Research
-Note) contributes only its first 50000 characters to its `doc`: PostgreSQL refuses a `tsvector` over 1 MB, and a longer note
+weighted inputs (title; people and author text; details; abstract; summary;
+Research Note) contributes only its first 50000 characters to its `doc`: PostgreSQL refuses a `tsvector` over 1 MB, and a longer note
 would otherwise fail the command that saved it. The full text stays in
 `text_norm`, which the infix fallback searches.
 
@@ -1017,11 +1020,11 @@ would otherwise fail the command that saved it. The full text stays in
 CREATE TABLE derived.work_search (
   library_id text NOT NULL,
   work_id    text PRIMARY KEY,
-  doc        tsvector NOT NULL,      -- title A, people/author text B, details and abstract C, notes D
+  doc        tsvector NOT NULL,      -- title A, people/author text B, details, abstract and summary C, notes D
   title_norm text NOT NULL,          -- search_spellings(title) for trigram matching
   people_norm text NOT NULL,
   details_norm text NOT NULL,        -- search_spellings(work_details): journal, publisher, place, year, ISBN, DOI, Tags
-  text_norm  text NOT NULL,          -- search_norm(search_words(title, author text, details, abstract, notes))
+  text_norm  text NOT NULL,          -- search_norm(search_words(title, author text, details, abstract, summary, notes))
   phrases    text NOT NULL,          -- the words of each input in order, one line per input
   updated_at timestamptz NOT NULL
 );
@@ -1031,7 +1034,7 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
 ```
 
 - Every command that changes an input of a Work's row (its title, author
-  text, details, abstract or notes, the name of a person linked to it, or a
+  text, details, abstract, summary or notes, the name of a person linked to it, or a
   Tag it has) refreshes
   that row **in the same transaction**, so metadata search is never stale,
   This is the one place where a
@@ -1076,6 +1079,10 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   gets `40001` and is retried (SERIALIZABLE), so every linked Work ends
   with the new name. The `tags` row orders a Tag's alias change, merge and
   delete against a new link in the same way.
+- **Bangs.** `!a`, `!y`, `!j`, `!t`, `!n`, `!pdf`, `!s` and `!type`
+  limit the search to the text after them (`backend/domain/search/bangs.py`).
+  Each is a query of its own over the same folded text, and the Works of all
+  of them are intersected with the Works of the free text, whose order stays.
 - **Phrases.** Words in quotation marks are found only in this order and as
   whole words. Every word of the query still finds and ranks the candidates;
   then `phrases` must hold each phrase (`prks.phrase_patterns`). Python only
@@ -1209,6 +1216,13 @@ naming the Concept, and the notes with more references than indexed mentions,
 where a name resolves to nothing. Such a command and a reindex exclude each
 other through the Library's Concept key lock.
 
+`derived.free_notes` holds, for each free note (`prks.notes`), the folded
+title and text and the links as written. Unlike a Research Note, a free note
+has no reindex job: the command that writes the note writes this row in the
+same transaction (`backend/domain/notes/index.py`), so the row never waits.
+The reads of Concepts, Arguments, Works and Persons add these links to the
+mentions of the Research Notes.
+
 ### 8.5 Saved Views
 
 Definitions stay structured columns re-run through the search service, never
@@ -1217,7 +1231,7 @@ uniqueness change (identity key per Library).
 
 ### 8.6 Rebuild and verification
 
-`prks admin rebuild-derived [--library L] [--only search|text|research]`
+`prks admin rebuild-derived [--library L] [--only search|text|research|notes]`
 recomputes the `derived` schema, as a job with progress, while ordinary
 commands keep running. It never truncates a table that commands also
 write:
@@ -1258,6 +1272,9 @@ write:
   reindex that runs after that delete (a note command's job) cannot
   recreate them, because a reindex whose Work is gone writes nothing
   (§8.4).
+- **notes**: walks the Library's free notes in `id` order and writes the
+  `free_notes` row of each note again. A final transaction deletes the rows
+  whose note no longer exists.
 
 Every batch recomputes from the canonical rows current when it runs, so a
 rebuild is idempotent and safe to retry: an interrupted run resumes from
@@ -1293,7 +1310,9 @@ makes nothing pending. The invariants:
   now; the check and the refresh read the same source query);
 - `asset_text_orphaned`;
 - `research_index_orphaned` and `research_index_stale` (the note fence of
-  §8.4).
+  §8.4);
+- `note_row_orphaned` and `note_row_stale` (a `free_notes` row whose note is
+  gone, or a note without a row or with the search text of another text).
 
 The command exits 1 when a finding is confirmed, a stored file is missing or
 a part could not be read, and 0 otherwise. `rebuild-derived` corrects the

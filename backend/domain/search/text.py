@@ -289,7 +289,7 @@ LIMIT %(limit)s
 """
 
 
-def pdf_text_work_ids(scope: LibraryScope, text: str, limit: int = 2000) -> list[str]:
+def pdf_text_work_ids(scope: LibraryScope, text: str, limit: Optional[int] = 2000) -> list[str]:
     """Works whose PDF text matches the free-text query (every token as a prefix, every phrase)."""
     from backend.domain.search.queries import parse_query
 
@@ -297,5 +297,5 @@ def pdf_text_work_ids(scope: LibraryScope, text: str, limit: int = 2000) -> list
     if not query.tokens:
         return []
     rows = scope.execute(_PDF_TEXT_SQL, {"tokens": query.tokens, "phrases": query.phrases, "version": EXTRACTOR_VERSION,
-                                         "limit": max(1, int(limit))})
+                                         "limit": None if limit is None else max(1, limit)})
     return [str(row["work_id"]) for row in rows]

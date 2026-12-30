@@ -22,6 +22,7 @@ from typing import Any, LiteralString, Optional
 
 from backend.domain.works import note_rules as rules
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.objects import pasted_pictures
 from backend.domain.search import refresh as search_refresh
 from backend.domain.works import revisions
 
@@ -87,6 +88,7 @@ def _set_locked(scope: LibraryScope, work_id: str, kind: str, text: str) -> tupl
         reindex.enqueue(scope, work_id)
     params = {"work_id": work_id, "kind": kind, "body": text}
     scope.execute(_UPSERT if text else _DELETE, params)
+    pasted_pictures.keep_named(scope, text)
     revisions.touch_works(scope, [work_id])
     if kind == RESEARCH:
         # The Research Note is searched; the Private Note is not (§8.3).

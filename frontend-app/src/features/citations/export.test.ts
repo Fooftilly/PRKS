@@ -5,8 +5,7 @@ import mlaStyle from '../../../../frontend/vendor/csl/modern-language-associatio
 import enUsLocale from '../../../../frontend/vendor/csl/locales-en-US.xml?raw'
 import { setCiteprocLoaderForTests, type CiteprocModule } from './engine'
 import { CitationExportError, exportCitations, incompleteCitations } from './export'
-import { citationsBridge } from './session'
-import { loadImportedStyles, resetImportedStylesForTests } from './styles'
+import { citationStyleLabel, libraryCitationStyle, loadImportedStyles, resetImportedStylesForTests } from './styles'
 
 const citeproc = new Function(`${citeprocSource}\nreturn CSL;`)() as CiteprocModule
 const ITEM = { id: 'W-1', type: 'book', title: 'A Book', author: [{ family: 'Byron', given: 'Ada' }], issued: { 'date-parts': [[1999]] } }
@@ -110,7 +109,7 @@ describe('exportCitations', () => {
       })
       await expect(exportCitations(['W-1'], 'formatted')).resolves.toEqual({ cited: 1, missing: 0 })
       expect(copied).toEqual([expected])
-      expect(citationsBridge().libraryStyleLabel()).toContain(label)
+      expect(citationStyleLabel(libraryCitationStyle())).toContain(label)
     })
 
     it('copies nothing until the Library default can be read again', async () => {
@@ -167,11 +166,5 @@ describe('exportCitations', () => {
     const refused = exportCitations(['W-1'], 'bibtex')
     await expect(refused).rejects.toBeInstanceOf(CitationExportError)
     await expect(exportCitations(['W-1'], 'csl-json-file')).rejects.toThrow('Too many files selected.')
-  })
-
-  it('the bridge refuses an unknown kind and labels the Library style', async () => {
-    const bridge = citationsBridge()
-    await expect(bridge.exportSelection(['W-1'], 'ris' as never)).rejects.toThrow('Unknown citation export.')
-    expect(bridge.libraryStyleLabel()).toBe('APA (7th edition)')
   })
 })

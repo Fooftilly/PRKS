@@ -26,6 +26,7 @@ finds none of B's ids or names in the answer.
 from __future__ import annotations
 
 import base64
+import base64
 import hashlib
 import io
 import json
@@ -44,6 +45,7 @@ from unittest import mock
 from pydantic import BaseModel, TypeAdapter
 
 from backend.api import ROUTES
+from backend.domain.entity_ids import generate
 from backend.domain.identity.web_start import WebAuth
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.maintenance.format import BACKUP_EXTENSION
@@ -54,6 +56,7 @@ from backend.web.routing import Route, compile_pattern
 from tests.pg.http_fixtures import HttpAuthTestCase, Response
 from tests.pg.test_http_processing import ProcessingHttpTestCase
 from tests.pg.test_search_text import pdf_bytes
+from tests.pg.test_server_api_people import portrait_png
 
 A, B = "A", "B"
 _VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
@@ -114,6 +117,7 @@ def route_inputs(found: Route) -> set[str]:
 
 # The random part of an id (32 hex digits), a token or a name made here (12).
 _TOKEN = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-F]{32}|[0-9a-f]{32}|[0-9a-f]{12})(?![0-9A-Fa-f])")
+_TIME = re.compile(r"\d{4}-\d\d-\d\dT[\d:.]+Z")
 
 
 def said(res: Response) -> Optional[str]:
@@ -133,8 +137,8 @@ def answer(res: Response) -> tuple[int, Optional[str]]:
 
 
 def whole(res: Response) -> tuple[int, str]:
-    """The status and the whole body, ids masked."""
-    return res.status, _TOKEN.sub("<id>", res.raw.decode(errors="replace"))
+    """The status and the whole body, ids and times masked."""
+    return res.status, _TIME.sub("<at>", _TOKEN.sub("<id>", res.raw.decode(errors="replace")))
 
 
 def unknown(value: Any) -> Any:
@@ -334,7 +338,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "GET /api/works/{work_id}/related_folders": Case(path={"work_id": "@work"}, shows="@folder", setup=_steps(
         _LINK_ROLE, _link("POST", "/api/roles", {**_ROLE, "work_id": "@work2"}),
         _link("PATCH", "/api/works/@work2", {"folder_id": "@folder"}))),
-    **_work_routes("/thumbnail", "/page-labels", ref="@pdfwork"),
+    **_work_routes("/thumbnail", "/page-labels", "/pdf-copy", "/pdf-details", "/pdf-original", ref="@pdfwork"),
     "PUT /api/works/{work_id}/page-labels": Case(path={"work_id": "@pdfwork"},
                                                  body={"base_revision": 0, "ranges": [],
                                                        "base_document_version": "@pdfwork.document"}),
@@ -365,6 +369,8 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "PUT /api/assets/{asset_id}/reading-place": Case(
         path={"asset_id": "@pdfwork.asset"}, body={"user_id": "@account", "page": 1, "age_ms": 0}),
+    "PUT /api/activity": Case(body={"user_id": "@account", "opened": [
+        {"type": "work", "id": "@work", "age_ms": 0}, {"type": "project", "id": "@project", "age_ms": 0}]}, shows="@work.name"),
     "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
     # tests/pg/test_works_alike.py has the item whose bytes another Library's Work holds.
     "POST /api/works/alike": Case(body={"processing_item_id": "@item"}),
@@ -405,6 +411,9 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         setup=_link("POST", "/api/playlists/@playlist/items", {"work_id": "@work"})),
     **_state("persons", "person_id", "person", "", "/group-state", "/note-mentions"),
     "DELETE /api/persons/{person_id}": Case(path={"person_id": "@person"}),
+    "PUT /api/persons/{person_id}/portrait": Case(path={"person_id": "@person"}, query={"base_revision": "0"},
+                                                 body=portrait_png()),
+    "DELETE /api/persons/{person_id}/portrait": Case(path={"person_id": "@person"}, query={"base_revision": "0"}),
     "POST /api/persons/{person_id}/merge-preview": Case(path={"person_id": "@person"},
                                                         body={"target_person_id": "@person2"}),
     # A token no preview gave: the control is refused before any write.
@@ -440,6 +449,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     **_state("positions", "position_id", "position", "", "/sync-state"),
     "PATCH /api/positions/{position_id}": Case(path={"position_id": "@position"}, body={"description": "Edited"}),
     "DELETE /api/positions/{position_id}": Case(path={"position_id": "@position"}),
+    **_state("notes", "note_id", "note", "", "/note-mentions"),
     **_state("saved-views", "view_id", "view", ""),
     "PATCH /api/saved-views/{view_id}": Case(path={"view_id": "@view"}, body={"base_revision": 0, "name": "Edited"}),
     "DELETE /api/saved-views/{view_id}": Case(path={"view_id": "@view"}),
@@ -481,6 +491,8 @@ CASES.update({
     "GET /api/backups/download": (Case(query={"token": "@backup"}),),
     "POST /api/works": (Case(body={"title": "Xlib filed", "folder_id": "@folder", "playlist_id": "@playlist",
                                    "roles": [{**_ROLE, "credit_name": ""}]}),),
+    "POST /api/works/import": (Case(body={"format": "bibtex", "text": "@book{one, title = {Xlib imported}}",
+                                          "entries": [1], "folder_id": "@folder"}),),
     "PATCH /api/works/{work_id}": (Case(path={"work_id": "@work"}, body={"title": "Edited"}),
                                    Case(path={"work_id": "@work"}, body={"folder_id": "@folder"})),
     "POST /api/works/bulk": (Case(body={"work_ids": ["@work"], "action": "move_folder", "folder_id": "@folder"}),
@@ -538,6 +550,7 @@ CASES.update({
     "GET /api/folders": (
         Case(query={"tag": "@tag.name"}, shows="@folder",
              setup=_link("POST", "/api/folders/@folder/tags", {"tag_id": "@tag"})),),
+    "GET /api/notes": (Case(query={"q": "@note.name"}, shows="@note"),),
     "GET /api/search": (
         Case(query={"q": "@work.name"}, shows="@work"),
         Case(query={"tag": "@tag.name"}, setup=_LINK_TAG, shows="@work"),
@@ -550,7 +563,8 @@ CASES.update({
 
 
 # What an id names depends on its item's ``type``, from this vocabulary.
-_TYPED = {"body.targets[].id": argument_rules.TARGET_TYPES, "body.target.id": project_rules.TARGET_TYPES}
+_TYPED = {"body.opened[].id": ("work", "project"), "body.targets[].id": argument_rules.TARGET_TYPES,
+          "body.target.id": project_rules.TARGET_TYPES}
 
 # Inputs that name no row of a Library: for every route, then by route.
 _REQUEST_KEY = ("a client-made request key: prks.request_outcomes is keyed by Library, "
@@ -558,8 +572,10 @@ _REQUEST_KEY = ("a client-made request key: prks.request_outcomes is keyed by Li
 NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "*": {
         "query.limit": "a page size",
+        "query.tags": "a flag",
         "query.revision": "a number compared with the item's own",
         "query.v": "a cache-busting version the client sends back",
+        "query.base_revision": "a revision number",
         "query.page": "a PDF page number",
         "query.projection": "the shape of the list",
         "query.used": "a flag",
@@ -585,6 +601,8 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "PATCH /api/settings": {
         "body.highlight_meanings[].id": "a key in the Library's own list, which the request replaces"},
     "POST /api/client-errors": {"body.request_id": "the browser's own request id, stored nowhere"},
+    "PUT /api/note-images/{picture_id}": {
+        "path.picture_id": "a client-made id: prks.remote_images is keyed by Library and URL"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
     "POST /api/works/{work_id}/pdf": {"query.materialized_annotation_set_revision": "a revision of the Work's own set",
@@ -631,6 +649,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.person_id": (200, "removed"),
     },
     "DELETE /api/persons/{person_id}": {"path.person_id": (404, "Person not found.")},
+    "PUT /api/persons/{person_id}/portrait": {"path.person_id": (404, "Person not found")},
+    "DELETE /api/persons/{person_id}/portrait": {"path.person_id": (404, "Person not found")},
     "DELETE /api/playlists/{playlist_id}": {"path.playlist_id": (200, "deleted")},
     "DELETE /api/playlists/{playlist_id}/items/{work_id}": {
         "path.playlist_id": (200, "removed"),
@@ -711,6 +731,10 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/assets/{asset_id}/pages": {"path.asset_id": (404, "not_found")},
     "PUT /api/assets/{asset_id}/reading-place": {
         "path.asset_id": (404, "PDF not found"), "body.user_id": (409, "Another account read this page.")},
+    "PUT /api/activity": {
+        "body.user_id": (409, "Another account did this."),
+        **{f"body.opened[].id({kind})": Writes(200, None, frozenset({"prks.recent_records", "prks.recent_activity"}))
+           for kind in ("work", "project")}},
     "GET /api/backups/download": {"query.token": (404, "Backup is not available.")},
     "GET /api/bibtex/{work_id}": {"path.work_id": (200, None)},
     "GET /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},
@@ -728,6 +752,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/persons/{person_id}/profile-image": {"path.person_id": (404, "Person not found")},
     "GET /api/playlists/{playlist_id}": {"path.playlist_id": (404, "Playlist not found")},
     "GET /api/playlists/{playlist_id}/sync-state": {"path.playlist_id": (404, "Playlist not found")},
+    "GET /api/notes/{note_id}": {"path.note_id": (404, "Note not found")},
+    "GET /api/notes/{note_id}/note-mentions": {"path.note_id": (200, None)},
     "GET /api/positions/{position_id}": {"path.position_id": (404, "Position not found.")},
     "GET /api/positions/{position_id}/sync-state": {"path.position_id": (404, "Position not found")},
     "GET /api/processing-items": {"query.cursor": (200, None)},
@@ -737,6 +763,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/remote-images": {"query.url": (404, "IMAGE_NOT_AVAILABLE")},
     "GET /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},
     "GET /api/folders": {"query.tag": (200, None)},
+    "GET /api/notes": {"query.q": (200, None)},
     "GET /api/search": {
         "query.author": (200, None),
         "query.copy_place": (200, None),
@@ -757,6 +784,9 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/works/{work_id}/metadata-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/notes-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/page-labels": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/pdf-copy": {"path.work_id": (404, "Work not found, or it has no stored PDF")},
+    "GET /api/works/{work_id}/pdf-details": {"path.work_id": (404, "Work not found, or it has no stored PDF")},
+    "GET /api/works/{work_id}/pdf-original": {"path.work_id": (404, "Work not found, or it has no stored PDF")},
     "GET /api/works/{work_id}/pdf-materialization": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/people-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/playlist-state": {"path.work_id": (404, "Work not found")},
@@ -850,6 +880,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "body.playlist_id": _FILED_WITHOUT_PLAYLIST,
         "body.roles[].person_id": (409, "PERSON_NOT_FOUND"),
     },
+    "POST /api/works/import": {"body.folder_id": (400, "IMPORT_FOLDER")},
     "POST /api/works/bulk": {
         "body.folder_id": (404, "Folder not found."),
         "body.tag_ids": (404, "One or more selected tags no longer exist."),
@@ -899,8 +930,9 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/recent": ("",), "/api/recently-added": ("",), "/api/tags": ("", "?usage=1"), "/api/folders": ("",),
     "/api/playlists": ("",), "/api/persons": ("",), "/api/person-groups": ("",),
     "/api/publishers": ("", "?used=1"), "/api/concepts": ("",), "/api/argument-verdicts": ("",),
-    "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/research-graph": ("", "?people=1"),
-    "/api/saved-views": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
+    "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/notes": ("", "?q=Xlib"),
+    "/api/research-graph": ("", "?people=1"),
+    "/api/saved-views": ("",), "/api/activity": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
     "/api/player-sites": ("",), "/api/player-sites/test-frame": ("?player=https://media.example.org/embed/1",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
     "/api/members": ("",), "/api/works/copy-places": ("",), "/api/backups": ("",),
@@ -938,7 +970,7 @@ _ACCOUNTS_SQL = (
     "   FROM prks.sessions s WHERE s.user_id = u.id AND s.library_id = %(library)s)) AS v"
     " FROM prks.users u JOIN prks.library_memberships m ON m.user_id = u.id AND m.library_id = %(library)s) a"
 )
-_WORLD_KINDS = ("playersite", "video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "member")
+_WORLD_KINDS = ("playersite", "video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "note", "member")
 
 
 # Kinds one POST makes: the route and the body for a name.
@@ -1016,7 +1048,8 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
     def send(self, side: str, method: str, path: str, body: Any = None) -> Response:
         with self.on(side) as one:
             epoch = None if method in ("GET", "HEAD") else self.library_epoch(one.library)
-            return self.call(method, path, body=body, cookies=one.cookies, epoch=epoch)
+            headers = [("PRKS-Request-Key", str(uuid.uuid4()))] if path == "/api/works/import" else []
+            return self.call(method, path, body=body, cookies=one.cookies, epoch=epoch, headers=headers)
 
     def ok(self, side: str, method: str, path: str, body: Any = None) -> Any:
         res = self.send(side, method, path, body)
@@ -1085,6 +1118,14 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         links = self.ok(side, "POST", f"/api/projects/{made['project']}/links", {
             "target": {"type": "person", "id": made["person"]}, "note": f"{made['name']} note"})["links"]
         made["id"] = links[0]["id"]
+
+    def _make_note(self, side: str, made: dict[str, Any]) -> None:
+        made["id"] = generate("N")
+        self.ok(side, "POST", "/api/sync/operations", {
+            "op_id": str(uuid.uuid4()), "device_id": str(uuid.uuid4()), "operation": "CREATE_NOTE",
+            "entity_type": "note", "entity_id": made["id"], "base_revision": None, "depends_on": [],
+            "occurred_at": "2026-12-28T00:00:00Z", "created_at": "2026-12-28T00:00:00Z",
+            "payload": {"title": made["name"], "text": f"{made['name']} text"}})
 
     def _make_passage(self, side: str, made: dict[str, Any]) -> None:
         """A Passage on the file of a new Work, titled with the name."""
@@ -1285,14 +1326,18 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
 
     def test_lists_omit_the_other_librarys_rows(self) -> None:
         worlds = {}
+        places = {A: "Shelf of A", B: "Shelf of B"}
         for side in (A, B):
             built = Built(self, side)
             for method, path, body in _WORLD:
                 self.ok(side, method, built.render_path(path), built.render(body))
+            self.ok(side, "PATCH", built.render_path("/api/works/@pdfwork"),
+                    {"copy_kind": "paper", "copy_place": places[side]})
             for kind in _WORLD_KINDS:
                 built.entity(kind)
             worlds[side] = built
         theirs = [str(value) for entity in worlds[B].entities.values() for value in entity.values() if value]
+        theirs.append(places[B])
         for path, queries in sorted(LISTS.items()):
             for query in queries:
                 with self.subTest(path=path + query):
@@ -1308,6 +1353,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         res = self.send(A, "GET", "/api/search?q=Xlib")
         self.assertIn(worlds[A].value("@pdfwork"), res.text)
         self.assertIn(worlds[A].value("@link.project"), self.send(A, "GET", "/api/projects").text)
+        self.assertEqual(json.loads(self.send(A, "GET", "/api/works/copy-places").raw), {"places": [places[A]]})
 
 
 class RegistryTests(unittest.TestCase):

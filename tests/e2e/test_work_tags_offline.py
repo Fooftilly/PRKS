@@ -64,8 +64,13 @@ class OfflineWorkTagTests(unittest.TestCase):
             postgres='SELECT op_id::text AS op_id, status FROM prks.sync_operations WHERE %s'
                      ' ORDER BY applied_at, op_id' % self.TAG_LEDGER)
 
+    def open_tags(self, page):
+        button = page.locator('[data-prks-action="work-tag-picker"]')
+        if button.get_attribute('aria-expanded') == 'false':
+            button.click()
+
     def manage(self, page):
-        page.locator('#panel-content button', has_text='Manage tags').click()
+        self.open_tags(page)
         page.wait_for_function("() => { const i = document.getElementById('work-tag-search'); return i && !i.disabled; }")
 
     def offline(self, page, context):
@@ -87,8 +92,10 @@ class OfflineWorkTagTests(unittest.TestCase):
 
     def remove(self, page, name='Initially Assigned'):
         chip = page.locator('#work-tags-list .work-tag-chip', has_text=name)
-        chip.locator('.work-tag-remove').click()
+        chip.locator('.work-tag-remove').press('Enter')
         chip.wait_for(state='detached')
+        page.wait_for_function(
+            "() => document.activeElement.matches('.work-tag-remove, [data-prks-action=\"work-tag-picker\"], #work-tag-search')")
 
     def pending(self, page, count):
         wait_for_async(
@@ -224,8 +231,8 @@ class OfflineWorkTagTests(unittest.TestCase):
     # ---- helpers for the degraded and conflicted paths ----
 
     def manage_degraded(self, page):
-        """Enter Manage tags without requiring the picker to become usable."""
-        page.locator('#panel-content button', has_text='Manage tags').click()
+        """Open the tag field without requiring the picker to become usable."""
+        self.open_tags(page)
         page.locator('#work-tag-search').wait_for()
         page.wait_for_function(
             "() => document.getElementById('work-tag-search').placeholder === 'Tags unavailable'")
@@ -505,6 +512,106 @@ class OfflineWorkTagTests(unittest.TestCase):
         page.locator('#work-tag-search-results .result-item--create').wait_for()
         self.assertEqual(page.locator('#work-tag-search-results .result-item:not(.result-item--create)').count(), 0)
 
+    def edit_tag(self, page, name):
+        page.evaluate("() => { void prksNavigate('#/tags'); }")
+        page.get_by_role('button', name=re.compile('^Edit .*%s$' % name)).click()
+        return page.get_by_role('dialog', name='Edit tag')
+
+    def settled(self, page):
+        wait_for_async(page, "() => prksSync.store.listOperations()"
+                             ".then(rows => rows.every(r => r.status === 'acknowledged'))")
+
+    def test_a_tag_gets_a_new_name_and_color_offline_and_the_server_follows(self):
+        from backend.domain.organization import tag_commands
+        server, page, context = self.start()
+        dialog = self.edit_tag(page, 'Initially Assigned')
+        self.offline(page, context)
+        name = dialog.get_by_label('Tag name')
+        name.fill('Assigned Later')
+        name.press('Enter')
+        page.locator('.tags-page__row', has_text='Assigned Later').wait_for()
+        for color in ('Green', 'Blue', 'Orange'):
+            dialog.get_by_role('radio', name=color).check()
+        page.wait_for_function('''() => [...document.querySelectorAll('.tags-page__row')].some(row =>
+            row.textContent.includes('Assigned Later') && row.style.getPropertyValue('--tag-accent') === '#c65d26')''')
+        page.keyboard.press('Escape')
+
+        o._open_work_from_home(page, WORK_A_TITLE)
+        chip = page.locator('#panel-content .tag, #panel-content .work-tag-chip', has_text='Assigned Later').first
+        chip.wait_for()
+        self.reconnect(page, context)
+        self.settled(page)
+        stored = next(tag for tag in library_for(server).run(tag_commands.all_tags)
+                      if tag['id'] == server.ids['assigned'])
+        self.assertEqual((stored['name'], stored['color'], stored['aliases']),
+                         ('Assigned Later', '#c65d26', ['Initially Assigned']))
+        self.edit_tag(page, 'Assigned Later').get_by_text('Initially Assigned', exact=True).wait_for()
+
+    def test_a_tag_is_edited_offline_when_only_the_tags_page_was_open(self):
+        server = AppServer(seed_fn=seed)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin, service_workers='allow')
+        self.addCleanup(context.close)
+        page.evaluate("() => { void prksNavigate('#/tags'); }")
+        page.locator('.tags-page__row').first.wait_for()
+        self.offline(page, context)
+        page.get_by_role('button', name=re.compile('^Edit .*Offline Existing$')).click()
+        page.get_by_role('dialog', name='Edit tag').get_by_role('radio', name='Blue').check()
+        wait_for_async(page, "() => prksSync.store.listOperations()"
+                             ".then(rows => rows.some(r => r.operation === 'SET_TAG_FIELD'))")
+        self.reconnect(page, context)
+        self.settled(page)
+        self.assertEqual(collector.pageerrors, [])
+
+    def test_an_open_file_shows_the_new_name_and_color_at_once(self):
+        _server, page, _context = self.start()
+        page.evaluate("() => prksNavigate('#/tags', {target: 'tile'})")
+        page.get_by_role('button', name=re.compile('^Edit .*Initially Assigned$')).click()
+        dialog = page.get_by_role('dialog', name='Edit tag')
+        dialog.get_by_role('radio', name='Purple').check()
+        dialog.get_by_label('Tag name').fill('Renamed Here')
+        dialog.get_by_role('button', name='Rename').click()
+        page.locator('.tags-page__row', has_text='Renamed Here').wait_for()
+        self.settled(page)
+        page.keyboard.press('Escape')
+        page.get_by_role('tab', name=WORK_A_TITLE).click()
+        page.locator('#panel-content', has_text='Renamed Here').wait_for()
+
+    def test_a_name_in_use_leads_to_the_merge(self):
+        server, page, _context = self.start()
+        dialog = self.edit_tag(page, 'Offline Existing')
+        dialog.get_by_label('Tag name').fill('initially assigned')
+        dialog.get_by_role('button', name='Rename').click()
+        dialog.get_by_text('The tag “Initially Assigned” already has this name.').wait_for()
+        dialog.get_by_role('button', name='Merge into “Initially Assigned”').click()
+        page.locator('#tags-page-merge-confirm-btn').click()
+        page.locator('[data-tag-nav="Offline Existing"]').wait_for(state='detached')
+        self.settled(page)
+        self.assertEqual(library_for(server).query(
+            postgres="SELECT status FROM prks.sync_operations WHERE operation_type LIKE '%%_TAG' OR"
+                     " operation_type = 'SET_TAG_FIELD'"), [{'status': 'ACKNOWLEDGED'}])
+
+    def test_a_new_tag_from_the_tags_page_is_ready_for_a_file(self):
+        _server, page, context = self.start()
+        page.evaluate("() => { void prksNavigate('#/tags'); }")
+        page.locator('.tags-page__row').first.wait_for()
+        self.offline(page, context)
+        page.locator('#tags-page-new').click()
+        field = page.get_by_role('textbox', name='New tag name')
+        for name in ('Fresh One', 'Fresh Two'):
+            field.fill(name)
+            field.press('Enter')
+            page.locator('.tags-page__row', has_text=name).wait_for()
+        field.press('Escape')
+        field.wait_for(state='detached')
+        self.assertTrue(page.locator('#tags-page-new').evaluate('el => el === document.activeElement'))
+        self.reconnect(page, context)
+        self.settled(page)
+        o._open_work_from_home(page, WORK_A_TITLE)
+        self.manage(page)
+        self.add(page, 'Fresh Two')
+
     def test_deleting_a_tag_offline_hides_it_and_reaches_the_server(self):
         """A tombstone, not a destruction: nothing acknowledged is discarded,
         so a server that refuses restores the Tag by doing nothing."""
@@ -572,6 +679,7 @@ class DetailsLoadingTests(unittest.TestCase):
     READS = re.compile(r'/api/(works|folders)/[^/]+/(tag-options|people-state|metadata-state)$')
     # Every text the panel shows from now on, and every height of its card.
     WATCH = """(selector) => {
+        window.__watch?.disconnect();
         window.__seen = { texts: [], heights: [] };
         const look = () => {
             const panel = document.getElementById('panel-content');
@@ -583,7 +691,8 @@ class DetailsLoadingTests(unittest.TestCase):
             const height = Math.round(card.getBoundingClientRect().height);
             if (window.__seen.heights.at(-1) !== height) window.__seen.heights.push(height);
         };
-        new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+        window.__watch = new MutationObserver(look);
+        window.__watch.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
     }"""
 
     def start(self):
@@ -599,7 +708,7 @@ class DetailsLoadingTests(unittest.TestCase):
         work = f"#/works/{server.ids['work_a']}"
         return (
             (f"#/folders/{server.ids['folder']}", None, '#folder-tag-search', 'Loading tag choices…', 'Tag choices could not be loaded'),
-            (work, 'tags', '#work-tag-search', 'Loading tag choices…', 'Tag choices could not be loaded'),
+            (work, 'tag-picker', '#work-tag-search', 'Loading tag choices…', 'Tag choices could not be loaded'),
             (work, 'people', '.work-link-person-btn', 'Loading link status…', 'The link status could not be loaded'),
             (work, 'metadata', '#meta-title', 'Loading details…', 'Bibliographic details could not be loaded'),
         )
@@ -610,7 +719,12 @@ class DetailsLoadingTests(unittest.TestCase):
         page.evaluate("(hash) => { void prksNavigate(hash); }", address)
         if mode:
             page.locator('#panel-content button', has_text='Edit metadata').wait_for()
-            page.evaluate("(mode) => { void prksSetWorkDetailsMode(mode); }", mode)
+        if mode == 'metadata':
+            page.locator('#panel-content').get_by_role('button', name='Edit metadata', exact=True).click()
+        if mode == 'tag-picker':
+            page.locator('#panel-content [data-prks-action="work-tag-picker"]').click()
+            # The user opened the field; what counts is that the card keeps still after that.
+            page.evaluate("() => { window.__seen?.heights.splice(0); }")
 
     def test_a_slow_answer_shows_loading_and_never_offline(self):
         server, page = self.start()
@@ -628,7 +742,7 @@ class DetailsLoadingTests(unittest.TestCase):
                 page.wait_for_function("(field) => !document.querySelector('#panel-content ' + field).disabled", arg=field)
                 panel.get_by_text('All changes synced').first.wait_for()
                 seen = page.evaluate("() => window.__seen")
-                self.assertEqual([text for text in seen['texts'] if 'offline' in text.lower()], [])
+                self.assertEqual([text for text in seen['texts'] if 'offline' in text.replace('Offline Existing', '').lower()], [])
                 self.assertLessEqual(len(seen['heights']), 2, seen['heights'])
 
     def test_a_failed_answer_is_not_called_offline(self):

@@ -8,7 +8,7 @@ const PASSAGE = {
 
 function detail(target: Record<string, unknown>) {
   return {
-    id: 'RP-1', title: 'T', purpose: '', description: '', scope: '', state: 'active', revision: 0,
+    id: 'RP-1', title: 'T', purpose: '', description: '', scope: '', state: 'active', color: '', symbol: '', revision: 0,
     created_at: '', updated_at: '', questions: [],
     links: [{
       id: 'RL-1', question_id: null, role: 'related', locator: '', note: '', revision: 0, created_at: '', updated_at: '',

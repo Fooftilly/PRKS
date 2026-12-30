@@ -1,4 +1,5 @@
 import { ExpectedPlaces } from '../../route-surface/expected-places'
+import { expectPlaceInFile } from '../places/open'
 import type { FoundPlace } from '../search/found-place'
 import type { NoteEditor } from '../work/note-find'
 
@@ -20,7 +21,7 @@ const foundPlaces = { pdf: new ExpectedPlaces<FoundPlace>(), notes: new Expected
 
 /** The address that the preview gives a link. It keeps the id as written, also one of a merged record. */
 export function writtenHref(marker: string, href: string): string {
-  const record = /^\[\[\s*(work|person):([WP]-[0-9A-Za-z-]{1,64})\s*[|\]]/.exec(marker)
+  const record = /^\[\[\s*(work|person):([WP]-[0-9A-Za-z-]{1,64})(?:#[^|\]]*)?\s*[|\]]/.exec(marker)
   return record ? `#/${record[1] === 'work' ? 'works' : 'people'}/${encodeURIComponent(record[2]!)}` : href
 }
 
@@ -29,6 +30,7 @@ const readPlace = (value: string | undefined) => (value ? JSON.parse(value) as u
 /** The workspace follows a link that can name a place in a file, in this tab. `waits`: a tab in the background. */
 export function expectPlaceOfLink(link: HTMLElement, tabId?: string | null, waits = false): void {
   notePlaces.followed(readPlace(link.dataset.prksNotePlace) as NotePlace | null, tabId, waits)
+  expectPlaceInFile(link, tabId, waits)
   const found = readPlace(link.closest<HTMLElement>('[data-prks-found]')?.dataset.prksFound) as FoundPlace | null
   for (const field of ['pdf', 'notes'] as const) {
     foundPlaces[field].followed(found?.field === field ? found : null, tabId, waits)
@@ -80,6 +82,7 @@ export function showExpectedNotePlace(workId: string, tabId: string, editor: Not
   const place = notePlaces.take(workId, tabId)
   const found = foundPlaces.notes.take(workId, tabId)
   if (!place && !found) return
+  workspace.dispatchEvent(new CustomEvent('prks:work-notes-reveal'))
   if (workspace.classList.contains('work-workspace--notes-collapsed')) {
     workspace.querySelector<HTMLElement>('[data-prks-role="work-notes-collapse-btn"]')?.click()
   }

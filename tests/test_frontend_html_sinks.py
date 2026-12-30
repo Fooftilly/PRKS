@@ -38,7 +38,7 @@ CONSTANT = "constant"
 # Parsed into an inert document and read as text.
 INERT = "inert"
 
-ESCAPED_COUNT = 50
+ESCAPED_COUNT = 39
 
 # Options rendered as HTML: `messageHtml` of the confirm and alert dialogs,
 # `extraHtml` of the research picker. Each line that names one is listed, in
@@ -94,7 +94,7 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('contentDiv.innerHTML =', ESCAPED),
     ),
     "frontend/js/components/folders.js": (
-        ("row.innerHTML = prksIcon(item.id === hidden.value ? 'check' : 'folder');", ICON),
+        ("row.innerHTML = item.id === hidden.value ? prksIcon('check') : prksRecordIcon(item, 'folder');", ICON),
         ('card.outerHTML = renderFolderAttachControlsHtml(work, ctx);', ESCAPED),
         ("row.innerHTML = prksIcon('plus');", ICON),
     ),
@@ -117,12 +117,10 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('overlay.innerHTML =', ESCAPED),
         ('list.innerHTML = html;', ESCAPED),
         ("first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));", ICON),
-        ('btn.innerHTML = btn.dataset.copyBibtexOriginal;', RESTORE),
-        ('if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
+        ('const html = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
+        ('preview.innerHTML = html;', SANITIZED),
         ('const easyMDE = new EasyMDE({', SANITIZED),
-        ('previewRender: (plainText) => {', SANITIZED),
-        ('btn.innerHTML =', ESCAPED),
-        ('btn.innerHTML =', ESCAPED),
+        ('previewRender: (plainText, preview) => {', SANITIZED),
     ),
     "frontend/js/doc-types.js": (
         ('b.innerHTML =', ESCAPED),
@@ -165,19 +163,8 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend/js/work-metadata-editor.js": (
         ('if (host.innerHTML !== rows) host.innerHTML = rows;', ESCAPED),
     ),
-    "frontend/js/work-role-editor.js": (
-        ('if (host.innerHTML !== html) host.innerHTML = html;', ESCAPED),
-    ),
     "frontend/js/work-selection.js": (
-        ('bar.innerHTML =', ESCAPED),
-        ('sheet.innerHTML =', ESCAPED),
-        ("btn.innerHTML = (root.prksIcon?.('square-check', { size: 'nav' }) || '') +", ESCAPED),
-        ("parts.body.innerHTML = (rows.length > 5 ? choiceSearchField(T('bulk.findFiles')) : '') +", ESCAPED),
-        ('parts.body.innerHTML = renderCiteBody();', ESCAPED),
-        ('parts.body.innerHTML = renderStatusBody();', ESCAPED),
-        ('parts.body.innerHTML = \'<p class="meta-row">\' + esc(T(folders ? \'bulk.load.folders\' : \'bulk.load.tags\')) + \'</p>\';', ESCAPED),
-        ('parts.body.innerHTML =', ESCAPED),
-        ('parts.body.innerHTML = note +', ESCAPED),
+        ("btn.innerHTML = root.prksIcon?.('square-check', { size: 'nav' }) || '';", ESCAPED),
     ),
     "frontend/js/work-tag-editor.js": (
         ('if (list.innerHTML !== chips) list.innerHTML = chips;', ESCAPED),
@@ -254,6 +241,9 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "frontend-app/src/features/work/WorkMetadataEditor.vue": (
         ('v-html="statusIcon(label)"', ICON),
+    ),
+    "frontend-app/src/features/work/clipboard-markdown.ts": (
+        ("const { body } = new DOMParser().parseFromString(html, 'text/html')", INERT),
     ),
     # The preview is already sanitized. Find only counts its headings.
     "frontend-app/src/features/work/WorkNotesFind.vue": (

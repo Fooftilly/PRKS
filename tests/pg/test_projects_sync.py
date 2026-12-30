@@ -12,6 +12,7 @@ import uuid
 from typing import Any, Optional
 
 from backend.domain.entity_ids import generate
+from backend.domain.projects import sync_rules
 from backend.domain.works import work_commands
 from backend.sync import envelope as envelope_rules
 from tests.pg.sync_ledger_cases import link_payload, project_payload, question_payload
@@ -107,6 +108,18 @@ class AnswerTests(ProjectSyncTestCase):
                                                   "current_revision": 1}))
         self.assertEqual(self.detail(project_id)["purpose"], "First")
 
+    def test_a_project_gets_a_color_and_a_symbol_and_loses_them(self) -> None:
+        project_id = self.new_project()
+        self.acked(self.op("SET_PROJECT_FIELDS", project_id, {"fields": {"color": "olive", "symbol": "atom"}}, 0))
+        stored = self.detail(project_id)
+        self.assertEqual((stored["color"], stored["symbol"]), ("olive", "atom"))
+        self.acked(self.op("SET_PROJECT_FIELDS", project_id, {"fields": {"color": "", "symbol": ""}}, 1))
+        stored = self.detail(project_id)
+        self.assertEqual((stored["color"], stored["symbol"]), ("", ""))
+        for fields in ({"color": "#967824"}, {"symbol": "telescope"}, {"color": None}):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                sync_rules.validate_set_project(self.op("SET_PROJECT_FIELDS", project_id, {"fields": fields}, 2))
+
     def test_question_create_edit_move_and_delete(self) -> None:
         project_id = self.new_project()
         question_id = generate("RQ")
@@ -182,6 +195,10 @@ class AnswerTests(ProjectSyncTestCase):
                                 target={"type": "concept", "id": self.concept_id()})
         self.answers(edit({"locator": "p. 3"}, 0, concept), 400, "INVALID_LOCATOR")
 
+        undo = self.op("DELETE_PROJECT_LINK", link_id, {"project_id": project_id}, 0)
+        self.assertEqual(self.send(undo), (200, {**answer, "changed": False, "link_kept": True}))
+        self.acked(self.op("DELETE_PROJECT_LINK", overview, {"project_id": project_id}, 0))
+        self.acked(self.op("DELETE_PROJECT_LINK", overview, {"project_id": project_id}, 0), changed=False)
         delete = self.op("DELETE_PROJECT_LINK", link_id, {"project_id": project_id})
         self.assertEqual(self.send(delete), (200, {**answer, "changed": True}))
         self.acked(dict(delete, op_id=str(uuid.uuid4())), changed=False)

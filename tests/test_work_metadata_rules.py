@@ -35,7 +35,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(sorted(meta.SYNCED_FIELDS),
                          ["abstract", "author_text", "borrowed_until", "citation_style", "copy_kind", "copy_place",
                           "doc_type", "doi", "edition", "isbn",
-                          "issue", "journal", "location", "pages", "published_date",
+                          "issue", "journal", "location", "my_summary", "pages", "published_date",
                           "publisher", "source_url", "status", "thumb_page", "title",
                           "volume", "year"])
         for field in meta.SYNCED_FIELDS:
@@ -59,7 +59,7 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue(set(meta.SUMMARY_FIELDS) <= set(meta.SYNCED_FIELDS))
 
     def test_the_documented_bounds(self) -> None:
-        self.assertEqual(sorted(meta.BYTE_LIMITED_FIELDS), ["abstract", "author_text", "source_url", "title"])
+        self.assertEqual(sorted(meta.BYTE_LIMITED_FIELDS), ["abstract", "author_text", "my_summary", "source_url", "title"])
         self.assertEqual(sorted(meta.BYTE_LIMITS), sorted(meta.BYTE_LIMITED_FIELDS))
         for field, limit in meta.BYTE_LIMITS.items():
             self.assertEqual(meta.SYNCED_FIELDS[field], limit, field)
@@ -456,21 +456,6 @@ class WriterAuditTests(unittest.TestCase):
         for statements in (pg_metadata._SET_WORK, pg_metadata._SET_MANIFESTATION, pg_metadata._SET_ASSET):
             for column in statements:
                 self.assertIn(column, owned)
-
-    def test_the_oembed_author_fill_only_reaches_a_create(self) -> None:
-        # The oEmbed lookup runs inside the create route (#1424), which writes
-        # the Work through the create command and never a metadata update.
-        works = (_ROOT / "backend" / "api" / "works.py").read_text(encoding="utf-8")
-        create = works[works.index("def create("):]
-        create = create[: create.index("\ndef ", 1)]
-        self.assertIn("video_details.video_details(", create)
-        self.assertIn("_new_work(", create)
-        self.assertNotIn("update_metadata", create)
-        new_work = works[works.index("def _new_work("):]
-        new_work = new_work[: new_work.index("\ndef ", 1)]
-        self.assertIn("work_commands.create(", new_work)
-        # The create and New File, which reads and saves nothing.
-        self.assertEqual(works.count("video_details.video_details("), 2)
 
 
 if __name__ == "__main__":

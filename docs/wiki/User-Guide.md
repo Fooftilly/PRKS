@@ -111,7 +111,7 @@ Video changes apply separately. Use the arrows to move a video, the pencil to re
 
 ## Saved workspaces
 
-Open **Workspaces** from the tab strip. Enter a name and press **Enter** or use the save icon beside the field. Select a saved name to reopen its tabs and panes. The highlighted row shows the current workspace.
+Open **Workspaces** from the tab strip. Enter a name and press **Enter** or use the save icon beside the field. Select a saved name to reopen its tabs and panes. The highlighted row shows the current workspace. Its changes are saved while it is open; **Back to the saved layout** undoes them, and **Lock** keeps a workspace as it is.
 
 The icons beside each name update the saved layout, rename it, duplicate it, archive it or delete it. On a phone they sit below the name in the same order. Expand **Archived** to restore a workspace.
 
@@ -119,7 +119,24 @@ The icons beside each name update the saved layout, rename it, duplicate it, arc
 
 Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**.
 
+Before you type, **Continue** shows the files and Projects that you opened last, with the page where you stopped. Press Ctrl+K and Enter to go back to the last file. **Last searches** repeats a search; **Clear** removes them on all your devices. Other members see neither. To keep no searches, turn off **Settings > General > Keep my last searches**. A backup does not hold these two lists.
+
 Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one. On the Search page, **All fields** also finds a journal or book title, place, year, DOI, ISBN and tag with its aliases, and each result names the field that matched. Put words in quotation marks to find only this phrase, for example “fundamental theory”. A file that was found by its PDF text or its Research Notes opens at the first match, with the words already in Find. **Next** and **Previous** go through the matches, and **Back to page** takes you to the page you had read to.
+
+Type `!` to search in one place only. A list opens; choose with the arrow keys and press Tab. A limit applies to the words after it, up to the next one, and several can be combined, on the Search page too:
+
+| Limit | Searches in | Example |
+| --- | --- | --- |
+| `!a` `!author` | Author and other people | `!a nagel` |
+| `!y` `!year` | Year or span | `!y 1970-1980` |
+| `!j` `!journal` | Journal or book title | `!j mind` |
+| `!t` `!tag` | Tag and its aliases | `!t qualia` |
+| `!n` `!notes` | Research Notes | `!n explanatory gap` |
+| `!pdf` | Text of the PDF | `!pdf "what it is like"` |
+| `!s` `!status` | Progress | `!s planned` |
+| `!type` | Document type, or `video` | `!type book` |
+
+Text before the first limit is a normal search: `consciousness !a dennett !y 1991`. A file must match every limit. Two years, two statuses or two types are alternatives: `!s planned !s paused` finds both.
 
 It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view. The highlighted result also offers **Split** on wide screens or **New tab** on narrow ones when eligible.
 
@@ -138,6 +155,12 @@ Research Notes live with a Work and use durable local-first operations. An image
 Type `[[` in a note to link a file or a person. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
 
 Rest the pointer on such a link in the preview to see a small card: for a file its cover, authors, year, status and number of highlights; for a person the dates, the profile and the number of files; for a Concept its definition; for an Argument its text and what it responds to. **Open** goes there, **Open beside** keeps the note open next to it. With the keyboard, move to the link and press Space; on a touch screen, press the link for a moment. Escape closes the card. A link that leads nowhere says so and offers similar names. Offline, the card shows what is stored on this device.
+
+**Insert place** (the pin in the toolbar, Alt+Shift+Enter, or Ctrl+Cmd+Enter on macOS) puts a link to the page that the PDF shows, or to the present time of the video, at the caret. When another file stands beside the note, a menu lets you choose the file. A click on the link in the preview goes to the page or plays the video from there; the file opens beside the note when it is not on the screen. You can type such a link too: `[[work:W-…#page=12|page 12]]`, `[[work:W-…#t=12:34|12:34]]`, or a span with `#t=18:40,21:05`. The number after `page=` counts the pages of the PDF from 1. The time comes from the YouTube player, so play the video first. **Save as a document** cites these links with the page or the time.
+
+Text that you paste from a web page, an e-mail or a document keeps its headings, bold and italic words, links, lists, quotes, code and simple tables. Select words and paste a web address to make them a link. Press Ctrl+Shift+V (Cmd+Shift+V on macOS) to paste only the text.
+
+You can also paste a picture, for example a screenshot. PRKS saves it in your Library and puts it into the note, so it is part of your backups. A very large picture is made smaller. This needs a connection to PRKS. Click a picture in the preview to see it large. A picture that you remove from all notes is deleted about 30 days later.
 
 Press Ctrl+F (Cmd+F on macOS) while you write in a note to search in it; press it again for the search of the browser. Ctrl+H (Option+Cmd+F on macOS) opens **Replace** too. It changes only what is written exactly as you typed it, unless you tick **Also with other capitals and accents**. One Undo takes back **All**. **List of headings** above a note shows its sections and how many words it has; choose one to go there, also from the preview.
 
@@ -160,7 +183,7 @@ The other way round, **Mentioned in notes** on the page of a file or a person li
 
 The **Aa** button above a note sets the font, the size and the line width of the preview, for all notes on this device.
 
-**Save as a document** above a note makes a file for Word (.docx), LibreOffice (.odt) or another Markdown app (.md). Headings, lists, quotes, tables, pictures and footnotes are real ones in Word and LibreOffice. A link to a file or to a highlight becomes a citation in the style that you choose, with the printed page of the highlight, and the bibliography stands at the end. Links to people, Concepts, Arguments and Positions become plain text. PRKS first tells you which cited files have no author, year or title. A formula stays as its TeX text. A note that cites files needs a connection to PRKS.
+**Save as a document** above a note makes a file for Word (.docx), LibreOffice (.odt) or another Markdown app (.md). Headings, lists, quotes, tables, pictures and footnotes are real ones in Word and LibreOffice. A Markdown file holds the pictures that you pasted. A link to a file or to a highlight becomes a citation in the style that you choose, with the printed page of the highlight, and the bibliography stands at the end. Links to people, Concepts, Arguments and Positions become plain text. PRKS first tells you which cited files have no author, year or title. A formula stays as its TeX text. A note that cites files needs a connection to PRKS.
 
 Print a page with your browser's Print. Paper gets only the content: a file prints its title, its source and its whole notes, without the PDF. To print the PDF, download it first.
 
@@ -168,7 +191,7 @@ Print a page with your browser's Print. Paper gets only the content: a file prin
 
 Use **Upload PDFs** (the up arrow on a phone) or drop PDFs anywhere on the page. Choose a filename to review it. The eye opens or closes the PDF preview. The disk saves your draft and the trash button removes the queued file. Moving between drafts keeps your edits. **Save draft** leaves a PDF in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. Select one or more files to show **Import selected**. Save each edited draft before importing a batch.
 
-The Processing Files surface is for files that still need to be imported/organized. It also imports a BibTeX (`.bib`) or RIS (`.ris`) file saved as UTF-8 text. **Import .bib or .ris** shows every entry first, with any entry PRKS cannot read and any entry that matches a Work by DOI or ISBN. An entry with the same title, year and first author as a Work, or as an earlier entry, is marked as probably known and starts unticked; tick it to import it anyway. LaTeX letters, accents, dashes and quotation marks become normal text, and an entry with LaTeX code PRKS does not know names that code. You choose the entries, and **Import** creates them as Works without a PDF, in Uncategorized. Nothing is created if any chosen entry is refused. If PRKS does not confirm an import, for example because the connection dropped, use **Try the import again**: PRKS creates each entry only once. It is operational UI rather than a normal research document surface, so not every workspace behavior necessarily applies to it.
+The Processing Files surface is for files that still need to be imported/organized. It also imports a BibTeX (`.bib`) or RIS (`.ris`) file saved as UTF-8 text. **Import .bib or .ris** shows every entry first, with any entry PRKS cannot read and any entry that matches a Work by DOI or ISBN. An entry with the same title, year and first author as a Work, or as an earlier entry, is marked as probably known and starts unticked; tick it to import it anyway. LaTeX letters, accents, dashes and quotation marks become normal text, and an entry with LaTeX code PRKS does not know names that code. You choose the entries, and **Import** creates them as Works without a PDF. **Add to** puts them all in one folder, an existing or a new one; without a choice they go to Uncategorized. **Keywords become tags** adds the keywords of each entry as tags and reuses the tags you have. **Link known authors** links authors who are already in People; it never creates a person, and an author PRKS is not sure about stays text. Each entry says what it gets. Nothing is created if any chosen entry is refused. If PRKS does not confirm an import, for example because the connection dropped, use **Try the import again**: PRKS creates each entry only once. It is operational UI rather than a normal research document surface, so not every workspace behavior necessarily applies to it.
 
 ## Offline expectations
 
@@ -186,6 +209,8 @@ In **Folder**, search by folder name or parent path. Choose **No folder** to unf
 In **Tags**, choose **Add tags** or **Remove tags**. Search for each tag in turn. Checked tags stay selected across searches. Use **Show selected** to review them together before applying the change. Cached choices can be searched offline. Applying a bulk change requires a connection.
 
 On supported work-list pages (folder, recent, search, file type, progress, and Saved View results), choose **Select**, pick files, and use the bulk toolbar to change progress, move or clear folders, or add and remove tags.
+
+With a mouse you can also drag a file card to a folder in the tree beside the files. Rest on a closed folder to open it. If the card is selected, all selected files move. **Undo** in the message takes the move back.
 
 A bulk action is one request and one database transaction. If any selected file or target is invalid, none of the selected files are changed.
 
@@ -243,6 +268,6 @@ Use it to:
 - search the library
 - navigate to sections/progress views
 - create files/folders/people/groups
-- open Settings and common actions
+- open any page of Settings, change the theme, download a backup, import citations or sign out. Other words find them too, for example `dark`, `password` or `export`
 
 People, Progress, and Research sidebar shortcuts are collapsible. Active child routes stay visible without overwriting the collapsed preference.

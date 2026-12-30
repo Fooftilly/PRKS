@@ -301,7 +301,7 @@ class AlternativeTests(unittest.TestCase):
             "application/json"
         ]["schema"]
         found = report.fields(document, schema, chain_required=False)
-        self.assertEqual(set(found.slots[""]), {"{format=bibtex}.", "{format=csl-json}."})
+        self.assertEqual(set(found.slots[""]), {"{format=annotated}.", "{format=bibtex}.", "{format=csl-json}."})
         self.assertIn("CitationsBibtex", found.slots[""]["{format=bibtex}."])
         self.assertTrue(found.fields["{format=bibtex}.missing"])
         self.assertTrue(found.fields["{format=csl-json}.missing"])
@@ -464,6 +464,7 @@ class AlternativeTests(unittest.TestCase):
                 self.assertEqual(
                     sorted({c for c in changes if c[0] == report.INCOMPLETE}),
                     [
+                        (report.INCOMPLETE, "POST /api/citations", "200 `{format=annotated}`"),
                         (report.INCOMPLETE, "POST /api/citations", "200 `{format=bibtex}`"),
                         (report.INCOMPLETE, "POST /api/citations", "200 `{format=csl-json}`"),
                     ],

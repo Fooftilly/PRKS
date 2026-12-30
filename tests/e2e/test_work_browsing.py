@@ -17,6 +17,7 @@ from tests.e2e.fixtures import (
     seed_long_lists_library,
 )
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.narrowing import require
 
 
 CHAPTERS = ("Chapter 1", "Chapter 2", "Chapter 10", "Chapter 11", "Closing note")
@@ -410,7 +411,7 @@ class LongListTests(unittest.TestCase):
         expect(self.main.locator(".prks-work-list-end")).to_be_hidden()
         search.fill("")
         page.get_by_role("button", name="Select", exact=True).click()
-        page.get_by_role("button", name="Select all", exact=False).click()
+        page.get_by_role("button", name="All", exact=True).click()
         expect(page.locator("#prks-bulk-toolbar [role='status']")).to_have_text(f"{LONG_LIST} selected")
 
     def test_back_returns_to_the_same_file_and_search_text(self):
@@ -748,17 +749,17 @@ class FileOrderTests(unittest.TestCase):
         expect(announced).to_have_text("4 selected")
         self.assertEqual(page.evaluate("() => String(getSelection())"), "")
 
-        page.get_by_role("button", name="Clear", exact=True).click()
+        page.get_by_role("button", name="None", exact=True).click()
         page.locator(".prks-tile--main .prks-collection-filter input").fill("Chapter 1")
         expect(cards).to_have_count(3)
         cards.nth(0).click()
         cards.nth(2).locator(".work-card__checkbox").click(modifiers=["Shift"])
         expect(selected).to_have_count(3)
 
-        page.get_by_role("button", name="Clear", exact=True).click()
+        page.get_by_role("button", name="None", exact=True).click()
         cards.nth(0).click(modifiers=["Shift"])
         expect(selected).to_have_count(1)
-        page.get_by_role("button", name="Clear", exact=True).click()
+        page.get_by_role("button", name="None", exact=True).click()
         cards.nth(0).locator(".work-card__checkbox").focus()
         page.keyboard.press("Shift+ArrowDown")
         expect(selected).to_have_count(2)
@@ -1263,3 +1264,288 @@ class WorkCitationTests(unittest.TestCase):
         )
         self.assertEqual(
             page.locator("#right-panel [data-prks-role='work-citation-style']").inner_text().strip(), "House Numbered")
+
+
+def seed_card_menu(storage_root: str) -> dict:
+    """A folder with 90 files, an empty folder, a tag and a project."""
+    from backend.domain.organization import folder_commands
+    from backend.domain.projects import commands as project_commands
+    from backend.domain.organization import tag_commands
+    from tests import works_fixtures
+    from tests.request_keys import test_key
+
+    db = open_library(StorageConfig.for_testing(storage_root))
+    ctx = current_context()
+    folder = folder_commands.create(db.database, ctx, "Ports")
+    archive = folder_commands.create(db.database, ctx, "Archive")
+    for number in range(1, 91):
+        work = works_fixtures.add_work(
+            db.database, ctx, db.storage, f"Harbour {number:02}", status="Not Started", doc_type="article")
+        folder_commands.file_work(db.database, ctx, folder, work)
+    project_commands.create(db.database, ctx, {"title": "Coast"}, test_key("POST /api/projects"))
+    tag_commands.create(db.database, ctx, "tide")
+    return {"folder": folder, "archive": archive, "tag": tag_commands.create(db.database, ctx, "salt")["id"]}
+
+
+class CardMenuTests(unittest.TestCase):
+    """The "…" menu of a file card changes the file in the list."""
+
+    def start(self, **device):
+        self.server = AppServer(seed_fn=seed_card_menu)
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        if device:
+            self.context = _BROWSER.new_context(service_workers="block", **device)
+            page = self.context.new_page()
+            page.goto(self.server.origin)
+            page.wait_for_function("() => typeof prksNavigate === 'function'")
+        else:
+            page, self.context, _collector = open_app_page(_BROWSER, self.server.origin)
+        self.addCleanup(self.context.close)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        self.addCleanup(lambda: self.assertEqual(errors, []))
+        page.evaluate("route => { prksNavigate(route); }", "#/folders/" + self.server.ids["folder"])
+        self.cards = page.locator(".prks-tile--main .project-card--work-card")
+        self.cards.first.wait_for(timeout=15000)
+        self.menu = page.locator("#prks-work-menu")
+        self.message = page.locator(".change-message")
+        return page
+
+    def card(self, page, number):
+        return page.locator(".project-card--work-card", has_text=f"Harbour {number:02}")
+
+    def choose(self, page, entry):
+        self.menu.locator(f"[data-work-menu='{entry}']").click()
+
+    def test_a_file_changes_in_its_list_and_the_list_keeps_its_place(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        page.locator(".prks-work-list-end").scroll_into_view_if_needed()
+        card = self.card(page, 70)
+        card.scroll_into_view_if_needed()
+        place = require(card.bounding_box())["y"]
+        link = card.locator(".work-card__link")
+
+        card.click(button="right")
+        self.menu.locator("[data-work-menu='status']").hover()
+        page.locator("[data-work-menu-status='Completed']").click()
+        expect(card.locator(".status-badge")).to_have_text("Completed")
+        expect(link).to_be_focused()
+        self.assertAlmostEqual(require(card.bounding_box())["y"], place, delta=2)
+
+        page.keyboard.press("Shift+F10")
+        expect(self.menu.locator("[data-work-menu='open']")).to_be_focused()
+        self.choose(page, "tags")
+        sheet = page.locator("#prks-bulk-sheet")
+        sheet.get_by_label("salt").check()
+        sheet.get_by_role("button", name="Apply").click()
+        expect(sheet).to_be_hidden()
+        expect(link).to_be_focused()
+        page.keyboard.press("ContextMenu")
+        self.choose(page, "tags")
+        expect(sheet.get_by_label("salt")).to_be_checked()
+        page.keyboard.press("Escape")
+        expect(sheet).to_be_hidden()
+        expect(link).to_be_focused()
+
+        page.keyboard.press("Shift+F10")
+        self.choose(page, "folder")
+        sheet.get_by_label("Archive").check()
+        sheet.get_by_role("button", name="Apply").click()
+        expect(card).to_have_count(0)
+        expect(self.card(page, 71).locator(".work-card__link")).to_be_focused()
+
+        self.card(page, 71).hover()
+        self.card(page, 71).locator(".work-card__menu-btn").click()
+        self.choose(page, "delete")
+        page.get_by_role("alertdialog").get_by_role("button", name="Delete file").click()
+        expect(self.card(page, 71)).to_have_count(0)
+        expect(self.card(page, 72).locator(".work-card__link")).to_be_focused()
+
+    def test_a_retry_after_half_a_save_takes_back_a_tag_that_was_saved(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        card = self.card(page, 4)
+        card.click(button="right")
+        self.choose(page, "tags")
+        sheet = page.locator("#prks-bulk-sheet")
+        sheet.get_by_label("salt").check()
+        sheet.get_by_label("tide").check()
+        page.evaluate("""() => {
+            const { store } = prksSync, save = store.coalesceWorkTag.bind(store);
+            let calls = 0;
+            store.coalesceWorkTag = (...given) => ++calls === 2 ? Promise.reject(new Error('full')) : save(...given);
+        }""")
+        apply = sheet.get_by_role("button", name="Apply")
+        apply.click()
+        expect(sheet.locator(".prks-bulk-sheet__error")).not_to_be_empty()
+        page.evaluate("async () => { await prksSync.settled(5000); }")
+        sheet.get_by_label("salt").uncheck()
+        sheet.get_by_label("tide").uncheck()
+        apply.click()
+        expect(sheet).to_be_hidden()
+        page.evaluate("async () => { await prksSync.settled(5000); }")
+        saved = page.evaluate(
+            "async id => (await prksRequest('/api/works/' + id)).json()", card.get_attribute("data-work-id"))
+        self.assertEqual(saved["tags"], [])
+
+    def test_a_file_leaves_the_list_of_its_tag_also_when_another_tag_was_not_saved(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        card = self.card(page, 6)
+        work = card.get_attribute("data-work-id")
+        sheet = page.locator("#prks-bulk-sheet")
+        card.click(button="right")
+        self.choose(page, "tags")
+        sheet.get_by_label("salt").check()
+        sheet.get_by_role("button", name="Apply").click()
+        expect(sheet).to_be_hidden()
+        page.evaluate("async () => { await prksSync.settled(5000); prksNavigate('#/search?tag=salt'); }")
+        card = page.locator(f"[data-prks-search-results] [data-work-id='{work}']")
+        card.click(button="right")
+        self.choose(page, "tags")
+        sheet.get_by_label("salt").uncheck()
+        sheet.get_by_label("tide").check()
+        page.evaluate("""salt => {
+            const { store } = prksSync, save = store.coalesceWorkTag.bind(store);
+            store.coalesceWorkTag = (work, tag, ...rest) => tag === salt ? save(work, tag, ...rest) : Promise.reject(new Error('full'));
+        }""", self.server.ids["tag"])
+        sheet.get_by_role("button", name="Apply").click()
+        expect(sheet.locator(".prks-bulk-sheet__error")).not_to_be_empty()
+        expect(card).to_be_visible()
+        sheet.get_by_role("button", name="Cancel").click()
+        expect(card).to_have_count(0)
+
+    def test_the_question_before_a_deletion_does_not_open_over_another_page(self):
+        page = self.start()
+        page.evaluate("""() => {
+            window.asked = 0;
+            const ask = window.prksConfirmDestructive;
+            window.prksConfirmDestructive = (...given) => { window.asked += 1; return ask(...given); };
+            window.prksCountNoteMentions = () => new Promise(resolve => { window.answer = resolve; });
+        }""")
+        self.card(page, 5).click(button="right")
+        self.choose(page, "delete")
+        page.wait_for_function("() => window.answer")
+        page.evaluate("() => { prksNavigate('#/recent'); }")
+        page.locator(".prks-tile--main").get_by_role("heading", level=1, name="Recent").wait_for()
+        page.evaluate("async () => { window.answer(0); await new Promise(resolve => setTimeout(resolve)); }")
+        self.assertEqual(page.evaluate("window.asked"), 0)
+
+    def test_the_menu_saves_offline(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        card = self.card(page, 3)
+        card.click(button="right")
+        self.choose(page, "tags")
+        page.locator("#prks-bulk-sheet").get_by_label("salt").wait_for()
+        page.keyboard.press("Escape")
+        card.click(button="right")
+        self.menu.locator("[data-work-menu='status']").hover()
+        page.locator("[data-work-menu-status='Planned']").click()
+        expect(card.locator(".status-badge")).to_have_text("Planned")
+        page.evaluate("async () => { await prksSync.settled(5000); }")
+
+        self.context.set_offline(True)
+        card.click(button="right")
+        self.menu.locator("[data-work-menu='status']").hover()
+        page.locator("[data-work-menu-status='Paused']").click()
+        expect(card.locator(".status-badge")).to_have_text("Paused")
+        card.click(button="right")
+        self.choose(page, "tags")
+        sheet = page.locator("#prks-bulk-sheet")
+        sheet.get_by_label("salt").check()
+        sheet.get_by_role("button", name="Apply").click()
+        expect(sheet).to_be_hidden()
+        self.context.set_offline(False)
+        page.evaluate("async () => { await prksSync.settled(10000); }")
+        work = card.get_attribute("data-work-id")
+        saved = page.evaluate("async id => (await prksRequest('/api/works/' + id)).json()", work)
+        self.assertEqual((saved["status"], [tag["name"] for tag in saved["tags"]]), ("Paused", ["salt"]))
+
+    def test_other_entries_open_link_select_and_file_in_a_project(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        card = self.card(page, 5)
+        work = card.get_attribute("data-work-id")
+
+        card.click(button="right")
+        self.choose(page, "link")
+        expect(self.message).to_contain_text("Link copied")
+        self.assertEqual(page.evaluate("navigator.clipboard.readText()"), f"[[work:{work}|Harbour 05]]")
+        card.click(button="right")
+        self.choose(page, "citation")
+        expect(self.message).to_contain_text("Citation copied")
+        self.assertIn("Harbour 05", page.evaluate("navigator.clipboard.readText()"))
+
+        for said in ("File added to Coast", "The file is already in Coast"):
+            card.click(button="right")
+            self.choose(page, "project")
+            page.get_by_role("dialog").get_by_text("Coast", exact=True).click()
+            expect(self.message).to_contain_text(said)
+
+        card.click(button="right")
+        self.choose(page, "new-tab")
+        expect(page.locator(".prks-workspace-tab", has_text="Harbour 05")).to_be_visible()
+        expect(card).to_be_visible()
+
+        card.click(button="right")
+        self.choose(page, "select")
+        expect(page.locator("#prks-bulk-toolbar [role='status']")).to_have_text("1 selected")
+        expect(card.locator(".work-card__checkbox")).to_be_focused()
+        card.click(button="right")
+        expect(self.menu).to_have_count(0)
+        page.keyboard.press("Escape")
+
+        card.click(button="right")
+        self.choose(page, "open")
+        expect(page.locator(".prks-tile--main").get_by_role("heading", level=1)).to_have_text("Harbour 05")
+
+    def test_the_browser_keeps_its_own_menu(self):
+        page = self.start()
+        kept = """(card, how) => {
+            const title = card.querySelector('.card-title');
+            getSelection().removeAllRanges();
+            if (how === 'marked') getSelection().selectAllChildren(title);
+            const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, shiftKey: how === 'shift' });
+            return title.dispatchEvent(event);
+        }"""
+        card = self.cards.first
+        self.assertTrue(card.evaluate(kept, "shift"))
+        self.assertTrue(card.evaluate(kept, "marked"))
+        self.assertEqual(self.menu.count(), 0)
+        self.assertFalse(card.evaluate(kept, "plain"))
+        self.menu.wait_for()
+
+    def test_a_phone_opens_the_menu_with_the_button_or_a_long_press(self):
+        from playwright.sync_api import expect
+
+        page = self.start(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+        inside = """el => { const r = el.getBoundingClientRect();
+            return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }"""
+        self.cards.first.locator(".work-card__menu-btn").tap()
+        expect(self.menu).to_be_visible()
+        self.assertTrue(self.menu.evaluate(inside))
+        self.menu.locator("[data-work-menu='status']").tap()
+        statuses = page.locator(".prks-work-menu__statuses")
+        expect(statuses).to_be_visible()
+        self.assertTrue(statuses.evaluate(inside))
+        statuses.locator("[data-work-menu-status='Planned']").tap()
+        expect(self.cards.first.locator(".status-badge")).to_have_text("Planned")
+
+        box = require(self.cards.first.bounding_box())
+        point = {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2}
+        address = page.evaluate("location.hash")
+        touch = self.context.new_cdp_session(page)
+        touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
+        expect(self.menu).to_be_visible()
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        expect(self.menu).to_be_visible()
+        self.assertEqual(page.evaluate("location.hash"), address)
