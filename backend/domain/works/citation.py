@@ -55,6 +55,18 @@ ORDER BY order_index, seq
 """
 
 
+def cites_as_video(record: dict[str, Any]) -> bool:
+    """Whether the record is cited as a film of its channel.
+
+    The Internet Archive's player also shows books: with a document type of
+    its own, such an item is cited as that type and by its authors.
+    """
+    from backend.domain.works.rules import normalize_doc_type
+
+    return record["source_kind"] == "video" and (
+        record["provider"] != "archive" or normalize_doc_type(record["doc_type"]) == "online")
+
+
 def citation_target(scope: LibraryScope, work_id: str) -> Optional[str]:
     """The Manifestation the Work is cited as; None when the Work is not here."""
     row = scope.execute(_TARGET_SQL, {"work_id": work_id}).fetchone()

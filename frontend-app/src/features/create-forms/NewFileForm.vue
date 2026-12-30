@@ -255,7 +255,7 @@ function readDraft(): NewFileDraft {
     playlistSearch: fieldValue('work-video-playlist-search'),
     pdfSourceUrl: fieldValue('work-pdf-source-url'),
     pdfPublished: fieldValue('work-date'),
-    thumbPage: fieldValue('work-thumb-page'),
+    thumbPage: state.kind.value === 'pdf' ? fieldValue('work-thumb-page') : '',
     privateNotes: fieldValue('work-private-notes'),
     publisher: fieldValue('work-publisher'),
     location: fieldValue('work-location'),
@@ -720,7 +720,8 @@ useDialogLifecycle({
               <input id="work-edition" type="text" :placeholder="t('createForms.newFile.editionPlaceholder')" autocomplete="off" data-prks-count>
             </div>
           </div>
-          <div id="work-pdf-source-url-row" class="prks-field">
+          <!-- The address of a player is the one it plays. -->
+          <div id="work-pdf-source-url-row" class="prks-field" :class="{ hidden: state.kind.value === 'archive' && state.keep.value === 'player' }">
             <label for="work-pdf-source-url">{{ t('createForms.newFile.sourceUrl') }}</label>
             <input id="work-pdf-source-url" type="url" :placeholder="t('createForms.newFile.sourceUrlPlaceholder')" autocomplete="off" data-prks-count aria-describedby="work-pdf-source-url-hint">
             <p id="work-pdf-source-url-hint" class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.newFile.sourceUrlHint') }}</p>

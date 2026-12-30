@@ -5,7 +5,7 @@ import { readArchiveItem, type ArchiveItem } from '../../../api/archive-item'
 import { PrksApiError } from '../../../api/http'
 import { readVideoDetails, type VideoDetailsResult } from '../../../api/video-details'
 import { readVideo, videoSiteName } from '../../../domain/video-sites'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import PrksButton from '../../../components/PrksButton.vue'
 import PrksIcon from '../../../components/PrksIcon.vue'
 import type { Identifier } from '../../../domain/identifiers'
@@ -110,9 +110,12 @@ function clearArchive(): void {
 const archive = computed(() => (typeof state.archive.value === 'object' ? state.archive.value : null))
 
 function fillFromArchive(item: ArchiveItem): void {
-  const one = item.recordings.find(({ url }) => url === state.recording.value)
+  const one = state.keep.value === 'player' ? item.recordings.find(({ url }) => url === state.recording.value) : undefined
   props.onArchive({ ...item.fields, ...(one?.title ? { title: one.title } : {}) })
 }
+
+// Only the player keeps one recording; a PDF and an entry are of the whole item.
+watch(state.keep, () => { if (archive.value && state.recording.value) fillFromArchive(archive.value) })
 
 /** The recording an address names, as the item lists it. */
 function recordingAt(item: ArchiveItem, url: string): string {

@@ -299,9 +299,17 @@ class CreateWorkTests(SyncTestCase):
         self.assertEqual({name: work[name] for name in given}, given)
         self.assertEqual((work["doc_type"], work["source_kind"], work["provider"], work["provider_id"]),
                          ("book", "video", "archive", "harbour"))
+        # Its player makes it no film: it is cited as a book, by its authors.
+        by = "W-" + uuid.uuid4().hex.upper()
+        self.send(self.envelope("CREATE_WORK", by, create_payload(source=source, doc_type="book", author_text="Einstein, Albert; Minkowski, H.")))
+        cited, = work_commands.citations(self.db, self.ctx, {"format": "csl-json", "work_ids": [by]})["items"]
+        self.assertEqual((cited["type"], [name["family"] for name in cited["author"]]), ("book", ["Einstein", "Minkowski"]))
+        self.assertIn("{Einstein, Albert and Minkowski, H.}", require(work_commands.bibtex(self.db, self.ctx, by)))
         bare = "W-" + uuid.uuid4().hex.upper()
         self.assertEqual(self.send(self.envelope("CREATE_WORK", bare, create_payload(source=source)))[0], 200)
         self.assertEqual(require(work_commands.detail(self.db, self.ctx, bare))["doc_type"], "online")
+        film, = work_commands.citations(self.db, self.ctx, {"format": "csl-json", "work_ids": [bare]})["items"]
+        self.assertEqual(film["type"], "motion_picture")
         for refused in ({"source_url": "https://example.org"}, {"copy_kind": "paper"}):
             with self.subTest(refused=refused):
                 self.assertEqual(self.send(self.envelope("CREATE_WORK", "W-" + uuid.uuid4().hex.upper(),

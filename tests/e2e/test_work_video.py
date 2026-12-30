@@ -271,6 +271,8 @@ class InternetArchiveTests(unittest.TestCase):
         expect(page.locator(".new-file-archive__choice--chosen")).to_contain_text("48 MB")
         expect(page.locator("#work-title")).to_have_value("Harbour books")
         expect(page.locator("#work-doc-type")).to_have_value("book")
+        # Left from a PDF that was chosen before: this source does not show the field.
+        page.locator("#work-thumb-page").evaluate("input => { input.value = '7' }")
         page.locator("#save-work-btn").click()
         expect(page.locator("#upload-status-msg")).to_contain_text("The Internet Archive did not send the PDF.")
         page.locator("#save-work-btn").click()
@@ -278,8 +280,8 @@ class InternetArchiveTests(unittest.TestCase):
         self.assertEqual([key for key, _body in keys], [keys[0][0]] * 2)
         self.assertEqual(keys[1][1], {"identifier": "harbour", "file": "harbour books.pdf"})
         work = page.evaluate("() => prksFocusedEntity('work')")
-        self.assertEqual([work[name] for name in ("title", "doc_type", "source_kind", "source_url", "publisher")],
-                         ["Harbour books", "book", "pdf", _PAGE, "Coast Press"])
+        self.assertEqual([work[name] for name in ("title", "doc_type", "source_kind", "source_url", "publisher", "thumb_page")],
+                         ["Harbour books", "book", "pdf", _PAGE, "Coast Press", None])
         self.assertEqual(self.asked, [])
 
     def test_a_book_is_read_at_the_archive_only_after_it_is_opened(self):

@@ -23,7 +23,7 @@ BOOK = {
         "creator": ["Einstein, Albert, 1879-1955", "Minkowski, H. (Hermann), 1864-1909"], "publisher": "London, UK: Griffith & Farran",
         "possible-copyright-status": "NOT_IN_COPYRIGHT", "isbn": ["9780195117899"]},
     "files": [
-        _file("harbour_bw.pdf", "Grayscale PDF"), _file("harbour.pdf", "Text PDF", size="50331648"),
+        _file("harbour_bw.pdf", "Grayscale PDF", source="derivative"), _file("harbour.pdf", "Text PDF", size="50331648"),
         _file("harbour_encrypted.pdf", "ACS Encrypted PDF"), _file("secret.pdf", "Text PDF", private="true"),
         _file("harbour_djvu.txt", "DjVuTXT")],
 }
@@ -69,6 +69,15 @@ class ItemTests(unittest.TestCase):
             "title": "Harbour books", "doc_type": "book", "author_text": "Einstein, Albert; Minkowski, H.",
             "publisher": "Griffith & Farran", "location": "London, UK", "year": "1892", "isbn": "9780195117899"})
         self.assertEqual(book.pdfs, (internet_archive.File("harbour.pdf", size=50331648),))
+
+    def test_only_copies_of_the_same_scan_are_left_out(self) -> None:
+        copy = {"source": "derivative"}
+        found = item({**BOOK, "files": [
+            _file("letters.pdf", "Image Container PDF"), _file("letters_text.pdf", "Additional Text PDF", **copy),
+            _file("essay.pdf", "Text PDF"), _file("essay_bw.pdf", "Grayscale PDF", **copy), _file("map_bw.pdf", "Image Container PDF"),
+            _file("index.pdf", "Image Container PDF"), _file("index_text.pdf", "Text PDF", **copy)]})
+        self.assertEqual([pdf.name for pdf in found.pdfs],
+                         ["letters_text.pdf", "essay.pdf", "map_bw.pdf", "index_text.pdf"])
 
     def test_a_book_the_archive_lends_has_no_pdf(self) -> None:
         for closed in (LENT, {**BOOK, "nodownload": True}):
