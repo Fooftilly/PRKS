@@ -101,6 +101,9 @@ interface PrksClassicGlobals {
   /** Open pages of a file take one field of it that a read of the server found. */
   prksShowWorkFieldValue?: (workId: string, field: string, value: string) => void
   prksCompareNames: (a: unknown, b: unknown) => number
+  prksNameLetter: (name: unknown) => string
+  prksNameStart: (name: unknown) => string
+  prksNameLetters: readonly string[]
   /** The page's sign-in scope (`frontend/js/browser-scope.js`): its sign-in mode and explicit sign-out. */
   prksBrowserScope?: import('./src/api/account').BrowserScopeSignOut
   /** How many times this browser removed every store of the account `key`; null when it cannot tell. */

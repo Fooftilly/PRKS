@@ -5740,6 +5740,43 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertTrue(toggle.evaluate(centre_hits))
 
 
+def _seed_many_people(storage_root: str) -> dict:
+    from tests import people_fixtures
+    from tests.e2e import fixtures
+    from tests.acting_context import current_context
+    ids = seed_library(storage_root)
+    db = fixtures.open_library(fixtures.StorageConfig.for_testing(storage_root))
+    names = [("Bernard J.", "Baars"), ("Mira", "Čolić"), ("Plato", ""), *(("Ana", f"Moore {n}") for n in range(50))]
+    for first, last in names:
+        people_fixtures.add_person(db.database, current_context(), first, last)
+    return ids
+
+
+class PeopleLettersTests(_BrowserE2E):
+    def test_a_letter_brings_the_keyboard_to_its_people(self):
+        _server, page, _collector = self._start_app(seed_fn=_seed_many_people)
+        page.evaluate("() => window.prksNavigate('#/people')")
+        letters = page.get_by_role("toolbar", name="Jump to a letter")
+        letters.wait_for()
+        page.get_by_role("link", name="Bernard J. Baars", exact=True).wait_for()
+        self.assertTrue(letters.get_by_role("button", name="Q", exact=True).is_disabled())
+        letters.get_by_role("button", name="P", exact=True).focus()
+        page.keyboard.press("Enter")
+        gap = page.evaluate('''() => document.activeElement.getBoundingClientRect().top
+            - document.querySelector('[data-prks-people-list-host]').getBoundingClientRect().top''')
+        self.assertEqual(page.evaluate("() => document.activeElement.textContent"), "P")
+        self.assertTrue(page.evaluate(
+            "() => document.querySelector('[data-prks-people-list-host]').scrollTop > 0"))
+        page.keyboard.press("Tab")
+        self.assertEqual(page.evaluate(
+            "() => document.activeElement.closest('[data-person-id]')?.querySelector('.prks-sr-only').textContent"),
+            "Plato")
+        self.assertGreaterEqual(gap, 0)
+        page.locator("#prks-people-library-search").fill("Bernard")
+        page.wait_for_function('''() => [...document.querySelectorAll('[role="toolbar"] [data-key]')]
+            .map(button => button.dataset.key).join() === 'B' ''')
+
+
 class PeopleSearchEmptyRoleTests(_BrowserE2E):
     def test_a_role_starts_without_the_filter_of_the_whole_list(self):
         _server, page, _collector = self._start_app()

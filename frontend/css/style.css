@@ -7647,6 +7647,73 @@ body.prks-bulk-selection-active :is(.work-card__preview-btn, .work-card__menu-bt
     margin-bottom: 0;
 }
 
+.prks-people-letters {
+    display: flex;
+    flex-shrink: 0;
+    gap: 2px;
+    padding: 3px 3px var(--space-sm);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.prks-people-letters__letter {
+    flex: 0 0 auto;
+    min-width: 30px;
+    height: 30px;
+    padding: 0 6px;
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.prks-people-letters__letter:hover:enabled {
+    background: var(--surface-muted);
+    color: var(--accent-text);
+}
+
+.prks-people-letters__letter:disabled {
+    color: var(--text-secondary);
+    font-weight: var(--weight-normal);
+    opacity: 0.55;
+    cursor: default;
+}
+
+/* A row that gets the focus stops below the heading that sticks above it. */
+.prks-people-library [data-prks-people-list-host] {
+    scroll-padding-top: 32px;
+}
+
+.prks-people-list__letter {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0;
+    padding: 6px var(--space-sm);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-muted);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    line-height: 19px;
+}
+
+.prks-people-list__letter:focus-visible {
+    outline-offset: -2px;
+}
+
+.prks-people-list + .prks-people-list {
+    border-top: 1px solid var(--border);
+}
+
+.prks-people-list__first-name {
+    font-weight: var(--weight-normal);
+}
+
 /* The People index has no disclosure or member removal column. */
 .prks-people-library .prks-people-list__row {
     display: block;
@@ -7701,6 +7768,11 @@ body.prks-bulk-selection-active :is(.work-card__preview-btn, .work-card__menu-bt
     .prks-people-library .prks-people-list__link,
     .prks-people-library .prks-people-list__groups a {
         min-height: 44px;
+    }
+
+    .prks-people-letters__letter {
+        min-width: 44px;
+        height: 44px;
     }
 }
 

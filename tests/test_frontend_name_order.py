@@ -23,6 +23,19 @@ class NameOrderTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout), json.loads(NAMES.read_text(encoding='utf-8')))
 
+    def test_a_name_stands_under_the_letter_that_the_order_gives_it(self):
+        names = {'Baars': 'B', 'đilas': 'D', 'Čolić': 'C', 'Łukasz': 'L', 'Ærø': 'A', 'Øster': 'O', 'ßa': 'S',
+                 'Žižek': 'Z', 'Þór': 'Þ', '': '#', '50 Cent': '#', "'t Hooft": '#', 'Андрић': 'Cyrl',
+                 'Ωmega': 'Grek', '孔子': 'Hani', 'ক': 'Beng', 'ก': 'Thai', 'ཀ': 'Tibt',
+                 'ひ': 'Jpan', 'ʿAbduh': 'A', 'ʾIbrāhīm': 'I', 'ʻOkina': 'O', 'ʿعبده': 'Arab', 'ʿ': 'Zzzz', '\U00010400': 'Zzzz'}
+        script = ('const { nameLetter } = require(process.argv[1]);'
+                  'process.stdout.write(JSON.stringify(JSON.parse(process.argv[2]).map(nameLetter)));')
+        proc = subprocess.run(
+            ['node', '-e', script, str(ROOT / 'frontend' / 'js' / 'name-order.js'), json.dumps(list(names))],
+            cwd=ROOT, capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout), list(names.values()))
+
     def test_the_page_loads_it_before_every_script_that_uses_it(self):
         frontend = ROOT / 'frontend'
         scripts = re.findall(r'<script src="(/js/[^"]+)"', (frontend / 'index.html').read_text(encoding='utf-8'))
