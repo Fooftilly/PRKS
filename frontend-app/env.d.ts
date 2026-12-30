@@ -226,7 +226,7 @@ interface PrksClassicGlobals {
   __prksCitationStyle?: string
   prksLoadOfflineCacheStatus?: () => Promise<void> | void
   prksOfflineClearCache?: () => Promise<boolean>
-  prksStartBackupProgress?: (signal: AbortSignal) => Promise<ReadableStreamDefaultReader<Uint8Array>>
+  prksStartBackupProgress?: (signal: AbortSignal, withoutRecordings?: boolean) => Promise<ReadableStreamDefaultReader<Uint8Array>>
   prksRefreshOpenPages?: () => void
   prksOfflineMarkRecordsAdded?: () => void
   prksStageBackup?: (file: File) => Promise<{
@@ -234,7 +234,7 @@ interface PrksClassicGlobals {
     summary?: Record<string, unknown>
     warnings?: string[]
   }>
-  prksRestoreBackup?: (token: string) => Promise<{ warnings?: string[] }>
+  prksRestoreBackup?: (token: string) => Promise<{ warnings?: string[]; files_left_out?: number }>
   /** `navigator.credentials.get` for server request options, answered as JSON (`frontend/js/sign-in.js`). */
   prksGetPasskey?: (options: Record<string, unknown>, signal?: AbortSignal) => Promise<Record<string, unknown>>
   /** `navigator.credentials.create` for server creation options, answered as JSON (`frontend/js/sign-in.js`). */

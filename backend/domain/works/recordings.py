@@ -41,6 +41,10 @@ ORDER BY created_at, id COLLATE "C"
 _BARS_SQL: LiteralString = """
 SELECT bars FROM prks.recordings WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
 """
+_LEFT_OUT_SQL: LiteralString = """
+SELECT 1 FROM prks.left_out_objects l JOIN prks.assets a ON a.library_id = l.library_id AND a.storage_locator = l.name
+WHERE l.library_id = %(library_id)s AND a.id = %(asset_id)s
+"""
 _MARKS_SQL: LiteralString = """
 SELECT id, at_ms, name, revision FROM prks.time_marks
 WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
@@ -116,6 +120,7 @@ def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[dict[str, 
         "format": media_format,
         "content_type": media_files.CONTENT_TYPES[media_format],
         "byte_size": int(core["byte_size"]),
+        "left_out": scope.execute(_LEFT_OUT_SQL, {"asset_id": core["primary_asset_id"]}).fetchone() is not None,
         "bars": list(bytes(bars["bars"])) if bars and bars["bars"] is not None else None,
         **state(scope, core["primary_asset_id"]),
     }

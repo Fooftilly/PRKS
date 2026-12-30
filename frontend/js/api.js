@@ -714,11 +714,11 @@ function prksNoteBackupEpoch(res) {
     return res;
 }
 
-async function prksStartBackupProgress(signal) {
+async function prksStartBackupProgress(signal, withoutRecordings = false) {
     const res = prksNoteBackupEpoch(await fetch('/api/backups/progress', {
         method: 'POST',
         headers: await prksBackupEpochHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({}),
+        body: JSON.stringify({ without_recordings: withoutRecordings }),
         signal,
     }));
     if (!res.ok || !res.body) {

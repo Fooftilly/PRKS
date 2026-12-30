@@ -5249,7 +5249,7 @@
         "tags": [
           "backups"
         ],
-        "description": "Queues the Library's backup job, or follows the one already queued or running.",
+        "description": "Queues the Library's backup job, or follows the one already queued or running with the same contents.",
         "x-prks-outcome": "unprotected",
         "parameters": [
           {
@@ -5269,11 +5269,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object"
+                "$ref": "#/components/schemas/BackupRequest"
               }
             }
           },
-          "description": "A JSON object, ignored; may be left out. Left out, the request still sends Content-Type: application/json (else 415)."
+          "description": "Left out, the request still sends Content-Type: application/json (else 415)."
         },
         "responses": {
           "200": {
@@ -5291,7 +5291,21 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "description": "A body of the wrong shape. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BackupRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/NotAuthenticated"
@@ -26459,11 +26473,15 @@
           },
           "library": {
             "$ref": "#/components/schemas/LibraryContents"
+          },
+          "recordings": {
+            "$ref": "#/components/schemas/BackupRecordings"
           }
         },
         "required": [
           "last_backup",
-          "library"
+          "library",
+          "recordings"
         ],
         "type": "object"
       },
@@ -26522,6 +26540,25 @@
           "percent",
           "token",
           "warnings"
+        ],
+        "type": "object"
+      },
+      "BackupRecordings": {
+        "additionalProperties": false,
+        "description": "What a backup without recordings leaves out.",
+        "properties": {
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "bytes"
         ],
         "type": "object"
       },
@@ -26585,6 +26622,18 @@
         "required": [
           "error"
         ],
+        "type": "object"
+      },
+      "BackupRequest": {
+        "description": "``POST /api/backups/progress``.",
+        "properties": {
+          "without_recordings": {
+            "default": false,
+            "description": "Leaves out the sound files of Works. The archive names them.",
+            "title": "Without Recordings",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "BackupStaged": {
@@ -30328,11 +30377,76 @@
             ],
             "description": "Display name of who asked for it. null: the host operator, or an account that is gone.",
             "title": "Created By"
+          },
+          "left_out_files": {
+            "description": "How many recordings it was made without.",
+            "title": "Left Out Files",
+            "type": "integer"
           }
         },
         "required": [
           "created_at",
-          "created_by"
+          "created_by",
+          "left_out_files"
+        ],
+        "type": "object"
+      },
+      "LeftOutFile": {
+        "additionalProperties": false,
+        "description": "A Work whose file the restored backup did not hold.",
+        "properties": {
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "bytes": {
+            "minimum": 0,
+            "title": "Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "work_id",
+          "title",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "LeftOutFiles": {
+        "additionalProperties": false,
+        "description": "The files that an archive names and does not hold.",
+        "properties": {
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "works": {
+            "description": "How many Works they belong to.",
+            "title": "Works",
+            "type": "integer"
+          },
+          "titles": {
+            "description": "The first 50 titles of these Works.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Titles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "bytes",
+          "works",
+          "titles"
         ],
         "type": "object"
       },
@@ -40770,6 +40884,11 @@
             "title": "Byte Size",
             "type": "integer"
           },
+          "left_out": {
+            "description": "The backup that was restored was made without this file, so there are no bytes.",
+            "title": "Left Out",
+            "type": "boolean"
+          },
           "bars": {
             "anyOf": [
               {
@@ -40795,6 +40914,7 @@
           "format",
           "content_type",
           "byte_size",
+          "left_out",
           "bars"
         ],
         "type": "object"
@@ -41203,6 +41323,11 @@
             "title": "Objects Held",
             "type": "integer"
           },
+          "files_left_out": {
+            "description": "How many recordings the Library names and the server does not have.",
+            "title": "Files Left Out",
+            "type": "integer"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -41215,6 +41340,7 @@
           "status",
           "epoch",
           "objects_held",
+          "files_left_out",
           "warnings"
         ],
         "type": "object"
@@ -42689,6 +42815,9 @@
               }
             ],
             "title": "Annotations"
+          },
+          "left_out": {
+            "$ref": "#/components/schemas/LeftOutFiles"
           }
         },
         "required": [
@@ -42696,7 +42825,8 @@
           "works",
           "pdf_files",
           "persons",
-          "annotations"
+          "annotations",
+          "left_out"
         ],
         "type": "object"
       },
@@ -43237,11 +43367,20 @@
             },
             "title": "Largest",
             "type": "array"
+          },
+          "left_out": {
+            "description": "By title. They use no space.",
+            "items": {
+              "$ref": "#/components/schemas/LeftOutFile"
+            },
+            "title": "Left Out",
+            "type": "array"
           }
         },
         "required": [
           "kinds",
-          "largest"
+          "largest",
+          "left_out"
         ],
         "type": "object"
       },

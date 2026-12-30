@@ -10,7 +10,7 @@ const MOST_UNASKED = 200 * 1024 * 1024
 export const measuring = reactive(new Set<string>())
 
 export const readUnasked = (sound: WorkSound): boolean =>
-  sound.recording.duration_ms === null && sound.recording.byte_size <= MOST_UNASKED
+  !sound.recording.left_out && sound.recording.duration_ms === null && sound.recording.byte_size <= MOST_UNASKED
 
 /** The length as the player of this browser knows it. */
 function lengthOf(url: string, signal: AbortSignal): Promise<number> {

@@ -64,6 +64,7 @@ class Recording(RecordingState):
     format: MediaFormat
     content_type: str
     byte_size: int
+    left_out: bool = Field(description="The backup that was restored was made without this file, so there are no bytes.")
     bars: Optional[list[int]] = Field(
         description="The loudness of equal parts of the recording, 0 to 255 each. Null when no browser could read it.")
 

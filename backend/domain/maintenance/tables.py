@@ -149,6 +149,7 @@ BACKUP_EXCLUDED_TABLES: frozenset[str] = frozenset({
     "prks.backup_runs",
     "prks.restore_runs",
     "prks.restore_run_objects",
+    "prks.left_out_objects",
 })
 
 # Deleted by R4 and rebuilt by ``derived.rebuild`` (§8.6, §11.4).

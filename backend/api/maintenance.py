@@ -51,6 +51,7 @@ from backend.api_contract.maintenance import (
     BackupOverview,
     BackupProgressLine,
     BackupRefusal,
+    BackupRequest,
     BackupStaged,
     BringBackRequest,
     BroughtBack,
@@ -78,6 +79,7 @@ LOGGER = logging.getLogger("prks.api.maintenance")
 POLL_SECONDS = 0.25
 CONFIRM = "RESTORE"
 UPLOAD_GONE = "The uploaded backup is no longer available; nothing was changed. Choose the backup file again."
+OTHER_BACKUP = "Another backup with other contents is being made now. Try again when it is ready."
 # UTC+14 is the largest offset in use.
 MAX_UTC_OFFSET_MINUTES = 14 * 60
 
@@ -104,7 +106,7 @@ def _lookup_reason(exc: BaseException) -> str:
 
 
 def stream_backup(library: Any, ctx: Any, write_line: Callable[[dict[str, Any]], None], *,
-                  poll: float = POLL_SECONDS) -> None:
+                  poll: float = POLL_SECONDS, without_recordings: bool = False) -> None:
     """Queue (or follow) the Library's backup job and write its progress until it ends.
 
     There is no deadline: the download token exists only in the ``ready``
@@ -112,15 +114,20 @@ def stream_backup(library: Any, ctx: Any, write_line: Callable[[dict[str, Any]],
     large the Library. It ends when the job does (a job whose worker died
     fails when its lease is reaped) or when the browser disconnects, which
     ``write_line`` raises; a later request follows the same job while it is
-    queued or running.
+    queued or running, but not one that leaves out other files.
     """
     from backend.domain.maintenance import jobs as backup_jobs
 
-    job_id = backup_jobs.request_backup(library.database, ctx)
+    job_id = backup_jobs.request_backup(library.database, ctx, without_recordings=without_recordings)
     if job_id is None:
-        job_id = backup_jobs.active_backup_job(library.database, ctx)
-        if job_id is None:  # it ended between the two reads: queue a new one
-            job_id = backup_jobs.request_backup(library.database, ctx)
+        active = backup_jobs.active_backup_job(library.database, ctx)
+        if active is None:  # it ended between the two reads: queue a new one
+            job_id = backup_jobs.request_backup(library.database, ctx, without_recordings=without_recordings)
+        elif active[1] == without_recordings:
+            job_id = active[0]
+        else:
+            write_line({"phase": "failed", "percent": 0, "error": OTHER_BACKUP})
+            return
     if job_id is None:
         write_line({"phase": "failed", "percent": 0, "error": "Another backup is starting; try again."})
         return
@@ -286,6 +293,7 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
     LOGGER.info("restore_committed epoch=%d objects_held=%d", result.epoch, result.objects_held)
     _record(Event.BACKUP_RESTORE, EventOutcome.SUCCESS, ctx)
     return 200, {"status": "restored", "epoch": result.epoch, "objects_held": result.objects_held,
+                 "files_left_out": result.objects_left_out,
                  "warnings": []}, result.epoch
 
 
@@ -355,6 +363,9 @@ def progress(req: Request) -> Response:
     from backend.domain.maintenance import jobs as backup_jobs
 
     library, ctx = req.library, req.ctx
+    data, refusal = typed_body(req, BackupRequest)
+    if refusal is not None:
+        return refusal
     # Refused before the stream starts, so a non-admin gets the dispatcher's
     # 403 rather than a 200 whose only line says the backup failed.
     backup_jobs.authorize_admin(library.database, ctx)
@@ -365,7 +376,7 @@ def progress(req: Request) -> Response:
             write(ndjson(BackupProgressLine.model_validate(payload).model_dump()))
 
         try:
-            stream_backup(library, ctx, write_line)
+            stream_backup(library, ctx, write_line, without_recordings=data.get("without_recordings", False))
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception as exc:
@@ -538,9 +549,11 @@ ROUTES = (
         {200: ok({"type": "string", "description": "Newline-delimited JSON: each line is one "
                                                    "BackupProgressLine object."},
                  "One JSON object per line until `ready` (with the download token) or `failed`.",
-                 media_type="application/x-ndjson", line_schema=BackupProgressLine)},
-        request=body({"type": "object"}, "A JSON object, ignored; may be left out.", required=False),
-        description="Queues the Library's backup job, or follows the one already queued or running.")),
+                 media_type="application/x-ndjson", line_schema=BackupProgressLine),
+         400: error("A body of the wrong shape.", BackupRefusal)},
+        request=body(BackupRequest, required=False),
+        description="Queues the Library's backup job, or follows the one already queued or running with the same "
+                    "contents.")),
     route("POST", "/api/backups/stage", stage, Body.STREAM, outcome=Outcome.UNPROTECTED, contract=Operation(
         "stageBackup", "Upload a backup archive and verify it for a restore", _TAG,
         {200: ok(BackupStaged, "Verified; the token names it to the restore."),

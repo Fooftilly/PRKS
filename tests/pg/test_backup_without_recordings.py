@@ -1,0 +1,201 @@
+"""A backup that leaves out the recordings, and what the Library says of them after a restore (#2364)."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import uuid
+import zipfile
+from typing import Any
+from unittest import mock
+
+from backend.api import maintenance as api
+from backend.domain.maintenance import bring_back, staged
+from backend.domain.maintenance import jobs as backup_jobs
+from backend.domain.maintenance.archive import ArchiveRefused, open_archive
+from backend.domain.maintenance.backup import BackupFailed, BackupResult
+from backend.domain.maintenance.overview import library_overview
+from backend.domain.objects.status import object_counts
+from backend.domain.objects.usage import storage_use
+from backend.domain.processing import commands as processing
+from backend.domain.works import work_commands
+from backend.storage.objects import StorageKey
+from tests.pg.test_restore_commit import RestoreTestCase
+
+SOUND = b"ID3\x04" + b"\0" * 60
+
+
+class WithoutRecordingsTests(RestoreTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.pdf = self.put(b"%PDF-1.4 a book")
+        self.book = self.create(self.pdf)
+        self.talk = self.sound("talk.mp3", SOUND)
+        self.key = self.key_of(self.talk)
+
+    def waiting(self, name: str, data: bytes) -> dict[str, Any]:
+        return processing.upload(self.db, self.ctx, self.objects, upload_key=uuid.uuid4().hex, filename=name,
+                                 body=io.BytesIO(data), content_length=len(data), max_bytes=1000,
+                                 media_format="mp3").item
+
+    def sound(self, name: str, data: bytes) -> str:
+        item = self.waiting(name, data)
+        return processing.import_one(self.db, self.ctx, self.objects, item["id"]).work_id
+
+    def key_of(self, work_id: str) -> StorageKey:
+        name = self.sql("SELECT storage_locator FROM prks.assets WHERE work_id = %s", (work_id,))[0]["storage_locator"]
+        return StorageKey("asset-objects", name)
+
+    def stored_size(self, key: StorageKey) -> int:
+        stat = self.objects.stat(key)
+        assert stat is not None
+        return stat.size
+
+    def recorded(self) -> list[str]:
+        return [row["name"] for row in self.sql("SELECT name FROM prks.left_out_objects ORDER BY name")]
+
+    def work(self, work_id: str) -> dict[str, Any]:
+        found = work_commands.detail(self.db, self.ctx, work_id)
+        assert found is not None
+        return found
+
+    def left_out_of(self, work_id: str) -> bool:
+        return self.work(work_id)["recording"]["left_out"]
+
+    def moved(self, result: BackupResult) -> None:
+        """Restore on a data root that never had the recording."""
+        self.objects.delete(self.key)
+        self.assertEqual(self.restore(result.path).objects_left_out, 1)
+
+    def test_the_archive_names_the_recordings_and_holds_every_other_file(self) -> None:
+        waits = self.waiting("waits.mp3", SOUND + b"1")
+        full, small = self.backup(), self.backup(without_recordings=True)
+        self.assertEqual(full.manifest["left_out"], {})
+        self.assertEqual(set(small.manifest["left_out"]), {str(self.key)})
+        self.assertEqual(small.manifest["left_out"][str(self.key)], full.manifest["objects"][str(self.key)])
+        self.assertEqual({**small.manifest["objects"], **small.manifest["left_out"]}, full.manifest["objects"])
+        self.assertEqual(len(small.manifest["objects"]), 2, "the PDF, and the file that waits")
+        self.assertEqual([row["left_out_files"] for row in self.sql(
+            "SELECT left_out_files FROM prks.backup_runs ORDER BY started_at")], [0, 1])
+        self.assertIsNotNone(waits["id"])
+        overview = library_overview(self.db, self.ctx)
+        self.assertEqual(overview["last_backup"]["left_out_files"], 1)
+        self.assertEqual(overview["recordings"], {"files": 1, "bytes": len(SOUND)})
+        with open_archive(small.path, staging_dir=None) as archive:
+            self.assertEqual(staged.summarize(archive)["left_out"], {
+                "files": 1, "bytes": len(SOUND), "works": 1,
+                "titles": [self.work(self.talk)["title"]]})
+            self.assertEqual(staged.summarize(archive)["pdf_files"], 3)
+
+    def test_a_library_restored_without_its_recording_names_it_and_is_not_damaged(self) -> None:
+        small = self.backup(without_recordings=True)
+        work_commands.delete(self.db, self.ctx, self.talk)
+        self.moved(small)
+        self.assertEqual(self.recorded(), [self.key.name])
+        self.assertTrue(self.left_out_of(self.talk))
+        self.assertEqual(self.stored_size(self.pdf.key), self.pdf.size)
+        counts = object_counts(self.db, self.objects)
+        self.assertEqual((counts.referenced, counts.missing), (2, 0))
+        use = storage_use(self.db, self.ctx, self.objects)
+        self.assertEqual([(row["work_id"], row["bytes"]) for row in use["left_out"]], [(self.talk, len(SOUND))])
+        self.assertEqual({row["kind"]: row["files"] for row in use["kinds"]}["sound"], 0)
+        self.assertEqual(library_overview(self.db, self.ctx)["recordings"], {"files": 0, "bytes": 0})
+        # The next backup, also one with recordings, names the file again.
+        self.assertEqual(set(self.backup().manifest["left_out"]), {str(self.key)})
+
+    def test_a_recording_that_is_lost_still_fails_a_full_backup(self) -> None:
+        self.objects.delete(self.key)
+        with self.assertRaises(BackupFailed) as caught:
+            self.backup()
+        self.assertEqual(caught.exception.reason, "object_missing")
+
+    def test_the_data_root_s_own_copy_is_kept(self) -> None:
+        small = self.backup(without_recordings=True)
+        self.assertEqual(self.restore(small.path).objects_left_out, 0)
+        self.assertEqual(self.recorded(), [])
+        self.assertFalse(self.left_out_of(self.talk))
+        self.assertEqual(self.stored_size(self.key), len(SOUND))
+
+    def test_a_full_backup_brings_the_recording_back(self) -> None:
+        full, small = self.backup(), self.backup(without_recordings=True)
+        self.moved(small)
+        self.assertEqual(self.restore(full.path).objects_left_out, 0)
+        self.assertEqual(self.recorded(), [])
+        self.assertFalse(self.left_out_of(self.talk))
+        self.assertEqual(self.stored_size(self.key), len(SOUND))
+
+    def test_a_replaced_library_holds_no_claim_for_a_file_it_never_had(self) -> None:
+        before = self.sound("later.mp3", SOUND + b"2")
+        small = self.backup(without_recordings=True)
+        work_commands.delete(self.db, self.ctx, before)
+        empty = self.backup()
+        self.objects.delete(StorageKey("asset-objects", self.sql(
+            "SELECT name FROM prks.object_cleanup_claims")[0]["name"]))
+        self.restore(small.path)
+        self.assertEqual(self.restore(empty.path).objects_held, 0)
+
+    def test_an_entry_comes_back_without_its_recording_and_later_with_it(self) -> None:
+        full, small = self.backup(), self.backup(without_recordings=True)
+        for archive, there in ((small, False), (full, True)):
+            with self.subTest(there=there):
+                work_commands.delete(self.db, self.ctx, self.talk)
+                if self.objects.stat(self.key) is not None:
+                    self.objects.delete(self.key)
+                bring_back.bring_back(self.db, self.ctx, self.objects, archive.path, [("work", self.talk)],
+                                      staging_dir=self.staging_dir)
+                self.assertEqual(self.left_out_of(self.talk), not there)
+                self.assertEqual(self.objects.stat(self.key) is not None, there)
+                self.assertEqual(self.recorded(), [] if there else [self.key.name])
+
+    def rewritten(self, change: Any) -> str:
+        source = self.backup(without_recordings=True).path
+        path = os.path.join(self.out, "changed.prks-backup")
+        with zipfile.ZipFile(source) as old, zipfile.ZipFile(path, "w") as new:
+            for info in old.infolist():
+                data = old.read(info)
+                if info.filename == "manifest.json":
+                    manifest = json.loads(data)
+                    change(manifest)
+                    data = json.dumps(manifest).encode()
+                new.writestr(info, data)
+        return path
+
+    def test_an_archive_that_leaves_out_what_it_must_hold_is_refused(self) -> None:
+        def names_a_pdf(manifest: dict[str, Any]) -> None:
+            manifest["left_out"][str(self.pdf.key)] = {"size": 1, "sha256": "0" * 64}
+
+        def names_a_pdf_only(manifest: dict[str, Any]) -> None:
+            manifest["left_out"] = {"asset-objects/other.pdf": {"size": 1, "sha256": "0" * 64}}
+
+        def says_nothing(manifest: dict[str, Any]) -> None:
+            manifest["left_out"] = {}
+
+        def names_too_much(manifest: dict[str, Any]) -> None:
+            manifest["left_out"]["asset-objects/other.mp3"] = {"size": 1, "sha256": "0" * 64}
+
+        def says_another_size(manifest: dict[str, Any]) -> None:
+            manifest["left_out"][str(self.key)]["size"] += 1
+
+        for change, reason in ((names_a_pdf, "manifest"), (names_a_pdf_only, "manifest"),
+                               (says_nothing, "object_missing"), (names_too_much, "object_unreferenced"),
+                               (says_another_size, "object_mismatch"),
+                               (lambda manifest: manifest.update(left_out=[]), "manifest")):
+            with self.subTest(change=getattr(change, "__name__", "")):
+                self.refused(self.rewritten(change), reason)
+        self.assertEqual(self.recorded(), [])
+
+    def test_another_file_under_the_name_is_never_taken(self) -> None:
+        small = self.backup(without_recordings=True)
+        self.objects.delete(self.key)
+        self.objects.put_new(self.key, lambda stream: stream.write(SOUND + b"another"))
+        self.refused(small.path, "object_conflict")
+
+    def test_a_request_never_follows_a_backup_with_other_contents(self) -> None:
+        library, lines = mock.Mock(database=self.db), []
+        self.assertIsNotNone(backup_jobs.request_backup(self.db, self.ctx, without_recordings=True))
+        api.stream_backup(library, self.ctx, lines.append)
+        self.assertEqual([(line["phase"], line["error"]) for line in lines], [("failed", api.OTHER_BACKUP)])
+        active = backup_jobs.active_backup_job(self.db, self.ctx)
+        assert active is not None
+        self.assertTrue(active[1])

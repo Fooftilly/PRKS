@@ -213,6 +213,8 @@ PRKS takes sound files as sources: MP3, M4A, Ogg, FLAC and WAV. Drop one on **Ne
 
 **May I quote this?** takes a short answer in your own words, such as "Only without the name". It stands above the player and in Details. PRKS does not write it into a citation or a BibTeX entry.
 
+**No sound after a restore.** A backup can be made without recordings. When you restore one, the page of a recording says that its sound was left out. The marks, the transcripts and the notes are still there. See [Backup and restore](Storage-Backup-and-Restore.md#backup-and-restore).
+
 ## Processing queue
 
 Use **Upload files** (the up arrow on a phone) or drop PDFs, sound files and pictures anywhere on the page. Several pictures dropped here become one item each. Choose a filename to review it. The eye opens or closes the preview. The disk saves your draft and the trash button removes the queued file. Moving between drafts keeps your edits. **Save draft** leaves a file in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. Select one or more files to show **Import selected**. Save each edited draft before importing a batch.

@@ -40,6 +40,8 @@ CREATE TABLE prks.backup_runs (
   -- Set when the archive passed verification and was published.
   archive_bytes  bigint CHECK (archive_bytes >= 0),
   archive_sha256 text CHECK (archive_sha256 ~ '^[0-9a-f]{64}$'),
+  -- The files that the archive names and does not hold (`prks.left_out_objects`).
+  left_out_files integer NOT NULL DEFAULT 0 CHECK (left_out_files >= 0),
   error_code     text CHECK (error_code ~ '^[A-Za-z0-9_]{1,64}$'),
   error_message  text CHECK (octet_length(error_message) <= 2000),
   CONSTRAINT backup_runs_finished_check CHECK ((state = 'running') = (finished_at IS NULL)),
@@ -50,3 +52,19 @@ CREATE TABLE prks.backup_runs (
 );
 CREATE INDEX backup_runs_library ON prks.backup_runs (library_id, started_at);
 CREATE INDEX backup_runs_running ON prks.backup_runs (library_id) WHERE state = 'running';
+
+-- The objects that this Library's rows name and the data root does not hold,
+-- because the backup that brought the rows was made without them (§11.4).
+-- Such a file is absent by choice, not lost. The table describes this data
+-- root, so no backup carries it: a manifest names what its archive left out.
+CREATE TABLE prks.left_out_objects (
+  library_id text   NOT NULL REFERENCES prks.libraries ON DELETE CASCADE,
+  -- A name in the `asset-objects` namespace.
+  name       text   NOT NULL,
+  byte_size  bigint NOT NULL CHECK (byte_size >= 0),
+  sha256     text   NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+  CONSTRAINT left_out_objects_name_check CHECK (
+    name ~ '^[^/\\]+$' AND name !~ '^\s|\s$' AND name NOT IN ('.', '..') AND octet_length(name) <= 255
+    AND left(name, 6) <> '.prks-' AND left(name, 12) <> '.linearized_'),
+  PRIMARY KEY (library_id, name)
+);

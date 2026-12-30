@@ -782,7 +782,7 @@ describe('Settings surface', () => {
       attachTo: document.body,
       global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
     }))
-    const overview = { last_backup: null, library: { works: 1, pdf_files: 0, persons: 0, annotations: 0, changed_at: null } }
+    const overview = { last_backup: null, library: { works: 1, pdf_files: 0, persons: 0, annotations: 0, changed_at: null }, recordings: { files: 0, bytes: 0 } }
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(overview), { status: 200, headers: { 'Content-Type': 'application/json' } })))
     const open = vi.fn((id: string) => {
       showDialog(id)

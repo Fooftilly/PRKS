@@ -64,7 +64,7 @@ function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number
   const assetId = `AS-${++number}`
   const sound = soundOfWork({ id: 'W-1', recording: {
     url: `/api/assets/${assetId}/content?v=1`, format: 'mp3', content_type: 'audio/mpeg', byte_size: 48_234_496,
-    duration_ms: 3_012_000, bars: Array(100).fill(100), marks: [mark(), mark({ id: 'MK-B', at_ms: 1_120_000, name: 'The Danica' })], transcripts: [], changed: 0, ...over,
+    duration_ms: 3_012_000, bars: Array(100).fill(100), marks: [mark(), mark({ id: 'MK-B', at_ms: 1_120_000, name: 'The Danica' })], transcripts: [], changed: 0, left_out: false, ...over,
   } })!
   held = [...sound.recording.marks]
   return mount(WorkSoundPane, { attachTo: document.body, global: { provide: owner ? { [detailEditOwnerKey as symbol]: owner } : {} }, props: { workId: 'W-1', title: 'Interview', sound, dated: '2026-06-08', permission: '', place } })
@@ -102,6 +102,18 @@ describe('the page of a recording', () => {
     expect(player).toMatchObject({ playing: true, time: 754 })
     await press(pane, 'Play from 18:40, The Danica')
     expect(player.time).toBe(1120)
+  })
+
+  it('says that the restored backup did not hold the recording, and keeps its marks', async () => {
+    const pane = show({ left_out: true, duration_ms: null, bars: null }, { kind: 'time', from: 754 })
+    await flushPromises()
+    expect(pane.get('[data-sound-left-out]').text()).toContain('the restored backup was made without it')
+    expect(pane.get('[data-sound-play]').attributes('disabled')).toBeDefined()
+    expect(pane.text()).not.toContain('Draw the sound shape')
+    expect(rows(pane)).toHaveLength(2)
+    await press(pane, 'Play from 18:40, The Danica')
+    expect(player).toMatchObject({ playing: false, sound: null })
+    expect(requests).toEqual([])
   })
 
   it('tells a link to a time that the recording does not have', () => {

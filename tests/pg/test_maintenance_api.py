@@ -73,7 +73,8 @@ class MaintenanceApiTests(unittest.TestCase):
         ctx = self.owner.context
         empty = library_overview(self.db, ctx)
         self.assertEqual(empty, {"last_backup": None, "library": {
-            "works": 0, "pdf_files": 0, "persons": 0, "annotations": 0, "changed_at": None}})
+            "works": 0, "pdf_files": 0, "persons": 0, "annotations": 0, "changed_at": None},
+            "recordings": {"files": 0, "bytes": 0}})
         other = provision_actor(self.db, name="Other").context
         with psycopg.connect(self.harness.fixture_conninfo(self.db_name), autocommit=True) as conn:
             for library in (ctx.library_id, other.library_id):
@@ -92,7 +93,8 @@ class MaintenanceApiTests(unittest.TestCase):
         assert name is not None
         shown = library_overview(self.db, ctx)
         BackupOverview.model_validate(shown)
-        self.assertEqual(shown["last_backup"], {"created_at": "2026-12-25T10:00:00+00:00", "created_by": name[0]})
+        self.assertEqual(shown["last_backup"], {"created_at": "2026-12-25T10:00:00+00:00", "created_by": name[0],
+                                                "left_out_files": 0})
         self.assertEqual((shown["library"]["persons"], shown["library"]["changed_at"]), (1, "2026-12-26T19:00:00+00:00"))
         # A change that only one table of the backup records.
         with psycopg.connect(self.harness.fixture_conninfo(self.db_name), autocommit=True) as conn:
@@ -146,7 +148,7 @@ class MaintenanceApiTests(unittest.TestCase):
             tables={"prks.works": SimpleNamespace(rows=2)},
             objects={StorageKey(NAMESPACE_ASSET_OBJECTS, "a" * 64): None,
                      StorageKey(NAMESPACE_ASSET_OBJECTS, "b" * 64): None,
-                     StorageKey(NAMESPACE_PORTRAITS, "c" * 64): None})
+                     StorageKey(NAMESPACE_PORTRAITS, "c" * 64): None}, left_out={})
         summary = staged.summarize(archive)  # pyright: ignore[reportArgumentType]  # a stand-in archive
         self.assertEqual((summary["works"], summary["pdf_files"], summary["persons"]), (2, 2, None))
 
@@ -157,7 +159,7 @@ class MaintenanceApiTests(unittest.TestCase):
 
         for created_at in (123, None, ["2026"], {"at": 1}):
             archive = SimpleNamespace(manifest={"created_at": created_at},
-                                      tables={"prks.works": SimpleNamespace(rows=0)}, objects={})
+                                      tables={"prks.works": SimpleNamespace(rows=0)}, objects={}, left_out={})
             summary = staged.summarize(archive)  # pyright: ignore[reportArgumentType]  # a stand-in archive
             with self.subTest(created_at=created_at):
                 self.assertIsNone(summary["created_at"])

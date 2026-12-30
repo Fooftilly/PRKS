@@ -2,7 +2,8 @@
 
 Stored bytes are counted once, also when several rows name the same object. A
 PDF that PRKS keeps beside its working copy counts with it. The catalogue does
-not record the size of that second copy, so the store is asked for it.
+not record the size of that second copy, so the store is asked for it. A file
+that a backup left out uses no space and is listed apart.
 """
 
 from __future__ import annotations
@@ -24,10 +25,20 @@ _FILES_SQL: LiteralString = """
 SELECT a.storage_locator AS name, a.source_locator AS source, a.byte_size AS size, a.media_format, w.id AS work_id, w.title
   FROM prks.assets a JOIN prks.works w ON w.library_id = a.library_id AND w.id = a.work_id
  WHERE a.library_id = %(library_id)s AND a.storage_locator IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM prks.left_out_objects l WHERE l.library_id = a.library_id AND l.name = a.storage_locator)
 UNION ALL
 SELECT i.object_locator, NULL, i.byte_size, i.media_format, NULL, i.original_filename
   FROM prks.processing_items i
  WHERE i.library_id = %(library_id)s AND i.object_locator IS NOT NULL AND i.status = 'ready'
+"""
+_LEFT_OUT_SQL: LiteralString = """
+SELECT w.id AS work_id, w.title, sum(l.byte_size)::bigint AS bytes
+  FROM prks.left_out_objects l
+  JOIN prks.assets a ON a.library_id = l.library_id AND a.storage_locator = l.name
+  JOIN prks.works w ON w.library_id = a.library_id AND w.id = a.work_id
+ WHERE l.library_id = %(library_id)s
+ GROUP BY w.id, w.title
+ ORDER BY lower(w.title), w.id COLLATE "C"
 """
 _OTHER_SQL: LiteralString = """
 SELECT count(*) AS files, COALESCE(sum(size), 0)::bigint AS bytes FROM (
@@ -51,8 +62,9 @@ def _kind(media_format: str | None) -> str:
 
 
 def storage_use(db: Database, ctx: RequestContext, storage: StorageBackend) -> dict[str, Any]:
-    files, other = library_query(
-        db, ctx, lambda scope: (scope.execute(_FILES_SQL).fetchall(), scope.execute(_OTHER_SQL).fetchone()),
+    files, other, left_out = library_query(
+        db, ctx, lambda scope: (scope.execute(_FILES_SQL).fetchall(), scope.execute(_OTHER_SQL).fetchone(),
+                                scope.execute(_LEFT_OUT_SQL).fetchall()),
         capability=Capability.ADMIN_LIBRARY)
     assert other is not None
     counts: dict[str, int] = defaultdict(int)
@@ -77,4 +89,5 @@ def storage_use(db: Database, ctx: RequestContext, storage: StorageBackend) -> d
         held["bytes"] += size
     counts["other"], total["other"] = int(other["files"]), int(other["bytes"])
     largest = sorted(owners.values(), key=lambda one: (-one["bytes"], one["title"]))[:LARGEST]
-    return {"kinds": [{"kind": kind, "files": counts[kind], "bytes": total[kind]} for kind in KINDS], "largest": largest}
+    return {"kinds": [{"kind": kind, "files": counts[kind], "bytes": total[kind]} for kind in KINDS], "largest": largest,
+            "left_out": [dict(row) for row in left_out]}

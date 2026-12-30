@@ -9,7 +9,8 @@ A run is a ``restore_runs`` row like a full restore's: the archive is staged
 in ``restore_<run>`` with every check of R1, and recovery fails a stopped run
 and drops its schema. It differs after that:
 
-- Only the objects of the added entries are staged.
+- Only the objects of the added entries are staged. A file that the backup
+  left out and the data root lacks is recorded, as a restore does.
 - The rows are added in one SERIALIZABLE ``ADMIN_LIBRARY`` command, which
   compares the backup with the Library again. There is no maintenance state
   and the epoch stays: devices keep their waiting changes.
@@ -43,6 +44,7 @@ from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.restore import RestoreFailed
 from backend.domain.maintenance.staging import stage, stage_objects, staging_schema
 from backend.domain.notes import index
+from backend.domain.objects import left_out
 from backend.domain.organization import folder_rules, links, playlist_rules
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.people import group_rules, roles
@@ -508,8 +510,9 @@ def bring_back(db: Database, ctx: RequestContext, storage: StorageBackend, path:
                                      capability=Capability.ADMIN_LIBRARY)
                 objects = _objects(conn, schema, plan)
                 if objects:
-                    require_space(staging_dir, sum(archive.objects[key].size for key in objects))
-                stage_objects(conn, archive, run_id, library_id, storage, lease.tick, objects)
+                    require_space(staging_dir, sum(archive.objects[key].size for key in objects if key in archive.objects))
+                placed = stage_objects(conn, archive, run_id, library_id, storage, lease.tick, objects)
+                absent = {key: archive.left_out[key] for key in placed.absent}
                 columns = {table: [column.name for column in tables.exported_columns(conn, table)]
                            for table in tables.BACKUP_CONTENT_TABLES}
             lease.enter(restore.PHASE_COMMIT)
@@ -522,6 +525,8 @@ def bring_back(db: Database, ctx: RequestContext, storage: StorageBackend, path:
                     raise RestoreFailed(*_CHANGED)
                 rows = _Rows(scope, schema, columns)
                 rows.add(plan)
+                left_out.forget(scope.execute_unscoped, library_id, objects - placed.absent)
+                left_out.add(scope.execute_unscoped, library_id, absent)
                 rows.derive(plan)
                 scope.execute_unscoped(_FORGET_STAGED, {"run": run_id})
                 scope.execute(_COMMIT_RUN, {"run": run_id})

@@ -24,6 +24,7 @@
   "unplayable": "Cannot play",
   "unplayableText": "This browser cannot play this {{format}} file. Download it to hear it in another program.",
   "download": "Download the file",
+  "leftOut": "The recording is not on this server: the restored backup was made without it. Its marks, transcripts and notes are here. An owner of the Library can restore a backup that holds the recording.",
   "marks": "Marks",
   "noMarks": "No marks yet. A mark names a moment of the recording.",
   "unnamed": "No name",

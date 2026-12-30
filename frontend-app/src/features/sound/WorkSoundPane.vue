@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useConnected } from '../../components/use-connected'
 import { formatters, t } from '../../i18n'
 import { joinFacts } from '../../i18n/bidi'
@@ -58,6 +59,10 @@ const facts = computed(() => joinFacts([
 ]))
 
 function playFrom(at: number): void {
+  if (recording.left_out) {
+    start.value = at
+    return
+  }
   play({ workId: props.workId, assetId, title: props.title, url: recording.url }, at)
 }
 function playOrPause(): void {
@@ -120,14 +125,15 @@ onBeforeUnmount(() => end.abort())
         <PrksIcon name="quote" size="nav" /><span><strong>{{ t('fieldLabel.work.quotePermission') }}</strong> {{ permission }}</span>
       </p>
       <SoundShape :bars="recording.bars" :length="length" :time="time" :marks="recording.marks" @seek="go" @toggle="playOrPause" />
-      <p v-if="reading" class="meta-row" role="status">{{ t('sound.reading') }}</p>
+      <PrksInlineMessage v-if="recording.left_out" tone="warning" data-sound-left-out>{{ t('sound.leftOut') }}</PrksInlineMessage>
+      <p v-else-if="reading" class="meta-row" role="status">{{ t('sound.reading') }}</p>
       <p v-else-if="!recording.bars && !readOnly" class="meta-row work-sound__draw" data-prks-edit>
         <span v-if="cannotRead" role="status">{{ t('sound.cannotRead') }}</span>
         <PrksButton v-else size="sm" :disabled="!connected" @click="read">{{ t('sound.draw') }}</PrksButton>
       </p>
       <div class="work-sound__controls">
         <PrksButton :aria-label="t('sound.back')" @click="held ? skip(-10) : go(start - 10)">{{ t('sound.backShort') }}</PrksButton>
-        <PrksButton class="work-sound__play" variant="primary" data-sound-play :aria-label="playing ? t('sound.pause') : t('sound.play')" :title="playing ? t('sound.pause') : t('sound.play')" @click="playOrPause">
+        <PrksButton class="work-sound__play" variant="primary" data-sound-play :disabled="recording.left_out" :aria-label="playing ? t('sound.pause') : t('sound.play')" :title="playing ? t('sound.pause') : t('sound.play')" @click="playOrPause">
           <PrksIcon :name="playing ? 'pause' : 'play'" size="nav" />
         </PrksButton>
         <PrksButton :aria-label="t('sound.forward')" @click="held ? skip(10) : go(start + 10)">{{ t('sound.forwardShort') }}</PrksButton>

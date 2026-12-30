@@ -432,8 +432,9 @@ it.each([
 })
 
 const NOW = { works: 4, pdf_files: 3, persons: 1, annotations: 0, changed_at: '2026-12-26T19:52:00+00:00' }
+const NONE = { files: 0, bytes: 0 }
 
-function serveOverview(...answers: Array<Response | { last_backup: unknown; library: unknown }>): void {
+function serveOverview(...answers: Array<Response | { last_backup: unknown; library: unknown; recordings: unknown }>): void {
   const handler = vi.fn(async (url: string) => {
     if (!String(url).endsWith('/api/backups')) return json({})
     const next = answers.length > 1 ? answers.shift()! : answers[0]
@@ -444,11 +445,11 @@ function serveOverview(...answers: Array<Response | { last_backup: unknown; libr
 }
 
 it.each([
-  [{ created_at: '2026-12-25T10:00:00+00:00', created_by: 'Ada' }, /^Last backup: Dec 25, 2026, .*, by Ada\.$/],
-  [{ created_at: '2026-12-25T10:00:00+00:00', created_by: null }, /^Last backup: Dec 25, 2026, [^b]*\.$/],
+  [{ created_at: '2026-12-25T10:00:00+00:00', created_by: 'Ada', left_out_files: 0 }, /^Last backup: Dec 25, 2026, .*, by Ada\.$/],
+  [{ created_at: '2026-12-25T10:00:00+00:00', created_by: null, left_out_files: 0 }, /^Last backup: Dec 25, 2026, [^b]*\.$/],
   [null, /^No backup yet\.$/],
 ])('the Backup page says when and by whom the last backup was made: %o', async (last, text) => {
-  serveOverview({ last_backup: last, library: NOW })
+  serveOverview({ last_backup: last, library: NOW, recordings: NONE })
   activateSettingsCategory('backup')
   const wrapper = mountPanel(SettingsBackup)
   await flushPromises()
@@ -456,8 +457,8 @@ it.each([
 })
 
 it('reads the last backup again once a backup was made', async () => {
-  const before = { last_backup: null, library: NOW }
-  const after = { last_backup: { created_at: '2026-12-26T10:00:00+00:00', created_by: 'Ada' }, library: NOW }
+  const before = { last_backup: null, library: NOW, recordings: NONE }
+  const after = { last_backup: { created_at: '2026-12-26T10:00:00+00:00', created_by: 'Ada', left_out_files: 0 }, library: NOW, recordings: NONE }
   let made = false
   const handler = vi.fn(async (url: string) => {
     if (String(url).endsWith('/api/session')) return sessionAnswer()
@@ -495,7 +496,7 @@ async function openRestoreDialog(summary: Record<string, unknown>): Promise<{ pa
 }
 
 it('compares the library with the backup before the word can be typed', async () => {
-  serveOverview({ last_backup: null, library: NOW })
+  serveOverview({ last_backup: null, library: NOW, recordings: NONE })
   const { dialog } = await openRestoreDialog({ created_at: '2026-12-26T19:48:00Z', works: 3, pdf_files: 1, persons: 1, annotations: 2 })
   const word = dialog.get<HTMLInputElement>('#prks-restore-confirm-input')
   expect(word.element.readOnly).toBe(true)
@@ -511,7 +512,7 @@ it('compares the library with the backup before the word can be typed', async ()
 })
 
 it('still warns of later changes when the backup is newer and has as much', async () => {
-  serveOverview({ last_backup: null, library: NOW })
+  serveOverview({ last_backup: null, library: NOW, recordings: NONE })
   const { dialog } = await openRestoreDialog({ created_at: '2026-12-26T20:00:00Z', works: 4, pdf_files: 3, persons: 1, annotations: 0 })
   await flushPromises()
   expect(dialog.find('#prks-restore-compare').exists()).toBe(true)
@@ -521,7 +522,7 @@ it('still warns of later changes when the backup is newer and has as much', asyn
 
 it('takes no word while the library cannot be read, and tries again on request', async () => {
   serveOverview(new Response('{"error":"unavailable"}', { status: 503, headers: { 'Content-Type': 'application/json' } }),
-    { last_backup: null, library: NOW })
+    { last_backup: null, library: NOW, recordings: NONE })
   const { dialog } = await openRestoreDialog({ works: 4 })
   await flushPromises()
   expect(dialog.text()).toContain('cannot be compared with the backup')
@@ -533,7 +534,7 @@ it('takes no word while the library cannot be read, and tries again on request',
 })
 
 it('a restore with no answer does not say that the library is unchanged', async () => {
-  serveOverview({ last_backup: null, library: NOW })
+  serveOverview({ last_backup: null, library: NOW, recordings: NONE })
   window.prksRestoreBackup = async () => { throw Object.assign(new TypeError('Failed to fetch'), { unconfirmed: true }) }
   const { dialog } = await openRestoreDialog({ works: 4 })
   await flushPromises()
@@ -593,4 +594,51 @@ it('reports queue admission instead of displaying placeholder counters as finish
   await index.trigger('click')
   await flushPromises()
   expect(status.get('.prks-inline-message--error').text()).toBe('Try later')
+})
+
+it('offers a backup without recordings only to a library that has some, and sends the choice', async () => {
+  const last = { created_at: '2026-12-25T10:00:00+00:00', created_by: 'Ada', left_out_files: 2 }
+  let recordings = NONE
+  const handler = vi.fn(async (url: string) => {
+    if (String(url).endsWith('/api/session')) return sessionAnswer()
+    if (String(url).endsWith('/api/backups')) return json({ last_backup: last, library: NOW, recordings })
+    return json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: 300 })
+  })
+  vi.stubGlobal('fetch', handler)
+  vi.stubGlobal('prksRequest', handler)
+  const start = vi.fn(async () => { recordings = { files: 2, bytes: 3 * 1024 ** 3 }; return readyStream() })
+  window.prksStartBackupProgress = start
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+  activateSettingsCategory('backup')
+  const wrapper = mountPanel(SettingsBackup)
+  await flushPromises()
+  expect(wrapper.get('#prks-backup-last').text()).toMatch(/by Ada\. It was made without 2 recordings\.$/)
+  expect(wrapper.find('#prks-backup-without-recordings').exists()).toBe(false)
+  await wrapper.get('#prks-backup-download-btn').trigger('click')
+  await flushPromises()
+  expect(start).toHaveBeenLastCalledWith(expect.anything(), false)
+  const choice = wrapper.get('#prks-backup-without-recordings')
+  expect(choice.attributes('aria-checked')).toBe('false')
+  expect(choice.text()).toContain('3.0 GB smaller')
+  await choice.trigger('click')
+  await wrapper.get('#prks-backup-download-btn').trigger('click')
+  await flushPromises()
+  expect(start).toHaveBeenLastCalledWith(expect.anything(), true)
+})
+
+it('names what the backup was made without, before and after the restore', async () => {
+  serveOverview({ last_backup: null, library: NOW, recordings: NONE })
+  const { panel, dialog } = await openRestoreDialog({ works: 4, left_out: { files: 3, bytes: 2 * 1024 ** 3, works: 3, titles: ['Interview', 'Lecture'] } })
+  await flushPromises()
+  for (const shown of [panel, dialog]) {
+    const note = shown.get('[data-prks-left-out]')
+    expect(note.text()).toContain('This backup was made without 3 recordings (2.0 GB).')
+    expect(note.findAll('li').map((item) => item.text())).toEqual(['Interview', 'Lecture', 'and 1 more'])
+  }
+  keepRestoreResult({ works: 4, files_left_out: 1 })
+  const alert = vi.fn(async (_options: { message?: string }) => undefined)
+  window.prksAlertDialog = alert as typeof window.prksAlertDialog
+  mountPanel(SettingsDialogs)
+  await flushPromises()
+  expect(alert.mock.calls[0][0].message).toContain('1 recording was not in the backup.')
 })
