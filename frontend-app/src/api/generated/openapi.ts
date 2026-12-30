@@ -467,6 +467,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Make a saved picture the cover of a video
+         * @description A browser takes the picture from the video and saves it with ``PUT /api/note-images/{picture_id}`` first. A sound file keeps no cover.
+         */
+        put: operations["setVideoCover"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{asset_id}/marks/{mark_id}": {
         parameters: {
             query?: never;
@@ -2280,7 +2302,7 @@ export interface paths {
         get: operations["listProcessingItems"];
         put?: never;
         /**
-         * Upload one PDF, sound file or picture into the queue
+         * Upload one PDF, sound file, video or picture into the queue
          * @description The body is the file. A used `Idempotency-Key` answers with its item without reading the body. Any answer sent before the whole body was read carries `Connection: close`. Duplicates by content are a warning only.
          */
         post: operations["uploadProcessingItem"];
@@ -2362,13 +2384,13 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** A ready item's sound file as uploaded, with Range support */
+        /** A ready item's sound file or video as uploaded, with Range support */
         get: operations["getProcessingItemSound"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
-        /** A ready item's sound file as uploaded, with Range support (headers only) */
+        /** A ready item's sound file or video as uploaded, with Range support (headers only) */
         head: operations["getProcessingItemSoundHead"];
         patch?: never;
         trace?: never;
@@ -4891,7 +4913,7 @@ export interface components {
         BackupRequest: {
             /**
              * Without Recordings
-             * @description Leaves out the sound files of Works. The archive names them.
+             * @description Leaves out the sound files and videos of Works. The archive names them.
              * @default false
              */
             without_recordings?: boolean;
@@ -8483,7 +8505,7 @@ export interface components {
             /** Role Type */
             role_type: string;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -8887,7 +8909,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -9202,9 +9224,9 @@ export interface components {
             imported_work_id: string | null;
             /**
              * Media Format
-             * @description The format of a sound file or picture; null for a PDF.
+             * @description The format of a sound file, video or picture; null for a PDF.
              */
-            media_format: ("mp3" | "m4a" | "ogg" | "flac" | "wav") | ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | null;
+            media_format: ("mp3" | "m4a" | "ogg" | "flac" | "wav" | "mp4" | "webm" | "mov" | "mkv") | ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | null;
             /** Original Filename */
             original_filename: string;
             pdf: components["schemas"]["ProcessingItemPdf"] | null;
@@ -10125,7 +10147,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -10193,7 +10215,7 @@ export interface components {
             /** Published Date */
             published_date: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -10207,7 +10229,7 @@ export interface components {
             /** Year */
             year: string | null;
         };
-        /** @description The sound file of a Work, and what PRKS knows of it. */
+        /** @description The sound file or video of a Work, and what PRKS knows of it. */
         Recording: {
             /**
              * Bars
@@ -10224,6 +10246,11 @@ export interface components {
             /** Content Type */
             content_type: string;
             /**
+             * Cover
+             * @description The picture that stands for a video, for `GET /api/remote-images`.
+             */
+            cover: string | null;
+            /**
              * Duration Ms
              * @description Null until a browser has measured the file.
              */
@@ -10232,7 +10259,7 @@ export interface components {
              * Format
              * @enum {string}
              */
-            format: "mp3" | "m4a" | "ogg" | "flac" | "wav";
+            format: "mp3" | "m4a" | "ogg" | "flac" | "wav" | "mp4" | "webm" | "mov" | "mkv";
             /**
              * Left Out
              * @description The backup that was restored was made without this file, so there are no bytes.
@@ -10254,6 +10281,16 @@ export interface components {
              */
             url: string;
         };
+        RecordingCoverRequest: {
+            /**
+             * Chosen
+             * @description False for the picture that a browser took by itself: an earlier cover stays.
+             * @default true
+             */
+            chosen?: boolean;
+            /** Picture Id */
+            picture_id: string;
+        };
         RecordingMeasureRequest: {
             /**
              * Bars
@@ -10270,6 +10307,11 @@ export interface components {
              * @description When the measures, the marks or the transcripts changed last. 0 before the first change.
              */
             changed: number;
+            /**
+             * Cover
+             * @description The picture that stands for a video, for `GET /api/remote-images`.
+             */
+            cover: string | null;
             /**
              * Duration Ms
              * @description Null until a browser has measured the file.
@@ -10717,7 +10759,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -11112,7 +11154,7 @@ export interface components {
              * @description `other`: the photos of people, and the previews and pasted pictures that PRKS keeps.
              * @enum {string}
              */
-            kind: "pdf" | "sound" | "picture" | "other";
+            kind: "pdf" | "video" | "sound" | "picture" | "other";
         };
         StorageLargeFile: {
             /** Bytes */
@@ -11121,7 +11163,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "pdf" | "sound" | "picture";
+            kind: "pdf" | "video" | "sound" | "picture";
             /** Title */
             title: string;
             /**
@@ -11615,6 +11657,8 @@ export interface components {
             picture: number;
             /** Sound */
             sound: number;
+            /** Video */
+            video: number;
         };
         /** @description How much of an upload in parts the server has. */
         UploadProgress: {
@@ -11735,7 +11779,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -12004,7 +12048,7 @@ export interface components {
             quote_permission: string;
             /** @description Where the signed-in user stopped in the PDF, recording or pictures. Null when they opened no page yet, or without a stored file. */
             reading_place: components["schemas"]["ReadingPlace"] | null;
-            /** @description The sound file of the Work, or null. */
+            /** @description The sound file or video of the Work, or null. */
             recording: components["schemas"]["Recording"] | null;
             /**
              * Research Note Revision
@@ -12015,7 +12059,7 @@ export interface components {
             /** Roles */
             roles: components["schemas"]["WorkRole"][];
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -12437,7 +12481,7 @@ export interface components {
              * @description Empty: the Work has no Asset.
              * @enum {string}
              */
-            source_kind: "pdf" | "video" | "audio" | "pictures" | "";
+            source_kind: "pdf" | "video" | "video_file" | "audio" | "pictures" | "";
             /**
              * Source Url
              * @description Empty when unset.
@@ -12539,7 +12583,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "audio" | "pictures") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -13060,6 +13104,7 @@ export type ReadingPlaceSaveRequest = components['schemas']['ReadingPlaceSaveReq
 export type RecentlyAddedWork = components['schemas']['RecentlyAddedWork'];
 export type RecentWork = components['schemas']['RecentWork'];
 export type Recording = components['schemas']['Recording'];
+export type RecordingCoverRequest = components['schemas']['RecordingCoverRequest'];
 export type RecordingMeasureRequest = components['schemas']['RecordingMeasureRequest'];
 export type RecordingState = components['schemas']['RecordingState'];
 export type RecoveryCodes = components['schemas']['RecoveryCodes'];
@@ -14959,6 +15004,10 @@ export interface operations {
                     "image/png": string;
                     "image/tiff": string;
                     "image/webp": string;
+                    "video/mp4": string;
+                    "video/quicktime": string;
+                    "video/webm": string;
+                    "video/x-matroska": string;
                 };
             };
             /** @description The requested range. */
@@ -14989,6 +15038,10 @@ export interface operations {
                     "image/png": string;
                     "image/tiff": string;
                     "image/webp": string;
+                    "video/mp4": string;
+                    "video/quicktime": string;
+                    "video/webm": string;
+                    "video/x-matroska": string;
                 };
             };
             401: components["responses"]["NotAuthenticated"];
@@ -15098,6 +15151,60 @@ export interface operations {
             };
         };
     };
+    setVideoCover: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingCoverRequest"];
+            };
+        };
+        responses: {
+            /** @description Kept. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingState"];
+                };
+            };
+            /** @description A bad id, or the Library has no such picture. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such sound file or video. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
     putTimeMark: {
         parameters: {
             query?: never;
@@ -15137,7 +15244,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description The Library has no such sound file. */
+            /** @description The Library has no such sound file or video. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -15199,7 +15306,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description The Library has no such sound file. */
+            /** @description The Library has no such sound file or video. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -15552,7 +15659,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description The Library has no such sound file. */
+            /** @description The Library has no such sound file or video. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -16005,7 +16112,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description The Library has no such sound file. */
+            /** @description The Library has no such sound file or video. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -16067,7 +16174,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description The Library has no such sound file. */
+            /** @description The Library has no such sound file or video. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -17289,7 +17396,7 @@ export interface operations {
                 /** @description The size of the whole file. */
                 size: number;
                 /** @description The content type of the whole file. */
-                type: "application/pdf" | "audio/mpeg" | "audio/mp4" | "audio/ogg" | "audio/flac" | "audio/wav" | "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/bmp" | "image/tiff" | "image/avif" | "image/heic";
+                type: "application/pdf" | "audio/mpeg" | "audio/mp4" | "audio/ogg" | "audio/flac" | "audio/wav" | "video/mp4" | "video/webm" | "video/quicktime" | "video/x-matroska" | "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/bmp" | "image/tiff" | "image/avif" | "image/heic";
             };
             header: {
                 "Content-Length": number;
@@ -17363,7 +17470,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_PICTURE). */
+            /** @description The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE). */
             415: {
                 headers: {
                     [name: string]: unknown;
@@ -21233,6 +21340,10 @@ export interface operations {
                 "image/png": string;
                 "image/tiff": string;
                 "image/webp": string;
+                "video/mp4": string;
+                "video/quicktime": string;
+                "video/webm": string;
+                "video/x-matroska": string;
             };
         };
         responses: {
@@ -21301,7 +21412,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description Not sent as a PDF, sound file or picture (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_PICTURE). */
+            /** @description Not sent as a PDF, sound file, video or picture (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE). */
             415: {
                 headers: {
                     [name: string]: unknown;
@@ -21746,6 +21857,10 @@ export interface operations {
                     "audio/mpeg": string;
                     "audio/ogg": string;
                     "audio/wav": string;
+                    "video/mp4": string;
+                    "video/quicktime": string;
+                    "video/webm": string;
+                    "video/x-matroska": string;
                 };
             };
             /** @description The requested range. */
@@ -21767,11 +21882,15 @@ export interface operations {
                     "audio/mpeg": string;
                     "audio/ogg": string;
                     "audio/wav": string;
+                    "video/mp4": string;
+                    "video/quicktime": string;
+                    "video/webm": string;
+                    "video/x-matroska": string;
                 };
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description No ready item with a sound file by that id (ENTITY_NOT_FOUND). */
+            /** @description No ready item with a sound file or video by that id (ENTITY_NOT_FOUND). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -21848,7 +21967,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description No ready item with a sound file by that id (ENTITY_NOT_FOUND). */
+            /** @description No ready item with a sound file or video by that id (ENTITY_NOT_FOUND). */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -211,7 +211,7 @@ function onDateBlur(field: DateField): void {
 }
 
 /** The type of a file nobody chose one for. */
-const defaultDocType = (kind = state.kind.value) => (kind === 'paper' ? 'book' : kind === 'sound' ? 'audio' : kind === 'pictures' ? 'misc' : 'article')
+const defaultDocType = (kind = state.kind.value) => (kind === 'paper' ? 'book' : kind === 'sound' ? 'audio' : kind === 'pictures' || kind === 'film' ? 'misc' : 'article')
 
 function initDocTypeMenu(kind: SourceKind | null): void {
   const init = runtime().initPrksDocTypeMenu

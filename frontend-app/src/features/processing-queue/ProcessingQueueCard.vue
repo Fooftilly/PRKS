@@ -18,6 +18,7 @@ import ProcessingFolderPicker from './ProcessingFolderPicker.vue'
 import MetadataLookup from '../work/MetadataLookup.vue'
 import { pictureFormatName } from '../pictures/formats'
 import { formatName } from '../sound/formats'
+import { videoFormatName } from '../video-file/formats'
 import { previewPlays } from '../sound/player'
 import { repaintDraft, titleFromFilename, type ProcessingQueueOption, type QueueAction } from './queue'
 
@@ -235,11 +236,13 @@ const size = computed(() => {
 
 const pictureName = computed(() => pictureFormatName(props.item.media_format ?? ''))
 
+const videoName = computed(() => videoFormatName(props.item.media_format ?? ''))
+
 const facts = computed(() => {
   const pages = props.item.pdf?.page_count
   return joinFacts([
     size.value,
-    props.item.media_format ? pictureName.value ?? formatName(props.item.media_format) : '',
+    props.item.media_format ? pictureName.value ?? videoName.value ?? formatName(props.item.media_format) : '',
     pages ? t('processing.card.pages', { count: pages }) : '',
     t('processing.card.uploaded', { date: uploaded.value }),
   ])
@@ -311,7 +314,7 @@ watch(draft, () => {
         type="button" class="prks-tab" role="tab" :data-processing-tab="name"
         :aria-selected="tab === name ? 'true' : 'false'" :aria-controls="`${domId}-${name}`"
         :tabindex="tab === name ? 0 : -1" @click="emit('update:tab', name)"
-      >{{ name === 'details' ? t('processing.card.detailsTab') : pictureName ? t('processing.card.pictureTab') : item.media_format ? t('processing.card.soundTab') : t('processing.card.pdfTab') }}</button>
+      >{{ name === 'details' ? t('processing.card.detailsTab') : pictureName ? t('processing.card.pictureTab') : videoName ? t('processing.card.videoTab') : item.media_format ? t('processing.card.soundTab') : t('processing.card.pdfTab') }}</button>
     </div>
     <div class="prks-processing-card__body">
       <form
@@ -399,6 +402,7 @@ watch(draft, () => {
         <p class="meta-row" :class="{ 'prks-sr-only': beside || !taken() }" role="status" data-processing-taken>{{ taken() }}</p>
         <PrksInlineMessage v-if="previewError()" tone="error" status data-processing-preview-error>{{ previewError() }}</PrksInlineMessage>
         <img v-if="pictureName" class="prks-processing-card__picture" :src="processingItemThumbnailUrl(item.id)" :alt="item.original_filename" data-processing-picture>
+        <video v-else-if="videoName" class="prks-processing-card__video" controls playsinline preload="metadata" :src="processingItemSoundUrl(item.id)" :aria-label="item.original_filename" data-processing-video @play="previewPlays($event.target as HTMLMediaElement)"></video>
         <audio v-else-if="item.media_format" class="prks-processing-card__sound" controls preload="metadata" :src="processingItemSoundUrl(item.id)" :aria-label="item.original_filename" data-processing-sound @play="previewPlays($event.target as HTMLMediaElement)"></audio>
         <div v-else ref="previewHost" class="prks-processing-card__preview" data-processing-preview-host></div>
       </div>
@@ -558,4 +562,5 @@ watch(draft, () => {
 }
 .prks-processing-card__picture { display: block; max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
 .prks-processing-card__sound { display: block; width: 100%; }
+.prks-processing-card__video { display: block; width: 100%; max-height: 60vh; background: #000; }
 </style>

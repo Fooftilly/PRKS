@@ -1,7 +1,7 @@
 """Uploads into the Processing queue (§11.5 "Upload").
 
 :func:`store` is the storage half and touches no database: it streams one
-PDF, sound file or picture into a fresh ``asset-objects`` key through ``put_new``, which
+PDF, sound file, video or picture into a fresh ``asset-objects`` key through ``put_new``, which
 hashes and syncs it before publishing (§11.2). Nothing is linearized: the
 original bytes are the item's object and, after import, the Asset's.
 
@@ -24,7 +24,7 @@ from typing import Any, LiteralString, Optional, cast
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import ingest, lifecycle, malware_scan, media_files
 from backend.domain.objects.lifecycle import StoredObject
-from backend.domain.objects.media_files import PICTURES
+from backend.domain.objects.media_files import PICTURES, VIDEOS
 from backend.domain.organization import folders
 from backend.domain.processing import facts, items
 from backend.storage.objects import (
@@ -40,6 +40,7 @@ FALLBACK_FILENAME = "upload.pdf"
 # Refusals of the body. Each leaves at most an unreferenced object.
 NOT_A_PDF = "PROCESSING_NOT_A_PDF"
 NOT_THE_SOUND = "PROCESSING_NOT_THE_SOUND"
+NOT_THE_VIDEO = "PROCESSING_NOT_THE_VIDEO"
 TOO_LARGE = "PROCESSING_UPLOAD_TOO_LARGE"
 INCOMPLETE = "PROCESSING_UPLOAD_INCOMPLETE"
 NOT_THE_PICTURE = "PROCESSING_NOT_THE_PICTURE"
@@ -114,7 +115,7 @@ def display_filename(raw: Any) -> str:
     return name or FALLBACK_FILENAME
 
 
-_DOC_TYPES: dict[Optional[str], str] = {None: "article", **dict.fromkeys(PICTURES, "misc")}
+_DOC_TYPES: dict[Optional[str], str] = {None: "article", **dict.fromkeys((*PICTURES, *VIDEOS), "misc")}
 _REFUSALS = {"not_a_pdf": NOT_A_PDF, "too_large": TOO_LARGE, "incomplete": INCOMPLETE}
 
 
@@ -134,13 +135,19 @@ def room_for(storage: StorageBackend | PartialWrites, size: int) -> None:
             raise UploadRefused(STORAGE_FULL)
 
 
+def _not_the_kind(media_format: str) -> str:
+    if media_format in PICTURES:
+        return NOT_THE_PICTURE
+    return NOT_THE_VIDEO if media_format in VIDEOS else NOT_THE_SOUND
+
+
 def check_kind(media_format: Optional[str], head: bytes) -> None:
     """Refuse a file whose first bytes are not those of its declared kind."""
     if media_format is None:
         if not head.startswith(ingest.PDF_MAGIC):
             raise UploadRefused(NOT_A_PDF)
     elif not media_files.holds(media_format, head[:media_files.HEAD_BYTES]):
-        raise UploadRefused(NOT_THE_PICTURE if media_format in PICTURES else NOT_THE_SOUND)
+        raise UploadRefused(_not_the_kind(media_format))
 
 
 def store_parts(storage: PartialWrites, partial: str, filename: str, size: int,
@@ -183,7 +190,7 @@ def store(storage: StorageBackend, filename: str, body: ingest.PdfBody, content_
         info = storage.put_new(key, ingest.pdf_body_writer(body, content_length, max_bytes, media_format=media_format))
     except ingest.PdfBodyRefused as refused:
         if media_format is not None and refused.reason == "not_a_pdf":
-            raise UploadRefused(NOT_THE_PICTURE if media_format in PICTURES else NOT_THE_SOUND) from None
+            raise UploadRefused(_not_the_kind(media_format)) from None
         raise UploadRefused(_REFUSALS[refused.reason]) from None
     return _screened(storage, info)
 

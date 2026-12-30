@@ -27,6 +27,7 @@ const total = computed(() => use.value?.kinds.reduce((sum, { bytes }) => sum + b
 
 const KIND_LABELS: Record<StorageKind, PlainMessageKey> = {
   pdf: 'settings.storage.use.pdf',
+  video: 'settings.storage.use.video',
   sound: 'settings.storage.use.sound',
   picture: 'settings.storage.use.picture',
   other: 'settings.storage.use.other',

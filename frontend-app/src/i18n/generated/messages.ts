@@ -68,6 +68,7 @@ export interface MessageParams {
   'addSource.change': never
   'addSource.changeTitle': never
   'addSource.choose': never
+  'addSource.chosen.film': never
   'addSource.chosen.paper': never
   'addSource.chosen.pictures': { count: number }
   'addSource.chosen.reference': never
@@ -87,6 +88,9 @@ export interface MessageParams {
   'addSource.dropHint': never
   'addSource.entry': never
   'addSource.entryWithLink': never
+  'addSource.film.notEverywhere': never
+  'addSource.film.onlySound': never
+  'addSource.film.unplayable': never
   'addSource.folderNotSet': never
   'addSource.kind.archive': never
   'addSource.kind.identifier': never
@@ -2435,6 +2439,7 @@ export interface MessageParams {
   'processing.card.uploaded': { date: string | number }
   'processing.card.useAsAuthor': never
   'processing.card.useAsTitle': never
+  'processing.card.videoTab': never
   'processing.card.viewerMissing': never
   'processing.citation.aWork': never
   'processing.citation.addTo': never
@@ -3564,6 +3569,7 @@ export interface MessageParams {
   'settings.storage.use.picture': never
   'settings.storage.use.sound': never
   'settings.storage.use.total': never
+  'settings.storage.use.video': never
   'settings.storage.use.waits': never
   'setup.accountLead': never
   'setup.accountTitle': never
@@ -3989,6 +3995,22 @@ export interface MessageParams {
   'sound.span': { from: string | number; to: string | number }
   'sound.speed': never
   'sound.stop': never
+  'sound.subtitles.add': never
+  'sound.subtitles.changed': never
+  'sound.subtitles.choose': never
+  'sound.subtitles.discard': never
+  'sound.subtitles.empty': never
+  'sound.subtitles.find': never
+  'sound.subtitles.gone': never
+  'sound.subtitles.loading': never
+  'sound.subtitles.noHit': never
+  'sound.subtitles.none': never
+  'sound.subtitles.notDeleted': never
+  'sound.subtitles.notRead': never
+  'sound.subtitles.notSaved': never
+  'sound.subtitles.saving': never
+  'sound.subtitles.title': never
+  'sound.subtitles.tooLong': never
   'sound.time': never
   'sound.transcript.add': never
   'sound.transcript.addAnother': never
@@ -4414,6 +4436,21 @@ export interface MessageParams {
   'undo.kept': { count: number }
   'undo.unavailable': never
   'undo.working': never
+  'video.cover': never
+  'video.coverKept': never
+  'video.coverNotKept': never
+  'video.download': never
+  'video.fullScreen': never
+  'video.insertPicture': never
+  'video.keys': never
+  'video.leaveFullScreen': never
+  'video.leftOut': never
+  'video.noPicture': never
+  'video.offlineText': never
+  'video.onlySoundText': never
+  'video.position': never
+  'video.showSubtitles': never
+  'video.unplayableText': { format: string | number }
   'work.annotations.applyMine': never
   'work.annotations.comment': never
   'work.annotations.commentPlaceholder': never

@@ -24,7 +24,7 @@
    listed object that is missing, unreadable, or whose bytes do not match
    the catalogue's recorded size or hash fails the backup (transferred from
    the SQLite audit #963): an archive never silently omits an object it
-   names. ``without_recordings`` leaves out the sound files of Works, and a
+   names. ``without_recordings`` leaves out the sound files and videos of Works, and a
    file that an earlier restore left out (``prks.left_out_objects``) is left
    out again; the manifest's ``left_out`` names both with size and hash.
 5. **Manifest and verification.** The manifest records every member with
@@ -491,7 +491,7 @@ def write_backup(
     ``originator_refused`` and leaves no archive.
     ``hooks`` maps a phase name to a callable run when the backup reaches it
     (tests pause there).
-    ``without_recordings`` leaves out the sound files of Works.
+    ``without_recordings`` leaves out the sound files and videos of Works.
     """
     if not is_library_id(library_id):
         raise ValueError("invalid library id")

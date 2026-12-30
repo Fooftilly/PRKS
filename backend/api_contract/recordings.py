@@ -6,7 +6,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-MediaFormat = Literal["mp3", "m4a", "ogg", "flac", "wav"]
+MediaFormat = Literal["mp3", "m4a", "ogg", "flac", "wav", "mp4", "webm", "mov", "mkv"]
 
 
 class TimeMark(BaseModel):
@@ -51,12 +51,13 @@ class RecordingState(BaseModel):
 
     changed: int = Field(description="When the measures, the marks or the transcripts changed last. 0 before the first change.")
     duration_ms: Optional[int] = Field(description="Null until a browser has measured the file.")
+    cover: Optional[str] = Field(description="The picture that stands for a video, for `GET /api/remote-images`.")
     marks: list[TimeMark] = Field(description="In the order of their times.")
     transcripts: list[TranscriptName] = Field(description="The first added comes first.")
 
 
 class Recording(RecordingState):
-    """The sound file of a Work, and what PRKS knows of it."""
+    """The sound file or video of a Work, and what PRKS knows of it."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -74,6 +75,13 @@ class RecordingMeasureRequest(BaseModel):
 
     duration_ms: int = Field(..., ge=1)
     bars: Optional[list[int]] = Field(None, min_length=1, max_length=2000)
+
+
+class RecordingCoverRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    picture_id: str = Field(..., pattern="^[0-9a-f]{32}$")
+    chosen: bool = Field(True, description="False for the picture that a browser took by itself: an earlier cover stays.")
 
 
 class TimeMarkRequest(BaseModel):

@@ -7,6 +7,7 @@ import { readVideoDetails, type VideoDetailsResult } from '../../../api/video-de
 import { readVideo, videoSiteName } from '../../../domain/video-sites'
 import { computed, nextTick, ref, watch } from 'vue'
 import PrksButton from '../../../components/PrksButton.vue'
+import PrksInlineMessage from '../../../components/PrksInlineMessage.vue'
 import PrksIcon from '../../../components/PrksIcon.vue'
 import type { Identifier } from '../../../domain/identifiers'
 import { asKnown, fileKind } from '../../add-source/file-kind'
@@ -14,6 +15,8 @@ import { refusal } from '../../add-source/refusal'
 import { picturesOf } from '../../pictures/add'
 import { pictureTitle } from '../../pictures/formats'
 import { isSoundType, soundTitle } from '../../sound/formats'
+import { isVideoType, videoTitle } from '../../video-file/formats'
+import { browserPlays, type Plays } from '../../video-file/plays'
 import { siteVideo } from '../../../domain/player-sites'
 import { playerSites, readPlayerSites } from '../../player-sites/sites'
 import { fieldValue, setFieldValue } from '../dom'
@@ -22,7 +25,7 @@ import { formatByteSize } from './byte-size'
 import NewFileArchive from './NewFileArchive.vue'
 import NewFileChoose from './NewFileChoose.vue'
 import NewFilePictures from './NewFilePictures.vue'
-import { BAD_VIDEO_URL, type SourceKind } from './save'
+import { BAD_VIDEO_URL, ONE_FILE, type SourceKind } from './save'
 import { alertMessage } from './runtime'
 import { useNewFileState } from './state'
 import PrksPdfNotice from '../../../components/PrksPdfNotice.vue'
@@ -176,10 +179,10 @@ let sourceChanges = 0
 function setKind(next: SourceKind | null): void {
   sourceChanges += 1
   const prev = state.kind.value
-  const untouched = next !== 'pdf' && next !== 'sound' && next !== 'pictures' && next !== 'video' && isDialogOpen('work-modal') && !isDialogDirty('work-modal')
+  const untouched = !ONE_FILE.has(next) && next !== 'pictures' && next !== 'video' && isDialogOpen('work-modal') && !isDialogDirty('work-modal')
   state.kind.value = next
   if (next !== prev) {
-    if (prev === 'pdf' || prev === 'sound') clearPdf()
+    if (ONE_FILE.has(prev)) clearPdf()
     else if (prev === 'pictures') clearPictures()
     else if (prev === 'video') clearVideo()
     else if (prev === 'archive') clearArchive()
@@ -214,13 +217,27 @@ function goOn(kind: SourceKind): void {
 }
 
 function takeFile(file: File): void {
-  const sound = isSoundType(file.type)
+  const kind = isSoundType(file.type) ? 'sound' : isVideoType(file.type) ? 'film' : 'pdf'
   clearPdf()
-  goOn(sound ? 'sound' : 'pdf')
+  goOn(kind)
   state.pdf.value = file
-  fillTitle((sound ? soundTitle(file.name) : file.name.replace(/\.pdf$/i, '')).replace(/_/g, ' '))
+  const name = kind === 'sound' ? soundTitle(file.name) : kind === 'film' ? videoTitle(file.name) : file.name.replace(/\.pdf$/i, '')
+  fillTitle(name.replace(/_/g, ' '))
   props.onPdf(file)
 }
+
+const plays = ref<Plays | null>(null)
+watch(() => state.kind.value === 'film' && state.pdf.value instanceof File ? state.pdf.value : null, async (film) => {
+  plays.value = null
+  if (!film) return
+  const found = await browserPlays(film)
+  if (state.pdf.value === film) plays.value = found
+})
+const filmProblem = computed(() => {
+  if (plays.value === 'no') return t('addSource.film.unplayable')
+  if (plays.value === 'sound') return t('addSource.film.onlySound')
+  return plays.value === 'here' ? t('addSource.film.notEverywhere') : ''
+})
 
 function takePictures(files: readonly File[]): void {
   clearPictures()
@@ -412,6 +429,7 @@ const chosen = computed(() => {
   switch (state.kind.value) {
     case 'pdf': return { icon: 'file-text', kind: t('createForms.source.pdf') }
     case 'sound': return { icon: 'music', kind: t('addSource.chosen.sound') }
+    case 'film': return { icon: 'film', kind: t('addSource.chosen.film') }
     case 'pictures': return { icon: 'image', kind: t('addSource.chosen.pictures', { count: state.pictures.value.length }) }
     case 'video': return { icon: 'play', kind: siteName.value ? t('addSource.chosen.video', { site: siteName.value }) : t('addSource.kind.video') }
     case 'archive': return { icon: 'landmark', kind: t('addSource.archive.from') }
@@ -466,6 +484,7 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
       </div>
       <PrksButton id="upload-pdf-change-btn" size="sm" :title="t('addSource.changeTitle')" :disabled="state.busy.value" @click="giveUp">{{ t('addSource.change') }}</PrksButton>
     </div>
+    <PrksInlineMessage v-if="filmProblem" tone="warning" status data-prks-film-problem>{{ filmProblem }}</PrksInlineMessage>
     <slot name="upload" />
     <NewFilePictures v-if="state.kind.value === 'pictures'" />
     <NewFileArchive v-if="state.kind.value === 'archive'" @again="askArchive" @recording="archive && fillFromArchive(archive)" />

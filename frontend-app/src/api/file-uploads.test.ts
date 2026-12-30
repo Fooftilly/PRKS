@@ -19,7 +19,7 @@ function server({ free = 1000, held = 0, limit = 1000 } = {}) {
       fail.shift()
       throw error
     }
-    if (path === '/api/storage-space') return { free_bytes: free, total_bytes: 10_000, part_bytes: PART, limits: { pdf: limit, sound: limit, picture: limit } }
+    if (path === '/api/storage-space') return { free_bytes: free, total_bytes: 10_000, part_bytes: PART, limits: { pdf: limit, sound: limit, video: limit, picture: limit } }
     if (path.endsWith('/finish')) {
       const size = JSON.parse(String(options.body)).size as number
       if (!at.finished && at.received !== size) throw new PrksApiError('gone', 409, 'UPLOAD_NOT_THERE')
@@ -110,7 +110,7 @@ describe('Uploads in parts', () => {
   it('gives up when the server stays away', async () => {
     server()
     vi.mocked(prksApiRequest).mockImplementation(async (path) => {
-      if (path === '/api/storage-space') return { free_bytes: 100, total_bytes: 100, part_bytes: 4, limits: { pdf: 99, sound: 99, picture: 99 } }
+      if (path === '/api/storage-space') return { free_bytes: 100, total_bytes: 100, part_bytes: 4, limits: { pdf: 99, sound: 99, video: 99, picture: 99 } }
       throw new TypeError('Failed to fetch')
     })
     const failed = expect(start(FILE).done).rejects.toBeInstanceOf(TypeError)

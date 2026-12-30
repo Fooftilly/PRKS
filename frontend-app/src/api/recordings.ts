@@ -47,6 +47,11 @@ export function saveMeasure(assetId: string, durationMs: number, bars: number[] 
   return change(() => prksApiRequest(path(assetId, 'recording'), { method: 'PUT', body: JSON.stringify({ duration_ms: durationMs, bars }), signal }))
 }
 
+/** `chosen`: false for the picture that this browser took by itself, which replaces no other. */
+export function saveCover(assetId: string, pictureId: string, chosen: boolean): Promise<RecordingState> {
+  return change(() => prksApiRequest(path(assetId, 'cover'), { method: 'PUT', body: JSON.stringify({ picture_id: pictureId, chosen }) }))
+}
+
 /** Whether the server sends the file. */
 export async function soundIsThere(url: string): Promise<boolean> {
   const { pathname, searchParams } = new URL(url, location.origin)

@@ -1,6 +1,7 @@
 /**
  * The one player of recordings in this page. It belongs to no route, so the
- * sound goes on while the user writes in a note or looks at another page.
+ * sound goes on while the user writes in a note or looks at another page. A
+ * video plays in the element of its own page and ends with it.
  */
 import { reactive, readonly } from 'vue'
 import { soundIsThere } from '../../api/recordings'
@@ -10,6 +11,8 @@ export interface PlayableSound {
   readonly assetId: string
   readonly title: string
   readonly url: string
+  /** The element that shows a video. Its page gives it the address. */
+  readonly screen?: HTMLVideoElement
 }
 
 export type SoundProblem = 'offline' | 'unplayable'
@@ -29,6 +32,9 @@ export const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const
 const SAVE_EVERY_MS = 10_000
 
 let audio: HTMLAudioElement | null = null
+/** What plays now: `audio`, or the element of a video. */
+let media: HTMLMediaElement | null = null
+const heard = new WeakSet<HTMLMediaElement>()
 /** A player with its own controls, in Files for Processing. */
 let preview: HTMLMediaElement | null = null
 /** Where the file starts once the browser knows it. */
@@ -48,49 +54,64 @@ function keepPlace(): void {
   savePlace(state.sound.assetId, ended ? 0 : state.time)
 }
 
-function element(): HTMLAudioElement {
-  if (audio) return audio
-  audio = new Audio()
-  audio.preload = 'metadata'
-  audio.addEventListener('loadedmetadata', () => {
-    if (Number.isFinite(audio!.duration)) state.length = audio!.duration
-    if (startAt) audio!.currentTime = startAt
+function listen(element: HTMLMediaElement): void {
+  if (heard.has(element)) return
+  heard.add(element)
+  const on = (type: keyof HTMLMediaElementEventMap, run: () => void) => {
+    element.addEventListener(type, () => { if (element === media) run() })
+  }
+  const readLength = () => {
+    if (Number.isFinite(element.duration)) state.length = element.duration
+  }
+  on('loadedmetadata', () => {
+    readLength()
+    if (startAt) element.currentTime = startAt
     startAt = 0
   })
-  audio.addEventListener('durationchange', () => {
-    if (Number.isFinite(audio!.duration)) state.length = audio!.duration
-  })
-  audio.addEventListener('timeupdate', () => {
+  on('durationchange', readLength)
+  on('timeupdate', () => {
     if (startAt) return
-    state.time = audio!.currentTime
+    state.time = element.currentTime
     if (state.playing && Date.now() - savedAt >= SAVE_EVERY_MS) keepPlace()
   })
-  audio.addEventListener('playing', () => { state.playing = true })
-  audio.addEventListener('pause', () => {
+  on('playing', () => { state.playing = true })
+  on('pause', () => {
     // The event of the file before can come after the next one started.
-    if (!audio!.paused) return
+    if (!element.paused) return
     state.playing = false
     keepPlace()
   })
-  audio.addEventListener('error', () => {
+  on('error', () => {
     if (!state.sound) return
     startAt = state.time
     state.playing = false
-    if (audio!.error?.code === MediaError.MEDIA_ERR_NETWORK) state.problem = 'offline'
+    if (element.error?.code === MediaError.MEDIA_ERR_NETWORK) state.problem = 'offline'
     else void findProblem(state.sound.url)
   })
+}
+
+function elementOf(sound: PlayableSound): HTMLMediaElement {
+  if (!audio && !sound.screen) {
+    audio = new Audio()
+    audio.preload = 'metadata'
+  }
   setMediaKeys()
-  return audio
+  const element = sound.screen ?? audio!
+  listen(element)
+  return element
 }
 
 /** A file that did not come at all has the same error as one that the browser cannot play. */
 async function findProblem(url: string): Promise<void> {
   const found = await soundIsThere(url) ? 'unplayable' : 'offline'
-  if (state.sound?.url === url && audio?.error) state.problem = found
+  if (state.sound?.url === url && media?.error) state.problem = found
 }
 
+let keysSet = false
 /** The keys for sound on a keyboard, and the controls of a phone's lock screen. */
 function setMediaKeys(): void {
+  if (keysSet) return
+  keysSet = true
   const keys = navigator.mediaSession as MediaSession | undefined
   if (!keys) return
   const set = (action: MediaSessionAction, run: (details: MediaSessionActionDetails) => void) => {
@@ -105,27 +126,33 @@ function setMediaKeys(): void {
 }
 
 async function resume(): Promise<void> {
-  if (!state.sound) return
-  const sound = element()
-  if (sound.error) {
+  const element = media
+  if (!state.sound || !element) return
+  if (element.error) {
     state.problem = null
-    sound.load()
+    element.load()
   }
-  sound.playbackRate = state.rate
+  element.playbackRate = state.rate
   preview?.pause()
   try {
-    await sound.play()
+    await element.play()
   } catch { /* The error event tells why, and a pause that came first is no error. */ }
 }
 
 /** Plays `sound` from `at`, in place of the one that plays now. */
 export function play(sound: PlayableSound, at: number): void {
   const now = state.sound
-  if (now?.assetId !== sound.assetId || now.url !== sound.url) {
+  if (now?.assetId !== sound.assetId || now.url !== sound.url || now.screen !== sound.screen) {
     stop()
     Object.assign(state, { sound, time: at, length: 0, problem: null })
+    media = elementOf(sound)
     startAt = at
-    element().src = sound.url
+    if (!sound.screen) media.src = sound.url
+    else if (media.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      startAt = 0
+      state.length = Number.isFinite(media.duration) ? media.duration : 0
+      media.currentTime = at
+    }
     if (navigator.mediaSession && typeof MediaMetadata === 'function') navigator.mediaSession.metadata = new MediaMetadata({ title: sound.title })
   } else {
     state.sound = sound
@@ -135,7 +162,7 @@ export function play(sound: PlayableSound, at: number): void {
 }
 
 export function pause(): void {
-  audio?.pause()
+  media?.pause()
 }
 
 /** `started` plays now, so every other sound of this page stops. */
@@ -151,12 +178,11 @@ export function toggle(): void {
 }
 
 export function seek(to: number): void {
-  if (!state.sound) return
+  if (!state.sound || !media) return
   const time = Math.max(0, state.length ? Math.min(to, state.length) : to)
   state.time = time
-  const sound = element()
-  if (sound.readyState < HTMLMediaElement.HAVE_METADATA) startAt = time
-  else sound.currentTime = time
+  if (media.readyState < HTMLMediaElement.HAVE_METADATA) startAt = time
+  else media.currentTime = time
   if (!state.playing) keepPlace()
 }
 
@@ -166,7 +192,7 @@ export function skip(by: number): void {
 
 export function setRate(rate: number): void {
   state.rate = rate
-  if (audio) audio.playbackRate = rate
+  if (media) media.playbackRate = rate
 }
 
 /** Ends the sound and lets go of the file. */
@@ -175,9 +201,12 @@ export function stop(): void {
   if (state.playing) keepPlace()
   state.sound = null
   state.playing = false
-  audio?.pause()
-  audio?.removeAttribute('src')
-  audio?.load()
+  media?.pause()
+  if (media === audio) {
+    audio?.removeAttribute('src')
+    audio?.load()
+  }
+  media = null
 }
 
 export function registerSoundPlayer(target: Window): () => void {

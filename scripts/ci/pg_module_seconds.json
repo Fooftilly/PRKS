@@ -123,6 +123,7 @@
  "tests.pg.test_testing_reset": 9.2,
  "tests.pg.test_text_identity": 0.3,
  "tests.pg.test_transcripts": 8.0,
+ "tests.pg.test_video_files": 6.0,
  "tests.pg.test_web_setup": 6.8,
  "tests.pg.test_web_start": 3.6,
  "tests.pg.test_work_delete_contract": 3.3,

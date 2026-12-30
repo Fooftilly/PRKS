@@ -1,0 +1,82 @@
+import { computed, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { sayTimeTooLate, shownVideo, type TimePlace } from '../places/open'
+import type { SourcePlace } from '../places/place'
+import { play, player, seek, toggle } from './player'
+import type { WorkSound } from './recordings'
+
+export interface RecordingPane {
+  readonly workId: string
+  readonly title: string
+  readonly sound: WorkSound
+  /** Where a followed link starts the recording. */
+  readonly place?: SourcePlace | null
+}
+
+/** A recording on a page: where it stands, and what plays, seeks and links do there. */
+export function useRecording(props: RecordingPane, pane: Ref<HTMLElement | null>, video?: {
+  readonly screen: Ref<HTMLVideoElement | null>
+  readonly length: Ref<number>
+}): {
+  held: ComputedRef<boolean>
+  playing: ComputedRef<boolean>
+  time: ComputedRef<number>
+  length: ComputedRef<number>
+  playFrom: (at: number) => void
+  playOrPause: () => void
+  go: (to: number) => void
+} {
+  const { assetId, recording } = props.sound
+  /** The player holds this recording, and a video in this pane. */
+  const held = computed(() => player.sound?.assetId === assetId && (!video || player.sound.screen === video.screen.value))
+  const playing = computed(() => held.value && player.playing)
+  /** Where Play starts while the player holds another recording, or none. */
+  const start = ref(stoppedAt())
+  const time = computed(() => (held.value ? player.time : start.value))
+  const length = computed(() => (recording.duration_ms ?? 0) / 1000 || (held.value ? player.length : 0) || (video?.length.value ?? 0))
+  watch(held, (now, before) => { if (before && !now) start.value = stoppedAt() })
+
+  function stoppedAt(): number {
+    if (window.prksGetPdfRememberLastPageEnabled?.() === false) return 0
+    return (window.prksReadingPlaces?.open(assetId, props.sound.left)?.page ?? 1) - 1
+  }
+
+  function playFrom(at: number): void {
+    if (recording.left_out) {
+      start.value = at
+      return
+    }
+    play({ workId: props.workId, assetId, title: props.title, url: recording.url, ...(video?.screen.value && { screen: video.screen.value }) }, at)
+  }
+  function playOrPause(): void {
+    if (held.value) toggle()
+    else playFrom(start.value)
+  }
+  function go(to: number): void {
+    const at = Math.max(0, length.value ? Math.min(to, length.value) : to)
+    if (held.value) seek(at)
+    else start.value = at
+  }
+
+  /** The time of a followed link, until the length tells whether the recording has it. */
+  let asked: TimePlace | null = null
+  function show(place: TimePlace): void {
+    asked = place
+    playFrom(length.value && place.from >= length.value ? 0 : place.from)
+    checkAsked()
+  }
+  function checkAsked(): void {
+    if (!asked || !length.value) return
+    const place = asked
+    asked = null
+    if (place.from < length.value) return
+    seek(0)
+    sayTimeTooLate(place, length.value)
+  }
+  watch(length, checkAsked)
+
+  onMounted(() => {
+    shownVideo(pane.value!, { time: () => time.value, show })
+    if (props.place?.kind === 'time') show(props.place)
+  })
+  return { held, playing, time, length, playFrom, playOrPause, go }
+}

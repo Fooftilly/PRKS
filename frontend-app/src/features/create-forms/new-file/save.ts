@@ -12,10 +12,12 @@ import { ArchivePdf } from '../../../api/archive-item'
 import { PdfCreatedWithOtherDetails, pdfKeptAfter, type FurtherPage, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
 import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
-/** `sound`: a sound file of this device. `pictures`: one or more, each a page. `reference`: a file known by its DOI or ISBN, without a PDF. `paper`: one that stands on a shelf. */
-export type SourceKind = 'pdf' | 'sound' | 'pictures' | 'video' | 'archive' | 'reference' | 'paper'
+/** `sound` and `film`: a sound file and a video of this device. `video`: one of a site. `pictures`: one or more, each a page. `reference`: a file known by its DOI or ISBN, without a PDF. `paper`: one that stands on a shelf. */
+export type SourceKind = 'pdf' | 'sound' | 'film' | 'pictures' | 'video' | 'archive' | 'reference' | 'paper'
 
-const WITH_FILE: ReadonlySet<SourceKind> = new Set(['pdf', 'sound', 'pictures', 'archive'])
+const WITH_FILE: ReadonlySet<SourceKind> = new Set(['pdf', 'sound', 'film', 'pictures', 'archive'])
+/** What one chosen file makes. */
+export const ONE_FILE: ReadonlySet<SourceKind | null> = new Set(['pdf', 'sound', 'film'])
 
 /** Fields with an inline error under them. */
 export type NewFileField = 'file' | 'videoUrl' | 'title' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist' | 'borrowed'
@@ -44,7 +46,7 @@ export interface DraftRole extends RoleLink {
 
 export interface NewFileDraft {
   kind: SourceKind | null
-  /** The PDF or sound file to keep: a file from this device, or one the server downloads. */
+  /** The PDF, sound file or video to keep: a file from this device, or one the server downloads. */
   pdf: PdfOrigin | null
   /** The pages after the first one of a source of pictures. */
   furtherPages: readonly File[]
@@ -137,7 +139,7 @@ export function validateDraft(
   deps: Pick<NewFileSaveDeps, 'parseDate'>,
 ): Array<[NewFileField, string]> {
   const errors: Array<[NewFileField, string]> = []
-  if (!draft.kind || ((draft.kind === 'pdf' || draft.kind === 'sound' || draft.kind === 'pictures') && !draft.pdf)) return [['file', SOURCE_MISSING()]]
+  if (!draft.kind || ((ONE_FILE.has(draft.kind) || draft.kind === 'pictures') && !draft.pdf)) return [['file', SOURCE_MISSING()]]
   if (draft.kind === 'video' && !readVideo(draft.videoUrl)) {
     errors.push(['videoUrl', BAD_VIDEO_URL()])
   }

@@ -3,7 +3,7 @@
 Routes, served by the PostgreSQL (``PRKS_AUTH``) runtime alone:
 
 - ``GET /api/processing-items?limit=&cursor=``: one page of ``ready`` items.
-- ``POST /api/processing-items``: upload one PDF or sound file (raw body, below).
+- ``POST /api/processing-items``: upload one PDF, sound file, video or picture (raw body, below).
 - ``POST /api/processing-items/from-archive``: take one PDF of the Internet Archive.
 - ``GET /api/processing-items/{id}``: the item or marker.
 - ``PATCH /api/processing-items/{id}``: edit the draft at ``revision``.
@@ -55,7 +55,7 @@ from backend.api_contract.processing_items import (
     ProcessingItemUpdateRequest,
     ProcessingItemUploaded,
 )
-from backend.domain.objects.media_files import FORMATS, PICTURES, SOUNDS
+from backend.domain.objects.media_files import FORMATS, PICTURES, SOUNDS, VIDEOS
 from backend.media.picture_tiles import MAX_PIXELS
 from backend.runtime.log_safety import safe_log_label
 from backend.storage.objects import PartialGone
@@ -94,6 +94,7 @@ _MESSAGES = {
     "WORK_PAGES_FULL": "A source has room for 2,000 pictures.",
     "PROCESSING_NOT_A_PDF": "The upload is not a PDF.",
     "PROCESSING_NOT_THE_SOUND": "The upload is not the kind of sound file that it was sent as.",
+    "PROCESSING_NOT_THE_VIDEO": "The upload is not the kind of video that it was sent as.",
     "PROCESSING_NOT_THE_PICTURE": "The upload is not the kind of picture that it was sent as.",
     "PROCESSING_PICTURE_UNREADABLE": "PRKS cannot read this picture. It can be damaged.",
     "PROCESSING_PICTURE_TOO_LARGE": f"The picture has more than {MAX_PIXELS // 1_000_000} megapixels.",
@@ -110,6 +111,7 @@ _MESSAGES = {
 _UPLOAD_STATUS = {
     "PROCESSING_NOT_A_PDF": 415,
     "PROCESSING_NOT_THE_SOUND": 415,
+    "PROCESSING_NOT_THE_VIDEO": 415,
     "PROCESSING_NOT_THE_PICTURE": 415,
     "PROCESSING_PICTURE_UNREADABLE": 422,
     "PROCESSING_PICTURE_TOO_LARGE": 422,
@@ -208,12 +210,12 @@ def pdf(req: Request) -> Response:
 
 
 def sound(req: Request) -> Response:
-    """``GET``/``HEAD`` of a ``ready`` item's sound file; 404 for another file, a marker or no item."""
+    """``GET``/``HEAD`` of a ``ready`` item's sound file or video; 404 for another file, a marker or no item."""
     from backend.domain.processing import commands
 
     library = _library(req)
     found = commands.media(library.database, req.ctx, _item_id(req))
-    return _stored(req, found if found and found[2] in SOUNDS else None)
+    return _stored(req, found if found and found[2] not in PICTURES else None)
 
 
 def _stored(req: Request, found: Optional[tuple[Any, int, Optional[str]]]) -> Response:
@@ -264,7 +266,7 @@ def _drop_thumbnails(req: Request, item_ids: Iterable[str]) -> None:
 
 
 def upload(req: Request) -> Response:
-    """``POST /api/processing-items``: one PDF, sound file or picture into the queue (§11.5 "Upload")."""
+    """``POST /api/processing-items``: one PDF, sound file, video or picture into the queue (§11.5 "Upload")."""
     from backend.domain.processing import commands, limits
 
     library = _library(req)
@@ -275,7 +277,7 @@ def upload(req: Request) -> Response:
             return _error(req, 411, "PROCESSING_LENGTH_REQUIRED", "Send the file with Content-Length.")
         if refused.reason == "invalid_length":
             return _invalid(req, "Invalid Content-Length.")
-        return _error(req, 415, "unsupported_media_type", "Send a PDF as application/pdf, and a sound file or picture as its own type.")
+        return _error(req, 415, "unsupported_media_type", "Send a PDF as application/pdf, and a sound file, video or picture as its own type.")
     upload_key = single_header(req, IDEMPOTENCY_HEADER)
     raw_name = single_header(req, FILENAME_HEADER) or ""
     try:
@@ -477,8 +479,8 @@ _PDF = Operation(
     {**PDF_RANGE_REPLIES, 404: _refusal("No ready item with that id (ENTITY_NOT_FOUND).")},
     params=(RANGE,))
 _SOUND = Operation(
-    "getProcessingItemSound", "A ready item's sound file as uploaded, with Range support", _TAG,
-    {**range_replies(tuple(SOUNDS.values())), 404: _refusal("No ready item with a sound file by that id (ENTITY_NOT_FOUND).")},
+    "getProcessingItemSound", "A ready item's sound file or video as uploaded, with Range support", _TAG,
+    {**range_replies((*SOUNDS.values(), *VIDEOS.values())), 404: _refusal("No ready item with a sound file or video by that id (ENTITY_NOT_FOUND).")},
     params=(RANGE,))
 
 ROUTES = (
@@ -489,7 +491,7 @@ ROUTES = (
         params=(Param("limit", schema={"type": "integer", "minimum": 1, "maximum": 500, "default": 100}),
                 Param("cursor", description="The previous page's `next_cursor`.")))),
     route("POST", COLLECTION, upload, Body.STREAM, outcome=Outcome.UNPROTECTED, cost=Cost.RENDER, contract=Operation(
-        "uploadProcessingItem", "Upload one PDF, sound file or picture into the queue", _TAG,
+        "uploadProcessingItem", "Upload one PDF, sound file, video or picture into the queue", _TAG,
         {200: ok(ProcessingItemUploaded, "The key was used: its item."),
          201: ok(ProcessingItemUploaded, "The item was created."),
          400: _refusal("A bad Idempotency-Key, filename or Content-Length (VALIDATION_ERROR), or a body "
@@ -501,8 +503,9 @@ ROUTES = (
                        "(PROCESSING_OBJECT_MISSING)."),
          411: _refusal("No Content-Length (PROCESSING_LENGTH_REQUIRED)."),
          413: _refusal("Larger than the upload limit (PROCESSING_UPLOAD_TOO_LARGE)."),
-         415: _refusal("Not sent as a PDF, sound file or picture (unsupported_media_type), or the body does not start "
-                       "as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_PICTURE)."),
+         415: _refusal("Not sent as a PDF, sound file, video or picture (unsupported_media_type), or the body does not start "
+                       "as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, "
+                       "PROCESSING_NOT_THE_PICTURE)."),
          422: _refusal("The malware scanner detected the file (MALWARE_DETECTED), or the picture cannot be decoded "
                        "(PROCESSING_PICTURE_UNREADABLE) or has too many pixels (PROCESSING_PICTURE_TOO_LARGE); "
                        "no item was registered."),

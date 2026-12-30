@@ -16,7 +16,7 @@ same rules:
   (``/api/assets/<asset id>/content?v=<sha256 head>``, #1427), else ``""``.
   It is a projection: the Asset id is the identity, never the storage key.
 - ``source_kind``: ``"video"`` for a stream, ``"pdf"`` for a managed file,
-  ``"audio"`` for a sound file, ``"pictures"`` for a source of pictures, else
+  ``"audio"`` for a sound file, ``"video_file"`` for a stored video, ``"pictures"`` for a source of pictures, else
   ``None``. Only a PDF has a ``file_path``: the detail's ``recording`` and
   ``pictures`` have the others.
 - ``source_mime``, ``provider``, ``provider_id``, ``thumb_*`` and the two

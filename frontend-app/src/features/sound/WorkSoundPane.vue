@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -8,15 +8,15 @@ import { formatters, t } from '../../i18n'
 import { joinFacts } from '../../i18n/bidi'
 import { formatByteSize } from '../create-forms/new-file/byte-size'
 import { readOnly } from '../library-role/role'
-import { sayTimeTooLate, shownVideo, type TimePlace } from '../places/open'
 import { clock, type SourcePlace } from '../places/place'
 import { formatName } from './formats'
 import { measure, measuring, readUnasked } from './measure'
-import { play, player, RATES, seek, setRate, skip, toggle } from './player'
+import { player, RATES, setRate, toggle } from './player'
 import type { WorkSound } from './recordings'
 import SoundMarks from './SoundMarks.vue'
 import SoundShape from './SoundShape.vue'
 import SoundTranscript from './SoundTranscript.vue'
+import { useRecording } from './use-recording'
 import { useSoundOnScreen } from './visible'
 
 const props = defineProps<{
@@ -36,19 +36,7 @@ const pane = ref<HTMLElement | null>(null)
 const marks = ref<InstanceType<typeof SoundMarks> | null>(null)
 useSoundOnScreen(pane, assetId)
 
-/** The player holds this recording. */
-const held = computed(() => player.sound?.assetId === assetId)
-const playing = computed(() => held.value && player.playing)
-/** Where Play starts while the player holds another recording, or none. */
-const start = ref(stoppedAt())
-const time = computed(() => (held.value ? player.time : start.value))
-const length = computed(() => (recording.duration_ms ?? 0) / 1000 || (held.value ? player.length : 0))
-watch(held, (now, before) => { if (before && !now) start.value = stoppedAt() })
-
-function stoppedAt(): number {
-  if (window.prksGetPdfRememberLastPageEnabled?.() === false) return 0
-  return (window.prksReadingPlaces?.open(assetId, props.sound.left)?.page ?? 1) - 1
-}
+const { held, playing, time, length, playFrom, playOrPause, go } = useRecording(props, pane)
 
 const date = computed(() => {
   const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(props.dated) ?? []
@@ -57,40 +45,6 @@ const date = computed(() => {
 const facts = computed(() => joinFacts([
   date.value, length.value ? clock(length.value) : '', formatName(recording.format), formatByteSize(recording.byte_size),
 ]))
-
-function playFrom(at: number): void {
-  if (recording.left_out) {
-    start.value = at
-    return
-  }
-  play({ workId: props.workId, assetId, title: props.title, url: recording.url }, at)
-}
-function playOrPause(): void {
-  if (held.value) toggle()
-  else playFrom(start.value)
-}
-function go(to: number): void {
-  const at = Math.max(0, length.value ? Math.min(to, length.value) : to)
-  if (held.value) seek(at)
-  else start.value = at
-}
-
-/** The time of a followed link, until the length tells whether the recording has it. */
-let asked: TimePlace | null = null
-function show(place: TimePlace): void {
-  asked = place
-  playFrom(length.value && place.from >= length.value ? 0 : place.from)
-  checkAsked()
-}
-function checkAsked(): void {
-  if (!asked || !length.value) return
-  const place = asked
-  asked = null
-  if (place.from < length.value) return
-  seek(0)
-  sayTimeTooLate(place, length.value)
-}
-watch(length, checkAsked)
 
 const connected = useConnected()
 const reading = computed(() => measuring.has(assetId))
@@ -110,10 +64,6 @@ function insertTime(): void {
   if (pane.value) window.prksInsertPlaceInNotes?.(pane.value, props.workId)
 }
 
-onMounted(() => {
-  shownVideo(pane.value!, { time: () => time.value, show })
-  if (props.place?.kind === 'time') show(props.place)
-})
 onBeforeUnmount(() => end.abort())
 </script>
 
@@ -132,11 +82,11 @@ onBeforeUnmount(() => end.abort())
         <PrksButton v-else size="sm" :disabled="!connected" @click="read">{{ t('sound.draw') }}</PrksButton>
       </p>
       <div class="work-sound__controls">
-        <PrksButton :aria-label="t('sound.back')" @click="held ? skip(-10) : go(start - 10)">{{ t('sound.backShort') }}</PrksButton>
+        <PrksButton :aria-label="t('sound.back')" @click="go(time - 10)">{{ t('sound.backShort') }}</PrksButton>
         <PrksButton class="work-sound__play" variant="primary" data-sound-play :disabled="recording.left_out" :aria-label="playing ? t('sound.pause') : t('sound.play')" :title="playing ? t('sound.pause') : t('sound.play')" @click="playOrPause">
           <PrksIcon :name="playing ? 'pause' : 'play'" size="nav" />
         </PrksButton>
-        <PrksButton :aria-label="t('sound.forward')" @click="held ? skip(10) : go(start + 10)">{{ t('sound.forwardShort') }}</PrksButton>
+        <PrksButton :aria-label="t('sound.forward')" @click="go(time + 10)">{{ t('sound.forwardShort') }}</PrksButton>
         <select class="prks-select work-sound__speed" :aria-label="t('sound.speed')" :value="player.rate" @change="setRate(Number(($event.target as HTMLSelectElement).value))">
           <option v-for="rate in RATES" :key="rate" :value="rate">{{ t('sound.rate', { rate: formatters().number(rate) }) }}</option>
         </select>

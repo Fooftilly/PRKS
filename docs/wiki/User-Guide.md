@@ -213,11 +213,19 @@ PRKS takes sound files as sources: MP3, M4A, Ogg, FLAC and WAV. Drop one on **Ne
 
 **May I quote this?** takes a short answer in your own words, such as "Only without the name". It stands above the player and in Details. PRKS does not write it into a citation or a BibTeX entry.
 
-**No sound after a restore.** A backup can be made without recordings. When you restore one, the page of a recording says that its sound was left out. The marks, the transcripts and the notes are still there. See [Backup and restore](Storage-Backup-and-Restore.md#backup-and-restore).
+**No sound after a restore.** A backup can be made without recordings and videos. When you restore one, the page of a recording or a video says that its file was left out. The marks, the transcripts and the notes are still there. See [Backup and restore](Storage-Backup-and-Restore.md#backup-and-restore).
+
+## Video files
+
+PRKS takes your own videos as sources: MP4, WebM, MOV and MKV. Drop one on **New File**, on a folder or on **Files for Processing**. PRKS keeps the file as it is and does not convert it. An MP4 with H.264 plays in every browser. Some browsers, such as Safari, do not play a MOV or MKV, and PRKS warns you when you add one. For AVI, WMV and other formats, make an MP4 first, for example with the free program [HandBrake](https://handbrake.fr).
+
+The page of a video remembers where you stopped. Space plays and pauses, the arrow keys go 5 seconds, F shows the video on the full screen, and C turns the subtitles on or off. These keys work when the video or one of its controls has the focus. **Insert time** puts a link to the moment into the notes. **Insert picture** puts the picture that you see there too, with its time. **Use as cover** makes that picture the cover on the cards; before that, the cover is a picture from the first seconds.
+
+**Subtitles.** **Add subtitles** takes an SRT or VTT file. The words show in the video and in a list under it. Click a line to play from there, or use **Find in subtitles**. **Search** finds the words too. A text file with times also works. Subtitles inside the video file are not read.
 
 ## Processing queue
 
-Use **Upload files** (the up arrow on a phone) or drop PDFs, sound files and pictures anywhere on the page. Several pictures dropped here become one item each. Choose a filename to review it. The eye opens or closes the preview. The disk saves your draft and the trash button removes the queued file. Moving between drafts keeps your edits. **Save draft** leaves a file in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. Select one or more files to show **Import selected**. Save each edited draft before importing a batch.
+Use **Upload files** (the up arrow on a phone) or drop PDFs, sound files, videos and pictures anywhere on the page. Several pictures dropped here become one item each. Choose a filename to review it. The eye opens or closes the preview. The disk saves your draft and the trash button removes the queued file. Moving between drafts keeps your edits. **Save draft** leaves a file in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. Select one or more files to show **Import selected**. Save each edited draft before importing a batch.
 
 A large file, such as a long recording, shows how much of it is on the server, about how long the rest takes, and how much space the server has afterwards. You can open other pages meanwhile, but keep PRKS open in the browser. After a lost connection the upload goes on by itself. If you closed the browser, choose the same file again within a day: PRKS sends only the rest. **Stop** ends the upload and removes it. PRKS refuses a file that does not fit on the server before it sends anything.
 

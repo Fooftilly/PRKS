@@ -709,8 +709,8 @@ describe('New File sources', () => {
   })
 
   it('names what a file is and keeps the first step', async () => {
-    await pick(new File(['\0\0\0\x18ftypmp42'], 'talk.mp4'))
-    expect(byId('work-file-error').textContent).toContain('This is a video (MP4).')
+    await pick(new File(['RIFF\0\0\0\0AVI LIST'], 'talk.avi'))
+    expect(byId('work-file-error').textContent).toContain('PRKS cannot play this kind of video (AVI). Make an MP4')
     expect(byId('work-source-kind').value).toBe('')
     expect(document.activeElement?.id).toBe('upload-drop-zone')
     await enter('nothing')

@@ -48,7 +48,7 @@ class _WorkCard(BaseModel):
     status: str
     doc_type: Optional[str]
     file_path: str = Field(description="``/api/assets/<id>/content?v=<version>`` for a managed PDF, else empty.")
-    source_kind: Optional[Literal["pdf", "video", "audio", "pictures"]]
+    source_kind: Optional[Literal["pdf", "video", "video_file", "audio", "pictures"]]
     source_url: Optional[str]
     thumb_url: Optional[str]
     thumb_page: Optional[int]
@@ -220,7 +220,7 @@ class WorkDetail(BaseModel):
     file_size_bytes: Optional[int]
     pdf_without_text: bool = Field(description=(
         "True when PRKS read the managed PDF and found no text, as in a scan; false until it was read."))
-    source_kind: Optional[Literal["pdf", "video", "audio", "pictures"]]
+    source_kind: Optional[Literal["pdf", "video", "video_file", "audio", "pictures"]]
     source_url: Optional[str]
     source_mime: Optional[str]
     thumb_url: Optional[str]
@@ -262,7 +262,7 @@ class WorkDetail(BaseModel):
     asset_count: int
     reading_place: Optional[ReadingPlace] = Field(
         description="Where the signed-in user stopped in the PDF, recording or pictures. Null when they opened no page yet, or without a stored file.")
-    recording: Optional[Recording] = Field(description="The sound file of the Work, or null.")
+    recording: Optional[Recording] = Field(description="The sound file or video of the Work, or null.")
     pictures: Optional[list[PicturePage]] = Field(description="The pages of a source of pictures in their order, or null.")
     folder_id: Optional[str]
     folder_title: Optional[str]
@@ -335,7 +335,7 @@ class WorkSourceState(BaseModel):
 
     work_id: str
     revision: int
-    source_kind: Literal["pdf", "video", "audio", "pictures", ""] = Field(description="Empty: the Work has no Asset.")
+    source_kind: Literal["pdf", "video", "video_file", "audio", "pictures", ""] = Field(description="Empty: the Work has no Asset.")
     provider: str = Field(description="Empty unless a video.")
     provider_id: str = Field(description="Empty unless a video.")
     source_url: str = Field(description="Empty when unset.")

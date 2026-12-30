@@ -12,10 +12,12 @@ const props = defineProps<{
   length: number
   time: number
   marks: readonly TimeMark[]
+  /** A plain line for the position, without room for a shape. */
+  line?: boolean
 }>()
 const emit = defineEmits<{ seek: [time: number]; toggle: [] }>()
 
-const HEIGHT = 120
+const height = computed(() => (props.line ? 24 : 120))
 const STEP = 5
 
 const root = ref<HTMLElement | null>(null)
@@ -29,14 +31,15 @@ onBeforeUnmount(() => size?.disconnect())
 
 /** Fewer and thicker lines on a narrow page: each one shows the loudest bar of its part. */
 const path = computed(() => {
+  if (props.line) return ['M0,', height.value / 2, 'h', width.value].join('')
   const count = Math.floor(width.value / STEP)
   const bars = props.bars
   if (!count) return ''
   return Array.from({ length: count }, (_, line) => {
     const from = bars ? Math.floor(line * bars.length / count) : 0
     const loud = bars ? Math.max(...bars.slice(from, Math.max(from + 1, Math.floor((line + 1) * bars.length / count)))) : 0
-    const half = Math.max(1, loud / 255 * (HEIGHT / 2 - 2))
-    return ['M', line * STEP + 1.5, ',', HEIGHT / 2 - half, 'v', half * 2].join('')
+    const half = Math.max(1, loud / 255 * (height.value / 2 - 2))
+    return ['M', line * STEP + 1.5, ',', height.value / 2 - half, 'v', half * 2].join('')
   }).join('')
 })
 
@@ -81,14 +84,14 @@ const words = computed(() => (props.bars && props.length ? shapeText(props.bars,
 </script>
 
 <template>
-  <div class="sound-shape" dir="ltr">
+  <div class="sound-shape" :class="{ 'sound-shape--line': line }" dir="ltr">
     <div
       ref="root"
       class="sound-shape__line"
       role="slider"
       tabindex="0"
       data-sound-position
-      :aria-label="t('sound.position')"
+      :aria-label="line ? t('video.position') : t('sound.position')"
       aria-valuemin="0"
       :aria-valuemax="Math.floor(length)"
       :aria-valuenow="Math.floor(now)"
@@ -100,9 +103,9 @@ const words = computed(() => (props.bars && props.length ? shapeText(props.bars,
       @pointercancel="dragged = null"
       @keydown="key"
     >
-      <svg :width="width" :height="HEIGHT" aria-hidden="true">
+      <svg :width="width" :height="height" aria-hidden="true">
         <path :d="path" />
-        <svg :width="width * share(now)" :height="HEIGHT"><path class="sound-shape__played" :d="path" /></svg>
+        <svg :width="width * share(now)" :height="height"><path class="sound-shape__played" :d="path" /></svg>
       </svg>
       <span
         v-for="mark in marks"
@@ -125,6 +128,8 @@ const words = computed(() => (props.bars && props.length ? shapeText(props.bars,
   cursor: pointer;
   touch-action: pan-y;
 }
+.sound-shape--line .sound-shape__line { height: 24px; }
+.sound-shape--line .sound-shape__mark { top: 2px; bottom: 2px; }
 .sound-shape__line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
 .sound-shape__line > svg { display: block; }
 .sound-shape path { fill: none; stroke: var(--status-not-started-border); stroke-width: 3; }

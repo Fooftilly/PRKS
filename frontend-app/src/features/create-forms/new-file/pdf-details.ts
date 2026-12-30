@@ -2,6 +2,7 @@ import { PrksApiError } from '../../../api/http'
 import { getProcessingItem, processingErrorMessage, type ProcessingItemPdf } from '../../../api/processing-items'
 import { dropPdfUpload, startPdfUpload, type PdfUploadKeys } from '../../../api/works-create'
 import { isSoundType } from '../../sound/formats'
+import { isVideoType } from '../../video-file/formats'
 
 const NO_ROOM: readonly string[] = ['STORAGE_FULL', 'PROCESSING_UPLOAD_TOO_LARGE']
 
@@ -46,8 +47,8 @@ export function pdfDetails(
         .then((id) => {
           if (!id || stop.signal.aborted) return undefined
           uploaded(id)
-          // Nothing reads a sound file.
-          return isSoundType(file.type) ? undefined : read(id, stop.signal)
+          // Nothing reads a sound file or a video.
+          return isSoundType(file.type) || isVideoType(file.type) ? undefined : read(id, stop.signal)
         })
         .catch(() => undefined)
     },

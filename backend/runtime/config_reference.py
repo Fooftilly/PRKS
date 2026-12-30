@@ -209,6 +209,7 @@ SETTINGS: tuple[Setting, ...] = (
     *(Setting(name, _D, f"Largest {kind} that one upload may bring, in bytes.", "2147483648 (2 GiB)", ("serve",),
               check=integer(1), owner="backend.domain.processing.limits")
       for name, kind in (("PRKS_MAX_PDF_BYTES", "PDF"), ("PRKS_MAX_SOUND_BYTES", "sound file"),
+                         ("PRKS_MAX_VIDEO_BYTES", "video"),
                          ("PRKS_MAX_PICTURE_BYTES", "picture"))),
     Setting("PRKS_PDF_LINEARIZE", _D, "Linearize PDFs on import. Unset: on when qpdf is installed.",
             "auto", ("serve", "worker"), check=boolean, owner="backend.pdf.pdf_linearize"),

@@ -12,7 +12,7 @@ Canonical data is the Library in the PostgreSQL database plus the managed resear
 
 For the full path/environment-variable reference, see [Configuration and Operations](Configuration-and-Operations.md).
 
-**Settings → Storage** shows the Library owner how much space PDFs, sound files, pictures and previews use, and the ten largest files with links to them.
+**Settings → Storage** shows the Library owner how much space PDFs, videos, sound files, pictures and previews use, and the ten largest files with links to them.
 
 ## Backup and restore
 
@@ -25,12 +25,12 @@ PRKS refuses the download of an archive it made 24 hours after it made it. The w
 A verified `.prks-backup` archive (format 2) holds one Library:
 
 - a consistent snapshot of the Library's rows in the database (works, people, roles, tags, folders, playlists, annotations, relationships, research, Files for Processing items, and the Library's settings), one CSV file per table
-- every managed object that snapshot names: PDFs, sound files, pictures, portraits, and the files queued in Files for Processing
+- every managed object that snapshot names: PDFs, sound files, videos, pictures, portraits, and the files queued in Files for Processing
 - display names of the Library's users and devices, but no login names, passwords, or sessions
 
 It does **not** include thumbnails, the derived search and research-reference rows, logs, or temporary maintenance files. After a restore those are rebuilt in the background.
 
-**A smaller backup without recordings.** When the Library has sound files, **Leave out recordings** makes a backup without them. The backup still holds the entries, notes, marks and transcripts, and it names each recording that it does not hold. **Verify** and the restore dialog show these entries before you replace anything. After the restore, a recording plays only when its sound file is still on this server. The others are listed in **Settings → Storage** under **Not in the restored backup**. To get such a sound back, restore a backup that holds it. Recordings that wait in Files for Processing are always in the backup. Keep at least one full backup: a backup without recordings does not protect the recordings.
+**A smaller backup without recordings and videos.** When the Library has sound files or own video files, **Leave out recordings and videos** makes a backup without them. The backup still holds the entries, notes, marks and transcripts, and it names each file that it does not hold. **Verify** and the restore dialog show these entries before you replace anything. After the restore, a recording or video plays only when its file is still on this server. The others are listed in **Settings → Storage** under **Not in the restored backup**. To get such a file back, restore a backup that holds it. Recordings and videos that wait in Files for Processing are always in the backup. Keep at least one full backup: a backup without recordings and videos does not protect them.
 
 `.prks-backup` files hold private research data. Store them as carefully as the live library. The archive is ZIP-based, but restore it through PRKS (**Settings → Backup**) rather than unzipping it into `/data` by hand.
 

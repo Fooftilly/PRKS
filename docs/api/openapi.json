@@ -2761,6 +2761,30 @@
                   "format": "binary"
                 }
               },
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/webm": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/quicktime": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/x-matroska": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
               "image/jpeg": {
                 "schema": {
                   "type": "string",
@@ -2880,6 +2904,30 @@
                 }
               },
               "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/webm": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/quicktime": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/x-matroska": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -3107,6 +3155,111 @@
         ]
       }
     },
+    "/api/assets/{asset_id}/cover": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "put": {
+        "operationId": "setVideoCover",
+        "summary": "Make a saved picture the cover of a video",
+        "tags": [
+          "works"
+        ],
+        "description": "A browser takes the picture from the video and saves it with ``PUT /api/note-images/{picture_id}`` first. A sound file keeps no cover.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingCoverRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad id, or the Library has no such picture. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such sound file or video.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/assets/{asset_id}/marks/{mark_id}": {
       "parameters": [
         {
@@ -3183,7 +3336,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The Library has no such sound file.",
+            "description": "The Library has no such sound file or video.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3281,7 +3434,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The Library has no such sound file.",
+            "description": "The Library has no such sound file or video.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3919,7 +4072,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The Library has no such sound file.",
+            "description": "The Library has no such sound file or video.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4708,7 +4861,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The Library has no such sound file.",
+            "description": "The Library has no such sound file or video.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4852,7 +5005,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The Library has no such sound file.",
+            "description": "The Library has no such sound file or video.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7168,6 +7321,10 @@
                 "audio/ogg",
                 "audio/flac",
                 "audio/wav",
+                "video/mp4",
+                "video/webm",
+                "video/quicktime",
+                "video/x-matroska",
                 "image/jpeg",
                 "image/png",
                 "image/webp",
@@ -7294,7 +7451,7 @@
             }
           },
           "415": {
-            "description": "The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_PICTURE).",
+            "description": "The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE).",
             "content": {
               "application/json": {
                 "schema": {
@@ -14150,7 +14307,7 @@
       },
       "post": {
         "operationId": "uploadProcessingItem",
-        "summary": "Upload one PDF, sound file or picture into the queue",
+        "summary": "Upload one PDF, sound file, video or picture into the queue",
         "tags": [
           "processing-items"
         ],
@@ -14240,6 +14397,30 @@
               }
             },
             "audio/wav": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "video/mp4": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "video/webm": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "video/quicktime": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "video/x-matroska": {
               "schema": {
                 "type": "string",
                 "format": "binary"
@@ -14387,7 +14568,7 @@
             }
           },
           "415": {
-            "description": "Not sent as a PDF, sound file or picture (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_PICTURE).",
+            "description": "Not sent as a PDF, sound file, video or picture (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE).",
             "content": {
               "application/json": {
                 "schema": {
@@ -15435,7 +15616,7 @@
       ],
       "get": {
         "operationId": "getProcessingItemSound",
-        "summary": "A ready item's sound file as uploaded, with Range support",
+        "summary": "A ready item's sound file or video as uploaded, with Range support",
         "tags": [
           "processing-items"
         ],
@@ -15511,6 +15692,30 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/webm": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/quicktime": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/x-matroska": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -15581,6 +15786,30 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/webm": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/quicktime": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/x-matroska": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -15591,7 +15820,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "No ready item with a sound file by that id (ENTITY_NOT_FOUND).",
+            "description": "No ready item with a sound file or video by that id (ENTITY_NOT_FOUND).",
             "content": {
               "application/json": {
                 "schema": {
@@ -15627,7 +15856,7 @@
       },
       "head": {
         "operationId": "getProcessingItemSoundHead",
-        "summary": "A ready item's sound file as uploaded, with Range support (headers only)",
+        "summary": "A ready item's sound file or video as uploaded, with Range support (headers only)",
         "tags": [
           "processing-items"
         ],
@@ -15719,7 +15948,7 @@
             "description": "The session's role lacks the route's capability, or the Origin is not allowed."
           },
           "404": {
-            "description": "No ready item with a sound file by that id (ENTITY_NOT_FOUND)."
+            "description": "No ready item with a sound file or video by that id (ENTITY_NOT_FOUND)."
           },
           "416": {
             "description": "The range is outside the file.",
@@ -26629,7 +26858,7 @@
         "properties": {
           "without_recordings": {
             "default": false,
-            "description": "Leaves out the sound files of Works. The archive names them.",
+            "description": "Leaves out the sound files and videos of Works. The archive names them.",
             "title": "Without Recordings",
             "type": "boolean"
           }
@@ -35478,6 +35707,7 @@
                 "enum": [
                   "pdf",
                   "video",
+                  "video_file",
                   "audio",
                   "pictures"
                 ],
@@ -36712,6 +36942,7 @@
                 "enum": [
                   "pdf",
                   "video",
+                  "video_file",
                   "audio",
                   "pictures"
                 ],
@@ -37889,7 +38120,11 @@
                   "m4a",
                   "ogg",
                   "flac",
-                  "wav"
+                  "wav",
+                  "mp4",
+                  "webm",
+                  "mov",
+                  "mkv"
                 ],
                 "type": "string"
               },
@@ -37910,7 +38145,7 @@
                 "type": "null"
               }
             ],
-            "description": "The format of a sound file or picture; null for a PDF.",
+            "description": "The format of a sound file, video or picture; null for a PDF.",
             "title": "Media Format"
           },
           "status": {
@@ -40301,6 +40536,7 @@
                 "enum": [
                   "pdf",
                   "video",
+                  "video_file",
                   "audio",
                   "pictures"
                 ],
@@ -40569,6 +40805,7 @@
                 "enum": [
                   "pdf",
                   "video",
+                  "video_file",
                   "audio",
                   "pictures"
                 ],
@@ -40825,7 +41062,7 @@
       },
       "Recording": {
         "additionalProperties": false,
-        "description": "The sound file of a Work, and what PRKS knows of it.",
+        "description": "The sound file or video of a Work, and what PRKS knows of it.",
         "properties": {
           "changed": {
             "description": "When the measures, the marks or the transcripts changed last. 0 before the first change.",
@@ -40843,6 +41080,18 @@
             ],
             "description": "Null until a browser has measured the file.",
             "title": "Duration Ms"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The picture that stands for a video, for `GET /api/remote-images`.",
+            "title": "Cover"
           },
           "marks": {
             "description": "In the order of their times.",
@@ -40871,7 +41120,11 @@
               "m4a",
               "ogg",
               "flac",
-              "wav"
+              "wav",
+              "mp4",
+              "webm",
+              "mov",
+              "mkv"
             ],
             "title": "Format",
             "type": "string"
@@ -40908,6 +41161,7 @@
         "required": [
           "changed",
           "duration_ms",
+          "cover",
           "marks",
           "transcripts",
           "url",
@@ -40916,6 +41170,25 @@
           "byte_size",
           "left_out",
           "bars"
+        ],
+        "type": "object"
+      },
+      "RecordingCoverRequest": {
+        "properties": {
+          "picture_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Picture Id",
+            "type": "string"
+          },
+          "chosen": {
+            "default": true,
+            "description": "False for the picture that a browser took by itself: an earlier cover stays.",
+            "title": "Chosen",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "picture_id"
         ],
         "type": "object"
       },
@@ -40970,6 +41243,18 @@
             "description": "Null until a browser has measured the file.",
             "title": "Duration Ms"
           },
+          "cover": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The picture that stands for a video, for `GET /api/remote-images`.",
+            "title": "Cover"
+          },
           "marks": {
             "description": "In the order of their times.",
             "items": {
@@ -40990,6 +41275,7 @@
         "required": [
           "changed",
           "duration_ms",
+          "cover",
           "marks",
           "transcripts"
         ],
@@ -41837,6 +42123,7 @@
                 "enum": [
                   "pdf",
                   "video",
+                  "video_file",
                   "audio",
                   "pictures"
                 ],
@@ -43120,6 +43407,7 @@
             "description": "`other`: the photos of people, and the previews and pasted pictures that PRKS keeps.",
             "enum": [
               "pdf",
+              "video",
               "sound",
               "picture",
               "other"
@@ -43167,6 +43455,7 @@
           "kind": {
             "enum": [
               "pdf",
+              "video",
               "sound",
               "picture"
             ],
@@ -44300,6 +44589,11 @@
             "title": "Sound",
             "type": "integer"
           },
+          "video": {
+            "minimum": 1,
+            "title": "Video",
+            "type": "integer"
+          },
           "picture": {
             "minimum": 1,
             "title": "Picture",
@@ -44309,6 +44603,7 @@
         "required": [
           "pdf",
           "sound",
+          "video",
           "picture"
         ],
         "type": "object"
@@ -44467,6 +44762,7 @@
                 "enum": [
                   "pdf",
                   "video",
+                  "video_file",
                   "audio",
                   "pictures"
                 ],
@@ -45009,6 +45305,7 @@
                 "enum": [
                   "pdf",
                   "video",
+                  "video_file",
                   "audio",
                   "pictures"
                 ],
@@ -45392,7 +45689,7 @@
                 "type": "null"
               }
             ],
-            "description": "The sound file of the Work, or null."
+            "description": "The sound file or video of the Work, or null."
           },
           "pictures": {
             "anyOf": [
@@ -46716,6 +47013,7 @@
             "enum": [
               "pdf",
               "video",
+              "video_file",
               "audio",
               "pictures",
               ""
@@ -46831,6 +47129,7 @@
                 "enum": [
                   "pdf",
                   "video",
+                  "video_file",
                   "audio",
                   "pictures"
                 ],

@@ -736,6 +736,7 @@ interface PrksClassicGlobals {
   prksShowPdfPage?: (ctx: unknown, page: number) => boolean
   prksInsertNotesMarkup?: (cm: unknown, markup: string) => void
   prksInsertPlaceInNotes?: (el: Element, workId: string) => void
+  prksInsertPictureInNotes?: (el: Element, workId: string, picture: File, at: number) => void
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
   prksContextFromElement?: (element: Element | null) => {
     tabId: string

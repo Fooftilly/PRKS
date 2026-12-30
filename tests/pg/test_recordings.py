@@ -57,7 +57,7 @@ class StoredSoundTests(RecordingTests):
         self.assertEqual((shown["source_kind"], shown["file_path"], shown["file_size_bytes"]), ("audio", "", len(SOUND)))
         self.assertEqual(shown["recording"], {
             "url": f"/api/assets/{self.asset}/content?v={hashlib.sha256(SOUND).hexdigest()[:16]}", "format": "mp3",
-            "content_type": "audio/mpeg", "byte_size": len(SOUND), "left_out": False, "duration_ms": None, "bars": None, "marks": [], "transcripts": [], "changed": 0})
+            "content_type": "audio/mpeg", "byte_size": len(SOUND), "left_out": False, "duration_ms": None, "bars": None, "cover": None, "marks": [], "transcripts": [], "changed": 0})
         (row,) = self.ok(self.get("/api/works"))
         self.assertEqual((row["source_kind"], row["file_path"]), ("audio", ""))
         self.refused(self.get(f"/api/works/{self.work}/pdf-original"), 404)
@@ -174,7 +174,7 @@ class MarkTests(RecordingTests):
         for change in (lambda: self.mark(5, "One", None, mark), lambda: self.measure(9), lambda: self.mark(5, "Two", 1, mark),
                        lambda: self.delete(mark, 2)):
             answer, shown = self.ok(change()), self.recording()
-            self.assertEqual(answer, {name: shown[name] for name in ("changed", "duration_ms", "marks", "transcripts")})
+            self.assertEqual(answer, {name: shown[name] for name in ("changed", "duration_ms", "cover", "marks", "transcripts")})
             times.append(answer["changed"])
         self.assertEqual(times, sorted(set(times)))
         self.assertEqual(self.ok(self.delete(mark, 2))["changed"], times[-1])

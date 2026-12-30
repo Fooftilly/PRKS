@@ -314,7 +314,7 @@ class RecordingTests(unittest.TestCase):
         page, work = self.page, self.add()
         page.locator("button.settings-btn").click()
         page.locator("#prks-settings-tab-backup").click()
-        without = page.get_by_role("switch", name="Leave out recordings")
+        without = page.get_by_role("switch", name="Leave out recordings and videos")
         without.press("Space")
         expect(without).to_be_checked()
         with page.expect_download(timeout=120000) as made:
@@ -322,7 +322,7 @@ class RecordingTests(unittest.TestCase):
         archive = os.path.join(self.server.storage_root, os.pardir, "small.prks-backup")
         made.value.save_as(archive)
         self.assertLess(os.path.getsize(archive), len(_sound()))
-        expect(page.locator("#prks-backup-last")).to_contain_text("It was made without 1 recording.")
+        expect(page.locator("#prks-backup-last")).to_contain_text("It was made without 1 recording or video.")
 
         # Another server never had the recording.
         sounds = [os.path.join(folder, name) for folder, _, names in os.walk(self.server.storage_root)
@@ -339,7 +339,7 @@ class RecordingTests(unittest.TestCase):
         with page.expect_navigation(timeout=120000):
             page.locator("#prks-restore-confirm-submit:not([disabled])").click()
         done = page.get_by_role("alertdialog", name="Library restored")
-        expect(done).to_contain_text("1 recording was not in the backup.")
+        expect(done).to_contain_text("1 recording or video was not in the backup.")
         done.get_by_role("button", name="OK").click()
 
         page.locator("button.settings-btn").click()

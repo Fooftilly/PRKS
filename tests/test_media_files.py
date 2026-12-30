@@ -10,6 +10,8 @@ HEADS = {
     "ogg": (b"OggS\0\x02\0\0\0\0\0\0",),
     "flac": (b"fLaC\0\0\0\x22\0\0\0\0",),
     "wav": (b"RIFF\x24\0\0\0WAVE",),
+    "webm": (b"\x1a\x45\xdf\xa3" + b"\0" * 8,),
+    "mov": (b"\0\0\0\x14ftypqt  ",),
     "jpg": (b"\xff\xd8\xff\xe0" + b"\0" * 8,),
     "png": (b"\x89PNG\r\n\x1a\n\0\0\0\x0d",),
     "webp": (b"RIFF\x24\0\0\0WEBP",),
@@ -19,17 +21,19 @@ HEADS = {
     "avif": (b"\0\0\0\x20ftypavif",),
     "heic": (b"\0\0\0\x18ftypheic", b"\0\0\0\x18ftypmif1"),
 }
+# The first bytes do not tell a video from a sound, or WebM from Matroska.
+SAME = {"m4a": ["m4a", "mp4"], "webm": ["webm", "mkv"]}
 OTHERS = (b"%PDF-1.7\n%ab", b"\xff\xf1\x50\x80" + b"\0" * 8, b"RIFF\x24\0\0\0AVI ",
-          b"\0\0\0\x14ftypqt  ", b"<html><body>", b"\0" * 12, b"\xff", b"")
+          b"<html><body>", b"\0" * 12, b"\xff", b"")
 
 
 class MediaFileTests(unittest.TestCase):
     def test_a_format_takes_its_own_bytes_only(self):
-        self.assertEqual(set(HEADS), set(media_files.CONTENT_TYPES))
+        self.assertEqual(set(HEADS) | {"mp4", "mkv"}, set(media_files.CONTENT_TYPES))
         for written, heads in HEADS.items():
             for head in heads:
                 taken = [name for name in media_files.CONTENT_TYPES if media_files.holds(name, head)]
-                self.assertEqual(taken, [written], head)
+                self.assertEqual(taken, SAME.get(written, [written]), head)
         for head in OTHERS:
             self.assertEqual([name for name in media_files.CONTENT_TYPES if media_files.holds(name, head)], [], head)
         self.assertFalse(media_files.holds("exe", HEADS["wav"][0]))

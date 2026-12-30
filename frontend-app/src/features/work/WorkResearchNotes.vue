@@ -22,6 +22,8 @@ import { notesLook } from './notes-look'
 import { pasteIntoNote } from './note-paste'
 import { pastePictures, picturesIn, type PictureEditor, type PictureMessage } from './picture-paste'
 import { useNotesViewport } from './notes-viewport'
+import { placeLabel, placeMarkup } from '../places/place'
+import { spaceBefore } from './note-space'
 
 const props = defineProps<{
   currentEditor: () => NoteEditor | null
@@ -72,11 +74,18 @@ function paste(event: ClipboardEvent) {
 }
 const pictureMessage = shallowRef<PictureMessage | null>(null)
 let gone = false
-async function addPictures(cm: PictureEditor, files: File[]) {
+async function addPictures(cm: PictureEditor, files: File[], before = '') {
   pictureMessage.value = null
-  const message = await pastePictures(cm, files, () => (props.currentEditor()?.codemirror as unknown) === cm)
+  const message = await pastePictures(cm, files, () => (props.currentEditor()?.codemirror as unknown) === cm, before)
   if (!gone) pictureMessage.value = message
   else if (message) void window.prksAlertMessage?.(message.text, t('work.surface.researchNotes'))
+}
+/** A picture of the video beside the notes, under the link to its time. */
+function insertPicture({ workId, picture, at }: { workId: string; picture: File; at: number }) {
+  const cm = props.currentEditor()?.codemirror as unknown as PictureEditor | undefined
+  if (!cm) return
+  const place = { kind: 'time', from: at } as const
+  void addPictures(cm, [picture], `${spaceBefore(cm)}${placeMarkup(workId, place, placeLabel(place))}\n`)
 }
 const findStart = ref<'field' | 'outline' | 'text'>('field')
 /** What the search found, when the file was opened from its results. */
@@ -403,6 +412,7 @@ onBeforeUnmount(() => {
     @paste.capture="paste"
     @click="openOutline"
     @prks-insert-place="placeMenu?.open($event.detail)"
+    @prks-insert-picture="insertPicture($event.detail)"
     @prks-find="openFind('field', $event.detail)"
     @focusout="schedule"
   >

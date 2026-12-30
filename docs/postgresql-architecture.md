@@ -666,7 +666,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Page labels | `asset_page_labels` L | One row per Asset (#446, §11.2 "Page labels"): the labels of the uploaded file, the user's mapping as `/PageLabels` ranges, its revision, and which revision the working bytes embed |
 | Reading places | `reading_places` L | One row per member and Asset (#730): the page where the member stopped, and when. The newest place wins; a merge of Works moves it with its Asset; it is in a backup |
 | Pictures | `picture_pages` L, `picture_regions` L, `place_links` L, `picture_texts` L | One page row per picture of a Work (#2371): its place in the order, how it is turned, and its file name. A region is a marked part of one picture, with places in parts of its size, a number, a color and a comment. A region with a name is a place on a map (#2372); it can also be one point. A place link leads from it to one Work, Person, Concept or Research Project. Regions with one `place_id` are the same place on several maps, and each of them holds all links of the place. A text is what a user typed from one picture. The tiles of the viewer are a cache of the server, made again when they are missing. All rows follow the Asset through a merge and are in a backup |
-| Recordings | `recordings` L, `time_marks` L, `transcripts` L | What PRKS knows of a sound file besides its bytes (#2370): its length and sound shape, measured by a browser, its named moments, and what is said in it, as the parts of an added subtitle or text file. `recordings.changed_at` moves with every change of any of them, so a browser tells an older answer. The id of a deleted mark or transcript stays in `request_outcomes`, so a late request never makes it again. All follow the Asset through a merge and are in a backup |
+| Recordings | `recordings` L, `time_marks` L, `transcripts` L | What PRKS knows of a sound file or a video (#2370, #2369) besides its bytes: its length and sound shape, measured by a browser, its named moments, and what is said in it, as the parts of an added subtitle or text file. `recordings.changed_at` moves with every change of any of them, so a browser tells an older answer. The id of a deleted mark or transcript stays in `request_outcomes`, so a late request never makes it again. All follow the Asset through a merge and are in a backup |
 | Own activity | `recent_records` L, `recent_searches` L, `recent_activity` L | Per member (#2389): the last 30 opened files and Projects and the last 10 searches, for Search or jump. A record that is gone is left out, a member who keeps no searches has none, and no backup holds them |
 | Passages | `passages` L | One row per source-anchored quotation (#50, `docs/passages.md`): written once but for `title`; belongs to its Asset and follows it through a Work merge; deleted with the Asset |
 | People | `persons` L, `person_aliases` L, `roles` L, `person_groups` L, `person_group_members` L, `person_merges` L, `publishers` L, `publisher_aliases` L | Aliases become rows with keys; `roles` replaces the `rowid` tiebreak with an explicit identity `seq` (`ORDER BY order_index, seq`); publisher names and aliases share one `UNIQUE (library_id, key)` namespace through a `publisher_keys` table (§8.1); group names unique by identity key |
@@ -1112,8 +1112,8 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   nothing, and an extraction that locks first commits its row before the
   delete or replace removes it. So a stale extraction never leaves a row
   behind.
-  The text of a sound file is the text of its transcripts (`prks.transcripts`),
-  in the same table under the hash of the sound file. Every change of a
+  The text of a sound file or a video is the text of its transcripts (`prks.transcripts`),
+  in the same table under the hash of the file. Every change of a
   transcript queues `text.extract`, which locks the Asset row
   `FOR NO KEY UPDATE` and reads the transcripts again, so the last job writes
   what the last change kept. `matches` names it `transcript`, not `pdf`.
@@ -2161,7 +2161,7 @@ they reference are in `objects` like Asset keys. Restore needs no special
 step for them: no inbox payload, path rewrite, collision handling or held
 rows.
 
-**Files left out.** A backup can be made without the sound files of Works
+**Files left out.** A backup can be made without the sound files and videos of Works
 (`without_recordings`). The rows stay complete, and `left_out` names each
 such object with its size and hash, so an archive without a file always says
 which one. Files that wait in Files for Processing are never left out. Only
