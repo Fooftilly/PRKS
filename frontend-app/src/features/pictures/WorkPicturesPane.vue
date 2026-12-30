@@ -195,12 +195,22 @@ const marking = useMarking({
   },
 })
 const { on: markingOn, shape: markShape, draft: markDraft, again: markAgain, said: markSaid } = marking
-const drawn = computed(() => page.value.regions.filter(({ id }) => id !== markAgain.value?.id))
+const waiting = computed(() => (regions.unsaved.value?.assetId === current.value ? regions.unsaved.value : null))
+const drawn = computed(() => page.value.regions.filter(({ id }) => id !== markAgain.value?.id && id !== waiting.value?.id))
 /** What the user draws, or drew and the server does not have yet. */
-const draft = computed(() => markDraft.value ?? (regions.unsaved.value?.assetId === current.value ? regions.unsaved.value : null))
-const draftColor = computed(() => markAgain.value?.color ?? regions.color.value)
+const draft = computed(() => markDraft.value ?? waiting.value)
+const draftColor = computed(() => (markDraft.value ? markAgain.value : waiting.value)?.color ?? regions.color.value)
 
 function mark(region: PictureRegion | null = null): void {
+  const { assetId } = regions.unsaved.value ?? {}
+  if (assetId && pages.some((one) => one.asset_id === assetId)) {
+    current.value = assetId
+    panel.value = true
+    regions.remind()
+    void regionList.value?.focusRetry()
+    return
+  }
+  regions.forget()
   marking.start(region)
   stage.value?.focus()
 }

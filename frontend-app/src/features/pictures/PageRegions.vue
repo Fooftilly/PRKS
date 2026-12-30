@@ -47,6 +47,10 @@ async function submit(): Promise<void> {
   const { id } = edit
   if (await props.regions.submit()) void focusRegion(id)
 }
+async function retry(): Promise<void> {
+  const id = unsaved.value!.id
+  if (await props.regions.sendAgain()) void (edit.id === id ? focusComment() : focusRegion(id))
+}
 async function cancel(): Promise<void> {
   const { id } = edit
   void ((await props.regions.cancel()) ? focusRegion(id) : focusComment())
@@ -63,7 +67,8 @@ watch(selected, async (id) => {
   root.value?.querySelector(`[data-region-row="${id}"]`)?.scrollIntoView?.({ block: 'nearest' })
 })
 
-defineExpose({ focusComment })
+const focusRetry = () => focus('[data-region-retry]')
+defineExpose({ focusComment, focusRetry })
 </script>
 
 <template>
@@ -80,7 +85,7 @@ defineExpose({ focusComment })
             <span>{{ t('pictures.region.commentOf', { number: region.number }) }}</span>
             <textarea v-model="edit.comment" class="prks-textarea" :readonly="busy" data-region-comment rows="3" maxlength="5000" dir="auto" :aria-describedby="problem ? problemId : undefined"></textarea>
           </label>
-          <PrksTileChoice v-model="edit.color" :label="t('pictures.region.color')" :options="colors" />
+          <PrksTileChoice v-model="edit.color" :label="t('pictures.region.color')" :options="colors" :disabled="busy" />
           <div class="page-regions__actions">
             <PrksButton size="sm" type="submit" variant="primary" :busy="busy">{{ t('common.action.save') }}</PrksButton>
             <PrksButton size="sm" variant="ghost" :disabled="busy" @click="cancel">{{ t('common.action.cancel') }}</PrksButton>
@@ -104,10 +109,10 @@ defineExpose({ focusComment })
         </template>
       </li>
     </ol>
-    <p v-if="problem" :id="problemId" class="prks-status prks-status--danger page-regions__problem" role="alert">
-      {{ problem() }}
+    <p v-if="problem || (waits && !busy)" :id="problemId" class="prks-status prks-status--danger page-regions__problem" role="alert">
+      {{ problem ? problem() : t('pictures.region.notSaved') }}
       <template v-if="waits && !busy">
-        <PrksButton size="sm" data-region-retry @click="regions.sendAgain().then((kept) => { if (kept) focusComment() })">{{ t('common.action.retry') }}</PrksButton>
+        <PrksButton size="sm" data-region-retry @click="retry">{{ t('common.action.retry') }}</PrksButton>
         <PrksButton size="sm" variant="ghost" @click="regions.forget()">{{ t('pictures.region.forget') }}</PrksButton>
       </template>
     </p>

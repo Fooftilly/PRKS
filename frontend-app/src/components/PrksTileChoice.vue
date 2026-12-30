@@ -11,7 +11,7 @@ interface TileOption {
   readonly icon?: string
 }
 
-defineProps<{ label: string; options: readonly TileOption[]; modelValue: T }>()
+defineProps<{ label: string; options: readonly TileOption[]; modelValue: T; disabled?: boolean }>()
 defineEmits<{ 'update:modelValue': [value: T] }>()
 const id = newDomId()
 </script>
@@ -27,6 +27,7 @@ const id = newDomId()
           :name="id"
           :value="option.value"
           :checked="option.value === modelValue"
+          :disabled="disabled"
           :aria-label="option.label()"
           :style="{ background: option.swatch }"
           @change="$emit('update:modelValue', option.value)"

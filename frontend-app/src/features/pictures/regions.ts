@@ -84,9 +84,9 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
       return false
     }
     const comment = edit.comment.trim()
-    const kept = await put({
-      id: edit.id, assetId: edit.assetId, shape: now.shape, points: now.points, comment, color: edit.color, revision: edit.revision,
-    })
+    const { shape, points } = unsaved.value?.id === edit.id ? unsaved.value : now
+    const kept = await put({ id: edit.id, assetId: edit.assetId, shape, points, comment, color: edit.color, revision: edit.revision })
+    if (kept && unsaved.value?.id === edit.id) unsaved.value = null
     if (kept) color.value = edit.color
     return kept
   }
@@ -126,6 +126,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   }
   async function sendAgain(): Promise<boolean> {
     const one = unsaved.value
+    if (one && one.revision !== null) return sendShape(one)
     if (!one || !(await keepForm())) return false
     edit.id = ''
     const kept = await put(one)
@@ -142,13 +143,29 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   }
 
   /** Gives a region another shape. */
-  async function reshape(region: PictureRegion, shape: RegionShape): Promise<boolean> {
-    const { asset_id: assetId } = page.value
-    const { id, color: own, comment, revision } = region
-    const kept = await put({ ...shape, id, assetId, color: own, comment, revision })
-    // The form is of the same region, and only its shape is new.
-    if (kept && edit.id === id && edit.revision === revision) edit.revision = find(assetId, id)?.revision ?? revision
-    return kept
+  async function reshape({ id, color: own, comment, revision }: PictureRegion, shape: RegionShape): Promise<boolean> {
+    unsaved.value = { ...shape, id, assetId: page.value.asset_id, color: own, comment, revision }
+    return sendAgain()
+  }
+  async function sendShape(one: Unsaved): Promise<boolean> {
+    const kept = await put(one)
+    const now = find(one.assetId, one.id)
+    if (kept) {
+      // The form is of the same region, and only its shape is new.
+      if (now && edit.id === one.id && edit.revision === one.revision) edit.revision = now.revision
+    } else if (!refused) return false
+    else if (now && !(now.shape === one.shape && now.points.join() === one.points.join())) {
+      // Somebody changed the region. The new shape waits for the user's choice.
+      unsaved.value = { ...one, comment: now.comment, color: now.color, revision: now.revision }
+      return false
+    }
+    unsaved.value = null
+    if (now) problem.value = null
+    return !!now
+  }
+  /** Tells about the shape that waits. Another one would replace it. */
+  function remind(): void {
+    problem.value = () => t('pictures.region.notSaved')
   }
 
   async function remove(region: PictureRegion): Promise<boolean> {
@@ -159,12 +176,13 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     if (!confirmed) return false
     const gone = await write(assetId, region.id, () => deleteRegion(assetId, region), () => t('pictures.region.notDeleted'))
     if (gone && edit.id === region.id) edit.id = ''
+    if (gone && unsaved.value?.id === region.id) unsaved.value = null
     return gone
   }
 
   const chosen = computed(() => page.value.regions.find(({ id }) => id === selected.value) ?? null)
 
-  return { busy, problem, selected, chosen, color, unsaved, edit, change, submit, cancel, add, sendAgain, forget, reshape, remove }
+  return { busy, problem, selected, chosen, color, unsaved, edit, change, submit, cancel, add, sendAgain, remind, forget, reshape, remove }
 }
 
 export type Regions = ReturnType<typeof useRegions>

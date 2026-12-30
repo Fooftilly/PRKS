@@ -6,7 +6,7 @@ import { readOnly } from '../library-role/role'
 import { followPlaceLink, openPlaces } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { picturesOf } from './add'
-import { picturesOfWork } from './pages'
+import { picturesOfWork, putPages } from './pages'
 import type { PictureViewEvents } from './viewer'
 import WorkPicturesPane from './WorkPicturesPane.vue'
 
@@ -307,6 +307,45 @@ describe('marked regions', () => {
     expect(pane.find('[data-region-draft]').exists()).toBe(false)
   })
 
+  it('asks for a mark that waits before it takes another one', async () => {
+    const pane = await open([page('A'), page('B')])
+    answer = ({ method }) => { if (method === 'PUT') throw new TypeError('offline'); return null }
+    await press(pane, '[data-mark]')
+    tell.pressed({ x: 10, y: 10 })
+    tell.dragged({ x: 60, y: 60 })
+    tell.released()
+    await flushPromises()
+    await pane.get('[data-picture-view]').trigger('keydown', { key: 'PageDown' })
+    await flushPromises()
+    await placed()
+    expect(now(pane)).toBe('B')
+    await press(pane, '[data-mark]')
+    await placed()
+    expect([now(pane), tell.draws(), pane.find('[data-region-draft]').exists()]).toEqual(['A', false, true])
+    expect(document.activeElement).toBe(pane.get('[data-region-retry]').element)
+  })
+
+  it('keeps a new shape that the server did not get, or that somebody else was before', async () => {
+    const pane = await open([page('A', { regions: [region('A', { comment: 'Old' })] })])
+    answer = ({ method }) => { if (method === 'PUT') throw new TypeError('offline'); return null }
+    await press(pane, '[data-region-edit]')
+    await press(pane, '[data-region-again]')
+    tell.pressed({ x: 10, y: 20 })
+    tell.dragged({ x: 60, y: 120 })
+    tell.released()
+    await flushPromises()
+    expect([pane.find('[data-region-draft]').exists(), pane.find('[data-region-shape]').exists()]).toEqual([true, false])
+    const theirs = page('A', { regions: [region('A', { comment: 'Theirs', revision: 2 })] })
+    answer = ({ method }) => (method === 'PUT' ? json({ error: 'The region changed.', code: 'REGION_CHANGED', pages: [theirs] }, 409) : null)
+    await press(pane, '[data-region-retry]')
+    expect(pane.get('[role="alert"]').text()).toContain('Somebody changed this region')
+    expect(pane.find('[data-region-draft]').exists()).toBe(true)
+    keeps(() => [page('A')])
+    await press(pane, '[data-region-retry]')
+    expect(written('/regions/').at(-1)!.body).toMatchObject({ points: [0.1, 0.1, 0.6, 0.6], comment: 'Theirs', revision: 2 })
+    expect([pane.find('[data-region-draft]').exists(), pane.find('[role="alert"]').exists()]).toEqual([false, false])
+  })
+
   it('does not replace what another member wrote', async () => {
     const pane = await open([page('A', { regions: [region('A', { comment: 'Old' })] })])
     await press(pane, '[data-region-edit]')
@@ -395,6 +434,24 @@ describe('the transcription', () => {
     await press(pane, '[data-transcription-clash] button')
     expect(written('/transcription').at(-1)!.body).toEqual({ text: 'Mine', revision: 4 })
     expect(pane.get('[data-transcription]').text()).toBe('Mine')
+  })
+
+  it('keeps a newer text that arrived before the answer of Save', async () => {
+    const pages = [page('A', { transcription_revision: 1 })]
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'First', 1]) : null)
+    const pane = await open(pages)
+    await press(pane, '[data-transcribe]')
+    await field(pane).setValue('Mine')
+    let reply = (_: Response) => undefined as void
+    answer = ({ path }) => (path.endsWith('/transcription') ? new Promise<Response>((resolve) => { reply = resolve }) as never
+      : path.endsWith('/transcriptions') ? texts(['A', 'Theirs', 3]) : null)
+    await pane.get('.page-text form').trigger('submit')
+    const mine = json({ pages: [page('A', { transcription_revision: 2 })] })
+    putPages(`W-${number}`, [page('A', { transcription_revision: 3 })])
+    await flushPromises()
+    reply(mine)
+    await flushPromises()
+    expect(pane.get('[data-transcription]').text()).toBe('Theirs')
   })
 
   it('asks before Cancel drops a text', async () => {

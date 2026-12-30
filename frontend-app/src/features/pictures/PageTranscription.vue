@@ -122,8 +122,8 @@ async function save(): Promise<void> {
   try {
     const pages = await saveTranscription(assetId, typed, one.revision)
     const revision = pages.find((page) => page.asset_id === assetId)?.transcription_revision ?? 0
-    // With another revision somebody has replaced it already, and `read` gets that text.
-    if (revision <= one.revision + 1) texts.set(assetId, { text: typed, revision })
+    // Another revision, or a newer text here: somebody has replaced it already.
+    if (revision <= one.revision + 1 && revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: typed, revision })
     other.value = null
     // What was typed during the request stays in the field.
     if (one.text.replace(/\r\n?/g, '\n').trim() === typed) drafts.delete(assetId)
