@@ -33,8 +33,10 @@ async function lookAll(shown: Map<string, Look>, look: Look): Promise<string | n
     .filter(Boolean).join(' ') || null
 }
 
-export async function openFolderLook(folder: { id: string; title: string; source: object }): Promise<void> {
+/** `shows` tells if the page of the folder is still there: the list can come after the user went on. */
+export async function openFolderLook(folder: { id: string; title: string; source: object }, shows: () => boolean): Promise<void> {
   const rows = (await window.fetchFolders?.()) ?? []
+  if (!shows()) return
   const byId = new Map(rows.map((row) => [String(row.id), row]))
   const subfolders = new Map([...window.prksCollectFolderDescendantIds?.(folder.id, rows) ?? []]
     .map((id) => [id, lookOf(byId.get(id) ?? {})]))

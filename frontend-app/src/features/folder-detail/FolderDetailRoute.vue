@@ -51,6 +51,14 @@ const encodedId = computed(() => encodeURIComponent(String(folder.value?.id || '
 const subfolderCount = (count: number): string => t('folders.tree.subfolders', { count })
 const fileCount = (count: number): string => t('folders.tree.files', { count })
 
+let mounted = true
+function chooseLook(): void {
+  const shown = folder.value
+  const { generation } = props.projection
+  if (!shown) return
+  void openFolderLook(shown, () => mounted && props.projection.generation === generation && folder.value?.id === shown.id)
+}
+
 const editing = ref(false)
 const editButton = ref<InstanceType<typeof PrksButton> | null>(null)
 watch(() => folder.value?.id, () => { editing.value = false })
@@ -274,6 +282,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  mounted = false
   treeSize?.disconnect()
   treeApplyAlive = false
   clearTreeApply(boundTreeHost)
@@ -366,7 +375,7 @@ watch(
             :compact-label="t('looks.title')"
             data-prks-edit
             data-prks-role="folder-look"
-            @click="openFolderLook(folder)"
+            @click="chooseLook"
           />
           <PrksButton size="sm" icon="folder-plus" data-prks-role="folder-detail-new-folder" @click="onNewFolder">
             {{ t('folders.detail.newSubfolder') }}

@@ -153,8 +153,17 @@ describe('a folder', () => {
   })
   const ids = () => patch.mock.calls.map(([id]) => id)
 
+  it('does not open over the page that the user went to while the folders were read', async () => {
+    lookRequest.value = null
+    let shows = true
+    const opening = openFolderLook(folder, () => shows)
+    shows = false
+    await opening
+    expect(lookRequest.value).toBeNull()
+  })
+
   it('changes only what was chosen, against what the user saw', async () => {
-    await openFolderLook(folder)
+    await openFolderLook(folder, () => true)
     await flush()
     radio('Globe').click()
     await flush()
@@ -165,7 +174,7 @@ describe('a folder', () => {
 
   it('replaces a color from another device only on a second Save', async () => {
     patch.mockRejectedValueOnce(Object.assign(new Error('Changed elsewhere.'), { code: 'changed_elsewhere', field: 'color', current: 'blue' }))
-    await openFolderLook(folder)
+    await openFolderLook(folder, () => true)
     await flush()
     radio('Green').click()
     await flush()
@@ -179,7 +188,7 @@ describe('a folder', () => {
   })
 
   it('gives its look to every folder below it when asked to', async () => {
-    await openFolderLook(folder)
+    await openFolderLook(folder, () => true)
     await flush()
     expect(host.textContent).toContain('Use for 2 subfolders too')
     host.querySelector<HTMLInputElement>('[type="checkbox"]')!.click()
@@ -208,7 +217,7 @@ describe('a folder', () => {
 
   it('can be used again after a save that broke', async () => {
     window.prksShowFolderEdit = async () => { throw new Error('gone') }
-    await openFolderLook(folder)
+    await openFolderLook(folder, () => true)
     await flush()
     radio('Green').click()
     await flush()
