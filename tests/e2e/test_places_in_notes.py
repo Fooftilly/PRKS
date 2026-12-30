@@ -6,6 +6,7 @@ import unittest
 
 from tests.e2e.fixtures import StorageConfig, open_library, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.e2e.library_store import library_for
 from tests.e2e.pdf_readiness import _wait_pdf_viewer
 
 # Speaks the messages of YouTube's player interface: the time on request, and what it was told to do.
@@ -58,6 +59,7 @@ def _seed(root: str) -> dict:
     ids["video"] = works_fixtures.add_work(
         db.database, current_context(), db.storage, "Lecture on tides", doc_type="online", source_kind="video",
         source_url="https://www.youtube.com/watch?v=e2e0000001", provider="youtube", provider_id="e2e0000001")
+    ids["empty"] = works_fixtures.add_work(db.database, current_context(), db.storage, "Tides, second copy")
     note_commands.save(db.database, current_context(), ids["work_a"],
                        f"[[work:{ids['work_b']}#page=15|page 15]] [[work:{ids['work_b']}#page=99|page 99]] "
                        f"[[work:{ids['video']}#t=1:02:03|the arrow]]\n")
@@ -185,6 +187,26 @@ class PlacesInNotesTests(unittest.TestCase):
         menu = self.page.get_by_role("group", name="Insert a place from")
         menu.get_by_role("button", name="Lecture on tides 1:02:03").click()
         self.assertTrue(self.note().strip().endswith(f"[[work:{self.server.ids['video']}#t=3723|Lecture on tides, 1:02:03]]"), self.note())
+
+    def test_the_place_goes_with_a_merged_file_to_the_file_that_opens(self):
+        from playwright.sync_api import expect
+
+        from backend.domain.works import work_commands
+        from tests.request_keys import test_key
+
+        self.start(1700, 950)
+        self.open("work_a")
+        link = self.preview().get_by_role("link", name="page 15")
+        store = library_for(self.server)
+        source, target = self.server.ids["work_b"], self.server.ids["empty"]
+        plan = store.run(work_commands.merge_preview, source, target)
+        store.run(work_commands.merge_works, source, target, plan["plan_token"],
+                  {name: "source" for name in plan["choices"]}, test_key("POST /api/works/{work_id}/merge"))
+        link.click()
+        expect(self.page.locator(".prks-tile:not(.prks-tile--main)").get_by_role("heading", name="Tides, second copy")).to_be_visible()
+        # The other file has no PDF, and says so about the page that was asked for.
+        dialog = self.page.get_by_role("alertdialog").or_(self.page.get_by_role("dialog"))
+        expect(dialog.get_by_text("page 15 is not in this file")).to_be_visible()
 
     def test_on_a_phone_the_file_opens_in_the_place_of_the_note(self):
         self.start(390, 844)

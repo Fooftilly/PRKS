@@ -112,6 +112,11 @@ describe('a [[name]] link in Research Notes', () => {
     expect(opened.getAttribute('href')).toMatch(/^#\/works\/W-\d$/)
   })
 
+  it('keeps both ends of a span for the citation in a saved document', () => {
+    registerPlaces(window)
+    expect(window.prksPlaceInLink!('t=1120,1265')?.time).toBe('18:40–21:05')
+  })
+
   it('leads to the file when nobody can read the place', () => {
     registerPlaces(window)
     const opened = link('[[work:W-9#xywh=1,2,3,4|a corner]]')

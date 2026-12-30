@@ -4566,6 +4566,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const mergedInto = typeof prksMergedWorkTarget === 'function'
                     ? prksMergedWorkTarget(workId, offlineWork && offlineWork.value) : null;
                 if (mergedInto && typeof prksNavigate === 'function') {
+                    window.prksMovePlaceToMergedFile?.(workId, mergedInto, ctx.tabId);
                     prksNavigate('#/works/' + encodeURIComponent(mergedInto),
                         { replace: true, tabId: ctx.tabId, internalRefresh: internalRefresh });
                     return;

@@ -39,6 +39,11 @@ export function expectPlaceInFile(link: HTMLElement, tabId?: string | null, wait
   }
 }
 
+/** The file of a followed link was merged into another one, which opens instead. */
+export function movePlaceToMergedFile(from: string, to: string, tabId: string): void {
+  for (const places of Object.values(waiting)) places.moved(from, to, tabId)
+}
+
 export function sayPlaceGone(place: SourcePlace, reason: string): void {
   void window.prksAlertMessage?.(reason, t('places.gone', { place: placeLabel(place) }))
 }

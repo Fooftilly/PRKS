@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WorkVideoPane from '../work/WorkVideoPane.vue'
-import { expectPlaceInFile, followPlaceLink, openPlaces, takePageOnOpen, takePlaceOnOpen } from './open'
+import { expectPlaceInFile, followPlaceLink, movePlaceToMergedFile, openPlaces, takePageOnOpen, takePlaceOnOpen } from './open'
 import type { SourcePlace } from './place'
 
 const alert = vi.fn()
@@ -87,6 +87,27 @@ describe('a link to a place', () => {
     expect(alert).toHaveBeenCalledExactlyOnceWith('The video is 13:20 long. It starts from the beginning.', '15:00 is not in this file')
   })
 
+  it('moves a video that is still loading once its player listens, and not twice', () => {
+    const { frame, tell } = video()
+    frame.dispatchEvent(new Event('load'))
+    followPlaceLink(link('#/works/W-1', 't=754'), 'tab-1')
+    expect(commands()).toEqual([])
+    tell(null)
+    expect(commands()).toEqual([])
+    tell({ duration: 800 })
+    tell({ currentTime: 755 })
+    expect(commands()).toEqual([['seekTo', 754, true], ['playVideo']])
+  })
+
+  it('starts a loading video from the beginning when it is shorter', () => {
+    const { frame, tell } = video()
+    frame.dispatchEvent(new Event('load'))
+    followPlaceLink(link('#/works/W-1', 't=900'), 'tab-1')
+    tell({ duration: 800 })
+    expect(commands().slice(-2)).toEqual([['seekTo', 0, true], ['playVideo']])
+    expect(alert).toHaveBeenCalledOnce()
+  })
+
   it('opens the player at the time', () => {
     const { frame, tell } = video('tab-1', 'W-1', { kind: 'time', from: 754 })
     const query = new URL(frame.src).searchParams
@@ -110,6 +131,15 @@ describe('a link to a place', () => {
     window.prksWorkspaceSplitFits = () => false
     expect(followPlaceLink(link('#/works/W-3', 'page=3'), 'tab-1')).toBe('here')
     expect(followPlaceLink(link('#/people/P-3', 'page=3'), 'tab-1')).toBeNull()
+  })
+
+  it('goes with a merged file to the file that opens in its place', () => {
+    expectPlaceInFile(link('#/works/W-1', 'page=7'), 'tab-1')
+    movePlaceToMergedFile('W-1', 'W-2', 'tab-1')
+    expect(takePageOnOpen('W-2', 'tab-1')).toBe(7)
+    expectPlaceInFile(link('#/works/W-1', 't=9'))
+    movePlaceToMergedFile('W-1', 'W-2', 'tab-1')
+    expect(takePlaceOnOpen('W-2', 'tab-1', 'video')).toEqual({ kind: 'time', from: 9 })
   })
 
   it('waits for the file that opens, and says when the file has no such place', () => {

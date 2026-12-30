@@ -21,6 +21,9 @@ export interface VideoPlayer {
 export function youtubePlayer(frame: HTMLIFrameElement, onLength?: (length: number) => void): VideoPlayer {
   let time: number | null = null
   let length = 0
+  let heard = false
+  /** Asked for before the player listened. */
+  let wanted: number | null = null
   let asks = 0
   let asking: ReturnType<typeof setInterval> | undefined
 
@@ -35,11 +38,17 @@ export function youtubePlayer(frame: HTMLIFrameElement, onLength?: (length: numb
   }
   const start = () => {
     quiet()
+    heard = false
     asks = 0
     ask()
     asking = setInterval(ask, ASK_MS)
   }
   const command = (func: string, args: unknown[] = []) => { send({ event: 'command', func, args }) }
+  const playFrom = (seconds: number) => {
+    time = seconds
+    command('seekTo', [seconds, true])
+    command('playVideo')
+  }
 
   const hear = (event: MessageEvent) => {
     if (event.origin !== YOUTUBE_ORIGIN || event.source !== frame.contentWindow || typeof event.data !== 'string') return
@@ -49,8 +58,11 @@ export function youtubePlayer(frame: HTMLIFrameElement, onLength?: (length: numb
     } catch {
       return
     }
-    quiet()
     if (!info || typeof info !== 'object') return
+    quiet()
+    heard = true
+    if (wanted !== null) playFrom(wanted)
+    wanted = null
     const { currentTime, duration } = info as { currentTime?: unknown; duration?: unknown }
     if (Number.isFinite(currentTime) && (currentTime as number) >= 0) time = currentTime as number
     if (Number.isFinite(duration) && (duration as number) > 0) {
@@ -66,9 +78,9 @@ export function youtubePlayer(frame: HTMLIFrameElement, onLength?: (length: numb
     time: () => time,
     length: () => length,
     seek(seconds) {
+      if (heard) return playFrom(seconds)
       time = seconds
-      command('seekTo', [seconds, true])
-      command('playVideo')
+      wanted = seconds
     },
     stop() {
       quiet()

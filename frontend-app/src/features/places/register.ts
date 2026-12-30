@@ -1,6 +1,6 @@
 import { t } from '../../i18n'
-import { followPlaceLink, sayPlaceGone, takePageOnOpen } from './open'
-import { clock, parsePlace, placeFragment, placeLabel } from './place'
+import { followPlaceLink, movePlaceToMergedFile, sayPlaceGone, takePageOnOpen } from './open'
+import { parsePlace, placeFragment, placeLabel } from './place'
 
 export function registerPlaces(target: Window): void {
   target.prksPlaceInLink = (text) => {
@@ -8,10 +8,11 @@ export function registerPlaces(target: Window): void {
     if (!place) return null
     return {
       fragment: placeFragment(place), kind: place.kind, label: placeLabel(place),
-      ...(place.kind === 'page' ? { page: place.page } : { time: clock(place.from) }),
+      ...(place.kind === 'page' ? { page: place.page } : { time: placeLabel(place) }),
     }
   }
   target.prksFollowPlaceLink = followPlaceLink
+  target.prksMovePlaceToMergedFile = movePlaceToMergedFile
   target.prksTakePageOnOpen = takePageOnOpen
   target.prksSayPdfShorter = (page, count) => { sayPlaceGone({ kind: 'page', page }, t('places.shortPdf', { count })) }
 }
