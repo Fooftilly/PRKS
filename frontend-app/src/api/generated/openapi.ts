@@ -1287,6 +1287,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Notes, or the ones a search finds */
+        get: operations["listNotes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        /** One Note */
+        get: operations["getNote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/{note_id}/note-mentions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        /** The notes that link to a Note */
+        get: operations["getNoteNoteMentions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/openapi.json": {
         parameters: {
             query?: never;
@@ -2887,6 +2942,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/{work_id}/pdf-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * A copy of a Work's PDF that carries the Work's details
+         * @description The title, authors, abstract and tags go into the document information and the XMP packet; the date, journal, volume, issue, pages, DOI and publisher only into the XMP packet, because the document information has no field for them. The stored files do not change.
+         */
+        get: operations["downloadPdfCopy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{work_id}/pdf-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /** The details that a copy of a Work's PDF would carry */
+        get: operations["getPdfDetails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{work_id}/pdf-materialization": {
         parameters: {
             query?: never;
@@ -2898,6 +2994,25 @@ export interface paths {
         };
         /** Whether a Work's PDF bytes hold its current annotations */
         get: operations["getPdfMaterialization"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{work_id}/pdf-original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /** A Work's PDF as it was uploaded */
+        get: operations["downloadPdfOriginal"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3636,12 +3751,20 @@ export interface components {
             kind: "argument" | "stance";
             /** Main Text */
             main_text: string;
-            /** Mention Count */
+            /**
+             * Mention Count
+             * @description The occurrences in Research Notes and in Notes.
+             */
             mention_count: number;
             /** Mentions */
             mentions: components["schemas"]["Mention"][];
             /** Name */
             name: string;
+            /**
+             * Notes
+             * @description The Notes that name it, the one changed last first.
+             */
+            notes: components["schemas"]["MentionInNote"][];
             /** Responses */
             responses: components["schemas"]["ArgumentResponse"][];
             /** Sources */
@@ -3743,7 +3866,7 @@ export interface components {
         ArgumentUsage: {
             /**
              * Mentions
-             * @description Research Notes that name the Argument.
+             * @description Research Notes and Notes that name the Argument.
              */
             mentions: number;
             /**
@@ -3796,7 +3919,7 @@ export interface components {
             /** Id */
             id: string;
             /** Kind */
-            kind: ("work" | "folder" | "playlist" | "person" | "person_group" | "concept" | "position" | "argument" | "project") | "tag";
+            kind: ("work" | "folder" | "playlist" | "person" | "person_group" | "concept" | "position" | "argument" | "project" | "note") | "tag";
             /**
              * Needs
              * @description Missing entries it names, which come back with it.
@@ -4088,7 +4211,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "work" | "folder" | "playlist" | "person" | "person_group" | "concept" | "position" | "argument" | "project";
+            kind: "work" | "folder" | "playlist" | "person" | "person_group" | "concept" | "position" | "argument" | "project" | "note";
         };
         /** @description ``format: bibtex``: each found Work's entry, separated by a blank line. */
         CitationsBibtex: {
@@ -4332,12 +4455,20 @@ export interface components {
             description: string;
             /** Id */
             id: string;
-            /** Mention Count */
+            /**
+             * Mention Count
+             * @description The occurrences in Research Notes and in Notes.
+             */
             mention_count: number;
             /** Mentions */
             mentions: components["schemas"]["Mention"][];
             /** Name */
             name: string;
+            /**
+             * Notes
+             * @description The Notes that name it, the one changed last first.
+             */
+            notes: components["schemas"]["MentionInNote"][];
             /** Parents */
             parents: components["schemas"]["ConceptChip"][];
             /** Updated At */
@@ -5296,14 +5427,14 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "work" | "person" | "concept" | "position" | "argument" | "question" | "passage";
+            type: "work" | "person" | "concept" | "position" | "argument" | "question" | "passage" | "note";
         };
         LinkTargetInput: {
             /** Id */
             id: string;
             /**
              * Type
-             * @description `work`, `person`, `concept`, `position`, `argument`, `question` or `passage`.
+             * @description `work`, `person`, `concept`, `position`, `argument`, `question`, `passage` or `note`.
              */
             type: string;
         };
@@ -5491,6 +5622,18 @@ export interface components {
             title: string;
             /** Work Id */
             work_id: string;
+        };
+        /** @description A Note that names the record, with each occurrence in text order. */
+        MentionInNote: {
+            /** Note Id */
+            note_id: string;
+            /** Occurrences */
+            occurrences: components["schemas"]["MentionOccurrence"][];
+            /**
+             * Title
+             * @description Empty for a Note without a title.
+             */
+            title: string;
         };
         MentionOccurrence: {
             /** End */
@@ -5746,7 +5889,7 @@ export interface components {
             /** Id */
             id: string;
             /** Kind */
-            kind: ("work" | "folder" | "playlist" | "person" | "person_group" | "concept" | "position" | "argument" | "project") | "tag";
+            kind: ("work" | "folder" | "playlist" | "person" | "person_group" | "concept" | "position" | "argument" | "project" | "note") | "tag";
         };
         NewPasskeyOptions: {
             passkey: components["schemas"]["PasskeyCreationOptions"];
@@ -5766,12 +5909,37 @@ export interface components {
              */
             replaces: string | null;
         };
+        NoteDetail: {
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+            /**
+             * Text Revision
+             * @description The base of the next `SET_NOTE_FIELD` of the text.
+             */
+            text_revision: number;
+            /**
+             * Title
+             * @description Empty for a Note without a title.
+             */
+            title: string;
+            /**
+             * Title Revision
+             * @description The base of the next `SET_NOTE_FIELD` of the title.
+             */
+            title_revision: number;
+            /** Updated At */
+            updated_at: string;
+        };
         /** @description PUT /api/note-images/{picture_id}: the URL that names the picture in a note's Markdown. */
         NoteImage: {
             /** Url */
             url: string;
         };
-        /** @description The Research Notes that link to a Work or a Person. */
+        /** @description The Research Notes and the Notes that link to a Work, a Person or a Note. */
         NoteMentions: {
             /**
              * Mentions
@@ -5779,10 +5947,33 @@ export interface components {
              */
             mentions: components["schemas"]["Mention"][];
             /**
+             * Notes
+             * @description The Notes, the one changed last first, without the Note itself.
+             */
+            notes: components["schemas"]["MentionInNote"][];
+            /**
              * Pending
              * @description True while a saved note waits for its index: the answer can still change.
              */
             pending: boolean;
+        };
+        NoteSummary: {
+            /** Created At */
+            created_at: string;
+            /**
+             * Excerpt
+             * @description The start of the text, as written.
+             */
+            excerpt: string;
+            /** Id */
+            id: string;
+            /**
+             * Title
+             * @description Empty for a Note without a title.
+             */
+            title: string;
+            /** Updated At */
+            updated_at: string;
         };
         NoticesDismissed: {
             /** Dismissed */
@@ -6238,6 +6429,34 @@ export interface components {
             updated_at?: string;
         } & {
             [key: string]: unknown;
+        };
+        /** @description What a copy of the Work's PDF would say about it; "" or [] for a detail that it does not write. */
+        PdfDetails: {
+            /** Abstract */
+            abstract: string;
+            /** Authors */
+            authors: string[];
+            /**
+             * Date
+             * @description A year, a year and month, or a full date.
+             */
+            date: string;
+            /** Doi */
+            doi: string;
+            /** Issue */
+            issue: string;
+            /** Journal */
+            journal: string;
+            /** Pages */
+            pages: string;
+            /** Publisher */
+            publisher: string;
+            /** Tags */
+            tags: string[];
+            /** Title */
+            title: string;
+            /** Volume */
+            volume: string;
         };
         /** @description The viewer's annotated PDF is the Work's bytes at the claimed set revision. */
         PdfMaterialized: {
@@ -10382,6 +10601,7 @@ export type MemberSession = components['schemas']['MemberSession'];
 export type MemberSessions = components['schemas']['MemberSessions'];
 export type MemberSessionsEnded = components['schemas']['MemberSessionsEnded'];
 export type Mention = components['schemas']['Mention'];
+export type MentionInNote = components['schemas']['MentionInNote'];
 export type MentionOccurrence = components['schemas']['MentionOccurrence'];
 export type MergeAliases = components['schemas']['MergeAliases'];
 export type MergeCitations = components['schemas']['MergeCitations'];
@@ -10413,8 +10633,10 @@ export type NeededEntry = components['schemas']['NeededEntry'];
 export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
 export type NewPasskeyOptionsRequest = components['schemas']['NewPasskeyOptionsRequest'];
 export type NewRecoveryCodesRequest = components['schemas']['NewRecoveryCodesRequest'];
+export type NoteDetail = components['schemas']['NoteDetail'];
 export type NoteImage = components['schemas']['NoteImage'];
 export type NoteMentions = components['schemas']['NoteMentions'];
+export type NoteSummary = components['schemas']['NoteSummary'];
 export type NoticesDismissed = components['schemas']['NoticesDismissed'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
@@ -10440,6 +10662,7 @@ export type PasswordRefusal = components['schemas']['PasswordRefusal'];
 export type PasswordSet = components['schemas']['PasswordSet'];
 export type PasswordSetupRequest = components['schemas']['PasswordSetupRequest'];
 export type PdfAnnotation = components['schemas']['PdfAnnotation'];
+export type PdfDetails = components['schemas']['PdfDetails'];
 export type PdfMaterialized = components['schemas']['PdfMaterialized'];
 export type PdfRepaired = components['schemas']['PdfRepaired'];
 export type PdfRepairRequest = components['schemas']['PdfRepairRequest'];
@@ -15020,6 +15243,142 @@ export interface operations {
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
+    listNotes: {
+        parameters: {
+            query?: {
+                /** @description Words that the title or the text must hold. */
+                q?: string;
+            };
+            header?: {
+                /** @description Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless). */
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Note changed last comes first. With ``q``, a title that holds every word comes before a text that does. */
+            200: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteSummary"][];
+                };
+            };
+            /** @description Not modified: If-None-Match matched the current ETag. Bodyless. */
+            304: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts (QUERY_TOO_COMPLEX). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getNote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless). */
+                "If-None-Match"?: string;
+            };
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Note with the revision of its title and of its text. */
+            200: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetail"];
+                };
+            };
+            /** @description Not modified: If-None-Match matched the current ETag. Bodyless. */
+            304: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Note. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getNoteNoteMentions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless). */
+                "If-None-Match"?: string;
+            };
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notes with each link. Empty when none links to the Note, also when there is no such Note. */
+            200: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteMentions"];
+                };
+            };
+            /** @description Not modified: If-None-Match matched the current ETag. Bodyless. */
+            304: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     getOpenApiDocument: {
         parameters: {
             query?: never;
@@ -17933,7 +18292,7 @@ export interface operations {
         parameters: {
             query: {
                 id: string;
-                type: "work" | "person" | "concept" | "position" | "argument" | "question" | "passage";
+                type: "work" | "person" | "concept" | "position" | "argument" | "question" | "passage" | "note";
             };
             header?: never;
             path?: never;
@@ -18698,7 +19057,7 @@ export interface operations {
                 author?: string;
                 /** @description A publisher name. */
                 publisher?: string;
-                /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``"…"``, ``“…”``, ``„…“``, ``«…»``) are found only as this phrase. */
+                /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``"…"``, ``“…”``, ``„…“``, ``«…»``) are found only as this phrase. A bang limits the search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, ``!j`` journal, ``!t`` tag, ``!n`` notes, ``!pdf`` text of the PDF, ``!s`` status, ``!type`` document type. */
                 q?: string;
                 /** @description A Tag name. */
                 tag?: string;
@@ -18718,7 +19077,7 @@ export interface operations {
                     "application/json": components["schemas"]["SearchResult"][];
                 };
             };
-            /** @description The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts (QUERY_TOO_COMPLEX). */
+            /** @description The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts, or more than 12 bangs (QUERY_TOO_COMPLEX). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -20722,6 +21081,90 @@ export interface operations {
             };
         };
     };
+    downloadPdfCopy: {
+        parameters: {
+            query?: {
+                /** @description `include` writes the Tags too. Without it the copy never names them. */
+                tags?: "include";
+            };
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    /** @description The bytes in this answer. */
+                    "Content-Length": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work, or it has no stored PDF. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The file is signed, protected or not readable, so no copy was made (PDF_COPY_SIGNED, PDF_COPY_PROTECTED, PDF_COPY_UNREADABLE). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getPdfDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The details, as they are written. An empty value is not written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfDetails"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work, or it has no stored PDF. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
     getPdfMaterialization: {
         parameters: {
             query?: never;
@@ -20745,6 +21188,44 @@ export interface operations {
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             /** @description No Work with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    downloadPdfOriginal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    /** @description The bytes in this answer. */
+                    "Content-Length": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work, or it has no stored PDF. */
             404: {
                 headers: {
                     [name: string]: unknown;

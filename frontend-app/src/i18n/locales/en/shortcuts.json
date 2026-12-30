@@ -42,6 +42,7 @@
     "split": "Open in split view",
     "linkCard": "Show a card about the record behind a link in a text",
     "preview": "Show a larger thumbnail of the focused file",
+    "fileMenu": "Open the menu of the focused file",
     "open": "Open the selected result",
     "layoutNext": "Next layout: Read, Read + notes, Everything",
     "layoutPrevious": "Layout before",

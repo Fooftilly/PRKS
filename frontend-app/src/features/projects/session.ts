@@ -10,7 +10,7 @@ import ProjectDetailRoute from './ProjectDetailRoute.vue'
 import ProjectsIndexRoute from './ProjectsIndexRoute.vue'
 import type { ProjectDetailRouteInstance, ProjectsIndexRouteInstance } from './route'
 import { registerProjectDraftLeave } from './leave'
-import { addPassageToProject } from './add-passage'
+import { addPassageToProject } from './add-to-project'
 import { projectRecords, readProjectTitle } from './records'
 import { projectHref, type ProjectDestination } from '../../routing/route-model'
 

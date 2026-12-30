@@ -218,6 +218,9 @@ _RESEARCH_NOTES_SQL: LiteralString = """
 SELECT body FROM prks.work_notes
 WHERE library_id = %(library_id)s AND kind = 'research'
   AND (strpos(body, '[[concept:') > 0 OR strpos(body, '[[concept-encoded:') > 0)
+UNION ALL SELECT body FROM prks.notes
+WHERE library_id = %(library_id)s
+  AND (strpos(body, '[[concept:') > 0 OR strpos(body, '[[concept-encoded:') > 0)
 """
 _SHARE_REFERENCED_SQL: LiteralString = """
 SELECT c.id FROM prks.concepts c
@@ -748,7 +751,7 @@ def ensure_referenced(scope: LibraryScope, text: str) -> None:
 
 
 def _referenced_by_notes(scope: LibraryScope, concept_id: str) -> bool:
-    """``_canonical_notes_reference_concept``: a Research Note names it by name or alias.
+    """``_canonical_notes_reference_concept``: a Research Note or a Note names it by name or alias.
 
     Read from the notes themselves, never the derived mentions (§8.4). The
     references a note holds are resolved by the key index in one query.
@@ -765,7 +768,7 @@ def _referenced_by_notes(scope: LibraryScope, concept_id: str) -> bool:
 def delete(scope: LibraryScope, concept_id: str) -> tuple[bool, Optional[str]]:
     """``delete_concept_on_conn``: remove the Concept, or refuse; ``(deleted, refusal_code)``.
 
-    A Concept a Research Note still names is ``CONCEPT_IN_USE``. Otherwise
+    A Concept a Research Note or a Note still names is ``CONCEPT_IN_USE``. Otherwise
     its edges go first (its children are not reparented), every scope it
     owns and the ``concept-parents`` of each child advance once, and the
     Concept, its aliases and its keys go.

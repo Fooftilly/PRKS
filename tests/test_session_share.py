@@ -127,12 +127,14 @@ class RouteCostTests(unittest.TestCase):
         costs = {(one.method, one.pattern): one.cost for one in served_routes().routes if one.cost is not None}
         self.assertEqual(costs, {
             ("GET", "/api/search"): Cost.SEARCH,
+            ("GET", "/api/notes"): Cost.SEARCH,
             ("GET", "/api/works/{work_id}/thumbnail"): Cost.RENDER,
             ("GET", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("GET", "/api/processing-items/{item_id}/thumbnail"): Cost.RENDER,
             ("PUT", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("POST", "/api/works/{work_id}/pdf"): Cost.RENDER,
             ("PUT", "/api/note-images/{picture_id}"): Cost.PICTURE,
+            ("GET", "/api/works/{work_id}/pdf-copy"): Cost.RENDER,
             ("POST", "/api/works/{work_id}/pdf/repair"): Cost.RENDER,
             ("GET", "/api/remote-images"): Cost.FETCH,
             ("GET", "/api/persons/{person_id}/profile-image"): Cost.FETCH,
@@ -147,8 +149,8 @@ _CHILD_CALLS = frozenset({
     "is_pdf_linearized", "read_native", "read_upload", "of_asset", "extract_pdf", "extract_pdf_bounded",
     "repair_to",
 })
-_CHILD_MODULES = frozenset({"pdf_facts", "pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text", "pdf_linearize",
-                            "pdf_repair"})
+_CHILD_MODULES = frozenset({"pdf_details", "pdf_facts", "pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text",
+                            "pdf_linearize", "pdf_repair"})
 REVIEWED_CHILD_CALLS = {
     # Requests whose route declares a cost (ROUTES_THAT_START_A_CHILD).
     ("backend/api/persons.py", "_uncached"): "request",
@@ -163,6 +165,7 @@ REVIEWED_CHILD_CALLS = {
     ("backend/domain/annotations/annotation_commands.py", "repair_pdf"): "request",
     ("backend/domain/objects/ingest.py", "_linearized"): "request",
     ("backend/domain/page_labels/commands.py", "_native"): "request",
+    ("backend/domain/works/pdf_copy.py", "write_copy"): "request",
     # Label reads go through materialize._read, which remembers a failure, and
     # a success is stored with the Asset, so these start a child once per file.
     ("backend/domain/page_labels/materialize.py", "_read_object"): "remembered",
@@ -186,6 +189,7 @@ ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/works/{work_id}/page-labels"),
     ("PUT", "/api/works/{work_id}/page-labels"),
     ("POST", "/api/works/{work_id}/pdf"),
+    ("GET", "/api/works/{work_id}/pdf-copy"),
 )
 
 
@@ -213,7 +217,7 @@ def child_calls() -> set[tuple[str, str]]:
                 name = target.attr if isinstance(target, ast.Attribute) else aliases.get(getattr(target, "id", ""),
                                                                                          getattr(target, "id", ""))
                 module = target.value.id if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) else ""
-                if name in _CHILD_CALLS or (module in ("pdf_page_labels", "pdf_facts") and name in ("read", "write")):
+                if name in _CHILD_CALLS or (module in ("pdf_details", "pdf_facts", "pdf_page_labels") and name in ("read", "write")):
                     found.add((path.relative_to(root).as_posix(), function.name))
     return found
 

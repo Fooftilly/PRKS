@@ -36,6 +36,7 @@ const groups = computed((): { name: PlainMessageKey; rows: Shortcut[]; hint?: st
       { keys: [[t('shortcuts.key.escape')]], action: 'shortcuts.action.escape' },
       { keys: [[MOD, enter]], action: 'shortcuts.action.save' },
       { keys: [['P']], action: 'shortcuts.action.preview' },
+      { keys: [[SHIFT, 'F10']], action: 'shortcuts.action.fileMenu' },
       { keys: [[SHIFT, click], [SHIFT, t('shortcuts.key.arrows')]], action: 'shortcuts.action.selectRange' },
       { keys: [[MOD, ALT, brackets.value.right]], action: 'shortcuts.action.workspaceNext' },
       { keys: [[MOD, ALT, brackets.value.left]], action: 'shortcuts.action.workspacePrevious' },

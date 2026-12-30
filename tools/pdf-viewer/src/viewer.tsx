@@ -801,6 +801,7 @@ function Reader({
                 controller={controller}
                 onAnnotationDrawerToggle={options.onAnnotationDrawerToggle}
                 onPageLabelsRequest={options.onPageLabelsRequest}
+                onDownloadRequest={options.onDownloadRequest}
                 onToolbarResize={options.onToolbarResize}
                 pageColor={options.pageColor}
                 meanings={meanings}
