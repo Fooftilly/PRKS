@@ -668,11 +668,12 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | People | `persons` L, `person_aliases` L, `roles` L, `person_groups` L, `person_group_members` L, `person_merges` L, `publishers` L, `publisher_aliases` L | Aliases become rows with keys; `roles` replaces the `rowid` tiebreak with an explicit identity `seq` (`ORDER BY order_index, seq`); publisher names and aliases share one `UNIQUE (library_id, key)` namespace through a `publisher_keys` table (§8.1); group names unique by identity key |
 | Organization | `tags` L, `tag_aliases` L, `work_tags` L, `folders` L, `folder_files` L, `folder_tags` L, `playlists` L, `playlist_items` L, `saved_views` L, `sync_tag_lifecycle` L | `folders` identity is `UNIQUE NULLS NOT DISTINCT (library_id, parent_id, title_key)`, so root folders (`parent_id IS NULL`) share one scope; `folder_files` stays the scalar Work-to-folder membership table (`work-folder` in `docs/work-identity-model.md`), now with `UNIQUE (library_id, work_id)` so the one-folder-per-Work rule (I8) is a constraint; `playlist_items` keeps one playlist per Work; tag names and aliases share one `UNIQUE (library_id, key)` namespace through a `tag_keys` table (§8.1) |
 | Research | `concepts` L, `concept_aliases` L, `concept_parents` L, `positions` L, `arguments` L, `argument_verdicts` (global seed), `argument_target_positions` L, `argument_target_arguments` L, `argument_sources` L | Concept name and alias keys share one `UNIQUE (library_id, key)` namespace through a `concept_keys` table, replacing the full Python scan |
+| Notes | `notes` L | Free notes: a title and a Markdown text that belong to no Work (`docs/free-notes.md`) |
 | Processing | `processing_items` L, `processing_item_drafts` L, `processing_item_roles` L, `processing_item_tags` L | §11.5: a managed upload queue. No path column: an item references one `asset-objects` key; the draft, its roles and tags are deleted at import, and the item stays as a lightweight imported marker |
 | Settings | `library_settings` L, `instance_settings` | Split by scope (#612): which keys are Library-, instance- or account-scoped is decided with #612's configuration inventory |
 | Sync | `entity_revisions` L, `sync_operations` L, `request_outcomes` L | §6.6; a keyed request is `committed` or `closed`, whichever is written first (`docs/mutation-coordinator-stall-design.md`) |
 | Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `schema_migrations` | §11.3, §11.4, §12.1 |
-| Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state` | §8; excluded from backup |
+| Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state`, `free_notes` | §8; excluded from backup |
 
 ### 6.6 Revisions and the ledger
 
@@ -1076,6 +1077,10 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   gets `40001` and is retried (SERIALIZABLE), so every linked Work ends
   with the new name. The `tags` row orders a Tag's alias change, merge and
   delete against a new link in the same way.
+- **Bangs.** `!a`, `!y`, `!j`, `!t`, `!n`, `!pdf`, `!s` and `!type`
+  limit the search to the text after them (`backend/domain/search/bangs.py`).
+  Each is a query of its own over the same folded text, and the Works of all
+  of them are intersected with the Works of the free text, whose order stays.
 - **Phrases.** Words in quotation marks are found only in this order and as
   whole words. Every word of the query still finds and ranks the candidates;
   then `phrases` must hold each phrase (`prks.phrase_patterns`). Python only
@@ -1209,6 +1214,13 @@ naming the Concept, and the notes with more references than indexed mentions,
 where a name resolves to nothing. Such a command and a reindex exclude each
 other through the Library's Concept key lock.
 
+`derived.free_notes` holds, for each free note (`prks.notes`), the folded
+title and text and the links as written. Unlike a Research Note, a free note
+has no reindex job: the command that writes the note writes this row in the
+same transaction (`backend/domain/notes/index.py`), so the row never waits.
+The reads of Concepts, Arguments, Works and Persons add these links to the
+mentions of the Research Notes.
+
 ### 8.5 Saved Views
 
 Definitions stay structured columns re-run through the search service, never
@@ -1217,7 +1229,7 @@ uniqueness change (identity key per Library).
 
 ### 8.6 Rebuild and verification
 
-`prks admin rebuild-derived [--library L] [--only search|text|research]`
+`prks admin rebuild-derived [--library L] [--only search|text|research|notes]`
 recomputes the `derived` schema, as a job with progress, while ordinary
 commands keep running. It never truncates a table that commands also
 write:
@@ -1258,6 +1270,9 @@ write:
   reindex that runs after that delete (a note command's job) cannot
   recreate them, because a reindex whose Work is gone writes nothing
   (§8.4).
+- **notes**: walks the Library's free notes in `id` order and writes the
+  `free_notes` row of each note again. A final transaction deletes the rows
+  whose note no longer exists.
 
 Every batch recomputes from the canonical rows current when it runs, so a
 rebuild is idempotent and safe to retry: an interrupted run resumes from
@@ -1293,7 +1308,9 @@ makes nothing pending. The invariants:
   now; the check and the refresh read the same source query);
 - `asset_text_orphaned`;
 - `research_index_orphaned` and `research_index_stale` (the note fence of
-  §8.4).
+  §8.4);
+- `note_row_orphaned` and `note_row_stale` (a `free_notes` row whose note is
+  gone, or a note without a row or with the search text of another text).
 
 The command exits 1 when a finding is confirmed, a stored file is missing or
 a part could not be read, and 0 otherwise. `rebuild-derived` corrects the
@@ -2536,8 +2553,8 @@ item into a Work in one transaction.
   `object_locator` (the `asset-objects` key of the uploaded bytes),
   `sha256` and `byte_size` of those bytes, `status` (`ready`,
   `imported` or `deleted`), `revision`, `upload_key`, `uploaded_by`,
-  `created_at`, `updated_at`, `imported_at`, `imported_work_id` and
-  `deleted_at`.
+  `created_at`, `updated_at`, `imported_at`, `imported_work_id`,
+  `deleted_at` and `pdf_facts` (what the PDF says about itself, below).
   `UNIQUE (library_id, upload_key)` makes uploads idempotent, and an index
   on `(library_id, sha256)` serves duplicate warnings. A `ready` item has
   `object_locator` and neither `imported_at` nor `deleted_at`; an
@@ -2591,6 +2608,12 @@ the `processing-items` operations of `docs/api/openapi.json`.
    winner's row and answers exactly as step 2 does for its current state
    (so a winner deleted in the meantime answers `PROCESSING_ITEM_DELETED`).
    The two never both appear.
+   The same command queues a `processing.pdf_facts` job. The job reads
+   title, authors, publication year, DOI, page count and first line of text
+   in a restricted child (`backend/pdf/pdf_facts.py`), stores them on the
+   item, and gives them to the empty fields of a draft at revision 0. It
+   never changes a draft that somebody edited, and a file it cannot read
+   only gets the state `protected` or `unreadable`.
 5. Respond `201` (or `200` for an existing item) with the item and any
    **duplicate warning**: other `ready` items or Assets of this Library with
    the same `sha256`, at most ten of each with a flag when there are more,
@@ -2842,6 +2865,7 @@ CREATE INDEX jobs_expired ON prks.jobs (locked_until) WHERE state = 'running';
 - **0.8 job kinds**: `text.extract`,
   `research.reindex_work`, `objects.cleanup`, `objects.sweep`,
   `search.repair`, `derived.rebuild`, `backup.create`, `pdf.page_labels` (#446),
+  `processing.pdf_facts` (§11.5),
   `pdf.materialize` (if materialization moves off the request path), `sessions.prune`, `jobs.prune`,
   `remote_images.prune` (weekly per Library while it has saved remote images). Thumbnails stay on-demand and cached
   as derived files.

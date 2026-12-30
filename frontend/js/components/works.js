@@ -1692,29 +1692,45 @@ function prksWorkDeleteMessage(work, passages, noteDrafts, mentions) {
     return [what, mentions === null ? t('work.delete.mentionsUnknown') : mentions ? t('work.delete.mentions', { count: mentions }) : '', t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
 }
 
-async function deleteWork(w_id, ownerCtx) {
-    const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
-    const generation = ctx && ctx.generation;
+/** Asks before a file is deleted, with what goes with it. `still`: the page that asks still shows the file. */
+async function prksConfirmWorkDelete(w_id, readWork, still) {
     const [passages, noteDrafts, mentions] = await Promise.all([
         typeof prksCountWorkPassages === 'function' ? prksCountWorkPassages(w_id) : null,
         typeof prksWorkHasNoteDrafts === 'function' ? prksWorkHasNoteDrafts(w_id) : false,
         typeof window.prksCountNoteMentions === 'function' ? window.prksCountNoteMentions('work', w_id) : null,
     ]);
-    if (
-        typeof prksTabContextOwnsEntityRoute === 'function' &&
-        !prksTabContextOwnsEntityRoute(ctx, generation, 'work', w_id, 'work')
-    ) return;
-    const work = ctx && typeof ctx.getEntity === 'function' ? ctx.getEntity('work') : null;
+    if (!still()) return false;
     const confirmed = await prksConfirmDestructive({
         title: prksI18n.t('work.delete.title'),
-        message: prksWorkDeleteMessage(work, passages, noteDrafts, mentions),
+        message: prksWorkDeleteMessage(readWork(), passages, noteDrafts, mentions),
         confirmLabel: prksI18n.t('work.delete.confirm'),
     });
-    if (!confirmed) return;
-    if (
-        typeof prksTabContextOwnsEntityRoute === 'function' &&
-        !prksTabContextOwnsEntityRoute(ctx, generation, 'work', w_id, 'work')
-    ) return;
+    return confirmed && still();
+}
+
+/** Deletes a file from the list that holds `card`, after a question. False: the file stays. */
+window.prksDeleteListedWork = async function (work, card) {
+    // The question waits for the server. It must not open over another page, which it could seem to mean.
+    const list = prksOwnerTabContext(card);
+    const address = list?.route?.canonicalHash;
+    const shown = () => !!list?.root?.isConnected && list.route?.canonicalHash === address;
+    if (!await prksConfirmWorkDelete(work.id, () => work, shown)) return false;
+    try {
+        await prksDeleteWorkDurably(work.id);
+        return true;
+    } catch (_e) {
+        await prksAlertMessage((_e && _e.message) || prksI18n.t('work.delete.failed'), prksI18n.t('common.dialogTitle.error'));
+        return false;
+    }
+};
+
+async function deleteWork(w_id, ownerCtx) {
+    const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
+    const generation = ctx && ctx.generation;
+    const still = () => typeof prksTabContextOwnsEntityRoute !== 'function' ||
+        prksTabContextOwnsEntityRoute(ctx, generation, 'work', w_id, 'work');
+    const readWork = () => ctx && typeof ctx.getEntity === 'function' ? ctx.getEntity('work') : null;
+    if (!await prksConfirmWorkDelete(w_id, readWork, still)) return;
     try {
         if (typeof prksDeleteWorkDurably !== 'function') {
             throw new Error('File deletion is not available.');
@@ -3307,6 +3323,10 @@ function initWorkDetailRightPanelActions(work, ownerCtx) {
     const copyBtn = panel.querySelector('.copy-bibtex-btn');
     if (copyBtn) {
         copyBtn.addEventListener('click', () => void copyBibTeX(work.id, copyBtn));
+    }
+    const downloadBtn = panel.querySelector('.download-pdf-btn');
+    if (downloadBtn) {
+        downloadBtn.addEventListener('click', () => window.prksOpenPdfDownload?.(String(work.id), { returnFocus: downloadBtn }));
     }
     const mergeBtn = panel.querySelector('.merge-work-btn');
     if (mergeBtn) {

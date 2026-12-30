@@ -80,6 +80,7 @@ Stored in PostgreSQL per Library and edited in Settings by the Library's owner. 
 | `annotation_author` | Settings | empty | no | Author name written into PDF annotations. |
 | `bibtex_export_fields` | Settings | every field | no | Fields included in BibTeX export. |
 | `citation_style` | Settings | the built-in default | no | The Library's default citation style. |
+| `highlight_meanings` | Settings | Claim, Evidence, Definition and Question | no | What the highlight colors mean: name, icon and color of each. |
 
 ## Retired
 

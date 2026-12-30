@@ -335,6 +335,11 @@ interface PrksPositionAck extends PrksAckBase {
   readonly field?: unknown
 }
 
+interface PrksNoteAck extends PrksAckBase {
+  readonly note_id: string
+  readonly field?: unknown
+}
+
 interface PrksPassageAck extends PrksAckBase {
   readonly passage_id: string
   readonly passage?: PrksRow

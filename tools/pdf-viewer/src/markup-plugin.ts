@@ -4,7 +4,7 @@ import { InteractionToken, type Tool } from '@embedpdf/react/interaction';
 import { SelectionToken } from '@embedpdf/react/selection';
 import { createCapabilityToken, definePlugin } from '@embedpdf/react/runtime';
 import { heldFields, type EngineRecord } from './annotation-model';
-import { PRKS_TOOL_DEFAULTS } from './markup';
+import { PRKS_TOOL_DEFAULTS, type HighlightMeanings } from './markup';
 import { planJoin, type JoinPlan, type Marked, type Quad } from './markup-join';
 
 type MarkupTool = keyof typeof PRKS_TOOL_DEFAULTS;
@@ -23,10 +23,14 @@ const records = (list: unknown) => list as readonly PageRecord[];
 
 const isMarkupTool = (tool: string): tool is MarkupTool => Object.hasOwn(PRKS_TOOL_DEFAULTS, tool);
 
-/** The author and the look tell PRKS's markup from that of another person or program, which stays as it is. */
-function isOwn(record: EngineRecord, tool: MarkupTool, author: string | null): boolean {
+/**
+ * The author and the look tell PRKS's markup from that of another person or
+ * program, which stays as it is. Markup with another meaning stays too.
+ */
+function isOwn(record: EngineRecord, tool: MarkupTool, author: string | null, meanings: HighlightMeanings): boolean {
     const held = heldFields(record);
-    const look = PRKS_TOOL_DEFAULTS[tool];
+    const look = meanings.look(tool);
+    if (tool === 'highlight' && meanings.meaningOf(record) !== (meanings.chosen()?.id ?? null)) return false;
     return (record.author || null) === author && held.subtype === tool && held.color === look.color && held.opacity === look.opacity && held.blendMode === look.blendMode
         && !held.locked && !held.readOnly && !held.lockedContents;
 }
@@ -38,7 +42,7 @@ function isOwn(record: EngineRecord, tool: MarkupTool, author: string | null): b
  * end of a selection, and this one clears a selection it has used. `author`
  * is the one that new markup gets.
  */
-export const prksMarkupPlugin = (author: string | null) => definePlugin({
+export const prksMarkupPlugin = (author: string | null, meanings: HighlightMeanings) => definePlugin({
     id: 'prks-markup',
     token: PrksMarkupToken,
     scope: 'document',
@@ -55,19 +59,22 @@ export const prksMarkupPlugin = (author: string | null) => definePlugin({
             const marked = (page: { objectNumber: number }): Marked<AnnotationRef>[] =>
                 records(annotation.list())
                     .filter((record) => record.page.objectNumber === page.objectNumber && !!record.quadPoints?.length
-                        && isOwn(record, tool, author) && annotation.canUpdate(record.ref as AnnotationRef))
+                        && isOwn(record, tool, author, meanings) && annotation.canUpdate(record.ref as AnnotationRef))
                     .map((record) => ({ ref: record.ref as AnnotationRef, quads: record.quadPoints as readonly Quad[], commented: !!record.contents?.trim() }));
             const pages = selection.getSnapshot().pages.filter((entry) => entry.segments.length).map((entry) => {
                 const quads = entry.segments.map((segment) => segment.quad as Quad);
                 return { page: entry.page, quads, plan: planJoin(quads, marked(entry.page)) as JoinPlan<AnnotationRef> };
             });
-            if (!annotation.canCreate() || pages.every(({ plan }) => plan.kind === 'new')) return null;
+            if (!annotation.canCreate() || pages.every(({ plan }) => plan.kind === 'new')) {
+                annotation.tools.updateDefaults(tool, meanings.look(tool));
+                return null;
+            }
             const ops: ChangeOp[] = [];
             let last: () => AnnotationRef | null = () => null;
             for (const { page, quads, plan } of pages) {
                 if (plan.kind === 'new') {
                     const nm = crypto.randomUUID();
-                    ops.push({ type: 'annotations.create', page, data: { subtype: tool, nm, quadPoints: quads, print: true, ...PRKS_TOOL_DEFAULTS[tool] } as AnnotationDraft });
+                    ops.push({ type: 'annotations.create', page, data: { subtype: tool, nm, quadPoints: quads, print: true, ...meanings.look(tool) } as AnnotationDraft });
                     last = () => (records(annotation.list()).find((record) => record.nm === nm)?.ref as AnnotationRef | undefined) ?? null;
                     continue;
                 }

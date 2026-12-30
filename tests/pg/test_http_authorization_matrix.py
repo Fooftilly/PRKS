@@ -85,6 +85,9 @@ ROWS: tuple[Row, ...] = (
     Row("works", READ, "GET", "/api/works/{work}"),
     Row("works", EDIT, "PATCH", "/api/works/{work}", {"title": "Renamed by the matrix"}),
     Row("pdfs", READ, "GET", "/api/assets/{asset}/content"),  # streams a managed file
+    Row("pdfs", READ, "GET", "/api/works/{work}/pdf-copy", allowed=(409,)),  # the matrix file is no readable PDF
+    Row("pdfs", READ, "GET", "/api/works/{work}/pdf-details"),
+    Row("pdfs", READ, "GET", "/api/works/{work}/pdf-original"),
     Row("thumbnails", READ, "GET", "/api/works/{work}/thumbnail", allowed=(404,)),  # no PDF page to render
     Row("research_graph", READ, "GET", "/api/research-graph"),
     Row("research_notes", EDIT, "PATCH", "/api/works/{work}", {"text_content": "A note from the matrix {unique}"},
@@ -104,6 +107,7 @@ ROWS: tuple[Row, ...] = (
         verify="place_kept"),
     Row("works", READ, "GET", "/api/works/{work}/note-mentions"),
     Row("persons", READ, "GET", "/api/persons/{person}/note-mentions"),
+    Row("notes", READ, "GET", "/api/notes"),
     Row("passages", EDIT, "POST", "/api/passages",
         {"asset_id": "{asset}", "base_document_version": "{document}", "page_index_start": 0, "page_index_end": 0, "quote": "Matrix quote {unique}",
          "geometry": [{"page_index": 0, "rects": [[10, 10, 90, 20]]}], "capture_method": "pdf_text"}),
@@ -131,6 +135,7 @@ ROWS: tuple[Row, ...] = (
     Row("publishers", EDIT, "POST", "/api/publishers", {"name": "Matrix press {unique}"}),
     Row("processing", READ, "GET", "/api/processing-items"),
     Row("processing", READ, "GET", "/api/processing-items/{item}/pdf"),  # streams the uploaded object
+    Row("processing", READ, "GET", "/api/processing-items/{item}/thumbnail", allowed=(404,)),  # no PDF page to render
     # ``{ready}`` is a ready item uploaded just before each request, so every permitted caller imports one.
     Row("processing", EDIT, "POST", "/api/processing-items/import", {"item_ids": ["{ready}"]}, verify="imported"),
     Row("search", READ, "GET", "/api/search?q=matrix"),
@@ -166,7 +171,8 @@ _NOT_FAMILIES = frozenset({"__init__", "setup", "session", "common", "health", "
 # Families with no mutating route. A saved remote image is written only by a
 # read (``GET /api/remote-images`` fills it, as the portrait route does).
 # A reading place is a write that every member has the right to.
-_READ_ONLY = frozenset({"reading_places", "search", "remote_images", "deployment", "pdfs", "thumbnails", "research_graph"})
+_READ_ONLY = frozenset({"reading_places", "search", "remote_images", "deployment", "pdfs", "thumbnails", "research_graph",
+                        "notes"})
 
 
 class AuthorizationMatrixTests(HttpAuthTestCase):

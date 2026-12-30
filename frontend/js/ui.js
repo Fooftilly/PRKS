@@ -36,6 +36,7 @@ const PRKS_MODAL_UNSAVED_CONFIRM_IDS = new Set([
     'role-modal',
     'playlist-modal',
     'saved-view-modal',
+    'link-records-modal',
 ]);
 
 function prksGetModalBaselineStore() {
@@ -5321,10 +5322,17 @@ function prksWorkPanelViewShellHtml(work, parts) {
         </div>
         <details class="doc-meta-card work-details-advanced">
             <summary>${escapeHtml(prksI18n.t('work.panel.more'))}</summary>
+            ${prksPdfDownloadButtonHtml(work)}
             <button type="button" class="prks-btn prks-btn--secondary merge-work-btn" title="${escapeHtml(prksI18n.t('work.panel.mergeTitle'))}">${escapeHtml(prksI18n.t('work.panel.merge'))}</button>
             <button type="button" class="prks-btn prks-btn--quiet-danger delete-work-btn" title="${escapeHtml(prksI18n.t('work.panel.deleteTitle'))}">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.delete'))}</button>
         </details>
     `;
+}
+
+/** A file on the server is all it needs, so a Reader has it too. */
+function prksPdfDownloadButtonHtml(work) {
+    if (!work.file_path || work.source_kind !== 'pdf') return '';
+    return `<button type="button" class="prks-btn prks-btn--secondary download-pdf-btn" title="${escapeHtml(prksI18n.t('pdfDownload.openTitle'))}">${prksIcon('download', { size: 'sm' })} ${escapeHtml(prksI18n.t('pdfDownload.open'))}</button>`;
 }
 
 /** The line under the Folder card: status, type, Folder and counts. */
@@ -5461,6 +5469,7 @@ function renderWorkMetaTab(work, mode = 'view') {
         </div>
         <details class="doc-meta-card work-details-advanced">
             <summary>${escapeHtml(prksI18n.t('work.panel.more'))}</summary>
+            ${prksPdfDownloadButtonHtml(work)}
             <button type="button" class="prks-btn prks-btn--secondary merge-work-btn" title="${escapeHtml(prksI18n.t('work.panel.mergeTitle'))}">${escapeHtml(prksI18n.t('work.panel.merge'))}</button>
             <button type="button" class="prks-btn prks-btn--quiet-danger delete-work-btn" title="${escapeHtml(prksI18n.t('work.panel.deleteTitle'))}">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.delete'))}</button>
         </details>

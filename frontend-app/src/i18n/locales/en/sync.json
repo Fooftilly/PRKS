@@ -11,6 +11,8 @@
   "field": {
     "videoSource": "Video source",
     "researchNotes": "Research notes",
+    "noteTitle": "Title of a note",
+    "noteText": "Text of a note",
     "reminders": "Reminders"
   },
   "count": {
@@ -36,6 +38,8 @@
     "fileIn": "File in {{where}}",
     "removeFromFolder": "Remove from its folder",
     "createPosition": "Create position \"{{name}}\"",
+    "createNote": "Create note \"{{name}}\"",
+    "createNoteUnnamed": "Create a note without a title",
     "createPassage": "Save passage \"{{quote}}\"",
     "passageTitle": "Passage title",
     "createArgument": "Create argument \"{{name}}\" with {{sources}} and {{targets}}",
@@ -73,6 +77,8 @@
     "deleteFolderUnnamed": "Delete a folder",
     "deletePosition": "Delete position \"{{name}}\"",
     "deletePositionUnnamed": "Delete a position",
+    "deleteNote": "Delete note \"{{name}}\"",
+    "deleteNoteUnnamed": "Delete a note",
     "deletePassage": "Delete passage \"{{name}}\"",
     "deletePassageUnnamed": "Delete a passage",
     "deleteArgument": "Delete argument or stance \"{{name}}\"",
@@ -169,6 +175,7 @@
     "sourcesChanged": "Its ordered source list changed somewhere else; server revision is {{revision}}.",
     "targetsChanged": "Its ordered Position-and-Argument target list changed somewhere else; server revision is {{revision}}.",
     "researchNotesChanged": "Research notes changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
+    "noteTextChanged": "The note changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
     "remindersChanged": "Reminders changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
     "relationshipPresent": "The server already has this relationship.",
     "relationshipAbsent": "The server does not have this relationship.",

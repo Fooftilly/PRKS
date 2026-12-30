@@ -63,10 +63,13 @@ ROUTES = (
         "searchWorks", "Search the Works by keywords, Tag, author or publisher", "works",
         {200: ok(list[SearchResult], "The matching Work summaries (no ETag)."),
          400: error("The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a "
-                    "word of more than 50 parts (QUERY_TOO_COMPLEX).")},
+                    "word of more than 50 parts, or more than 12 bangs (QUERY_TOO_COMPLEX).")},
         params=(_filter("q", "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and "
                              "50 parts split at punctuation in one word. Words in quotation marks (``\"…\"``, "
-                             "``“…”``, ``„…“``, ``«…»``) are found only as this phrase."), _filter("tag", "A Tag name."),
+                             "``“…”``, ``„…“``, ``«…»``) are found only as this phrase. A bang limits the "
+                             "search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, "
+                             "``!j`` journal, ``!t`` tag, ``!n`` notes, ``!pdf`` text of the PDF, ``!s`` status, "
+                             "``!type`` document type."), _filter("tag", "A Tag name."),
                 _filter("author", "An author name."), _filter("publisher", "A publisher name."),
                 Param("any", schema={"type": "string"},
                       description="``1``, ``true`` or ``yes``: OR one term across the filters and add "

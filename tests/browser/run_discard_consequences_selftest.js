@@ -27,9 +27,9 @@ const KINDS = ['work', 'work-metadata-state', 'work-source-state', 'work-tag-opt
     'work-annotations-snapshot', 'work-folder-state', 'work-playlist-state', 'folder', 'folder-state',
     'folder-tag-options', 'position', 'position-state', 'concept', 'concept-state', 'playlist',
     'playlist-state', 'argument', 'argument-state', 'person', 'person-group', 'person-group-state',
-    'research-graph-core', 'research-graph-people', 'project', 'project-index'];
+    'research-graph-core', 'research-graph-people', 'project', 'project-index', 'note'];
 const LISTS = ['folders:index', 'positions:index', 'concepts:index', 'arguments:index', 'people:index',
-    'tags:index', 'person-groups:index', 'playlists:index', 'works-browse:index'];
+    'tags:index', 'person-groups:index', 'playlists:index', 'works-browse:index', 'notes:index'];
 
 const own = kinds => kinds.map(kind => kind + ':' + ID);
 /* A domain sweep drops every entity of its kinds, not only the operation's. */
@@ -82,6 +82,7 @@ const EXPECTED = {
     CREATE_POSITION: RULES.position, SET_POSITION_FIELD: RULES.position, DELETE_POSITION: RULES.position,
     CREATE_ARGUMENT: RULES.argument, SET_ARGUMENT_FIELD: RULES.argument, SET_ARGUMENT_SOURCES: RULES.argument,
     SET_ARGUMENT_TARGETS: RULES.argument, DELETE_ARGUMENT: RULES.argument,
+    CREATE_NOTE: [], SET_NOTE_FIELD: own(['note']), DELETE_NOTE: [],
     CREATE_PASSAGE: RULES.passage, SET_PASSAGE_FIELDS: RULES.passage, DELETE_PASSAGE: RULES.passage,
 };
 for (const name of PRKS_LOCAL_OPERATION_TYPES) {
