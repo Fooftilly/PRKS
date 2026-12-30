@@ -139,6 +139,11 @@ const working = shallowRef<LiveText | null>(null)
 const canEdit = computed(() => !readOnly.value)
 const locked = computed(() => busy.value || !connected.value)
 
+/** The copy for offline use still has the pages from before the change. */
+function dropOlderCopy(): void {
+  window.prksOfflineMarkEntityChanged?.('work', props.workId, { refill: true })
+}
+
 async function change(run: () => Promise<PicturePage[]>, explain: (error: unknown) => LiveText): Promise<boolean> {
   if (locked.value) return false
   busy.value = true
@@ -146,6 +151,7 @@ async function change(run: () => Promise<PicturePage[]>, explain: (error: unknow
   unread.value = false
   try {
     putPages(props.workId, await run())
+    dropOlderCopy()
     coverChanged(props.workId)
     window.prksMarkWorksBrowseChanged?.()
     return true
@@ -154,6 +160,7 @@ async function change(run: () => Promise<PicturePage[]>, explain: (error: unknow
       if (error.now.length) putPages(props.workId, error.now)
       failure.value = () => t('pictures.changed')
     } else if (error instanceof PagesNotRead) {
+      dropOlderCopy()
       unread.value = true
       failure.value = () => t('pictures.notRead')
     } else failure.value = explain(error)

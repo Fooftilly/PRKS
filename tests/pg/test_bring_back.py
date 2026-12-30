@@ -117,6 +117,7 @@ class BringBackTests(EveryTableRoundTripTests):
                     "prks.time_marks", "prks.transcripts")
         advanced = {**dict.fromkeys(projects, ("revision",)), "prks.asset_page_labels": ("revision",),
                     "prks.picture_pages": ("updated_at",),
+                    "prks.recordings": ("changed_at",),
                     "prks.assets": ("canonical_annotation_set_revision", "materialized_pdf_annotation_revision")}
         for table in tables.BACKUP_CONTENT_TABLES:
             if table in _NOT_CARRIED:

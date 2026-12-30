@@ -88,8 +88,11 @@ describe('the page of a source of pictures', () => {
 
   it('orders, turns and deletes pages', async () => {
     vi.stubGlobal('prksConfirmDestructive', vi.fn(async () => true))
+    const drop = vi.fn()
+    vi.stubGlobal('prksOfflineMarkEntityChanged', drop)
     const pane = await show()
     await press(pane, '[data-turn-left]')
+    expect(drop.mock.calls).toEqual([['work', pane.props('workId'), { refill: true }]])
     expect(arranged()).toEqual([{
       base: ['A', 'B', 'C'].map((id) => ({ asset_id: id, turn: 0 })),
       pages: [{ asset_id: 'A', turn: 270 }, { asset_id: 'B', turn: 0 }, { asset_id: 'C', turn: 0 }],

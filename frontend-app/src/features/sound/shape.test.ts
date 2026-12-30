@@ -70,13 +70,13 @@ describe('reading a recording', () => {
     const sent: unknown[] = []
     vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
       sent.push(JSON.parse(String(init.body)))
-      return new Response('{"status":"ok"}', { headers: { 'Content-Type': 'application/json' } })
+      return new Response('{"changed":7}', { headers: { 'Content-Type': 'application/json' } })
     })
-    const recording = { url: '/sound', format: 'mp3', content_type: 'audio/mpeg', byte_size: 1, duration_ms: null, bars: null, marks: [] }
-    await expect(measure({ assetId: 'AS-1', recording } as unknown as Parameters<typeof measure>[0], new AbortController().signal))
+    const recording = { url: '/sound', format: 'mp3', content_type: 'audio/mpeg', byte_size: 1, duration_ms: null, bars: null, marks: [], changed: 0 }
+    await expect(measure({ workId: 'W-1', assetId: 'AS-1', recording } as unknown as Parameters<typeof measure>[0], new AbortController().signal))
       .rejects.toThrow('could not be loaded')
     expect(sent).toEqual([{ duration_ms: 60_000, bars: null }])
-    expect(recording.duration_ms).toBe(60_000)
+    expect(recording).toMatchObject({ duration_ms: 60_000, changed: 7 })
   })
 
   it('hears a speaker who is on the second channel only', async () => {

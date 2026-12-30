@@ -746,13 +746,13 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "PUT /api/assets/{asset_id}/marks/{mark_id}": {
         "path.asset_id": (404, "Recording not found"), "path.mark_id": (409, "MARK_CHANGED")},
     "DELETE /api/assets/{asset_id}/marks/{mark_id}": {
-        "path.asset_id": (404, "Recording not found"), "path.mark_id": (200, "ok")},
+        "path.asset_id": (404, "Recording not found"), "path.mark_id": (200, None)},
     "GET /api/assets/{asset_id}/transcripts/{transcript_id}": {
         "path.asset_id": (404, "Transcript not found"), "path.transcript_id": (404, "Transcript not found")},
     "PUT /api/assets/{asset_id}/transcripts/{transcript_id}": {
         "path.asset_id": (404, "Recording not found"), "path.transcript_id": (409, "TRANSCRIPT_CHANGED")},
     "DELETE /api/assets/{asset_id}/transcripts/{transcript_id}": {
-        "path.asset_id": (404, "Recording not found"), "path.transcript_id": (200, "ok")},
+        "path.asset_id": (404, "Recording not found"), "path.transcript_id": (200, None)},
     "GET /api/assets/{asset_id}/picture": {"path.asset_id": (404, "Picture not found")},
     "GET /api/assets/{asset_id}/picture/small": {"path.asset_id": (404, "Picture not found")},
     "GET /api/assets/{asset_id}/picture/{level}/{column}/{row}": {"path.asset_id": (404, "Picture not found")},
