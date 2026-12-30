@@ -136,18 +136,20 @@ WHERE s.library_id = %(library_id)s
 
 # -- text ----------------------------------------------------------------------------------
 
-# The PDFs and the sound files after the cursor, and whether each is read again: a PDF that lacks this
-# extractor's row for its current bytes, and every sound file with a transcript or a row, because the
-# bytes do not tell that a transcript changed.
+# The PDFs, sound files and pictures after the cursor, and whether each is read again: a PDF that lacks this
+# extractor's row for its current bytes, and every other file with a written text or a row, because the
+# bytes do not tell that a text changed. The first picture has the row for the texts of all.
 _ASSETS_AFTER: LiteralString = """
 SELECT a.id,
-       a.kind = 'media_file' OR NOT EXISTS (SELECT 1 FROM derived.asset_text t
+       a.kind <> 'managed_file' OR NOT EXISTS (SELECT 1 FROM derived.asset_text t
                    WHERE t.library_id = a.library_id AND t.asset_id = a.id
                      AND """ + search_text.CURRENT_ROW + """) AS extract
 FROM prks.assets a
 WHERE a.library_id = %(library_id)s AND a.storage_locator IS NOT NULL AND a.content_sha256 IS NOT NULL
-  AND (a.kind = 'managed_file' OR (a.kind = 'media_file' AND (
+  AND (a.kind = 'managed_file' OR (a.kind IN ('media_file', 'picture_file') AND (
     EXISTS (SELECT 1 FROM prks.transcripts s WHERE s.library_id = a.library_id AND s.asset_id = a.id)
+    OR EXISTS (SELECT 1 FROM prks.picture_texts s JOIN prks.assets o ON o.library_id = s.library_id AND o.id = s.asset_id
+               WHERE s.library_id = a.library_id AND o.manifestation_id = a.manifestation_id)
     OR EXISTS (SELECT 1 FROM derived.asset_text s WHERE s.library_id = a.library_id AND s.asset_id = a.id))))
   AND (%(after)s::text IS NULL OR a.id COLLATE "C" > %(after)s::text)
 ORDER BY a.id COLLATE "C"

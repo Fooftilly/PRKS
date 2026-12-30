@@ -3934,6 +3934,158 @@
       },
       "row_security": true
     },
+    "prks.picture_regions": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "asset_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "number",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "name": "shape",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "points",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "name": "color",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "comment",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "1",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "picture_regions_asset_fkey": "FOREIGN KEY (library_id, asset_id) REFERENCES prks.assets(library_id, id) ON DELETE CASCADE",
+        "picture_regions_asset_id_not_null": "NOT NULL asset_id",
+        "picture_regions_check": "CHECK (\nCASE\n    WHEN jsonb_typeof(points) <> 'array'::text THEN false\n    WHEN shape = 'rect'::text THEN jsonb_array_length(points) = 4\n    ELSE jsonb_array_length(points) >= 6 AND jsonb_array_length(points) <= 1000 AND (jsonb_array_length(points) % 2) = 0\nEND)",
+        "picture_regions_color_check": "CHECK (color ~ '^#[0-9a-f]{6}$'::text)",
+        "picture_regions_color_not_null": "NOT NULL color",
+        "picture_regions_comment_check": "CHECK (char_length(comment) <= 5000 AND comment !~ '[\\x01-\\x09\\x0b-\\x1f\\x7f]'::text)",
+        "picture_regions_comment_not_null": "NOT NULL comment",
+        "picture_regions_id_check": "CHECK (id ~ '^RG-[0-9A-F]{32}$'::text)",
+        "picture_regions_id_not_null": "NOT NULL id",
+        "picture_regions_library_id_not_null": "NOT NULL library_id",
+        "picture_regions_number_check": "CHECK (number > 0)",
+        "picture_regions_number_key": "UNIQUE (asset_id, number)",
+        "picture_regions_number_not_null": "NOT NULL number",
+        "picture_regions_pkey": "PRIMARY KEY (id)",
+        "picture_regions_points_not_null": "NOT NULL points",
+        "picture_regions_revision_check": "CHECK (revision > 0)",
+        "picture_regions_revision_not_null": "NOT NULL revision",
+        "picture_regions_shape_check": "CHECK (shape = ANY (ARRAY['rect'::text, 'free'::text]))",
+        "picture_regions_shape_not_null": "NOT NULL shape",
+        "picture_regions_updated_at_not_null": "NOT NULL updated_at"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "picture_regions_asset": "CREATE INDEX picture_regions_asset ON prks.picture_regions USING btree (library_id, asset_id)",
+        "picture_regions_number_key": "CREATE UNIQUE INDEX picture_regions_number_key ON prks.picture_regions USING btree (asset_id, number)",
+        "picture_regions_pkey": "CREATE UNIQUE INDEX picture_regions_pkey ON prks.picture_regions USING btree (id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.picture_texts": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "asset_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "text",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "1",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "picture_texts_asset_fkey": "FOREIGN KEY (library_id, asset_id) REFERENCES prks.assets(library_id, id) ON DELETE CASCADE",
+        "picture_texts_asset_id_not_null": "NOT NULL asset_id",
+        "picture_texts_library_id_not_null": "NOT NULL library_id",
+        "picture_texts_pkey": "PRIMARY KEY (asset_id)",
+        "picture_texts_revision_check": "CHECK (revision > 0)",
+        "picture_texts_revision_not_null": "NOT NULL revision",
+        "picture_texts_text_check": "CHECK (char_length(text) <= 100000 AND text !~ '[\\x01-\\x08\\x0b-\\x1f\\x7f]'::text)",
+        "picture_texts_text_not_null": "NOT NULL text",
+        "picture_texts_updated_at_not_null": "NOT NULL updated_at"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "picture_texts_library": "CREATE INDEX picture_texts_library ON prks.picture_texts USING btree (library_id, asset_id)",
+        "picture_texts_pkey": "CREATE UNIQUE INDEX picture_texts_pkey ON prks.picture_texts USING btree (asset_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
     "prks.player_sites": {
       "columns": [
         {

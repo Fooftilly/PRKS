@@ -614,6 +614,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/regions/{region_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                region_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark a region of a picture, or change one
+         * @description The client makes the id of a region: `RG-` and 32 hexadecimal digits.
+         */
+        put: operations["putPictureRegion"];
+        post?: never;
+        /** Delete a region of a picture; deleting it again changes nothing */
+        delete: operations["deletePictureRegion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{asset_id}/transcription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Keep the text that a user typed from a picture */
+        put: operations["putPictureTranscription"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{asset_id}/transcripts/{transcript_id}": {
         parameters: {
             query?: never;
@@ -3493,6 +3536,25 @@ export interface paths {
         };
         /** A card-sized render of a page of the Work's PDF or pictures */
         get: operations["getWorkThumbnail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{work_id}/transcriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /** The texts that users typed from the pages of a source of pictures */
+        get: operations["listPictureTranscriptions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7028,6 +7090,22 @@ export interface components {
             /** Error */
             error: string;
         };
+        /** @description What a user typed from one page. */
+        PageTranscription: {
+            /** Asset Id */
+            asset_id: string;
+            /** Revision */
+            revision: number;
+            /** Text */
+            text: string;
+        };
+        PageTranscriptions: {
+            /**
+             * Transcriptions
+             * @description In the order of the pages. A page without a text has none.
+             */
+            transcriptions: components["schemas"]["PageTranscription"][];
+        };
         /**
          * @description A quotation anchored to one place in one file.
          *
@@ -8177,6 +8255,11 @@ export interface components {
             /** Byte Size */
             byte_size: number;
             /**
+             * Changed
+             * @description When the page got its place, or something on it changed, in microseconds. Of two answers for one Work, the one with the newest page is the newer one.
+             */
+            changed: number;
+            /**
              * Format
              * @enum {string}
              */
@@ -8186,11 +8269,13 @@ export interface components {
              * @description The name that the file had where it came from.
              */
             name: string;
+            /** Regions */
+            regions: components["schemas"]["PictureRegion"][];
             /**
-             * Placed
-             * @description When the page got its place, in microseconds. Of two answers for one Work, the one with the newest page is the newer one.
+             * Transcription Revision
+             * @description The revision of the text that a user typed from the page; 0 before the first.
              */
-            placed: number;
+            transcription_revision: number;
             /**
              * Turn
              * @description Degrees to the right, after what the file itself says.
@@ -8231,6 +8316,35 @@ export interface components {
              * @description The pages in their new order. A page of ``base`` that is not here is deleted with its file.
              */
             pages: components["schemas"]["PageArrangement"][];
+        };
+        /** @description A marked part of a picture. */
+        PictureRegion: {
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "#ffcd45" | "#86efac" | "#93c5fd" | "#f9a8d4" | "#fdba74" | "#c4b5fd" | "#5eead4" | "#fca5a5" | "#d9f99d" | "#cbd5e1";
+            /** Comment */
+            comment: string;
+            /** Id */
+            id: string;
+            /**
+             * Number
+             * @description The number on the page. It never changes.
+             */
+            number: number;
+            /**
+             * Points
+             * @description x and y in turn, as parts of the width and the height of the upright picture before the turn of its page. A ``rect`` has its upper left and its lower right corner, a ``free`` shape at least three points.
+             */
+            points: number[];
+            /** Revision */
+            revision: number;
+            /**
+             * Shape
+             * @enum {string}
+             */
+            shape: "rect" | "free";
         };
         /** @description What a viewer needs to ask for the tiles of a picture. */
         PictureSize: {
@@ -9906,6 +10020,47 @@ export interface components {
              */
             trusted?: boolean | null;
         };
+        /** @description The region is not at that revision, or the picture has no room for it. ``pages`` is what the source has now. */
+        RegionConflict: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "REGION_CHANGED" | "TOO_MANY_REGIONS";
+            /** Error */
+            error: string;
+            /**
+             * Pages
+             * @description Left out for `TOO_MANY_REGIONS`.
+             * @default null
+             */
+            pages?: components["schemas"]["PicturePage"][] | null;
+        };
+        /** @description PUT /api/assets/{id}/regions/{id}. */
+        RegionDraft: {
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "#ffcd45" | "#86efac" | "#93c5fd" | "#f9a8d4" | "#fdba74" | "#c4b5fd" | "#5eead4" | "#fca5a5" | "#d9f99d" | "#cbd5e1";
+            /** Comment */
+            comment: string;
+            /**
+             * Points
+             * @description x and y in turn, as parts of the width and the height of the upright picture before the turn of its page. A ``rect`` has its upper left and its lower right corner, a ``free`` shape at least three points.
+             */
+            points: number[];
+            /**
+             * Revision
+             * @description The revision of the region that this one replaces, or null for a new region.
+             */
+            revision: number | null;
+            /**
+             * Shape
+             * @enum {string}
+             */
+            shape: "rect" | "free";
+        };
         RenamePasskeyRequest: {
             /**
              * Name
@@ -10157,10 +10312,10 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "copy_place";
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "transcription" | "copy_place";
             /**
              * Text
-             * @description The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``.
+             * @description The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript`` and ``transcription``.
              */
             text: string | null;
         };
@@ -10991,6 +11146,32 @@ export interface components {
              * @default null
              */
             end_ms?: number | null;
+            /** Text */
+            text: string;
+        };
+        /** @description Another text came first. ``text`` and ``revision`` are that one. */
+        TranscriptionConflict: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "TRANSCRIPTION_CHANGED";
+            /** Error */
+            error: string;
+            /** Pages */
+            pages: components["schemas"]["PicturePage"][];
+            /** Revision */
+            revision: number;
+            /** Text */
+            text: string;
+        };
+        /** @description PUT /api/assets/{id}/transcription. */
+        TranscriptionDraft: {
+            /**
+             * Revision
+             * @description The revision of the text that this one replaces; 0 before the first.
+             */
+            revision: number;
             /** Text */
             text: string;
         };
@@ -12274,6 +12455,8 @@ export type PageLabels = components['schemas']['PageLabels'];
 export type PageLabelsRefused = components['schemas']['PageLabelsRefused'];
 export type PageLabelsSaveRequest = components['schemas']['PageLabelsSaveRequest'];
 export type PageLabelsStale = components['schemas']['PageLabelsStale'];
+export type PageTranscription = components['schemas']['PageTranscription'];
+export type PageTranscriptions = components['schemas']['PageTranscriptions'];
 export type Passage = components['schemas']['Passage'];
 export type PassageCreateRequest = components['schemas']['PassageCreateRequest'];
 export type PassageDeleted = components['schemas']['PassageDeleted'];
@@ -12330,6 +12513,7 @@ export type PicturePage = components['schemas']['PicturePage'];
 export type PicturePages = components['schemas']['PicturePages'];
 export type PicturePagesConflict = components['schemas']['PicturePagesConflict'];
 export type PicturePagesRequest = components['schemas']['PicturePagesRequest'];
+export type PictureRegion = components['schemas']['PictureRegion'];
 export type PictureSize = components['schemas']['PictureSize'];
 export type PlayerSite = components['schemas']['PlayerSite'];
 export type PlayerSiteAddRequest = components['schemas']['PlayerSiteAddRequest'];
@@ -12408,6 +12592,8 @@ export type RecordingMeasureRequest = components['schemas']['RecordingMeasureReq
 export type RecordingState = components['schemas']['RecordingState'];
 export type RecoveryCodes = components['schemas']['RecoveryCodes'];
 export type RecoverySignInRequest = components['schemas']['RecoverySignInRequest'];
+export type RegionConflict = components['schemas']['RegionConflict'];
+export type RegionDraft = components['schemas']['RegionDraft'];
 export type RenamePasskeyRequest = components['schemas']['RenamePasskeyRequest'];
 export type RequestOutcome = components['schemas']['RequestOutcome'];
 export type ResearchGraph = components['schemas']['ResearchGraph'];
@@ -12477,6 +12663,8 @@ export type TimeMarkRequest = components['schemas']['TimeMarkRequest'];
 export type Transcript = components['schemas']['Transcript'];
 export type TranscriptConflict = components['schemas']['TranscriptConflict'];
 export type TranscriptCue = components['schemas']['TranscriptCue'];
+export type TranscriptionConflict = components['schemas']['TranscriptionConflict'];
+export type TranscriptionDraft = components['schemas']['TranscriptionDraft'];
 export type TranscriptName = components['schemas']['TranscriptName'];
 export type TranscriptRequest = components['schemas']['TranscriptRequest'];
 export type Verdict = components['schemas']['Verdict'];
@@ -14849,6 +15037,190 @@ export interface operations {
                 };
             };
             409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    putPictureRegion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+                region_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegionDraft"];
+            };
+        };
+        responses: {
+            /** @description The pages as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PicturePages"];
+                };
+            };
+            /** @description The id or a field is not valid. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such picture. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Another write came first (`REGION_CHANGED`), or the picture has too many regions (`TOO_MANY_REGIONS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegionConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    deletePictureRegion: {
+        parameters: {
+            query: {
+                /** @description The revision that the client shows. */
+                revision: string;
+            };
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+                region_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pages as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PicturePages"];
+                };
+            };
+            /** @description The revision is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such picture. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The region was changed since that revision. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegionConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    putPictureTranscription: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TranscriptionDraft"];
+            };
+        };
+        responses: {
+            /** @description The pages as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PicturePages"];
+                };
+            };
+            /** @description The text or the revision is not valid. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such picture. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Another text came first. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptionConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
@@ -24715,6 +25087,40 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listPictureTranscriptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The texts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageTranscriptions"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such Work. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
             503: components["responses"]["Unavailable"];
