@@ -1222,6 +1222,7 @@
     /** What a new Work without a file names beside the fields every new Work has. */
     const WORK_REFERENCE_FIELDS = Object.freeze([
         'publisher', 'location', 'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi',
+        'copy_kind', 'copy_place', 'borrowed_until',
     ]);
 
     /** @type {Readonly<Record<string, Readonly<Record<string, PrksFieldRule>>>>} */
@@ -1249,6 +1250,7 @@
             credit_name: rawBytesRule(500), private_notes: bytesRule(64 * 1024),
             publisher: charsRule(500), location: charsRule(500), edition: charsRule(200), journal: charsRule(500),
             volume: charsRule(100), issue: charsRule(100), pages: charsRule(200), isbn: charsRule(100), doi: charsRule(500),
+            copy_place: charsRule(200),
         },
     });
     /** @type {Readonly<Record<string, string>>} */

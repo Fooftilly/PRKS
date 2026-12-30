@@ -317,6 +317,7 @@ interface PrksClassicGlobals {
   prksReleaseResearchGraph?: (owner: object) => void
   prksMarkProcessingImportChanged?: () => void
   prksParsePublishedDateInput?: (raw: string) => string
+  prksFormatPublishedForDisplay?: (stored: unknown) => string
   prksShowInlineComboboxResults?: (input: HTMLElement, results: HTMLElement) => void
   prksShortcutLetter?: (event: KeyboardEvent) => string
   prksBindComboboxKeys?: (
@@ -1341,6 +1342,10 @@ interface PrksVendorGlobals {
   CSL?: unknown
   /** `frontend/vendor/idb/idb.min.js`, loaded before `editor-recovery.js`. */
   idb?: import('./src/lifecycle/editor-recovery/store').IdbApi
+  /** `frontend/vendor/barcode-detector/`, loaded by `features/scan/reader.ts` where the browser has no reader of its own. */
+  BarcodeDetectionAPI?: import('./src/features/scan/reader').VendoredReader
+  /** Built into some browsers, missing from the DOM types. */
+  BarcodeDetector?: import('./src/features/scan/reader').DetectorClass
 }
 
 interface Window extends PrksClassicGlobals, PrksVueGlobals, PrksVendorGlobals {}

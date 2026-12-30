@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict
 
+from backend.domain.works.paper import COPY_KINDS
+
 
 class SavedViewError(ValueError):
     """Controlled Saved View failure. http_status is 400, 404, or 409; ``code`` is stable when set."""
@@ -57,7 +59,7 @@ def normalize_saved_view_name(raw) -> str:
 def normalize_saved_view_search(search) -> Dict[str, str]:
     if not isinstance(search, dict):
         raise SavedViewError("Search definition is required.")
-    for key in ("mode", "q", "tag", "author", "publisher"):
+    for key in ("mode", "q", "tag", "author", "publisher", "copy_kind", "copy_place"):
         if key not in search:
             raise SavedViewError("Search definition is incomplete.")
     mode_raw = search.get("mode")
@@ -82,14 +84,20 @@ def normalize_saved_view_search(search) -> Dict[str, str]:
     tag = _field("tag", PRKS_SAVED_VIEW_FIELD_MAX)
     author = _field("author", PRKS_SAVED_VIEW_FIELD_MAX)
     publisher = _field("publisher", PRKS_SAVED_VIEW_FIELD_MAX)
+    place = _field("copy_place", PRKS_SAVED_VIEW_FIELD_MAX)
+    copy = _field("copy_kind", PRKS_SAVED_VIEW_FIELD_MAX)
+    if copy not in COPY_KINDS:
+        raise SavedViewError("Invalid copy filter.")
+    if place and not copy:
+        raise SavedViewError("A place needs the on-paper filter.")
     if mode == "all":
-        if not q or tag or author or publisher:
+        if not q or tag or author or publisher or copy:
             raise SavedViewError("All-fields views require a query and no other filters.")
     elif mode == "advanced":
         if tag:
             raise SavedViewError("Advanced views cannot include a tag.")
-        if not (q or author or publisher):
-            raise SavedViewError("Advanced views require keywords, author, or publisher.")
+        if not (q or author or publisher or copy):
+            raise SavedViewError("Advanced views require keywords, author, publisher, or files on paper.")
     else:
         if not tag or q:
             raise SavedViewError("Tag views require a tag and no keyword query.")
@@ -99,6 +107,8 @@ def normalize_saved_view_search(search) -> Dict[str, str]:
         "tag": tag,
         "author": author,
         "publisher": publisher,
+        "copy_kind": copy,
+        "copy_place": place,
     }
 
 
@@ -112,6 +122,8 @@ def saved_view_api_row(row: dict) -> Dict[str, Any]:
             "tag": row["search_tag"],
             "author": row["search_author"],
             "publisher": row["search_publisher"],
+            "copy_kind": row["search_copy_kind"],
+            "copy_place": row["search_copy_place"],
         },
         "revision": int(row["revision"]),
         "created_at": row["created_at"],

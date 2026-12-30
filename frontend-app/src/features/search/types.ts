@@ -6,13 +6,21 @@
  * Rows are the coordinator's already-effective server results, not a second Work store.
  */
 
+/** `paper` finds only the files on paper; '' does not filter. */
+export type CopyKind = '' | 'paper'
+
 export interface SearchRequest {
   readonly q: string
   readonly tag: string
   readonly author: string
   readonly publisher: string
+  readonly copy_kind: CopyKind
+  readonly copy_place: string
   readonly any: boolean
 }
+
+/** One criterion of a submitted search. Without `copy_kind` there is no place. */
+export type SearchCriterion = 'q' | 'author' | 'publisher' | 'copy_kind' | 'copy_place'
 
 /** The Saved View a search was opened from, at the revision that was opened (null: not known). */
 export interface SearchSource {
@@ -49,4 +57,6 @@ export interface SearchFormDraft {
   readonly q: string
   readonly author: string
   readonly publisher: string
+  readonly copy_kind: CopyKind
+  readonly copy_place: string
 }

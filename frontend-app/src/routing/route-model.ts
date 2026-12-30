@@ -266,6 +266,8 @@ export interface SearchRouteParams {
   readonly tag: string
   readonly author: string
   readonly publisher: string
+  readonly copy_kind: string
+  readonly copy_place: string
   readonly any: string
   /** The Saved View this search was opened from. It is not a criterion. */
   readonly view: string
@@ -416,7 +418,9 @@ function queryParams(query: string): URLSearchParams | null {
 }
 
 function parseSearchParams(query: string): SearchRouteParams {
-  const empty: SearchRouteParams = { q: '', tag: '', author: '', publisher: '', any: '', view: '', rev: '' }
+  const empty: SearchRouteParams = {
+    q: '', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '', any: '', view: '', rev: '',
+  }
   if (!query) return empty
   const usp = queryParams(query)
   if (!usp) return empty
@@ -425,6 +429,8 @@ function parseSearchParams(query: string): SearchRouteParams {
     tag: usp.get('tag') || '',
     author: usp.get('author') || '',
     publisher: usp.get('publisher') || '',
+    copy_kind: usp.get('copy_kind') || '',
+    copy_place: usp.get('copy_place') || '',
     any: usp.get('any') || '',
     view: usp.get('view') || '',
     rev: usp.get('rev') || '',

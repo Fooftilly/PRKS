@@ -1,16 +1,16 @@
 import { t } from '../../../i18n'
-import { REFERENCE_FIELDS, type DurableWorkFields, type RoleLink, type VideoMeta } from './runtime'
+import { PUBLICATION_FIELDS, type DurableWorkFields, type RoleLink, type VideoMeta } from './runtime'
 import type { NewPerson } from '../person-options'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 import { PrksApiError } from '../../../api/http'
 import { PdfCreatedWithOtherDetails, pdfKeptAfter, type PdfUploadKeys } from '../../../api/works-create'
 import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
-/** `reference`: a file known by its DOI or ISBN, without a PDF. */
-export type SourceKind = 'pdf' | 'video' | 'reference'
+/** `reference`: a file known by its DOI or ISBN, without a PDF. `paper`: one that stands on a shelf. */
+export type SourceKind = 'pdf' | 'video' | 'reference' | 'paper'
 
 /** Fields with an inline error under them. */
-export type NewFileField = 'file' | 'videoUrl' | 'title' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist'
+export type NewFileField = 'file' | 'videoUrl' | 'title' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist' | 'borrowed'
 
 export const CHOOSE_PDF = (): string => t('createForms.newFile.error.choosePdf')
 export const BAD_PDF_READ = (): string => t('createForms.newFile.error.badPdfRead')
@@ -86,6 +86,9 @@ export interface NewFileDraft {
   pages: string
   isbn: string
   doi: string
+  /** Read for `paper` only. */
+  copyPlace: string
+  borrowedUntil: string
   roles: DraftRole[]
   tags: Array<{ id: string; name: string }>
 }
@@ -146,7 +149,9 @@ export function validateDraft(
   if (draft.kind === 'video' && !deps.isValidYoutubeUrl(draft.videoUrl.trim())) {
     errors.push(['videoUrl', BAD_YOUTUBE_URL()])
   }
-  if (draft.kind === 'reference' && !draft.title.trim()) errors.push(['title', TITLE_MISSING()])
+  const borrowed = draft.borrowedUntil.trim()
+  if (draft.kind === 'paper' && borrowed && !deps.parseDate(borrowed)) errors.push(['borrowed', BAD_DATE()])
+  if ((draft.kind === 'reference' || draft.kind === 'paper') && !draft.title.trim()) errors.push(['title', TITLE_MISSING()])
   if (!draft.folderCommitted) errors.push(['folder', FOLDER_NOT_PICKED()])
   // Like the Folder field: a typed person is a choice not yet made.
   if (draft.personSearch.trim()) errors.push(['people', PERSON_NOT_PICKED()])
@@ -322,7 +327,10 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
           thumb_url: '',
           source: null,
           playlist_id: '',
-          ...Object.fromEntries(REFERENCE_FIELDS.map((field) => [field, draft[field]])),
+          ...Object.fromEntries(PUBLICATION_FIELDS.map((field) => [field, draft[field]])),
+          ...(draft.kind === 'paper'
+            ? { copy_kind: 'paper', copy_place: draft.copyPlace.trim(), borrowed_until: deps.parseDate(draft.borrowedUntil.trim()) }
+            : {}),
         }
     const tags = draft.tags.filter((tag) => tag.id).map((tag) => ({ id: tag.id, name: tag.name || '' }))
     try {

@@ -33,7 +33,8 @@ _SQLITE_BIND = re.compile(r"[=(,]\s*\?(?![\w?|&])")
 class RegistryTests(unittest.TestCase):
     def test_the_synchronized_fields(self) -> None:
         self.assertEqual(sorted(meta.SYNCED_FIELDS),
-                         ["abstract", "author_text", "citation_style", "doc_type", "doi", "edition", "isbn",
+                         ["abstract", "author_text", "borrowed_until", "citation_style", "copy_kind", "copy_place",
+                          "doc_type", "doi", "edition", "isbn",
                           "issue", "journal", "location", "my_summary", "pages", "published_date",
                           "publisher", "source_url", "status", "thumb_page", "title",
                           "volume", "year"])
@@ -42,17 +43,17 @@ class RegistryTests(unittest.TestCase):
 
     def test_the_projection_map_names_every_dependency(self) -> None:
         self.assertEqual(sorted(meta.FIELD_PROJECTIONS),
-                         ["abstract", "author_text", "doc_type", "published_date",
+                         ["abstract", "author_text", "copy_kind", "doc_type", "published_date",
                           "publisher", "source_url", "status", "thumb_page", "title", "year"])
         self.assertEqual(meta.FIELD_PROJECTIONS["abstract"], ("works-browse",))
         self.assertEqual(meta.FIELD_PROJECTIONS["publisher"], ("works-browse", "recently-added"))
         for field in ("year", "published_date", "status", "author_text", "thumb_page",
-                      "doc_type", "title", "source_url"):
+                      "doc_type", "title", "source_url", "copy_kind"):
             self.assertEqual(meta.FIELD_PROJECTIONS[field], ("works-browse", "recent", "recently-added"), field)
 
     def test_embedded_summary_fields_are_named(self) -> None:
         self.assertEqual(sorted(meta.SUMMARY_FIELDS),
-                         ["author_text", "doc_type", "published_date", "publisher",
+                         ["author_text", "copy_kind", "doc_type", "published_date", "publisher",
                           "source_url", "status", "thumb_page", "title", "year"])
         self.assertEqual(meta.SUMMARY_ENTITY_KINDS, ("folder", "person", "playlist"))
         self.assertTrue(set(meta.SUMMARY_FIELDS) <= set(meta.SYNCED_FIELDS))
@@ -67,6 +68,12 @@ class RegistryTests(unittest.TestCase):
                          (64 * 1024, 64 * 1024, 64 * 1024, 1024 * 1024))
         self.assertEqual((meta.SYNCED_FIELDS["publisher"], meta.SYNCED_FIELDS["location"]), (500, 500))
         self.assertEqual(meta.FIELD_KIND_GUARDS, {"source_url": "video"})
+
+    def test_borrowed_until_is_a_real_day_or_nothing(self) -> None:
+        for value in ("", None, "2027-01-20", "2028-02-29"):
+            self.assertTrue(meta.is_valid_field_value("borrowed_until", value), value)
+        for value in ("20/01/2027", "2027-1-20", "2027-02-30", "2027-01-20 ", "next week", 20270120, "２０27-01-20"):
+            self.assertFalse(meta.is_valid_field_value("borrowed_until", value), value)
 
     def test_byte_limited_fields_count_utf8_bytes_and_small_ones_code_points(self) -> None:
         for field in ("author_text", "title"):

@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class SavedViewSearch(BaseModel):
-    """A saved search definition. All five keys are always present."""
+    """A saved search definition. All seven keys are always present."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -29,6 +29,8 @@ class SavedViewSearch(BaseModel):
     tag: str
     author: str
     publisher: str
+    copy_kind: Literal["", "paper"] = Field(description="`paper`: only the Works on paper.")
+    copy_place: str = Field(description="Where the paper copy is; needs `copy_kind`.")
 
 
 class SavedView(BaseModel):
@@ -48,7 +50,7 @@ class SavedView(BaseModel):
 class SavedViewSearchInput(BaseModel):
     """A search definition as the endpoint accepts it.
 
-    All five keys are required strings. Extra keys are ignored. ``mode`` is
+    All seven keys are required strings. Extra keys are ignored. ``mode`` is
     trimmed by the domain before it must be ``all``, ``advanced``, or ``tag``,
     so the schema types it as a string; the allowed values, field lengths,
     and mode/field combinations are domain refusals (400).
@@ -64,6 +66,8 @@ class SavedViewSearchInput(BaseModel):
     tag: str
     author: str
     publisher: str
+    copy_kind: str
+    copy_place: str
 
 
 class SavedViewCreateRequest(BaseModel):

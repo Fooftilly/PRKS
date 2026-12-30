@@ -15,7 +15,7 @@ from backend.domain.request_outcomes import RequestClosed, RequestKeyReused
 from tests.route_calls import call_route
 from tests.pg.test_saved_views import SavedViewTestCase
 
-_SEARCH = {"mode": "advanced", "q": "culture", "tag": "", "author": "Adorno", "publisher": ""}
+_SEARCH = {"mode": "advanced", "q": "culture", "tag": "", "author": "Adorno", "publisher": "", "copy_kind": "", "copy_place": ""}
 
 
 class TestSavedViewsApiController(SavedViewTestCase):

@@ -59,6 +59,10 @@ export const prksQueryKeys = {
     /** `target` is `<type>:<id>`. */
     of: (target: string) => ['note-mentions', 'of', target] as const,
   },
+  copyPlaces: {
+    all: () => ['copy-places'] as const,
+    list: () => ['copy-places', 'list'] as const,
+  },
   notes: {
     all: () => ['notes'] as const,
     list: () => ['notes', 'list'] as const,

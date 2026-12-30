@@ -60,8 +60,11 @@ function withPostPortParams(want) {
     if (!want || want.name !== 'search') return want;
     const query = want.hash.slice((want.hash + '?').indexOf('?') + 1);
     const usp = new URLSearchParams(query);
-    const added = { view: usp.get('view') || '', rev: usp.get('rev') || '' };
-    return Object.assign({}, want, { params: Object.assign({}, want.params, added) });
+    const value = name => usp.get(name) || '';
+    const { any, ...ported } = want.params;
+    return Object.assign({}, want, {
+        params: { ...ported, copy_kind: value('copy_kind'), copy_place: value('copy_place'), any, view: value('view'), rev: value('rev') },
+    });
 }
 
 function record(name, ok, detail) {

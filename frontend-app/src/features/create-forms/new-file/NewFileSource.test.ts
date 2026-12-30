@@ -30,17 +30,17 @@ describe('New File source', () => {
     const group = wrapper.get('[role="radiogroup"]')
     const radios = () => group.findAll('[role="radio"]').map(radio =>
       [radio.attributes('data-kind'), radio.attributes('aria-checked'), radio.attributes('tabindex')])
-    expect(radios()).toEqual([['pdf', 'true', '0'], ['video', 'false', '-1'], ['reference', 'false', '-1']])
+    expect(radios()).toEqual([['pdf', 'true', '0'], ['video', 'false', '-1'], ['reference', 'false', '-1'], ['paper', 'false', '-1']])
     for (const [key, kind] of [
-      ['ArrowRight', 'video'], ['ArrowRight', 'reference'], ['ArrowRight', 'pdf'], ['ArrowLeft', 'reference'], ['ArrowLeft', 'video'], ['ArrowLeft', 'pdf'],
-      ['ArrowDown', 'video'], ['ArrowUp', 'pdf'], ['End', 'reference'], ['Home', 'pdf'], ['End', 'reference'],
+      ['ArrowRight', 'video'], ['ArrowRight', 'reference'], ['ArrowRight', 'paper'], ['ArrowRight', 'pdf'], ['ArrowLeft', 'paper'], ['ArrowLeft', 'reference'], ['ArrowLeft', 'video'], ['ArrowLeft', 'pdf'],
+      ['ArrowDown', 'video'], ['ArrowUp', 'pdf'], ['End', 'paper'], ['Home', 'pdf'], ['End', 'paper'],
     ]) {
       await group.trigger('keydown', { key })
       await nextTick()
       expect(state.kind.value, key).toBe(kind)
       expect(document.activeElement?.getAttribute('data-kind'), key).toBe(kind)
     }
-    expect(radios()).toEqual([['pdf', 'false', '-1'], ['video', 'false', '-1'], ['reference', 'true', '0']])
+    expect(radios()).toEqual([['pdf', 'false', '-1'], ['video', 'false', '-1'], ['reference', 'false', '-1'], ['paper', 'true', '0']])
   })
 
   it.each([

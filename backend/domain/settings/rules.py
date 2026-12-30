@@ -26,6 +26,7 @@ PRKS_BIBTEX_EXPORT_FIELD_IDS: Tuple[str, ...] = (
     "number",
     "pages",
     "isbn",
+    "library",
     "doi",
     "url",
     "abstract",

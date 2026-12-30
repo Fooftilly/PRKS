@@ -136,7 +136,7 @@ ROWS: tuple[Row, ...] = (
     Row("positions", EDIT, "POST", "/api/positions", {"name": "Matrix position {unique}"}),
     Row("arguments", EDIT, "POST", "/api/arguments", {"name": "Matrix argument {unique}", "kind": "argument"}),
     Row("saved_views", EDIT, "POST", "/api/saved-views",
-        {"name": "Matrix view {unique}", "search": {"mode": "all", "q": "matrix", "tag": "", "author": "", "publisher": ""}}),
+        {"name": "Matrix view {unique}", "search": {"mode": "all", "q": "matrix", "tag": "", "author": "", "publisher": "", "copy_kind": "", "copy_place": ""}}),
     Row("projects", READ, "GET", "/api/projects"),
     Row("projects", READ, "GET", "/api/projects/graph"),
     Row("projects", EDIT, "POST", "/api/projects", {"title": "Matrix project {unique}"}),

@@ -36,7 +36,7 @@ describe('search query codec', () => {
     const parsed = definitionFromRoute(route({ any: '1', q: '  critical theory  ' }))
     expect(parsed).toEqual({
       ok: true,
-      definition: { mode: 'all', q: 'critical theory', tag: '', author: '', publisher: '' },
+      definition: { mode: 'all', q: 'critical theory', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' },
     })
     for (const any of [' TRUE ', ' yes ']) {
       const spaced = definitionFromRoute(route({ any, q: 'x' }))
@@ -60,7 +60,7 @@ describe('search query codec', () => {
         q: '',
         tag: 'Frankfurt School',
         author: '',
-        publisher: 'Verso',
+        publisher: 'Verso', copy_kind: '', copy_place: '',
       },
     })
     const advanced = definitionFromRoute(route({ q: ' culture industry ', author: ' Adorno ' }))
@@ -71,7 +71,7 @@ describe('search query codec', () => {
         q: 'culture industry',
         tag: '',
         author: 'Adorno',
-        publisher: '',
+        publisher: '', copy_kind: '', copy_place: '',
       },
     })
     const authorOnly = definitionFromRoute(route({ author: 'Benjamin' }))
@@ -140,14 +140,14 @@ describe('search query codec', () => {
     ).toEqual({
       q: '',
       tag: 'T',
-      options: { author: 'A', publisher: 'P' },
+      options: { author: 'A', publisher: 'P', copy_kind: '', copy_place: '' },
     })
     expect(
       optionsFromDefinition({ mode: 'advanced', q: ' q ', author: ' a ', publisher: ' p ' }),
     ).toEqual({
       q: 'q',
       tag: null,
-      options: { author: 'a', publisher: 'p' },
+      options: { author: 'a', publisher: 'p', copy_kind: '', copy_place: '' },
     })
   })
 
@@ -160,8 +160,8 @@ describe('search query codec', () => {
       'Keywords: culture industry · Author: Adorno',
     )
     expect(summaryText(tag.ok ? tag.definition : null)).toBe('Tag: Frankfurt School · Publisher: Verso')
-    expect(summaryText({ mode: 'tag', tag: 'T', author: 'A', publisher: '' })).toBe('Tag: T · Author: A')
-    expect(summaryText({ mode: 'advanced', q: 'k', publisher: 'P' })).toBe('Keywords: k · Publisher: P')
+    expect(summaryText({ mode: 'tag', tag: 'T', author: 'A', publisher: '', copy_kind: '', copy_place: '' })).toBe('Tag: T · Author: A')
+    expect(summaryText({ mode: 'advanced', q: 'k', publisher: 'P', copy_kind: '', copy_place: '' })).toBe('Keywords: k · Publisher: P')
     expect(summaryText({ mode: 'all', q: '  x  ' })).toBe('All:   x  ')
     expect(summaryText({ mode: 'all' })).toBe('All: ')
     expect(summaryText({ mode: 'tag' })).toBe('Tag: ')

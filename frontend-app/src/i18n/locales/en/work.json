@@ -1,4 +1,15 @@
 {
+  "paper": {
+    "onPaper": "On paper",
+    "yes": "Yes",
+    "until": "borrowed until {{date}}",
+    "place": "Where is it?",
+    "placePlaceholder": "Home, shelf 3",
+    "places": "Places you used before",
+    "borrowedUntil": "Borrowed until",
+    "borrowedHelp": "Leave it empty when the book is yours.",
+    "badDate": "Use dd/mm/yyyy."
+  },
   "meta": {
     "publication": "Publication details",
     "unsaved": "Unsaved changes",

@@ -42,9 +42,10 @@ from backend.domain.works import metadata, revisions
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey
 
 _INSERT_WORK: LiteralString = """
-INSERT INTO prks.works (library_id, id, title, abstract, status, author_text, primary_manifestation_id)
+INSERT INTO prks.works (library_id, id, title, abstract, status, author_text, copy_kind, copy_place,
+                        borrowed_until, primary_manifestation_id)
 VALUES (%(library_id)s, %(work_id)s, %(title)s, %(abstract)s, %(status)s, %(author_text)s,
-        %(manifestation_id)s)
+        %(copy_kind)s, %(copy_place)s, %(borrowed_until)s, %(manifestation_id)s)
 """
 _INSERT_MANIFESTATION: LiteralString = """
 INSERT INTO prks.manifestations (library_id, id, work_id, doc_type, year, published_date, edition,
@@ -115,6 +116,8 @@ class NewWork:
     status: str = "Not Started"
     abstract: Optional[str] = ""
     author_text: Optional[str] = ""
+    # ``copy_kind``, ``copy_place``, ``borrowed_until`` (``paper``).
+    copy: dict[str, str] = field(default_factory=dict[str, str])
     # Bibliographic fields of the primary Manifestation, stored as given.
     bibliographic: dict[str, Optional[str]] = field(default_factory=dict[str, Optional[str]])
     citation_url: Optional[str] = None
@@ -124,6 +127,7 @@ class NewWork:
     private_note: Optional[str] = None
 
 
+NO_COPY = {"copy_kind": "", "copy_place": "", "borrowed_until": ""}
 BIBLIOGRAPHIC_FIELDS: tuple[str, ...] = (
     "doc_type", "year", "published_date", "edition", "publisher", "location", "journal",
     "volume", "issue", "pages", "isbn", "doi", "urldate",
@@ -131,9 +135,10 @@ BIBLIOGRAPHIC_FIELDS: tuple[str, ...] = (
 
 
 _INSERT_WORK_IF_ABSENT: LiteralString = """
-INSERT INTO prks.works (library_id, id, title, abstract, status, author_text, primary_manifestation_id)
+INSERT INTO prks.works (library_id, id, title, abstract, status, author_text, copy_kind, copy_place,
+                        borrowed_until, primary_manifestation_id)
 VALUES (%(library_id)s, %(work_id)s, %(title)s, %(abstract)s, %(status)s, %(author_text)s,
-        %(manifestation_id)s)
+        %(copy_kind)s, %(copy_place)s, %(borrowed_until)s, %(manifestation_id)s)
 ON CONFLICT DO NOTHING
 RETURNING id
 """
@@ -164,7 +169,7 @@ def create_work(scope: LibraryScope, new: NewWork, *, if_absent: bool = False,
         raise ValueError("not bibliographic fields: " + ", ".join(sorted(unknown)))
     ids = {"work_id": new.work_id, "manifestation_id": new.manifestation_id, "asset_id": new.asset_id}
     work_row = {**ids, "title": new.title, "abstract": new.abstract, "status": new.status,
-                "author_text": new.author_text}
+                "author_text": new.author_text, **NO_COPY, **new.copy}
     if if_absent:
         if scope.execute(_INSERT_WORK_IF_ABSENT, work_row).fetchone() is None:
             return None

@@ -37,6 +37,7 @@ Nothing in this module imports the database layer; the handler is handed the
 """
 import json
 from typing import Any
+from backend.domain.works import paper
 from backend.domain.works.citation_styles import WORK_CITATION_STYLE_VALUES
 
 
@@ -152,6 +153,7 @@ FIELD_ALLOWLISTS = {
     # A Work's own citation style; the empty string means the Library's default.
     # An imported style's id is checked by shape only (citation_styles).
     "citation_style": WORK_CITATION_STYLE_VALUES,
+    "copy_kind": paper.COPY_KINDS,
 }
 
 # A field's entry is its size limit -- in UTF-8 BYTES for a field listed in
@@ -189,6 +191,10 @@ SYNCED_FIELDS = {
     "location": 500,
     # Validated by allowlist (FIELD_ALLOWLISTS), like `status`.
     "citation_style": None,
+    "copy_kind": None,
+    "copy_place": paper.MAX_PLACE,
+    # Validated by its codec, like `thumb_page`.
+    "borrowed_until": None,
 }
 
 
@@ -253,13 +259,15 @@ FIELD_PROJECTIONS = {
     # Browse rows carry it; `prksInferWorkSourceKind` consults it when a Work
     # has no explicit kind and no file.
     "source_url": BROWSE_LISTS,
+    # A Work card without a PDF says that it is on paper.
+    "copy_kind": BROWSE_LISTS,
 }
 
 # Fields that cached ENTITY snapshots embed as part of a Work summary:
 # `folder.works[]`, `person.works[]`, `playlist.items[]`. A pending value has to
 # reach those rows too, and an acknowledgement has to patch them.
 SUMMARY_FIELDS = frozenset({"status", "title", "doc_type", "thumb_page", "author_text",
-                           "year", "published_date", "publisher", "source_url"})
+                           "year", "published_date", "publisher", "source_url", "copy_kind"})
 SUMMARY_ENTITY_KINDS = ("folder", "person", "playlist")
 
 
@@ -450,8 +458,21 @@ class _ThumbPageCodec:
         return cls._parse(wire)
 
 
+class _DateCodec(_IdentityCodec):
+    """A calendar date as ``YYYY-MM-DD``, or ""."""
+
+    @staticmethod
+    def is_valid_wire(wire):
+        return isinstance(wire, str) and paper.is_date(wire)
+
+    @staticmethod
+    def is_valid_input(value):
+        return value is None or _DateCodec.is_valid_wire(value)
+
+
 FIELD_CODECS = {
     "thumb_page": _ThumbPageCodec,
+    "borrowed_until": _DateCodec,
 }
 
 
