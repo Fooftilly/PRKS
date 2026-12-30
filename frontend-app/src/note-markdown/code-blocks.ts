@@ -78,6 +78,24 @@ export function codeLines(lineAt: (line: number) => string | undefined, last: nu
   return noteLines(lineAt, last).code
 }
 
+/**
+ * Where new paragraphs can stand when a caret is in a code sample: after the sample, or before it when
+ * nothing ends it. Null when they can stand at the caret.
+ */
+export function placeOutsideCode(lineAt: (line: number) => string, last: number, caret: { line: number; ch: number }): { line: number; ch: number } | null {
+  // A line of text after the note is code only when a sample is still open there.
+  const code = codeLines((at) => at <= last ? lineAt(at) : at === last + 1 ? '' : 'x', last + 2)
+  let line = caret.line
+  const opening = !code[line] && caret.ch > 0 && !!lineAt(line).trim()
+  if (!code[opening ? line + 1 : line]) return null
+  if (opening) line += 1
+  let end = line
+  while (code[end + 1]) end += 1
+  if (end <= last) return { line: end, ch: lineAt(end).length }
+  while (code[line - 1]) line -= 1
+  return { line: Math.max(0, line - 1), ch: 0 }
+}
+
 /** Reads the note from its start up to `last`. */
 export function noteLines(lineAt: (line: number) => string | undefined, last: number): NoteLines {
   const code: boolean[] = new Array(last + 1).fill(false)

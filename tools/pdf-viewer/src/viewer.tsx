@@ -601,7 +601,16 @@ function ApiBinder({
                 },
                 setSpread: (spread) => fit.setSpread(spread),
                 goToPage: (pageNumber, options) => {
-                    const go = () => stage.goToPage(pageNumber - 1, { behavior: 'instant' });
+                    const [x0, y0, x1, y1] = options?.rect ?? [];
+                    const go = () =>
+                        y1 === undefined
+                            ? stage.goToPage(pageNumber - 1, { behavior: 'instant' })
+                            : stage.reveal(pageNumber - 1, {
+                                  behavior: 'instant',
+                                  rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+                                  zoom: 'keep',
+                                  align: { x: 0.5, y: 0.22 },
+                              });
                     if (options?.jump) places.jump(go);
                     else go();
                 },
@@ -746,28 +755,27 @@ function Overlay({
     return (
         <>
             <svg className="prks-pdf-comment-lines" aria-hidden="true" />
-            {mode === 'work' ? (
-                <>
-                    <SelectionMenu>
-                        <SelectionActions
-                            controller={controller}
-                            meanings={meanings}
-                            onPassageCaptureRequest={options.onPassageCaptureRequest}
-                            passageCaptureLabel={options.passageCaptureLabel}
-                            passageCaptureBusyLabel={options.passageCaptureBusyLabel}
-                            onPassageProjectRequest={options.onPassageProjectRequest}
-                            passageProjectLabel={options.passageProjectLabel}
-                            labels={options.toolbarLabels}
-                        />
-                    </SelectionMenu>
-                    <AnnotationMenu>
-                        <AnnotationActions onDeleteRequest={options.onAnnotationDeleteRequest} />
-                    </AnnotationMenu>
-                </>
-            ) : options.selectionUses?.length ? (
-                <SelectionMenu>
+            <SelectionMenu>
+                {options.selectionUses?.length ? (
                     <SelectionUses uses={options.selectionUses} controller={controller} />
-                </SelectionMenu>
+                ) : (
+                    <SelectionActions
+                        controller={controller}
+                        editing={mode === 'work'}
+                        meanings={meanings}
+                        onPassageCaptureRequest={options.onPassageCaptureRequest}
+                        passageCaptureLabel={options.passageCaptureLabel}
+                        passageCaptureBusyLabel={options.passageCaptureBusyLabel}
+                        onPassageProjectRequest={options.onPassageProjectRequest}
+                        passageProjectLabel={options.passageProjectLabel}
+                        labels={options.toolbarLabels}
+                    />
+                )}
+            </SelectionMenu>
+            {mode === 'work' ? (
+                <AnnotationMenu>
+                    <AnnotationActions onDeleteRequest={options.onAnnotationDeleteRequest} />
+                </AnnotationMenu>
             ) : null}
             <SelectionHandles />
             <PassageRegionCover />

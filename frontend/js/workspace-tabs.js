@@ -3340,9 +3340,9 @@
             });
             return;
         }
-        // A route that is already active changes no hash, so nothing else closes Settings.
+        // A route that is already active changes no hash, so nothing else closes the dialog.
         // Unsaved Settings changes ask first; the link stays put until they are settled.
-        if (navEl.closest && navEl.closest('#settings-modal') &&
+        if (navEl.closest && navEl.closest('#settings-modal, #annotated-bibliography-modal') &&
             typeof root.requestModalClose === 'function' && root.requestModalClose('navigate') === false) return;
         if (intent === 'tile') {
             void prksWorkspaceNavigate(hash, {

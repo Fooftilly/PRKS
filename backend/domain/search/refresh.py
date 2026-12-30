@@ -4,8 +4,8 @@ A Work's search row is derived from its displayed title (the primary
 Manifestation's override, else the Work's), its free-text author credit, the
 names and aliases of the people credited on it (Work-scoped roles and those
 of its primary Manifestation, the credits SQLite searches), its displayed
-abstract, its bibliographic details, its Tags with their aliases and its
-Research Note. The Private Note is not searched, as on
+abstract, the user's summary, its bibliographic details, its Tags with their
+aliases and its Research Note. The Private Note is not searched, as on
 SQLite.
 
 Commands that change any of those inputs, ``rebuild-derived`` and the repair
@@ -88,6 +88,7 @@ _SOURCE: LiteralString = """
          )) AS details,
          coalesce(w.author_text, '') AS author_text,
          coalesce(m.abstract, w.abstract, '') AS abstract,
+         w.my_summary,
          coalesce(n.body, '') AS notes,
          coalesce((
            SELECT string_agg(name, E'\\n' ORDER BY name COLLATE "C")
@@ -114,12 +115,12 @@ _SOURCE: LiteralString = """
 _RECOMPUTE: LiteralString = "WITH src AS (" + _SOURCE + """  AND w.id = ANY(%(locked)s::text[])
 )
 UPDATE derived.work_search s
-SET doc = prks.work_search_doc(src.title, src.people, src.author_text, src.details, src.abstract, src.notes),
+SET doc = prks.work_search_doc(src.title, src.people, src.author_text, src.details, src.abstract, src.my_summary, src.notes),
     title_norm = prks.search_spellings(src.title),
     people_norm = prks.search_spellings(src.people),
     details_norm = prks.search_spellings(src.details),
-    text_norm = prks.work_search_text(src.title, src.author_text, src.details, src.abstract, src.notes),
-    phrases = prks.work_search_phrases(src.title, src.people, src.author_text, src.details, src.abstract, src.notes),
+    text_norm = prks.work_search_text(src.title, src.author_text, src.details, src.abstract, src.my_summary, src.notes),
+    phrases = prks.work_search_phrases(src.title, src.people, src.author_text, src.details, src.abstract, src.my_summary, src.notes),
     updated_at = now()
 FROM src
 WHERE s.library_id = %(library_id)s AND s.work_id = src.id
@@ -131,14 +132,14 @@ FROM derived.work_search s
 JOIN src ON src.id = s.work_id
 WHERE s.library_id = %(library_id)s
   AND (s.doc IS DISTINCT FROM
-         prks.work_search_doc(src.title, src.people, src.author_text, src.details, src.abstract, src.notes)
+         prks.work_search_doc(src.title, src.people, src.author_text, src.details, src.abstract, src.my_summary, src.notes)
        OR s.title_norm IS DISTINCT FROM prks.search_spellings(src.title)
        OR s.people_norm IS DISTINCT FROM prks.search_spellings(src.people)
        OR s.details_norm IS DISTINCT FROM prks.search_spellings(src.details)
        OR s.text_norm IS DISTINCT FROM
-         prks.work_search_text(src.title, src.author_text, src.details, src.abstract, src.notes)
+         prks.work_search_text(src.title, src.author_text, src.details, src.abstract, src.my_summary, src.notes)
        OR s.phrases IS DISTINCT FROM
-         prks.work_search_phrases(src.title, src.people, src.author_text, src.details, src.abstract, src.notes))
+         prks.work_search_phrases(src.title, src.people, src.author_text, src.details, src.abstract, src.my_summary, src.notes))
 ORDER BY s.work_id COLLATE "C"
 """
 
@@ -203,15 +204,15 @@ def refresh_tag_works(scope: LibraryScope, tag_id: str) -> list[str]:
 # A Work created in this transaction: its row from the values it inserted,
 # with no read. Nothing else can name the Work's row before this COMMIT (a
 # refresh skips a Work it cannot see), and a create has no people and no Tags
-# yet (its initial roles and each Tag refresh the row), no Version title, and
+# yet (its initial roles and each Tag refresh the row), no Version title, no summary, and
 # only the notes given.
 _INSERT_CREATED: LiteralString = """
 INSERT INTO derived.work_search (library_id, work_id, doc, title_norm, people_norm, details_norm, text_norm, phrases)
 SELECT %(library_id)s, %(work_id)s,
-       prks.work_search_doc(%(title)s, '', %(author_text)s, details, %(abstract)s, %(notes)s),
+       prks.work_search_doc(%(title)s, '', %(author_text)s, details, %(abstract)s, '', %(notes)s),
        prks.search_spellings(%(title)s), '', prks.search_spellings(details),
-       prks.work_search_text(%(title)s, %(author_text)s, details, %(abstract)s, %(notes)s),
-       prks.work_search_phrases(%(title)s, '', %(author_text)s, details, %(abstract)s, %(notes)s)
+       prks.work_search_text(%(title)s, %(author_text)s, details, %(abstract)s, '', %(notes)s),
+       prks.work_search_phrases(%(title)s, '', %(author_text)s, details, %(abstract)s, '', %(notes)s)
 FROM prks.work_details(NULL, %(journal)s, %(publisher)s, %(location)s, %(year)s, %(isbn)s, %(doi)s, NULL) AS details
 """
 # The bibliographic fields prks.work_details reads.

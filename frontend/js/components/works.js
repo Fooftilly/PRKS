@@ -810,7 +810,7 @@ function prksGetWikiLinkAutocompleteContext(cm) {
     const startCh = openAt + 2;
     const query = before.slice(startCh);
     if (/[\]|]/.test(query)) return null;
-    if (/^(pdf:|concept:|concept-encoded:|argument:|work:W-|person:P-|note:N-)/i.test(query)) return null;
+    if (/^(pdf:|passage:|concept:|concept-encoded:|argument:|work:W-|person:P-|note:N-)/i.test(query)) return null;
     const CM = cm.constructor;
     const from = CM.Pos(cur.line, startCh);
     const to = cur;
@@ -1087,6 +1087,13 @@ function prksDefaultLabelForPdfAnnId(annId) {
     return sid.length > 14 ? sid.slice(0, 10) + '…' : sid;
 }
 
+/** `[[passage:PS-…|label]]` → a link that opens the PDF at that Passage. */
+function prksReplacePassageWikiMarkers(plainText) {
+    return plainText.replace(/\[\[passage:(PS-[0-9A-F]{32})(?:\|([^\]]*))?\]\]/g, (_full, id, label) =>
+        '<a href="#" class="wiki-link-pdf-ann" data-passage-id="' + id + '">' +
+        prksEscapeHtmlLite((label || '').trim() || prksI18n.t('passages.link.name')) + '</a>');
+}
+
 /**
  * [[pdf:annotationId]] / [[pdf:annotationId|label]] → link that jumps to that PDF annotation in the viewer (preview click).
  * Process before [[…]] work links so "pdf:…" is not treated as a work title.
@@ -1205,7 +1212,7 @@ function prksFilterConceptsForHint(query, cm) {
  */
 function prksRenderResearchNotesLinks(plainText, refs, works, persons, notes) {
     const replacePlain = (raw) => prksReplaceWikiMarkersWithLinks(
-        prksReplacePdfAnnotationWikiMarkers(raw), works, persons, notes
+        prksReplacePassageWikiMarkers(prksReplacePdfAnnotationWikiMarkers(raw)), works, persons, notes
     );
     return typeof window.prksReplaceResearchRefs === 'function'
         ? window.prksReplaceResearchRefs(plainText, refs, replacePlain)
@@ -1420,6 +1427,37 @@ function prksInsertNotesMarkup(cm, markup) {
     cm.replaceRange(markup, cur, cur, 'complete');
     cm.focus();
 }
+
+/**
+ * Puts paragraphs at the caret of the pane's Research Notes, or at the end
+ * while nobody has put a caret there, and never into a code sample. One Undo takes them out. Answers
+ * 'caret' or 'end', or '' when the pane has no note that can change.
+ */
+window.prksInsertNoteParagraphs = function (ctx, text) {
+    const notes = ctx && typeof ctx.getResource === 'function' ? ctx.getResource('workNotes') : null;
+    const cm = notes && notes.editor && notes.editor.codemirror;
+    if (!cm || cm.isReadOnly() || !prksWorkNotesMutationAllowed(ctx, cm)) return '';
+    const last = cm.lastLine();
+    const placed = !!notes.caretPlaced;
+    const end = { line: last, ch: cm.getLine(last).length };
+    const caret = placed ? cm.getCursor('to') : end;
+    const at = window.prksPlaceOutsideCode(line => cm.getLine(line), last, caret) || caret;
+    const before = cm.getRange({ line: 0, ch: 0 }, at);
+    const after = cm.getRange(at, end);
+    const lead = before.trim() ? '\n'.repeat(Math.max(0, 2 - /\n*$/.exec(before)[0].length)) : '';
+    const tail = '\n'.repeat(Math.max(0, 2 - /^\n*/.exec(after)[0].length));
+    cm.operation(function () {
+        cm.replaceRange(lead + text + tail, at, at, '+insert');
+        cm.setCursor(cm.posFromIndex(before.length + lead.length + text.length + 2));
+        cm.scrollIntoView(null, 40);
+    });
+    const workspace = ctx.query('.work-workspace');
+    if (workspace) workspace.dispatchEvent(new CustomEvent('prks:work-notes-reveal'));
+    prksRefreshResearchNotesPreview(ctx.query('.work-notes-editor-wrap'), notes);
+    // A finger that marks text reads on: focus would bring up the keyboard.
+    if (!window.matchMedia('(pointer: coarse)').matches) requestAnimationFrame(() => cm.focus());
+    return placed ? 'caret' : 'end';
+};
 
 function prksCurrentPdfPagesForWork(workId, ctx) {
     const owner = ctx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
@@ -2088,6 +2126,7 @@ function prksNotesHelpHtml() {
         [prksTHtml('work.notes.help.pdf'), [
             prksTHtml('work.notes.help.annotation', sample('[[pdf:<annotationId>]]')),
             prksTHtml('work.notes.help.annotationLabel', sample('[[pdf:<annotationId>|Label]]')),
+            prksTHtml('work.notes.help.passage', sample('[[passage:<passageId>|Label]]')),
         ]],
         [prksTHtml('work.notes.help.formatting'), [
             prksTHtml('work.notes.help.tasks', sample('- [ ] Task')),
@@ -2354,8 +2393,10 @@ function initEasyMDE(ctx, work, ticket) {
             if (!link) return;
             e.preventDefault();
             const annId = link.getAttribute('data-pdf-ann-id');
+            const passageId = link.getAttribute('data-passage-id');
             const intent = prksWorkspaceNavigationIntent(e);
-            if (annId && intent !== 'ignore' && typeof window.prksJumpToPdfAnnotationFromNotes === 'function') {
+            if (passageId && intent !== 'ignore') void window.prksOpenPassageFromNotes(passageId, ctx, intent);
+            else if (annId && intent !== 'ignore' && typeof window.prksJumpToPdfAnnotationFromNotes === 'function') {
                 void window.prksJumpToPdfAnnotationFromNotes(annId, ctx, intent);
             }
         };
@@ -2387,6 +2428,7 @@ function initEasyMDE(ctx, work, ticket) {
         prksScheduleWorkResearchNotesSave(ctx, work.id);
     };
     easyMDE.codemirror.on("change", notesChangeHandler);
+    easyMDE.codemirror.on('focus', () => { workNotes.caretPlaced = true; });
     easyMDE.__notesChangeHandler = notesChangeHandler;
     if (typeof window.prksApplyNotesRole === 'function') window.prksApplyNotesRole(ctx);
     const workspace = wrap && wrap.closest('.work-workspace');
@@ -3305,102 +3347,17 @@ function setupWorkNotesCollapseToggle(ctx, workId) {
 
     syncToggleUi();
     if (ctx && typeof ctx.setResource === 'function') ctx.setResource('workNotesCollapseSync', syncToggleUi);
+    ws.addEventListener('prks:work-notes-reveal', () => {
+        if (ws.classList.contains('work-workspace--notes-collapsed')) setCollapsed(false);
+    });
     btn.addEventListener('click', () => setCollapsed(!ws.classList.contains('work-workspace--notes-collapsed')));
 }
 
-const copyBibTeXResetTimers = new WeakMap();
-
-async function prksCopyBibTeXToClipboard(text) {
-    const s = text == null ? '' : String(text);
-    // A deleted Work can currently return HTTP 200 with an empty export.
-    // Never report success without placing an actual citation on the clipboard.
-    if (!s.trim()) {
-        const error = new Error('No BibTeX export available');
-        error.code = 'bibtex_empty';
-        throw error;
-    }
-    // The shared helper handles Clipboard API failures and insecure-context
-    // textarea fallback. Do not maintain a second implementation here.
-    if (typeof window.prksCopyTextToClipboard !== 'function') {
-        throw new Error('Clipboard helper unavailable');
-    }
-    await window.prksCopyTextToClipboard(s);
-}
-
-async function copyBibTeX(workId, btn) {
-    if (!btn) return;
-    const snapshotIfNeeded = () => {
-        if (btn.dataset.copyBibtexOriginal == null) {
-            btn.dataset.copyBibtexOriginal = btn.innerHTML;
-            btn.dataset.copyBibtexStyle = btn.style.cssText;
-        }
-    };
-    const restore = () => {
-        if (btn.dataset.copyBibtexOriginal != null) {
-            btn.innerHTML = btn.dataset.copyBibtexOriginal;
-            delete btn.dataset.copyBibtexOriginal;
-        }
-        if (btn.dataset.copyBibtexStyle != null) {
-            // CSSOM, not the style attribute: the CSP refuses inline style.
-            btn.style.cssText = btn.dataset.copyBibtexStyle;
-            delete btn.dataset.copyBibtexStyle;
-        }
-    };
-    const previousTimer = copyBibTeXResetTimers.get(btn);
-    if (previousTimer) {
-        clearTimeout(previousTimer);
-        copyBibTeXResetTimers.delete(btn);
-        restore();
-    }
-    try {
-        /* PRKS builds BibTeX from the saved export profile, so toggles still being saved are sent first. */
-        const citations = window.prksCitations;
-        if (citations && typeof citations.settleBibtexProfile === 'function' &&
-            !await citations.settleBibtexProfile()) {
-            throw Object.assign(new Error('bibtex profile unsaved'), { code: 'bibtex_profile_unsaved' });
-        }
-        const res = await prksRequest('/api/bibtex/' + encodeURIComponent(workId));
-        if (!res.ok) throw new Error('bibtex fetch failed');
-        const text = await res.text();
-        await prksCopyBibTeXToClipboard(text);
-        snapshotIfNeeded();
-        btn.innerHTML =
-            (typeof prksIcon === 'function' ? prksIcon('check', { size: 'sm' }) : '') + ' ' +
-            prksEscapeHtmlLite(prksI18n.t('work.bibtex.copied'));
-        if (typeof prksRefreshIcons === 'function') prksRefreshIcons(btn);
-        btn.style.color = 'var(--text-success)';
-        btn.style.borderColor = 'var(--success)';
-        const resetTimer = setTimeout(() => {
-            restore();
-            copyBibTeXResetTimers.delete(btn);
-        }, 2500);
-        copyBibTeXResetTimers.set(btn, resetTimer);
-    } catch (e) {
-        snapshotIfNeeded();
-        btn.innerHTML =
-            (typeof prksIcon === 'function' ? prksIcon('x', { size: 'sm' }) : '') +
-            ' ' + prksEscapeHtmlLite(prksI18n.t(e && e.code === 'bibtex_empty' ? 'work.bibtex.empty'
-                : e && e.code === 'bibtex_profile_unsaved' ? 'work.bibtex.profileUnsaved' : 'common.status.copyFailed'));
-        if (typeof prksRefreshIcons === 'function') prksRefreshIcons(btn);
-        btn.style.color = 'var(--text-danger)';
-        btn.style.borderColor = 'var(--danger)';
-        const resetTimer = setTimeout(() => {
-            restore();
-            copyBibTeXResetTimers.delete(btn);
-        }, 2500);
-        copyBibTeXResetTimers.set(btn, resetTimer);
-    }
-}
-
-/** Wire Copy BibTeX / Merge into / Delete File in #panel-content (right column Details tab). */
+/** Wire Merge into / Delete File in #panel-content (right column Details tab). */
 function initWorkDetailRightPanelActions(work, ownerCtx) {
     const panel = document.getElementById('panel-content');
     if (ownerCtx && typeof prksRightPanelOwnedBy === 'function' && !prksRightPanelOwnedBy(ownerCtx, panel)) return;
     if (!panel || !work || !work.id) return;
-    const copyBtn = panel.querySelector('.copy-bibtex-btn');
-    if (copyBtn) {
-        copyBtn.addEventListener('click', () => void copyBibTeX(work.id, copyBtn));
-    }
     const downloadBtn = panel.querySelector('.download-pdf-btn');
     if (downloadBtn) {
         downloadBtn.addEventListener('click', () => window.prksOpenPdfDownload?.(String(work.id), { returnFocus: downloadBtn }));
@@ -3441,8 +3398,6 @@ if (typeof module !== 'undefined' && module.exports) {
         prksGetConceptLinkAutocompleteContext,
         prksConceptLinkCompletionPick,
         prksConceptPickerOptions,
-        prksCopyBibTeXToClipboard,
-        copyBibTeX,
         deleteWork,
     };
 }

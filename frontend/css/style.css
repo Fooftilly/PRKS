@@ -1918,6 +1918,10 @@ body.prks-workspace-dragging * {
     white-space: nowrap;
 }
 
+.project-card--work-card.is-dragged {
+    opacity: 0.5;
+}
+
 /* Tab-strip insertion marker: a narrow bar between the two tabs the drop would land between. */
 .prks-drag-insertion-marker {
     flex: 0 0 auto;
@@ -5623,6 +5627,7 @@ i.prks-icon[data-lucide="x"]::before {
 }
 
 .prks-command-palette__sub {
+    font-weight: 400;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -6593,6 +6598,23 @@ body.prks-bulk-selection-active :is(.work-card__preview-btn, .work-card__menu-bt
     width: 35rem;
     aspect-ratio: 16 / 9;
     object-fit: cover;
+}
+
+/* A tall picture scrolls, so its text stays readable. */
+.work-preview--picture .work-preview__img {
+    max-height: none;
+}
+
+.modal--work-preview .modal-body--scroll {
+    overflow-x: auto;
+}
+
+.work-preview--full {
+    place-items: start;
+}
+
+.work-preview--full .work-preview__img {
+    max-width: none;
 }
 
 .work-preview__page {
@@ -7625,6 +7647,73 @@ body.prks-bulk-selection-active :is(.work-card__preview-btn, .work-card__menu-bt
     margin-bottom: 0;
 }
 
+.prks-people-letters {
+    display: flex;
+    flex-shrink: 0;
+    gap: 2px;
+    padding: 3px 3px var(--space-sm);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.prks-people-letters__letter {
+    flex: 0 0 auto;
+    min-width: 30px;
+    height: 30px;
+    padding: 0 6px;
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.prks-people-letters__letter:hover:enabled {
+    background: var(--surface-muted);
+    color: var(--accent-text);
+}
+
+.prks-people-letters__letter:disabled {
+    color: var(--text-secondary);
+    font-weight: var(--weight-normal);
+    opacity: 0.55;
+    cursor: default;
+}
+
+/* A row that gets the focus stops below the heading that sticks above it. */
+.prks-people-library [data-prks-people-list-host] {
+    scroll-padding-top: 32px;
+}
+
+.prks-people-list__letter {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0;
+    padding: 6px var(--space-sm);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-muted);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    line-height: 19px;
+}
+
+.prks-people-list__letter:focus-visible {
+    outline-offset: -2px;
+}
+
+.prks-people-list + .prks-people-list {
+    border-top: 1px solid var(--border);
+}
+
+.prks-people-list__first-name {
+    font-weight: var(--weight-normal);
+}
+
 /* The People index has no disclosure or member removal column. */
 .prks-people-library .prks-people-list__row {
     display: block;
@@ -7679,6 +7768,11 @@ body.prks-bulk-selection-active :is(.work-card__preview-btn, .work-card__menu-bt
     .prks-people-library .prks-people-list__link,
     .prks-people-library .prks-people-list__groups a {
         min-height: 44px;
+    }
+
+    .prks-people-letters__letter {
+        min-width: 44px;
+        height: 44px;
     }
 }
 
@@ -8034,6 +8128,27 @@ body.prks-bulk-selection-active :is(.work-card__preview-btn, .work-card__menu-bt
 .prks-folder-tree__link:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
+}
+
+/* Files are held over this folder. Neutral, so that it does not look like the open one. */
+.prks-folder-tree .prks-folder-tree__row.takes-files {
+    position: relative;
+    background: color-mix(in srgb, var(--text-primary) 10%, var(--surface));
+}
+
+.prks-folder-tree__row.takes-files::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    border-inline-start: 4px solid var(--text-primary);
+}
+
+.prks-folder-tree__take {
+    position: absolute;
+    inset-inline-end: var(--space-sm);
+    background: inherit;
+    pointer-events: none;
 }
 
 .prks-folder-tree__meta {
@@ -8969,6 +9084,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 
 .tab-content {
     padding: var(--space-lg);
+    /* The focus outline of the row at the edge stays in view. */
+    scroll-padding-block: var(--space-sm);
     flex-grow: 1;
     flex-shrink: 1;
     min-height: 0;
@@ -15417,11 +15534,6 @@ button.tag-add-shell__icon:focus-visible {
     align-items: center;
 }
 
-.right-panel-work-actions .copy-bibtex-btn {
-    font-size: var(--text-xs);
-    padding: 6px 10px;
-}
-
 /* Formatted citation in the Work panel's Metadata disclosure (#41). */
 .work-citation {
     display: flex;
@@ -17430,6 +17542,10 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
 
 :is(.research-md, .work-notes-editor-wrap .editor-preview) img {
     max-width: 100%;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) img[role="button"] {
+    cursor: zoom-in;
 }
 
 /* The look a reader chose for the preview (`NotesLookMenu.vue`). Paper keeps the default. */

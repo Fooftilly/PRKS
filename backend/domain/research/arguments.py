@@ -75,6 +75,7 @@ import backend.domain.research.constraints  # noqa: F401  (registers the lane's 
 from backend.domain.research import argument_rules as rules
 from backend.domain.research import rules as research_rules
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.objects import pasted_pictures
 from backend.domain import field_revisions
 from backend.domain.works import revisions
 from backend.domain.research.research_markup import ARGUMENT_ID_RE, parse_research_markup
@@ -690,6 +691,7 @@ def insert(scope: LibraryScope, argument_id: str, name: Any, kind: Any, main_tex
     except ResearchError:
         scope.execute(_DELETE_SQL, {"argument_id": argument_id})
         raise
+    pasted_pictures.keep_named(scope, values["main_text"])
     return True
 
 
@@ -728,6 +730,7 @@ def set_field(scope: LibraryScope, argument_id: str, field: str, value: Any) -> 
         return False, _revision(scope, FIELD_SCOPE_TYPE, scope_id)
     revisions.lock(scope, FIELD_SCOPE_TYPE, scope_id)
     scope.execute(_SET_SQL[field], {"argument_id": argument_id, "value": desired})
+    pasted_pictures.keep_named(scope, desired)
     return True, revisions.advance(scope, FIELD_SCOPE_TYPE, scope_id)
 
 
