@@ -299,7 +299,9 @@ class CopiesTests(PicturesTestCase):
         exif.get_ifd(0x8825).update({1: "N", 2: (45.0, 19.0, 37.0), 3: "E", 4: (14.0, 26.0, 32.0)})
         xmp = b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><exif:GPSLatitude>45,19.6N</exif:GPSLatitude></x:xmpmeta>'
         size = Image.open(io.BytesIO(picture())).size
-        for name, more in (("exif", {"exif": exif, "comment": b"45.327, 14.442"}), ("xmp", {"xmp": xmp})):
+        copies: tuple[tuple[str, dict[str, Any]], ...] = (
+            ("exif", {"exif": exif, "comment": b"45.327, 14.442"}), ("xmp", {"xmp": xmp}))
+        for name, more in copies:
             with self.subTest(name=name):
                 original = picture(**more)
                 asset = self.asset(self.upload_pdf(original, f"{name}.jpg", "image/jpeg"))
