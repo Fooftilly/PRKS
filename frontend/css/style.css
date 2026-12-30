@@ -2410,11 +2410,11 @@ body.prks-workspace-dragging * {
 }
 
 .prks-workspaces__open {
-    flex: 1 1 10rem;
+    flex: 1 1 14rem;
     min-width: 0;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-md);
     background: transparent;
     color: var(--text-primary);
     text-align: left;
@@ -2426,6 +2426,61 @@ body.prks-workspace-dragging * {
     display: flex;
     padding: var(--space-xs) var(--space-sm);
     cursor: default;
+}
+
+.prks-workspaces__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    gap: 2px;
+}
+
+.prks-workspace-plan {
+    flex: none;
+    width: 84px;
+    height: 48px;
+    overflow: hidden;
+    fill: none;
+    stroke: var(--text-secondary);
+}
+
+.prks-workspace-plan__frame,
+.prks-workspace-plan__pane rect {
+    fill: var(--surface);
+}
+
+.prks-workspace-plan__pane rect {
+    stroke: var(--border-strong);
+}
+
+.prks-workspace-plan__pane path {
+    stroke-width: 1.5;
+}
+
+.prks-workspace-plan--enter .prks-workspace-plan__pane {
+    animation: prks-workspace-plan-enter 400ms ease-out backwards;
+}
+
+.prks-workspace-plan--enter [data-from="left"] {
+    --from: -84px, 0;
+}
+
+.prks-workspace-plan--enter [data-from="right"] {
+    --from: 84px, 0;
+    animation-delay: 120ms;
+}
+
+.prks-workspace-plan--enter [data-from="bottom"] {
+    --from: 0, 48px;
+    animation-delay: 240ms;
+}
+
+@keyframes prks-workspace-plan-enter {
+    from {
+        transform: translate(var(--from));
+    }
 }
 
 .prks-workspaces__name,
@@ -2457,6 +2512,10 @@ body.prks-workspace-dragging * {
     margin-inline-start: var(--space-sm);
 }
 
+.prks-workspaces__state {
+    display: block;
+}
+
 .prks-workspaces__current {
     color: var(--text-primary);
     font-weight: var(--weight-semibold);
@@ -2484,7 +2543,7 @@ body.prks-workspace-dragging * {
     color: var(--text-secondary);
 }
 
-@container saved-workspaces (max-width: 400px) {
+@container saved-workspaces (max-width: 560px) {
     .prks-workspaces__row {
         flex-direction: column;
         align-items: stretch;
@@ -2497,11 +2556,22 @@ body.prks-workspace-dragging * {
 
     .prks-workspaces__actions {
         gap: 0;
-        justify-content: space-between;
+        align-items: center;
+    }
+
+    .prks-workspaces__back {
+        margin-inline-end: var(--space-sm);
     }
 
     .prks-workspaces__actions .prks-btn--quiet-danger {
         margin-inline-start: auto;
+    }
+}
+
+@container saved-workspaces (max-width: 400px) {
+    .prks-workspaces__back {
+        flex: 0 0 100%;
+        margin-inline-end: 0;
     }
 }
 
@@ -14610,6 +14680,23 @@ textarea,
 
 .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-focus {
     grid-column: 4;
+}
+
+/* With Comments, which stands before Find. */
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header:has([data-prks-role="work-notes-view"]) {
+    grid-template-columns: max-content minmax(0, 1fr) auto auto auto auto;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) [data-prks-role="work-notes-view"] {
+    grid-area: 1 / 3;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) [data-prks-role="work-notes-view"] ~ [data-notes-find-open] {
+    grid-column: 4;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) [data-prks-role="work-notes-view"] ~ .work-notes-focus {
+    grid-column: 5;
 }
 
 .work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status--saved {

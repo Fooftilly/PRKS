@@ -1,34 +1,37 @@
 import '../../../frontend/js/research-links.js'
 import { describe, expect, it } from 'vitest'
+import { cases } from '../../../tests/fixtures/name_distance_cases.json'
 import { filterNames, indexName, keyHas, keyIs, keyStarts, nameDistance, nameFilterKey, nameHasWords, nameMatches, similarNames, textsMatch } from './name-filter'
 
 describe('nameDistance', () => {
-  it.each([
-    ['Ana Čolić', 'ana čolić', 0],
-    ['Ana Čolić', 'Čolić, Ana', 0],
-    ['Jean-Paul Sartre', 'Sartre Jean Paul', 0],
-    ['Ana Čolić', 'Colic Ana', 1],
-    ['Slavko Đurić', 'Slavko Duric', 1],
-    ['Slavko Đurić', 'Djuric Slavko', 1],
-    ['Đorđe', 'Djorje', 2],
-    ['Славко Ђурић', 'Slavko Đurić', 1],
-    ['Botanical illustration', 'Botancial illustration', 2],
-    ['Botanical illustration', 'Botanicl ilustration', 3],
-  ])('puts %s and %s %i apart', (name, typed, distance) => {
-    expect(nameDistance(name, typed)).toBe(distance)
+  it.each(cases as [string, string, number | null][])('puts %s and %s %s apart', (name, typed, distance) => {
+    expect(nameDistance(name, typed)).toBe(distance ?? Infinity)
+    expect(nameDistance(typed, name)).toBe(distance ?? Infinity)
+  })
+})
+
+describe('the authors of a file with some linked people', () => {
+  const list = (text: string, ...linked: string[]) => window.prksWholeAuthorList(text, linked)
+
+  it('takes the others from the text, in its order', () => {
+    expect(list('New, Author; Ćirković, Sima; Plato', 'Sima Cirkovic')).toEqual(['Author New', 'Sima Cirkovic', 'Plato'])
+    expect(list('Davies, Alice; Davy, Alice', 'Alice Davy')).toEqual(['Alice Davies', 'Alice Davy'])
+    expect(list('New, Author; Đorđević, Ana', 'Ana Djordjevic')).toEqual(['Author New', 'Ana Djordjevic'])
   })
 
   it.each([
-    ['Art', 'Ark'],
-    ['Kos', 'Kit'],
-    ['Volume 12', 'Volume 13'],
-    ['Volume 1.2', 'Volume 12'],
-    ['Volume 1 part 2', 'Volume 2 part 1'],
-    ['Philosophy', 'Physiology'],
-    ['Ana Čolić', 'Ana Marković'],
-    ['Ana Čolić', ''],
-  ])('takes %s and %s for different names', (name, typed) => {
-    expect(nameDistance(name, typed)).toBe(Infinity)
+    ['nobody is linked', 'Zec, Ana; Kos, Iva', []],
+    ['everybody is linked', 'Zec, Ana', ['Ana Zec']],
+    ['only the letters of a linked author are in the text', 'Na, Li; Kos, Iva', ['Lin A']],
+    ['a linked author is not in the text', 'Zec, Ana; Kos, Iva', ['Mark Twain']],
+  ])('is the linked people alone when %s', (_name, text, linked) => {
+    expect(list(text, ...linked)).toBeNull()
+  })
+
+  it('leaves the channel of a video alone', () => {
+    const work = { author_text: 'Zec, Ana; Kos, Iva', linked_people: [{ role_type: 'Author', display_name: 'Ana Zec' }] }
+    expect(window.prksWholeAuthors!(work)).toBe('Ana Zec, Iva Kos')
+    expect(window.prksWholeAuthors!({ ...work, source_kind: 'video' })).toBe('')
   })
 })
 

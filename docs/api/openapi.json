@@ -15893,7 +15893,7 @@
         },
         "responses": {
           "200": {
-            "description": "Created and filed in Uncategorized.",
+            "description": "Created and filed in one Folder.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15903,7 +15903,7 @@
             }
           },
           "400": {
-            "description": "Not an object, an unknown format, no entry chosen, or a chosen entry that failed to parse or is not in the file. Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "Not an object, an unknown format, no entry chosen, a chosen entry that failed to parse or is not in the file, or a Folder that is gone or whose title is taken (IMPORT_FOLDER). Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -23722,6 +23722,56 @@
         ],
         "type": "object"
       },
+      "ImportAuthor": {
+        "additionalProperties": false,
+        "description": "An author as People knows them. Only a ``known`` one can be linked.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "standing": {
+            "enum": [
+              "known",
+              "several",
+              "similar",
+              "new"
+            ],
+            "title": "Standing",
+            "type": "string"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The known person's name, or the first similar one.",
+            "title": "Person"
+          }
+        },
+        "required": [
+          "name",
+          "standing",
+          "person_id",
+          "person"
+        ],
+        "type": "object"
+      },
       "ImportConflictRefusal": {
         "additionalProperties": false,
         "description": "``409``: nothing was created.",
@@ -23868,6 +23918,30 @@
             "title": "Skipped",
             "type": "array"
           },
+          "keyword_fields": {
+            "description": "The skipped fields that ``tags`` holds whole.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Keyword Fields",
+            "type": "array"
+          },
+          "tags": {
+            "description": "The Tags that ``keywords_as_tags`` gives the Work.",
+            "items": {
+              "$ref": "#/components/schemas/ImportTag"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "authors": {
+            "description": "What ``link_authors`` does with each author.",
+            "items": {
+              "$ref": "#/components/schemas/ImportAuthor"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
           "unknown_codes": {
             "description": "The LaTeX commands PRKS does not know, kept in the fields as written.",
             "items": {
@@ -23930,6 +24004,9 @@
           "entry_type",
           "fields",
           "skipped",
+          "keyword_fields",
+          "tags",
+          "authors",
           "unknown_codes",
           "duplicate",
           "duplicate_of_entry",
@@ -23971,6 +24048,24 @@
           "line",
           "key",
           "message"
+        ],
+        "type": "object"
+      },
+      "ImportFolder": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
         ],
         "type": "object"
       },
@@ -24072,6 +24167,29 @@
             "minItems": 1,
             "title": "Entries",
             "type": "array"
+          },
+          "folder_id": {
+            "default": "",
+            "description": "The Folder of the new Works; empty for Uncategorized.",
+            "title": "Folder Id",
+            "type": "string"
+          },
+          "new_folder": {
+            "default": "",
+            "description": "The title of a new Folder for them, in place of ``folder_id``.",
+            "title": "New Folder",
+            "type": "string"
+          },
+          "keywords_as_tags": {
+            "default": false,
+            "title": "Keywords As Tags",
+            "type": "boolean"
+          },
+          "link_authors": {
+            "default": false,
+            "description": "Link authors who are exactly one Person. Creates nobody.",
+            "title": "Link Authors",
+            "type": "boolean"
           }
         },
         "required": [
@@ -24091,10 +24209,58 @@
             },
             "title": "Created",
             "type": "array"
+          },
+          "folder": {
+            "$ref": "#/components/schemas/ImportFolder"
           }
         },
         "required": [
-          "created"
+          "created",
+          "folder"
+        ],
+        "type": "object"
+      },
+      "ImportTag": {
+        "additionalProperties": false,
+        "description": "The Tag a keyword becomes: one with the same words, or a new one (``tag_id`` null).",
+        "properties": {
+          "keyword": {
+            "title": "Keyword",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tag_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag Id"
+          },
+          "similar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a new Tag, a name that is only a few letters apart.",
+            "title": "Similar"
+          }
+        },
+        "required": [
+          "keyword",
+          "name",
+          "tag_id",
+          "similar"
         ],
         "type": "object"
       },

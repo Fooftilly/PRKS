@@ -1998,6 +1998,8 @@ export interface MessageParams {
   'processing.card.useAsTitle': never
   'processing.card.viewerMissing': never
   'processing.citation.aWork': never
+  'processing.citation.addTo': never
+  'processing.citation.added': { files: string | number; folder: string | number }
   'processing.citation.choose': { bib: string | number; ris: string | number }
   'processing.citation.chooseAll': never
   'processing.citation.counts': { fresh: string | number; known: string | number; probable: string | number }
@@ -2008,15 +2010,22 @@ export interface MessageParams {
   'processing.citation.failureEntry': { line: string | number; message: string | number; number: string | number }
   'processing.citation.failureEntryKey': { key: string | number; line: string | number; message: string | number; number: string | number }
   'processing.citation.failureLine': { line: string | number; message: string | number }
+  'processing.citation.files': { count: number }
   'processing.citation.find': never
+  'processing.citation.findOrName': never
   'processing.citation.help': never
   'processing.citation.hidden': { count: number }
   'processing.citation.import': { count: number }
-  'processing.citation.imported': { work: string | number }
   'processing.citation.importing': never
+  'processing.citation.keywordsAsTags': never
+  'processing.citation.linkAuthors': never
+  'processing.citation.links': { names: string | number }
   'processing.citation.needsConnection': never
+  'processing.citation.newFolder': never
+  'processing.citation.newTags': { count: number }
   'processing.citation.noEntries': { file: string | number }
   'processing.citation.notImported': { fields: string | number }
+  'processing.citation.notInPeople': { name: string | number }
   'processing.citation.notUtf8': { file: string | number }
   'processing.citation.nowInLibrary': { work: string | number }
   'processing.citation.only': never
@@ -2029,9 +2038,16 @@ export interface MessageParams {
   'processing.citation.retry': never
   'processing.citation.sameAsEntry': { number: string | number }
   'processing.citation.sameIdentifierWork': never
+  'processing.citation.several': { name: string | number }
   'processing.citation.shown': never
+  'processing.citation.similar': { name: string | number; person: string | number }
+  'processing.citation.staysText': { names: string | number }
   'processing.citation.summary': { count: number; file: string | number }
   'processing.citation.summaryFailed': { count: number; failed: string | number; file: string | number }
+  'processing.citation.tagFor': { keyword: string | number; name: string | number }
+  'processing.citation.tagNew': { name: string | number; similar: string | number }
+  'processing.citation.tags': { tags: string | number }
+  'processing.citation.theseFiles': never
   'processing.citation.title': never
   'processing.citation.unconfirmed': never
   'processing.citation.unknownCodes': { codes: string | number }
@@ -3830,6 +3846,13 @@ export interface MessageParams {
   'work.browse.cards': never
   'work.browse.layout': never
   'work.browse.list': never
+  'work.comments.list': never
+  'work.comments.marked': { text: string | number }
+  'work.comments.none': never
+  'work.comments.onPage': { count: number }
+  'work.comments.title': never
+  'work.comments.toNotes': never
+  'work.comments.write': never
   'work.delete.confirm': never
   'work.delete.drafts': never
   'work.delete.failed': never
@@ -4254,6 +4277,9 @@ export interface MessageParams {
   'workspaces.archiveLabel': { name: string | number }
   'workspaces.archived': { count: string | number }
   'workspaces.archivedList': never
+  'workspaces.autosaveHint': never
+  'workspaces.back': never
+  'workspaces.backLabel': { name: string | number }
   'workspaces.closed.hint': never
   'workspaces.closed.notice': { count: number }
   'workspaces.closed.reopen': never
@@ -4269,6 +4295,7 @@ export interface MessageParams {
   'workspaces.duplicateLabel': { name: string | number }
   'workspaces.duplicateTitle': never
   'workspaces.error.archived': never
+  'workspaces.error.locked': never
   'workspaces.error.nameRequired': never
   'workspaces.error.nameTaken': { name: string | number }
   'workspaces.error.notFound': never
@@ -4276,6 +4303,10 @@ export interface MessageParams {
   'workspaces.error.unavailable': never
   'workspaces.error.writeFailed': never
   'workspaces.find': never
+  'workspaces.lock': never
+  'workspaces.lockLabel': { name: string | number }
+  'workspaces.lockTitle': never
+  'workspaces.lockedHint': never
   'workspaces.namePlaceholder': never
   'workspaces.none': never
   'workspaces.open': { name: string | number }
@@ -4297,13 +4328,26 @@ export interface MessageParams {
   'workspaces.overview.tabs': { count: number }
   'workspaces.overview.title': never
   'workspaces.overview.visible': { count: number }
+  'workspaces.plan.argument': { count: number }
+  'workspaces.plan.concept': { count: number }
+  'workspaces.plan.file': { count: number }
+  'workspaces.plan.graph': never
+  'workspaces.plan.group': { count: number }
+  'workspaces.plan.list': { count: number }
+  'workspaces.plan.notes': never
+  'workspaces.plan.others': { count: number }
+  'workspaces.plan.pdf': { count: number }
+  'workspaces.plan.person': { count: number }
+  'workspaces.plan.position': { count: number }
+  'workspaces.plan.project': { count: number }
+  'workspaces.plan.video': { count: number }
   'workspaces.renameLabel': { name: string | number }
   'workspaces.renameTitle': never
   'workspaces.restoreLabel': { name: string | number }
   'workspaces.save': never
   'workspaces.saveAs': never
   'workspaces.saved': never
-  'workspaces.savedAt': { date: string | number; tabs: string | number }
+  'workspaces.savedAt': { date: string | number; panes: string | number }
   'workspaces.savedOpen': { name: string | number }
   'workspaces.skipped': { count: number; opened: string | number; tabs: string | number }
   'workspaces.split.ambiguous': never
@@ -4344,11 +4388,14 @@ export interface MessageParams {
   'workspaces.tabStatus.drafting': never
   'workspaces.tabStatus.error': never
   'workspaces.tabStatus.saving': never
-  'workspaces.tabs': { count: number }
   'workspaces.title': never
+  'workspaces.unlock': never
+  'workspaces.unlockLabel': { name: string | number }
+  'workspaces.unlockTitle': never
   'workspaces.updateConfirm': { name: string | number }
   'workspaces.updateConfirmLabel': never
   'workspaces.updateConfirmTitle': never
   'workspaces.updateLabel': { name: string | number }
   'workspaces.updateTitle': never
+  'workspaces.wentBack': { name: string | number }
 }
