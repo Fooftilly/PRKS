@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DictionaryEntry, LookedUpWord } from '../../api/dictionaries'
@@ -78,6 +79,12 @@ describe('LookUpCard', () => {
     await wrapper.findAll('button').find((each) => each.text() === '1 more entry')!.trigger('click')
     expect(wrapper.findAll('li')).toHaveLength(4)
     expect(wrapper.text()).toContain('Plural.')
+  })
+
+  it('knows a Concept by the name rule of the server', async () => {
+    window.fetchConcepts = async () => [{ id: 'C-3', name: 'Straße', aliases: [] }]
+    const wrapper = await card('STRASSE', answer({ entries: [] }))
+    expect(wrapper.get('a[href="#/concepts/C-3"]').text()).toBe('Concept: Straße')
   })
 
   it('creates a Concept with the basic form and stays at the word', async () => {

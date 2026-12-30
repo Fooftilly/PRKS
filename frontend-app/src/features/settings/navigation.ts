@@ -95,10 +95,6 @@ export function openSettingsTo(category: SettingsCategoryId): void {
   window.openModal?.('settings-modal')
 }
 
-export function openSettingsToAccount(): void {
-  openSettingsTo('account')
-}
-
 /** Opens Settings on Account and starts the sign-out there, where unsent work is shown first. */
 export function openSettingsToSignOut(): void {
   openSettingsTo('account')
