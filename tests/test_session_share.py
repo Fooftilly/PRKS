@@ -127,6 +127,7 @@ class RouteCostTests(unittest.TestCase):
         costs = {(one.method, one.pattern): one.cost for one in served_routes().routes if one.cost is not None}
         self.assertEqual(costs, {
             ("GET", "/api/search"): Cost.SEARCH,
+            ("GET", "/api/notes"): Cost.SEARCH,
             ("GET", "/api/works/{work_id}/thumbnail"): Cost.RENDER,
             ("GET", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("GET", "/api/processing-items/{item_id}/thumbnail"): Cost.RENDER,

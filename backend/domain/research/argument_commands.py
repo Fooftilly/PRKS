@@ -25,6 +25,7 @@ from backend.db.database import Database, Isolation
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.notes import index
 from backend.domain.research import arguments, reindex
 from backend.domain.entity_ids import generate
 
@@ -55,8 +56,9 @@ def catalog_with_mentions(db: Database, ctx: RequestContext, kind: Optional[str]
     def read(scope: LibraryScope) -> list[dict[str, Any]]:
         items = arguments.catalog(scope, kind)
         counts = reindex.mention_counts(scope, "argument")
+        in_notes = index.argument_counts(scope)
         for item in items:
-            item["mention_count"] = int(counts.get(item["id"], 0))
+            item["mention_count"] = counts.get(item["id"], 0) + in_notes.get(item["id"], 0)
         return items
 
     return library_query(db, ctx, read)
@@ -71,7 +73,7 @@ def detail(db: Database, ctx: RequestContext, argument_id: str) -> Optional[dict
 
 
 def detail_with_mentions(db: Database, ctx: RequestContext, argument_id: str) -> Optional[dict[str, Any]]:
-    """:func:`detail` with ``mention_count``, ``mentions`` (backlinks) and ``verdicts``, in one snapshot."""
+    """:func:`detail` with ``mention_count``, ``mentions`` (backlinks), ``notes`` and ``verdicts``, in one snapshot."""
     aid = (argument_id or "").strip()
     if not aid:
         return None
@@ -80,8 +82,10 @@ def detail_with_mentions(db: Database, ctx: RequestContext, argument_id: str) ->
         item = arguments.detail(scope, aid)
         if not item:
             return None
-        item["mention_count"] = reindex.mention_count(scope, "argument", aid)
         item["mentions"] = reindex.backlinks(scope, "argument", aid)
+        item["notes"] = index.naming_argument(scope, aid)
+        item["mention_count"] = (reindex.mention_count(scope, "argument", aid)
+                                 + sum(len(note["occurrences"]) for note in item["notes"]))
         item["verdicts"] = arguments.verdicts(scope)
         return item
 
@@ -89,7 +93,7 @@ def detail_with_mentions(db: Database, ctx: RequestContext, argument_id: str) ->
 
 
 def usage(db: Database, ctx: RequestContext, argument_id: str) -> Optional[dict[str, int]]:
-    """The Research Notes and responses that keep the Argument from being deleted; ``None`` when absent."""
+    """The notes and responses that keep the Argument from being deleted; ``None`` when absent."""
     return library_query(db, ctx, lambda scope: arguments.usage(scope, argument_id))
 
 

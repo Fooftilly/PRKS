@@ -27,6 +27,7 @@ from backend.db.errors import ConstraintViolationError
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.notes import index
 from backend.domain.research import concepts, reindex
 from backend.domain.entity_ids import generate
 
@@ -66,15 +67,16 @@ def catalog_with_mentions(db: Database, ctx: RequestContext) -> list[dict[str, A
     def read(scope: LibraryScope) -> list[dict[str, Any]]:
         items = concepts.catalog(scope)
         counts = reindex.mention_counts(scope, "concept")
+        in_notes = index.concept_counts(scope)
         for item in items:
-            item["mention_count"] = int(counts.get(item["id"], 0))
+            item["mention_count"] = counts.get(item["id"], 0) + in_notes.get(item["id"], 0)
         return items
 
     return library_query(db, ctx, read)
 
 
 def detail_with_mentions(db: Database, ctx: RequestContext, concept_id: str) -> Optional[dict[str, Any]]:
-    """:func:`detail` with ``mention_count`` and ``mentions`` (backlinks), in one snapshot."""
+    """:func:`detail` with ``mention_count``, ``mentions`` (backlinks) and ``notes``, in one snapshot."""
     cid = (concept_id or "").strip()
     if not cid:
         return None
@@ -83,8 +85,10 @@ def detail_with_mentions(db: Database, ctx: RequestContext, concept_id: str) -> 
         item = concepts.detail(scope, cid)
         if not item:
             return None
-        item["mention_count"] = reindex.mention_count(scope, "concept", cid)
         item["mentions"] = reindex.backlinks(scope, "concept", cid)
+        item["notes"] = index.naming_concept(scope, cid)
+        item["mention_count"] = (reindex.mention_count(scope, "concept", cid)
+                                 + sum(len(note["occurrences"]) for note in item["notes"]))
         return item
 
     return library_query(db, ctx, read)

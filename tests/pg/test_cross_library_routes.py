@@ -44,6 +44,7 @@ from unittest import mock
 from pydantic import BaseModel, TypeAdapter
 
 from backend.api import ROUTES
+from backend.domain.entity_ids import generate
 from backend.domain.identity.web_start import WebAuth
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.maintenance.format import BACKUP_EXTENSION
@@ -436,6 +437,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     **_state("positions", "position_id", "position", "", "/sync-state"),
     "PATCH /api/positions/{position_id}": Case(path={"position_id": "@position"}, body={"description": "Edited"}),
     "DELETE /api/positions/{position_id}": Case(path={"position_id": "@position"}),
+    **_state("notes", "note_id", "note", "", "/note-mentions"),
     **_state("saved-views", "view_id", "view", ""),
     "PATCH /api/saved-views/{view_id}": Case(path={"view_id": "@view"}, body={"base_revision": 0, "name": "Edited"}),
     "DELETE /api/saved-views/{view_id}": Case(path={"view_id": "@view"}),
@@ -531,6 +533,7 @@ CASES.update({
     "GET /api/folders": (
         Case(query={"tag": "@tag.name"}, shows="@folder",
              setup=_link("POST", "/api/folders/@folder/tags", {"tag_id": "@tag"})),),
+    "GET /api/notes": (Case(query={"q": "@note.name"}, shows="@note"),),
     "GET /api/search": (
         Case(query={"q": "@work.name"}, shows="@work"),
         Case(query={"tag": "@tag.name"}, setup=_LINK_TAG, shows="@work"),
@@ -714,6 +717,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/persons/{person_id}/profile-image": {"path.person_id": (404, "Person not found")},
     "GET /api/playlists/{playlist_id}": {"path.playlist_id": (404, "Playlist not found")},
     "GET /api/playlists/{playlist_id}/sync-state": {"path.playlist_id": (404, "Playlist not found")},
+    "GET /api/notes/{note_id}": {"path.note_id": (404, "Note not found")},
+    "GET /api/notes/{note_id}/note-mentions": {"path.note_id": (200, None)},
     "GET /api/positions/{position_id}": {"path.position_id": (404, "Position not found.")},
     "GET /api/positions/{position_id}/sync-state": {"path.position_id": (404, "Position not found")},
     "GET /api/processing-items": {"query.cursor": (200, None)},
@@ -723,6 +728,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/remote-images": {"query.url": (404, "IMAGE_NOT_AVAILABLE")},
     "GET /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},
     "GET /api/folders": {"query.tag": (200, None)},
+    "GET /api/notes": {"query.q": (200, None)},
     "GET /api/search": {
         "query.author": (200, None),
         "query.publisher": (200, None),
@@ -885,7 +891,8 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/recent": ("",), "/api/recently-added": ("",), "/api/tags": ("", "?usage=1"), "/api/folders": ("",),
     "/api/playlists": ("",), "/api/persons": ("",), "/api/person-groups": ("",),
     "/api/publishers": ("", "?used=1"), "/api/concepts": ("",), "/api/argument-verdicts": ("",),
-    "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/research-graph": ("", "?people=1"),
+    "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/notes": ("", "?q=Xlib"),
+    "/api/research-graph": ("", "?people=1"),
     "/api/saved-views": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
     "/api/members": ("",), "/api/backups": ("",),
@@ -922,7 +929,7 @@ _ACCOUNTS_SQL = (
     "   FROM prks.sessions s WHERE s.user_id = u.id AND s.library_id = %(library)s)) AS v"
     " FROM prks.users u JOIN prks.library_memberships m ON m.user_id = u.id AND m.library_id = %(library)s) a"
 )
-_WORLD_KINDS = ("video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "member")
+_WORLD_KINDS = ("video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "note", "member")
 
 
 # Kinds one POST makes: the route and the body for a name.
@@ -1069,6 +1076,14 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         links = self.ok(side, "POST", f"/api/projects/{made['project']}/links", {
             "target": {"type": "person", "id": made["person"]}, "note": f"{made['name']} note"})["links"]
         made["id"] = links[0]["id"]
+
+    def _make_note(self, side: str, made: dict[str, Any]) -> None:
+        made["id"] = generate("N")
+        self.ok(side, "POST", "/api/sync/operations", {
+            "op_id": str(uuid.uuid4()), "device_id": str(uuid.uuid4()), "operation": "CREATE_NOTE",
+            "entity_type": "note", "entity_id": made["id"], "base_revision": None, "depends_on": [],
+            "occurred_at": "2026-12-28T00:00:00Z", "created_at": "2026-12-28T00:00:00Z",
+            "payload": {"title": made["name"], "text": f"{made['name']} text"}})
 
     def _make_passage(self, side: str, made: dict[str, Any]) -> None:
         """A Passage on the file of a new Work, titled with the name."""

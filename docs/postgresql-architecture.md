@@ -668,11 +668,12 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | People | `persons` L, `person_aliases` L, `roles` L, `person_groups` L, `person_group_members` L, `person_merges` L, `publishers` L, `publisher_aliases` L | Aliases become rows with keys; `roles` replaces the `rowid` tiebreak with an explicit identity `seq` (`ORDER BY order_index, seq`); publisher names and aliases share one `UNIQUE (library_id, key)` namespace through a `publisher_keys` table (§8.1); group names unique by identity key |
 | Organization | `tags` L, `tag_aliases` L, `work_tags` L, `folders` L, `folder_files` L, `folder_tags` L, `playlists` L, `playlist_items` L, `saved_views` L, `sync_tag_lifecycle` L | `folders` identity is `UNIQUE NULLS NOT DISTINCT (library_id, parent_id, title_key)`, so root folders (`parent_id IS NULL`) share one scope; `folder_files` stays the scalar Work-to-folder membership table (`work-folder` in `docs/work-identity-model.md`), now with `UNIQUE (library_id, work_id)` so the one-folder-per-Work rule (I8) is a constraint; `playlist_items` keeps one playlist per Work; tag names and aliases share one `UNIQUE (library_id, key)` namespace through a `tag_keys` table (§8.1) |
 | Research | `concepts` L, `concept_aliases` L, `concept_parents` L, `positions` L, `arguments` L, `argument_verdicts` (global seed), `argument_target_positions` L, `argument_target_arguments` L, `argument_sources` L | Concept name and alias keys share one `UNIQUE (library_id, key)` namespace through a `concept_keys` table, replacing the full Python scan |
+| Notes | `notes` L | Free notes: a title and a Markdown text that belong to no Work (`docs/free-notes.md`) |
 | Processing | `processing_items` L, `processing_item_drafts` L, `processing_item_roles` L, `processing_item_tags` L | §11.5: a managed upload queue. No path column: an item references one `asset-objects` key; the draft, its roles and tags are deleted at import, and the item stays as a lightweight imported marker |
 | Settings | `library_settings` L, `instance_settings` | Split by scope (#612): which keys are Library-, instance- or account-scoped is decided with #612's configuration inventory |
 | Sync | `entity_revisions` L, `sync_operations` L, `request_outcomes` L | §6.6; a keyed request is `committed` or `closed`, whichever is written first (`docs/mutation-coordinator-stall-design.md`) |
 | Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `schema_migrations` | §11.3, §11.4, §12.1 |
-| Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state` | §8; excluded from backup |
+| Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state`, `free_notes` | §8; excluded from backup |
 
 ### 6.6 Revisions and the ledger
 
@@ -1209,6 +1210,13 @@ naming the Concept, and the notes with more references than indexed mentions,
 where a name resolves to nothing. Such a command and a reindex exclude each
 other through the Library's Concept key lock.
 
+`derived.free_notes` holds, for each free note (`prks.notes`), the folded
+title and text and the links as written. Unlike a Research Note, a free note
+has no reindex job: the command that writes the note writes this row in the
+same transaction (`backend/domain/notes/index.py`), so the row never waits.
+The reads of Concepts, Arguments, Works and Persons add these links to the
+mentions of the Research Notes.
+
 ### 8.5 Saved Views
 
 Definitions stay structured columns re-run through the search service, never
@@ -1217,7 +1225,7 @@ uniqueness change (identity key per Library).
 
 ### 8.6 Rebuild and verification
 
-`prks admin rebuild-derived [--library L] [--only search|text|research]`
+`prks admin rebuild-derived [--library L] [--only search|text|research|notes]`
 recomputes the `derived` schema, as a job with progress, while ordinary
 commands keep running. It never truncates a table that commands also
 write:
@@ -1258,6 +1266,9 @@ write:
   reindex that runs after that delete (a note command's job) cannot
   recreate them, because a reindex whose Work is gone writes nothing
   (§8.4).
+- **notes**: walks the Library's free notes in `id` order and writes the
+  `free_notes` row of each note again. A final transaction deletes the rows
+  whose note no longer exists.
 
 Every batch recomputes from the canonical rows current when it runs, so a
 rebuild is idempotent and safe to retry: an interrupted run resumes from
@@ -1293,7 +1304,9 @@ makes nothing pending. The invariants:
   now; the check and the refresh read the same source query);
 - `asset_text_orphaned`;
 - `research_index_orphaned` and `research_index_stale` (the note fence of
-  §8.4).
+  §8.4);
+- `note_row_orphaned` and `note_row_stale` (a `free_notes` row whose note is
+  gone, or a note without a row or with the search text of another text).
 
 The command exits 1 when a finding is confirmed, a stored file is missing or
 a part could not be read, and 0 otherwise. `rebuild-derived` corrects the
