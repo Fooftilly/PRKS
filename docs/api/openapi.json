@@ -3542,7 +3542,7 @@
       ],
       "put": {
         "operationId": "saveReadingPlace",
-        "summary": "Keep where the signed-in user stopped in a PDF or a recording",
+        "summary": "Keep where the signed-in user stopped in a PDF, a recording or a source of pictures",
         "tags": [
           "works"
         ],
@@ -3599,7 +3599,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The Library has no such PDF or recording.",
+            "description": "The Library has no such PDF, recording or picture.",
             "content": {
               "application/json": {
                 "schema": {
@@ -36612,6 +36612,7 @@
             "type": "string"
           },
           "page": {
+            "description": "For a picture PRKS keeps the number that it has now instead: its order can have changed.",
             "minimum": 1,
             "title": "Page",
             "type": "integer"

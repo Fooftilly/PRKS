@@ -47,15 +47,16 @@ watch(() => pages.map((one) => one.asset_id), (ids) => {
 function firstPage(): number {
   if (props.place?.kind === 'page') return props.place.page <= pages.length ? props.place.page : 1
   if (window.prksGetPdfRememberLastPageEnabled?.() === false) return 1
-  const left = window.prksReadingPlaces?.open(pages[0]!.asset_id, props.pictures.left)?.page ?? 1
-  return left <= pages.length ? left : 1
+  const left = window.prksReadingPlaces?.open(pages[0]!.asset_id, props.pictures.left)
+  const there = left?.picture ? pages.findIndex((one) => one.asset_id === left.picture) + 1 : 0
+  return there || (left && left.page <= pages.length ? left.page : 1)
 }
 
 function open(id: string): void {
   if (id === current.value) return
   current.value = id
   stood = at.value
-  window.prksReadingPlaces?.save(pages[0]!.asset_id, { page: at.value + 1 }, Date.now())
+  window.prksReadingPlaces?.save(pages[0]!.asset_id, { page: at.value + 1, picture: id }, Date.now())
 }
 function step(by: number): void {
   const next = pages[at.value + by]

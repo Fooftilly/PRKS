@@ -1,7 +1,9 @@
 """Where each member stopped in a file (#730): ``prks.reading_places``.
 
 The place is the page of a PDF, or the second of a recording (#2370), from 1.
-The place in a source of pictures (#2371) is kept with its first page.
+The place in a source of pictures (#2371) is kept with its first page, and a
+save names the picture itself: somebody can have changed the order since the
+browser read it.
 
 A place belongs to one member and one Asset, and it is not Library content:
 a save needs ``KEEP_OWN_STATE``, which every role holds, and every statement
@@ -32,6 +34,22 @@ _READ_SQL: LiteralString = (
 _HOLD_FILE_SQL: LiteralString = """
 SELECT 1 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind IN ('managed_file', 'media_file', 'picture_file')
    FOR KEY SHARE
+"""
+# An arrangement holds the Work for update and then deletes Assets: the Work is held first here too, and the numbers stay the same until this place is kept.
+_HOLD_PICTURES_SQL: LiteralString = """
+SELECT a.manifestation_id FROM prks.assets a
+JOIN prks.works w ON w.library_id = a.library_id AND w.primary_manifestation_id = a.manifestation_id
+WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'picture_file'
+  FOR SHARE OF w
+"""
+_NUMBER_SQL: LiteralString = """
+SELECT first_id, page FROM (
+  SELECT p.asset_id, first_value(p.asset_id) OVER pages AS first_id, row_number() OVER pages AS page
+  FROM prks.picture_pages p
+  JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
+  WHERE p.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
+  WINDOW pages AS (ORDER BY p.position, p.asset_id COLLATE "C")
+) numbered WHERE asset_id = %(asset_id)s
 """
 _SAVE_SQL: LiteralString = """
 INSERT INTO prks.reading_places AS held (library_id, asset_id, user_id, page, read_at)
@@ -94,8 +112,25 @@ def _whole(value: Any, name: str, least: int, most: int) -> int:
     return value
 
 
+def _where(scope: LibraryScope, asset_id: str) -> dict[str, Any]:
+    """The Asset that keeps the place, and for a picture the number that it has now."""
+    pictures = scope.execute(_HOLD_PICTURES_SQL, {"asset_id": asset_id}).fetchone()
+    file = scope.execute(_HOLD_FILE_SQL, {"asset_id": asset_id}).fetchone()
+    if file is None:
+        raise NoSuchPdf
+    if pictures is None:
+        return {"asset_id": asset_id}
+    row = scope.execute(_NUMBER_SQL, {"asset_id": asset_id, "manifestation_id": pictures["manifestation_id"]}).fetchone()
+    if row is None:
+        raise NoSuchPdf
+    return {"asset_id": row["first_id"], "page": row["page"]}
+
+
 def save(db: Database, ctx: RequestContext, asset_id: str, reader: Any, page: Any, age_ms: Any) -> dict[str, Any]:
-    """Keep ``page``, which ``reader`` read ``age_ms`` ago, unless a newer place is kept; the place that is kept now."""
+    """Keep ``page``, which ``reader`` read ``age_ms`` ago, unless a newer place is kept; the place that is kept now.
+
+    For a picture the page is the number that it has now.
+    """
     values = {"page": _whole(page, "page", 1, PAGE_MAX), "age_ms": _whole(age_ms, "age_ms", 0, AGE_MAX_MS)}
 
     def run(scope: LibraryScope) -> dict[str, Any]:
@@ -103,9 +138,7 @@ def save(db: Database, ctx: RequestContext, asset_id: str, reader: Any, page: An
             raise AccessRefused(Refusal.FORBIDDEN)
         if reader != scope.actor:
             raise OtherReader
-        if scope.execute(_HOLD_FILE_SQL, {"asset_id": asset_id}).fetchone() is None:
-            raise NoSuchPdf
-        row = scope.execute(_SAVE_SQL, {**values, "asset_id": asset_id, "user_id": scope.actor}).fetchone()
+        row = scope.execute(_SAVE_SQL, {**values, **_where(scope, asset_id), "user_id": scope.actor}).fetchone()
         assert row is not None
         return dict(row)
 

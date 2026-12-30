@@ -86,6 +86,16 @@ describe('the page of a source of pictures', () => {
     expect(pane.get('[data-zoom]').text()).toBe('25%')
   })
 
+  it('keeps the picture itself as the place, and opens it in a new order', async () => {
+    const save = vi.fn()
+    window.prksReadingPlaces = { open: () => ({ page: 2, picture: 'C' }), save }
+    const pane = await show()
+    expect(now(pane)).toBe('C')
+    await press(pane, '[data-page="B"]')
+    expect(save).toHaveBeenCalledWith('A', { page: 2, picture: 'B' }, expect.any(Number))
+    delete window.prksReadingPlaces
+  })
+
   it('orders, turns and deletes pages', async () => {
     vi.stubGlobal('prksConfirmDestructive', vi.fn(async () => true))
     const drop = vi.fn()

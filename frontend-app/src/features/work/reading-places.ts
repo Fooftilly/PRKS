@@ -16,6 +16,8 @@ export interface ReadingView {
   page: number
   zoom?: number | 'fit-width' | 'fit-page'
   spread?: 'one' | 'two' | 'cover'
+  /** The picture that `page` counts: another member can change the order. Only until the server has it. */
+  picture?: string
 }
 
 interface Held extends ReadingView {
@@ -55,6 +57,7 @@ function readHeld(raw: string | null): Held | null {
     page: value.page,
     ...(isZoom(value.zoom) ? { zoom: value.zoom } : {}),
     ...(isSpread(value.spread) ? { spread: value.spread } : {}),
+    ...(typeof value.picture === 'string' ? { picture: value.picture } : {}),
     at: Number(value.at) || 0,
     unsent: value.unsent === true,
     seen: typeof value.seen === 'string' ? value.seen : '',
@@ -142,7 +145,7 @@ export function registerReadingPlaces(target: Window): () => void {
     try {
       // No session read comes first: a tab that closes has no time for it. The server refuses the page
       // of another account, so it gets nothing when another tab signed in as somebody else.
-      answer = await saveReadingPlace(assetId, userId, held.page, Math.max(0, Date.now() - held.at), signal)
+      answer = await saveReadingPlace(held.picture ?? assetId, userId, held.page, Math.max(0, Date.now() - held.at), signal)
     } catch (error) {
       noteFinalPrksTransportFailure(error)
       // A file that is gone needs no place. Every other failure is tried again later.
@@ -152,9 +155,9 @@ export function registerReadingPlaces(target: Window): () => void {
     }
     if (account() !== key) return
     const now = read(assetId)
-    if (!now || now.at !== held.at || now.page !== held.page) return
+    if (!now || now.at !== held.at || now.page !== held.page || now.picture !== held.picture) return
     // The answer can be a newer page of another device: the next opening starts there, also offline.
-    write(assetId, { ...now, ...(answer ? { page: answer.page, seen: answer.read_at } : {}), unsent: false })
+    write(assetId, { ...now, ...(answer ? { page: answer.page, picture: undefined, seen: answer.read_at } : {}), unsent: false })
   }
 
   function sendWaiting(): void {
@@ -179,7 +182,7 @@ export function registerReadingPlaces(target: Window): () => void {
       const held = read(assetId)
       const newer = server && (!held || (!held.unsent && server.read_at > held.seen))
       if (!newer) return held
-      const taken = { ...held, page: server.page, at: Date.parse(server.read_at), unsent: false, seen: server.read_at, epoch: epoch() }
+      const taken = { ...held, page: server.page, picture: undefined, at: Date.parse(server.read_at), unsent: false, seen: server.read_at, epoch: epoch() }
       write(assetId, taken)
       return taken
     },

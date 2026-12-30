@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import io
 import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Any, Optional
 from unittest import mock
@@ -148,6 +151,39 @@ class PagesTests(PicturesTestCase):
             # A browser that knows the old number takes the new one.
             steps.append(read_at())
         self.assertEqual([after - before for before, after in zip(steps, steps[1:])], [timedelta(microseconds=1)] * 3)
+
+    def test_a_browser_with_the_old_order_keeps_the_picture_that_it_shows(self) -> None:
+        work = self.add(RED, GREEN, BLUE)
+        first, second, third = base = [{"asset_id": page["asset_id"], "turn": 0} for page in self.pages(work)]
+        keep = lambda one, page: self.send(
+            "PUT", f"/api/assets/{one['asset_id']}/reading-place", {"user_id": self.owner, "page": page, "age_ms": 0})
+        place = lambda: self.ok(self.get(f"/api/works/{work}"))["reading_place"]
+        self.ok(self.arrange(work, base, [third, first, second]))
+        kept = self.ok(keep(second, 2))
+        self.assertEqual((kept["page"], place()), (3, kept))
+        self.ok(self.arrange(work, [third, first, second], [second, third]))
+        self.assertEqual(self.ok(keep(third, 3))["page"], 2)
+        self.assertEqual(place()["page"], 2)
+        self.refused(keep(first, 1), 404)
+        self.assertEqual(place()["page"], 2)
+
+    def test_a_place_waits_for_the_arrangement_that_is_on_its_way(self) -> None:
+        work = self.add(RED, GREEN)
+        first, second = base = [{"asset_id": page["asset_id"], "turn": 0} for page in self.pages(work)]
+        follow, moving = reading_places.follow, threading.Event()
+
+        def slow(*args: Any) -> None:
+            follow(*args)
+            moving.set()
+            time.sleep(0.5)
+
+        with mock.patch.object(reading_places, "follow", slow), ThreadPoolExecutor(1) as pool:
+            arranged = pool.submit(self.arrange, work, base, [second, first])
+            self.assertTrue(moving.wait(10))
+            kept = self.ok(self.send("PUT", f"/api/assets/{second['asset_id']}/reading-place",
+                                     {"user_id": self.owner, "page": 2, "age_ms": 0}))
+            self.ok(arranged.result(10))
+        self.assertEqual(kept["page"], 1)
 
     def test_an_answer_tells_that_it_is_newer(self) -> None:
         work = self.add(RED, GREEN)

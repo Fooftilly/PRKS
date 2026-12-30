@@ -560,7 +560,7 @@ export interface paths {
         };
         get?: never;
         /**
-         * Keep where the signed-in user stopped in a PDF or a recording
+         * Keep where the signed-in user stopped in a PDF, a recording or a source of pictures
          * @description Every member of the Library may keep a place, also a reader. No route shows it to another member; a backup of the Library holds it. A page can go out while its tab closes, with no time to read the session, so it names its account. ``age_ms`` counts from the moment of the request, so a client that sends a place again names the age it has then.
          */
         put: operations["saveReadingPlace"];
@@ -9203,7 +9203,10 @@ export interface components {
              * @description How many milliseconds ago the page was read, by the clock of the device.
              */
             age_ms: number;
-            /** Page */
+            /**
+             * Page
+             * @description For a picture PRKS keeps the number that it has now instead: its order can have changed.
+             */
             page: number;
             /**
              * User Id
@@ -14209,7 +14212,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description The Library has no such PDF or recording. */
+            /** @description The Library has no such PDF, recording or picture. */
             404: {
                 headers: {
                     [name: string]: unknown;
