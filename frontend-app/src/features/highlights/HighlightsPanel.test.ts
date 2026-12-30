@@ -157,6 +157,24 @@ describe('HighlightsPanel', () => {
     expect(texts(wrapper)).toEqual(['Text b'])
   })
 
+  it('keeps the changes it knows while the browser cannot read the queue', async () => {
+    window.prksHighlightFields = () => null
+    window.prksRefreshPendingPdfAnnotations = async () => null
+    const wrapper = panel()
+    await flushPromises()
+    expect(texts(wrapper)).toEqual([])
+    expect(wrapper.text()).toContain('The highlights could not be loaded.')
+    queue = [{ operation: 'DELETE_PDF_ANNOTATION', entity_id: 'W-2', status: 'pending', payload: { annotation_id: 'a' } }]
+    window.prksRefreshPendingPdfAnnotations = async () => queue
+    await wrapper.findAll('button').find((button) => button.text() === 'Retry')!.trigger('click')
+    await flushPromises()
+    expect(texts(wrapper)).toEqual(['Text b'])
+    window.prksRefreshPendingPdfAnnotations = async () => null
+    tell()
+    await flushPromises()
+    expect(texts(wrapper)).toEqual(['Text b'])
+  })
+
   it('reads again when page labels change', async () => {
     let changed: (workId: string) => void = () => undefined
     window.prksWatchPassageSources = (listener) => { changed = listener; return () => undefined }

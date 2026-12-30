@@ -105,8 +105,8 @@ export interface UnsentHighlights {
 
 const NOTHING_UNSENT: UnsentHighlights = { changes: new Map(), created: new Map() }
 
-/** What this device still sends about highlights and their sources. */
-export async function readUnsent(): Promise<UnsentHighlights> {
+/** What this device still sends about highlights and their sources, or null while the browser cannot read it. */
+export async function readUnsent(): Promise<UnsentHighlights | null> {
   const fields = window.prksHighlightFields
   const [queue] = await Promise.all([
     window.prksRefreshPendingPdfAnnotations?.(),
@@ -114,6 +114,7 @@ export async function readUnsent(): Promise<UnsentHighlights> {
     window.prksRefreshPendingWorkRoles?.(),
     window.prksRefreshPendingPersonNames?.(),
   ])
+  if (queue === null) return null
   if (!fields || !Array.isArray(queue)) return NOTHING_UNSENT
   const latest = new Map<string, AnnotationOperation & { created: boolean }>()
   const sent = (queue as AnnotationOperation[])
