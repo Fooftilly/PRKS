@@ -85,6 +85,9 @@ ROWS: tuple[Row, ...] = (
     Row("works", READ, "GET", "/api/works/{work}"),
     Row("works", EDIT, "PATCH", "/api/works/{work}", {"title": "Renamed by the matrix"}),
     Row("pdfs", READ, "GET", "/api/assets/{asset}/content"),  # streams a managed file
+    Row("pdfs", READ, "GET", "/api/works/{work}/pdf-copy", allowed=(409,)),  # the matrix file is no readable PDF
+    Row("pdfs", READ, "GET", "/api/works/{work}/pdf-details"),
+    Row("pdfs", READ, "GET", "/api/works/{work}/pdf-original"),
     Row("thumbnails", READ, "GET", "/api/works/{work}/thumbnail", allowed=(404,)),  # no PDF page to render
     Row("research_graph", READ, "GET", "/api/research-graph"),
     Row("research_notes", EDIT, "PATCH", "/api/works/{work}", {"text_content": "A note from the matrix {unique}"},
@@ -99,6 +102,9 @@ ROWS: tuple[Row, ...] = (
     Row("passages", READ, "GET", "/api/works/{work}/passages"),
     Row("passages", READ, "GET", "/api/works/{work}/passage-ids"),
     Row("passages", READ, "GET", "/api/assets/{asset}/pages"),
+    # A row of the caller alone: every member may write it.
+    Row("reading_places", READ, "PUT", "/api/assets/{asset}/reading-place", {"user_id": "{caller}", "page": 3, "age_ms": 0},
+        verify="place_kept"),
     Row("works", READ, "GET", "/api/works/{work}/note-mentions"),
     Row("persons", READ, "GET", "/api/persons/{person}/note-mentions"),
     Row("notes", READ, "GET", "/api/notes"),
@@ -129,6 +135,7 @@ ROWS: tuple[Row, ...] = (
     Row("publishers", EDIT, "POST", "/api/publishers", {"name": "Matrix press {unique}"}),
     Row("processing", READ, "GET", "/api/processing-items"),
     Row("processing", READ, "GET", "/api/processing-items/{item}/pdf"),  # streams the uploaded object
+    Row("processing", READ, "GET", "/api/processing-items/{item}/thumbnail", allowed=(404,)),  # no PDF page to render
     # ``{ready}`` is a ready item uploaded just before each request, so every permitted caller imports one.
     Row("processing", EDIT, "POST", "/api/processing-items/import", {"item_ids": ["{ready}"]}, verify="imported"),
     Row("search", READ, "GET", "/api/search?q=matrix"),
@@ -151,6 +158,8 @@ ROWS: tuple[Row, ...] = (
     Row("diagnostics", ADMIN, "GET", "/api/diagnostics/performance"),
     Row("diagnostics", ADMIN, "POST", "/api/diagnostics/performance/reset", {}),
     Row("diagnostics", ADMIN, "GET", "/api/docs"),
+    # Last: a repair puts another document in the Work, so the document that the next caller names is gone.
+    Row("annotations", EDIT, "POST", "/api/works/{work}/pdf/repair", {"file_path": "{pdf}"}, allowed=(409,)),
 )
 # Modules that are not a route family of their own. ``setup`` serves only a
 # first run's setup phase, before any session or Library exists (#612); its
@@ -161,7 +170,9 @@ ROWS: tuple[Row, ...] = (
 _NOT_FAMILIES = frozenset({"__init__", "setup", "session", "common", "health", "identity", "csp_reports"})
 # Families with no mutating route. A saved remote image is written only by a
 # read (``GET /api/remote-images`` fills it, as the portrait route does).
-_READ_ONLY = frozenset({"search", "remote_images", "deployment", "pdfs", "thumbnails", "research_graph", "notes"})
+# A reading place is a write that every member has the right to.
+_READ_ONLY = frozenset({"reading_places", "search", "remote_images", "deployment", "pdfs", "thumbnails", "research_graph",
+                        "notes"})
 
 
 class AuthorizationMatrixTests(HttpAuthTestCase):
@@ -206,8 +217,8 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
                 "tag": tag_commands.create(self.facade.database, current_context(), "Seeded tag")["id"],
                 "person": people_fixtures.add_person(self.facade.database, current_context(), "Ada", "Lovelace", image_url="https://portrait.invalid/ada.jpg"),
             }
-            self.ids["asset"] = require(work_commands.detail(self.facade.database, current_context(),
-                                                             self.ids["work"]))["primary_asset_id"]
+            shown = require(work_commands.detail(self.facade.database, current_context(), self.ids["work"]))
+            self.ids["asset"], self.ids["pdf"] = shown["primary_asset_id"], shown["file_path"]
             cached = person_commands.cache_portrait(self.facade.database, current_context(), LocalFilesystemStorage.for_config(require(self.facade.storage)), 
                 self.ids["person"], lambda _url: PortraitImage(portrait.getvalue(), "jpeg"))
             assert cached is not None, "the portrait was not cached"
@@ -274,6 +285,9 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
                             " AND kind = 'research'", (self.lib, self.ids["work"]))
         self.assertEqual([row["body"] for row in rows], [body["text_content"]], "the Research Note was not saved")
 
+    def verify_place_kept(self, body: dict[str, Any], res: Response) -> None:
+        self.assertEqual(res.body["page"], body["page"])
+
     def verify_imported(self, body: dict[str, Any], res: Response) -> None:
         (result,) = res.body["results"]
         self.assertTrue(result["ok"], result)
@@ -285,9 +299,12 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
     def send(self, row: Row, cookie: Optional[dict[str, str]]) -> tuple[Response, Any]:
         role = next(self.roles)  # one role per request, so each caller asks for a different one
 
+        session = self.call("GET", "/api/session", cookies=cookie)
+        caller = session.body["user"]["id"] if session.status == 200 else "U-nobody"
+
         def fill(value: Any) -> Any:
             if isinstance(value, str):
-                return value.format(**self.ids, unique=uuid.uuid4().hex[:8], role=role)
+                return value.format(**self.ids, unique=uuid.uuid4().hex[:8], role=role, caller=caller)
             if isinstance(value, dict):
                 return {key: fill(item) for key, item in value.items()}
             if isinstance(value, list):

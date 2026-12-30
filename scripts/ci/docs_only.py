@@ -49,6 +49,10 @@ READ_MARKDOWN_FILES = frozenset({
     "docs/api-contract-boundary.md",
     "docs/asvs-verification.md",
     "docs/agent-context/sync-map.md",
+    "docs/agent-rules/frontend-requests.md",
+    "docs/agent-rules/frontend-routes.md",
+    "docs/agent-rules/frontend-work-detail.md",
+    "docs/agent-rules/frontend-workspace.md",
     "docs/agent-rules/offline-browse-protocol.md",
     "docs/agent-rules/offline-entity-coherence.md",
     "docs/agent-rules/offline-entity-surfaces.md",
@@ -76,8 +80,9 @@ READ_MARKDOWN_FILES = frozenset({
 })
 # Code finds these by file name in any folder.
 READ_MARKDOWN_NAMES = frozenset({"AGENTS.md", "README.md"})
-# Tests read every file under these folders.
-READ_MARKDOWN_DIRS = ("frontend-app/src/", "frontend/vendor/")
+# Every file under these folders runs full CI: tests read them, and `docs/ui/`
+# has the same authority as DESIGN.md.
+READ_MARKDOWN_DIRS = ("docs/ui/", "frontend-app/src/", "frontend/vendor/")
 # Root config files read only by external services (PR-Agent, CodeRabbit). Audited: no test, script, runtime module or build step reads
 # them, so a change cannot alter any CI suite's outcome. Mergify and Greptile
 # configs (.mergify.yml, .greptile/*) are deliberately absent: they are not

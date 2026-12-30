@@ -147,7 +147,7 @@
             id: 'navigate-projects',
             kind: 'navigate',
             get label() { return T('palette.command.projects'); },
-            get keywords() { return [T('routes.projects.title'), 'questions', 'open problems', 'inquiry']; },
+            keywords: ['research projects', 'questions', 'open problems', 'inquiry'],
             icon: 'telescope',
             hash: '#/projects',
             section: 'goto',
@@ -528,6 +528,8 @@
         open: false,
         scope: 'all',
         query: '',
+        /** Where the "!" is whose list Escape closed. */
+        bangDismissed: null,
         activeIndex: 0,
         keyboardRowId: null,
         results: [],
@@ -657,10 +659,47 @@
         });
     }
 
+    /** `features/search/bangs.ts` through the classic bridge; null without it. */
+    function bangCodec() {
+        const codec = root.prksSearchQueryCodec;
+        return codec && typeof codec.parseBangs === 'function' ? codec : null;
+    }
+
+    /** The bangs that a "!" at the end of the text can become. */
+    function openBangs() {
+        const codec = state.open && state.scope !== 'create' ? bangCodec() : null;
+        const found = codec && codec.bangChoices(state.query);
+        return found && found.start !== state.bangDismissed ? found : null;
+    }
+
+    function hasBang(rawQuery) {
+        const codec = bangCodec();
+        return !!codec && codec.parseBangs(String(rawQuery || '')).clauses.length > 0;
+    }
+
+    function bangRows(found) {
+        return found.choices.map(function (bang) {
+            return {
+                id: 'bang-' + bang.kind,
+                kind: 'bang',
+                bang: bang,
+                start: found.start,
+                label: bang.names.map(function (name) { return '!' + name; }).join(' '),
+                subtitle: T(bang.about),
+                icon: bang.icon,
+                section: 'bangs',
+            };
+        });
+    }
+
+    function completeBangRow(row) {
+        applyQuery(bangCodec().completeBang(state.query, state.query.length, row.start, row.bang).text);
+    }
+
     function searchCommands(rawQuery) {
         const trimmed = String(rawQuery || '').trim();
         if (!trimmed) return [];
-        return [
+        const rows = [
             {
                 id: 'search-all',
                 kind: 'search',
@@ -704,6 +743,8 @@
         ].filter(function (row) {
             return row.hash != null;
         });
+        // The other scopes search one field, so a bang means nothing in them.
+        return hasBang(trimmed) ? rows.slice(0, 1) : rows;
     }
 
     function filterCommands(query, opts) {
@@ -797,8 +838,7 @@
             const m = String(work.published_date).match(/^(\d{4})/);
             if (m) year = m[1];
         }
-        if (author && year) return author + ' · ' + year;
-        return author || year || '';
+        return root.prksI18n.joinFacts([author, year]);
     }
 
     function entityRows(list, q, kind, labelFn, hashFn, icon, limit) {
@@ -1054,6 +1094,7 @@
     }
 
     const SECTION_KEYS = {
+        bangs: 'search.bang.list',
         goto: 'palette.section.goto',
         now: 'shell.nav.now',
         research: 'shell.nav.research',
@@ -1259,6 +1300,16 @@
 
     function assembleResults() {
         const qRaw = state.query;
+        const bangs = openBangs();
+        if (bangs) {
+            state.emptyCreate = false;
+            return bangRows(bangs);
+        }
+        // A bang limits files: no other record has such a field.
+        if (state.scope !== 'create' && hasBang(qRaw)) {
+            const files = state.works.concat(searchCommands(qRaw));
+            return state.navigationTarget === 'tile' ? files.filter(rowCanBeSecondary) : files;
+        }
         const q = normalizeQuery(qRaw);
         const staticCmds = filterCommands(qRaw, { scope: state.scope }).filter(offered);
         const ctx = contextCommands().filter(offered).filter(function (c) { return !q || scoreCommand(c, q) > 0; });
@@ -1454,6 +1505,9 @@
         if (Object.keys(state.failedSources).length) return T('palette.status.fetchFailed');
         if (state.emptyCreate) return T('palette.status.noCreate');
         if (state.worksLoading) return T('palette.status.searching');
+        const codec = state.scope !== 'create' && !openBangs() ? bangCodec() : null;
+        const hints = codec ? codec.bangHints(state.query, true) : [];
+        if (hints.length) return hints.join(' ');
         if (!rows.length && state.navigationTarget === 'tile') return splitPaletteEmptyMessage();
         return '';
     }
@@ -1517,7 +1571,7 @@
             activeDescendant: activeDescendant,
             rows: displayRows(rows),
             status: open ? statusText(rows) : '',
-            hints: showHints ? paletteHintsText(orientation) : '',
+            hints: showHints ? (open && openBangs() ? T('search.bang.keys') : paletteHintsText(orientation)) : '',
             orientation: orientation,
             showHints: showHints,
             revision: state.viewRevision,
@@ -1568,6 +1622,10 @@
     function executeRow(row, execOpts) {
         if (!row) return;
         const kind = row.kind;
+        if (kind === 'bang') {
+            completeBangRow(row);
+            return;
+        }
         if (kind === 'navigate' || kind === 'search' || kind === 'open') {
             const hash = String(row.hash || '');
             if (!hash || hash.charAt(0) !== '#') return;
@@ -1872,13 +1930,35 @@
 
     function applyQuery(raw) {
         state.query = String(raw || '');
+        const codec = bangCodec();
+        const found = codec && codec.bangChoices(state.query);
+        if (!found || found.start !== state.bangDismissed) state.bangDismissed = null;
+        runQuery();
+    }
+
+    function runQuery() {
         state.keyboardRowId = null;
         state.queryGen += 1;
         const gen = state.queryGen;
         state.works = [];
+        clearDebounce();
+        if (openBangs()) {
+            state.worksLoading = false;
+            publish();
+            return;
+        }
         ensureCatalogs();
         publish();
         scheduleWorks(state.query, gen);
+    }
+
+    /** Escape closes the list of bangs first, and shows the results for the text as typed. */
+    function dismissBangs() {
+        const found = openBangs();
+        if (!found) return false;
+        state.bangDismissed = found.start;
+        runQuery();
+        return true;
     }
 
     function isMacPlatform() {
@@ -1940,6 +2020,11 @@
             setActive(state.results.length - 1);
             return;
         }
+        if (key === 'Tab' && !e.shiftKey && openBangs()) {
+            e.preventDefault();
+            executeActive();
+            return;
+        }
         if (key === 'Enter') {
             e.preventDefault();
             executeActive({
@@ -1952,7 +2037,7 @@
             if (confirmLayerOpen()) return;
             e.preventDefault();
             e.stopPropagation();
-            closePalette({ restoreFocus: true });
+            if (!dismissBangs()) closePalette({ restoreFocus: true });
         }
     }
 
@@ -1964,7 +2049,7 @@
                 e.preventDefault();
                 e.stopPropagation();
                 if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
-                closePalette({ restoreFocus: true });
+                if (!dismissBangs()) closePalette({ restoreFocus: true });
                 return;
             }
             if (isOpenShortcut(e)) {
@@ -2003,6 +2088,7 @@
                 ? options.splitPlacement
                 : null;
         state.query = '';
+        state.bangDismissed = null;
         state.keyboardRowId = null;
         state.activeIndex = 0;
         state.queryGen += 1;
@@ -2022,6 +2108,7 @@
         state.navigationTarget = 'current';
         state.splitPlacement = null;
         state.query = '';
+        state.bangDismissed = null;
         state.keyboardRowId = null;
         state.activeIndex = 0;
         state.prevFocus = null;

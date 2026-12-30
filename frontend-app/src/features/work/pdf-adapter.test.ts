@@ -15,6 +15,7 @@ import {
   intentOpenWorkPdfSearch,
   intentResizeWorkPdf,
   intentSaveWorkPdfAnnotationComment,
+  intentSetWorkPdfHighlightMeaning,
   intentSetWorkPdfSearchQuery,
   intentWorkPdfSearchNext,
   intentWorkPdfSearchPrevious,
@@ -646,5 +647,41 @@ describe('Passage from the annotation popup', () => {
     expect(intentQuoteWorkPdfAnnotationPopup(owner(false), ticket)).toBe(false)
     expect(intentQuoteWorkPdfAnnotationPopup(owner(true), { ...ticket, generation: 3 })).toBe(false)
     expect(calls).toEqual([])
+  })
+})
+
+describe('the meaning of a highlight', () => {
+  const host = window as unknown as { savePdfAnnotationMeaning?: unknown }
+  const ticket = { generation: 4, annId: 'ann-a', epoch: 2 }
+  const claim = { id: 'claim', name: 'Claim', icon: 'flag', color: '#ffcd45' } as const
+  let highlight: unknown
+
+  const owner = (still = true) => ({
+    tabId: 'mark', generation: 4, isCurrent: (generation: number) => generation === 4,
+    getResource: () => ({ annotationPopupStill: () => still, readAnnotationPopup: () => ({ open: true, annId: 'ann-a', epoch: 2, highlight }) }),
+  }) as unknown as WorkPdfOwner
+
+  afterEach(() => {
+    delete host.savePdfAnnotationMeaning
+  })
+
+  it('goes to the reader with the popup it was chosen in', async () => {
+    const calls: unknown[][] = []
+    host.savePdfAnnotationMeaning = async (...args: unknown[]) => { calls.push(args) }
+    const ctx = owner()
+    await intentSetWorkPdfHighlightMeaning(ctx, claim, ticket)
+    await intentSetWorkPdfHighlightMeaning(ctx, null, ticket)
+    await intentSetWorkPdfHighlightMeaning(owner(false), claim, ticket)
+    await intentSetWorkPdfHighlightMeaning(ctx, claim, { ...ticket, generation: 3 })
+    expect(calls).toEqual([[ctx, claim, ticket], [ctx, null, ticket]])
+  })
+
+  it('reads a color only as six hex digits', () => {
+    highlight = { color: '#FFCD45', meaning: 'claim' }
+    expect(readWorkPdfAnnotationPopup(owner()).highlight).toEqual({ color: '#ffcd45', meaning: 'claim' })
+    highlight = { color: 'url(x)', meaning: 7 }
+    expect(readWorkPdfAnnotationPopup(owner()).highlight).toEqual({ color: '', meaning: '' })
+    highlight = null
+    expect(readWorkPdfAnnotationPopup(owner()).highlight).toBeNull()
   })
 })

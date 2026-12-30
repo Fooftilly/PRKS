@@ -19,7 +19,7 @@ from backend.db import Database, DatabaseConfig
 from backend.domain.settings.rules import PRKS_BIBTEX_EXPORT_FIELD_IDS
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.request_context import RequestContext
-from backend.domain.settings import app_settings
+from backend.domain.settings import app_settings, highlight_meanings
 from backend.library import PostgresLibrary
 from tests.route_calls import call_route
 from tests import acting_context as facade_context
@@ -30,7 +30,8 @@ from backend.domain.settings import commands as settings_commands
 from tests.acting_context import current_context
 
 _ALL_ON = {field: True for field in PRKS_BIBTEX_EXPORT_FIELD_IDS}
-_DEFAULTS = {"annotation_author": "", "bibtex_export_fields": _ALL_ON, "citation_style": "apa"}
+_DEFAULTS = {"annotation_author": "", "bibtex_export_fields": _ALL_ON, "citation_style": "apa",
+             "highlight_meanings": [dict(meaning) for meaning in highlight_meanings.DEFAULT]}
 
 
 class SettingsTestCase(PeopleFacadeTestCase):
@@ -142,6 +143,37 @@ class CitationStyleTests(SettingsTestCase):
         self.assertEqual(self.response()["citation_style"], "apa")
 
 
+def _meaning(**fields: str) -> dict[str, str]:
+    return {"id": "method", "name": "Method", "icon": "star", "color": "#c4b5fd", **fields}
+
+
+class HighlightMeaningTests(SettingsTestCase):
+    def test_a_patch_replaces_the_list(self) -> None:
+        claim = dict(highlight_meanings.DEFAULT[0])
+        settings_commands.patch(self.db, self.ctx, {"highlight_meanings": [_meaning(name="  Méthode "), claim]})
+        self.assertEqual(self.response()["highlight_meanings"], [_meaning(name="Méthode"), claim])
+        eight = [_meaning(id=f"m{index}", color=color) for index, color in enumerate(highlight_meanings.COLORS[:8])]
+        settings_commands.patch(self.db, self.ctx, {"highlight_meanings": eight})
+        self.assertEqual(self.response()["highlight_meanings"], eight)
+
+    def test_a_list_that_a_reader_could_not_use_is_refused(self) -> None:
+        nine = [_meaning(id=f"m{index}", color=color) for index, color in enumerate(highlight_meanings.COLORS[:9])]
+        for raw in (None, "x", {}, [], nine, ["claim"], [{"id": "claim"}], [{**_meaning(), "more": "x"}],
+                    [_meaning(id="")], [_meaning(id="A B")], [{**_meaning(), "id": 1}],
+                    [_meaning(name="")], [_meaning(name="x" * 41)], [_meaning(name="a\nb")], [_meaning(name="a\x00")],
+                    [_meaning(icon="skull")], [_meaning(color="#000000")], [_meaning(color="red")],
+                    [_meaning(), _meaning(color="#5eead4")], [_meaning(), _meaning(id="other")]):
+            with self.subTest(raw=str(raw)[:60]), self.assertRaises(ValueError):
+                settings_commands.patch(self.db, self.ctx, {"annotation_author": "Lost", "highlight_meanings": raw})
+        self.assertEqual(self.stored(), {})
+
+    def test_an_unreadable_stored_list_reads_as_the_standard_one(self) -> None:
+        settings_commands.patch(self.db, self.ctx, {"highlight_meanings": [_meaning()]})
+        for value in ("", "{", "[]", '[{"id": "x"}]'):
+            self.sql("UPDATE prks.library_settings SET value = %s WHERE key = 'highlight_meanings'", (value,))
+            self.assertEqual(self.response(), _DEFAULTS)
+
+
 class AtomicityTests(SettingsTestCase):
     def test_a_refused_key_leaves_the_others_unwritten(self) -> None:
         settings_commands.patch(self.db, self.ctx, {"annotation_author": "Kept", "bibtex_export_fields": {"doi": False}})
@@ -181,6 +213,17 @@ class IsolationAndAccessTests(SettingsTestCase):
             self.assertEqual(self.response(), {**_DEFAULTS, "annotation_author": "Theirs",
                                                "bibtex_export_fields": {**_ALL_ON, "doi": False}})
             self.assertEqual(set(library_query(self.db, self.ctx, app_settings.settings_map)), {"annotation_author", "bibtex_export_fields"})
+
+    def test_each_library_has_its_own_highlight_meanings(self) -> None:
+        other = self.other_actor()
+        mine = [{"id": "claim", "name": "Thesis", "icon": "star", "color": "#5eead4"}]
+        theirs = [{"id": "method", "name": "Method", "icon": "link", "color": "#fca5a5"}]
+        settings_commands.patch(self.db, self.ctx, {"highlight_meanings": mine})
+        with facade_context.acting_as(other.context):
+            self.assertEqual(self.response(), _DEFAULTS)
+            settings_commands.patch(self.db, self.ctx, {"highlight_meanings": theirs})
+            self.assertEqual(self.response()["highlight_meanings"], theirs)
+        self.assertEqual(self.response()["highlight_meanings"], mine)
 
     def test_readers_and_editors_read_but_only_an_owner_patches(self) -> None:
         settings_commands.patch(self.db, self.ctx, {"annotation_author": "Owner"})

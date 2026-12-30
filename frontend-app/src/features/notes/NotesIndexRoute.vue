@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { NOTES_LINK } from '../../app-shell/catalog'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
@@ -27,7 +29,6 @@ const unavailable = computed(() => loadFailed.value && !connected.value)
 
 const searchId = newDomId()
 const rootEl = ref<HTMLElement | null>(null)
-const titleIconHost = ref<HTMLElement | null>(null)
 const { filter, follow, failed: searchFailed } = useNoteFilter()
 const {
   searchQuery, filtered, normalizedQuery, showToolbar, showEmptyData, showSearchEmpty, rowIconHtml, scopeLine,
@@ -39,7 +40,6 @@ const {
   unavailable,
   generation: computed(() => props.generation),
   rootEl,
-  titleIconHost,
 })
 follow(searchQuery)
 
@@ -50,15 +50,21 @@ function onCreate(): void {
 
 <template>
   <div ref="rootEl" class="prks-research-directory" data-prks-notes-index>
-    <div class="prks-page-header page-header prks-directory-header">
-      <div class="page-header__title-row">
-        <h1 class="prks-page-title">
-          <span ref="titleIconHost" aria-hidden="true"></span>
-          {{ t('notes.index.title') }}
-        </h1>
-        <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" />
-      </div>
-      <div class="page-header__actions">
+    <!-- The search is in the page before the Notes are read, so that Back can restore its text. -->
+    <PrksListHeader :link="NOTES_LINK" :search-hidden="!showToolbar">
+      <template v-if="showToolbar" #count>
+        <PrksScopeLine v-bind="scopeLine" />
+      </template>
+      <template #search>
+        <PrksNameFilter
+          v-model="searchQuery"
+          :input-id="searchId"
+          :placeholder="t('notes.index.search')"
+          :label="t('notes.index.search')"
+          @submit="openSingleMatch"
+        />
+      </template>
+      <template #actions>
         <PrksButton
           icon="plus"
           :compact-label="t('notes.index.new')"
@@ -70,18 +76,8 @@ function onCreate(): void {
           :busy-label="t('common.status.creating')"
           @click="onCreate"
         />
-      </div>
-      <!-- In the page before the Notes are read, so that Back can restore its text. -->
-      <div v-show="showToolbar" class="prks-directory-header__tools">
-        <PrksNameFilter
-          v-model="searchQuery"
-          :input-id="searchId"
-          :placeholder="t('notes.index.search')"
-          :label="t('notes.index.search')"
-          @submit="openSingleMatch"
-        />
-      </div>
-    </div>
+      </template>
+    </PrksListHeader>
     <PrksInlineMessage v-if="refreshFailed" tone="error" status>
       {{ t('notes.index.refreshFailed') }}
       <PrksButton variant="secondary" size="sm" @click="retry">{{ t('common.action.retry') }}</PrksButton>

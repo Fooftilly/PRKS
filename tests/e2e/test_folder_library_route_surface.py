@@ -192,6 +192,9 @@ class FolderLibraryRouteSurfaceTests(unittest.TestCase):
             expect(cards).to_have_count(2)
         main.locator("#prks-folder-library-files-search").fill("svest pesma")
         expect(cards).to_have_count(0)
+        main.locator("#prks-folder-library-recently-added").get_by_role("button", name="Clear search").click()
+        expect(main.locator("#prks-folder-library-files-search")).to_be_focused()
+        expect(cards).not_to_have_count(0)
 
         for query in ("Djurdjevdan", "Đurđevdan", "Ђурђевдан", "svest djurdjevdan"):
             page.evaluate("q => prksNavigate('#/search?q=' + encodeURIComponent(q))", query)

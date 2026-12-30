@@ -2815,6 +2815,9 @@ linked to a Project before the server knows it.
 
 A free note has no HTTP write route. Every change goes through the outbox.
 
+`DELETE_NOTE` depends only on the creation of its note. An edit that was already
+sent must be answered first, but a refused edit does not hold the deletion.
+
 ## Positions (3I)
 
 Three shapes, and deliberately the smallest domain yet.

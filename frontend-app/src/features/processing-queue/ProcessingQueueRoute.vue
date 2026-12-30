@@ -2,8 +2,12 @@
 import { t } from '../../i18n'
 import { readOnly } from '../library-role/role'
 import ProcessingActivity from './ProcessingActivity.vue'
+import { useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import { PROCESSING_LINK } from '../../app-shell/catalog'
 import PrksState from '../../components/PrksState.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
@@ -14,6 +18,7 @@ import type { MergeOpener } from '../work-merge/model'
 import CitationImport from './CitationImport.vue'
 import ProcessingQueueFinder from './ProcessingQueueFinder.vue'
 import ProcessingQueueCard from './ProcessingQueueCard.vue'
+import ProcessingQueueList from './ProcessingQueueList.vue'
 
 const recentFolder = ref('')
 const props = defineProps<{
@@ -33,7 +38,26 @@ let dragDepth = 0
 const currentId = ref('')
 const active = computed(() => state.items.find((item) => item.id === currentId.value) ?? state.items[0])
 
-const queueList = ref<HTMLElement | null>(null)
+const list = ref<InstanceType<typeof ProcessingQueueList> | null>(null)
+// One file needs no list. A queue that falls to one keeps it, so that the form does not move under the person.
+const listed = ref(false)
+watch(() => [state.items.length, state.departures.length] as const, ([items, departures]) => {
+  if (items > 1 || departures) listed.value = true
+  else if (!items) listed.value = false
+}, { immediate: true })
+
+/** What a narrow page shows of the open file. The choice holds from file to file. */
+const view = ref<'details' | 'pdf'>('details')
+function look(id: string): void {
+  currentId.value = id
+  view.value = 'pdf'
+}
+
+const page = ref<HTMLElement | null>(null)
+const width = ref(0)
+useResizeObserver(page, ([entry]) => { if (entry) width.value = entry.contentRect.width })
+/** Room for the queue, a readable form and a readable PDF. */
+const beside = computed(() => width.value >= (listed.value ? 860 : 640))
 const activeIndex = computed(() => state.items.indexOf(active.value))
 
 const previousButton = ref<InstanceType<typeof PrksButton> | null>(null)
@@ -41,7 +65,7 @@ const nextButton = ref<InstanceType<typeof PrksButton> | null>(null)
 
 const batchBar = ref<HTMLElement | null>(null)
 const uploadButton = ref<InstanceType<typeof PrksButton> | null>(null)
-const heading = ref<HTMLElement | null>(null)
+const heading = ref<InstanceType<typeof PrksListHeader> | null>(null)
 const canStep = computed(() => ({ previous: activeIndex.value > 0, next: activeIndex.value < state.items.length - 1 }))
 
 function step(direction: -1 | 1): void {
@@ -66,7 +90,7 @@ watch(canStep, (now) => {
     else if (batchBar.value) batchBar.value.focus()
     // A pending upload disables Upload, and a disabled button drops focus.
     else if (!state.uploading && uploadButton.value) uploadButton.value.focus()
-    else heading.value?.focus()
+    else heading.value?.focusTitle()
   })
 }, { flush: 'pre' })
 
@@ -78,17 +102,6 @@ watch(() => state.items.map(item => item.id), (ids, previous) => {
   const after = previous.slice(index + 1).find(id => left.has(id))
   currentId.value = after ?? previous.slice(0, index).reverse().find(id => left.has(id)) ?? ''
 })
-
-// Only move the filenames, never the surrounding draft or page.
-watch(() => active.value?.id, () => {
-  const list = queueList.value
-  const row = list?.querySelector<HTMLElement>('.is-current')
-  if (!list || !row) return
-  const bounds = list.getBoundingClientRect()
-  const rect = row.getBoundingClientRect()
-  if (rect.top < bounds.top) list.scrollTop += rect.top - bounds.top
-  else if (rect.bottom > bounds.top + list.clientHeight) list.scrollTop += rect.bottom - bounds.top - list.clientHeight
-}, { flush: 'post' })
 
 /** Edits a role change stopped stay on the page, to copy. */
 const keptEdits = ref(false)
@@ -119,7 +132,7 @@ async function showFile(id?: string): Promise<void> {
   if (card) card.focusFile()
   else if (returnTo?.isConnected) returnTo.focus()
   else if (batchBar.value) batchBar.value.focus()
-  else heading.value?.focus()
+  else heading.value?.focusTitle()
   returnTo = null
 }
 
@@ -135,7 +148,10 @@ const allSelected = computed(() => selectable.value.length
   : selectedCount.value > 0 && selectedCount.value === state.items.length)
 
 let mounted = true
-onBeforeUnmount(() => { mounted = false })
+onBeforeUnmount(() => {
+  mounted = false
+  props.queue.close()
+})
 
 const activity = ref<InstanceType<typeof ProcessingActivity> | null>(null)
 
@@ -144,7 +160,7 @@ const libraryEmpty = useLibraryEmpty(() => emptyQueue.value && !state.imported.l
 const allDone = computed(() => emptyQueue.value && !state.loadError() && !state.uploading && !activity.value?.attention &&
   (state.imported.length > 0 || libraryEmpty.value !== null))
 
-/** An import removes the focused control. Focus goes to the new Work's link, unless the person went on. */
+/** The next file opens for review. An emptied queue gives the focus to the new Work's link. The person may have gone on. */
 async function followImport(run: () => Promise<void>): Promise<void> {
   const before = state.imported.length
   await run()
@@ -152,7 +168,9 @@ async function followImport(run: () => Promise<void>): Promise<void> {
   if (!mounted || state.imported.length === before) return
   const focused = document.activeElement
   if (focused && focused !== document.body && !focused.closest('[data-processing-import-selected]')) return
-  activity.value?.focusImported()
+  const next = cards.value.find(card => card.searchInfo.id === active.value?.id)
+  if (next) next.focusReview()
+  else if (!list.value?.focusImported()) activity.value?.focusImported()
 }
 
 async function save(id: string, edit: Parameters<ProcessingQueue['save']>[1], thenImport: boolean): Promise<void> {
@@ -227,10 +245,10 @@ onMounted(() => {
 
 <template>
   <div v-if="readOnly && !keptEdits" class="prks-processing-page" data-prks-processing-queue>
-    <h2 class="prks-page-title" tabindex="-1" data-processing-heading>{{ t('processing.queue.title') }}</h2>
+    <PrksListHeader :link="PROCESSING_LINK" />
     <PrksState kind="empty" data-prks-role="processing-read-only" :heading="t('libraryRole.reader')" :message="t('libraryRole.noImport')" />
   </div>
-  <div v-else class="prks-processing-page" data-prks-processing-queue>
+  <div v-else ref="page" class="prks-processing-page" :class="{ 'prks-processing-page--beside': beside && active && !finder }" data-prks-processing-queue>
     <div
       class="prks-processing-drop"
       :class="{ 'prks-processing-drop--active': dragging }"
@@ -240,23 +258,23 @@ onMounted(() => {
       @dragleave="dragLeave"
       @drop="dropped"
     >
-      <div class="prks-page-header page-header prks-processing-head">
-        <h1 ref="heading" class="prks-page-title" tabindex="-1" data-processing-heading>{{ t('processing.queue.title') }}</h1>
-        <div class="page-header__actions">
+      <PrksListHeader ref="heading" class="prks-processing-head" :link="PROCESSING_LINK">
+        <template v-if="state.items.length" #count><PrksScopeLine :total="state.items.length" /></template>
+        <template #actions>
           <PrksButton icon="refresh-cw" :compact-label="t('common.action.refresh')" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-refresh @click="queue.load()" />
           <PrksButton ref="uploadButton" data-prks-edit icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />
-        </div>
-        <input
-          ref="picker"
-          class="hidden"
-          type="file"
-          accept="application/pdf,.pdf"
-          multiple
-          data-processing-picker
-          :aria-label="t('processing.queue.pickerLabel')"
-          @change="picked"
-        >
-      </div>
+        </template>
+      </PrksListHeader>
+      <input
+        ref="picker"
+        class="hidden"
+        type="file"
+        accept="application/pdf,.pdf"
+        multiple
+        data-processing-picker
+        :aria-label="t('processing.queue.pickerLabel')"
+        @change="picked"
+      >
       <p v-if="!state.items.length || dragging" class="meta-row" data-prks-edit>
         {{ t('processing.queue.drop') }}
       </p>
@@ -307,21 +325,11 @@ onMounted(() => {
       </PrksButton>
     </div>
     <div v-show="!finder" class="processing-review">
-      <nav v-if="state.items.length > 1" ref="queueList" :aria-label="t('processing.queueLabel')" class="processing-review__queue">
-        <div v-for="item in state.items" :key="item.id" class="processing-review__row"
-          :class="{ 'is-current': item === active }">
-          <label>
-            <input type="checkbox" :checked="state.selected.has(item.id)" :disabled="queue.batchPending || state.busy.has(item.id)"
-              :aria-label="t('processing.card.select', { file: item.original_filename })"
-              @change="queue.toggle(item.id, ($event.target as HTMLInputElement).checked)">
-          </label>
-          <PrksButton variant="ghost" :aria-current="item === active ? 'true' : undefined" @click="currentId = item.id">
-            <span>{{ item.original_filename }}</span>
-            <small v-if="state.errors[item.id]">{{ state.errors[item.id]?.() }}</small>
-            <small v-else-if="state.dirty.has(item.id)">{{ t('processing.card.unsaved') }}</small>
-          </PrksButton>
-        </div>
-      </nav>
+      <ProcessingQueueList
+        v-if="listed" ref="list" class="processing-review__queue" :state="state" :current="active?.id" :titles="drafts"
+        :batch-pending="queue.batchPending"
+        @choose="currentId = $event" @look="look" @toggle="(id, on) => queue.toggle(id, on)" @forget="queue.forget($event)"
+      />
       <div class="list-view" data-processing-list>
         <PrksPictureState
           v-if="allDone"
@@ -341,7 +349,10 @@ onMounted(() => {
           :recent-folder="recentFolder"
           @folder-picked="recentFolder = $event"
           :doc-types="docTypes"
-          :selected="state.items.length === 1 ? state.selected.has(item.id) : null"
+          :selected="listed ? null : state.selected.has(item.id)"
+          :beside="beside"
+          :tab="view"
+          @update:tab="view = $event"
           :active="item === active"
           :action="state.busy.get(item.id)"
           :batch-pending="queue.batchPending"
@@ -362,16 +373,10 @@ onMounted(() => {
 
 <style scoped>
 .prks-processing-page { container: processing / inline-size; }
-.prks-processing-head {
+.prks-processing-head :deep(.prks-directory-header) {
   margin: 0;
   padding: 0;
   border: 0;
-}
-.prks-processing-head .prks-page-title {
-  flex: 1 1 11rem;
-}
-.prks-processing-head .page-header__actions {
-  max-width: 100%;
 }
 .prks-processing-head :deep(.prks-btn__icon:not(:has(svg))) {
   display: none;
@@ -393,9 +398,30 @@ onMounted(() => {
   display: flex;
   align-items: flex-start;
   flex-wrap: wrap;
-  gap: var(--space-lg);
+  gap: var(--space-md);
   container-type: inline-size;
 }
+/* The page is as high as the window: the queue, the form and the PDF scroll, and the actions stay. */
+.prks-processing-page--beside {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+.prks-processing-page--beside > * { flex: none; }
+.prks-processing-page--beside > .processing-review {
+  flex: 1 0 26rem;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  min-height: 0;
+  overflow: hidden;
+}
+.prks-processing-page--beside .processing-review__queue {
+  flex: 0 0 clamp(12rem, 22%, 18rem);
+  max-height: none;
+}
+.prks-processing-page--beside .processing-review > .list-view { min-height: 0; }
 .processing-review > .list-view {
   flex: 1;
   min-width: 0;
@@ -403,13 +429,6 @@ onMounted(() => {
 .processing-review__queue {
   flex: 0 0 27%;
   max-height: 65dvh;
-  overflow: auto;
-}
-.processing-review__row {
-  display: flex;
-  align-items: center;
-  padding-inline-end: var(--space-xs);
-  border-bottom: 1px solid var(--border);
 }
 .processing-review__steps {
   display: inline-flex;
@@ -422,8 +441,7 @@ onMounted(() => {
   white-space: nowrap;
 }
 
-.processing-review__steps :deep(.prks-btn),
-.processing-review__row label {
+.processing-review__steps :deep(.prks-btn) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -431,15 +449,12 @@ onMounted(() => {
   min-height: var(--control-height-md);
 }
 @media (max-width: 900px), (any-pointer: coarse) {
-  .processing-review__steps :deep(.prks-btn),
-  .processing-review__row label {
+  .processing-review__steps :deep(.prks-btn) {
     min-width: 44px;
     min-height: 44px;
   }
 }
 
-.processing-review__row label { cursor: pointer; }
-.processing-review__row input,
 .prks-processing-batch input {
   margin: 0;
   width: 1rem;
@@ -447,23 +462,8 @@ onMounted(() => {
   accent-color: var(--accent);
 }
 
-.prks-processing-batch :deep(.prks-btn:focus-visible),
-.processing-review__row :deep(.prks-btn:focus-visible) {
+.prks-processing-batch :deep(.prks-btn:focus-visible) {
   outline-offset: -2px;
-}
-
-.processing-review__row.is-current {
-  background: var(--surface-selected);
-}
-.processing-review__row :deep(.prks-btn) {
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-  align-items: flex-start;
-  white-space: normal;
-  height: auto;
-  overflow-wrap: anywhere;
-  text-align: start;
 }
 @container (max-width: 720px) {
   .prks-processing-batch { column-gap: var(--space-xs); }
@@ -473,7 +473,7 @@ onMounted(() => {
   .prks-processing-batch .processing-review__steps { margin-inline-start: auto; }
   .processing-review__queue {
     flex: 1 0 100%;
-    /* Three rows and a part of the next, so that a longer queue shows that it scrolls. */
+    /* Two rows and a part of the next, so that a longer queue shows that it scrolls. */
     max-height: 10rem;
     border-top: 1px solid var(--border);
   }

@@ -30,8 +30,6 @@ export interface WorkPanelLink {
 export interface WorkPanelDocType {
   readonly value: string
   readonly label: string
-  readonly color: string
-  readonly border: string
 }
 
 /** Acknowledged Work plus source and placement. Not the pending overlay. */
@@ -242,8 +240,6 @@ function docTypeOf(input: WorkPanelReadInput, raw: string): WorkPanelDocType {
   return Object.freeze({
     value,
     label: text(supplied?.label || value),
-    color: text(supplied?.color),
-    border: text(supplied?.border),
   })
 }
 

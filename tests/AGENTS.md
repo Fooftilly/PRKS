@@ -13,6 +13,10 @@ Tests encode production contracts, so a test-only change must also load the scop
 
 Do not copy the full domain policies into tests. Load the smallest applicable scoped policy and the canonical documentation it routes to.
 
+## Fixtures and answers
+
+Tests build their Library as `backend.library.PostgresLibrary` and call domain commands directly; shared setup helpers live in `tests/<family>_fixtures.py`, and `tests/route_calls.py` `call_route` runs one route in-process. PostgreSQL tests spell out answers with `tests/pg/answers.py` and check only the keys they name, so add a field without touching unrelated tests.
+
 ## What a test must prove
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.

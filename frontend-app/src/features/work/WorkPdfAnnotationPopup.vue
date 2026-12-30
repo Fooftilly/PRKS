@@ -4,6 +4,9 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { bindFloatingPosition } from '../../floating/bind-floating-position'
 import { readOnly } from '../library-role/role'
+import HighlightChip from './HighlightChip.vue'
+import { highlightMeanings, meaningById, type NamedMeaning } from './highlight-meanings'
+import type { WorkPdfHighlight } from './pdf-adapter'
 import { popupDraftForSession, type PopupDraftIdentity } from './pdf-annotation-popup-draft'
 import {
   annotationPopupEscapeYields,
@@ -21,6 +24,7 @@ export interface AnnotationPopupView {
   generation: number | null
   deletable: boolean
   quotable: boolean
+  highlight?: WorkPdfHighlight | null
 }
 
 const props = defineProps<{
@@ -31,6 +35,7 @@ const props = defineProps<{
   onDraft?: (text: string) => void
   onSave: (text: string, ticket: { generation: number; annId: string; epoch: number }) => void
   onClose: (ticket: { generation: number; annId: string; epoch: number }) => void
+  onMeaning?: (meaning: NamedMeaning | null, ticket: { generation: number; annId: string; epoch: number }) => void
   onDelete: (ticket: { generation: number; annId: string; epoch: number }) => void
   /**
    * Saves the text the annotation marks as a Passage. Absent when the host
@@ -40,6 +45,12 @@ const props = defineProps<{
 }>()
 
 const commentId = computed(() => `prks-pdf-comment-${props.tabId}`)
+const meaning = computed(() => meaningById(props.state.highlight?.meaning ?? ''))
+/** What the radio buttons show: the reader's choice until the viewer answers. */
+const picked = ref('')
+watch([() => props.state.highlight, meaning], () => {
+  picked.value = meaning.value?.id ?? ''
+}, { immediate: true })
 const draft = ref('')
 const previous = ref<PopupDraftIdentity | null>(null)
 const floatingRef = ref<HTMLElement | null>(null)
@@ -256,6 +267,25 @@ onBeforeUnmount(() => {
       :readonly="readOnly"
       @keydown.enter="onCommentEnter"
     ></textarea>
+    <fieldset v-if="state.highlight && !readOnly" class="pdf-annotation-popup__meanings">
+      <legend class="pdf-annotation-popup__label">{{ t('highlights.legend') }}</legend>
+      <label v-for="choice in [...highlightMeanings, null]" :key="choice?.id ?? ''" class="pdf-annotation-popup__meaning">
+        <input
+          v-model="picked"
+          type="radio"
+          class="prks-sr-only"
+          :name="`${commentId}-meaning`"
+          :value="choice?.id ?? ''"
+          @change="onMeaning?.(choice, ticket())"
+        >
+        <HighlightChip :color="choice?.color ?? state.highlight.color" :icon="choice?.icon" />
+        <span>{{ choice?.name ?? t('highlights.none') }}</span>
+      </label>
+    </fieldset>
+    <p v-else-if="meaning && state.highlight" class="pdf-annotation-popup__meaning">
+      <HighlightChip :color="state.highlight.color" :icon="meaning.icon" />
+      <span>{{ meaning.name }}</span>
+    </p>
     <div v-if="!readOnly" class="pdf-annotation-popup__actions">
       <PrksButton
         v-if="onPassage && state.quotable"
@@ -272,3 +302,43 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.pdf-annotation-popup__meanings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: 0 var(--space-xs);
+  min-width: 0;
+  margin: var(--space-sm) 0 0;
+  padding: 0;
+  border: 0;
+}
+.pdf-annotation-popup__meaning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  min-height: var(--control-height-md);
+  margin: 0;
+  padding: 2px var(--space-xs);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-normal);
+  overflow-wrap: anywhere;
+}
+label.pdf-annotation-popup__meaning {
+  position: relative;
+  cursor: pointer;
+}
+label.pdf-annotation-popup__meaning:hover { background: var(--hover-overlay); }
+label.pdf-annotation-popup__meaning:has(:checked) {
+  background: var(--surface-selected);
+  font-weight: 600;
+}
+label.pdf-annotation-popup__meaning:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+@media (any-pointer: coarse) {
+  label.pdf-annotation-popup__meaning { min-height: 44px; }
+}
+</style>

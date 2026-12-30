@@ -4905,7 +4905,7 @@
             }
             return runIntent(async (request, setResult) => {
                 const mine = operationsNamingNote(await request(STORE_OPERATIONS, s => s.getAll()), noteId);
-                if (mine.some(row => row.operation === 'DELETE_NOTE')) {
+                if (mine.some(row => row.operation === 'DELETE_NOTE' && row.status !== STATUS_CONFLICT)) {
                     throw localStoreError('entity_deleted', 'This note is being deleted, so it cannot be edited.');
                 }
                 const createOp = creationDependency(mine, 'CREATE_NOTE', 'note', noteId,
@@ -4932,6 +4932,8 @@
 
         /**
          * Delete a Note; one the server never heard of folds away with its Project links.
+         * Only the creation must succeed first. An edit that was sent must only be
+         * answered: the family's `readyToSend` waits for it.
          * @param {unknown} noteId
          * @param {unknown} [label]
          * @returns {Promise<PrksStoredOperation | null>}
@@ -4942,7 +4944,7 @@
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
                 const mine = operationsNamingNote(rows, noteId);
                 const already = mine.find(row => row.operation === 'DELETE_NOTE');
-                if (already) { setResult(already); return; }
+                if (already && already.status !== STATUS_CONFLICT) { setResult(already); return; }
                 const creation = mine.find(row => row.operation === 'CREATE_NOTE');
                 if (creation && mine.every(neverApplied)) {
                     await foldAwayWithLinks(request, rows, mine);
@@ -4951,12 +4953,13 @@
                 }
                 const waitFor = [];
                 for (const row of mine) {
-                    if (row.operation !== 'CREATE_NOTE' && row.status === STATUS_PENDING && !row.attempt_count) {
-                        await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                    } else {
+                    if (row.operation === 'CREATE_NOTE') {
                         waitFor.push(row.op_id);
+                    } else if (row === already || (row.status === STATUS_PENDING && !row.attempt_count)) {
+                        await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                     }
                 }
+                if (already) request.conflictsChanged();
                 setResult(await insertEnvelopeIn(request, {
                     operation: 'DELETE_NOTE', entity_type: 'note', entity_id: noteId, payload: {},
                     base_revision: null, depends_on: waitFor,
@@ -7793,8 +7796,15 @@
             return runIntent(async (request, setResult) => {
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
                 assertWorkIsNotBeingDeleted(rows, workId, 'edited');
-                const active = rows.filter(r => r.operation === operation &&
-                    r.entity_type === 'work' && r.entity_id === workId && r.status !== STATUS_ACKNOWLEDGED)
+                const own = rows.filter(r => r.operation === operation &&
+                    r.entity_type === 'work' && r.entity_id === workId);
+                /* The page hears an acknowledgement a moment after its row is written, and the row goes
+                 * then. In between, `observed` is the note before that save: the server would refuse it. */
+                if (!cancelOnly && own.some(r => r.status === STATUS_ACKNOWLEDGED &&
+                    Number(r.server_revision) > observed.revision)) {
+                    throw localStoreError('scope_busy', 'The last save of this note is not settled yet.');
+                }
+                const active = own.filter(r => r.status !== STATUS_ACKNOWLEDGED)
                     .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
                 if (active.length > 1) {
                     throw localStoreError('scope_busy', 'Note has ' + active.length + ' unsynchronized changes; let them finish.');

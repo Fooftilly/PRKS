@@ -1753,7 +1753,9 @@ _EDITING = """() => {
         const field = el.matches('input, select, textarea, [contenteditable=true]');
         const names = field ? !el.readOnly && !search.test(name) : change.test(name);
         const workspace = el.closest('.prks-workspace-tabs, .prks-workspace-tabbar');
-        if (names && !workspace) found.push(el.tagName.toLowerCase() + ' ' + (el.id || el.className) + ': ' + name);
+        // It saves a file on the device of the reader, nothing in PRKS.
+        const file = el.closest('.prks-notes-export');
+        if (names && !workspace && !file) found.push(el.tagName.toLowerCase() + ' ' + (el.id || el.className) + ': ' + name);
     }
     return found;
 }"""
@@ -1806,7 +1808,7 @@ class ReaderRoleTests(_AccountPages):
             ("#/folders/%s" % ids["folder_child"], "[data-prks-role='folder-detail-edit']"),
             ("#/people", "#prks-people-header-new"),
             ("#/people/%s" % ids["person_a"], ".person-sidebar__cta"),
-            ("#/people/groups/%s" % ids["person_group"], ".group-sidebar__primary-btn"),
+            ("#/people/groups/%s" % ids["person_group"], "[data-prks-group-edit]"),
             ("#/concepts", "#prks-concept-new"),
             ("#/concepts/%s" % ids["concept_parent"], "#prks-concept-add-parent"),
             ("#/positions", "#prks-position-new"),
@@ -1815,9 +1817,9 @@ class ReaderRoleTests(_AccountPages):
             ("#/arguments/%s" % ids["argument_a"], "#prks-arg-edit"),
             ("#/projects", "#prks-project-new"),
             ("#/tags", "[data-tag-merge]"),
-            ("#/publishers", "#publishers-page-new-name"),
-            ("#/playlists", "#prks-create-playlist-btn"),
-            ("#/playlists/%s" % ids["playlist_a"], "#prks-playlist-edit-btn"),
+            ("#/publishers", "#publishers-page-new"),
+            ("#/playlists", "#prks-playlists-header-new"),
+            ("#/playlists/%s" % ids["playlist_a"], "#prks-playlist-toggle-edit"),
             ("#/works/%s" % self.work_id, "[data-prks-action='work-details-mode']"),
         )
 
@@ -1839,6 +1841,23 @@ class ReaderRoleTests(_AccountPages):
             page.close()
         self.assertEqual(refused, [], "reading must send nothing that the server refuses")
 
+    def test_a_reader_saves_a_note_as_a_document_on_wide_and_narrow_pages(self):
+        page = self.open_as("reader", route="#/works/%s" % self.work_id)
+        toolbar = page.locator(".work-notes-pane .editor-toolbar")
+        toolbar.wait_for()
+        for width in (1440, 900):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 900})
+                tool = page.locator(".prks-notes-export")
+                if not tool.is_visible():
+                    page.locator(".prks-notes-more").click()
+                    self.assertFalse(page.locator(".work-notes-more-tools button.bold").is_visible())
+                tool.click()
+                panel = page.locator("[data-notes-export]")
+                panel.get_by_role("button", name="Save", exact=True).wait_for()
+                page.keyboard.press("Escape")
+                panel.wait_for(state="hidden")
+
     def test_a_readers_selection_and_palette_offer_no_change(self):
         page = self.open_as("reader")
         self.show(page, "#/folders/%s" % self.server.ids["folder_parent"], ".project-card--work-card")
@@ -1850,6 +1869,12 @@ class ReaderRoleTests(_AccountPages):
                 "(all) => all.filter((el) => el.checkVisibility()).map((el) => el.dataset.bulkOpen)"),
             ["review", "cite"])
         page.keyboard.press("Escape")
+        page.locator(".project-card--work-card").first.click(button="right")
+        self.assertEqual(
+            page.locator("#prks-work-menu [data-work-menu]").evaluate_all("all => all.map(el => el.dataset.workMenu)"),
+            ["open", "new-tab", "beside", "citation", "link", "select"])
+        page.keyboard.press("Escape")
+        page.locator("#prks-work-menu").wait_for(state="detached")
         page.keyboard.press("Control+k")
         page.keyboard.type("person")
         page.locator("#prks-command-palette [role='option']", has_text="People").first.wait_for()

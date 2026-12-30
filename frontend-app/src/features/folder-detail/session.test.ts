@@ -92,13 +92,14 @@ describe('Folder detail route bridge', () => {
     expect(mainHost.querySelector('[data-work-id="raw"]')).toBeNull()
     const mainDelete = mainHost.querySelector<HTMLButtonElement>('[data-delete-folder-id]')
     const sideDelete = secondaryHost.querySelector<HTMLButtonElement>('[data-delete-folder-id]')
-    expect(mainDelete?.disabled).toBe(true)
-    expect(sideDelete?.disabled).toBe(true)
-    const mainReason = mainHost.querySelector(`#${mainDelete?.getAttribute('aria-describedby')}`)
-    const sideReason = secondaryHost.querySelector(`#${sideDelete?.getAttribute('aria-describedby')}`)
-    expect(mainReason?.textContent?.trim()).toBe('To delete this folder, first move or delete its 1 file.')
-    expect(sideReason?.textContent?.trim()).toBe('To delete this folder, first move or delete its 1 subfolder.')
-    expect(mainDelete?.title).toBe(mainReason?.textContent?.trim())
+    const alert = vi.fn()
+    vi.stubGlobal('prksAlertMessage', alert)
+    mainDelete!.click()
+    sideDelete!.click()
+    expect(alert.mock.calls.map(([reason]) => reason)).toEqual([
+      'To delete this folder, first move or delete its 1 file.',
+      'To delete this folder, first move or delete its 1 subfolder.',
+    ])
     expect(mainHost.querySelector('[data-prks-folder-detail-tree-host]')).not.toBeNull()
     expect(readRouteSurface(main)).toMatchObject({
       name: 'folder-detail',
@@ -164,7 +165,6 @@ describe('Folder detail route bridge', () => {
     }
     const toolbar = mainHost.querySelector('.prks-folder-detail__files-header')!
     expect(toolbar.querySelector('[role="status"]')?.textContent).toBe('0 of 2')
-    expect(mainHost.querySelector<HTMLButtonElement>('[data-delete-folder-id]')?.disabled).toBe(true)
     toolbar.querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!.click()
     await nextTick()
     expect(document.activeElement).toBe(field)
@@ -373,7 +373,6 @@ describe('Folder detail route bridge', () => {
     create.click()
     const remove = el.querySelector<HTMLButtonElement>('[data-delete-folder-id]')
     expect(remove?.disabled).toBe(false)
-    expect(remove?.hasAttribute('aria-describedby')).toBe(false)
     remove?.click()
     await nextTick()
     expect(opened).toEqual(['Empty'])
@@ -381,24 +380,11 @@ describe('Folder detail route bridge', () => {
     expect(el.textContent).toContain('No description provided.')
   })
 
-  it('gives each pane its own Delete Folder reason for one folder', () => {
-    const folder = { id: 'f1', title: 'Shared', works: [{ id: 'w1' }], children: [] }
-    const left = host()
-    const right = host()
-    presentFolderDetail({ owner: owner(true, 'tab-main'), host: left, folder, generation: 1 })
-    presentFolderDetail({ owner: owner(true, 'tab-side'), host: right, folder, generation: 1 })
-    const leftId = left.querySelector('[data-delete-folder-id]')?.getAttribute('aria-describedby')
-    const rightId = right.querySelector('[data-delete-folder-id]')?.getAttribute('aria-describedby')
-    expect(leftId).toBeTruthy()
-    expect(leftId).not.toBe(rightId)
-    expect(document.querySelectorAll(`#${leftId}`)).toHaveLength(1)
-  })
-
-  it('keeps Delete Folder disabled with counted reasons while the folder holds anything', async () => {
-    const deleted: string[] = []
-    window.prksDeleteFolderFromDetail = async (id) => {
-      deleted.push(id)
-    }
+  it('says with counts why a folder that holds anything cannot be deleted', async () => {
+    const remove = vi.fn(async () => undefined)
+    window.prksDeleteFolderFromDetail = remove
+    const alert = vi.fn()
+    vi.stubGlobal('prksAlertMessage', alert)
     const el = host()
     presentFolderDetail({
       owner: owner(),
@@ -407,13 +393,13 @@ describe('Folder detail route bridge', () => {
         children: [{ id: 'c1' }, { id: 'c2' }] },
       generation: 1,
     })
-    const remove = el.querySelector<HTMLButtonElement>('[data-delete-folder-id]')
-    expect(remove?.disabled).toBe(true)
-    expect(el.querySelector(`#${remove?.getAttribute('aria-describedby')}`)?.textContent?.trim())
-      .toBe('To delete this folder, first move or delete its 2 subfolders and 3 files.')
-    remove?.click()
+    const button = el.querySelector<HTMLButtonElement>('.prks-folder-detail__header [data-delete-folder-id]')!
+    expect(button.classList.contains('prks-btn--quiet-danger')).toBe(true)
+    button.click()
     await nextTick()
-    expect(deleted).toEqual([])
+    expect(alert).toHaveBeenCalledWith(
+      'To delete this folder, first move or delete its 2 subfolders and 3 files.', 'Delete Folder')
+    expect(remove).not.toHaveBeenCalled()
   })
 
   it('rebinds hierarchy nav when its projection changes inside the same generation', async () => {

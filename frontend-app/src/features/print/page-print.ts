@@ -1,6 +1,8 @@
+import { joinFacts } from '../../i18n/bidi'
 import { workCardYearPlain, type PrksWorkCardWork } from '../../components/work-card'
 import { t } from '../../i18n'
 import { noteChanged } from '../notes/view'
+import { drawNoteMath } from '../../note-markdown/math'
 import { projectWorkPanelRead } from '../work/panel-read'
 
 interface PrintedPage {
@@ -17,11 +19,11 @@ export function printedSourceLine(record: PrksWorkCardWork): string {
   const work = workDisplay(record)
   const authors = work.people.filter((person) => person.roleType === 'Author').map((person) => person.displayName)
   const issue = [work.volume.trim(), work.issue.trim() && `(${work.issue.trim()})`].join('')
-  const container = [work.journal.trim() || work.publisher.trim(), issue].filter(Boolean).join(' ')
-  return [
-    [authors.join(', ') || work.authorText, workCardYearPlain(record)].filter(Boolean).join(', '),
-    [container, work.pages.trim()].filter(Boolean).join(', '),
-  ].filter(Boolean).join(' · ')
+  const container = joinFacts([work.journal.trim() || work.publisher.trim(), issue], ' ')
+  return joinFacts([
+    joinFacts([authors.join(', ') || work.authorText, workCardYearPlain(record)], ', '),
+    joinFacts([container, work.pages.trim()], ', '),
+  ])
 }
 
 /** The record as the page shows it: with the changes that still wait to be sent. */
@@ -41,13 +43,14 @@ function printedText(name: string, source: string, html: string): HTMLElement {
   const notes = document.createElement('div')
   notes.className = 'research-md'
   if (html) notes.innerHTML = html
+  drawNoteMath(notes)
   article.append(title, line, notes)
   return article
 }
 
 function printedWork(page: PrintedPage, work: PrksWorkCardWork): HTMLElement {
   const html = window.prksResearchNotesHtml?.(page, work) ?? ''
-  const source = [printedSourceLine(work), html && t('work.surface.researchNotes')].filter(Boolean).join(' · ')
+  const source = joinFacts([printedSourceLine(work), html && t('work.surface.researchNotes')])
   return printedText(workDisplay(work).title, source, html)
 }
 
