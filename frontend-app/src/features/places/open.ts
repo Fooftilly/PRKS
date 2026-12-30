@@ -5,7 +5,7 @@ import type { NoteOwner } from '../work/notes-freshness'
 import { clock, parsePlace, placeLabel, type SourcePlace } from './place'
 
 export interface PlaceInFile {
-  readonly workId: string
+  readonly ownerId: string
   readonly place: SourcePlace
 }
 
@@ -29,7 +29,7 @@ export function shownVideo(pane: Element, video: ShownVideo): void {
 export function placeOfLink(link: HTMLElement): PlaceInFile | null {
   const place = parsePlace(link.dataset.prksPlace ?? '')
   const route = place && parseRoute(link.getAttribute('href') ?? '')
-  return route?.name === 'work' ? { workId: route.params.workId, place } as PlaceInFile : null
+  return route?.name === 'work' ? { ownerId: route.params.workId, place } as PlaceInFile : null
 }
 
 /** The workspace follows a link, in this tab. `waits`: a tab in the background. */
@@ -70,7 +70,7 @@ export function takePlaceOnOpen(workId: string, tabId: string, file: 'pdf' | 'vi
   const lost = page ?? (file === 'video' ? undefined : time)
   if (lost) {
     // Not the page that the reader left.
-    if (file === 'pdf') waiting.page.followed({ workId, place: { kind: 'page', page: 1 } }, tabId)
+    if (file === 'pdf') waiting.page.followed({ ownerId: workId, place: { kind: 'page', page: 1 } }, tabId)
     notInThisFile(lost)
   }
   return file === 'video' ? time ?? null : null
@@ -102,7 +102,7 @@ function filePanes(first?: string | null): { owner: PlaceOwner; workId: string }
 function showPage(owner: PlaceOwner, workId: string, page: number): boolean {
   if (window.prksShowPdfPage?.(owner, page)) return true
   if (owner.getResource?.('pdf') || !pane(owner)?.querySelector('[data-prks-role="pdf-viewer"]')) return false
-  waiting.page.followed({ workId, place: { kind: 'page', page } }, String(owner.tabId))
+  waiting.page.followed({ ownerId: workId, place: { kind: 'page', page } }, String(owner.tabId))
   return true
 }
 
@@ -119,7 +119,7 @@ function show(owner: PlaceOwner, workId: string, place: SourcePlace): void {
 export function followPlaceLink(link: HTMLElement, tabId?: string | null): 'shown' | 'beside' | 'here' | null {
   const target = placeOfLink(link)
   if (!target) return null
-  const shown = filePanes(tabId).find((row) => row.workId === target.workId)
+  const shown = filePanes(tabId).find((row) => row.workId === target.ownerId)
   if (!shown) return window.prksWorkspacePaneFits?.() ? 'beside' : 'here'
   show(shown.owner, shown.workId, target.place)
   return 'shown'

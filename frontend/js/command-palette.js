@@ -20,6 +20,7 @@
     const MAX_POSITIONS = 3;
     const MAX_ARGUMENTS = 4;
     const MAX_PROJECTS = 4;
+    const MAX_NOTES = 4;
     const MAX_CONTINUE = 4;
     const MAX_LAST_SEARCHES = 3;
 
@@ -62,6 +63,9 @@
         'set-work-status': function (row) {
             if (typeof root.prksSetWorkStatus === 'function') void root.prksSetWorkStatus(row.workId, row.status, row.place);
         },
+        'new-note': function () {
+            if (typeof root.prksCreateNoteFlow === 'function') void root.prksCreateNoteFlow();
+        },
         'copy-citation': function (row) {
             if (root.prksCitations) void root.prksCitations.copyWork(row.work, row.citation);
         },
@@ -81,6 +85,7 @@
 
     const EMPTY_IDS = [
         'new-file',
+        'new-note',
         'new-folder',
         'new-person',
         'navigate-recent',
@@ -96,6 +101,7 @@
         'navigate-arguments',
         'navigate-research-graph',
         'navigate-folders',
+        'navigate-notes',
         'navigate-people',
         'navigate-playlists',
         'navigate-tags',
@@ -105,7 +111,7 @@
         'settings',
     ];
 
-    const CREATE_EMPTY_IDS = ['new-folder', 'new-person', 'new-group', 'new-file'];
+    const CREATE_EMPTY_IDS = ['new-folder', 'new-person', 'new-group', 'new-note', 'new-file'];
 
     function progressHash(status) {
         return '#/progress?status=' + encodeURIComponent(status);
@@ -131,6 +137,16 @@
             hash: '#/processing-files',
             section: 'goto',
             group: 'now',
+        },
+        {
+            id: 'navigate-notes',
+            kind: 'navigate',
+            get label() { return T('palette.command.notes'); },
+            keywords: ['write', 'text', 'ideas'],
+            icon: 'notebook-pen',
+            hash: '#/notes',
+            section: 'goto',
+            group: 'library',
         },
         {
             id: 'navigate-projects',
@@ -439,6 +455,16 @@
             create: true,
         },
         {
+            id: 'new-note',
+            kind: 'context',
+            actionId: 'new-note',
+            get label() { return T('palette.command.newNote'); },
+            keywords: ['create', 'add', 'write', 'text'],
+            icon: 'notebook-pen',
+            section: 'create',
+            create: true,
+        },
+        {
             id: 'new-folder',
             kind: 'modal',
             get label() { return T('palette.command.newFolder'); },
@@ -524,6 +550,7 @@
         positionCache: null,
         argumentCache: null,
         projectCache: null,
+        noteCache: null,
         folderPromise: null,
         personPromise: null,
         groupPromise: null,
@@ -537,6 +564,10 @@
         projectUnwatch: null,
         projectLoading: false,
         projectReloadDue: false,
+        notePromise: null,
+        noteUnwatch: null,
+        noteLoading: false,
+        noteReloadDue: false,
         conceptPromise: null,
         positionPromise: null,
         argumentPromise: null,
@@ -1265,6 +1296,7 @@
                 [state.groupCache, 'title', '#/people/groups/'],
                 [state.savedViewCache, 'name', '#/views/'],
                 [state.projectCache, 'title', '#/projects/'],
+                [state.noteCache, 'title', '#/notes/'],
             ];
             for (let c = 0; c < nonTileCaches.length; c++) {
                 const list = nonTileCaches[c][0];
@@ -1494,6 +1526,19 @@
                         function (p) { return '#/projects/' + encodeURIComponent(p.id); },
                         'telescope',
                         MAX_PROJECTS
+                    )
+                );
+            }
+            if (state.noteCache) {
+                entities = entities.concat(
+                    entityRows(
+                        state.noteCache,
+                        q,
+                        'note',
+                        function (n) { return [String(n.title || '')]; },
+                        function (n) { return '#/notes/' + encodeURIComponent(n.id); },
+                        'notebook-pen',
+                        MAX_NOTES
                     )
                 );
             }
@@ -1847,6 +1892,7 @@
         state.positionCache = null;
         state.argumentCache = null;
         state.projectCache = null;
+        state.noteCache = null;
         state.folderPromise = null;
         state.personPromise = null;
         state.groupPromise = null;
@@ -1857,6 +1903,9 @@
         state.projectPromise = null;
         state.projectLoading = false;
         state.projectReloadDue = false;
+        state.notePromise = null;
+        state.noteLoading = false;
+        state.noteReloadDue = false;
         state.conceptPromise = null;
         state.positionPromise = null;
         state.argumentPromise = null;
@@ -1903,6 +1952,7 @@
     const WATCHED = {
         savedView: { records: 'prksSavedViewRecords', hears: 'onWrite' },
         project: { records: 'prksProjectRecords', hears: 'onChange' },
+        note: { records: 'prksNoteRecords', hears: 'onChange' },
     };
 
     /** The list the palette holds is replaced when a read finishes, never cleared first. */
@@ -1969,6 +2019,7 @@
         }
         if (!state.savedViewPromise) loadWatched('savedView');
         if (!state.projectPromise) loadWatched('project');
+        if (!state.notePromise) loadWatched('note');
         if (!state.conceptPromise) {
             state.conceptPromise = wrapCatalog('concept', root.fetchConcepts, function (v) { state.conceptCache = v; });
         }
