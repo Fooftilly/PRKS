@@ -178,6 +178,33 @@ describe('what the account opened last', () => {
     expect(sent).toEqual([null])
   })
 
+  it('forgets a record whose deletion another tab sent', async () => {
+    server.records = [{ ...work('P-1'), type: 'project' }, work('W-1')]
+    await own().refresh()
+    tellSync({ relayed: { acknowledged: true, operation: 'DELETE_PROJECT', op: { entity_id: 'P-1' } } })
+    await settled()
+    expect(ids()).toEqual(['W-1'])
+  })
+
+  it('takes no answer from before a deletion, and reads the list again', async () => {
+    server.records = [work('W-1'), work('W-2')]
+    await own().refresh()
+    let reply!: () => void
+    const old = structuredClone(server)
+    answer = () => new Promise((resolve) => { reply = () => resolve(Response.json(old)) })
+    void own().refresh()
+    await settled()
+    tellSync({ relayed: { acknowledged: true, operation: 'DELETE_WORK', op: { entity_id: 'W-1' } } })
+    offline()
+    reply()
+    await settled()
+    expect(ids()).toEqual(['W-2'])
+    server.records = [work('W-2')]
+    answer = () => Response.json(server)
+    await own().refresh()
+    expect(ids()).toEqual(['W-2'])
+  })
+
   it('forgets a record whose deletion the server took', async () => {
     server.records = [work('W-1'), work('W-2')]
     await own().refresh()
