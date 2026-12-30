@@ -5,11 +5,12 @@ import { createNewFileState, NEW_FILE_STATE } from './state'
 import NewFileSource from './NewFileSource.vue'
 
 let unmount: (() => void) | undefined
+type LookUps = ReturnType<typeof vi.fn>
 const said = (title: string) => ({ title, author: '', seconds: null, picture_url: '', picture: null })
 
 function setup() {
   const state = createNewFileState()
-  document.body.innerHTML = '<div id="work-modal"></div>'
+  document.body.innerHTML = '<div id="work-modal"></div><input id="work-pdf-source-url">'
   const wrapper = mount(NewFileSource, {
     attachTo: '#work-modal',
     props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onArchive: vi.fn(), lookUps: vi.fn(() => 0), onIdentifierGone: vi.fn(), onIdentifier: vi.fn(), onFiles: vi.fn() },
@@ -132,7 +133,12 @@ describe('an address of a site that the Owner added', () => {
     expect(onArchive).toHaveBeenLastCalledWith(null)
   })
 
-  it('leaves what a DOI gave when the site answers after it', async () => {
+  it.each([
+    ['what a DOI gave', (props: LookUps) => { props.mockReturnValue(1) }],
+    ['the entry alone after an edit of its address', () => {
+      document.querySelector<HTMLInputElement>('#work-pdf-source-url')!.value = 'https://tube.example.org/w/other'
+    }],
+  ])('leaves %s when the site answers after it', async (_name, change) => {
     let answer: (response: Response) => void = () => {}
     const known = answers([site])
     vi.stubGlobal('fetch', (url: string) => String(url).includes('player-sites') ? known(url) : new Promise<Response>((resolve) => { answer = resolve }))
@@ -142,7 +148,7 @@ describe('an address of a site that the Owner added', () => {
     await flushPromises()
     const onArchive = wrapper.props('onArchive') as unknown as ReturnType<typeof vi.fn>
     expect(onArchive).toHaveBeenCalledTimes(1)
-    ;(wrapper.props('lookUps') as unknown as ReturnType<typeof vi.fn>).mockReturnValue(1)
+    change(wrapper.props('lookUps') as unknown as LookUps)
     answer(await known('details'))
     await flushPromises()
     expect(onArchive).toHaveBeenCalledTimes(1)

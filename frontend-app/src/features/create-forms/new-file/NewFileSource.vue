@@ -240,7 +240,8 @@ function takeEntry(url: string): void {
 async function askAddedSite(url: string): Promise<void> {
   const opening = state.currentOpening()
   const lookUps = props.lookUps()
-  const still = () => state.isOpening(opening) && props.lookUps() === lookUps && ownAddress === url && state.kind.value === 'reference'
+  const still = () => state.isOpening(opening) && props.lookUps() === lookUps && state.kind.value === 'reference'
+    && fieldValue('work-pdf-source-url').trim() === url
   try {
     await readPlayerSites()
     const found = siteVideo(url, playerSites.value?.added ?? [])
