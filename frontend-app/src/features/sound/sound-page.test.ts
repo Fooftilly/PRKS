@@ -175,6 +175,19 @@ describe('the page of a recording', () => {
     expect(requests.map(({ body }) => body.revision)).toEqual([1, 1])
   })
 
+  it('keeps the form of one mark before it opens another one', async () => {
+    const pane = show()
+    await press(pane, 'Edit mark Number of ships, 3:12')
+    await pane.get('[data-mark-name]').setValue('Ships')
+    await press(pane, 'Edit mark The Danica, 18:40')
+    expect(requests.map(({ body }) => body.name)).toEqual(['Ships'])
+    expect((pane.get('[data-mark-name]').element as HTMLInputElement).value).toBe('The Danica')
+    await pane.get('[data-mark-time]').setValue('99:00:00')
+    await press(pane, 'Edit mark Ships, 3:12')
+    expect((pane.get('[data-mark-name]').element as HTMLInputElement).value).toBe('The Danica')
+    expect(pane.get('[role="alert"]').text()).toContain('not later than')
+  })
+
   it('opens no other mark while one is saved', async () => {
     const pane = show()
     await press(pane, 'Edit mark Number of ships, 3:12')
