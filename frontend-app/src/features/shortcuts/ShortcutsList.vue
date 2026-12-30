@@ -92,6 +92,7 @@ const groups = computed((): { name: PlainMessageKey; rows: Shortcut[]; hint?: st
       { keys: [[...LEVEL, '→']], action: 'shortcuts.action.indent' },
       { keys: [[...LEVEL, '←']], action: 'shortcuts.action.outdent' },
       { keys: [[MOD, "'"]], action: 'shortcuts.action.quote' },
+      { keys: [[...LEVEL, enter]], action: 'shortcuts.action.insertPlace' },
       { keys: [[MOD, ALT, 'C']], action: 'shortcuts.action.code' },
       { keys: [[MOD, ALT, 'I']], action: 'shortcuts.action.image' },
       { keys: [[MOD, 'E']], action: 'shortcuts.action.plain' },

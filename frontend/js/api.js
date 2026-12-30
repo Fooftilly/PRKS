@@ -244,6 +244,7 @@ async function fetchFolders(options = {}) {
         if (!Array.isArray(value) && options.requireAvailable) {
             throw new Error('Folder catalogue is unavailable.');
         }
+        window.prksWorkspaceLookRecords?.('#/folders/', value);
         return Array.isArray(value) ? value : [];
     } catch (e) {
         if (options.requireAvailable) throw e;

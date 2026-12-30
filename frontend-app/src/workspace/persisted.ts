@@ -45,6 +45,7 @@ export interface PersistedTab {
   /** `route`: the tab showed its route's own title; `title` then holds it in English for older readers, and a restore names the tab in the active language. */
   readonly titleKind?: 'route'
   readonly icon?: string
+  readonly color?: string
   /** Only for a file that was on the screen. */
   readonly surface?: TabSurface
 }
@@ -110,6 +111,7 @@ export interface WorkspaceLayoutSource {
     readonly title?: unknown
     readonly titleKind?: unknown
     readonly icon?: unknown
+    readonly color?: unknown
     readonly surface?: unknown
   }[]
   readonly mainTabId?: unknown
@@ -179,6 +181,7 @@ function unstorableShape(value: unknown): boolean {
 function tabOut(id: string, tab: Plain & { readonly route: string }): PersistedTab {
   const title = cleanTitle(tab.title)
   const icon = cleanIcon(tab.icon)
+  const color = cleanIcon(tab.color)
   const { route, titleKind, surface } = tab
   return {
     id,
@@ -186,6 +189,7 @@ function tabOut(id: string, tab: Plain & { readonly route: string }): PersistedT
     ...(title ? { title } : {}),
     ...(titleKind === 'route' ? { titleKind } : {}),
     ...(icon ? { icon } : {}),
+    ...(color ? { color } : {}),
     ...(surface === 'pdf' || surface === 'video' || surface === 'notes' ? { surface } : {}),
   }
 }

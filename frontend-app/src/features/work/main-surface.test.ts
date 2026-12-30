@@ -104,7 +104,7 @@ describe('work main surface', () => {
       video,
     }))).toBe(true)
     const frame = ctx.root.querySelector('iframe')
-    expect(frame?.getAttribute('src')).toBe('https://www.youtube.com/embed/abcdefghijk')
+    expect(frame?.getAttribute('src')).toBe(`https://www.youtube.com/embed/abcdefghijk?enablejsapi=1&origin=${encodeURIComponent(location.origin)}`)
     expect(frame?.getAttribute('allow')).toBe(VIDEO_IFRAME_ALLOW)
     expect(frame?.getAttribute('title')).toBe(VIDEO_IFRAME_TITLE())
     expect(frame?.hasAttribute('allowfullscreen')).toBe(true)

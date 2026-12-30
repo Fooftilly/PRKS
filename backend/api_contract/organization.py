@@ -13,6 +13,7 @@ from typing import Literal, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat
 
 from backend.api_contract.boundary import omittable
+from backend.api_contract.looks import LookColor, LookSymbol
 from backend.api_contract.works import WorkSummary, WorkTag
 
 _FORBID = ConfigDict(extra="forbid")
@@ -159,6 +160,8 @@ class Folder(BaseModel):
     description: Optional[str]
     private_notes: Optional[str]
     parent_id: Optional[str]
+    color: LookColor
+    symbol: LookSymbol
     created_at: str
     updated_at: str
 
@@ -177,6 +180,8 @@ class FolderChild(BaseModel):
     title: str
     parent_id: Optional[str]
     description: Optional[str]
+    color: LookColor
+    symbol: LookSymbol
     work_count: int
     child_count: int
 
@@ -186,6 +191,8 @@ class FolderParent(BaseModel):
 
     id: str
     title: str
+    color: LookColor
+    symbol: LookSymbol
 
 
 class FolderDetail(Folder):
@@ -214,6 +221,8 @@ class FolderPatch(BaseModel):
     description: Optional[str] = omittable()
     private_notes: Optional[str] = omittable()
     parent_id: Optional[str] = omittable("Null: a root Folder.")
+    color: Optional[str] = omittable("A name of the palette; null or empty: none (domain-checked).")
+    symbol: Optional[str] = omittable("A name of the symbols; null or empty: none (domain-checked).")
 
 
 class FolderUpdated(BaseModel):
@@ -233,9 +242,11 @@ class FileWorkRequest(BaseModel):
 class FolderFieldRevisions(BaseModel):
     model_config = _FORBID
 
+    color: Revision
     description: Revision
     parent_id: Revision
     private_notes: Revision
+    symbol: Revision
     title: Revision
 
 

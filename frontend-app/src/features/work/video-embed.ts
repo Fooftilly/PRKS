@@ -131,6 +131,18 @@ function safeLink(raw: string): string {
   return parsed.href
 }
 
+/** The player that tells its time to PRKS (`features/places/video-player.ts`), from a second of the video. */
+export function playerSrc(src: string, start?: number): string {
+  const url = new URL(src)
+  url.searchParams.set('enablejsapi', '1')
+  url.searchParams.set('origin', window.location.origin)
+  if (start !== undefined) {
+    url.searchParams.set('start', String(Math.floor(start)))
+    url.searchParams.set('autoplay', '1')
+  }
+  return url.href
+}
+
 /**
  * Supported YouTube identity becomes one `https://www.youtube.com/embed/`
  * URL. Anything else is an external http(s) link, or unavailable.

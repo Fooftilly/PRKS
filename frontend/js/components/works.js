@@ -964,19 +964,21 @@ function prksAttachWikiLinkAutocomplete(cm, ownerCtx) {
  * What `[[target]]` names. `work:W-…` and `person:P-…` name one record, and
  * `name` is what it is called now. The link stays for an id that no list
  * holds: the page of a merged file opens the one it became, and the page of a
- * deleted one says so. Any other target is compared without case: the
+ * deleted one says so. After a `#` stands a place in the file, such as
+ * `work:W-…#t=754`; one that PRKS cannot read leads to the file. Any other target is compared without case: the
  * Work with that title, or else the one Person with that display name or, when
  * no display name fits, that last name. For a title of several Works the link
  * searches for it. `hint` without `href` says why the target names nothing.
  */
 function prksWikiLinkTarget(target, works, persons) {
-    const record = /^(work|person):([WP]-[0-9A-Za-z-]{1,64})$/.exec(target);
+    const record = /^(work|person):([WP]-[0-9A-Za-z-]{1,64})(?:#(.*))?$/.exec(target);
     if (record) {
         const person = record[1] === 'person';
         const names = person ? persons && persons.names : works && works.names;
         return {
             href: (person ? '#/people/' : '#/works/') + encodeURIComponent(record[2]),
             name: (names && names.get(record[2])) || '',
+            place: (!person && record[3] && window.prksPlaceInLink?.(record[3].trim())) || null,
         };
     }
     const key = target.toLowerCase();
@@ -1017,6 +1019,12 @@ function prksReplaceWikiMarkersWithLinks(plainText, works, persons) {
                 prksEscapeHtmlLite('[[' + inner + ']]') +
                 '</span>'
             );
+        }
+        if (named.place) {
+            const hint = named.name && prksI18n.t(named.place.kind === 'page' ? 'places.titlePage' : 'places.titleTime', { title: named.name });
+            return '<a href="' + prksEscapeAttr(named.href) + '" class="wiki-link-internal prks-place prks-place--' + named.place.kind +
+                '" data-prks-place="' + prksEscapeAttr(named.place.fragment) + '"' + (hint ? ' title="' + prksEscapeAttr(hint) + '"' : '') + '>' +
+                prksEscapeHtmlLite(pipe >= 0 ? label : named.place.label) + '</a>';
         }
         return (
             '<a href="' + prksEscapeAttr(named.href) + '" class="wiki-link-internal"' +
@@ -1294,6 +1302,11 @@ function prksLinkInDocument(inner, workId, knownArguments, highlights, works, pe
     const named = prksWikiLinkTarget(target, works, persons);
     const work = /^#\/works\/(.+)$/.exec(named.href || '');
     const byId = /^(?:work|person):/.test(target);
+    if (work && named.place) {
+        const { page, time } = named.place;
+        return Object.assign({ text: '', oldTitle: label || named.place.label, work: decodeURIComponent(work[1]) },
+            page ? { pageIndex: page - 1 } : { time });
+    }
     if (work) return Object.assign({ text: byId ? '' : label, work: decodeURIComponent(work[1]) }, byId && { oldTitle: label });
     return { text: named.name || label || target };
 }
@@ -1373,6 +1386,7 @@ function prksInsertNotesMarkup(cm, markup) {
     cm.focus();
 }
 
+window.prksInsertNotesMarkup = prksInsertNotesMarkup;
 /**
  * Puts paragraphs at the caret of the pane's Research Notes, or at the end
  * while nobody has put a caret there, and never into a code sample. One Undo takes them out. Answers
@@ -1525,7 +1539,8 @@ function prksOpenResearchPicker(opts) {
                     (r.pickType
                         ? ' data-pick-type="' + prksEscapeAttr(r.pickType) + '"'
                         : '') +
-                    '><span class="prks-research-row__body">' +
+                    '>' + (r.look ? prksRecordIcon(r.look, 'telescope', { size: 'nav' }) : '') +
+                    '<span class="prks-research-row__body">' +
                     kind +
                     '<span class="prks-research-row__title">' +
                     prksEscapeHtmlLite(r.label) +
@@ -1554,6 +1569,7 @@ function prksOpenResearchPicker(opts) {
         const empty = !html;
         if (empty) html = '<p class="meta-row">' + prksEscapeHtmlLite(prksI18n.t('common.noResults')) + '</p>';
         list.innerHTML = html;
+        if (matches.some(function (row) { return row.look; })) prksRefreshIcons(list);
         status.textContent = empty ? prksI18n.t('common.noResults') : '';
         list.scrollTop = 0;
         const first = typed && list.querySelector('button[data-id]');
@@ -1816,6 +1832,7 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     image: 'image',
     'prks-insert-concept': 'lightbulb',
     'prks-insert-argument': 'message-square',
+    'prks-notes-place': 'map-pin',
     preview: 'eye',
     'side-by-side': 'columns-2',
     fullscreen: 'maximize-2',
@@ -1829,7 +1846,7 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
 /** The tools that leave a narrow toolbar for its More tools menu, the first one first. */
 const PRKS_NOTES_TOOLS_OVERFLOW = [
     'side-by-side', 'prks-notes-help', 'image', 'prks-notes-export', 'prks-notes-look', 'prks-notes-outline', 'prks-outdent', 'prks-indent', 'prks-task-list', 'ordered-list', 'quote', 'unordered-list',
-    'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept',
+    'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept', 'prks-notes-place',
 ];
 
 // EasyMDE gives every tool tabindex=-1. Keep one entry point per pane and
@@ -2015,6 +2032,11 @@ function prksMoveNotesLevel(ctx, cm, step) {
     cm.focus();
 }
 
+function prksInsertPlace(ctx, cm) {
+    if (cm.getOption('readOnly') || !prksWorkNotesMutationAllowed(ctx, cm)) return;
+    cm.getWrapperElement().dispatchEvent(new CustomEvent('prks-insert-place', { bubbles: true }));
+}
+
 /** The level tools are for list items and quotes only. */
 function prksBindNotesLevelTools(cm, toolbar) {
     const tools = [['.prks-indent', 1], ['.prks-outdent', -1]].map(([name, step]) => [toolbar?.querySelector(name), step]);
@@ -2049,6 +2071,7 @@ function prksNotesHelpHtml() {
             prksTHtml('work.notes.help.openWork', sample('[[Work Title]]')),
             prksTHtml('work.notes.help.openWorkLabel', sample('[[Work Title|Label]]')),
             prksTHtml('work.notes.help.recordLink', sample('[[work:W-123|Work Title]]')),
+            prksTHtml('work.notes.help.placeLink', { page: sample('[[work:W-123#page=12|page 12]]').markup, time: sample('[[work:W-123#t=12:34|12:34]]').markup }),
         ]],
         [prksTHtml('work.notes.help.peopleLinks'), [
             prksTHtml('work.notes.help.openPerson', sample('[[First Last]]')),
@@ -2168,6 +2191,13 @@ function initEasyMDE(ctx, work, ticket) {
                     if (cm) prksOpenArgumentPicker(cm, work);
                 },
             },
+            {
+                // The menu is `NotesPlaceMenu.vue`.
+                name: "prks-notes-place",
+                className: "fa fa-map-marker prks-notes-place",
+                title: prksI18n.t('places.insert', { keys: prksNoteLevelKey(prksI18n.t('shortcuts.key.enter')) }),
+                action: (editor) => prksInsertPlace(ctx, editor.codemirror),
+            },
             "|",
             "preview",
             "side-by-side",
@@ -2225,6 +2255,7 @@ function initEasyMDE(ctx, work, ticket) {
         ...easyMDE.codemirror.getOption('extraKeys'), Tab: false, 'Shift-Tab': false,
         [levelKey + 'Right']: (cm) => prksMoveNotesLevel(ctx, cm, 1),
         [levelKey + 'Left']: (cm) => prksMoveNotesLevel(ctx, cm, -1),
+        [levelKey + 'Enter']: (cm) => prksInsertPlace(ctx, cm),
         [levelKey + 'Down']: () => EasyMDE.toggleHeadingSmaller(easyMDE),
         [levelKey + 'Up']: () => EasyMDE.toggleHeadingBigger(easyMDE),
     });

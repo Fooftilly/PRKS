@@ -257,7 +257,7 @@ Do not use opacity hacks to manufacture a fourth hierarchy.
 
 Matching border/text tokens exist only where theme contrast requires separate values.
 
-Domain-specific colors are allowed for Progress states, document types, user-selected tag colors, and graph semantic categories. Those are data semantics, not general UI colors. Do not force them into the generic accent palette.
+Domain-specific colors are allowed for Progress states, document types, user-selected colors of tags, folders and Research Projects, and graph semantic categories. Those are data semantics, not general UI colors. Do not force them into the generic accent palette.
 
 ### Borders and focus
 
@@ -780,9 +780,11 @@ Details belongs to the page in the main area. While another page loads, the pane
 
 **Suggestions after `[[`.** The list has the look of the app's other lists: at most eight rows, each with the icon of its kind, the name in full on up to two lines, and a second line that tells records of the same name apart (author and year, or the Folder). Without a query, the files opened last come first. A chosen file or person is written with its id (`[[work:W-…|Title]]`), so the link stays when the title changes and the preview shows the present title. A plain title that several files have opens the search for it, marked `(?)`.
 
+**Places in a source.** A note can point to a page of a PDF and to a moment or a span of a video. The tool with the pin, **Insert place**, puts the present place at the caret. When more than one file with a place is on the screen, or the video has not told its time, it opens a menu with one row for each file, the file of the note first. In the text the place is `[[work:W-…#page=214|page 214]]` or `[[work:W-…#t=754|12:34]]`; the label has the printed page number, and the title of the file when it is another file. In the preview it is a label on `--accent-soft` with the symbol of its kind (a page, a triangle), and it is a link like the others: it has the card, and the keyboard reaches it. A click shows the place in the pane that has the file. Without one, the file opens beside the note, or in its place where two panes do not fit. A place that the file does not have opens the start of the file, and a message says so. A new kind of source MUST use this label, this tool and this form of link, with its own symbol.
+
 **Text of the preview.** The Aa button opens one menu with Font (Inter, Serif, Mono), Size (Small, Normal, Large) and Line width (Full, 70 letters). The choice applies at once to the preview of every note on the device and keeps the reading position. It changes neither the editor's source, nor other Markdown in the app, nor paper. Serif and Mono are system fonts with the Latin and Cyrillic letters of Serbo-Croatian.
 
-**Save as a document.** The tool with the arrow down opens one panel: Format (Word, LibreOffice, Markdown, each with one line that says what it keeps), Citation style, a box for the bibliography with the number of cited files, Cancel and Save. The style and the box show only when the note cites a file. The panel names the files whose citation has gaps, and the PDFs without printed page numbers, before the user saves; neither stops the save. Cancel and Save stay in view when the panel scrolls. A Reader has the tool too, because it changes nothing in PRKS. In the document, a link to a file or a highlight is a citation in the chosen style. In a heading it is the name that the note gives it, or else the title of the file. Every other link is its name as plain text.
+**Save as a document.** The tool with the arrow down opens one panel: Format (Word, LibreOffice, Markdown, each with one line that says what it keeps), Citation style, a box for the bibliography with the number of cited files, Cancel and Save. The style and the box show only when the note cites a file. The panel names the files whose citation has gaps, and the PDFs without printed page numbers, before the user saves; neither stops the save. Cancel and Save stay in view when the panel scrolls. A Reader has the tool too, because it changes nothing in PRKS. In the document, a link to a file, a highlight or a place is a citation in the chosen style, with the page or the time. In a heading it is the name that the note gives it, or else the title of the file. Every other link is its name as plain text.
 
 ### Print
 

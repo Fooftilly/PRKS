@@ -10,13 +10,16 @@ holds one transaction open until the other is waiting on it).
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 import unicodedata
 from functools import partial
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, get_args
 from unittest import mock
 
+from backend.api_contract.looks import LookColor, LookSymbol
+from backend.domain import looks
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.organization import folder_commands, folders, links, tags
@@ -33,6 +36,9 @@ from backend.domain.people import role_commands
 from tests import people_fixtures
 from backend.domain.works import work_commands
 from tests import works_fixtures
+
+
+NEW_REVISIONS = dict.fromkeys(("color", "description", "parent_id", "private_notes", "symbol", "title"), 0)
 
 
 class FolderTestCase(OrganizationTestCase):
@@ -92,7 +98,7 @@ class IdentityTests(FolderTestCase):
         folder_commands.update(self.db, self.ctx, nested, {"title": "Old drafts", "parent_id": ""})
         self.assertEqual(folders_named(folder_commands.catalog(self.db, self.ctx)), ["Archive", "Drafts", "Old drafts"])
         self.assertEqual(self.field_revisions(nested),
-                         {"description": 0, "parent_id": 1, "private_notes": 0, "title": 1})
+                         {"color": 0, "symbol": 0, "description": 0, "parent_id": 1, "private_notes": 0, "title": 1})
         folder_commands.update(self.db, self.ctx, drafts, {"title": "  DRAFTS "})
         self.assertEqual(require(folder_commands.detail(self.db, self.ctx, drafts))["title"], "DRAFTS")
 
@@ -108,8 +114,7 @@ class IdentityTests(FolderTestCase):
                 call(*args)
         self.assertEqual(require(folder_commands.detail(self.db, self.ctx, self.add("é" * 100)))["title"], "é" * 100)  # 200 bytes
         self.assertEqual(require(folder_commands.detail(self.db, self.ctx, self.add("   ")))["title"], "Untitled Folder")
-        self.assertEqual(self.field_revisions(folder_id), dict.fromkeys(("description", "parent_id",
-                                                                         "private_notes", "title"), 0))
+        self.assertEqual(self.field_revisions(folder_id), NEW_REVISIONS)
 
 
 def folders_named(rows: list[dict[str, Any]]) -> list[str]:
@@ -131,15 +136,14 @@ class HierarchyTests(FolderTestCase):
         folder_commands.update(self.db, self.ctx, c, {"parent_id": ""})
         folder_commands.update(self.db, self.ctx, a, {"parent_id": c})
         self.assertEqual(require(folder_commands.detail(self.db, self.ctx, c))["children"][0]["id"], a)
-        self.assertEqual(require(folder_commands.detail(self.db, self.ctx, b))["parent"], {"id": a, "title": "A"})
+        self.assertEqual(require(folder_commands.detail(self.db, self.ctx, b))["parent"], {"id": a, "title": "A", "color": "", "symbol": ""})
 
     def test_only_a_change_advances_a_field(self) -> None:
         folder_id = self.add("Folder", description="About")
         before = folder_commands.detail(self.db, self.ctx, folder_id)
         folder_commands.update(self.db, self.ctx, folder_id, {"description": " About ", "title": "Folder",
                                                         "parent_id": None, "private_notes": None})
-        self.assertEqual(self.field_revisions(folder_id), dict.fromkeys(("description", "parent_id",
-                                                                         "private_notes", "title"), 0))
+        self.assertEqual(self.field_revisions(folder_id), NEW_REVISIONS)
         self.assertEqual(self.revisions("folder-field"), {})
         folder_commands.update(self.db, self.ctx, folder_id, {"private_notes": "Mine", "ignored": "x"})
         folder_commands.update(self.db, self.ctx, folder_id, {"private_notes": "Mine again"})
@@ -147,6 +151,37 @@ class HierarchyTests(FolderTestCase):
         assert before is not None
         self.assertEqual(require(folder_commands.detail(self.db, self.ctx, folder_id))["created_at"], before["created_at"])
         self.refused("Folder not found.", partial(folder_commands.update, self.db, self.ctx), generate("F"), {"title": "X"})
+
+
+class LookTests(FolderTestCase):
+    def test_color_and_symbol_are_names_of_the_palette_and_reach_every_read(self) -> None:
+        root = self.add("Root")
+        child = self.add("Child", root)
+        folder_commands.update(self.db, self.ctx, root, {"color": "green", "symbol": "brain"})
+        for value in ("#3d8f6e", "teal", "Green", "folder"):
+            for field in ("color", "symbol"):
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    folder_commands.update(self.db, self.ctx, root, {field: value})
+        look = {"color": "green", "symbol": "brain"}
+        self.assertEqual(require(folder_commands.detail(self.db, self.ctx, child))["parent"],
+                         {"id": root, "title": "Root", **look})
+        rows = {row["id"]: row for row in folder_commands.catalog(self.db, self.ctx)}
+        self.assertEqual({field: rows[root][field] for field in look}, look)
+        self.assertEqual({field: rows[child][field] for field in look}, {"color": "", "symbol": ""})
+        folder_commands.update(self.db, self.ctx, child, {"symbol": "map"})
+        self.assertEqual(require(folder_commands.detail(self.db, self.ctx, root))["children"][0]["symbol"], "map")
+        folder_commands.update(self.db, self.ctx, root, {"color": None})
+        self.assertEqual(require(folder_commands.detail(self.db, self.ctx, root))["color"], "")
+
+    def test_the_columns_and_the_contract_hold_the_same_names(self) -> None:
+        for table in ("folders", "research_projects"):
+            for field, names in ((looks.COLOR, looks.COLORS), (looks.SYMBOL, looks.SYMBOLS)):
+                [row] = self.sql("SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conname = %s",
+                                 (f"{table}_{field}_check",))
+                stored = str(row["definition"])
+                self.assertEqual(set(re.findall(r"'([^']*)'::text", stored)), {"", *names})
+        self.assertEqual(get_args(LookColor), ("", *looks.COLORS))
+        self.assertEqual(get_args(LookSymbol), ("", *looks.SYMBOLS))
 
 
 class DeleteTests(FolderTestCase):
@@ -175,7 +210,8 @@ class DeleteTests(FolderTestCase):
         # Every field scope, edited or not, and every Folder-Tag scope it ever had.
         self.assertEqual(self.revisions("folder-field"), {
             scope_key(folder_id, "title"): 2, scope_key(folder_id, "description"): 1,
-            scope_key(folder_id, "parent_id"): 1, scope_key(folder_id, "private_notes"): 1})
+            scope_key(folder_id, "parent_id"): 1, scope_key(folder_id, "private_notes"): 1,
+            scope_key(folder_id, "color"): 1, scope_key(folder_id, "symbol"): 1})
         self.assertEqual(self.revisions("folder-tag"), {links.FOLDER.scope_id(folder_id, kept): 2,
                                                         links.FOLDER.scope_id(folder_id, removed): 3})
         self.assertEqual([(row["name"], row["folder_count"]) for row in tag_commands.usage(self.db, self.ctx)],
@@ -291,12 +327,16 @@ class IsolationTests(FolderTestCase):
         self.refused("The selected folder no longer exists.", partial(folder_commands.file_work, self.db, self.ctx), theirs, mine)
         self.refused("Parent folder not found.", partial(folder_commands.create, self.db, self.ctx), "Child", "", theirs)
         self.refused("Folder not found.", partial(folder_commands.delete, self.db, self.ctx), theirs)
-        self.refused("Folder not found.", partial(folder_commands.update, self.db, self.ctx), theirs, {"title": "Mine"})
+        for change in ({"title": "Mine"}, {"color": "green"}, {"symbol": "brain"}):
+            self.refused("Folder not found.", partial(folder_commands.update, self.db, self.ctx), theirs, change)
         # Titles are per Library.
         self.add("Theirs")
         mine_listed = folder_commands.catalog(self.db, self.ctx)
         self.assertEqual([row["title"] for row in mine_listed], ["Theirs"])
         self.assertNotIn(their_uncategorized, [row["id"] for row in mine_listed])
+        with facade_context.acting_as(other.context):
+            kept = require(folder_commands.detail(self.db, self.ctx, theirs))
+        self.assertEqual((kept["title"], kept["color"], kept["symbol"]), ("Theirs", "", ""))
         with facade_context.acting_as(other.context):
             listed = {row["id"]: row for row in folder_commands.catalog(self.db, self.ctx)}
         self.assertEqual(set(listed), {theirs, their_uncategorized})
@@ -624,8 +664,8 @@ class AnswerTests(AnswerAssertions, FolderTestCase):
 
     @staticmethod
     def row(label: str, title: str, parent: Optional[str] = None, **fields: Any) -> dict[str, Any]:
-        return {"child_count": 0, "created_at": "<s>", "description": "", "id": label, "parent_id": parent,
-                "private_notes": "", "title": title, "updated_at": "<s>", "work_count": 0, **fields}
+        return {"child_count": 0, "color": "", "created_at": "<s>", "description": "", "id": label, "parent_id": parent,
+                "private_notes": "", "symbol": "", "title": title, "updated_at": "<s>", "work_count": 0, **fields}
 
     def test_create_read_and_list(self) -> None:
         db, ctx = self.db, self.actor.context
@@ -643,16 +683,16 @@ class AnswerTests(AnswerAssertions, FolderTestCase):
         # The same title under another parent.
         self.labels.name(folder_commands.create(db, ctx, "Child", "", other), "<F Other/Child>")
         self.answer(self.detail(other), {
-            "children": [{"child_count": 0, "description": "", "id": "<F Other/Child>", "parent_id": "<F Other>",
+            "children": [{"child_count": 0, "color": "", "symbol": "", "description": "", "id": "<F Other/Child>", "parent_id": "<F Other>",
                           "title": "Child", "work_count": 0}],
             "created_at": "<s>", "description": "", "id": "<F Other>", "parent": None, "parent_id": None,
-            "private_notes": "", "tags": [], "title": "Other", "updated_at": "<s>", "works": []})
+            "private_notes": "", "color": "", "symbol": "", "tags": [], "title": "Other", "updated_at": "<s>", "works": []})
         self.answer(self.detail(child), {
-            "children": [], "id": "<F Child>", "parent": {"id": "<F Root>", "title": "Root"},
+            "children": [], "id": "<F Child>", "parent": {"color": "", "id": "<F Root>", "symbol": "", "title": "Root"},
             "parent_id": "<F Root>", "title": "Child", "works": []})
         self.assertIsNone(self.detail(_MISSING_FOLDER))
         self.answer(folder_commands.sync_state(db, ctx, child), {
-            "fields": {"description": {"revision": 0}, "parent_id": {"revision": 0},
+            "fields": {"color": {"revision": 0}, "symbol": {"revision": 0}, "description": {"revision": 0}, "parent_id": {"revision": 0},
                        "private_notes": {"revision": 0}, "title": {"revision": 0}},
             "folder_id": "<F Child>"})
         self.assertIsNone(folder_commands.sync_state(db, ctx, _MISSING_FOLDER))
@@ -681,12 +721,12 @@ class AnswerTests(AnswerAssertions, FolderTestCase):
                                  for field, value in require(folder_commands.sync_state(db, ctx, folder_id))["fields"].items()}
                      for folder_id in (a, b, twin)}
         self.assertEqual(revisions, {
-            a: {"description": 0, "parent_id": 0, "private_notes": 0, "title": 0},
-            b: {"description": 1, "parent_id": 0, "private_notes": 1, "title": 1},
-            twin: {"description": 0, "parent_id": 1, "private_notes": 0, "title": 1}})
+            a: {"color": 0, "symbol": 0, "description": 0, "parent_id": 0, "private_notes": 0, "title": 0},
+            b: {"color": 0, "symbol": 0, "description": 1, "parent_id": 0, "private_notes": 1, "title": 1},
+            twin: {"color": 0, "symbol": 0, "description": 0, "parent_id": 1, "private_notes": 0, "title": 1}})
         self.answer(require(self.detail(a))["children"], [
-            {"child_count": 0, "description": "", "id": "<F b>", "parent_id": "<F A>", "title": "C", "work_count": 0},
-            {"child_count": 0, "description": "About", "id": "<F B>", "parent_id": "<F A>", "title": "Renamed",
+            {"child_count": 0, "color": "", "symbol": "", "description": "", "id": "<F b>", "parent_id": "<F A>", "title": "C", "work_count": 0},
+            {"child_count": 0, "color": "", "symbol": "", "description": "About", "id": "<F B>", "parent_id": "<F A>", "title": "Renamed",
              "work_count": 0}])
         self.answer(self.catalog(), [self.row("<F A>", "A", child_count=2), self.row("<F b>", "C", "<F A>"),
                                      self.row("<F B>", "Renamed", "<F A>", description="About",
@@ -737,7 +777,7 @@ class AnswerTests(AnswerAssertions, FolderTestCase):
         folder_commands.move_work(db, ctx, second, talks)
         self.answer(self.catalog(), [self.row("<F Talks>", "Talks", work_count=1),
                                      self.row("<F Uncategorized>", "Uncategorized", work_count=1)])
-        related = {"created_at": "<s>", "description": "", "parent_id": None, "private_notes": "", "updated_at": "<s>"}
+        related = {"color": "", "symbol": "", "created_at": "<s>", "description": "", "parent_id": None, "private_notes": "", "updated_at": "<s>"}
         # A Work's related Folders hold its authors' other Works.
         self.answer(folder_commands.related(db, ctx, first), [{**related, "id": "<F Talks>", "title": "Talks"}])
         self.answer(folder_commands.related(db, ctx, second),

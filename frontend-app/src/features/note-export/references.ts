@@ -8,6 +8,7 @@ import type { NoteLink } from './source'
 export interface Target {
   readonly work: string
   readonly page?: string
+  readonly time?: string
 }
 
 export interface References {
@@ -22,6 +23,7 @@ export interface References {
 interface Place {
   readonly work: string
   readonly pageIndex?: number
+  readonly time?: string
 }
 
 async function orNothing<T>(read: Promise<T>): Promise<T | null> {
@@ -63,8 +65,8 @@ async function readEach<T>(keys: Iterable<string>, signal: AbortSignal, read: (k
 export async function readReferences(links: readonly NoteLink[], signal: AbortSignal): Promise<References> {
   const found = await readEach(
     links.flatMap(({ annotation, work }) => (annotation && !work ? [annotation] : [])), signal, (id) => placeOfAnnotation(id, signal))
-  const places = links.map(({ work, annotation, pageIndex }): Place | null =>
-    work ? { work, ...(pageIndex == null ? {} : { pageIndex }) } : annotation ? found.get(annotation) ?? null : null)
+  const places = links.map(({ work, annotation, pageIndex, time }): Place | null =>
+    work ? { work, ...(pageIndex == null ? {} : { pageIndex }), ...(time ? { time } : {}) } : annotation ? found.get(annotation) ?? null : null)
   const ids = [...new Set(places.flatMap((place) => (place ? [place.work] : [])))]
   const items = new Map<string, CslItem>()
   for (let at = 0; at < ids.length; at += CITATION_EXPORT_MAX) {
@@ -79,7 +81,7 @@ export async function readReferences(links: readonly NoteLink[], signal: AbortSi
   const counted = new Set<string>()
   const targets = places.map((place): Target | null => {
     if (!place || !items.has(place.work)) return null
-    if (place.pageIndex == null) return { work: place.work }
+    if (place.pageIndex == null) return { work: place.work, ...(place.time ? { time: place.time } : {}) }
     const label = labels.get(place.work)?.[place.pageIndex]?.trim()
     if (!label) counted.add(place.work)
     return { work: place.work, page: label || String(place.pageIndex + 1) }
