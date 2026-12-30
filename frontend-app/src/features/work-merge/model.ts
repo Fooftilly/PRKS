@@ -71,7 +71,6 @@ export interface MergeWorkRow {
   file_path?: string | null
   thumb_page?: string | number | null
   thumb_url?: string | null
-  source_kind?: string | null
 }
 
 function fieldName(field: string): string {

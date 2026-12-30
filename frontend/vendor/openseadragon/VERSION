@@ -1,6 +1,0 @@
-6.1.1
-source: https://github.com/openseadragon/openseadragon
-npm: openseadragon@6.1.1
-asset: node_modules/openseadragon/build/openseadragon/openseadragon.min.js
-sha256: 14d587cd3ee7c4861f1a41077ce642029364a21029956ba635bd8fb1202cf9ad
-license: BSD-3-Clause
