@@ -68,6 +68,12 @@ function open(mark: TimeMark): void {
   void focus('[data-mark-name]')
 }
 
+/** What stands in the form of another mark is kept first. */
+async function changeTo(mark: TimeMark): Promise<void> {
+  if (edit.id && !(await save())) return
+  open(props.recording.marks.find((one) => one.id === mark.id) ?? mark)
+}
+
 /** The time as typed. The fraction of an unchanged time stays. */
 function typedTime(): number | null {
   if (edit.time.trim() === clock(edit.at / 1000)) return edit.at
@@ -160,7 +166,7 @@ defineExpose({ add: () => add() })
         <template v-else>
           <button type="button" class="sound-marks__time" :aria-label="t('sound.playFrom', { time: clock(mark.at_ms / 1000), name: nameOf(mark) })" @click="emit('play', mark.at_ms / 1000)">{{ clock(mark.at_ms / 1000) }}</button>
           <span class="sound-marks__name" :class="{ 'sound-marks__name--none': !mark.name }" dir="auto">{{ nameOf(mark) }}</span>
-          <PrksIconButton variant="ghost" data-prks-edit :data-mark-edit="mark.id" :disabled="busy" :label="t('sound.editMark', { name: nameOf(mark), time: clock(mark.at_ms / 1000) })" :title="t('common.action.edit')" @click="open(mark)">
+          <PrksIconButton variant="ghost" data-prks-edit :data-mark-edit="mark.id" :disabled="busy" :label="t('sound.editMark', { name: nameOf(mark), time: clock(mark.at_ms / 1000) })" :title="t('common.action.edit')" @click="changeTo(mark)">
             <PrksIcon name="pencil" size="sm" />
           </PrksIconButton>
           <PrksIconButton variant="ghost" data-prks-edit :disabled="busy" :label="t('sound.deleteMark', { name: nameOf(mark), time: clock(mark.at_ms / 1000) })" :title="t('common.action.delete')" @click="remove(mark)">
