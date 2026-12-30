@@ -156,7 +156,6 @@ describe('the panel of a file', () => {
 
 it('the panel of a file has a place for each part that Vue writes, and its own buttons', async () => {
   registerWorkPanelReadBridge(window)
-  const copy = vi.spyOn(page as unknown as { copyBibTeX: () => void }, 'copyBibTeX').mockReturnValue()
   const remove = vi.spyOn(page as unknown as { deleteWork: () => void }, 'deleteWork').mockReturnValue()
   try {
     await credit()
@@ -172,8 +171,7 @@ it('the panel of a file has a place for each part that Vue writes, and its own b
     expect(text('work-folder-read')).toContain('Surveys')
     expect(text('work-playlist-read')).toContain('Course')
     expect(panel().querySelector('[data-prks-role="work-panel-citation"]')!.childElementCount).toBeGreaterThan(0)
-    click('.copy-bibtex-btn')
-    expect(copy).toHaveBeenCalledWith(id, panel().querySelector('.copy-bibtex-btn'))
+    expect([...panel().querySelectorAll('[data-prks-cite]')].map((button) => button.getAttribute('data-prks-cite'))).toEqual(['formatted', 'bibtex'])
     click('.delete-work-btn')
     expect(remove).toHaveBeenCalledWith(id, ctx)
   } finally {

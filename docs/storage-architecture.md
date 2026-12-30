@@ -199,6 +199,12 @@ Library. A weekly `remote_images.prune` job drops a copy once no content of
 the Library names its URL (a copy saved in the last day is left alone), and
 claims its key for cleanup.
 
+**A picture pasted into a note is a saved remote image that no site has.**
+`PUT /api/note-images/{picture_id}` writes it again as WebP or JPEG and stores
+it in the same table under `https://pasted.prks.invalid/<id>`, a name PRKS
+never fetches. The prune keeps it for 30 days after the Library stopped naming
+it (`unnamed_since`, cleared by each save that names it), because no other copy exists.
+
 **Rule: a derived cache may never become impossible to rebuild because it
 shares a parent directory with canonical data.** Every derived component is
 deletable by name, independently, which `clear_derived_storage` already relies

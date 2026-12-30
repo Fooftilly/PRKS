@@ -8,6 +8,7 @@ import { shallowReactive } from 'vue'
 import type { RelSummaryPart } from '../../components/relSummary'
 import { workCardCreditText } from '../../components/work-card'
 import { t } from '../../i18n'
+import { editIfAsked } from '../add-by-identifier/edit-next'
 import { describeWorkDetail } from './detail-model'
 import type { WorkMainSurfaceModel } from './main-surface'
 import {
@@ -219,6 +220,7 @@ export async function mountWorkDetail(
       if (updatePanel) updatePanel(panelTab as never)
       const syncTabs = classic('prksSyncRightPanelTabStrip')
       if (syncTabs) syncTabs(panelTab as never)
+      void editIfAsked(String(current.id ?? ''))
       const editBtn = document.getElementById('edit-metadata-btn')
       const toggle = classic('toggleWorkMetaEdit')
       if (editBtn && toggle) editBtn.onclick = () => { toggle(true as never) }

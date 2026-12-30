@@ -280,7 +280,7 @@ watch(
                 :id="'prks-palette-opt-' + row.index"
                 :key="row.index + ':' + row.id"
                 class="prks-command-palette__option"
-                :class="{ 'is-active': row.index === view.activeIndex, 'prks-command-palette__scope': row.shortLabel }"
+                :class="{ 'is-active': row.index === view.activeIndex, 'prks-command-palette__scope': row.shortLabel, 'palette-identifier': row.section === 'identifier' }"
                 role="option"
                 :aria-label="row.shortLabel ? row.label : undefined"
                 :aria-selected="row.index === view.activeIndex ? 'true' : 'false'"
@@ -292,7 +292,9 @@ watch(
                 <span class="prks-command-palette__option-text">
                   <span class="prks-command-palette__option-label" :title="row.label" v-text="row.shortLabel || row.label"></span>
                   <span v-if="row.subtitle" class="prks-command-palette__sub" v-text="row.subtitle"></span>
+                  <span v-if="row.note" class="prks-command-palette__sub" v-text="row.note"></span>
                 </span>
+                <span v-if="row.action" class="palette-action"><span v-if="row.actionAdds" aria-hidden="true">+</span>{{ row.action }}</span>
                 <span v-if="row.detail" class="palette-detail">{{ row.detail }}</span>
               </div>
             </div>
@@ -307,6 +309,7 @@ watch(
         <p
           id="prks-command-palette-status"
           class="prks-command-palette__status"
+          :class="{ 'prks-sr-only': view.statusQuiet }"
           role="status"
           aria-live="polite"
           v-text="view.status"
@@ -334,6 +337,22 @@ watch(
 </template>
 
 <style scoped>
+.palette-identifier .prks-command-palette__option-label,
+.palette-identifier .prks-command-palette__sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.palette-action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--accent-strong);
+  color: var(--text-inverse);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
 .palette-group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

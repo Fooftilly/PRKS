@@ -46,7 +46,9 @@
     "libraryDefault": "Library default · {{style}}",
     "imported": "Imported",
     "unlistedStyle": "An imported style that is not available (cited in the library default)",
-    "save": "Save"
+    "save": "Save",
+    "mySummary": "My summary",
+    "mySummaryHelp": "Two or three sentences in your own words. Not the abstract of the author."
   },
   "lookup": {
     "field": {
@@ -125,6 +127,9 @@
     "linkPerson": "Link person",
     "tagSearch": "Search tags or add…",
     "tagSearchLabel": "Search or add tag",
+    "mySummary": "My summary",
+    "writeSummary": "Write a summary",
+    "editSummary": "Edit summary",
     "addTag": "Add tag",
     "addTagTitle": "Add tags to this file",
     "removeTag": "Remove tag {{name}}",
@@ -277,6 +282,16 @@
     "headings": "Jump to heading",
     "line": "Line {{number}}",
     "closeFind": "Close note search",
+    "picture": {
+      "saving": "Saving the picture…",
+      "smaller": "Made smaller: {{from}} → {{to}}",
+      "format": "This picture is in {{format}} format. Save it as JPEG and paste it again.",
+      "unreadable": "This picture cannot be read. Save it as JPEG and paste it again.",
+      "offline": "PRKS needs a connection to save a picture. Your note did not change.",
+      "failed": "The picture was not saved. Paste it again.",
+      "code": "A picture cannot stand inside a code sample.",
+      "closed": "The note was closed or replaced before the picture was saved. Paste it again."
+    },
     "findPosition": "{{index}} of {{count}}",
     "previousMatch": "Previous match",
     "nextMatch": "Next match",
@@ -443,11 +458,6 @@
     "drafts": "Text of its notes that is not saved yet can be lost too.",
     "confirm": "Delete file",
     "failed": "Error deleting file!"
-  },
-  "bibtex": {
-    "copied": "BibTeX copied!",
-    "empty": "No BibTeX available — refresh",
-    "profileUnsaved": "Export settings not saved"
   },
   "browse": {
     "layout": "Work browse layout",

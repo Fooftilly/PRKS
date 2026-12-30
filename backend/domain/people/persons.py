@@ -59,9 +59,12 @@ WHERE p.library_id = %(library_id)s
 """
 _BY_ID_SQL: LiteralString = " AND p.id = %(person_id)s"
 _BY_IDS_SQL: LiteralString = " AND p.id = ANY(%(person_ids)s)"
-_BY_LAST_NAME_SQL: LiteralString = (
-    " ORDER BY p.last_name COLLATE prks.name_order, p.first_name COLLATE prks.name_order, p.id COLLATE \"C\""
+# A Person with only a first name, such as Plato, stands under that name.
+NAME_ORDER: LiteralString = (
+    "COALESCE(NULLIF(p.last_name, ''), p.first_name) COLLATE prks.name_order,"
+    " p.first_name COLLATE prks.name_order, p.id COLLATE \"C\""
 )
+_BY_LAST_NAME_SQL: LiteralString = " ORDER BY " + NAME_ORDER
 
 _INSERT_SQL: LiteralString = """
 INSERT INTO prks.persons (library_id, id, first_name, last_name, about, image_url, link_wikipedia,

@@ -34,7 +34,7 @@ class RegistryTests(unittest.TestCase):
     def test_the_synchronized_fields(self) -> None:
         self.assertEqual(sorted(meta.SYNCED_FIELDS),
                          ["abstract", "author_text", "citation_style", "doc_type", "doi", "edition", "isbn",
-                          "issue", "journal", "location", "pages", "published_date",
+                          "issue", "journal", "location", "my_summary", "pages", "published_date",
                           "publisher", "source_url", "status", "thumb_page", "title",
                           "volume", "year"])
         for field in meta.SYNCED_FIELDS:
@@ -58,7 +58,7 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue(set(meta.SUMMARY_FIELDS) <= set(meta.SYNCED_FIELDS))
 
     def test_the_documented_bounds(self) -> None:
-        self.assertEqual(sorted(meta.BYTE_LIMITED_FIELDS), ["abstract", "author_text", "source_url", "title"])
+        self.assertEqual(sorted(meta.BYTE_LIMITED_FIELDS), ["abstract", "author_text", "my_summary", "source_url", "title"])
         self.assertEqual(sorted(meta.BYTE_LIMITS), sorted(meta.BYTE_LIMITED_FIELDS))
         for field, limit in meta.BYTE_LIMITS.items():
             self.assertEqual(meta.SYNCED_FIELDS[field], limit, field)
