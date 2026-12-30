@@ -164,6 +164,7 @@
     "140_annotations.sql",
     "145_page_labels.sql",
     "147_reading_places.sql",
+    "148_pins.sql",
     "150_objects.sql",
     "160_processing.sql",
     "170_backup.sql",
@@ -868,12 +869,17 @@
           "name": "created_at",
           "not_null": true,
           "type": "timestamp with time zone"
+        },
+        {
+          "name": "passage_id",
+          "not_null": false,
+          "type": "text"
         }
       ],
       "constraints": {
         "argument_sources_argument_fkey": "FOREIGN KEY (library_id, argument_id) REFERENCES prks.arguments(library_id, id) ON DELETE CASCADE",
         "argument_sources_argument_id_not_null": "NOT NULL argument_id",
-        "argument_sources_citation_key": "UNIQUE NULLS NOT DISTINCT (argument_id, work_id, manifestation_id, pages)",
+        "argument_sources_citation_key": "UNIQUE NULLS NOT DISTINCT (argument_id, work_id, manifestation_id, pages, passage_id)",
         "argument_sources_created_at_not_null": "NOT NULL created_at",
         "argument_sources_library_id_not_null": "NOT NULL library_id",
         "argument_sources_manifestation_fkey": "FOREIGN KEY (library_id, manifestation_id, work_id) REFERENCES prks.manifestations(library_id, id, work_id) ON UPDATE CASCADE",
@@ -881,14 +887,16 @@
         "argument_sources_order_index_not_null": "NOT NULL order_index",
         "argument_sources_pages_check": "CHECK (char_length(pages) <= 100 AND pages = btrim(pages) AND pages !~ '[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]'::text)",
         "argument_sources_pages_not_null": "NOT NULL pages",
+        "argument_sources_passage_fkey": "FOREIGN KEY (library_id, passage_id) REFERENCES prks.passages(library_id, id)",
         "argument_sources_pkey": "PRIMARY KEY (argument_id, order_index)",
         "argument_sources_work_fkey": "FOREIGN KEY (library_id, work_id) REFERENCES prks.works(library_id, id)",
         "argument_sources_work_id_not_null": "NOT NULL work_id"
       },
       "force_row_security": true,
       "indexes": {
-        "argument_sources_citation_key": "CREATE UNIQUE INDEX argument_sources_citation_key ON prks.argument_sources USING btree (argument_id, work_id, manifestation_id, pages) NULLS NOT DISTINCT",
+        "argument_sources_citation_key": "CREATE UNIQUE INDEX argument_sources_citation_key ON prks.argument_sources USING btree (argument_id, work_id, manifestation_id, pages, passage_id) NULLS NOT DISTINCT",
         "argument_sources_manifestation": "CREATE INDEX argument_sources_manifestation ON prks.argument_sources USING btree (library_id, manifestation_id) WHERE (manifestation_id IS NOT NULL)",
+        "argument_sources_passage": "CREATE UNIQUE INDEX argument_sources_passage ON prks.argument_sources USING btree (library_id, passage_id, argument_id) WHERE (passage_id IS NOT NULL)",
         "argument_sources_pkey": "CREATE UNIQUE INDEX argument_sources_pkey ON prks.argument_sources USING btree (argument_id, order_index)",
         "argument_sources_work": "CREATE INDEX argument_sources_work ON prks.argument_sources USING btree (library_id, work_id)"
       },
@@ -3849,6 +3857,71 @@
         "persons_library_last_name": "CREATE INDEX persons_library_last_name ON prks.persons USING btree (library_id, last_name, id)",
         "persons_pkey": "CREATE UNIQUE INDEX persons_pkey ON prks.persons USING btree (id)",
         "persons_portrait_locator": "CREATE INDEX persons_portrait_locator ON prks.persons USING btree (portrait_locator) WHERE (portrait_locator IS NOT NULL)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.pin_lists": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "'[]'::jsonb",
+          "name": "pins",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "default": "'[]'::jsonb",
+          "name": "applied",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "default": "'[]'::jsonb",
+          "name": "refused",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "name": "changed_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "pin_lists_applied_check": "CHECK (jsonb_typeof(applied) = 'array'::text)",
+        "pin_lists_applied_not_null": "NOT NULL applied",
+        "pin_lists_changed_at_not_null": "NOT NULL changed_at",
+        "pin_lists_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "pin_lists_library_id_not_null": "NOT NULL library_id",
+        "pin_lists_pins_check": "CHECK (jsonb_typeof(pins) = 'array'::text)",
+        "pin_lists_pins_not_null": "NOT NULL pins",
+        "pin_lists_pkey": "PRIMARY KEY (library_id, user_id)",
+        "pin_lists_refused_check": "CHECK (jsonb_typeof(refused) = 'array'::text)",
+        "pin_lists_refused_not_null": "NOT NULL refused",
+        "pin_lists_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
+        "pin_lists_user_id_not_null": "NOT NULL user_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "pin_lists_pkey": "CREATE UNIQUE INDEX pin_lists_pkey ON prks.pin_lists USING btree (library_id, user_id)"
       },
       "policies": {
         "library_isolation": [

@@ -103,6 +103,10 @@ The page shows the description and the original address of the playlist under it
 
 Video changes apply separately. Use the arrows to move a video, the pencil to rename the Work throughout your library, and the list with a minus sign to remove it from this playlist. Removing a video leaves the Work in your library. On phones the controls sit below each title.
 
+## Pinned places
+
+Choose the pin beside the title of a folder, Project, Saved View, person, playlist or file. The place then stands under **Pinned** at the top of the sidebar, and on a phone at the top of **More**. Drag a place to change the order, or use **Move up** and **Move down** in its “…” menu. Pins are yours: they are the same on all your devices, other members do not see them, and a backup holds them.
+
 ## Saved workspaces
 
 Open **Workspaces** from the tab strip. Enter a name and press **Enter** or use the save icon beside the field. Select a saved name to reopen its tabs and panes. The highlighted row shows the current workspace. Its changes are saved while it is open; **Back to the saved layout** undoes them, and **Lock** keeps a workspace as it is.
@@ -113,7 +117,7 @@ The icons beside each name update the saved layout, rename it, duplicate it, arc
 
 Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**.
 
-Before you type, **Continue** shows the files and Projects that you opened last, with the page where you stopped. Press Ctrl+K and Enter to go back to the last file. **Last searches** repeats a search; **Clear** removes them on all your devices. Other members see neither. To keep no searches, turn off **Settings > General > Keep my last searches**. A backup does not hold these two lists.
+Before you type, **Continue** shows the files and Projects that you opened last, with the page where you stopped. Press Ctrl+K and Enter to go back to the last file. **Last searches** repeats a search; **Clear** removes them on all your devices. Other members see neither. **Pinned** shows the places that you pinned. To keep no searches, turn off **Settings > General > Keep my last searches**. A backup does not hold these two lists.
 
 Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one. On the Search page, **All fields** also finds a journal or book title, place, year, DOI, ISBN and tag with its aliases, and each result names the field that matched. Put words in quotation marks to find only this phrase, for example “fundamental theory”. A file that was found by its PDF text or its Research Notes opens at the first match, with the words already in Find. **Next** and **Previous** go through the matches, and **Back to page** takes you to the page you had read to.
 

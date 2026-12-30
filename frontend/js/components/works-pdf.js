@@ -2978,7 +2978,7 @@ window.prksOpenPassageFromNotes = async function (passageId, ctx, target = 'curr
     if (!owner) return;
     const generation = owner.generation;
     const pdf = prksPdfRuntime(owner);
-    const found = await prksLocatePassage(String(passageId), pdf ? String(pdf.workId) : '');
+    const found = await window.prksLocatePassage(String(passageId), pdf ? String(pdf.workId) : '');
     if (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation)) return;
     const row = found.row;
     if (!row) {
@@ -3003,7 +3003,7 @@ window.prksOpenPassageFromNotes = async function (passageId, ctx, target = 'curr
 };
 
 /** Where a Passage is: this device's unsent changes and the pane's own Work first, then the server. */
-async function prksLocatePassage(id, workId) {
+window.prksLocatePassage = async function (id, workId) {
     let waiting = [];
     try {
         waiting = await window.prksSync.store.listOperations();
@@ -3028,7 +3028,7 @@ async function prksLocatePassage(id, workId) {
     } catch (_e) {
         return {};
     }
-}
+};
 
 function prksPdfPageLabelsRequest(work, runtime) {
     return function (info) {

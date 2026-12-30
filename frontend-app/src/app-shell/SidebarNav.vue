@@ -22,6 +22,8 @@ import {
   useAppChrome,
   type NavFamily,
 } from './chrome'
+import PinnedPlaces from '../features/pins/PinnedPlaces.vue'
+import { pinHash, pinned } from '../features/pins/pins'
 import AccountMenu from './AccountMenu.vue'
 import SidebarLink from './SidebarLink.vue'
 import ShellIcon from '../components/PrksIcon.vue'
@@ -34,8 +36,15 @@ const targets = allNavTargets()
 const peopleChildren = [...peopleRoleLinks(), GROUP_LINK]
 const progressNav = progressLinks()
 
+/** The pinned place that is open. It is the one current destination then. */
+const pinHref = computed(() => {
+  const open = chrome.value.route?.canonicalHash?.split('?')[0]
+  return pinned.value.map(pinHash).find((href) => href === open) ?? null
+})
+
 const currentHref = computed(() => {
   void localEpoch.value
+  if (pinHref.value) return null
   return activeNavHref(targets, chrome.value)
 })
 
@@ -123,6 +132,7 @@ function toggleSidebar(forceOpen?: boolean): void {
   </div>
 
   <ul class="nav-menu">
+    <PinnedPlaces :current-href="pinHref" />
     <li class="nav-section">{{ t('shell.nav.now') }}</li>
     <li><SidebarLink :link="RECENT_LINK" :current="isCurrent(RECENT_LINK.href)" /></li>
     <li

@@ -3543,6 +3543,8 @@
                                 ? Object.assign({}, row, { title: title, revision: revision }) : each));
                         }) && done;
                 }
+                /* A source that quotes the Passage holds its title, also when another device changed it first. */
+                markArgumentsChanged();
                 return done;
             }
 
@@ -3568,6 +3570,8 @@
                         });
                     }) && done;
                 }
+                /* Also without a change: another device deleted it first, and a cached Argument can still quote it. */
+                markArgumentsChanged();
                 return done;
             }
 

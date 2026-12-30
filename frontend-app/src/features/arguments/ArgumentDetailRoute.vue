@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { excerpt, passageName } from '../passages/model'
+import { canOpenPassagePage, openPassagePage } from '../passages/records'
+import PassageQuote from '../passages/PassageQuote.vue'
 import { t } from '../../i18n'
 import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
@@ -237,7 +240,9 @@ function addSource(): void {
         rowKey,
         work_id: picked.work_id,
         work_title: picked.work_title || picked.work_id,
-        pages: '',
+        pages: picked.pages,
+        passage_id: picked.passage_id,
+        quote: picked.quote,
       })
       void nextTick(() => {
         if (draft.value !== body) return
@@ -279,6 +284,10 @@ function repaintTarget(row: ArgumentEditorTargetRow): void {
 function repaintSource(row: ArgumentEditorSourceRow): void {
   void withBusy(`source:${row.rowKey}`, async () => {
     await intents?.pickSource(argument.value?.id || '', (picked) => {
+      // Typed pages stay for another file; the pages of a Passage go with it.
+      if (picked.passage_id || row.passage_id) row.pages = picked.pages
+      row.passage_id = picked.passage_id
+      row.quote = picked.quote
       row.work_id = picked.work_id
       row.work_title = picked.work_title || picked.work_id
     })
@@ -388,13 +397,26 @@ watch(
             :sub="t('arguments.detail.sourcesHelp')"
           />
           <div v-if="argument.sources.length" class="list-view prks-research-index">
-            <PrksResearchRow
-              v-for="row in argument.sources"
-              :key="row.work_id"
-              :href="`#/works/${encodeURIComponent(row.work_id)}`"
-              :title="row.work_title || row.work_id"
-              :meta="[sourceAuthorsLabel(row), row.pages ? t('arguments.detail.pagesShort', { pages: row.pages }) : ''].filter(Boolean)"
-            />
+            <template v-for="row in argument.sources" :key="row.passage_id || `${row.work_id}\n${row.pages}`">
+              <PrksResearchRow
+                :href="`#/works/${encodeURIComponent(row.work_id)}`"
+                :title="row.work_title || row.work_id"
+                :meta="[sourceAuthorsLabel(row), row.pages ? t('arguments.detail.pagesShort', { pages: row.pages }) : '', row.passage?.title ?? ''].filter(Boolean)"
+              />
+              <div v-if="row.passage" class="argument-source-quote" data-prks-role="argument-source-passage">
+                <PassageQuote :quote="row.passage.quote" :name="passageName(row.passage)" />
+                <PrksButton
+                  v-if="canOpenPassagePage(row.passage)"
+                  icon="book-open"
+                  variant="ghost"
+                  size="sm"
+                  :aria-label="t('passages.goToNamed', { name: passageName(row.passage) })"
+                  @click="openPassagePage(row.passage)"
+                >
+                  {{ t('passages.goTo') }}
+                </PrksButton>
+              </div>
+            </template>
           </div>
           <p v-else class="meta-row">{{ t('arguments.detail.noSources') }}</p>
         </section>
@@ -545,7 +567,8 @@ watch(
                 :busy-label="t('common.status.choosing')"
                 @click="repaintSource(row)"
               >
-                {{ row.work_title || row.work_id || t('arguments.form.chooseWork') }}
+                <span>{{ row.work_title || row.work_id || t('arguments.form.chooseWork') }}</span>
+                <span v-if="row.quote" class="argument-source-words">“{{ excerpt(row.quote, 90) }}”</span>
               </PrksButton>
               <label class="form-field-label" :for="`prks-arg-pages-${row.rowKey}`">{{ t('arguments.form.pages') }}</label>
               <input
@@ -602,6 +625,14 @@ watch(
   grid-template-columns: minmax(0, 1fr) auto minmax(7rem, 10rem) auto;
 }
 .argument-sources .form-field-label { margin: 0; }
+.argument-source-quote {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-xs);
+  padding: 0 var(--space-sm) var(--space-sm);
+}
+.argument-source-quote > :first-child { width: 100%; }
+.argument-source-words { color: var(--text-secondary); }
 .argument-sources [data-field="pages"] { width: 100%; }
 @container argument-detail (max-width: 34rem) {
   .argument-sources .prks-arg-row {

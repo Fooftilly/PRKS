@@ -299,6 +299,56 @@ class PassageViewerTests(unittest.TestCase):
         page.locator("#prks-workspace-tabs [role='tab']").nth(1).wait_for()
         self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.getCurrentPage()"), 2)
 
+    def test_a_saved_passage_becomes_the_source_of_an_argument(self):
+        server, page, context = self.start()
+        page.evaluate("() => prksSync.store.createArgument({ name: 'Zombies' }).then(() => { prksSync.changed(); })")
+        everything_sent = """() => prksSync.store.listOperations()
+            .then(rows => rows.every(r => r.status === 'acknowledged'))"""
+        self.capture(page, keyboard=True)
+        page.wait_for_function("() => document.activeElement?.textContent === 'Insert in notes'")
+        page.keyboard.press("Tab")
+        page.keyboard.press("Enter")
+        picker = page.locator("#prks-research-picker")
+        picker.get_by_role("searchbox").fill("zomb")
+        picker.locator(".prks-research-picker__default", has_text="Zombies").wait_for()
+        page.keyboard.press("Enter")
+        status = page.locator(".prks-pdf-selection-popup").get_by_role("status")
+        status.get_by_text("Passage is now a source of “Zombies”").wait_for()
+        page.wait_for_function("() => document.activeElement?.textContent === 'Insert in notes'")
+        wait_for_async(page, everything_sent, timeout=20000, message="The first source did not reach the server")
+
+        # Without a connection a new Argument takes a Passage that waits too.
+        page.keyboard.press("Escape")
+        context.set_offline(True)
+        self.capture(page)
+        page.get_by_role("button", name="Use in an argument").click()
+        picker.get_by_role("searchbox").fill("Dualism")
+        picker.get_by_role("button", name="Create Argument “Dualism”").click()
+        status.get_by_text("Passage is now a source of “Dualism”").wait_for()
+        page.evaluate("""() => prksSync.store.listOperations().then(rows => {
+            prksNavigate('#/arguments/' + rows.find(r => r.payload.name === 'Dualism').entity_id);
+        })""")
+        source = page.locator('[data-prks-role="argument-source-passage"]')
+        source.get_by_text("Hello").wait_for()
+        context.set_offline(False)
+        wait_for_async(page, everything_sent, timeout=20000, message="The capture and the source did not settle")
+        page.reload()
+        source.get_by_role("button", name="Go to the page of").click()
+        page.wait_for_function("(id) => location.hash === '#/works/' + id", arg=server.ids["work_a"])
+        _wait_pdf_viewer(page)
+
+        # The deletion names the Argument, which keeps the file and its page.
+        page.locator(_ROW).last.get_by_role("button", name="Delete").click()
+        dialog = page.get_by_role("alertdialog")
+        dialog.get_by_text("1 Argument or Stance quotes it").wait_for()
+        dialog.get_by_role("button", name="Delete Passage").click()
+        page.wait_for_function("() => document.querySelectorAll(%r).length === 1" % _ROW)
+        self.settled(page)
+        left = page.evaluate("""() => fetch('/api/arguments').then(r => r.json()).then(rows =>
+            Object.fromEntries(rows.map(a => [a.name, a.sources.map(s => [s.pages, s.passage?.quote ?? null])])))""")
+        self.assertEqual(sorted(len([1 for s in left[name] if s[1]]) for name in ("Dualism", "Zombies")), [0, 1])
+        self.assertEqual([left[name][0][0] for name in ("Dualism", "Zombies")], ["1", "1"])
+
     def test_an_insert_opens_a_closed_column_on_the_note_and_not_on_the_comments(self):
         _server, page, _context = self.start()
         self.capture(page)
