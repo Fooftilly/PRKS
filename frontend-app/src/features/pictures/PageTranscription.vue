@@ -8,7 +8,7 @@ import { useConnected } from '../../components/use-connected'
 import { newDomId } from '../../components/dom-id'
 import { t, type LiveText } from '../../i18n'
 import { useDetailEditLeave } from '../detail-edit-leave'
-import { nameMatches } from '../name-filter'
+import { foundOn } from '../search/found-place'
 import { matchParts } from '../search/result-matches'
 import { putPages } from './pages'
 
@@ -90,18 +90,14 @@ watch(connected, (now) => { if (now && notRead.value) void read() })
 onBeforeUnmount(() => end.abort())
 
 function showFound(): void {
-  const words = wanted ?? []
+  const hit = wanted && foundOn(props.pages.map((page) => texts.get(page.asset_id)?.text ?? ''), wanted)
   wanted = null
-  for (const word of words) {
-    const page = props.pages.find((one) => nameMatches(texts.get(one.asset_id)?.text ?? '', word))
-    if (!page) continue
-    query.value = word
-    emit('open', page.asset_id)
-    void nextTick(() => root.value?.querySelector('mark')?.scrollIntoView?.({ block: 'center' }))
-    return
-  }
+  if (!hit) return
+  query.value = hit.text
+  emit('open', props.pages[hit.at]!.asset_id)
+  void nextTick(() => root.value?.querySelector('mark')?.scrollIntoView?.({ block: 'center' }))
 }
-const parts = computed(() => (query.value ? matchParts(text.value, query.value) : [{ text: text.value, hit: false }]))
+const parts = computed(() => (query.value ? matchParts(text.value, query.value, true) : [{ text: text.value, hit: false }]))
 
 // Writing
 

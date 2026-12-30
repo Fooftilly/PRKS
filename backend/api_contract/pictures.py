@@ -110,12 +110,17 @@ class PageArrangement(BaseModel):
     turn: Turn
 
 
+class ShownPage(PageArrangement):
+    changed: Optional[int] = Field(
+        default=None, description="As the page had it. A page that is deleted needs it: a change that the client did not show keeps the page.")
+
+
 class PicturePagesRequest(BaseModel):
     """PUT /api/works/{id}/pages."""
 
     model_config = ConfigDict(extra="ignore")
 
-    base: list[PageArrangement] = Field(min_length=1, description="The pages as the client shows them.")
+    base: list[ShownPage] = Field(min_length=1, description="The pages as the client shows them.")
     pages: list[PageArrangement] = Field(
         min_length=1, description="The pages in their new order. A page of ``base`` that is not here is deleted with its file.")
 

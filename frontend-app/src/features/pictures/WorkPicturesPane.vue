@@ -117,6 +117,7 @@ async function showPicture(): Promise<void> {
   const { signal } = asked
   const id = current.value
   opening.value = true
+  matrix.value = null
   problem.value = null
   try {
     size.value = sizes.get(id) ?? null
@@ -137,7 +138,6 @@ async function showPicture(): Promise<void> {
     }
     view.value = held
     size.value = found
-    matrix.value = null
     held.open(id, found, page.value.turn)
     opening.value = false
   } catch (error) {
@@ -224,6 +224,8 @@ function mark(region: PictureRegion | null = null, place?: boolean): void {
   stage.value?.focus()
 }
 function placed(next: Matrix): void {
+  // The viewer still has the picture of the page before.
+  if (opening.value) return
   matrix.value = next
   if (!wantedRegion) return
   const region = wantedRegion
@@ -306,7 +308,7 @@ async function change(run: () => Promise<PicturePage[]>, explain: (error: unknow
   }
 }
 
-const arrange = (next: PicturePage[]) => change(() => arrangePages(props.workId, [...pages], next), (error) => requestFailureText(error, () => t('pictures.notSaved')))
+const arrange = (next: PicturePage[], base = [...pages]) => change(() => arrangePages(props.workId, base, next), (error) => requestFailureText(error, () => t('pictures.notSaved')))
 
 function turn(by: 90 | 270): void {
   const id = current.value
@@ -317,10 +319,11 @@ function move(from: number, to: number): void {
 }
 async function remove(): Promise<void> {
   const { asset_id: id, name } = page.value
+  const shown = [...pages]
   const confirmed = await window.prksConfirmDestructive?.({
     title: t('pictures.deleteTitle', { page: at.value + 1 }), message: t('pictures.deleteMessage', { name }), confirmLabel: t('pictures.deletePage'),
   })
-  if (confirmed) await arrange(pages.filter((one) => one.asset_id !== id))
+  if (confirmed) await arrange(shown.filter((one) => one.asset_id !== id), shown)
 }
 
 async function readAgain(): Promise<void> {

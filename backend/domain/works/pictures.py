@@ -185,10 +185,16 @@ def _numbers(before: list[str], after: list[str]) -> list[int]:
 
 
 def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: Any) -> list[dict[str, Any]]:
-    """Change the pages from ``base`` to ``pages``; what they are now. A page that is left out is deleted."""
+    """Change the pages from ``base`` to ``pages``; what they are now. A page that is left out is deleted,
+    unless something on it changed after the ``changed`` that ``base`` has: the user did not see that.
+    """
     held, wanted = _arrangement(base, "base"), _arrangement(pages, "pages")
     if not {asset_id for asset_id, _turn in wanted} <= {asset_id for asset_id, _turn in held}:
         raise Invalid("pages names a page that base does not have.")
+    kept = [asset_id for asset_id, _turn in wanted]
+    seen = {page["asset_id"]: page.get("changed") for page in base if page["asset_id"] not in kept}
+    if any(type(changed) is not int for changed in seen.values()):
+        raise Invalid("A page of base that is deleted needs changed.")
 
     def run(scope: LibraryScope) -> list[dict[str, Any]]:
         row = metadata.target(scope, work_id, for_update=True)
@@ -200,9 +206,8 @@ def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: A
         now = [(page["asset_id"], page["turn"]) for page in shown]
         if now == wanted:
             return shown
-        if now != held:
+        if now != held or any(seen.get(page["asset_id"], page["changed"]) != page["changed"] for page in shown):
             raise PagesChanged(shown)
-        kept = [asset_id for asset_id, _turn in wanted]
         # First, because the Manifestation holds its primary Asset.
         scope.execute(_FIRST_SQL, {**manifestation, "asset_id": kept[0]})
         scope.execute(_PLACE_SQL, {"asset_ids": kept, "turns": [turn for _asset_id, turn in wanted]})

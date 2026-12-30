@@ -57,6 +57,22 @@ class RegionsTestCase(PicturesTestCase):
 
 
 class RegionTests(RegionsTestCase):
+    def test_a_page_stays_when_somebody_worked_on_it_meanwhile(self) -> None:
+        kept = [{"asset_id": self.first, "turn": 0}, {"asset_id": self.third, "turn": 0}]
+        for work in (lambda: self.mark(self.second), lambda: self.ok(self.write(self.second, "Twenty ships"))):
+            shown = self.pages(self.work)
+            work()
+            now = self.pages(self.work)
+            late = self.refused(self.arrange(self.work, shown, kept), 409)
+            self.assertEqual((late["code"], late["pages"]), ("PAGES_CHANGED", now))
+        # Work on a page that stays is no reason, and a client that names no change is refused.
+        self.refused(self.send("PUT", f"/api/works/{self.work}/pages", {"base": [
+            {"asset_id": page["asset_id"], "turn": 0} for page in now], "pages": kept}), 400)
+        self.mark(self.first)
+        deleted = self.ok(self.arrange(self.work, now, kept))["pages"]
+        self.assertEqual([len(page["regions"]) for page in deleted], [1, 0])
+        self.assertEqual(self.ok(self.arrange(self.work, now, kept))["pages"], deleted)
+
     def test_a_region_is_marked_changed_and_deleted(self) -> None:
         one = self.mark(self.second, comment="  A cross\nin the margin  ")
         self.assertEqual(one, {"id": one["id"], "number": 1, "shape": "rect", "points": BOX, "color": YELLOW,

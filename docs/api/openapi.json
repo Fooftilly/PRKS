@@ -35387,7 +35387,7 @@
           "base": {
             "description": "The pages as the client shows them.",
             "items": {
-              "$ref": "#/components/schemas/PageArrangement"
+              "$ref": "#/components/schemas/ShownPage"
             },
             "minItems": 1,
             "title": "Base",
@@ -41827,6 +41827,42 @@
         "required": [
           "state",
           "storage"
+        ],
+        "type": "object"
+      },
+      "ShownPage": {
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "turn": {
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "title": "Turn",
+            "type": "integer"
+          },
+          "changed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "As the page had it. A page that is deleted needs it: a change that the client did not show keeps the page.",
+            "title": "Changed"
+          }
+        },
+        "required": [
+          "asset_id",
+          "turn"
         ],
         "type": "object"
       },
