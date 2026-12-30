@@ -32,19 +32,31 @@ function lengthOf(url: string, signal: AbortSignal): Promise<number> {
   })
 }
 
-/** Reads the length and the sound shape and keeps them. False when this browser cannot read the shape. */
+/**
+ * Reads the length and the sound shape and keeps them. False when this browser
+ * cannot read the shape. A shape that failed for another reason rejects, after the length is kept.
+ */
 export async function measure({ assetId, recording }: WorkSound, signal: AbortSignal): Promise<boolean> {
   if (measuring.has(assetId)) return true
   measuring.add(assetId)
   try {
-    const shape: SoundShape | null = await readShape(recording.url, signal)
+    let failure: unknown = null
+    const shape: SoundShape | null = await readShape(recording.url, signal).catch((error: unknown) => {
+      failure = error
+      return null
+    })
+    signal.throwIfAborted()
     const length = shape?.length ?? await lengthOf(recording.url, signal)
     signal.throwIfAborted()
-    if (!length) return false
+    if (!length) {
+      if (failure) throw failure
+      return false
+    }
     const duration = Math.max(1, Math.round(length * 1000))
     await saveMeasure(assetId, duration, shape?.bars ?? null, signal)
     recording.duration_ms = duration
     if (shape) recording.bars = shape.bars
+    if (failure) throw failure
     return !!shape
   } finally {
     measuring.delete(assetId)

@@ -137,7 +137,7 @@ class MarkTests(RecordingTests):
         self.ok(self.delete(mark["id"], 2))
         gone = self.mark(5, "Three", 2, mark["id"])
         self.assertEqual((gone.status, gone.body["mark"]), (409, None))
-        # Undo makes it again.
+        # A deleted id is free again.
         self.assertEqual(self.ok(self.mark(5, "Two", None, mark["id"]))["revision"], 1)
 
     def test_a_mark_that_cannot_be_is_refused(self) -> None:

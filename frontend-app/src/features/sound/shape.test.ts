@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { barsOf } from './shape'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { measure } from './measure'
+import { barsOf, readShape } from './shape'
 import { loudestPart, quietParts, shapeText } from './shape-text'
 
 describe('the sound shape', () => {
@@ -20,5 +21,68 @@ describe('the sound shape', () => {
     expect(quietParts([200, 3, 200, 200], 8)).toEqual([])
     expect(shapeText([200, 3, 200, 200], 8)).toContain('no long quiet parts')
     expect(shapeText([0, 0], 100)).toBe('The recording is silent.')
+  })
+})
+
+describe('reading a recording', () => {
+  /** `frames[look]` holds the interleaved values of both channels. */
+  const reader = (frame: (look: number) => number[]) => ({
+    ALL_FORMATS: [],
+    UrlSource: class {},
+    Input: class {
+      async getPrimaryAudioTrack() { return { canDecode: async () => true, computeDuration: async () => 1 } }
+      dispose() {}
+    },
+    AudioSampleSink: class {
+      async* samplesAtTimestamps(times: readonly number[]) {
+        for (const look of times.keys()) {
+          const values = frame(look)
+          const part = (format: string) => (format === 'f32' ? values : values.filter((_, index) => index % 2 === 0))
+          yield {
+            allocationSize: ({ format }: { format: string }) => part(format).length * 4,
+            copyTo: (to: Float32Array, { format }: { format: string }) => to.set(part(format)),
+            close() {},
+          }
+        }
+      }
+    },
+  })
+  /** The script tag "loads" at once, or fails. */
+  const scripts = (loads: boolean) => vi.spyOn(document.head, 'appendChild').mockImplementation((node) => {
+    const script = node as unknown as HTMLScriptElement
+    queueMicrotask(() => { if (loads) script.onload?.(new Event('load')); else script.onerror?.(new Event('error')) })
+    return node
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps the length when the reader does not load, and tells the failure', async () => {
+    scripts(false)
+    vi.stubGlobal('Audio', class {
+      duration = 60
+      onloadedmetadata: (() => void) | null = null
+      set src(_: string) { queueMicrotask(() => this.onloadedmetadata?.()) }
+      removeAttribute() {}
+      load() {}
+    })
+    const sent: unknown[] = []
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)))
+      return new Response('{"status":"ok"}', { headers: { 'Content-Type': 'application/json' } })
+    })
+    const recording = { url: '/sound', format: 'mp3', content_type: 'audio/mpeg', byte_size: 1, duration_ms: null, bars: null, marks: [] }
+    await expect(measure({ assetId: 'AS-1', recording } as unknown as Parameters<typeof measure>[0], new AbortController().signal))
+      .rejects.toThrow('could not be loaded')
+    expect(sent).toEqual([{ duration_ms: 60_000, bars: null }])
+    expect(recording.duration_ms).toBe(60_000)
+  })
+
+  it('hears a speaker who is on the second channel only', async () => {
+    scripts(true)
+    vi.stubGlobal('Mediabunny', reader((look) => (look < 30 ? [0, 0.5, 0, 0.5] : [0, 0, 0, 0])))
+    const shape = await readShape('/sound', new AbortController().signal)
+    expect(shape!.bars).toEqual([255, 255, 255, 255, 255, 0, 0, 0, 0, 0])
   })
 })

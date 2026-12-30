@@ -66,6 +66,19 @@ describe('the player', () => {
     expect(p.player.sound).toMatchObject(other)
   })
 
+  it('plays no sound together with a preview', () => {
+    p.play(sound, 0)
+    const page = FakeAudio.last
+    const [first, second] = [new FakeAudio(), new FakeAudio()] as unknown as (HTMLMediaElement & FakeAudio)[]
+    for (const preview of [first!, second!]) {
+      void preview.play()
+      p.previewPlays(preview)
+    }
+    expect([page.paused, first!.paused, second!.paused]).toEqual([true, true, false])
+    p.toggle()
+    expect([page.paused, second!.paused]).toEqual([false, true])
+  })
+
   it('starts again from the beginning after the end', () => {
     p.play(sound, 0)
     FakeAudio.last.know(100)
