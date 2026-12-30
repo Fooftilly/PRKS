@@ -12,8 +12,7 @@ function serverProject(projectId: string): Promise<ProjectDetail | null> {
 
 /**
  * The link has what "Add to a project" gave it. A note or another role is work
- * of the user. Rejects when nobody can tell: a deletion names no revision, so
- * the server would take a newer note with the link.
+ * of the user. Rejects when nobody can tell.
  */
 export async function linkAsMade(projectId: string, linkId: string): Promise<boolean> {
   const waiting = await waitingChanges(linkId)
@@ -28,9 +27,9 @@ export async function linkAsMade(projectId: string, linkId: string): Promise<boo
   return !!link && !link.note && !link.locator && link.revision === 0
 }
 
-/** The store takes the deletion in this call, as `writeBack` needs it. */
+/** The store takes the deletion in this call, as `writeBack` needs it. The server keeps a link that changed since. */
 export function removeQueuedLink(projectId: string, linkId: string, label: string): Promise<unknown> {
   const store = window.prksSync?.store as Partial<ProjectStore> | undefined
   if (!store?.deleteProjectRecord) return Promise.reject(new Error('The durable queue is not available.'))
-  return store.deleteProjectRecord('link', projectId, linkId, label).finally(refreshProjectOperations)
+  return store.deleteProjectRecord('link', projectId, linkId, label, 0).finally(refreshProjectOperations)
 }

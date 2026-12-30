@@ -344,8 +344,8 @@ describe('Add to…', () => {
     links = queue.rows.map((op) => stored(op))
     for (const op of [...queue.rows]) queue.acknowledge(op)
     await undoLast()
-    expect(queue.rows.map(({ operation, entity_id }) => [operation, entity_id])).toEqual(
-      links.map((link) => ['DELETE_PROJECT_LINK', (link as { id: string }).id]))
+    expect(queue.rows.map(({ operation, entity_id, base_revision }) => [operation, entity_id, base_revision])).toEqual(
+      links.map((link) => ['DELETE_PROJECT_LINK', (link as { id: string }).id, 0]))
   })
 
   it('leaves a link that somebody wrote on, and takes the others out', async () => {

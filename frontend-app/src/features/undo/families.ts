@@ -158,7 +158,7 @@ const FAMILIES: Readonly<Record<ChangeKind, Family>> = {
   },
   link: {
     queued: (op) => op.operation === 'CREATE_PROJECT_LINK' ? true : op.operation === 'DELETE_PROJECT_LINK' ? false : undefined,
-    // The deletion of a link names no revision.
+    // The deletion names the revision of a new link itself.
     read: async () => ({ value: false, revision: 0 }),
     write: (step) => removeQueuedLink(step.part ?? '', step.id, text(step.context)),
     asMade: (step) => linkAsMade(step.part ?? '', step.id),

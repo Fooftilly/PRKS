@@ -5926,9 +5926,10 @@
          * @param {unknown} projectId
          * @param {unknown} entityId
          * @param {unknown} [label]
+         * @param {number | null} [base] a link that has another revision stays
          * @returns {Promise<PrksStoredOperation | null>}
          */
-        function deleteProjectRecord(kind, projectId, entityId, label) {
+        function deleteProjectRecord(kind, projectId, entityId, label, base = null) {
             const spec = PROJECT_RECORDS[kind];
             if (!isNonBlankString(projectId) || !isNonBlankString(entityId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid ' + spec.noun + '.'));
@@ -5950,7 +5951,7 @@
                 }
                 setResult(await insertEnvelopeIn(request, {
                     operation: spec.remove, entity_type: spec.type, entity_id: recordId,
-                    payload: kind === 'project' ? {} : { project_id: projectId }, base_revision: null,
+                    payload: kind === 'project' ? {} : { project_id: projectId }, base_revision: base,
                 }, deleteContext(label)));
             });
         }

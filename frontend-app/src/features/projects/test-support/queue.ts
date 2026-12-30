@@ -143,13 +143,14 @@ export function fakeQueue() {
         }, null, context),
       }
     },
-    deleteProjectRecord: async (kind: keyof typeof KIND, projectId: string, entityId: string, label: string) => {
+    deleteProjectRecord: async (kind: keyof typeof KIND, projectId: string, entityId: string, label: string,
+      base: number | null = null) => {
       const creation = rows.find((row) => row.operation === KIND[kind].create && row.entity_id === entityId)
       if (creation && !creation.attempt_count) {
         rows.splice(rows.indexOf(creation), 1)
         return null
       }
-      return add(KIND[kind].remove, KIND[kind].type, entityId, scoped(kind, projectId, {}), null, { label })
+      return add(KIND[kind].remove, KIND[kind].type, entityId, scoped(kind, projectId, {}), base, { label })
     },
     resolveConflict: async (opId: string, apply: boolean) => {
       const at = rows.findIndex((row) => row.op_id === opId)

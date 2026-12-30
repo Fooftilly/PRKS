@@ -81,6 +81,8 @@ export interface ProjectStore {
     projectId: string,
     entityId: string,
     label: string,
+    /** For a link: the server keeps one that has another revision. */
+    base?: number,
   ): Promise<ProjectOperation | null>
   resolveConflict(opId: string, apply: boolean): Promise<unknown>
   /** A server read found no such Project: a creation that waits for its answer records it. */

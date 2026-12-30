@@ -214,7 +214,11 @@ function createServer(known, mergedAway, corrected) {
             }
             case 'DELETE_PROJECT_LINK': {
                 const result = { link_id: id, project_id: p.project_id };
-                if (!project || !project.links.some(link => link.id === id)) return ack(result, false);
+                const link = project && project.links.find(row => row.id === id);
+                if (!link) return ack(result, false);
+                if (op.base_revision !== null && link.revision !== op.base_revision) {
+                    return ack(result, false, { link_kept: true });
+                }
                 project.links = project.links.filter(link => link.id !== id);
                 return ack(result, true);
             }
@@ -688,6 +692,25 @@ async function aTwinLinkKeepsTheStoredOne() {
     assert.deepEqual(await device.operations(), []);
     assert.deepEqual(server.detail(id).links.map(held => held.id), [theirs.entity_id],
         'a delete that waited for the creation removes the link the server kept');
+}
+
+async function theUndoOfALinkLeavesOneThatChangedSince() {
+    const server = createServer(RECORDS);
+    const device = createDevice(server, 47);
+    const id = (await device.store.createProject({ title: 'Undo' })).entity_id;
+    const link = (await device.store.createProjectLink(id,
+        { target: { type: 'work', id: 'W-00000001' }, role: 'related' }, {})).entity_id;
+    await device.drain();
+    await device.read(id);
+    const other = createDevice(server, 48);
+    await other.read(id);
+    await device.store.deleteProjectRecord('link', id, link, 'Beethoven', 0);
+    await other.store.saveProjectRecord('link', id, link, { note: 'Chapter 2' }, 0);
+    await other.drain();
+    await device.drain();
+    assert.deepEqual(await device.operations(), []);
+    assert.deepEqual(server.detail(id).links.map(held => held.note), ['Chapter 2']);
+    assert.equal(device.cached(id), null, 'the copy without the note is read again');
 }
 
 async function aLinkAddedAgainAfterAQueuedDeletionIsCreatedAgain() {
@@ -1615,6 +1638,7 @@ async function main() {
     await aDeleteWinsOverEditsQueuedBeforeIt();
     await aTwinLinkKeepsTheStoredOne();
     await aLinkChangedWhileItsCreationSettlesNamesTheStoredOne();
+    await theUndoOfALinkLeavesOneThatChangedSince();
     await aLinkAddedAgainAfterAQueuedDeletionIsCreatedAgain();
     await aLinkEditedAwayLeavesItsFirstIdentityFree();
     await aQuestionDeletedElsewhereFirstLeavesNoCountedList();
