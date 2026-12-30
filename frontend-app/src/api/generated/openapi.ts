@@ -1596,6 +1596,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/persons/{person_id}/portrait": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Make a picture the Person's portrait
+         * @description PRKS keeps a copy of at most 512 pixels, encoded again without metadata, and never the file it was sent. The copy replaces any earlier portrait and clears `image_url`.
+         */
+        put: operations["putPersonPortrait"];
+        post?: never;
+        /** Take an uploaded portrait away */
+        delete: operations["deletePersonPortrait"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/persons/{person_id}/profile-image": {
         parameters: {
             query?: never;
@@ -1606,7 +1629,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A Person's cached portrait, fetched on a miss
+         * A Person's portrait; the one of image_url is fetched on a miss
          * @description A miss fetches only for a request from the PRKS page or the user (`Sec-Fetch-Site: same-origin` or `none`); any other miss is a 404 and fetches nothing. An editor's same-origin request fills the cache; a reader's request and the user's own navigation are served the image uncached.
          */
         get: operations["getPersonProfileImage"];
@@ -6907,6 +6930,11 @@ export interface components {
             link_wikipedia: string | null;
             /** Links Other */
             links_other: string | null;
+            /**
+             * Portrait
+             * @description The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.
+             */
+            portrait: string | null;
             /** Updated At */
             updated_at: string;
         };
@@ -6981,6 +7009,11 @@ export interface components {
              * @description The id asked for, when it was merged into this Person; left out otherwise.
              */
             merged_from?: string;
+            /**
+             * Portrait
+             * @description The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.
+             */
+            portrait: string | null;
             /** Updated At */
             updated_at: string;
             /** Works */
@@ -7158,6 +7191,12 @@ export interface components {
             groups: components["schemas"]["MergeGroups"];
             /** Plan Token */
             plan_token: string;
+            /**
+             * Portrait
+             * @description An uploaded portrait: the kept Person takes it (`moved`), or keeps its own (`dropped`).
+             * @enum {string}
+             */
+            portrait: "none" | "moved" | "dropped";
             source: components["schemas"]["MergePersonRef"];
             target: components["schemas"]["MergePersonRef"];
         };
@@ -7231,6 +7270,50 @@ export interface components {
             link_wikipedia?: string | null;
             /** Links Other */
             links_other?: string | null;
+        };
+        /** @description The profile after a change of the portrait. */
+        PersonPortraitStored: {
+            /** About */
+            about: string | null;
+            /**
+             * Aliases
+             * @description The aliases, comma-separated; empty when none.
+             */
+            aliases: string;
+            /** Birth Date */
+            birth_date: string | null;
+            /** Created At */
+            created_at: string;
+            /** Death Date */
+            death_date: string | null;
+            /** First Name */
+            first_name: string | null;
+            /** Id */
+            id: string;
+            /** Image Url */
+            image_url: string | null;
+            /**
+             * Image Url Revision
+             * @description The revision to name in the next change.
+             */
+            image_url_revision: number;
+            /** Last Name */
+            last_name: string | null;
+            /** Link Iep */
+            link_iep: string | null;
+            /** Link Stanford Encyclopedia */
+            link_stanford_encyclopedia: string | null;
+            /** Link Wikipedia */
+            link_wikipedia: string | null;
+            /** Links Other */
+            links_other: string | null;
+            /**
+             * Portrait
+             * @description The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.
+             */
+            portrait: string | null;
+            /** Updated At */
+            updated_at: string;
         };
         /** @description One credit of the Person: the Work row, its people columns and the role. */
         PersonWork: {
@@ -10391,6 +10474,11 @@ export interface components {
             manifestation_id: string | null;
             /** Order Index */
             order_index: number;
+            /**
+             * Portrait
+             * @description The version of the portrait PRKS holds; null for none.
+             */
+            portrait: string | null;
             /** Role Type */
             role_type: string;
             /** Updated At */
@@ -10926,6 +11014,7 @@ export type PersonMergePreviewRequest = components['schemas']['PersonMergePrevie
 export type PersonMergeRefusal = components['schemas']['PersonMergeRefusal'];
 export type PersonMergeRequest = components['schemas']['PersonMergeRequest'];
 export type PersonPatch = components['schemas']['PersonPatch'];
+export type PersonPortraitStored = components['schemas']['PersonPortraitStored'];
 export type PersonWork = components['schemas']['PersonWork'];
 export type PlaylistCard = components['schemas']['PlaylistCard'];
 export type PlaylistCreateRequest = components['schemas']['PlaylistCreateRequest'];
@@ -16512,6 +16601,175 @@ export interface operations {
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             503: components["responses"]["Unavailable"];
+        };
+    };
+    putPersonPortrait: {
+        parameters: {
+            query: {
+                /** @description The `image_url` revision the user saw (`field_revisions` of the Person); 0 for a Person just created. */
+                base_revision: number;
+            };
+            header: {
+                "Content-Length": number;
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/gif": string;
+                "image/jpeg": string;
+                "image/png": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description Stored: the profile, with an empty image_url. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonPortraitStored"];
+                };
+            };
+            /** @description A bad base_revision or Content-Length, or a body shorter than it (PORTRAIT_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No Person with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The body stalled or was too slow (PORTRAIT_UPLOAD_TIMEOUT). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The portrait or `image_url` changed since `base_revision`, and nothing was written (REVISION_CONFLICT). A request that is already carried out answers 200. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No Content-Length (PORTRAIT_LENGTH_REQUIRED). */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Larger than 8 MB (PORTRAIT_TOO_LARGE). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Not sent as a JPEG, PNG, WebP or GIF (unsupported_media_type). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Not a picture PRKS can use: another format, animated, more than 25 megapixels or more than 12,000 pixels on a side (PORTRAIT_UNREADABLE). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    deletePersonPortrait: {
+        parameters: {
+            query: {
+                /** @description The `image_url` revision the user saw (`field_revisions` of the Person); 0 for a Person just created. */
+                base_revision: number;
+            };
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The profile. A portrait made from `image_url` stays. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonPortraitStored"];
+                };
+            };
+            /** @description A bad base_revision. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No Person with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The portrait or `image_url` changed since `base_revision`, and nothing was written (REVISION_CONFLICT). A request that is already carried out answers 200. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
     getPersonProfileImage: {

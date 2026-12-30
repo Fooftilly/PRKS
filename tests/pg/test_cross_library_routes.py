@@ -54,6 +54,7 @@ from backend.web.routing import Route, compile_pattern
 from tests.pg.http_fixtures import HttpAuthTestCase, Response
 from tests.pg.test_http_processing import ProcessingHttpTestCase
 from tests.pg.test_search_text import pdf_bytes
+from tests.pg.test_server_api_people import portrait_png
 
 A, B = "A", "B"
 _VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
@@ -405,6 +406,9 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         setup=_link("POST", "/api/playlists/@playlist/items", {"work_id": "@work"})),
     **_state("persons", "person_id", "person", "", "/group-state", "/note-mentions"),
     "DELETE /api/persons/{person_id}": Case(path={"person_id": "@person"}),
+    "PUT /api/persons/{person_id}/portrait": Case(path={"person_id": "@person"}, query={"base_revision": "0"},
+                                                 body=portrait_png()),
+    "DELETE /api/persons/{person_id}/portrait": Case(path={"person_id": "@person"}, query={"base_revision": "0"}),
     "POST /api/persons/{person_id}/merge-preview": Case(path={"person_id": "@person"},
                                                         body={"target_person_id": "@person2"}),
     # A token no preview gave: the control is refused before any write.
@@ -560,6 +564,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
         "query.tags": "a flag",
         "query.revision": "a number compared with the item's own",
         "query.v": "a cache-busting version the client sends back",
+        "query.base_revision": "a revision number",
         "query.page": "a PDF page number",
         "query.projection": "the shape of the list",
         "query.used": "a flag",
@@ -626,6 +631,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.person_id": (200, "removed"),
     },
     "DELETE /api/persons/{person_id}": {"path.person_id": (404, "Person not found.")},
+    "PUT /api/persons/{person_id}/portrait": {"path.person_id": (404, "Person not found")},
+    "DELETE /api/persons/{person_id}/portrait": {"path.person_id": (404, "Person not found")},
     "DELETE /api/playlists/{playlist_id}": {"path.playlist_id": (200, "deleted")},
     "DELETE /api/playlists/{playlist_id}/items/{work_id}": {
         "path.playlist_id": (200, "removed"),

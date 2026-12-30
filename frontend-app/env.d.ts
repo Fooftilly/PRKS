@@ -425,6 +425,14 @@ interface PrksClassicGlobals {
     replaceGroups: boolean,
   ) => void
   prksMountPersonProfileGroupPicker?: (ctx: unknown, person: unknown, editor: HTMLElement) => Promise<void> | void
+  /** The open edit session and the `image_url` revision it shows; null when that is not known. */
+  prksPersonPortraitBase?: (ctx: unknown, personId: string) => Promise<{ session: number; revision: number | null } | null>
+  /** That edit session continues from the portrait it stored: no URL, at this revision. */
+  prksMovePersonPortraitBase?: (ctx: unknown, personId: string, session: number, revision: number) => void
+  prksMarkPersonPortraitDraft?: (ctx: unknown, personId: string, changed: boolean) => void
+  /** Published by `offline-runtime.js`: the copies of a Person after a portrait change that the server answered. */
+  prksOfflineReadMark?: () => Promise<object>
+  prksOfflineReconcilePersonPortrait?: (person: import('./src/api/person-portrait').StoredPortrait, sent?: object | null) => Promise<boolean>
   savePersonProfileDraft?: (
     ctx: unknown,
     personId: string,
@@ -458,6 +466,7 @@ interface PrksClassicGlobals {
     baselineGroupIds: readonly string[],
     session: number,
     generation: number,
+    recordChanged?: boolean,
   ) => Promise<{ ok: boolean; message: string }>
   prksOpenNewPersonModalFromPeoplePage?: (owner?: object) => void
   deletePerson?: (ctx?: unknown, generation?: number) => Promise<void>
@@ -872,6 +881,14 @@ interface PrksClassicGlobals {
   prksFlushPendingPrivateNotes?: (ctx: unknown) => void
   prksFlushPendingWorkResearchNotes?: (ctx: unknown) => void
   prksFocusedRouteRecord?: () => { name?: string; params?: Record<string, string> } | null
+  /** Published by `ui.js`: links a Person to the open Work, and creates a new Person in the same write. */
+  prksLinkPersonToOpenFile?: (input: {
+    work_id: string
+    person: { id: string | number; first_name?: string; last_name?: string; aliases?: string }
+    role_type: string
+    isNew: boolean
+    stillOwns: () => boolean
+  }) => Promise<{ code: string }>
   prksFocusedEntity?: (type: string) => Partial<Record<import('./src/features/create-forms/person-template/template').PersonTemplateKey, unknown>> | null
   prksFolderPrivateNotesRecoveryDetails?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['details']
   prksFolderPrivateNotesRecoveryDiscard?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['discard']

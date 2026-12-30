@@ -411,8 +411,7 @@ class OfflinePersonEditTests(unittest.TestCase):
     def create_person(self, page, first, last):
         page.evaluate("() => { void openModal('person-modal'); }")
         page.locator('#person-modal:not(.hidden)').wait_for()
-        page.locator('#person-fname').fill(first)
-        page.locator('#person-lname').fill(last)
+        page.locator('#person-name').fill(last + ', ' + first)
         page.locator('#save-person-btn').click()
         wait_for_async(
             page,

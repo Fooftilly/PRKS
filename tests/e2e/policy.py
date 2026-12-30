@@ -251,6 +251,7 @@ FEATURES = {
             "tests.e2e.test_offline.OfflinePeopleMutationTests",
             "tests.e2e.test_offline.OfflinePeopleCoherenceTests",
             "tests.e2e.test_person_create_offline",
+            "tests.e2e.test_new_person",
             "tests.e2e.test_person_edit_offline",
             "tests.e2e.test_work_people_offline",
         ),

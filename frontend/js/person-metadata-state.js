@@ -81,6 +81,13 @@
         return values;
     }
 
+    /** A Person with one field changed. Another `image_url` takes the place of the portrait PRKS holds. */
+    function withPersonField(person, field, value) {
+        const out = Object.assign({}, person, { [field]: value });
+        if (field === 'image_url' && value !== String(person.image_url == null ? '' : person.image_url)) out.portrait = null;
+        return out;
+    }
+
     /**
      * The value the user should see for one field: the acknowledged value,
      * overlaid with their own unsynchronized intent.
@@ -89,8 +96,8 @@
         if (!person || typeof person !== 'object') return person;
         const values = pendingFieldValues(operations, person.id);
         if (!values.size) return person;
-        const out = Object.assign({}, person);
-        values.forEach(function (value, field) { out[field] = value; });
+        let out = person;
+        values.forEach(function (value, field) { out = withPersonField(out, field, value); });
         return out;
     }
 
@@ -126,6 +133,12 @@
         return revisions;
     }
 
+    /** The version of a picture the user uploaded. With an `image_url` the picture is only
+     * its copy, which PRKS fetches when a page first asks for it. */
+    function uploadedPortrait(imageUrl, portrait) {
+        return imageUrl ? '' : portrait || '';
+    }
+
     /**
      * The base an edit is measured against: each field's acknowledged value
      * and its revision, both from ONE Person detail. A value and a revision
@@ -140,6 +153,7 @@
             const value = person[name] != null ? String(person[name]) : '';
             base[name] = { value: value, revision: revisions[name] };
         });
+        base.portrait = uploadedPortrait(person.image_url, person.portrait);
         return base;
     }
 
@@ -221,12 +235,16 @@
      * that save. `shown` is the stored form of every field the editor opened
      * on. `awaiting` names the unsent edits whose ACK settles a field the read
      * could not pair. Null when the revisions cannot be read here.
+     *
+     * An uploaded picture shares the revision of `image_url` and leaves that
+     * value empty, so only its id tells that the read holds another picture.
      */
-    async function pinPersonProfileEditBase(personId, shown, operations) {
+    async function pinPersonProfileEditBase(personId, shown, operations, shownPortrait) {
         const read = await acknowledgedPersonBase(personId, operations);
         if (!read) return null;
         const pending = pendingFieldBases(operations, personId);
         const pinned = reconcileCore.pinEditBase(shown, read, pending);
+        if (!pending.image_url && read.portrait !== uploadedPortrait(shown.image_url, shownPortrait)) pinned.image_url = null;
         return { pinned: pinned, awaiting: reconcileCore.awaitedEditOps(shown, pinned, pending) };
     }
 
@@ -369,6 +387,7 @@
         prksIsSupportedPersonField: isSupportedField,
         prksPendingPersonFieldOps: pendingFieldOps,
         prksEffectivePersonFields: effectivePersonFields,
+        prksWithPersonField: withPersonField,
         prksEffectivePersonRows: effectivePersonRows,
         prksPersonsWithPendingEdits: personsWithPendingEdits,
         prksObservedPersonFields: observedPersonFields,

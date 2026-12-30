@@ -118,16 +118,17 @@ describe('create form keyboard completion', () => {
     for (const id of CREATE_FORM_MODAL_IDS) expect(document.querySelectorAll(`#${id}`), id).toHaveLength(1)
   }
 
-  it('focuses the first field of each dialog when it opens (#603, #589)', () => {
+  it('focuses the first field of each dialog when it opens (#603, #589)', async () => {
     install()
     const first: Record<string, string> = {
       'folder-modal': 'folder-title',
-      'person-modal': 'person-fname',
+      'person-modal': 'person-name',
       'group-modal': 'group-name',
       'playlist-modal': 'playlist-title',
     }
     for (const [modalId, fieldId] of Object.entries(first)) {
       show(modalId)
+      await flush()
       expect(document.activeElement?.id).toBe(fieldId)
       hideAll()
     }
@@ -150,10 +151,10 @@ describe('create form keyboard completion', () => {
   it('keeps the required cue and date formats available while entering a person', () => {
     install()
     show('person-modal')
-    const last = input('person-lname')
-    type(last, 'Fischer')
-    expect(last.getAttribute('aria-required')).toBe('true')
-    expect(last.labels?.[0].textContent).toContain('Required')
+    const name = input('person-name')
+    type(name, 'Fischer')
+    expect(name.getAttribute('aria-required')).toBe('true')
+    expect(name.labels?.[0].textContent).toContain('Last name required')
     for (const id of ['person-birth-date', 'person-death-date']) {
       const help = input(id).getAttribute('aria-describedby')
       expect(document.getElementById(help ?? '')?.textContent).toContain('dd/mm/yyyy')
@@ -535,7 +536,7 @@ describe('create form keyboard completion', () => {
     expect(bodies.at(-1)?.parent_id).toBe('G-NEW-PARENT')
   })
 
-  it('creates a person on Enter in either name field and on Ctrl+Enter, and still requires a last name', async () => {
+  it('creates a person on Enter, opens them too on Ctrl+Enter, and still requires a last name', async () => {
     install()
     const w = stubs()
     const alerts: string[] = []
@@ -550,28 +551,33 @@ describe('create form keyboard completion', () => {
     }
     w.prksTakePersonIndexCreateTabId = () => ''
     w.closeModals = hideAll
-    w.prksNavigate = () => {}
+    const opened: string[] = []
+    w.prksNavigate = (hash) => { opened.push(hash) }
 
     show('person-modal')
-    input('person-fname').value = 'Ada'
-    key(input('person-fname'), 'Enter')
+    await flush()
+    key(input('person-name'), 'Enter')
     await flush()
     expect(created).toEqual([])
     expect(alerts).toEqual([])
-    expect(document.activeElement).toBe(input('person-lname'))
-    expect(input('person-lname').getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(input('person-name'))
+    expect(input('person-name').getAttribute('aria-invalid')).toBe('true')
 
-    input('person-lname').value = 'Lovelace'
-    key(input('person-lname'), 'Enter')
+    type(input('person-name'), 'Ada Lovelace')
+    key(input('person-name'), 'Enter')
+    await flush()
     await flush()
     expect(created).toEqual(['Ada Lovelace'])
+    expect(opened).toEqual([])
 
     show('person-modal')
-    input('person-fname').value = 'Grace'
-    input('person-lname').value = 'Hopper'
+    await flush()
+    type(input('person-name'), 'Grace Hopper')
     key(document.getElementById('person-about') as HTMLElement, 'Enter', { metaKey: true })
     await flush()
+    await flush()
     expect(created).toEqual(['Ada Lovelace', 'Grace Hopper'])
+    expect(opened).toEqual(['#/people/P-2'])
   })
 
   it('lets Escape close an open parent list before the dialog (#467)', async () => {

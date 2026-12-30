@@ -171,7 +171,7 @@ _NESTED_STATIC = {
     ),
     "playlists": frozenset({"items", "reorder"}),
     "assets": frozenset({"content", "pages", "reading-place"}),
-    "persons": frozenset({"profile-image", "note-mentions"}),
+    "persons": frozenset({"profile-image", "portrait", "note-mentions"}),
     "notes": frozenset({"note-mentions"}),
     "person-groups": frozenset({"members"}),
     "folders": frozenset({"works", "tags"}),

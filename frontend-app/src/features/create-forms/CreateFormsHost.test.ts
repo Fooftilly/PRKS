@@ -102,7 +102,7 @@ describe('create form host', () => {
     install()
     expect(document.querySelector('#folder-modal #folder-title')).not.toBeNull()
     expect(document.querySelector('#folder-modal #save-folder-btn')).not.toBeNull()
-    expect(document.querySelector('#person-modal #person-lname')).not.toBeNull()
+    expect(document.querySelector('#person-modal #person-name')).not.toBeNull()
     expect(document.querySelector('#person-modal #save-person-btn')).not.toBeNull()
     expect(document.querySelector('#group-modal #group-name')).not.toBeNull()
     expect(document.querySelector('#group-modal #save-group-btn')).not.toBeNull()
@@ -141,7 +141,7 @@ describe('create form host', () => {
     ['work-modal', 'New File', 'Create File'],
     ['folder-modal', 'New Folder', 'Create Folder'],
     ['playlist-modal', 'New Playlist', 'Create Playlist'],
-    ['person-modal', 'New Person', 'Create Person'],
+    ['person-modal', 'New Person', 'Create & open'],
     ['group-modal', 'New Group', 'Create Group'],
     ['saved-view-modal', 'Save View', 'Save View'],
     ['role-modal', 'Link Person to Work', 'Create Link'],
@@ -151,8 +151,9 @@ describe('create form host', () => {
     const dialog = document.getElementById(id)!
     expect(dialog.querySelector('.modal-header h3')?.textContent).toBe(title)
     const buttons = [...dialog.querySelectorAll(':scope > .modal-footer button')]
-    expect(buttons.map((button) => button.textContent?.trim())).toEqual(['Cancel', save])
-    expect([...dialog.querySelectorAll('.prks-btn--primary')]).toEqual([buttons[1]])
+    const others = id === 'person-modal' ? ['Create'] : []
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual(['Cancel', ...others, save])
+    expect([...dialog.querySelectorAll('.prks-btn--primary')]).toEqual([buttons.at(-1)])
     const close = vi.fn(() => true)
     vi.stubGlobal('requestModalClose', close)
     onTestFinished(() => { vi.unstubAllGlobals() })
@@ -166,7 +167,7 @@ describe('create form host', () => {
     const marked = [...document.querySelectorAll('.modal label')]
       .filter((label) => label.querySelector('.prks-field__required'))
       .map((label) => label.getAttribute('for')!)
-    expect(marked.sort()).toEqual(['group-name', 'person-lname', 'playlist-title', 'role-person-search', 'role-work-search',
+    expect(marked.sort()).toEqual(['group-name', 'person-lname', 'person-name', 'playlist-title', 'role-person-search', 'role-work-search',
       'saved-view-name', 'work-folder-search'])
     for (const id of marked) expect(document.getElementById(id)?.getAttribute('aria-required'), id).toBe('true')
   })
@@ -286,12 +287,13 @@ describe('create form host', () => {
       return { entity_id: 'P-1' }
     }
     open(document.getElementById('person-modal'))
-    input('person-lname', 'Synthetic')
+    await flush()
+    input('person-name', 'Synthetic')
     const portrait = document.getElementById('person-image-url') as HTMLInputElement
     const links = portrait.closest('details')!
     expect(links.open).toBe(false)
     const summary = links.querySelector('summary')!
-    expect(summary.textContent?.trim()).toBe('Portrait and reference links')
+    expect(summary.textContent?.trim()).toContain('More fields')
     links.open = true
     input('person-image-url', 'javascript:alert(1)')
     links.open = false
@@ -308,7 +310,7 @@ describe('create form host', () => {
     expect(links.open).toBe(false)
     expect(portrait.value).toBe('')
     await nextTick()
-    expect(summary.textContent?.trim()).toBe('Portrait and reference links')
+    expect(summary.textContent?.trim()).toContain('More fields')
   })
 
   it('checks the trimmed value of each draft against the server limits', async () => {
@@ -532,11 +534,12 @@ describe('create form host', () => {
     }
     const personModal = document.getElementById('person-modal')
     open(personModal)
+    await flush()
     document.getElementById('save-person-btn')?.click()
     await flush()
     expect(alerts).toEqual([])
-    expect(document.getElementById('person-lname-error')?.textContent).toContain('Last name is required.')
-    expect(document.activeElement?.id).toBe('person-lname')
+    expect(document.getElementById('person-name-error')?.textContent).toContain('Last name is required.')
+    expect(document.activeElement?.id).toBe('person-name')
     expect(created).toBe(0)
 
     const birth = document.getElementById('person-birth-date') as HTMLInputElement
@@ -544,7 +547,7 @@ describe('create form host', () => {
     document.getElementById('save-person-btn')?.click()
     await flush()
     expect(alerts).toEqual([])
-    expect(document.activeElement?.id).toBe('person-lname')
+    expect(document.activeElement?.id).toBe('person-name')
     expect(birth.getAttribute('aria-describedby')).toBe('person-date-help person-birth-date-error')
     expect(birth.getAttribute('aria-invalid')).toBe('true')
     expect(document.getElementById('person-birth-date-error')?.textContent).toContain('valid birth date')
@@ -554,15 +557,14 @@ describe('create form host', () => {
     expect(birth.hasAttribute('aria-invalid')).toBe(false)
     expect(birth.getAttribute('aria-describedby')).toBe('person-date-help')
 
-    const first = document.getElementById('person-fname') as HTMLInputElement
-    const last = document.getElementById('person-lname') as HTMLInputElement
-    first.value = 'Augusta'
-    last.value = 'Ada'
     w.syncPersonAliasesFromNames = () => {
       const aliases = document.getElementById('person-aliases') as HTMLInputElement
       aliases.value = 'Ada'
     }
-    first.dispatchEvent(new Event('input', { bubbles: true }))
+    const name = document.getElementById('person-name') as HTMLInputElement
+    name.value = 'Ada, Augusta'
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
     document.getElementById('save-person-btn')?.click()
     await flush()
     await flush()
@@ -589,16 +591,20 @@ describe('create form host', () => {
     const aliases = () => (document.getElementById('person-aliases') as HTMLInputElement).value
 
     open(modal)
-    type('person-lname', 'Lovelace')
+    await flush()
+    type('person-name', 'Lovelace')
+    await nextTick()
     expect(aliases()).toContain('Lovelace')
     type('person-aliases', 'Countess')
-    type('person-lname', 'Byron')
+    type('person-name', 'Byron')
+    await nextTick()
     expect(aliases()).toBe('Countess')
 
     hideDialogs()
     open(modal)
     await flush()
-    type('person-lname', 'Somerville')
+    type('person-name', 'Somerville')
+    await nextTick()
     expect(aliases()).toContain('Somerville')
   })
 
@@ -711,8 +717,14 @@ describe('create form host', () => {
     }
     w.prksTakePersonIndexCreateTabId = () => ''
     const modal = document.getElementById('person-modal')
+    const name = document.getElementById('person-name') as HTMLInputElement
+    const type = (value: string) => {
+      name.value = value
+      name.dispatchEvent(new Event('input', { bubbles: true }))
+    }
     open(modal)
-    ;(document.getElementById('person-lname') as HTMLInputElement).value = 'Old'
+    await flush()
+    type('Old')
     document.getElementById('save-person-btn')?.click()
     await flush()
     expect(creates).toBe(1)
@@ -724,7 +736,7 @@ describe('create form host', () => {
     // The new opening resets the fields and frees Save.
     open(modal)
     await flush()
-    ;(document.getElementById('person-lname') as HTMLInputElement).value = 'New'
+    type('New')
     expect(document.getElementById('save-person-btn')?.getAttribute('aria-busy')).not.toBe('true')
 
     let resolveSecond: (value: { entity_id: string }) => void = () => {}
@@ -742,7 +754,7 @@ describe('create form host', () => {
     await flush()
     expect(closed).toBe(0)
     expect(navigated).toBe('')
-    expect((document.getElementById('person-lname') as HTMLInputElement).value).toBe('New')
+    expect(name.value).toBe('New')
     expect(document.getElementById('save-person-btn')?.getAttribute('aria-busy')).toBe('true')
 
     resolveSecond({ entity_id: 'P-NEW' })

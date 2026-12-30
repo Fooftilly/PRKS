@@ -4441,6 +4441,29 @@ async function prksLinkPersonFromRoleModal(input) {
     };
 }
 window.prksLinkPersonFromRoleModal = prksLinkPersonFromRoleModal;
+
+/**
+ * Links `person` to the File in the focused tab, and with `isNew` creates the
+ * Person in the same local transaction. `stillOwns` is asked right before the write.
+ */
+async function prksLinkPersonToOpenFile(input) {
+    const work = prksFocusedEntity('work');
+    const workId = String(input.work_id);
+    if (!work || String(work.id) !== workId) return { code: 'stale' };
+    const person = input.person;
+    if (prksWorkHasRoleLink(work.roles, person.id, input.role_type)) return { code: 'duplicate' };
+    const context = {
+        id: person.id,
+        first_name: person.first_name || '',
+        last_name: person.last_name || '',
+        aliases: person.aliases || '',
+        canonical_name: prksPersonCanonicalName(person) || '',
+    };
+    const result = await prksSaveWorkPersonRoleDurably(workId, person.id, input.role_type, '', context,
+        prksWorkCardSummaryForRoleIntent(work, workId), input.stillOwns, input.isNew ? person : null);
+    return { code: String((result && result.code) || 'failed') };
+}
+window.prksLinkPersonToOpenFile = prksLinkPersonToOpenFile;
 window.prksCaptureRoleModalOrigin = prksCaptureRoleModalOrigin;
 window.prksRoleModalCapturedOrigin = prksRoleModalCapturedOrigin;
 window.prksRoleModalOwnerSessionStill = prksRoleModalOwnerSessionStill;

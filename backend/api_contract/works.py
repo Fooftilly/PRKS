@@ -153,6 +153,7 @@ class WorkRole(BaseModel):
     link_stanford_encyclopedia: Optional[str]
     link_iep: Optional[str]
     links_other: Optional[str]
+    portrait: Optional[str] = Field(description="The version of the portrait PRKS holds; null for none.")
     created_at: str
     updated_at: str
     role_type: str
