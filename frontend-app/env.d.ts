@@ -641,7 +641,7 @@ interface PrksClassicGlobals {
   prksNoteAsWork?: (note: import('./src/features/notes/records').NoteRecord) => Record<string, unknown>
   prksCreateNoteDurably?: (fields: { title: string; text: string }) => Promise<{ entity_id: string }>
   prksSaveNoteTitleDurably?: (
-    noteId: string, title: string, observed: { value: string; revision: number },
+    noteId: string, title: string, observed: { value: string | null; revision: number },
   ) => Promise<{ op_id: string } | null>
   prksDeleteNoteDurably?: (noteId: string, label: string) => Promise<unknown>
   PRKS_OFFLINE_DOMAIN_NOTES?: string

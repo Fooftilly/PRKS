@@ -99,6 +99,10 @@ async function oneSaveReplacesAnotherAndBackIsNothing() {
     assert.deepEqual((await queued(store)).map(op => op.payload.value).sort(), ['Body', 'Two'],
         'the title and the text are separate changes');
     assert.equal(await store.saveNoteField(NOTE, 'title', ' Was ', at('Was', 4)), null);
+    // Without the text of the base, no title counts as taken back.
+    const unknown = await store.saveNoteField(NOTE, 'title', 'Two', at(null, 4));
+    assert.deepEqual([unknown.payload.value, unknown.base_revision], ['Two', 4]);
+    assert.equal(await store.saveNoteField(NOTE, 'title', 'Was', at('Was', 4)), null);
     assert.deepEqual((await queued(store)).map(op => op.payload.field), ['text']);
     const long = await store.saveNoteField(NOTE, 'text', 'x'.repeat(300000), at('', 2));
     assert.equal(long.payload.value.length, 300000, 'a text has the room of a File note');

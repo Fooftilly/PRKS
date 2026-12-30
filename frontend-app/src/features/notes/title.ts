@@ -8,7 +8,7 @@ const AGAIN_MS = 500
 interface Typed {
   value: string
   /** The title that the typing started from. */
-  base: { readonly value: string; readonly revision: number }
+  base: { readonly value: string | null; readonly revision: number }
   timer?: ReturnType<typeof setTimeout>
   saving: boolean
 }

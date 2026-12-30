@@ -78,13 +78,13 @@ function newestNote(held: NoteRecord, read: NoteRecord): NoteRecord {
   return { ...held, ...current('title'), ...current('text'), updated_at }
 }
 
-/** The title that this device still sends for a Note, and what it was typed over: the page shows it in place of the server's. */
-export function unsentTitle(note: NoteRecord): { opId: string; base: { value: string; revision: number } } | null {
+/** The title that this device still sends for a Note, and what it was typed over (null: not known any more): the page shows it in place of the server's. */
+export function unsentTitle(note: NoteRecord): { opId: string; base: { value: string | null; revision: number } } | null {
   const op = operations.value.filter(({ operation, entity_id, status, payload }) => operation === 'SET_NOTE_FIELD' &&
     entity_id === note.id && payload?.field === 'title' && status !== 'conflict' && status !== 'acknowledged').at(-1)
   if (!op || !Number.isSafeInteger(op.base_revision)) return null
   const revision = op.base_revision!
-  return { opId: op.op_id, base: { value: revision === note.title_revision ? note.title : String(op.payload!.value), revision } }
+  return { opId: op.op_id, base: { value: revision === note.title_revision ? note.title : null, revision } }
 }
 
 type AcceptedTitle = (accepted: { opId: string; noteId: string; value: string; revision: number }) => void

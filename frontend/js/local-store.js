@@ -4893,7 +4893,8 @@
             if (!isNonBlankString(noteId) || (field !== 'title' && field !== 'text') || typeof value !== 'string') {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid note save.'));
             }
-            if (!isPlainObject(observed) || typeof observed.value !== 'string' ||
+            /* A null value: the text of that revision is not known any more. */
+            if (!isPlainObject(observed) || (observed.value !== null && typeof observed.value !== 'string') ||
                 !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
                 return Promise.reject(localStoreError('invalid_base', 'Invalid observed note state.'));
             }
@@ -4921,7 +4922,7 @@
                     if (existing.payload.value === desired) { setResult(existing); return; }
                     await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                 }
-                if (desired === stored(observed.value)) { setResult(null); return; }
+                if (observed.value !== null && desired === stored(observed.value)) { setResult(null); return; }
                 setResult(await insertEnvelopeIn(request, {
                     operation: 'SET_NOTE_FIELD', entity_type: 'note', entity_id: noteId,
                     payload: { field, value: desired }, base_revision: observed.revision,

@@ -149,7 +149,7 @@ describe('a title that this device still sends', () => {
 
   it('keeps its own base, so that a rename of another device is not lost', async () => {
     const { title } = await reopened({ title: 'Renamed elsewhere', title_revision: 9 })
-    expect(await change(title, 'Winds!')).toEqual([title.id, 'Winds!', { value: 'Winds', revision: 4 }])
+    expect(await change(title, 'Winds!')).toEqual([title.id, 'Winds!', { value: null, revision: 4 }])
   })
 
   it('can be taken back to the title of the server', async () => {
