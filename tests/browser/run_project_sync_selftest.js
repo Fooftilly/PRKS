@@ -214,7 +214,11 @@ function createServer(known, mergedAway, corrected) {
             }
             case 'DELETE_PROJECT_LINK': {
                 const result = { link_id: id, project_id: p.project_id };
-                if (!project || !project.links.some(link => link.id === id)) return ack(result, false);
+                const link = project && project.links.find(row => row.id === id);
+                if (!link) return ack(result, false);
+                if (op.base_revision !== null && link.revision !== op.base_revision) {
+                    return ack(result, false, { link_kept: true });
+                }
                 project.links = project.links.filter(link => link.id !== id);
                 return ack(result, true);
             }
@@ -688,6 +692,25 @@ async function aTwinLinkKeepsTheStoredOne() {
     assert.deepEqual(await device.operations(), []);
     assert.deepEqual(server.detail(id).links.map(held => held.id), [theirs.entity_id],
         'a delete that waited for the creation removes the link the server kept');
+}
+
+async function theUndoOfALinkLeavesOneThatChangedSince() {
+    const server = createServer(RECORDS);
+    const device = createDevice(server, 47);
+    const id = (await device.store.createProject({ title: 'Undo' })).entity_id;
+    const link = (await device.store.createProjectLink(id,
+        { target: { type: 'work', id: 'W-00000001' }, role: 'related' }, {})).entity_id;
+    await device.drain();
+    await device.read(id);
+    const other = createDevice(server, 48);
+    await other.read(id);
+    await device.store.deleteProjectRecord('link', id, link, 'Beethoven', 0);
+    await other.store.saveProjectRecord('link', id, link, { note: 'Chapter 2' }, 0);
+    await other.drain();
+    await device.drain();
+    assert.deepEqual(await device.operations(), []);
+    assert.deepEqual(server.detail(id).links.map(held => held.note), ['Chapter 2']);
+    assert.equal(device.cached(id), null, 'the copy without the note is read again');
 }
 
 async function aLinkAddedAgainAfterAQueuedDeletionIsCreatedAgain() {
@@ -1283,6 +1306,26 @@ async function anEditAfterAMoveIsNotFoldedIntoAnEditBeforeIt() {
     assert.deepEqual([moved.target.id, moved.role, moved.note, moved.revision], ['PS-B', 'supports', 'On B', 3]);
 }
 
+async function oneChoiceOfFilesIsQueuedWholeOrNotAtAll() {
+    const server = createServer(RECORDS);
+    const device = createDevice(server, 54);
+    const id = (await device.store.createProject({ title: 'Files' })).entity_id;
+    await device.drain();
+    const file = (work) => ({ link: { target: { type: 'work', id: work }, role: 'related' }, context: { label: work } });
+    await assert.rejects(device.store.createProjectLinks(id, [file('W-00000001'), { link: { target: { type: 'work' } } }]),
+        error => error.prksLocalStoreCode === 'invalid_envelope');
+    await assert.rejects(device.store.createProjectLinks(id, []));
+    assert.deepEqual(await device.operations(), []);
+    const made = await device.store.createProjectLinks(id, [file('W-00000001'), file('W-00000002'), file('W-00000001')]);
+    assert.equal(made.length, 2, 'a file that is named twice is linked once');
+    assert.deepEqual((await device.store.createProjectLinks(id, [file('W-00000002'), file('W-00000003')]))
+        .map(op => op.payload.target.id), ['W-00000003'], 'a link that waits already is not a new one');
+    await device.drain();
+    assert.deepEqual(server.detail(id).links.map(held => held.target.id).sort(), ['W-00000001', 'W-00000002', 'W-00000003']);
+    await device.store.deleteProjectRecord('project', id, id, 'Files');
+    await assert.rejects(device.store.createProjectLinks(id, [file('W-00000001')]), /being deleted/);
+}
+
 async function oneChoiceOfMovesIsQueuedWholeOrNotAtAll() {
     const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
     const device = createDevice(server, 53);
@@ -1595,6 +1638,7 @@ async function main() {
     await aDeleteWinsOverEditsQueuedBeforeIt();
     await aTwinLinkKeepsTheStoredOne();
     await aLinkChangedWhileItsCreationSettlesNamesTheStoredOne();
+    await theUndoOfALinkLeavesOneThatChangedSince();
     await aLinkAddedAgainAfterAQueuedDeletionIsCreatedAgain();
     await aLinkEditedAwayLeavesItsFirstIdentityFree();
     await aQuestionDeletedElsewhereFirstLeavesNoCountedList();
@@ -1610,6 +1654,7 @@ async function main() {
     await aMoveOfALinkBeingDeletedIsRefusedAndNotListed();
     await aRefusedMoveFailsTheEditThatWaitsForIt();
     await anEditAfterAMoveIsNotFoldedIntoAnEditBeforeIt();
+    await oneChoiceOfFilesIsQueuedWholeOrNotAtAll();
     await oneChoiceOfMovesIsQueuedWholeOrNotAtAll();
     await anEditAfterAMoveStillMeetsAnEditFromAnotherDevice();
     await aRepeatedMoveIsQueuedOnce();

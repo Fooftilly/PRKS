@@ -567,6 +567,7 @@
                  * the deletion. The answer names the question only. */
                 return record ? unproven() : keep;
             case 'DELETE_PROJECT_LINK':
+                if (answer.link_kept === true) return { action: DROP, value: held, before: null };
                 return record ? write() : keep;
             case 'MOVE_PROJECT_LINK':
                 if (!record || isNewer(record, answer)) return keep;

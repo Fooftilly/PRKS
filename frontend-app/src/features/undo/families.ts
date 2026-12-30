@@ -1,11 +1,13 @@
+import { linkAsMade, removeQueuedLink } from '../projects/undo-link'
+
 /** The changes that can be undone, each through the durable save of its own family. */
-export type ChangeKind = 'status' | 'folder' | 'playlist' | 'order' | 'tag' | 'role' | 'member'
+export type ChangeKind = 'status' | 'folder' | 'playlist' | 'order' | 'tag' | 'role' | 'member' | 'link'
 
 export interface ChangeScope {
   readonly kind: ChangeKind
-  /** The Work, Playlist (`order`) or Group (`member`). */
+  /** The Work, Playlist (`order`), Group (`member`) or link of a Project (`link`). */
   readonly id: string
-  /** The Tag (`tag`) or Person (`role`, `member`). */
+  /** The Tag (`tag`), Person (`role`, `member`) or Project (`link`). */
   readonly part?: string
   /** `role`: the kind of link. */
   readonly role?: string
@@ -65,6 +67,8 @@ interface Family {
   queued(op: QueuedOperation, scope: ChangeScope): ChangeValue | undefined
   read(scope: ChangeScope, operations: readonly QueuedOperation[]): Promise<Observed | null>
   write(step: ChangeStep, observed: Observed): Promise<unknown>
+  /** False: the user changed the record since, and nothing in the queue or the revision shows it. */
+  asMade?(step: ChangeStep): Promise<boolean>
 }
 
 function text(value: unknown): string {
@@ -158,6 +162,13 @@ const FAMILIES: Readonly<Record<ChangeKind, Family>> = {
     write: async (step, observed) => window.prksSetPersonGroupMemberDurably?.(
       step.id, step.part ?? '', !!step.before, { present: !!observed.value, revision: observed.revision }),
   },
+  link: {
+    queued: (op) => op.operation === 'CREATE_PROJECT_LINK' ? true : op.operation === 'DELETE_PROJECT_LINK' ? false : undefined,
+    // The deletion names the revision of a new link itself.
+    read: async () => ({ value: false, revision: 0 }),
+    write: (step) => removeQueuedLink(step.part ?? '', step.id, text(step.context)),
+    asMade: (step) => linkAsMade(step.part ?? '', step.id),
+  },
 }
 
 const KIND_OF: Readonly<Record<string, ChangeKind>> = {
@@ -171,6 +182,8 @@ const KIND_OF: Readonly<Record<string, ChangeKind>> = {
   SET_WORK_PERSON_ROLE_CREDIT: 'role',
   ADD_PERSON_GROUP_MEMBER: 'member',
   REMOVE_PERSON_GROUP_MEMBER: 'member',
+  CREATE_PROJECT_LINK: 'link',
+  DELETE_PROJECT_LINK: 'link',
 }
 
 /** What a queued operation changes, or null when Undo does not know it. */
@@ -181,6 +194,7 @@ export function scopeOf(op: QueuedOperation): ChangeScope | null {
   if (!kind) return null
   if (kind === 'tag') return { kind, id, part: text(payload.tag_id) }
   if (kind === 'role') return { kind, id, part: text(payload.person_id), role: text(payload.role_type) }
+  if (kind === 'link') return { kind, id, part: text(payload.project_id) }
   return kind === 'member' ? { kind, id, part: text(payload.person_id) } : { kind, id }
 }
 
@@ -212,6 +226,10 @@ export function savedOperation(scope: ChangeScope, saved: unknown): string | und
     if (op && changed && sameScope(changed, scope)) return op.op_id
   }
   return undefined
+}
+
+export async function stepAsMade(step: ChangeStep): Promise<boolean> {
+  return await FAMILIES[step.kind].asMade?.(step) ?? true
 }
 
 export function readScope(scope: ChangeScope, operations: readonly QueuedOperation[]): Promise<Observed | null> {
