@@ -209,7 +209,7 @@ describe('Processing queue', () => {
       importOne: vi.fn(async (id: string) => ({ itemId: id, workId: `W-${id}`, title: id, created: true })),
       importMany: vi.fn(async (ids: readonly string[]) => ids.map(id => ({ item_id: id, ok: true, work_id: `W-${id}`, title: id, code: null, created: true, item: null, message: null }))),
     }))
-    await queue.upload(['a.pdf', 'b.pdf'].map(name => new File(['%PDF'], name, { type: 'application/pdf' })))
+    await queue.upload(['a.pdf', 'b.pdf'].map(name => new File(['%PDF-'], name, { type: 'application/pdf' })))
     await queue.load()
     for (const id of order) await queue.importOne(id)
     const [before, last] = order.map(id => `W-${id}`) as [string, string]
