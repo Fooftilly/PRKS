@@ -18,6 +18,7 @@ from backend.domain.identity.library_scope import LibraryScope, library_command,
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import lifecycle, media_files
 from backend.domain.objects.content_url import asset_content_url
+from backend.domain.search import text as search_text
 from backend.domain.works import metadata, reading_places, revisions
 from backend.media.picture_tiles import TURNS
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
@@ -25,11 +26,23 @@ from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 PAGES_MAX = 2000
 
 _PAGES_SQL: LiteralString = """
-SELECT p.asset_id, p.turn, p.name, (extract(epoch FROM p.updated_at) * 1000000)::bigint AS placed, a.media_format, a.byte_size, a.content_sha256, a.storage_locator
+SELECT p.asset_id, p.turn, p.name, (extract(epoch FROM p.updated_at) * 1000000)::bigint AS changed, a.media_format, a.byte_size, a.content_sha256, a.storage_locator
 FROM prks.picture_pages p
 JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
 WHERE p.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
 ORDER BY p.position, p.asset_id COLLATE "C"
+"""
+_REGIONS_SQL: LiteralString = """
+SELECT r.asset_id, r.id, r.number, r.shape, r.points, r.color, r.comment, r.revision
+FROM prks.picture_regions r
+JOIN prks.assets a ON a.library_id = r.library_id AND a.id = r.asset_id
+WHERE r.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
+ORDER BY r.asset_id COLLATE "C", r.number
+"""
+_TEXTS_SQL: LiteralString = """
+SELECT t.asset_id, t.revision FROM prks.picture_texts t
+JOIN prks.assets a ON a.library_id = t.library_id AND a.id = t.asset_id
+WHERE t.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
 """
 _COUNT_SQL: LiteralString = """
 SELECT count(*) AS n FROM prks.picture_pages p
@@ -87,7 +100,15 @@ class PagesChanged(Exception):
 
 
 def pages_of(scope: LibraryScope, manifestation_id: str) -> list[dict[str, Any]]:
-    """The pages in order, as a client reads them."""
+    """The pages in order, as a client reads them, with what is marked on each."""
+    values = {"manifestation_id": manifestation_id}
+    # Before the regions: a change between the two reads then has a later time than these pages say.
+    pages = scope.execute(_PAGES_SQL, values).fetchall()
+    regions: dict[str, list[dict[str, Any]]] = {}
+    for row in scope.execute(_REGIONS_SQL, values):
+        region = dict(row)
+        regions.setdefault(region.pop("asset_id"), []).append(region)
+    texts = {row["asset_id"]: row["revision"] for row in scope.execute(_TEXTS_SQL, values)}
     return [{
         "asset_id": row["asset_id"],
         "url": asset_content_url(row["asset_id"], row["content_sha256"]),
@@ -95,8 +116,10 @@ def pages_of(scope: LibraryScope, manifestation_id: str) -> list[dict[str, Any]]
         "format": row["media_format"],
         "byte_size": int(row["byte_size"]),
         "turn": row["turn"],
-        "placed": row["placed"],
-    } for row in scope.execute(_PAGES_SQL, {"manifestation_id": manifestation_id})]
+        "changed": row["changed"],
+        "regions": regions.get(row["asset_id"], []),
+        "transcription_revision": texts.get(row["asset_id"], 0),
+    } for row in pages]
 
 
 def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[list[dict[str, Any]]]:
@@ -186,8 +209,12 @@ def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: A
         gone = sorted(locators.keys() - set(kept))
         if gone:
             scope.execute(_REMOVE_SQL, {"asset_ids": gone})
+            search_text.drop_assets(scope, gone)
             for name in sorted(locators[asset_id] for asset_id in gone):
                 lifecycle.release(scope, StorageKey(NAMESPACE_ASSET_OBJECTS, name))
+        if any(page["transcription_revision"] for page in shown):
+            for first in {shown[0]["asset_id"], kept[0]} - set(gone):
+                search_text.written_text_changed(scope, first)
         revisions.touch_works(scope, [work_id])
         return pages_of(scope, manifestation["manifestation_id"])
 

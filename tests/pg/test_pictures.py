@@ -187,7 +187,7 @@ class PagesTests(PicturesTestCase):
 
     def test_an_answer_tells_that_it_is_newer(self) -> None:
         work = self.add(RED, GREEN)
-        newest = lambda: max(page["placed"] for page in self.pages(work))
+        newest = lambda: max(page["changed"] for page in self.pages(work))
         before, base = newest(), [{"asset_id": page["asset_id"], "turn": 0} for page in self.pages(work)]
         self.ok(self.arrange(work, base, base[:1]))
         removed = newest()
@@ -302,6 +302,3 @@ class CopiesTests(PicturesTestCase):
             self.assertEqual(self.upload_pdf(whole, "a", "image/jpeg", status=503)["code"], "PROCESSING_PICTURE_NOT_CHECKED")
         self.assertEqual(self.ok(self.get("/api/processing-items"))["items"], [])
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.object_cleanup_claims")[0]["n"], 3)
-
-
-del PicturesTestCase

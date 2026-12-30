@@ -51,8 +51,10 @@ exceed the limit is halved until they fit and is marked ``truncated``.
 **Transcripts.** The text of a sound file is the text of its transcripts
 (``prks.transcripts``, #2370), under the hash of the sound file. Its bytes do
 not change with a transcript, so every change of one queues the job
-(:func:`transcripts_changed`), and the job always reads them again
-(:func:`_index_transcripts`).
+(:func:`written_text_changed`), and the job always reads them again
+(:func:`_index_written`). The text of a source of pictures is that of all its
+pages (``prks.picture_texts``, #2371) in their order. It stands with the first
+page, so a change of the first page or of the order queues the job too.
 """
 
 from __future__ import annotations
@@ -118,8 +120,8 @@ WHERE library_id = %(library_id)s AND asset_id = ANY(%(asset_ids)s::text[])
 """
 
 
-def transcripts_changed(scope: LibraryScope, asset_id: str) -> None:
-    """A transcript of the sound file was added, replaced or deleted: queue the job that reads them again."""
+def written_text_changed(scope: LibraryScope, asset_id: str) -> None:
+    """What a user wrote for the sound file, or for the pictures of which it is the first, changed: queue the job."""
     queue.enqueue_library_job(scope, KIND, {"asset_id": asset_id})
 
 
@@ -181,11 +183,24 @@ def write_text(scope: LibraryScope, asset_id: str, sha256: str, status: str, tex
 
 
 # FOR NO KEY UPDATE, not FOR SHARE: two jobs of one file wait for each other,
-# so the later one cannot read the transcripts first and write last.
+# so the later one cannot read the text first and write last.
 _LOCK_SOUND: LiteralString = """
 SELECT content_sha256 FROM prks.assets
 WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind = 'media_file'
 FOR NO KEY UPDATE
+"""
+_LOCK_PICTURE: LiteralString = """
+SELECT a.content_sha256, a.manifestation_id, m.primary_asset_id = a.id AS first FROM prks.assets a
+JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
+WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'picture_file'
+FOR NO KEY UPDATE OF a
+"""
+_PICTURE_TEXT: LiteralString = """
+SELECT t.text FROM prks.picture_texts t
+JOIN prks.picture_pages p ON p.library_id = t.library_id AND p.asset_id = t.asset_id
+JOIN prks.assets a ON a.library_id = t.library_id AND a.id = t.asset_id
+WHERE t.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s AND t.text <> ''
+ORDER BY p.position, p.asset_id COLLATE "C"
 """
 _TRANSCRIPT_TEXT: LiteralString = """
 SELECT (SELECT string_agg(cue->>'text', E'\n' ORDER BY at)
@@ -205,12 +220,17 @@ def _share(texts: list[str], most: int) -> list[str]:
     return [text[:limit] for text, limit in zip(texts, limits)]
 
 
-def _index_transcripts(scope: LibraryScope, asset_id: str, most: int) -> Optional[str]:
-    """Store the text of a sound file's transcripts, at most ``most`` characters; None for another file."""
+def _index_written(scope: LibraryScope, asset_id: str, most: int) -> Optional[str]:
+    """Store what users wrote for a sound file or a source of pictures, at most ``most`` characters; None for another file."""
     asset = scope.execute(_LOCK_SOUND, {"asset_id": asset_id}).fetchone()
-    if asset is None:
-        return None
-    texts = [row["text"] for row in scope.execute(_TRANSCRIPT_TEXT, {"asset_id": asset_id})]
+    if asset is not None:
+        rows = scope.execute(_TRANSCRIPT_TEXT, {"asset_id": asset_id}).fetchall()
+    else:
+        asset = scope.execute(_LOCK_PICTURE, {"asset_id": asset_id}).fetchone()
+        if asset is None:
+            return None
+        rows = scope.execute(_PICTURE_TEXT, {"manifestation_id": asset["manifestation_id"]}).fetchall() if asset["first"] else []
+    texts = [row["text"] for row in rows]
     if not texts:
         drop_assets(scope, [asset_id])
         return "empty"
@@ -240,7 +260,7 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
 
     asset = run.library_command(Capability.EDIT_LIBRARY, lambda scope: _read_asset(scope, asset_id))
     if asset is None:
-        return _read_transcripts(run, asset_id)
+        return _read_written(run, asset_id)
     if asset["done"] or not asset["storage_locator"] or not asset["content_sha256"]:
         return None
     sha256 = str(asset["content_sha256"])
@@ -271,18 +291,18 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
     raise RuntimeError("the extracted text does not fit a tsvector")
 
 
-def _read_transcripts(run: JobRun, asset_id: str) -> Optional[str]:
+def _read_written(run: JobRun, asset_id: str) -> Optional[str]:
     most = MAX_CHARS
     for _ in range(MAX_HALVINGS + 1):
         run.check()
         try:
             return run.library_command(
-                Capability.EDIT_LIBRARY, lambda scope, most=most: _index_transcripts(scope, asset_id, most))
+                Capability.EDIT_LIBRARY, lambda scope, most=most: _index_written(scope, asset_id, most))
         except DatabaseError as exc:
             if exc.sqlstate != _TOO_LONG:
                 raise
             most //= 2
-    raise RuntimeError("the text of the transcripts does not fit a tsvector")
+    raise RuntimeError("the written text does not fit a tsvector")
 
 
 def _read_asset(scope: LibraryScope, asset_id: str) -> Optional[dict[str, Any]]:
@@ -360,7 +380,7 @@ LIMIT %(limit)s
 
 
 # What ``matches`` calls the text of a file of each kind.
-TEXT_FIELDS = {"managed_file": "pdf", "media_file": "transcript"}
+TEXT_FIELDS = {"managed_file": "pdf", "media_file": "transcript", "picture_file": "transcription"}
 
 
 def file_text_matches(scope: LibraryScope, text: str, limit: Optional[int] = 2000,

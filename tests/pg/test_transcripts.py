@@ -169,7 +169,7 @@ class TranscriptTests(RecordingTests):
         self.kept(CUES)
         self.run_jobs()
         other = provision_actor(self.db, name="Other").context
-        index = lambda scope: search_text._index_transcripts(scope, self.asset, 10)
+        index = lambda scope: search_text._index_written(scope, self.asset, 10)
         self.assertIsNone(library_command(self.db, other, Capability.EDIT_LIBRARY, index))
         self.assertEqual(library_command(self.db, other, Capability.EDIT_LIBRARY,
                                          lambda scope: recordings.state(scope, self.asset)["transcripts"]), [])

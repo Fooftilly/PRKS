@@ -188,6 +188,11 @@ class EveryTableRoundTripTests(RestoreTestCase):
         # A page of a source of pictures. Only its row matters here.
         self.sql("INSERT INTO prks.picture_pages (library_id, asset_id, position, turn, name) "
                  "SELECT library_id, id, 0, 90, 'Đorđe 1.jpg' FROM prks.assets WHERE work_id = %s", (recorded,))
+        self.sql("INSERT INTO prks.picture_regions (library_id, id, asset_id, number, shape, points, color, comment, revision) "
+                 "SELECT library_id, %s, id, 2, 'rect', '[0.1, 0.2, 0.5, 0.4]', '#ffcd45', 'Đorđe', 4 FROM prks.assets WHERE work_id = %s",
+                 ("RG-" + "1" * 32, recorded))
+        self.sql("INSERT INTO prks.picture_texts (library_id, asset_id, text, revision) "
+                 "SELECT library_id, id, 'Dear Đorđe', 5 FROM prks.assets WHERE work_id = %s", (recorded,))
         # Processing: a ready item whose draft has roles and tags.
         data = b"%PDF-1.4\n% queued\n%%EOF\n"
         item = processing.upload(self.db, self.actor.context, self.objects, upload_key=uuid.uuid4().hex,

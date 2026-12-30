@@ -171,7 +171,7 @@ def delete(db: Database, ctx: RequestContext, asset_id: str, transcript_id: str,
 
 
 def _changed(scope: LibraryScope, work_id: str, asset_id: str) -> dict[str, Any]:
-    search_text.transcripts_changed(scope, asset_id)
+    search_text.written_text_changed(scope, asset_id)
     return changed(scope, work_id, asset_id)
 
 
