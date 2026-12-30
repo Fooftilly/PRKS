@@ -117,6 +117,12 @@ function reset(): void {
 
 function stop(): void { picks += 1 }
 
+function withoutFile(choice: 'paper' | 'entry', url = ''): void {
+  stop()
+  if (choice === 'paper') emit('paper')
+  else emit('entry', url)
+}
+
 defineExpose({ take, reset, stop, focus: () => zone.value?.focus(), zone })
 </script>
 
@@ -162,7 +168,7 @@ defineExpose({ take, reset, stop, focus: () => zone.value?.focus(), zone })
       <div role="status">
         <PrksInlineMessage v-if="link" data-unknown-address>{{ t('addSource.unknownAddress', { host: link.host }) }}</PrksInlineMessage>
       </div>
-      <PrksButton v-if="link" class="new-file-choose__entry" data-entry-with-link @click="emit('entry', link.url)">{{ t('addSource.entryWithLink') }}</PrksButton>
+      <PrksButton v-if="link" class="new-file-choose__entry" data-entry-with-link @click="withoutFile('entry', link.url)">{{ t('addSource.entryWithLink') }}</PrksButton>
     </div>
 
     <ul class="new-file-choose__kinds" :aria-label="t('addSource.canAdd')">
@@ -171,8 +177,8 @@ defineExpose({ take, reset, stop, focus: () => zone.value?.focus(), zone })
 
     <div class="new-file-choose__more">
       <span class="prks-field__help">{{ t('addSource.withoutFile') }}</span>
-      <PrksButton size="sm" icon="book" data-new-paper @click="emit('paper')">{{ t('addSource.paper') }}</PrksButton>
-      <PrksButton size="sm" icon="file-plus" data-new-entry @click="emit('entry', '')">{{ t('addSource.entry') }}</PrksButton>
+      <PrksButton size="sm" icon="book" data-new-paper @click="withoutFile('paper')">{{ t('addSource.paper') }}</PrksButton>
+      <PrksButton size="sm" icon="file-plus" data-new-entry @click="withoutFile('entry')">{{ t('addSource.entry') }}</PrksButton>
     </div>
   </div>
 </template>
