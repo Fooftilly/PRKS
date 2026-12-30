@@ -2,9 +2,9 @@ import type { MapPlace, PicturePage, PlaceLink } from '../../api/pictures'
 import { projectHref } from '../../routing/route-model'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
-import { nameMatches } from '../name-filter'
 import type { PagePlace } from '../places/open'
 import { placeFragment } from '../places/place'
+import { foundOn } from '../search/found-place'
 
 /** What the pages of the linked records read before is out of date. */
 export function mapPlacesChanged(): void {
@@ -26,13 +26,9 @@ const RECORDS: Record<PlaceLink['kind'], { readonly icon: string; readonly href:
 }
 export const recordOf = ({ kind, id }: PlaceLink) => ({ icon: RECORDS[kind].icon, href: RECORDS[kind].href(id) })
 
-/** The region whose name or comment holds the first of the texts that one of them has. */
-export function foundRegion(pages: readonly PicturePage[], texts: readonly string[]): PagePlace | null {
-  for (const text of texts) {
-    for (const [at, { regions }] of pages.entries()) {
-      const region = regions.find(({ name, comment }) => nameMatches(`${name}\n${comment}`, text))
-      if (region) return { kind: 'page', page: at + 1, region: region.id }
-    }
-  }
-  return null
+/** The region whose name or comment the search found. */
+export function foundRegion(pages: readonly PicturePage[], wanted: readonly string[]): PagePlace | null {
+  const all = pages.flatMap(({ regions }, at) => regions.map(({ id, name, comment }) => ({ page: at + 1, id, text: `${name}\n${comment}` })))
+  const found = all[foundOn(all.map(({ text }) => text), wanted)?.at ?? -1]
+  return found ? { kind: 'page', page: found.page, region: found.id } : null
 }
