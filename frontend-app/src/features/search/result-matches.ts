@@ -1,6 +1,6 @@
 import { t, type PlainMessageKey } from '../../i18n'
 import type { SearchMatch } from '../../api/generated/openapi'
-import { keyHas, nameFilterKey } from '../name-filter'
+import { keyHas, keyStarts, nameFilterKey } from '../name-filter'
 import { parseBangs } from './bangs'
 import type { SearchResultRow } from './types'
 
@@ -37,14 +37,14 @@ export interface MatchFact {
   readonly parts: readonly MatchPart[]
 }
 
-/** `text` in parts: each run of words that hold a word of the search is one hit. */
-export function matchParts(text: string, query: string): MatchPart[] {
+/** `text` in parts: each run of words that hold a word of the search is one hit. `starts`: only words that start with one, as the server finds long texts. */
+export function matchParts(text: string, query: string, starts = false): MatchPart[] {
   const wanted = query.split(/[\s\-_\p{P}\p{S}]+/u).map(nameFilterKey).filter(Boolean)
   const parts: { text: string, hit: boolean }[] = []
   for (const piece of text.split(/([^\p{L}\p{N}\p{M}]+)/u).filter(Boolean)) {
     const word = /[\p{L}\p{N}]/u.test(piece)
     const key = word ? nameFilterKey(piece) : ''
-    const hit = word && wanted.some((needle) => keyHas(key, needle))
+    const hit = word && wanted.some((needle) => (starts ? keyStarts : keyHas)(key, needle))
     const last = parts.at(-1)
     const gap = parts.at(-2)
     if (hit && last && !last.hit && gap?.hit && !/[\p{L}\p{N}]/u.test(last.text)) {

@@ -53,7 +53,7 @@ const arrangement = (pages: readonly PicturePage[]) => pages.map(({ asset_id, tu
 /** Order, turn and delete pages. */
 export function arrangePages(workId: string, base: readonly PicturePage[], pages: readonly PicturePage[]): Promise<PicturePage[]> {
   return change(`/api/works/${encodeURIComponent(workId)}/pages`, {
-    method: 'PUT', body: JSON.stringify({ base: arrangement(base), pages: arrangement(pages) }),
+    method: 'PUT', body: JSON.stringify({ base: base.map(({ asset_id, turn, changed }) => ({ asset_id, turn, changed })), pages: arrangement(pages) }),
   })
 }
 

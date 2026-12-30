@@ -63,7 +63,11 @@ class PicturesTestCase(ServerApiTestCase):
         return self.shown(work)["pictures"]
 
     def arrange(self, work: str, base: Any, pages: Any):
-        return self.send("PUT", f"/api/works/{work}/pages", {"base": base, "pages": pages})
+        """As a client that shows what is on the pages now, unless ``base`` has another ``changed``."""
+        now = {page["asset_id"]: page["changed"] for page in self.pages(work)}
+        shown = [{"changed": now.get(page["asset_id"], 0), **page} if isinstance(page, dict) and "asset_id" in page else page
+                 for page in base] if isinstance(base, list) else base
+        return self.send("PUT", f"/api/works/{work}/pages", {"base": shown, "pages": pages})
 
     def image(self, path: str) -> Image.Image:
         answer = self.get(path)
@@ -228,7 +232,7 @@ class PagesTests(PicturesTestCase):
         library_command(self.db, other, Capability.EDIT_LIBRARY, lambda scope: reading_places.follow(scope, ids[0], ids[1], [1, 1]))
         self.assertEqual(self.sql("SELECT DISTINCT page, count(*) OVER () AS n FROM prks.reading_places"), [{"page": 2, "n": 2}])
         with self.assertRaises(pictures.NoSuchPictures):
-            pictures.arrange(self.db, other, work, base, base[:1])
+            pictures.arrange(self.db, other, work, [{**page, "changed": 1} for page in base], base[:1])
         self.assertEqual(len(self.pages(work)), 2)
 
 
