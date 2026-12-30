@@ -7,7 +7,7 @@ import time
 from typing import Any
 from unittest import mock
 
-from backend.domain.annotations import annotation_commands, materialize
+from backend.domain.annotations import annotation_commands, marked_text, materialize
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import library_command, library_query
 from backend.domain.maintenance import bring_back, missing, tables
@@ -346,6 +346,17 @@ class BringBackTests(EveryTableRoundTripTests):
                                   "FROM prks.assets WHERE work_id = %s", (work,)), [{"same": True}])
         self.assertEqual(self.sql("SELECT DISTINCT materialized_revision = revision AS same FROM prks.asset_page_labels"),
                          [{"same": True}])
+
+    def test_a_highlight_whose_text_was_not_read_before_the_backup_is_read(self) -> None:
+        work = self.populate()["first"]
+        asset = self.sql("SELECT id FROM prks.assets WHERE work_id = %s AND kind = 'managed_file'", (work,))[0]["id"]
+        self.sql("UPDATE prks.annotations SET marked_text = '', marked_sha256 = NULL, marked_failed = false WHERE asset_id = %s", (asset,))
+        archive = self.backup()
+        work_commands.delete(self.db, self.ctx, work)
+        self.sql("DELETE FROM prks.jobs WHERE kind = %s", (marked_text.KIND,))
+        self.bring(archive.path, ("work", work))
+        self.assertEqual(self.sql("SELECT payload FROM prks.jobs WHERE kind = %s", (marked_text.KIND,)),
+                         [{"payload": {"asset_id": asset}}])
 
     def test_free_space_is_needed_for_the_chosen_objects_only(self) -> None:
         ids = self.populate()
