@@ -14248,7 +14248,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``\"\u2026\"``, ``\u201c\u2026\u201d``, ``\u201e\u2026\u201c``, ``\u00ab\u2026\u00bb``) are found only as this phrase."
+            "description": "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``\"\u2026\"``, ``\u201c\u2026\u201d``, ``\u201e\u2026\u201c``, ``\u00ab\u2026\u00bb``) are found only as this phrase. A bang limits the search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, ``!j`` journal, ``!t`` tag, ``!n`` notes, ``!pdf`` text of the PDF, ``!s`` status, ``!type`` document type."
           },
           {
             "name": "tag",
@@ -14302,7 +14302,7 @@
             }
           },
           "400": {
-            "description": "The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts (QUERY_TOO_COMPLEX).",
+            "description": "The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts, or more than 12 bangs (QUERY_TOO_COMPLEX).",
             "content": {
               "application/json": {
                 "schema": {
