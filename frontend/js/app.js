@@ -5586,6 +5586,12 @@ async function prksWaitForTagsOnServer(tagIds, timeoutMs) {
         typeof prksPendingTagCreates === 'function' ? prksPendingTagCreates : null, timeoutMs);
 }
 
+/** The metadata editor reads a new Work from the server: its CREATE_WORK may still be queued. */
+async function prksWaitForWorkOnServer(workId, timeoutMs) {
+    return prksWaitForCreatesOnServer([workId],
+        ops => ops.filter(op => op.operation === 'CREATE_WORK' && op.status !== 'acknowledged'), timeoutMs);
+}
+
 /** A refused (4xx) create says plainly that no Work exists, so a retry is safe. */
 function prksWorkCreateFailureText(errText) {
     const text = String(errText || '').trim() || prksI18n.t('createForms.newFile.createFailed');

@@ -369,6 +369,8 @@ interface PrksClassicGlobals {
   prksToggleSidebarDrawer?: (forceOpen?: boolean) => void
   prksOpenSidebarDrawer?: () => void
   prksToggleRightPanelOverlay?: (forceOpen?: boolean) => void
+  prksWaitForWorkOnServer?: (workId: string) => Promise<boolean>
+  prksSetWorkDetailsMode?: (mode: string, focusTarget?: string) => Promise<void>
   prksWorkNotesStartCollapsed?: (workId: string) => boolean
   prksSetWorkLayout?: (layout: import('./src/app-shell/chrome').WorkLayout) => void
   prksStepWorkLayout?: (step: 1 | -1) => import('./src/app-shell/chrome').WorkLayout | null
@@ -1247,6 +1249,8 @@ interface PrksVueGlobals {
   prksVueWorkMetadataEditorOwns?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner | null | undefined) => boolean
   prksWorkMetadataGroupFields?: (group: string, sourceKind: string) => readonly string[]
   prksWorkPanelReadOwns?: (ctx: object | null | undefined) => boolean
+  /** The rows of Search or jump for a typed DOI or ISBN (`src/features/add-by-identifier/palette.ts`). */
+  prksIdentifierRows?: import('./src/features/add-by-identifier/palette').IdentifierRows
   prksWorkspaceCancelActiveDrag?: () => void
   prksWorkspaceInitDrag?: () => void
   /** The page-leave guard (`src/lifecycle/page-leave-guard.ts`) for classic drafts such as the Person profile. */

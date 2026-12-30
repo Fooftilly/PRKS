@@ -1366,7 +1366,15 @@
         return !readOnly || (command.create !== true && command.edits !== true && !EDIT_COMMANDS.has(command.actionId || command.id));
     }
 
+    /** Rows for a typed DOI or ISBN (`features/add-by-identifier/palette.ts`). */
+    function identifierRows() {
+        const source = root.prksIdentifierRows;
+        if (!source || state.scope === 'create' || state.navigationTarget !== 'current') return [];
+        return source.rows();
+    }
+
     function assembleResults() {
+        const byIdentifier = identifierRows();
         const qRaw = state.query;
         const bangs = openBangs();
         if (bangs) {
@@ -1387,7 +1395,9 @@
         const search = state.scope === 'create' ? [] : searchCommands(qRaw);
         let entities = [];
         if (state.scope !== 'create' && q.length >= MIN_DYNAMIC_LEN) {
-            entities = entities.concat(state.works);
+            entities = entities.concat(state.works.filter(function (work) {
+                return !byIdentifier.some(function (row) { return row.hash === work.hash; });
+            }));
             if (state.folderCache) {
                 entities = entities.concat(
                     entityRows(
@@ -1507,12 +1517,12 @@
             }
         }
 
-        const searchSlots = search.length;
+        const searchSlots = search.length + byIdentifier.length;
         // The cap keeps ranked matches short. The list before typing is fixed and holds every destination.
         const budget = q ? Math.max(0, MAX_OPTIONS - searchSlots) : Infinity;
-        const combined = [];
+        const combined = byIdentifier.slice();
         function take(list, remaining) {
-            for (let i = 0; i < list.length && combined.length < remaining; i++) combined.push(list[i]);
+            for (let i = 0; i < list.length && combined.length - byIdentifier.length < remaining; i++) combined.push(list[i]);
         }
         if (!q && state.scope !== 'create') combined.push(...continueRows(), ...lastSearchRows());
         take(staticCmds, budget);
@@ -1556,11 +1566,18 @@
         return combined;
     }
 
+    /** The rows for a DOI or ISBN show this text themselves, so only a screen reader needs it. */
+    function quietStatus() {
+        return identifierRows().length ? root.prksIdentifierRows.status() : '';
+    }
+
     /**
      * Loading wins over split-empty guidance. The live region stays mounted in
      * the Vue dialog (never hidden); this string is the only status source.
      */
     function statusText(rows) {
+        const byIdentifier = quietStatus();
+        if (byIdentifier) return byIdentifier;
         if (Object.keys(state.failedSources).length) return T('palette.status.fetchFailed');
         if (state.emptyCreate) return T('palette.status.noCreate');
         if (state.worksLoading) return T('palette.status.searching');
@@ -1611,6 +1628,9 @@
                 label: String(row.label || ''),
                 shortLabel: row.shortLabel || '',
                 subtitle: row.subtitle ? String(row.subtitle) : family,
+                note: row.note || '',
+                action: row.action || '',
+                actionAdds: !!row.actionAdds,
                 detail: row.detail || '',
                 unavailable: !!row.unavailable,
                 clears: sec === 'searches' && sec !== lastSection,
@@ -1619,7 +1639,7 @@
                 section: sec,
                 canSplit: state.navigationTarget === 'current' &&
                     ['navigate', 'open', 'search'].includes(row.kind) && routeSupportsTile(row.hash),
-                heading: sec && sec !== lastSection ? sectionLabel(sec) : '',
+                heading: sec && sec !== lastSection ? row.heading || sectionLabel(sec) : '',
             });
             if (sec) lastSection = sec;
         }
@@ -1644,6 +1664,7 @@
             activeDescendant: activeDescendant,
             rows: displayRows(rows),
             status: open ? statusText(rows) : '',
+            statusQuiet: open && !!quietStatus(),
             count: counted ? T('palette.count', { count: rows.length }) : '',
             hints: open && openBangs() ? T('search.bang.keys') : '',
             orientation: showHints ? paletteOrientationText() : '',
@@ -1734,6 +1755,10 @@
                     }
                 }
             }
+            return;
+        }
+        if (kind === 'identifier') {
+            void root.prksIdentifierRows.run(row.actionId, function () { closePalette({ restoreFocus: false }); });
             return;
         }
         if (kind === 'modal') {
@@ -2021,6 +2046,7 @@
             return;
         }
         ensureCatalogs();
+        if (root.prksIdentifierRows) root.prksIdentifierRows.setQuery(state.query);
         publish();
         scheduleWorks(state.query, gen);
     }
@@ -2159,6 +2185,7 @@
         clearDebounce();
         clearCaches();
         watchRecordWrites();
+        if (root.prksIdentifierRows) root.prksIdentifierRows.subscribe(function () { if (state.open) publish(); });
         watchActivity();
         publish();
         return true;
@@ -2196,6 +2223,7 @@
         clearDebounce();
         clearCaches();
         unwatchRecordWrites();
+        if (root.prksIdentifierRows) root.prksIdentifierRows.setQuery('');
         unwatchActivity();
         publish({ assemble: false });
         if (restore && prev && typeof prev.focus === 'function') {

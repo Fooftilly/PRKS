@@ -1,7 +1,7 @@
 """``CREATE_WORK``, ``DELETE_WORK`` and ``MERGE_WORKS`` on PostgreSQL (L-W-1 #628, #1596).
 
 The family's rules (``backend/domain/works/lifecycle_rules.py``), imported:
-construction is a video only, its payload is validated and canonicalized by
+construction is a video or a Work without a file, its payload is validated and canonicalized by
 ``canonical_create_payload``, and its source by ``canonical_new_source``,
 the boundary ``add_work`` and ``SET_WORK_SOURCE`` share. A create of an id
 that already exists is a convergent acknowledgement (``changed: false``)
@@ -33,7 +33,7 @@ and ledgered: the client previews again and sends a new operation.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, LiteralString
+from typing import Any, LiteralString, Optional
 
 from backend.domain.works import lifecycle_rules as rules
 from backend.db.database import Isolation
@@ -45,14 +45,14 @@ from backend.sync.families import Environment, FamilyHandler, Result
 _EXISTS: LiteralString = "SELECT 1 FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 
 
-def new_work(work_id: str, fields: dict[str, Any], identity: dict[str, Any]) -> commands.NewWork:
-    """The Work ``CREATE_WORK`` writes, as Work, Manifestation and stream Asset."""
+def new_work(work_id: str, fields: dict[str, Any], identity: Optional[dict[str, Any]]) -> commands.NewWork:
+    """The Work ``CREATE_WORK`` writes, as Work, Manifestation and, for a video, stream Asset."""
     from backend.domain.works import new_work as creation
 
     created = creation.new_work_fields(**{name: fields[name] for name in (
         "title", "status", "abstract", "author_text", "doc_type", "year", "published_date", "urldate",
-        "private_notes")})
-    asset = commands.NewAsset(
+        "private_notes", *rules.REFERENCE_FIELDS) if name in fields})
+    asset = identity and commands.NewAsset(
         source=commands.Stream(url=identity["source_url"], provider=identity["provider"],
                                provider_id=identity["provider_id"]),
         thumb_url=(fields["thumb_url"] or "").strip() or None,
@@ -67,10 +67,12 @@ def apply_create(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
     del received_at
     work_id = op["entity_id"]
     fields = rules.canonical_create_payload(op["payload"])
-    kind, url, provider, provider_id = canonical_new_source(
-        "video", fields["_identity"]["source_url"], "", "", "")
-    identity = {"source_kind": kind, "source_url": url, "provider": provider,
-                "provider_id": provider_id}
+    identity: Optional[dict[str, Any]] = None
+    if fields["_identity"] is not None:
+        kind, url, provider, provider_id = canonical_new_source(
+            "video", fields["_identity"]["source_url"], "", "", "")
+        identity = {"source_kind": kind, "source_url": url, "provider": provider,
+                    "provider_id": provider_id}
     if scope.execute(_EXISTS, {"work_id": work_id}).fetchone() is not None:
         # Before the filing checks: the Folder, Playlist or Person the first create named may be gone.
         return 200, {"code": "ACKNOWLEDGED", "work_id": work_id, "changed": False,
