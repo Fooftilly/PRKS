@@ -25,6 +25,9 @@ declare var prksProjectCreateSyncHandler: PrksSyncHandler
 declare var prksProjectMoveSyncHandler: PrksSyncHandler
 declare var prksProjectSyncHandler: PrksSyncHandler
 declare var prksPositionDeleteSyncHandler: PrksSyncHandler
+declare var prksNoteCreateSyncHandler: PrksSyncHandler
+declare var prksNoteFieldSyncHandler: PrksSyncHandler
+declare var prksNoteDeleteSyncHandler: PrksSyncHandler
 declare var prksPassageCreateSyncHandler: PrksSyncHandler
 declare var prksPassageFieldsSyncHandler: PrksSyncHandler
 declare var prksPassageDeleteSyncHandler: PrksSyncHandler
