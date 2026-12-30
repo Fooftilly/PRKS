@@ -250,7 +250,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     rebuild.add_argument("--root", required=True, help="the bound PRKS data root")
     rebuild.add_argument("--library", help="the id of one Library (default: every Library)")
-    rebuild.add_argument("--only", choices=("search", "text", "research"), help="rebuild one scope only")
+    rebuild.add_argument("--only", choices=("search", "text", "research", "notes"), help="rebuild one scope only")
     rebuild.add_argument("--testing", action="store_true", help="a disposable testing instance")
 
     check = commands.add_parser(

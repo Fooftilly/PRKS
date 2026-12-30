@@ -13,6 +13,7 @@ from backend.domain.identity.library_scope import library_command, library_query
 from backend.domain.maintenance import bring_back, missing, tables
 from backend.domain.maintenance.archive import ArchiveRefused
 from backend.domain.maintenance.restore import RestoreFailed
+from backend.domain.notes import notes
 from backend.domain.organization import folder_commands, playlist_commands, tag_commands
 from backend.domain.people import group_commands, person_commands, role_commands, roles
 from backend.domain.projects import commands as project_commands
@@ -72,6 +73,7 @@ class BringBackTests(EveryTableRoundTripTests):
         project_commands.delete(self.db, self.ctx, ids["project"])
         for work in works:
             work_commands.delete(self.db, self.ctx, work)
+        self.edit_command(lambda scope: notes.delete(scope, ids["note"]))
         for name in ("Reply", "Base"):
             argument_commands.delete(self.db, self.ctx, next(row["id"] for row in arguments if row["name"] == name))
         for position in self.ids("positions"):
@@ -100,6 +102,7 @@ class BringBackTests(EveryTableRoundTripTests):
         self.bring(archive.path, *gone)
 
         after = self.snapshot()
+        self.assertEqual(self.sql("SELECT cardinality(links) AS n FROM derived.free_notes"), [{"n": 2}])
         projects = ("prks.research_projects", "prks.research_questions", "prks.research_project_links", "prks.passages")
         advanced = {**dict.fromkeys(projects, ("revision",)), "prks.asset_page_labels": ("revision",),
                     "prks.assets": ("canonical_annotation_set_revision", "materialized_pdf_annotation_revision")}
@@ -262,9 +265,8 @@ class BringBackTests(EveryTableRoundTripTests):
         self.populate()
         archive = self.backup()
         base = self.sql("SELECT id FROM prks.arguments WHERE name = 'Base'")[0]["id"]
-        reply = self.sql("SELECT id FROM prks.arguments WHERE name = 'Reply'")[0]["id"]
-        for argument in (reply, base):
-            argument_commands.delete(self.db, self.ctx, argument)
+        self.sql("DELETE FROM prks.argument_target_arguments")
+        self.sql("DELETE FROM prks.arguments")
         self.sql("DELETE FROM prks.passages")
         self.bring(archive.path, ("argument", base))
         self.assertEqual(self.sql("SELECT pages, passage_id FROM prks.argument_sources WHERE argument_id = %s"
@@ -277,8 +279,8 @@ class BringBackTests(EveryTableRoundTripTests):
         base = self.sql("SELECT id FROM prks.arguments WHERE name = 'Base'")[0]["id"]
         [passage] = self.sql("SELECT to_jsonb(p) AS held FROM prks.passages p JOIN prks.argument_sources s"
                              " ON s.passage_id = p.id WHERE s.argument_id = %s", (base,))
-        for row in self.sql("SELECT id FROM prks.arguments ORDER BY name DESC"):
-            argument_commands.delete(self.db, self.ctx, row["id"])
+        self.sql("DELETE FROM prks.argument_target_arguments")
+        self.sql("DELETE FROM prks.arguments")
         self.sql("DELETE FROM prks.passages")
 
         other = self.other_actor().context

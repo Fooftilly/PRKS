@@ -8,6 +8,7 @@ import { useLibraryEmpty } from '../../components/use-library-empty'
 import { useTreeKeys } from '../../components/tree-keys'
 import FolderTreeNode from './FolderTreeNode.vue'
 import { buildFolderTree } from './tree'
+import { FOLDERS_LINK, navLinkLabel } from '../../app-shell/catalog'
 import { folderTreeIconHost, refreshFolderIcons } from './tree-icons'
 import type { FolderRow } from './types'
 
@@ -93,7 +94,7 @@ function onCreate(event: MouseEvent): void {
     class="prks-folder-tree"
     :class="{ 'prks-folder-tree--detail-nav': variant === 'detail', 'prks-folder-tree--filtered': filtering }"
     role="tree"
-    :aria-label="variant === 'detail' ? t('folders.tree.hierarchy') : t('folders.library.title')"
+    :aria-label="variant === 'detail' ? t('folders.tree.hierarchy') : navLinkLabel(FOLDERS_LINK)"
     @keydown="onKeydown"
     @focusin="onFocusin"
   >

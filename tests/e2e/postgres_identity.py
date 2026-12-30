@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, LiteralString, Optional
 # The planner imports this module without the runtime dependencies.
 if TYPE_CHECKING:
     from backend.domain.identity.request_context import RequestContext
+    from backend.domain.search.text import Extracted
     from backend.library import PostgresLibrary
     from backend.media.pdf_thumbnail import Thumbnail
     from tests.software_authenticator import SoftwareAuthenticator
@@ -105,6 +106,7 @@ def owner_library(library: E2ELibrary, storage_root: str):
     from backend.db.database import Database
     from backend.domain.identity import sessions
     from backend.domain.identity.request_context import RequestContext
+    from backend.domain.search.text import Extracted
     from backend.library import PostgresLibrary
     from backend.storage.config import StorageConfig
 
@@ -147,7 +149,7 @@ def seed_postgres_library(seed_fn, storage_root: str, library: E2ELibrary) -> di
 
 
 @functools.lru_cache(maxsize=32)
-def _pdf_text(pdf: bytes) -> Optional[tuple[str, bool]]:
+def _pdf_text(pdf: bytes) -> Optional[Extracted]:
     from backend.domain.search import text
     from backend.pdf.pdf_text import PDFTextExtractionError
 
@@ -206,11 +208,11 @@ def derive_seeded_pdfs(library: PostgresLibrary, ctx: RequestContext) -> None:
                 continue
             if found is None:
                 continue
-            body, truncated = found
+            body, truncated, pages = found
             if body.strip():
-                text.write_text(scope, asset["id"], asset["content_sha256"], "indexed", body, truncated)
+                text.write_text(scope, asset["id"], asset["content_sha256"], "indexed", body, truncated, pages)
             else:
-                text.write_text(scope, asset["id"], asset["content_sha256"], "empty", "", truncated)
+                text.write_text(scope, asset["id"], asset["content_sha256"], "empty", "", truncated, pages)
             if thumbnail.status == "ok" and thumbnail.page_count >= asset["page"]:
                 stem = prks_thumb_cache_stem(asset["work_id"], asset["page"], asset["id"], source=name)
                 publish_derived_cache_bytes(storage.thumbs_dir, f"{stem}.{thumbnail.subtype}", thumbnail.image)

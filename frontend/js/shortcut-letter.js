@@ -11,7 +11,8 @@
     function prksShortcutLetter(event) {
         const key = (event && event.key) || '';
         if (!/^\p{L}$/u.test(key)) return '';
-        if (/^\p{Script=Latin}$/u.test(key)) return key.toLowerCase();
+        // With Option a Mac types another letter, such as ƒ.
+        if (/^\p{Script=Latin}$/u.test(key) && !(event.altKey && /[^a-z]/i.test(key))) return key.toLowerCase();
         const place = /^Key([A-Z])$/.exec((event && event.code) || '');
         return place ? place[1].toLowerCase() : '';
     }

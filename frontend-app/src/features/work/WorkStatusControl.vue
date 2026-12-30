@@ -5,6 +5,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import PrksStatusBadge from '../../components/PrksStatusBadge.vue'
 import { workStatusLabel } from '../../domain/labels'
 import { isWorkStatus, WORK_STATUSES, type WorkStatus } from '../../domain/work-status'
 import { t } from '../../i18n'
@@ -19,7 +20,8 @@ const open = ref(false)
 /** The choice, until the page shows it. */
 const chosen = ref<WorkStatus | null>(null)
 const current = computed(() => chosen.value ?? (isWorkStatus(props.status) ? props.status : WORK_STATUSES[0]))
-const label = computed(() => chosen.value || isWorkStatus(props.status) ? workStatusLabel(current.value) : props.status)
+const shown = computed(() => chosen.value ?? props.status)
+const label = computed(() => isWorkStatus(shown.value) ? workStatusLabel(shown.value) : shown.value)
 const active = ref(0)
 /** The symbol whose name shows. */
 const hovered = ref(-1)
@@ -123,10 +125,7 @@ onBeforeUnmount(() => {
       :tabindex="open ? -1 : undefined"
       @click="open ? close(true) : show()"
     >
-      <span class="status-badge" :class="current">
-        <PrksIcon class="status-badge__icon" :status="current" />
-        {{ label }}
-      </span>
+      <PrksStatusBadge :status="shown" />
     </button>
     <Transition name="work-status-control">
       <div v-if="open" :id="rowId" class="work-status-control__row" role="group" :aria-label="t('work.panel.status')">

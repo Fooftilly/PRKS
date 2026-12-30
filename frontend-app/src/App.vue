@@ -13,12 +13,18 @@
     <WorkMergeDialog />
     <PersonMergeDialog />
     <PageLabelsDialog />
+    <PdfDownloadDialog />
+    <LinkRecordsDialog />
     <ShortcutsDialog />
     <HeldChangesDialog />
   </ModalHost>
   <WorkspaceShell />
   <AppChrome />
+  <WorkMenu />
+  <SelectionBar />
+  <BulkSheet />
   <ChangeMessage />
+  <LinkCard />
 </template>
 
 <script setup lang="ts">
@@ -34,8 +40,14 @@ import WorkspacesDialog from './features/workspaces/WorkspacesDialog.vue'
 import WorkPreviewDialog from './components/WorkPreviewDialog.vue'
 import WorkMergeDialog from './features/work-merge/WorkMergeDialog.vue'
 import PersonMergeDialog from './features/person-merge/PersonMergeDialog.vue'
+import PdfDownloadDialog from './features/pdf-download/PdfDownloadDialog.vue'
+import LinkRecordsDialog from './features/projects/LinkRecordsDialog.vue'
 import PageLabelsDialog from './features/page-labels/PageLabelsDialog.vue'
 import ChangeMessage from './features/undo/ChangeMessage.vue'
+import BulkSheet from './features/work-selection/BulkSheet.vue'
+import SelectionBar from './features/work-selection/SelectionBar.vue'
+import WorkMenu from './features/work-menu/WorkMenu.vue'
+import LinkCard from './features/link-card/LinkCard.vue'
 import HeldChangesDialog from './features/library-role/HeldChangesDialog.vue'
 import ShortcutsDialog from './features/shortcuts/ShortcutsDialog.vue'
 

@@ -1,16 +1,18 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { t, type PlainMessageKey } from '../../i18n'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import SettingsSwitch from '../settings/SettingsSwitch.vue'
+import PrksKey from '../../components/PrksKey.vue'
+import { useBracketSigns } from './key-signs'
+import { ALT_KEY as ALT, isMac as mac, MOD_KEY as MOD } from './platform-keys'
 import { setSingleKeyShortcuts, singleKeyShortcuts } from './shortcuts'
 
 const SWITCH_ID = 'prks-setting-single-key-shortcuts'
 useDialogLifecycle({ focusInitial: () => document.getElementById(SWITCH_ID)?.focus() })
 
-const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
-const MOD = mac ? '⌘' : 'Ctrl'
-const ALT = mac ? '⌥' : 'Alt'
 const SHIFT = t('shortcuts.key.shift')
+const LEVEL = mac ? [MOD, '⌃'] : [SHIFT, ALT]
 const enter = t('shortcuts.key.enter')
 const click = t('shortcuts.key.click')
 
@@ -20,9 +22,11 @@ interface Shortcut {
   action: PlainMessageKey
 }
 
-const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
+const brackets = useBracketSigns()
+const groups = computed((): { name: PlainMessageKey; rows: Shortcut[]; hint?: string }[] => [
   {
     name: 'shortcuts.group.page',
+    hint: brackets.value.known ? undefined : t('shortcuts.keyPlace'),
     rows: [
       { keys: [[MOD, 'K']], action: 'shortcuts.action.palette' },
       { keys: [['/']], action: 'shortcuts.action.filter' },
@@ -31,9 +35,10 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
       { keys: [[t('shortcuts.key.escape')]], action: 'shortcuts.action.escape' },
       { keys: [[MOD, enter]], action: 'shortcuts.action.save' },
       { keys: [['P']], action: 'shortcuts.action.preview' },
+      { keys: [[SHIFT, 'F10']], action: 'shortcuts.action.fileMenu' },
       { keys: [[SHIFT, click], [SHIFT, t('shortcuts.key.arrows')]], action: 'shortcuts.action.selectRange' },
-      { keys: [[MOD, ALT, ']']], action: 'shortcuts.action.workspaceNext' },
-      { keys: [[MOD, ALT, '[']], action: 'shortcuts.action.workspacePrevious' },
+      { keys: [[MOD, ALT, brackets.value.right]], action: 'shortcuts.action.workspaceNext' },
+      { keys: [[MOD, ALT, brackets.value.left]], action: 'shortcuts.action.workspacePrevious' },
       { keys: [[SHIFT, 'F10']], action: 'shortcuts.action.tabMenu' },
       { keys: [[t('shortcuts.key.arrows')]], action: 'shortcuts.action.divider' },
       { keys: [[t('shortcuts.key.home')], [t('shortcuts.key.end')]], action: 'shortcuts.action.dividerLimit' },
@@ -45,6 +50,7 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
     rows: [
       { keys: [[MOD, click], [t('shortcuts.key.middleClick')]], action: 'shortcuts.action.newTab' },
       { keys: [[ALT, click]], action: 'shortcuts.action.split' },
+      { keys: [[t('shortcuts.key.space')], [t('shortcuts.key.longPress')]], action: 'shortcuts.action.linkCard' },
     ],
   },
   {
@@ -58,6 +64,8 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
   {
     name: 'shortcuts.group.file',
     rows: [
+      { keys: [['F8']], action: 'shortcuts.action.layoutNext' },
+      { keys: [[SHIFT, 'F8']], action: 'shortcuts.action.layoutPrevious' },
       { keys: [[MOD, 'F']], action: 'shortcuts.action.find' },
       { keys: [[t('shortcuts.key.arrows')]], action: 'shortcuts.action.pdfStep' },
       { keys: [[t('shortcuts.key.pageDown')], [t('shortcuts.key.space')]], action: 'shortcuts.action.pdfForward' },
@@ -74,13 +82,15 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
     rows: [
       { keys: [[MOD, 'B']], action: 'shortcuts.action.bold' },
       { keys: [[MOD, 'I']], action: 'shortcuts.action.italic' },
-      { keys: [[MOD, 'H']], action: 'shortcuts.action.heading' },
-      { keys: [[SHIFT, MOD, 'H']], action: 'shortcuts.action.headingLarger' },
+      { keys: [[MOD, 'F']], action: 'shortcuts.action.findNotes' },
+      { keys: [mac ? [MOD, ALT, 'F'] : [MOD, 'H']], action: 'shortcuts.action.replaceNotes' },
+      { keys: [[...LEVEL, '↓']], action: 'shortcuts.action.heading' },
+      { keys: [[...LEVEL, '↑']], action: 'shortcuts.action.headingLarger' },
       { keys: [[MOD, 'L']], action: 'shortcuts.action.bulletList' },
       { keys: [[MOD, ALT, 'L']], action: 'shortcuts.action.numberedList' },
       { keys: [[SHIFT, MOD, 'L']], action: 'shortcuts.action.checkList' },
-      { keys: [[MOD, ']']], action: 'shortcuts.action.indent' },
-      { keys: [[MOD, '[']], action: 'shortcuts.action.outdent' },
+      { keys: [[...LEVEL, '→']], action: 'shortcuts.action.indent' },
+      { keys: [[...LEVEL, '←']], action: 'shortcuts.action.outdent' },
       { keys: [[MOD, "'"]], action: 'shortcuts.action.quote' },
       { keys: [[MOD, ALT, 'C']], action: 'shortcuts.action.code' },
       { keys: [[MOD, ALT, 'I']], action: 'shortcuts.action.image' },
@@ -90,7 +100,7 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
       { keys: [['F11']], action: 'shortcuts.action.fullscreen' },
     ],
   },
-]
+])
 </script>
 
 <template>
@@ -110,11 +120,12 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
         <dd>
           <template v-for="(combo, at) in row.keys" :key="at">
             <span v-if="at > 0" class="meta-row">{{ t('shortcuts.or') }}</span>
-            <span class="shortcuts__combo"><kbd v-for="key in combo" :key="key">{{ key }}</kbd></span>
+            <span class="shortcuts__combo"><PrksKey v-for="key in combo" :key="key" :sign="key" /></span>
           </template>
         </dd>
       </div>
     </dl>
+    <p v-if="group.hint" class="meta-row">{{ group.hint }}</p>
   </section>
 </template>
 
@@ -149,16 +160,5 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
 .shortcuts__combo {
   display: inline-flex;
   gap: 2px;
-}
-
-.shortcuts kbd {
-  padding: 2px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-family: var(--font-family);
-  font-size: 0.75rem;
-  font-weight: 600;
 }
 </style>

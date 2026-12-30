@@ -118,5 +118,5 @@ WHERE k.library_id = %(library_id)s
 Library data is private to its members (#310). Explicit predicates and
 row-level security are complementary isolation controls. Tests that use
 only one Library cannot establish the cross-Library isolation contract.
-`AGENTS.md` ("Layout", `backend/domain/identity/`) asks for the predicate and
+`backend/AGENTS.md` ("Layout", `backend/domain/identity/`) asks for the predicate and
 the negative test on every command and query.

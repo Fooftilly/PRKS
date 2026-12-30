@@ -33,6 +33,7 @@ EXTRACT_TIMEOUT_SECONDS = 300
 # Above the largest result a valid child writes: json escapes one character
 # to at most 12 bytes, and extraction keeps at most 2M characters.
 _MAX_RESULT_BYTES = 32 * 1024 * 1024
+_MAX_PAGES = 2**31 - 1  # what the page_count column holds
 _REASON_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 
 
@@ -65,6 +66,7 @@ class PDFTextExtraction:
     text: str
     empty: bool
     truncated: bool
+    pages: int
 
 
 def extract_pdf(
@@ -77,6 +79,7 @@ def extract_pdf(
     parts: List[str] = []
     total_chars = 0
     unread_pages = False
+    page_count = 0
     try:
         with fitz.open(pdf_path) as doc:
             page_count = len(doc)
@@ -100,8 +103,8 @@ def extract_pdf(
     truncated = unread_pages or bool(txt[max_chars:].strip())
     txt = txt[:max_chars]
     if not txt.strip():
-        return PDFTextExtraction(text="", empty=True, truncated=truncated)
-    return PDFTextExtraction(text=txt, empty=False, truncated=truncated)
+        return PDFTextExtraction(text="", empty=True, truncated=truncated, pages=page_count)
+    return PDFTextExtraction(text=txt, empty=False, truncated=truncated, pages=page_count)
 
 
 def _run_child(args: List[str], reads: List[str], timeout: float) -> tuple[str, Dict[str, Any]]:
@@ -152,15 +155,15 @@ def extract_pdf_bounded(
 
 def _extraction(result: Dict[str, Any], max_chars: int) -> Optional[PDFTextExtraction]:
     """The child's extraction, or None when it is not one the database can store."""
-    text, empty, truncated = (result.get(name) for name in ("text", "empty", "truncated"))
+    text, empty, truncated, pages = (result.get(name) for name in ("text", "empty", "truncated", "pages"))
     if not isinstance(text, str) or type(empty) is not bool or type(truncated) is not bool \
-            or len(text) > max_chars or "\x00" in text:
+            or type(pages) is not int or not 0 <= pages <= _MAX_PAGES or len(text) > max_chars or "\x00" in text:
         return None
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
         return None
-    return PDFTextExtraction(text=text, empty=empty, truncated=truncated)
+    return PDFTextExtraction(text=text, empty=empty, truncated=truncated, pages=pages)
 
 
 def same_pages_bounded(first_path: str, second_path: str, timeout: float) -> bool:
@@ -285,7 +288,8 @@ def _child_main(argv: List[str]) -> None:
     else:
         try:
             found = extract_pdf(argv[1], int(argv[2]))
-            result = {"text": found.text, "empty": found.empty, "truncated": found.truncated}
+            result = {"text": found.text, "empty": found.empty, "truncated": found.truncated,
+                      "pages": found.pages}
         except PDFTextExtractorUnavailable:
             result = {"unavailable": True}
         except PDFTextExtractionError as exc:

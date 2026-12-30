@@ -5,6 +5,8 @@ import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { GROUP_LINK, navLinkLabel } from '../../app-shell/catalog'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -62,20 +64,11 @@ function onToggleAll(): void {
   <div data-prks-person-groups-index-view>
     <PrksPageState v-if="unavailable" kind="offline" :reason="t('personGroups.index.unavailable')" :page="t('routes.peopleGroups.title')" />
     <div v-else class="prks-group-library">
-      <div class="prks-page-header page-header prks-directory-header prks-group-library__header">
-        <div class="page-header__title-row">
-          <h1 class="prks-page-title"><PrksIcon name="folders" size="nav" />{{ t('personGroups.index.title') }}</h1>
-          <PrksScopeLine v-if="groups.length" :shown="tree.matches.length" :total="groups.length" :filter="query.trim()" />
-        </div>
-        <PrksButton
-          v-if="groups.length"
-          icon="plus"
-          variant="primary"
-          :compact-label="t('personGroups.index.new')"
-          data-prks-role="group-mutation-control"
-          @click="onCreate"
-        />
-        <div v-if="groups.length" class="prks-directory-header__tools">
+      <PrksListHeader :link="GROUP_LINK">
+        <template v-if="groups.length" #count>
+          <PrksScopeLine :shown="tree.matches.length" :total="groups.length" :filter="query.trim()" />
+        </template>
+        <template v-if="groups.length" #search>
           <PrksNameFilter
             v-model="query"
             input-id="prks-group-library-search"
@@ -95,8 +88,17 @@ function onToggleAll(): void {
           >
             <PrksIcon :name="tree.allCollapsed ? 'chevronDown' : 'chevronUp'" size="nav" />
           </PrksIconButton>
-        </div>
-      </div>
+        </template>
+        <template v-if="groups.length" #actions>
+          <PrksButton
+            icon="plus"
+            variant="primary"
+            :compact-label="t('personGroups.index.new')"
+            data-prks-role="group-mutation-control"
+            @click="onCreate"
+          />
+        </template>
+      </PrksListHeader>
       <div v-if="!groups.length" class="prks-group-library__empty-state">
         <PrksInlineMessage class="prks-group-library__empty">{{ t('personGroups.index.empty') }}</PrksInlineMessage>
         <p class="meta-row">{{ t('personGroups.index.intro') }}</p>
@@ -110,7 +112,7 @@ function onToggleAll(): void {
           v-else
           class="prks-group-tree"
           role="tree"
-          :aria-label="t('personGroups.index.title')"
+          :aria-label="navLinkLabel(GROUP_LINK)"
           @keydown="onKeydown"
           @focusin="onFocusin"
         >

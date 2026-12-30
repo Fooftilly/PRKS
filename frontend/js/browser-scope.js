@@ -393,6 +393,11 @@
                 ? { names: root.prksResearchGraphStoredNames, durable: true } : null,
             highlightMeanings: typeof root.prksHighlightMeaningStoredNames === 'function'
                 ? { names: root.prksHighlightMeaningStoredNames } : null,
+            // A page read offline waits here for the server.
+            readingPlaces: typeof root.prksReadingPlaceStoredNames === 'function'
+                ? { names: root.prksReadingPlaceStoredNames, durable: true } : null,
+            // Titles and search words: a session that ends on a shared device leaves none.
+            activity: typeof root.prksActivityStoredNames === 'function' ? { names: root.prksActivityStoredNames } : null,
         };
     }
 

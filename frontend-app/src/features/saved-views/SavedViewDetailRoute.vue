@@ -84,7 +84,8 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
             icon="trash"
             :compact-label="t('savedViews.deleteView')"
             id="prks-saved-view-delete"
-            variant="danger"
+            variant="quiet-danger"
+            class="prks-page-action--destructive"
             :data-sv-delete="view.id"
             :busy="actionBusy('delete')"
             :busy-label="t('common.status.deleting')"
@@ -98,6 +99,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
     </PrksInlineMessage>
     <SearchResultsCollection
       :projection="projection.results"
+      :words="view.search.q"
       sort-list="savedView"
       :filter-scope="view.id"
       :kept="kept"

@@ -522,7 +522,7 @@ describes where today's value goes; §12 covers how.
 | PDF page references in notes (`[[pdf:<annotationId>]]`) | resolve through the annotation's **A** | nothing to move | Annotation IDs are globally unique, so existing markers keep resolving. The viewer opens the owning Asset. |
 | Pinpoint pages (`argument_sources.pages`) | **J**, pinned to **M** | `manifestation_id` set to the default M when `pages` is non-empty. The table is rebuilt with a new key. | §8.5. |
 | Reading progress (`status`) | **W** | unchanged | "Have I read this work?" No per-Version status (D7). **Tradeoff:** someone who has read translation A but not the original cannot record that yet. |
-| Last-read page (`localStorage prks.pdf.lastPage.<workId>`) | **A** (per device) | client falls back from the Asset key to the legacy Work key for the default Asset | Page N means nothing in another file. #61 needs an independent location per version. |
+| Last-read page (`reading_places`) | **A** (per member) | none (it is new in PostgreSQL) | Page N means nothing in another file. #61 needs an independent location per version. |
 | Open/recent (`last_opened_at`) | **W** (max-register) | unchanged | Recent lists Works. An Asset-level "last opened" or last-used-Version value may come later with #61 (D7). |
 | Thumbnail page (`thumb_page`) | **A** | copied to the default Asset | It is a page of that file. The Work card uses the primary Asset. |
 | Remote thumbnail (`thumb_url`) | **A** | copied to the default Asset | Presentation of the video asset. |
@@ -918,6 +918,7 @@ the Asset side of that seam.
 | `media_type` | `application/pdf`, `text/html`, `video/*` hint, … |
 | `byte_size` | Size of the current bytes. Filled at write time, or by the fingerprint pass. |
 | `ingest_sha256` | SHA-256 of the source bytes **as first ingested**, before linearization or materialization. Immutable once set. It is the content identity of the lineage. NULL for legacy Assets (§9.4). |
+| `repaired_sha256`, `document_sha256` | `repaired_sha256` is the hash of the repaired copy that is shown in place of a damaged upload; NULL for every other file. `document_sha256` is that hash, or else `ingest_sha256`. It names the document whose pages the working bytes show, so an open viewer, a Passage and a page-label row are compared with it. |
 | `content_sha256` | SHA-256 of the **working** bytes at `storage_locator`. Updated whenever PRKS rewrites them. Serves integrity checks and client cache validation. |
 | `content_generation` | `INTEGER NOT NULL DEFAULT 0`, set to 0 on creation and by the backfill. It is incremented (`content_generation + 1`) by every in-place rewrite of the working bytes. Because it is never NULL, the compare-and-set can always match. Otherwise `NULL = ?` never matches and `NULL + 1` stays NULL. Hash writers commit only if it is unchanged since they read it (§9.4, §12.4). |
 | `origin` | `upload` \| `processing_import` \| `adopted` \| `web_capture` \| `legacy`. |
@@ -1371,7 +1372,7 @@ The backfill rules:
   or annotation. That is necessarily before any Asset-bound revision or
   tombstone can exist for it, because a tombstone can only follow a value.
   Clearing values later never deletes the Asset. The projection shows it exactly as
-  today (`file_path` empty: "No file attached"), and none of its values or
+  today (`file_path` empty: "No PDF yet"), and none of its values or
   annotations are dropped or left without an owner.
 - A Work with **none** of these values gets a Manifestation and **no** Asset.
 - A non-video `source_url` goes to `manifestations.url`.
@@ -1665,9 +1666,8 @@ file ingestion is a separate future design, not assumed here.
 **Client caches.** `work:*` and the browse projections stay keyed by Work and
 carry the additive fields. New cache entities are keyed by `MF-`/`AS-` IDs.
 The service-worker PDF cache is already keyed by basename, which is per
-Asset. The `prks.pdf.lastPage.<workId>` key becomes
-`prks.pdf.lastPage.asset.<assetId>`. The default Asset reads the legacy key
-once as a fallback.
+Asset. The browser's copy of a reading place is keyed by account and Asset
+(`frontend-app/src/features/work/reading-places.ts`).
 
 **Merges and durable operations.** A pending operation's `base_revision`
 belongs to a scope keyed by the **source** Work. It says nothing about the

@@ -4,6 +4,8 @@ import { computed, inject, ref } from 'vue'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { ARGUMENTS_LINK } from '../../app-shell/catalog'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
 import { argumentDomScopeKey } from './dom-scope'
@@ -24,7 +26,6 @@ const intents = inject(argumentIntentsKey)
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const kindUi = computed(() => argumentKindUi(props.projection.kind))
 const rootEl = ref<HTMLElement | null>(null)
-const titleIconHost = ref<HTMLElement | null>(null)
 const {
   searchQuery,
   filtered,
@@ -43,7 +44,6 @@ const {
   unavailable,
   generation: computed(() => props.projection.generation),
   rootEl,
-  titleIconHost,
 })
 const { actionBusy, actionBlocked, withBusy } = useArgumentPendingAction()
 
@@ -103,15 +103,20 @@ function onCreate(kind: ArgumentKind): void {
   <div ref="rootEl" class="prks-research-directory" data-prks-arguments-index-view>
     <PrksPageState v-if="unavailable" kind="offline" :reason="t('arguments.index.unavailable')" :page="t('routes.arguments.title')" />
     <template v-else>
-      <div class="prks-page-header page-header prks-directory-header">
-        <div class="page-header__title-row">
-          <h1 class="prks-page-title">
-            <span ref="titleIconHost" aria-hidden="true"></span>
-            {{ t('arguments.index.title') }}
-          </h1>
-          <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" />
-        </div>
-        <div class="page-header__actions">
+      <PrksListHeader :link="ARGUMENTS_LINK" wide-actions>
+        <template v-if="showToolbar" #count>
+          <PrksScopeLine v-bind="scopeLine" />
+        </template>
+        <template v-if="showToolbar" #search>
+          <PrksNameFilter
+            v-model="searchQuery"
+            input-id="prks-argument-search"
+            :placeholder="t('arguments.index.search')"
+            :label="t('arguments.index.search')"
+            @submit="openSingleMatch"
+          />
+        </template>
+        <template #actions>
           <PrksButton
             icon="plus"
             id="prks-argument-new"
@@ -136,17 +141,8 @@ function onCreate(kind: ArgumentKind): void {
           >
             {{ t('arguments.kind.stance') }}
           </PrksButton>
-        </div>
-        <div v-if="showToolbar" class="prks-directory-header__tools">
-          <PrksNameFilter
-            v-model="searchQuery"
-            input-id="prks-argument-search"
-            :placeholder="t('arguments.index.search')"
-            :label="t('arguments.index.search')"
-            @submit="openSingleMatch"
-          />
-        </div>
-      </div>
+        </template>
+      </PrksListHeader>
       <div
         class="prks-tabs"
         role="tablist"

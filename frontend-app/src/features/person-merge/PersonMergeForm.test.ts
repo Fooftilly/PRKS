@@ -38,6 +38,7 @@ function previewPayload(changes: Record<string, unknown> = {}): Record<string, u
     fields: { filled: [{ field: 'about', value: 'Philosopher' }],
       dropped: [{ field: 'birth_date', value: '1724', kept: '1724-04-22' }] },
     drafts: 0,
+    portrait: 'none',
     ...changes,
   }
 }

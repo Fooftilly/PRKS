@@ -6,7 +6,8 @@ hashes and syncs it before publishing (§11.2). Nothing is linearized: the
 original bytes are the item's object and, after import, the Asset's.
 
 :func:`register` is the database half, in one READ COMMITTED Library
-command: it adopts the key and inserts the item and its empty draft, or,
+command: it adopts the key, inserts the item and its empty draft and queues
+the read of what the PDF says about itself (:mod:`.facts`), or,
 when a concurrent upload with the same idempotency key committed first,
 releases its own key and answers with the winner. Bytes no command adopts
 (a refused body, a disconnect, a crash before the insert) are orphans the
@@ -23,7 +24,7 @@ from typing import Any, LiteralString
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import ingest, lifecycle, malware_scan
 from backend.domain.objects.lifecycle import StoredObject
-from backend.domain.processing import items
+from backend.domain.processing import facts, items
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey, mint_name
 
 MAX_FILENAME_BYTES = 1024
@@ -186,6 +187,7 @@ def register(scope: LibraryScope, storage: StorageBackend, obj: StoredObject, *,
             raise RuntimeError("the upload key's item vanished")
         return found
     scope.execute(_INSERT_DRAFT_SQL, {"item_id": item_id})
+    facts.enqueue(scope, item_id)
     created = items.item(scope, item_id)
     assert created is not None
     return Registered(created, True, duplicates(scope, created))

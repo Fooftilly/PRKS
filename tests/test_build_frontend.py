@@ -492,7 +492,7 @@ class SourceControlBoundaryTests(unittest.TestCase):
         self.assertEqual(
             {rel for rel in owned if rel.startswith("frontend/vendor/")},
             {f"frontend/vendor/{name}" for name in (
-                "dompurify", "easymde", "codemirror", "lucide", "citeproc", "idb", "swagger-ui",
+                "dompurify", "easymde", "katex", "codemirror", "lucide", "citeproc", "idb", "swagger-ui",
                 "cytoscape", "prks-pdf-viewer",
             )},
         )

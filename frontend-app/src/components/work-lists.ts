@@ -1,4 +1,5 @@
-import { workCardCreditText, workCardId, workCardTitle, workCardYearPlain, type PrksWorkCardWork } from './work-card'
+import { joinFacts } from '../i18n/bidi'
+import { workCardCreditText, workCardId, workCardSourceKind, workCardTitle, workCardYearPlain, type PrksWorkCardWork } from './work-card'
 
 export interface ListedWork {
   readonly id: string
@@ -6,6 +7,7 @@ export interface ListedWork {
   readonly meta: string
   /** The filter of the list keeps it. Its card may not be drawn yet. */
   readonly shown: boolean
+  readonly video: boolean
 }
 
 /** A file list on a page, for the classic scripts: they see all its files, not only the drawn cards. */
@@ -53,7 +55,8 @@ export function listedWork(work: PrksWorkCardWork, shown: boolean): ListedWork {
   return {
     id: workCardId(work),
     title: workCardTitle(work),
-    meta: [workCardCreditText(work), workCardYearPlain(work)].filter(Boolean).join(' · '),
+    meta: joinFacts([workCardCreditText(work), workCardYearPlain(work)]),
     shown,
+    video: workCardSourceKind(work) === 'video',
   }
 }

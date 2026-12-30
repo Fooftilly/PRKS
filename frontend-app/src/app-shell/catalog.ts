@@ -32,28 +32,46 @@ export const PROCESSING_LINK: NavLinkItem = {
 }
 
 export const PROJECTS_LINK: NavLinkItem = { href: '#/projects', labelKey: 'shell.nav.projects', icon: 'telescope' }
-const GRAPH_LINK: NavLinkItem = { href: '#/graph', labelKey: 'shell.nav.graph', icon: 'share-2' }
+export const CONCEPTS_LINK: NavLinkItem = { href: '#/concepts', labelKey: 'shell.nav.concepts', icon: 'network' }
+export const POSITIONS_LINK: NavLinkItem = { href: '#/positions', labelKey: 'shell.nav.positions', icon: 'flag' }
+export const ARGUMENTS_LINK: NavLinkItem = {
+  href: '#/arguments',
+  labelKey: 'shell.nav.arguments',
+  icon: 'messages-square',
+}
+export const GRAPH_LINK: NavLinkItem = { href: '#/graph', labelKey: 'shell.nav.graph', icon: 'share-2' }
 
 export const RESEARCH_LINKS: readonly NavLinkItem[] = [
   PROJECTS_LINK,
-  { href: '#/concepts', labelKey: 'shell.nav.concepts', icon: 'network' },
-  { href: '#/positions', labelKey: 'shell.nav.positions', icon: 'flag' },
-  { href: '#/arguments', labelKey: 'shell.nav.arguments', icon: 'messages-square' },
+  CONCEPTS_LINK,
+  POSITIONS_LINK,
+  ARGUMENTS_LINK,
   GRAPH_LINK,
 ]
 
-const FOLDERS_LINK: NavLinkItem = { href: '#/folders', labelKey: 'shell.nav.folders', icon: 'folder' }
+export const FOLDERS_LINK: NavLinkItem = { href: '#/folders', labelKey: 'shell.nav.folders', icon: 'folder' }
 export const PEOPLE_INDEX: NavLinkItem = { href: '#/people', labelKey: 'shell.nav.people', icon: 'users' }
-const TAGS_LINK: NavLinkItem = { href: '#/tags', labelKey: 'shell.nav.tags', icon: 'tags' }
-const SAVED_VIEWS_LINK: NavLinkItem = { href: '#/views', labelKey: 'shell.nav.savedViews', icon: 'bookmark' }
+export const PLAYLISTS_LINK: NavLinkItem = {
+  href: '#/playlists',
+  labelKey: 'shell.nav.playlists',
+  icon: 'clapperboard',
+}
+export const TAGS_LINK: NavLinkItem = { href: '#/tags', labelKey: 'shell.nav.tags', icon: 'tags' }
+export const PUBLISHERS_LINK: NavLinkItem = {
+  href: '#/publishers',
+  labelKey: 'shell.nav.publishers',
+  icon: 'building-2',
+}
+export const FILE_TYPES_LINK: NavLinkItem = { href: '#/types', labelKey: 'shell.nav.fileTypes', icon: 'library' }
+export const SAVED_VIEWS_LINK: NavLinkItem = { href: '#/views', labelKey: 'shell.nav.savedViews', icon: 'bookmark' }
 
 export const LIBRARY_LINKS: readonly NavLinkItem[] = [
   FOLDERS_LINK,
   PEOPLE_INDEX,
-  { href: '#/playlists', labelKey: 'shell.nav.playlists', icon: 'clapperboard' },
+  PLAYLISTS_LINK,
   TAGS_LINK,
-  { href: '#/publishers', labelKey: 'shell.nav.publishers', icon: 'building-2' },
-  { href: '#/types', labelKey: 'shell.nav.fileTypes', icon: 'library' },
+  PUBLISHERS_LINK,
+  FILE_TYPES_LINK,
   SAVED_VIEWS_LINK,
 ]
 
