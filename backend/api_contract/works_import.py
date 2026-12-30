@@ -71,6 +71,28 @@ class ImportProbableWork(BaseModel):
     title: str
 
 
+class ImportTag(BaseModel):
+    """The Tag a keyword becomes: one with the same words, or a new one (``tag_id`` null)."""
+
+    model_config = _FORBID
+
+    keyword: str
+    name: str
+    tag_id: Optional[str]
+    similar: Optional[str] = Field(description="For a new Tag, a name that is only a few letters apart.")
+
+
+class ImportAuthor(BaseModel):
+    """An author as People knows them. Only a ``known`` one can be linked."""
+
+    model_config = _FORBID
+
+    name: str
+    standing: Literal["known", "several", "similar", "new"]
+    person_id: Optional[str]
+    person: Optional[str] = Field(description="The known person's name, or the first similar one.")
+
+
 class ImportEntry(BaseModel):
     model_config = _FORBID
 
@@ -80,6 +102,9 @@ class ImportEntry(BaseModel):
     entry_type: str = Field(description="The entry type as the file writes it.")
     fields: ImportedFields
     skipped: list[str] = Field(description="The file's fields PRKS does not import.")
+    keyword_fields: list[str] = Field(description="The skipped fields that ``tags`` holds whole.")
+    tags: list[ImportTag] = Field(description="The Tags that ``keywords_as_tags`` gives the Work.")
+    authors: list[ImportAuthor] = Field(description="What ``link_authors`` does with each author.")
     unknown_codes: list[str] = Field(description="The LaTeX commands PRKS does not know, kept in the fields as written.")
     duplicate: Optional[ImportDuplicateWork] = Field(description="A Work with the same DOI or ISBN.")
     duplicate_of_entry: Optional[int] = Field(description="An earlier entry with the same DOI or ISBN.")
@@ -112,6 +137,10 @@ class ImportRequest(ImportPreviewRequest):
     """The previewed file again, with the entry numbers to create."""
 
     entries: list[int] = Field(..., min_length=1)
+    folder_id: str = Field("", description="The Folder of the new Works; empty for Uncategorized.")
+    new_folder: str = Field("", description="The title of a new Folder for them, in place of ``folder_id``.")
+    keywords_as_tags: bool = False
+    link_authors: bool = Field(False, description="Link authors who are exactly one Person. Creates nobody.")
 
 
 class ImportCreated(BaseModel):
@@ -121,10 +150,18 @@ class ImportCreated(BaseModel):
     work_id: str
 
 
+class ImportFolder(BaseModel):
+    model_config = _FORBID
+
+    id: str
+    title: str
+
+
 class ImportResult(BaseModel):
     model_config = _FORBID
 
     created: list[ImportCreated] = Field(description="The new Works, in entry order.")
+    folder: ImportFolder
 
 
 class ImportDuplicateEntry(BaseModel):

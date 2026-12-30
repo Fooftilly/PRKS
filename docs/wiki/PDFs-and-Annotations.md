@@ -46,6 +46,13 @@ name of the meaning. Other programs can read both. A subject that another progra
 wrote stays. When an owner changes a name, the subject changes the next time that
 you choose a meaning for the highlight.
 
+To see your comments while you read, press **Comments** above the notes beside
+the PDF. Each comment stands beside its text, with a thin line to it, and moves
+with the pages. Press a comment to find its highlight and to change the comment
+there. **Notes** brings your notes back. PRKS remembers the choice on this
+device. A narrow window or a phone has no room for this. There, press the
+highlight to read its comment.
+
 Text that you highlight twice in one color stays one highlight. If the new selection is
 longer, the highlight gets longer and keeps its comment. Undo takes this back.
 Underlines work in the same way. Highlights from other programs do not change.

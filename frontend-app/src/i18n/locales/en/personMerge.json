@@ -37,6 +37,8 @@
     "groups": "Groups added: {{groups}}.",
     "aliases": "Aliases added: {{aliases}}.",
     "filled": "{{target}} has no {{field}}, so it takes {{value}}.",
+    "portraitMoved": "The portrait moves to {{target}}.",
+    "portraitDropped": "{{target}} keeps its own portrait, so the other one is removed.",
     "drafts_one": "{{count}} Processing draft credits {{target}} instead.",
     "drafts_other": "{{count}} Processing drafts credit {{target}} instead.",
     "links": "Links to {{source}} will open {{target}}."

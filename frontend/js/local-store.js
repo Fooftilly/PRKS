@@ -117,6 +117,7 @@
         'DELETE_FOLDER',
         'SET_WORK_FOLDER',
         'CREATE_TAG',
+        'SET_TAG_FIELD',
         'DELETE_TAG',
         'MERGE_TAG',
         'CREATE_WORK',
@@ -459,6 +460,10 @@
         SET_CONCEPT_IDENTITY: ['CONCEPT_EXISTS', 'AMBIGUOUS_CONCEPT', 'ALIAS_CONFLICT'],
         SET_CONCEPT_PARENTS: ['PARENT_NOT_FOUND', 'CONCEPT_CYCLE'],
         SET_PERSON_GROUP_FIELD: ['NAME_TAKEN'],
+        /* The Tags page has no form that resolves a conflict: the name or
+         * colour of the server stays, and the user can choose again. */
+        SET_TAG_FIELD: ['NAME_TAKEN', 'REVISION_CONFLICT', 'FUTURE_REVISION', 'TAG_DELETED', 'TAG_MERGED',
+            'ENTITY_NOT_FOUND'],
     });
 
     /**
@@ -1200,7 +1205,7 @@
         CREATE_FOLDER: 'folder', SET_FOLDER_FIELD: 'folder',
         CREATE_PLAYLIST: 'playlist', SET_PLAYLIST_FIELD: 'playlist',
         CREATE_PERSON_GROUP: 'group', SET_PERSON_GROUP_FIELD: 'group',
-        CREATE_TAG: 'tag',
+        CREATE_TAG: 'tag', SET_TAG_FIELD: 'tag',
         CREATE_CONCEPT: 'concept', SET_CONCEPT_IDENTITY: 'concept', SET_CONCEPT_FIELD: 'concept-field',
         CREATE_POSITION: 'position', SET_POSITION_FIELD: 'position',
         CREATE_ARGUMENT: 'argument', SET_ARGUMENT_FIELD: 'argument',
@@ -3196,6 +3201,67 @@
         }
 
         /**
+         * The name or the colour of one Tag, coalescing to one unsent edit.
+         *
+         * `observed` is the acknowledged value and its revision, as the
+         * catalogue holds them, with the edit it showed in their place
+         * (`pendingOp`) and the last one the same pane made (`ownOp`). When one of
+         * these two was acknowledged since, its revision counts. An
+         * acknowledgement of any other edit does not: the user never saw that
+         * edit, so the server must refuse to replace it.
+         * @param {unknown} tagId
+         * @param {string} field
+         * @param {string} value
+         * @param {{value: string, revision: number, pendingOp?: string, ownOp?: string}} observed
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
+        function setTagField(tagId, field, value, observed) {
+            if (!isNonBlankString(tagId) || (field !== 'name' && field !== 'color') ||
+                typeof value !== 'string' || !isPlainObject(observed) || typeof observed.value !== 'string' ||
+                !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid tag edit.'));
+            }
+            const desired = value.trim();
+            return runIntent(
+                async (request, setResult) => {
+                    const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    assertTagIsNotBeingDeleted(rows, tagId, 'changed');
+                    assertTagIsNotBeingMerged(rows, tagId, 'changed');
+                    const createOp = tagCreationDependency(rows, tagId, 'it cannot be changed');
+                    const seen = (/** @type {PrksSyncOperation | PrksRetiredFieldAck} */ r) =>
+                        r.op_id === observed.pendingOp || r.op_id === observed.ownOp;
+                    const fieldRows = rows.filter(r => r && r.operation === 'SET_TAG_FIELD' &&
+                        r.entity_id === tagId && r.payload.field === field);
+                    const existing = fieldRows.find(r => r.status !== STATUS_ACKNOWLEDGED && !refusedEdit(r));
+                    if (existing) {
+                        if (existing.payload.value === desired) { setResult(existing); return; }
+                        if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
+                            throw localStoreError('scope_busy', 'This change is still being saved.');
+                        }
+                        if (!seen(existing)) {
+                            throw localStoreError('pending_elsewhere',
+                                'Another tab on this device has an unsent change to this field.');
+                        }
+                        await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
+                    }
+                    await replaceRefusedEdits(request, rows, fieldRows.filter(refusedEdit));
+                    const retired = await retiredFieldAckIn(request, 'SET_TAG_FIELD', tagId, field);
+                    const acknowledged = Math.max(-1, ...fieldRows.map(r => r.status === STATUS_ACKNOWLEDGED &&
+                        seen(r) && typeof r.server_revision === 'number' ? r.server_revision : -1),
+                        retired && seen(retired) ? retired.server_revision : -1);
+                    /* A shown edit that is gone without its own answer was sent and replaced: only the server can say by what. */
+                    const replaced = !!observed.pendingOp && !existing && acknowledged < 0;
+                    if (!replaced && acknowledged <= observed.revision && desired === observed.value) { setResult(null); return; }
+                    setResult(await insertEnvelopeIn(request, {
+                        operation: 'SET_TAG_FIELD', entity_type: 'tag', entity_id: tagId,
+                        payload: { field: field, value: desired },
+                        base_revision: Math.max(acknowledged, observed.revision),
+                        depends_on: createOp ? [createOp.op_id] : [],
+                    }, null));
+                });
+        }
+
+        /**
          * Delete a Tag, cancelling the relationship intents it makes pointless.
          *
          * The same rule every other destruction uses: an unsynchronized
@@ -3221,7 +3287,9 @@
                     if (already) { setResult(already); return; }
                     const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_TAG');
-                    if (creation && neverSent(creation) && mine.every(neverSent)) {
+                    const pointless = (/** @type {PrksStoredOperation} */ r) => neverSent(r) || refusedEdit(r);
+                    if (mine.some(refusedEdit)) request.conflictsChanged();
+                    if (creation && neverSent(creation) && mine.every(pointless)) {
                         for (const row of mine) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         }
@@ -3230,7 +3298,7 @@
                     }
                     const waitFor = [];
                     for (const row of mine) {
-                        if (neverSent(row) && row.operation !== 'CREATE_TAG') {
+                        if (pointless(row) && row.operation !== 'CREATE_TAG') {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         } else {
                             waitFor.push(row.op_id);
@@ -3278,15 +3346,25 @@
                         throw localStoreError('entity_merged',
                             'This tag is already being merged into a different tag.');
                     }
-                    const naming = operationsNamingTag(rows, sourceTagId)
-                        .filter(r => !(r.operation === 'MERGE_TAG' && r.entity_id === sourceTagId));
-                    if (naming.length) {
+                    /* The merge drops the source's colour, so an edit of it
+                     * that the server never applied goes with it. A name stays:
+                     * the user saw it as the one that becomes an alias. */
+                    const ofSource = (/** @type {PrksStoredOperation} */ r) => r.operation === 'SET_TAG_FIELD' &&
+                        r.entity_id === sourceTagId;
+                    const dropped = (/** @type {PrksStoredOperation} */ r) => ofSource(r) &&
+                        (refusedEdit(r) || (r.payload.field === 'color' && r.status === STATUS_PENDING && !r.attempt_count));
+                    const naming = operationsNamingTag(rows, sourceTagId);
+                    const rename = naming.find(r => ofSource(r) && r.payload.field === 'name' && !dropped(r));
+                    if (!naming.every(r => dropped(r) || r === rename)) {
                         throw localStoreError('scope_busy',
                             'Finish syncing changes that still use this tag before merging it.');
                     }
+                    for (const row of naming.filter(dropped)) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                    if (naming.some(refusedEdit)) request.conflictsChanged();
                     setResult(await insertEnvelopeIn(request, {
                         operation: 'MERGE_TAG', entity_type: 'tag', entity_id: sourceTagId,
                         payload: { target_tag_id: targetTagId }, base_revision: null,
+                        depends_on: rename ? [rename.op_id] : [],
                     }, null));
                 });
         }
@@ -3448,9 +3526,12 @@
          * @param {{state: string | null, revision: number}} observed
          * @param {Readonly<Record<string, unknown>> | null} [localContext]
          * @param {unknown} [newPerson] the fields of a Person to create with the link, under `id`
+         * @param {string | null} [after] the operation that must be accepted first, while it is unsettled
+         * @param {boolean} [afterIsUndo] a refused undo leaves the queue like an accepted one: without a waiting
+         *     `after`, refuse with `prior_unknown`
          * @returns {Promise<PrksStoredOperation | null>}
          */
-        function saveWorkPersonRole(workId, link, observed, localContext, newPerson) {
+        function saveWorkPersonRole(workId, link, observed, localContext, newPerson, after, afterIsUndo) {
             const valid = link && typeof link === 'object' &&
                 isNonBlankString(link.person_id) && isNonBlankString(link.role_type) &&
                 (link.state === null || typeof link.state === 'string');
@@ -3463,6 +3544,7 @@
                 return Promise.reject(localStoreError('invalid_base', 'Invalid observed role state.'));
             }
             const desired = link.state;
+            const roleKey = JSON.stringify([workId, link.person_id, link.role_type]);
             const matches = (/** @type {PrksStoredOperation} */ row) => row.entity_type === 'work' && row.entity_id === workId &&
                 WORK_ROLE_OPERATIONS.indexOf(row.operation) !== -1 &&
                 row.payload.person_id === link.person_id &&
@@ -3485,6 +3567,10 @@
                         'This link has ' + rows.length + ' unsynchronized changes; ' +
                         'let them finish or resolve them before editing it again.');
                 }
+                const first = allRows.find(row => row.op_id === after && row.status !== STATUS_ACKNOWLEDGED);
+                if (after && afterIsUndo && !first) {
+                    throw localStoreError('prior_unknown', 'The change this one waits for has left the queue.');
+                }
                 const existing = rows[0];
                 if (existing) {
                     if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
@@ -3493,7 +3579,22 @@
                     if (workPersonRoleState(existing) === desired) { setResult(existing); return; }
                     await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                 }
-                if (desired === observed.state) { setResult(null); return; }
+                /* What waited for the rewritten intent waits for its successor, or for nothing. */
+                const follow = async (/** @type {string[]} */ next) => {
+                    for (const row of existing ? allRows : []) {
+                        if (!existing || (row.depends_on || []).indexOf(existing.op_id) === -1) continue;
+                        await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                            depends_on: row.depends_on.flatMap(id => id === existing.op_id ? next : [id]),
+                            // An Undo can bring the cancelled role back.
+                            ...(next.length ? {} : { waited_for_role: roleKey }),
+                        })));
+                    }
+                };
+                if (desired === observed.state) {
+                    await follow(first ? [first.op_id] : []);
+                    setResult(null);
+                    return;
+                }
                 /* ADD names a present state from absence; SET_CREDIT names a
                  * present state that was already present. Using ADD for both
                  * would make an operation called ADD silently edit an existing
@@ -3501,9 +3602,12 @@
                 const operation = desired === null ? 'REMOVE_WORK_PERSON_ROLE'
                     : (observed.state === null ? 'ADD_WORK_PERSON_ROLE'
                         : 'SET_WORK_PERSON_ROLE_CREDIT');
-                /** @type {{person_id: string, role_type: string, credit_name?: string | null}} */
+                /** @type {{person_id: string, role_type: string, credit_name?: string | null, order_index?: number}} */
                 const payload = { person_id: link.person_id, role_type: link.role_type };
                 if (operation !== 'REMOVE_WORK_PERSON_ROLE') payload.credit_name = desired;
+                // A credit edit of a link that waits to come back names no position.
+                const place = link.order_index ?? /** @type {{ order_index?: number } | undefined} */ (existing?.payload)?.order_index;
+                if (operation === 'ADD_WORK_PERSON_ROLE' && Number.isSafeInteger(place)) payload.order_index = place;
                 /* Searched over EVERY row, not the role-scoped ones.
                  *
                  * `rows` is filtered to this element's own three operation
@@ -3514,11 +3618,19 @@
                  * synchronized MUST wait for that creation. */
                 const createOp = personCreationDependency(allRows, link.person_id,
                     'they cannot be linked');
-                setResult(await insertEnvelopeIn(request, {
+                const inserted = await insertEnvelopeIn(request, {
                     operation, entity_type: 'work', entity_id: workId, payload,
                     base_revision: observed.revision,
-                    depends_on: createOp ? [createOp.op_id] : [],
-                }, localContext || null));
+                    depends_on: [createOp, first].flatMap(row => row ? [row.op_id] : []),
+                }, localContext || null);
+                await follow([inserted.op_id]);
+                for (const row of operation === 'ADD_WORK_PERSON_ROLE' ? allRows : []) {
+                    if (!neverSent(row) || /** @type {{ waited_for_role?: unknown }} */ (row).waited_for_role !== roleKey) continue;
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                        depends_on: (row.depends_on || []).concat(inserted.op_id), waited_for_role: undefined,
+                    })));
+                }
+                setResult(inserted);
             });
         }
 
@@ -8543,6 +8655,7 @@
             operationOrder: operationOrder,
             enqueueOperation: enqueueOperation,
             createTag: createTag,
+            setTagField: setTagField,
             deleteTag: deleteTag,
             mergeTag: mergeTag,
             deleteWork: deleteWork,

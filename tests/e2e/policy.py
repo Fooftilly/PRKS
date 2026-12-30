@@ -172,6 +172,7 @@ FEATURES = {
             "tests.e2e.test_app.MarkdownFixtureTests",
             "tests.e2e.test_app.DesignSystemGalleryTests",
             "tests.e2e.test_page_states",
+            "tests.e2e.test_command_palette_start",
         ),
     },
     "tabs": {
@@ -251,6 +252,7 @@ FEATURES = {
             "tests.e2e.test_offline.OfflinePeopleMutationTests",
             "tests.e2e.test_offline.OfflinePeopleCoherenceTests",
             "tests.e2e.test_person_create_offline",
+            "tests.e2e.test_new_person",
             "tests.e2e.test_person_edit_offline",
             "tests.e2e.test_work_people_offline",
         ),
@@ -294,6 +296,7 @@ FEATURES = {
         "selectors": (
             "tests.e2e.test_pdf_viewer_navigation",
             "tests.e2e.test_pdf_reading_aids",
+            "tests.e2e.test_comment_margin",
             "tests.e2e.test_highlight_meanings",
             "tests.e2e.test_pdf_page_labels",
             "tests.e2e.test_app.PdfTouchSelectionTests",

@@ -19,7 +19,7 @@ from xml.etree import ElementTree
 
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import PERSON_DISPLAY, PERSON_LAST, WORK_A_TITLE, WORK_B_TITLE, seed_library
-from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.harness import AppServer, open_app_page, require_chromium, unlink_person, wait_for_async
 from tests.e2e.library_store import library_for
 from tests.narrowing import require
 
@@ -593,6 +593,12 @@ class LinkCardTests(_WorkNotesPage, unittest.TestCase):
         card.get_by_text(WORK_B_TITLE).wait_for()
         box, own = card.bounding_box(), link.bounding_box()
         self.assertTrue(box['y'] >= own['y'] + own['height'] or box['y'] + box['height'] <= own['y'], (box, own))
+        shown = link.element_handle()
+        page.evaluate("""() => {
+            const notes = prksGetFocusedTabContext().getResource('workNotes');
+            prksResearchNotesApplyInPlace(notes, notes.editor.value());
+        }""")
+        self.assertTrue(require(shown).evaluate('node => node.isConnected'), 'the same text took the link away')
         card.get_by_role('button', name='Open', exact=True).hover()
         page.keyboard.press('Escape')
         card.wait_for(state='detached')
@@ -613,8 +619,7 @@ class LinkCardTests(_WorkNotesPage, unittest.TestCase):
         page.keyboard.press('Escape')
         page.wait_for_function("() => document.activeElement?.matches('.editor-preview-active a')")
         page.evaluate("() => { void prksSetWorkDetailsMode('people'); }")
-        page.locator(f'.work-linked-persons__unlink[data-person-id="{server.ids["person"]}"]').click()
-        page.locator('#prks-modal-confirm-ok').click()
+        unlink_person(page, server.ids['person'], 'Author')
         self.pending(page, 'REMOVE_WORK_PERSON_ROLE', 1)
         person.focus()
         page.keyboard.press('Space')

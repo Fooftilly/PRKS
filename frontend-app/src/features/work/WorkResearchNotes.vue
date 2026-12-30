@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import PrksIconButton from '../../components/PrksIconButton.vue'
-import { useResizeObserver } from '@vueuse/core'
+import { useMutationObserver, useResizeObserver } from '@vueuse/core'
+import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import NoteExport from '../note-export/NoteExport.vue'
 import type { NoteSource } from '../note-export/source'
 import NotesLookMenu from './NotesLookMenu.vue'
 import NotesOpening from './NotesOpening.vue'
+import WorkPdfComments from './WorkPdfComments.vue'
+import { commentMargin, setWorkNotesView, workNotesView } from './comment-margin'
 import WorkNotesFind from './WorkNotesFind.vue'
 import type { NoteEditor } from './note-find'
 import type { NotesOpeningState } from './research-note-session'
@@ -21,6 +24,7 @@ const props = defineProps<{
   noteForDocument: () => NoteSource | null
   opening: NotesOpeningState
   editorRegionId: string
+  tabId?: string
   /** Unsaved drafts left for review and the unprotected warning (#466). */
   recovery?: ShallowRef<RecoveryNoticeView | null> | null
 }>()
@@ -66,11 +70,18 @@ async function openFind(start: 'field' | 'outline' | 'text', texts: readonly str
 
 const onMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
 
-/** Ctrl/Cmd+F finds in the notes, a second one leaves the key to the browser. Ctrl+H (⌥⌘F on a Mac) replaces. */
+/** Ctrl/Cmd+F finds in the notes, a second one leaves the key to the browser. Beside the comments it finds in the PDF. Ctrl+H (⌥⌘F on a Mac) replaces. */
 async function findKeys(event: KeyboardEvent) {
   if (event.defaultPrevented || event.repeat || event.shiftKey || !(onMac ? event.metaKey : event.ctrlKey)) return
-  if (collapsed() || props.opening.phase !== 'ready') return
   const letter = window.prksShortcutLetter?.(event)
+  if (comments.value) {
+    if (letter !== 'f' || event.altKey) return
+    event.preventDefault()
+    event.stopPropagation()
+    margin.viewer?.openSearch()
+    return
+  }
+  if (collapsed() || props.opening.phase !== 'ready') return
   const inFind = event.target instanceof Element && !!event.target.closest('[data-notes-find]')
   if (letter === 'f' && !event.altKey) {
     if (inFind && findStart.value !== 'outline') return
@@ -296,16 +307,48 @@ function revealPdf(event: Event): void {
   writing.value = false
   ;(event as CustomEvent<{ shown: Promise<void> | null }>).detail.shown = nextTick()
 }
-let workspace: HTMLElement | null = null
+const workspace = shallowRef<HTMLElement | null>(null)
+
+// The comments need the pages at their side: a drawer over them has no lines to draw.
+const beside = ref(false)
+function readSide(): void {
+  const classes = workspace.value?.classList
+  beside.value = !!classes?.contains('work-workspace--side') && !classes.contains('work-workspace--notes-collapsed')
+}
+useMutationObserver(workspace, readSide, { attributes: true, attributeFilter: ['class'] })
+const margin = commentMargin(props.tabId ?? '')
+const besidePdf = computed(() => hasPdf.value && beside.value && !writing.value)
+const mayShowComments = computed(() => besidePdf.value && !!margin.viewer)
+// A jump into the note of this file shows the notes here. The choice for other files stays.
+const showNotes = ref(false)
+const comments = computed(() => mayShowComments.value && workNotesView.value === 'comments' && !showNotes.value)
+const onThisPage = computed(() => margin.comments.filter(({ comment, page }) => comment && page === margin.currentPage).length)
+function revealNotes(): void {
+  showNotes.value = true
+}
+function switchView(): void {
+  finding.value = null
+  const next = comments.value ? 'notes' : 'comments'
+  showNotes.value = false
+  setWorkNotesView(next)
+}
+// The editor could not measure its lines while it was hidden.
+watch(comments, (shown) => {
+  if (shown) finding.value = null
+  else fitEditor()
+}, { flush: 'post' })
 
 onMounted(() => {
-  workspace = field.value?.closest<HTMLElement>('.work-workspace') ?? null
-  hasPdf.value = !!workspace?.querySelector('[data-prks-role="pdf-viewer"]')
-  workspace?.addEventListener('prks:work-pdf-reveal', revealPdf)
+  workspace.value = field.value?.closest<HTMLElement>('.work-workspace') ?? null
+  hasPdf.value = !!workspace.value?.querySelector('[data-prks-role="pdf-viewer"]')
+  readSide()
+  workspace.value?.addEventListener('prks:work-pdf-reveal', revealPdf)
+  workspace.value?.addEventListener('prks:work-notes-reveal', revealNotes)
 })
 
 onBeforeUnmount(() => {
-  workspace?.removeEventListener('prks:work-pdf-reveal', revealPdf)
+  workspace.value?.removeEventListener('prks:work-pdf-reveal', revealPdf)
+  workspace.value?.removeEventListener('prks:work-notes-reveal', revealNotes)
 })
 </script>
 
@@ -314,6 +357,7 @@ onBeforeUnmount(() => {
     ref="pane"
     class="work-notes-pane"
     :data-notes-keyboard="frame ? '' : undefined"
+    :data-comments="comments || undefined"
     :data-notes-font="notesLook.font"
     :data-notes-size="notesLook.size"
     :data-notes-width="notesLook.width"
@@ -326,10 +370,23 @@ onBeforeUnmount(() => {
   >
     <div class="work-notes-pane-header">
       <h2 class="work-notes-title">
-        <label :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
+        <label v-show="!comments" :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
+        <template v-if="comments">
+          {{ t('work.comments.title') }}
+          <span v-if="onThisPage" class="work-notes-title__count">{{ t('work.comments.onPage', { count: onThisPage }) }}</span>
+        </template>
       </h2>
       <div class="work-notes-pane-header-actions">
+        <PrksButton
+          v-if="besidePdf"
+          variant="ghost"
+          size="sm"
+          :disabled="!mayShowComments"
+          data-prks-role="work-notes-view"
+          @click="switchView"
+        >{{ comments ? t('work.comments.toNotes') : t('work.comments.title') }}</PrksButton>
         <PrksIconButton
+          v-show="!comments"
           variant="ghost"
           data-notes-find-open
           :disabled="opening.phase !== 'ready'"
@@ -354,7 +411,7 @@ onBeforeUnmount(() => {
           <span class="work-notes-toggle-btn__label">{{ t('work.surface.hideKeyboard') }}</span>
         </button>
         <button
-          v-show="!frame"
+          v-show="!frame && !comments"
           v-if="hasPdf"
           type="button"
           class="work-notes-toggle-btn work-notes-focus"
@@ -394,7 +451,8 @@ onBeforeUnmount(() => {
       @review="(opener) => emit('reviewRecovery', opener)"
     />
     <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :start="findStart" :browse-first="browseFirst" :texts="findTexts" @close="finding = null" />
-    <div ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
+    <WorkPdfComments v-if="comments" :margin="margin" :tab-id="tabId ?? ''" />
+    <div v-show="!comments" ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" />
       <textarea
         v-show="opening.phase !== 'failed'"
@@ -406,12 +464,22 @@ onBeforeUnmount(() => {
         data-prks-role="research-notes-editor"
       ></textarea>
     </div>
-    <NotesLookMenu />
-    <NoteExport :source="noteForDocument" />
+    <NotesLookMenu v-show="!comments" />
+    <NoteExport v-show="!comments" :source="noteForDocument" />
   </div>
 </template>
 
 <style scoped>
+/* The lines of the comments cross the split handle, which stands above this pane. */
+.document-view--work .work-workspace .work-notes-pane[data-comments] {
+  z-index: 5;
+  overflow: visible;
+}
+.work-notes-title__count {
+  margin-left: var(--space-xs);
+  color: var(--text-secondary);
+  font-weight: var(--weight-normal);
+}
 /* A click or Tab waits in the empty read-only field: keys typed there are neither text nor shortcuts. */
 .work-notes-editor-wrap:has(> .work-notes-waiting-field) { position: relative; }
 .work-notes-waiting-field {
@@ -426,6 +494,14 @@ onBeforeUnmount(() => {
 .work-workspace--notes-collapsed [data-notes-find-open],
 .work-workspace--notes-collapsed [data-notes-find] { display: none; }
 .work-notes-pane-header button:focus-visible { outline-offset: -2px; }
+.work-notes-pane-header { container: notes-header / inline-size; }
+/* No room for a word beside the title. */
+@container notes-header (max-width: 340px) {
+  .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button[data-prks-role="work-notes-view"] {
+    grid-area: 2 / 1 / auto / -1;
+    justify-self: end;
+  }
+}
 .document-view--work .work-notes-pane:has([data-note-outline]) .work-notes-editor-wrap { display: none; }
 .document-view--work .work-notes-pane:has([data-notes-find]) :deep(.editor-toolbar) { display: none; }
 .document-view--work .work-notes-pane :deep(:is(.CodeMirror, .editor-preview) .notes-find-hit) {
@@ -437,6 +513,12 @@ onBeforeUnmount(() => {
   .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button {
     width: 44px;
     height: 44px;
+  }
+  /* The larger buttons leave no room for a word beside the title. */
+  .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button[data-prks-role="work-notes-view"] {
+    grid-area: 2 / 1 / auto / -1;
+    justify-self: end;
+    width: auto;
   }
 }
 </style>

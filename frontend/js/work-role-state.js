@@ -61,6 +61,7 @@
                 next.set(scopeKey(op.entity_id, person, role), {
                     work_id: op.entity_id, person_id: person, role_type: role,
                     state: operationState(op),
+                    order_index: Number.isSafeInteger(op.payload.order_index) ? op.payload.order_index : null,
                     /* The Person's own name, captured when the intent was
                      * recorded. A pending ADD has to render a name before any
                      * acknowledgement carries one, and a Person cache may not
@@ -105,13 +106,21 @@
 
     /* ---- effective relationships ---- */
 
+    /** Puts `link` into `links`, which are in the order of the server: a link without a place goes last. */
+    function placeLink(links, link) {
+        const at = link.order_index === null ? -1
+            : links.findIndex(row => row && (row.order_index == null || row.order_index > link.order_index));
+        links.splice(at === -1 ? links.length : at, 0, link);
+        return links;
+    }
+
     /**
      * Acknowledged `linked_people[]` + pending intents = effective links.
      *
      * Order is preserved exactly as the server would produce it: acknowledged
      * links keep their `order_index` order, and a pending ADD appends after
      * them -- the same "append after what is already there" rule
-     * `set_role_state()` applies. A pending removal drops the exact element;
+     * `set_role_state()` applies -- unless it brings a link back to its place. A pending removal drops the exact element;
      * a pending credit edit replaces `credit_name` and `display_name` while
      * leaving `canonical_name`, so clearing the override can still reveal it.
      */
@@ -149,9 +158,9 @@
              * the acknowledged state. The intent is still durable and still
              * synchronizes; only its optimistic display is withheld. */
             if (!entry.canonical_name && !entry.state) return;
-            out.push({
+            placeLink(out, {
                 person_id: entry.person_id, role_type: entry.role_type,
-                order_index: null, canonical_name: entry.canonical_name,
+                order_index: entry.order_index, canonical_name: entry.canonical_name,
                 first_name: (entry.person && entry.person.first_name) || '',
                 last_name: (entry.person && entry.person.last_name) || '',
                 credit_name: entry.state,
@@ -254,9 +263,9 @@
             const key = scopeKey(entry.work_id, entry.person_id, entry.role_type);
             if (seen.has(key) || entry.state === null) return;
             if (!entry.person) return;                      // nothing to render
-            out.push(Object.assign({}, entry.person, {
+            placeLink(out, Object.assign({}, entry.person, {
                 id: entry.person_id, role_type: entry.role_type,
-                order_index: null, credit_name: entry.state,
+                order_index: entry.order_index, credit_name: entry.state,
             }));
         });
         /* The NAMES on those rows may themselves be unsynchronized: a Person
@@ -348,11 +357,11 @@
              * said rather than left for a re-read the user may not be online
              * for. */
             if (typeof ack.first_name !== 'string') return null;
-            return Object.assign({}, work, { roles: work.roles.concat([{
+            return Object.assign({}, work, { roles: placeLink(work.roles.slice(), {
                 id: ack.person_id, person_id: ack.person_id, role_type: ack.role_type,
-                order_index: null, credit_name: ack.credit_name,
-                first_name: ack.first_name, last_name: ack.last_name,
-            }]) });
+                order_index: Number.isSafeInteger(ack.order_index) ? ack.order_index : null,
+                credit_name: ack.credit_name, first_name: ack.first_name, last_name: ack.last_name,
+            }) });
         }
         return Object.assign({}, work, {
             roles: work.roles.map(l => (matches(l)
@@ -498,6 +507,7 @@
             credit_name: data.credit_name,
             first_name: data.first_name,
             last_name: data.last_name,
+            order_index: data.order_index,
             server_revision: data.server_revision,
         }, op),
     };
