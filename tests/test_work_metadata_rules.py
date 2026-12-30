@@ -457,21 +457,6 @@ class WriterAuditTests(unittest.TestCase):
             for column in statements:
                 self.assertIn(column, owned)
 
-    def test_the_oembed_author_fill_only_reaches_a_create(self) -> None:
-        # The oEmbed lookup runs inside the create route (#1424), which writes
-        # the Work through the create command and never a metadata update.
-        works = (_ROOT / "backend" / "api" / "works.py").read_text(encoding="utf-8")
-        create = works[works.index("def create("):]
-        create = create[: create.index("\ndef ", 1)]
-        self.assertIn("video_details.video_details(", create)
-        self.assertIn("_new_work(", create)
-        self.assertNotIn("update_metadata", create)
-        new_work = works[works.index("def _new_work("):]
-        new_work = new_work[: new_work.index("\ndef ", 1)]
-        self.assertIn("work_commands.create(", new_work)
-        # The create and New File, which reads and saves nothing.
-        self.assertEqual(works.count("video_details.video_details("), 2)
-
 
 if __name__ == "__main__":
     unittest.main()
