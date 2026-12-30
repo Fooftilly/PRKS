@@ -800,7 +800,7 @@
             ? prksEffectiveWorkRoles(w) : w;
         const work = typeof prksEffectiveWorkSync === 'function'
             ? prksEffectiveWorkSync(linked) : linked;
-        const author = String(work.linked_authors || work.primary_author ||
+        const author = String(root.prksWholeAuthors(work) || work.linked_authors || work.primary_author ||
             work.author_text || work.primary_editor || '').trim();
         let year = String(work.year || '').trim();
         if (!year && work.published_date) {
