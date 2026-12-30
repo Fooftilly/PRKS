@@ -61,7 +61,7 @@ class QueryRefused(ValueError):
 
 # A pair of quotation marks holds a phrase. Each opening mark has its own
 # closing marks, so an apostrophe or a mark without its pair is plain text.
-_PHRASE = re.compile("\"([^\"]*)\"|[\u201c\u201d\u201e\u201f]([^\u201c\u201d\u201e\u201f\"]*)[\u201c\u201d\u201f\"]"
+PHRASE = re.compile("\"([^\"]*)\"|[\u201c\u201d\u201e\u201f]([^\u201c\u201d\u201e\u201f\"]*)[\u201c\u201d\u201f\"]"
                      "|\u00ab([^\u00ab\u00bb]*)\u00bb|\u00bb([^\u00ab\u00bb]*)\u00ab|\u300c([^\u300c\u300d]*)\u300d")
 
 
@@ -101,8 +101,8 @@ def parse_query(text: str) -> Query:
         return " " + words + " "
 
     written = text or ""
-    text = _PHRASE.sub(unquoted, written)
-    loose = _PHRASE.sub(" ", written)
+    text = PHRASE.sub(unquoted, written)
+    loose = PHRASE.sub(" ", written)
     return Query(split_query(_DOI_ADDRESS.sub("", text)), phrases, split_query(_DOI_ADDRESS.sub("", loose)))
 
 
@@ -301,19 +301,31 @@ hits AS (
   WHERE e.in_details
   UNION ALL
   SELECT e.work_id, e.i,
-         CASE WHEN here.abstract THEN 9 ELSE 10 END,
-         CASE WHEN here.abstract THEN 'abstract' ELSE 'notes' END, NULL, NULL
+         CASE place.field WHEN 'abstract' THEN 9 WHEN 'summary' THEN 10 ELSE 11 END, place.field, NULL, NULL
   FROM elsewhere e
   JOIN prks.works w ON w.library_id = %(library_id)s AND w.id = e.work_id
   JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
   CROSS JOIN LATERAL (
     SELECT coalesce(CASE WHEN e.phrase IS NOT NULL
                            THEN prks.search_phrase(coalesce(m.abstract, w.abstract)) LIKE ANY (e.phrase)
+                                OR prks.search_phrase(w.my_summary) LIKE ANY (e.phrase)
                          WHEN ts_filter(e.doc, '{c}') @@ e.tq THEN true
                          WHEN ts_filter(e.doc, '{d}') @@ e.tq THEN false
                          ELSE prks.search_spellings(coalesce(m.abstract, w.abstract)) LIKE ANY (e.needle)
-                    END, false) AS abstract
+                              OR prks.search_spellings(w.my_summary) LIKE ANY (e.needle)
+                    END, false) AS said
   ) here
+  CROSS JOIN LATERAL (
+    SELECT CASE WHEN NOT here.said THEN 'notes'
+                WHEN w.my_summary = '' THEN 'abstract'
+                WHEN e.phrase IS NOT NULL
+                  THEN CASE WHEN prks.search_phrase(coalesce(m.abstract, w.abstract)) LIKE ANY (e.phrase)
+                       THEN 'abstract' ELSE 'summary' END
+                WHEN NOT prks.search_holds(prks.search_spellings(left(coalesce(m.abstract, w.abstract), 50000)),
+                                           e.needle, e.tq, NULL)
+                  AND prks.search_holds(prks.search_spellings(w.my_summary), e.needle, e.tq, NULL) THEN 'summary'
+                ELSE 'abstract' END AS field
+  ) place
   WHERE NOT e.in_details AND (e.doc @@ e.tq OR e.text_norm LIKE ANY (e.needle) OR e.phrases LIKE ANY (e.phrase))
 )
 SELECT work_id, i, field, value AS text, alias FROM hits ORDER BY work_id, place, value COLLATE "C", i

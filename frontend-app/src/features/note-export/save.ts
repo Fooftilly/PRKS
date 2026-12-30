@@ -38,14 +38,18 @@ export interface SaveChoices {
   readonly bibliography: boolean
 }
 
+/** Saves the document as a file on this device. */
+export function saveDocument(document: NoteDocument, format: DocumentFormat, name = document.title): void {
+  const { type, write } = WRITERS[format]
+  downloadFile(fileName(name, format), write(document), type)
+}
+
 /** Saves the note as a file on this device. Returns the number of pictures that are not in the file. */
 export async function saveNote(checked: CheckedNote, choices: SaveChoices, signal: AbortSignal): Promise<number> {
   const { source, note, references } = checked
   const resources = references.items.size ? await loadCitationResources(choices.style) : null
   const { pictures, lost } = await readPictures(note.pictures, signal)
   signal.throwIfAborted()
-  const { type, write } = WRITERS[choices.format]
-  downloadFile(fileName(source.title, choices.format),
-    write(buildDocument(source.title, note, references, resources, pictures, choices.bibliography)), type)
+  saveDocument(buildDocument(source.title, note, references, resources, pictures, choices.bibliography), choices.format)
   return lost
 }

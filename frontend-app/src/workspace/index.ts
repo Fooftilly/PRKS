@@ -11,6 +11,7 @@ export {
   normalizeWorkspaceName,
   parseNamedWorkspace,
   parsePersistedWorkspace,
+  samePanes,
   serializePersistedWorkspace,
   withoutPersistedTabs,
 } from './persisted'

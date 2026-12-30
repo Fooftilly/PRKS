@@ -2,12 +2,12 @@ export type ViewerMode = 'work' | 'preview';
 export type InteractionMode = 'pointer' | 'pan';
 export type MarkupTool = 'highlight' | 'underline';
 
-import type { CaptureStart, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
+import type { CaptureNotice, CaptureStart, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
 import type { PageSpread } from './page-width';
 import type { PageColor, ToolbarLabels } from './toolbar-labels';
 import type { HighlightChoice } from './markup';
 
-export type { PrksPassageMarker, PrksPassageRegion, PrksPassageSelection };
+export type { CaptureNotice, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection };
 
 /** The host's choice of page color. `subscribe` tells when it can have changed, also from another reader. */
 export type PageColorChoice = {
@@ -97,6 +97,8 @@ export interface PrksPdfViewerOptions {
     onToolbarResize?: (toolbar: HTMLElement) => void;
     /** Toolbar control. The host owns the page numbering editor. */
     onPageLabelsRequest?: (info: { pageNumber: number; pageCount: number }) => void;
+    /** Toolbar control. The host makes the file; `from` is the control to give the focus back to. */
+    onDownloadRequest?: (from: HTMLElement) => void;
     onError?: (error: Error) => void;
 }
 
@@ -115,6 +117,29 @@ export interface PrksAnnotationEvent {
     annotationId: string;
     documentId: string;
     committed: boolean;
+}
+
+/** The comments beside the pages, in pixels from the upper left corner of the page area. */
+export interface PrksCommentPlaces {
+    places: readonly {
+        annotation: PrksAnnotation;
+        /** The first line that the annotation marks. */
+        top: number;
+        bottom: number;
+        /** Where all that the annotation marks ends. */
+        end: number;
+        right: number;
+        /** Where the line gets to the margin. No two lines lie on each other. */
+        lane: number;
+        /** The way of the line over the pages. */
+        path: string;
+        /** The dark form of the annotation's color. */
+        ink: string;
+    }[];
+    /** The selected annotation, or ''. */
+    selectedId: string;
+    /** 1-based. */
+    currentPage: number;
 }
 
 export interface PrksPdfViewerHandle {
@@ -146,8 +171,8 @@ export interface PrksPdfViewerHandle {
     fitPage(): void;
     setZoom(zoom: ReaderZoom): void;
     setSpread(spread: PageSpread): void;
-    /** With `jump`, the reader can go back to the place before it. */
-    goToPage(pageNumber: number, options?: { jump?: boolean }): void;
+    /** With `jump`, the reader can go back to the place before it. `rect` is a place of that page to show, as a Passage stores it. */
+    goToPage(pageNumber: number, options?: { jump?: boolean; rect?: readonly number[] }): void;
     getCurrentPage(): number;
     getPageCount(): number;
     setInteractionMode(mode: InteractionMode): void;
@@ -173,6 +198,16 @@ export interface PrksPdfViewerHandle {
     deleteAnnotation(annotationId: string): Promise<void>;
     selectAnnotation(annotationId: string): void;
     deselectAnnotation(): void;
+    /**
+     * Tells where the comments of the pages in view stand, now and in the same
+     * frame as each move of the pages. While somebody listens, thin lines lead
+     * from the marked text to the right edge.
+     */
+    onCommentPlaces(callback: (places: PrksCommentPlaces) => void): () => void;
+    /** The annotation whose comment is being written, or '': it has a place on every page and without a comment too. */
+    writeComment(id: string): void;
+    /** Moves the pages as a wheel does. */
+    scrollBy(dx: number, dy: number): void;
     onAnnotationEvent(callback: (event: PrksAnnotationEvent) => void): () => void;
     saveCopy(): Promise<ArrayBuffer>;
     /**

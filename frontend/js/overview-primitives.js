@@ -69,7 +69,6 @@
                 '</a>'
             );
         }
-        if (part.name) return '<span data-prks-summary-part="' + escapeText(part.name) + '">' + escaped + '</span>';
         return escaped;
     }
 

@@ -1,6 +1,7 @@
-"""Which Research Notes link to a Work or a Person (#2318).
+"""Which Research Notes and Notes link to a Work, a Person or a Note (#2318, #2346).
 
-``derived.note_links`` holds each ``[[…]]`` link as written. A link by id
+``derived.note_links`` holds each ``[[…]]`` link of a Research Note as written,
+and :mod:`backend.domain.notes.index` answers for the Notes. A link by id
 reaches the record, or the one its id was merged into. A link by name reaches
 what the notes preview opens for it (``prksWikiLinkTarget``), decided here at
 read time, because another record's title or name can change it:
@@ -9,7 +10,8 @@ read time, because another record's title or name can change it:
 - else the one Person with that display name;
 - else, when no display name fits, the one Person with that last name.
 
-A name that several records share reaches none of them.
+A name that several records share reaches none of them, and only an id reaches
+a Note.
 """
 
 from __future__ import annotations
@@ -19,11 +21,12 @@ from typing import Any, Literal, LiteralString
 from backend.db.database import Database
 from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.notes import index
 from backend.domain.research import reindex
 from backend.domain.search import rebuild
 from backend.jobs import queue
 
-RecordKind = Literal["work", "person"]
+RecordKind = Literal["work", "person", "note"]
 
 _LAST: LiteralString = "lower(btrim(last_name) COLLATE pg_unicode_fast)"
 _FULL: LiteralString = "lower(btrim(btrim(first_name) || ' ' || last_name) COLLATE pg_unicode_fast)"
@@ -37,6 +40,7 @@ WHERE w.library_id = %(library_id)s AND w.id = %(id)s
     "person": "SELECT ARRAY[" + _FULL + ", " + _LAST + """] AS names FROM prks.persons
 WHERE library_id = %(library_id)s AND id = %(id)s
 """,
+    "note": "SELECT '{}'::text[] AS names FROM prks.notes WHERE library_id = %(library_id)s AND id = %(id)s",
 }
 _MERGED_SQL: dict[RecordKind, LiteralString] = {
     "work": """
@@ -70,8 +74,9 @@ _PENDING_SQL: LiteralString = """
 SELECT EXISTS (
   SELECT 1 FROM prks.jobs j JOIN prks.libraries l ON l.id = j.library_id AND l.epoch = j.library_epoch
   WHERE j.library_id = %(library_id)s AND """ + queue.WILL_RUN + """
-    AND (j.kind = %(reindex)s OR (j.kind = %(rebuild)s AND j.payload->'scopes' ? 'research'
-         AND NOT coalesce(j.payload->'done', '[]'::jsonb) ? 'research'))) AS pending"""
+    AND (j.kind = %(reindex)s OR (j.kind = %(rebuild)s AND EXISTS (
+      SELECT 1 FROM unnest(ARRAY['research', 'notes']) AS s (name)
+      WHERE j.payload->'scopes' ? s.name AND NOT coalesce(j.payload->'done', '[]'::jsonb) ? s.name)))) AS pending"""
 
 
 def _opened_by(scope: LibraryScope, kind: RecordKind, record_id: str, names: list[str]) -> set[str]:
@@ -90,24 +95,26 @@ def _opened_by(scope: LibraryScope, kind: RecordKind, record_id: str, names: lis
 
 
 def mentions(scope: LibraryScope, kind: RecordKind, record_id: str) -> dict[str, Any]:
-    """``{pending, mentions}``: the notes that link to the record, the one changed last first.
+    """``{pending, mentions, notes}``: the Research Notes and the Notes that link to the record,
+    each the one changed last first.
 
-    A Work's links to itself are left out. ``pending`` is true while a saved
+    The record's links to itself are left out. ``pending`` is true while a saved
     note or a rebuild waits for its index, so the answer can still change.
     """
     params: dict[str, Any] = {"id": record_id}
     pending = scope.execute(_PENDING_SQL, {"reindex": reindex.KIND, "rebuild": rebuild.KIND}).fetchone()
-    answer: dict[str, Any] = {"pending": bool(pending and pending["pending"]), "mentions": []}
+    answer: dict[str, Any] = {"pending": bool(pending and pending["pending"]), "mentions": [], "notes": []}
     record = scope.execute(_NAMES_SQL[kind], params).fetchone()
     if record is None:
         return answer
     names = sorted({str(name) for name in record["names"] if name})
-    ids = [record_id, *(str(row["id"]) for row in scope.execute(_MERGED_SQL[kind], params))]
-    links = scope.execute(_LINKS_SQL, {**params, "kind": kind, "ids": ids, "names": names}).fetchall()
-    if any(link["target_kind"] == "name" for link in links):
-        opened = _opened_by(scope, kind, record_id, names)
-        links = [link for link in links if link["target_kind"] != "name" or link["target"] in opened]
+    opened = _opened_by(scope, kind, record_id, names) if names else set()
+    ids = [record_id]
+    if kind in _MERGED_SQL:
+        ids += [str(row["id"]) for row in scope.execute(_MERGED_SQL[kind], params)]
+    links = scope.execute(_LINKS_SQL, {**params, "kind": kind, "ids": ids, "names": sorted(opened)}).fetchall()
     answer["mentions"] = reindex.occurrences(scope, links)
+    answer["notes"] = [note for note in index.linking(scope, kind, ids, opened) if note["note_id"] != record_id]
     return answer
 
 

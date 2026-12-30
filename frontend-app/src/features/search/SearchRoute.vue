@@ -8,10 +8,13 @@ import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
+import SearchBangList from './SearchBangList.vue'
 import SearchResultsCollection from './SearchResultsCollection.vue'
 import type { SearchIntents } from './intents'
 import type { SearchCriterion } from './types'
+import { bangHints, bangOf, parseBangs, withoutPart } from './bangs'
 import { definitionFromRoute, summaryText } from './codec'
+import { useBangList } from './use-bang-list'
 import { useSourceView } from './use-source-view'
 import { sameSearch, searchResultCount, searchTitle, type SearchRouteProjection } from './projection'
 
@@ -43,26 +46,45 @@ const scopeLabel = computed(() => t('search.result', { count: scopeTotal.value }
 const any = ref(false)
 const q = ref('')
 const author = ref('')
+const queryEl = ref<HTMLInputElement | null>(null)
+const bangs = useBangList(queryEl, q)
 const publisher = ref('')
 const onPaper = ref(false)
 const place = ref('')
 
+interface Criterion {
+  readonly key: string
+  readonly icon: string
+  readonly label: string
+  readonly value: string
+  /** The filter it is, or the free text that stays without it. */
+  readonly field?: Exclude<SearchCriterion, 'q'>
+  readonly q?: string
+}
+
 const criteria = computed(() => {
   const applied = request.value
   if (applied.tag) return []
-  const all: { field: SearchCriterion, icon: string, label: string, value?: string }[] = [
-    applied.any
-      ? { field: 'q', icon: 'layers', label: t('search.allLabel') }
-      : { field: 'q', icon: 'fileText', label: t('search.keywordsLabel') },
-    { field: 'author', icon: 'user', label: t('search.author') },
-    { field: 'publisher', icon: 'building-2', label: t('search.publisher') },
-    { field: 'copy_kind', icon: 'book', label: t('search.copy'), value: t('search.onPaper') },
-    { field: 'copy_place', icon: 'map-pin', label: t('search.place') },
+  const { text, clauses } = parseBangs(applied.q)
+  const ofText = applied.any
+    ? { icon: 'layers', label: t('search.allLabel') }
+    : { icon: 'fileText', label: t('search.keywordsLabel') }
+  const all: Criterion[] = [
+    { key: 'q', ...ofText, value: text, q: clauses.length ? withoutPart(applied.q, null) : '' },
+    ...clauses.map(({ kind, value }, at) => {
+      const { icon, label } = bangOf(kind)
+      return { key: `${kind}-${at}`, icon, label: t(label), value, q: withoutPart(applied.q, at) }
+    }),
+    { key: 'author', field: 'author', icon: 'user', label: t('search.author'), value: applied.author },
+    { key: 'publisher', field: 'publisher', icon: 'building-2', label: t('search.publisher'), value: applied.publisher },
+    { key: 'copy_kind', field: 'copy_kind', icon: 'book', label: t('search.copy'), value: applied.copy_kind && t('search.onPaper') },
+    { key: 'copy_place', field: 'copy_place', icon: 'map-pin', label: t('search.place'), value: applied.copy_place },
   ]
-  return all.filter(({ field }) => applied[field]).map((entry) => ({ ...entry, value: entry.value ?? applied[entry.field] }))
+  return all.filter(({ value }) => value)
 })
-// Only show chips for metadata filters. The heading already names a standalone query.
-const filtered = computed(() => criteria.value.some(({ field }) => field !== 'q'))
+// Only show chips for metadata filters and bangs. The heading already names a standalone query.
+const filtered = computed(() => criteria.value.some(({ key }) => key !== 'q'))
+const hints = computed(() => request.value.tag ? '' : bangHints(request.value.q).join(' '))
 const changed = computed(() => any.value !== request.value.any || q.value !== request.value.q ||
   author.value !== request.value.author || publisher.value !== request.value.publisher ||
   onPaper.value !== !!request.value.copy_kind || (onPaper.value && place.value !== request.value.copy_place))
@@ -109,10 +131,14 @@ function broaden(): void {
   props.intents.run({ any: true, q: request.value.q, author: '', publisher: '', copy_kind: '', copy_place: '' })
 }
 
-function removeCriterion(field?: SearchCriterion): void {
+function removeCriterion({ field, q }: Pick<Criterion, 'field' | 'q'>): void {
   if (busy.value || changed.value) return
-  if (field) props.intents.removeCriterion(request.value, field)
-  else props.intents.clear()
+  if (q) props.intents.run({ ...request.value, q })
+  else props.intents.removeCriterion(request.value, field ?? 'q')
+}
+
+function clearAll(): void {
+  if (!busy.value && !changed.value) props.intents.clear()
 }
 
 function resetDraft(): void {
@@ -158,6 +184,11 @@ function run(event?: KeyboardEvent): void {
   })
 }
 
+function onQueryKeydown(event: KeyboardEvent): void {
+  if (bangs.onKeydown(event)) return
+  if (event.key === 'Enter') run(event)
+}
+
 function paintMode(): void {
   const host = modeHost.value
   if (!host) return
@@ -190,14 +221,14 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
         <div v-if="filtered" class="search-criteria" role="group" :aria-label="t('search.applied')">
           <PrksButton
             v-for="criterion in criteria"
-            :key="criterion.field"
-            :data-search-remove="criterion.field"
+            :key="criterion.key"
+            :data-search-remove="criterion.key"
             :icon="criterion.icon"
             size="sm"
             :disabled="busy || changed"
             :aria-label="t('search.removeFilter', { field: criterion.label, value: criterion.value })"
             :title="t('search.appliedFilter', { field: criterion.label, value: criterion.value })"
-            @click="removeCriterion(criterion.field)"
+            @click="removeCriterion(criterion)"
           >
             <span class="search-criteria__value">{{ criterion.value }}</span>
             <PrksIcon v-if="!changed" name="x" />
@@ -219,10 +250,10 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
           variant="ghost"
           :disabled="busy"
           data-search-clear
-          @click="removeCriterion()"
+          @click="clearAll"
         >{{ t('search.clearAll') }}</PrksButton>
         <PrksButton
-          v-else-if="request.q && !request.tag"
+          v-else-if="request.q && !request.tag && !filtered"
           icon="x"
           size="sm"
           variant="ghost"
@@ -230,7 +261,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
           data-search-remove="q"
           :aria-label="clearQueryLabel"
           :compact-label="clearQueryLabel"
-          @click="removeCriterion('q')"
+          @click="removeCriterion({})"
         />
       </div>
       <div v-show="submitted" class="page-header__title-row">
@@ -265,8 +296,9 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
         </div>
       </div>
       <PrksInlineMessage v-if="updateError()" tone="error" status data-search-update-error>{{ updateError() }}</PrksInlineMessage>
+      <PrksInlineMessage v-if="hints" status data-search-bang-hints>{{ hints }}</PrksInlineMessage>
       <!-- A finished update leaves this page, so a draft typed meanwhile would be lost. -->
-      <div v-if="showForm" class="search-advanced" :inert="actionBusy('update-view') || undefined" :class="{ 'search-advanced--all': any }" role="search">
+      <div v-if="showForm" class="search-advanced" :inert="actionBusy('update-view') || undefined" :class="{ 'search-advanced--all': any, 'search-advanced--listing': bangs.open.value }" role="search">
         <div
           class="prks-segmented prks-segmented--normal search-advanced__mode"
           role="group"
@@ -284,23 +316,32 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
             {{ t(mode.label) }}
           </button>
         </div>
-        <label class="tag-add-shell search-advanced__query">
-          <span class="tag-add-shell__field">
-            <PrksIcon class="tag-add-shell__icon" :name="any ? 'layers' : 'fileText'" />
-            <input
-              :id="any ? 'search-any-input' : 'search-q-input'"
-              v-model="q"
-              type="search"
-              enterkeyhint="search"
-              class="tag-add-shell__input"
-              :placeholder="any ? t('search.allPlaceholder') : t('search.keywordsPlaceholder')"
-              maxlength="500"
-              autocomplete="off"
-              :aria-label="any ? t('search.allLabel') : t('search.keywordsLabel')"
-              @keydown.enter="run($event)"
-            />
-          </span>
-        </label>
+        <div class="search-advanced__query search-query">
+          <label class="tag-add-shell">
+            <span class="tag-add-shell__field">
+              <PrksIcon class="tag-add-shell__icon" :name="any ? 'layers' : 'fileText'" />
+              <input
+                :id="any ? 'search-any-input' : 'search-q-input'"
+                ref="queryEl"
+                v-model="q"
+                type="search"
+                enterkeyhint="search"
+                class="tag-add-shell__input"
+                :placeholder="any ? t('search.allPlaceholder') : t('search.keywordsPlaceholder')"
+                maxlength="500"
+                autocomplete="off"
+                :aria-label="any ? t('search.allLabel') : t('search.keywordsLabel')"
+                v-bind="bangs.field.value"
+                @input="bangs.look"
+                @click="bangs.look"
+                @keyup.left.right.home.end="bangs.look"
+                @blur="bangs.close"
+                @keydown="onQueryKeydown"
+              />
+            </span>
+          </label>
+          <SearchBangList :bangs="bangs" />
+        </div>
         <template v-if="!any">
           <label class="tag-add-shell search-advanced__author">
             <span class="tag-add-shell__field">
@@ -399,7 +440,10 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
 
 <style scoped>
 .search-source,
-[data-search-update-error] { grid-column: 1 / -1; }
+[data-search-update-error],
+[data-search-bang-hints] { grid-column: 1 / -1; }
+.search-query { position: relative; min-width: 0; }
+.search-query > .tag-add-shell { display: block; height: 100%; }
 .search-source {
   display: flex;
   flex-wrap: wrap;
@@ -481,5 +525,9 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   .search-criteria .prks-btn { min-height: 44px; min-width: 44px; }
   .search-advanced__paper { min-height: 44px; }
   .search-advanced .tag-add-shell__input { font-size: max(1rem, 16px); }
+  /* The pane is as high as its content here and would cut a list that hangs from the field. */
+  .search-advanced--listing { align-items: start; }
+  .search-advanced--listing .tag-add-shell__field { min-height: 44px; }
+  .search-query > .search-bangs { position: static; display: block; }
 }
 </style>

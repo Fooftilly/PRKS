@@ -105,6 +105,23 @@ def citation_inputs(scope: LibraryScope, work_id: str
     return record, target_credits(scope, work_id, target)
 
 
+_TAG_NAMES: LiteralString = """
+SELECT wt.work_id, t.name FROM prks.work_tags wt
+JOIN prks.tags t ON t.library_id = wt.library_id AND t.id = wt.tag_id
+WHERE wt.library_id = %(library_id)s AND wt.work_id = ANY(%(work_ids)s::text[])
+ORDER BY t.name COLLATE "C", t.id
+"""
+
+
+def tag_names(scope: LibraryScope, work_ids: list[str]) -> dict[str, list[str]]:
+    """The Tag names of each Work that has any."""
+    names: dict[str, list[str]] = {}
+    ids = [work_id for work_id in work_ids if "\x00" not in work_id]
+    for row in scope.execute(_TAG_NAMES, {"work_ids": ids}):
+        names.setdefault(str(row["work_id"]), []).append(str(row["name"]))
+    return names
+
+
 def bibtex_profile(scope: LibraryScope) -> dict[str, bool]:
     """The Library's BibTeX export profile."""
     return dict(app_settings.settings_response(scope)[app_settings.BIBTEX_EXPORT_FIELDS])

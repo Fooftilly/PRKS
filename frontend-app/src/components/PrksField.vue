@@ -16,6 +16,8 @@ const props = defineProps<{
   help?: string
   /** Shows the one required mark of the app and tells it to assistive technology. */
   required?: boolean
+  /** What is required, where the field holds more than one value. */
+  requiredText?: string
   /** Ids of notes outside the field that also describe the control. */
   alsoDescribedBy?: string
 }>()
@@ -49,7 +51,7 @@ onUpdated(applyControlNames)
   <div class="prks-field" :class="{ 'prks-field--error': !!error }">
     <label :id="labelledBy" class="prks-field__label" :for="forId">
       {{ label }}
-      <span v-if="required" class="prks-field__required" aria-hidden="true">{{ t('common.required') }}</span>
+      <span v-if="required" class="prks-field__required" aria-hidden="true">{{ requiredText ?? t('common.required') }}</span>
     </label>
     <div ref="controlHost" class="prks-field__control">
       <slot :labelled-by="labelledBy" :described-by="describedBy" />

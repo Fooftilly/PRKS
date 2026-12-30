@@ -1,5 +1,6 @@
 import { t } from '../../i18n'
 import { hierarchyAround, placeInHierarchy, type Hierarchy } from '../hierarchy'
+import { lookOf } from '../looks/looks'
 import { nameMatches, similarNames } from '../name-filter'
 import type { FolderRow } from './types'
 
@@ -9,6 +10,8 @@ export interface FolderTreeNode {
   readonly title: string
   readonly depth: number
   readonly meta: string
+  readonly color: string
+  readonly symbol: string
   readonly match: boolean
   readonly selected: boolean
   readonly hasChildren: boolean
@@ -98,6 +101,7 @@ export function buildFolderTree(
       title: node.title || t('folders.tree.fallbackTitle'),
       depth,
       meta: folderTreeMetaLabel(workCount, childCount),
+      ...lookOf(node),
       match: filtering && matchIds.has(node.id),
       selected: selectedId !== null && selectedId === node.id,
       hasChildren,
@@ -154,15 +158,18 @@ export function folderSubfolderNodes(children: readonly unknown[]): FolderTreeNo
         title: record.title == null || String(record.title).trim() === '' ? t('folders.tree.fallbackTitle') : String(record.title),
         workCount,
         childCount,
+        ...lookOf(row),
       }
     })
-    .filter((row): row is { id: string; title: string; workCount: number; childCount: number } => !!row)
+    .filter((row) => !!row)
     .sort((a, b) => window.prksCompareNames(a.title, b.title))
   return rows.map((row) => ({
     id: row.id,
     title: row.title,
     depth: 0,
     meta: folderTreeMetaLabel(row.workCount, row.childCount),
+    color: row.color,
+    symbol: row.symbol,
     match: false,
     selected: false,
     hasChildren: false,

@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from 'reka-ui'
 import { canSignOut, deviceTrust, getAccountName, onSignInModeLearned, signOutThisBrowser } from '../api/account'
-import { openSettingsToAccount, openSettingsToSignOut } from '../features/settings/navigation'
+import { openSettingsTo, openSettingsToSignOut } from '../features/settings/navigation'
 import ShellIcon from '../components/PrksIcon.vue'
 import { t } from '../i18n'
 
@@ -103,7 +103,7 @@ function onCloseAutoFocus(): void {
         @keydown.capture="onMenuKeydown"
       >
         <DropdownMenuLabel v-if="name" class="prks-workspace-menu__heading">{{ t('shell.account.signedInAs', { name }) }}</DropdownMenuLabel>
-        <DropdownMenuItem as="button" type="button" class="prks-workspace-menu__item" @select="pending = openSettingsToAccount">
+        <DropdownMenuItem as="button" type="button" class="prks-workspace-menu__item" @select="pending = () => openSettingsTo('account')">
           <span class="prks-workspace-menu__icon" aria-hidden="true"><ShellIcon name="settings" size="sm" /></span>
           <span class="prks-workspace-menu__label">{{ t('shell.account.settings') }}</span>
         </DropdownMenuItem>

@@ -284,6 +284,8 @@ interface PrksWorkRoleAck extends PrksAckBase {
   readonly canonical_name?: unknown
   readonly first_name?: unknown
   readonly last_name?: unknown
+  /** The place among the links of the Work, for a present link. */
+  readonly order_index?: number
 }
 
 interface PrksPdfAnnotationAck extends PrksAckBase {
@@ -335,6 +337,11 @@ interface PrksPositionAck extends PrksAckBase {
   readonly field?: unknown
 }
 
+interface PrksNoteAck extends PrksAckBase {
+  readonly note_id: string
+  readonly field?: unknown
+}
+
 interface PrksPassageAck extends PrksAckBase {
   readonly passage_id: string
   readonly passage?: PrksRow
@@ -369,6 +376,7 @@ interface PrksWorkPlaylistAck extends PrksAckBase {
 
 interface PrksTagAck extends PrksAckBase {
   readonly tag_id: string
+  readonly field?: unknown
   readonly tag?: PrksRow
   readonly canonical_tag_id?: unknown
   readonly affected_work_ids?: unknown

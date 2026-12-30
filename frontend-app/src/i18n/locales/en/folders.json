@@ -187,5 +187,10 @@
     "removed": "Removed from folder.",
     "clearFailed": "Could not clear.",
     "noMatchHint": "No folder has this name. To create it, press the Down arrow key, then Enter."
+  },
+  "move": {
+    "to": "Move to {{name}}",
+    "here": "Already in this folder",
+    "offline": "Connect to PRKS to move several files."
   }
 }

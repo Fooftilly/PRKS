@@ -63,7 +63,8 @@
     "position": "Position",
     "argument": "Argument",
     "question": "Question",
-    "passage": "Passage"
+    "passage": "Passage",
+    "note": "Note"
   },
   "detail": {
     "kicker": "Research Project",
@@ -153,6 +154,9 @@
   },
   "addPassage": {
     "pick": "Add the Passage to a Research Project"
+  },
+  "addWork": {
+    "pick": "Add the file to a Research Project"
   },
   "edit": {
     "savedElsewhere": "Saved elsewhere",

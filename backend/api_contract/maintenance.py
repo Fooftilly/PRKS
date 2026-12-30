@@ -121,7 +121,7 @@ class Restored(BaseModel):
 
 
 EntryKind = Literal["work", "folder", "playlist", "person", "person_group", "concept", "position", "argument",
-                    "project"]
+                    "project", "note"]
 
 
 class NeededEntry(BaseModel):

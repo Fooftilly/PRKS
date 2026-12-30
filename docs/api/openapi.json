@@ -7,7 +7,13 @@
   },
   "tags": [
     {
+      "name": "Notes"
+    },
+    {
       "name": "Passages"
+    },
+    {
+      "name": "activity"
     },
     {
       "name": "annotations"
@@ -1649,6 +1655,134 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/activity": {
+      "get": {
+        "operationId": "getActivity",
+        "summary": "What the signed-in user opened and searched last",
+        "tags": [
+          "activity"
+        ],
+        "responses": {
+          "200": {
+            "description": "The newest first. No route shows it to another member, and no backup holds it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "updateActivity",
+        "summary": "Keep what the signed-in user opened and searched",
+        "tags": [
+          "activity"
+        ],
+        "description": "Every member may keep their own, also a reader. Each age counts from the moment of the request, so a client that sends an entry again names the age it has then.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The list as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A value that PRKS cannot keep. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Another account than the signed-in one did it. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
           }
         },
         "security": [
@@ -4027,6 +4161,7 @@
                 "schema": {
                   "discriminator": {
                     "mapping": {
+                      "annotated": "#/components/schemas/CitationsAnnotated",
                       "bibtex": "#/components/schemas/CitationsBibtex",
                       "csl-json": "#/components/schemas/CitationsCslJson"
                     },
@@ -4038,6 +4173,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/CitationsBibtex"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CitationsAnnotated"
                     }
                   ]
                 }
@@ -7234,6 +7372,426 @@
         ]
       }
     },
+    "/api/note-images/{picture_id}": {
+      "parameters": [
+        {
+          "name": "picture_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "put": {
+        "operationId": "saveNoteImage",
+        "summary": "Save a picture pasted into a note",
+        "tags": [
+          "remote-images"
+        ],
+        "description": "The body is the picture. It is written again as WebP or JPEG without its metadata. While no content of the Library names the URL, the picture is kept for 30 days.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "Content-Length",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved, now or by an earlier request with this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteImage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad id or Content-Length (invalid_request), or a body shorter than it (NOTE_IMAGE_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "408": {
+            "description": "The body stalled for 30 seconds, or did not arrive within 60 seconds plus its length at 256 KiB/s (NOTE_IMAGE_TIMEOUT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "description": "No Content-Length (NOTE_IMAGE_LENGTH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 8388608 bytes (NOTE_IMAGE_TOO_LARGE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not sent as WebP, JPEG or PNG (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a still picture of at most 25000000 pixels and 12000 on a side (NOTE_IMAGE_UNREADABLE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/notes": {
+      "get": {
+        "operationId": "listNotes",
+        "summary": "The Notes, or the ones a search finds",
+        "tags": [
+          "Notes"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Words that the title or the text must hold."
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Note changed last comes first. With ``q``, a title that holds every word comes before a text that does.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NoteSummary"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: If-None-Match matched the current ETag. Bodyless.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
+          "400": {
+            "description": "The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts (QUERY_TOO_COMPLEX).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/notes/{note_id}": {
+      "parameters": [
+        {
+          "name": "note_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getNote",
+        "summary": "One Note",
+        "tags": [
+          "Notes"
+        ],
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Note with the revision of its title and of its text.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDetail"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: If-None-Match matched the current ETag. Bodyless.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Note.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/notes/{note_id}/note-mentions": {
+      "parameters": [
+        {
+          "name": "note_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getNoteNoteMentions",
+        "summary": "The notes that link to a Note",
+        "tags": [
+          "Notes"
+        ],
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The notes with each link. Empty when none links to the Note, also when there is no such Note.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteMentions"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: If-None-Match matched the current ETag. Bodyless.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/openapi.json": {
       "get": {
         "operationId": "getOpenApiDocument",
@@ -9055,6 +9613,287 @@
         ]
       }
     },
+    "/api/persons/{person_id}/portrait": {
+      "parameters": [
+        {
+          "name": "person_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "deletePersonPortrait",
+        "summary": "Take an uploaded portrait away",
+        "tags": [
+          "persons"
+        ],
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "base_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The `image_url` revision the user saw (`field_revisions` of the Person); 0 for a Person just created."
+          },
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The profile. A portrait made from `image_url` stays.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonPortraitStored"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad base_revision. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No Person with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The portrait or `image_url` changed since `base_revision`, and nothing was written (REVISION_CONFLICT). A request that is already carried out answers 200. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "putPersonPortrait",
+        "summary": "Make a picture the Person's portrait",
+        "tags": [
+          "persons"
+        ],
+        "description": "PRKS keeps a copy of at most 512 pixels, encoded again without metadata, and never the file it was sent. The copy replaces any earlier portrait and clears `image_url`.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "base_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The `image_url` revision the user saw (`field_revisions` of the Person); 0 for a Person just created."
+          },
+          {
+            "name": "Content-Length",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/gif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored: the profile, with an empty image_url.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonPortraitStored"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad base_revision or Content-Length, or a body shorter than it (PORTRAIT_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No Person with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The body stalled or was too slow (PORTRAIT_UPLOAD_TIMEOUT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The portrait or `image_url` changed since `base_revision`, and nothing was written (REVISION_CONFLICT). A request that is already carried out answers 200. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "description": "No Content-Length (PORTRAIT_LENGTH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 8 MB (PORTRAIT_TOO_LARGE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not sent as a JPEG, PNG, WebP or GIF (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a picture PRKS can use: another format, animated, more than 25 megapixels or more than 12,000 pixels on a side (PORTRAIT_UNREADABLE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/persons/{person_id}/profile-image": {
       "parameters": [
         {
@@ -9068,7 +9907,7 @@
       ],
       "get": {
         "operationId": "getPersonProfileImage",
-        "summary": "A Person's cached portrait, fetched on a miss",
+        "summary": "A Person's portrait; the one of image_url is fetched on a miss",
         "tags": [
           "persons"
         ],
@@ -11822,7 +12661,8 @@
                 "position",
                 "argument",
                 "question",
-                "passage"
+                "passage",
+                "note"
               ]
             }
           },
@@ -14179,7 +15019,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``\"\u2026\"``, ``\u201c\u2026\u201d``, ``\u201e\u2026\u201c``, ``\u00ab\u2026\u00bb``) are found only as this phrase."
+            "description": "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``\"\u2026\"``, ``\u201c\u2026\u201d``, ``\u201e\u2026\u201c``, ``\u00ab\u2026\u00bb``) are found only as this phrase. A bang limits the search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, ``!j`` journal, ``!t`` tag, ``!n`` notes, ``!pdf`` text of the PDF, ``!s`` status, ``!type`` document type."
           },
           {
             "name": "tag",
@@ -14251,7 +15091,7 @@
             }
           },
           "400": {
-            "description": "The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts (QUERY_TOO_COMPLEX).",
+            "description": "The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts, or more than 12 bangs (QUERY_TOO_COMPLEX).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16155,7 +16995,7 @@
         },
         "responses": {
           "200": {
-            "description": "Created and filed in Uncategorized.",
+            "description": "Created and filed in one Folder.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16165,7 +17005,7 @@
             }
           },
           "400": {
-            "description": "Not an object, an unknown format, no entry chosen, or a chosen entry that failed to parse or is not in the file. Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "Not an object, an unknown format, no entry chosen, a chosen entry that failed to parse or is not in the file, or a Folder that is gone or whose title is taken (IMPORT_FOLDER). Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17755,7 +18595,7 @@
             }
           },
           "400": {
-            "description": "Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join (MERGE_NOTE_TOO_LONG), Research Project link notes too long to join (MERGE_LINK_NOTE_TOO_LONG) or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join (MERGE_NOTE_TOO_LONG), summaries too long to join (MERGE_SUMMARY_TOO_LONG), Research Project link notes too long to join (MERGE_LINK_NOTE_TOO_LONG) or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -18843,6 +19683,166 @@
         ]
       }
     },
+    "/api/works/{work_id}/pdf-copy": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "downloadPdfCopy",
+        "summary": "A copy of a Work's PDF that carries the Work's details",
+        "tags": [
+          "works"
+        ],
+        "description": "The title, authors, abstract and tags go into the document information and the XMP packet; the date, journal, volume, issue, pages, DOI and publisher only into the XMP packet, because the document information has no field for them. The stored files do not change.",
+        "parameters": [
+          {
+            "name": "tags",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "include"
+              ]
+            },
+            "description": "`include` writes the Tags too. Without it the copy never names them."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              },
+              "Content-Length": {
+                "description": "The bytes in this answer.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work, or it has no stored PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file is signed, protected or not readable, so no copy was made (PDF_COPY_SIGNED, PDF_COPY_PROTECTED, PDF_COPY_UNREADABLE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/pdf-details": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getPdfDetails",
+        "summary": "The details that a copy of a Work's PDF would carry",
+        "tags": [
+          "works"
+        ],
+        "responses": {
+          "200": {
+            "description": "The details, as they are written. An empty value is not written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work, or it has no stored PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/works/{work_id}/pdf-materialization": {
       "parameters": [
         {
@@ -18879,6 +19879,83 @@
           },
           "404": {
             "description": "No Work with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/pdf-original": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "downloadPdfOriginal",
+        "summary": "A Work's PDF as it was uploaded",
+        "tags": [
+          "works"
+        ],
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              },
+              "Content-Length": {
+                "description": "The bytes in this answer.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work, or it has no stored PDF.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20126,6 +21203,119 @@
         ],
         "type": "object"
       },
+      "Activity": {
+        "additionalProperties": false,
+        "description": "What the signed-in user did last, the newest first.",
+        "properties": {
+          "user_id": {
+            "description": "The account that did it.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/OpenedRecord"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "searches": {
+            "items": {
+              "$ref": "#/components/schemas/DoneSearch"
+            },
+            "title": "Searches",
+            "type": "array"
+          },
+          "keep_searches": {
+            "title": "Keep Searches",
+            "type": "boolean"
+          },
+          "changed_at": {
+            "description": "The last change of the list. Of two answers, the later one is current.",
+            "title": "Changed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "records",
+          "searches",
+          "keep_searches",
+          "changed_at"
+        ],
+        "type": "object"
+      },
+      "ActivityUpdateRequest": {
+        "properties": {
+          "user_id": {
+            "description": "The account that did it. The server refuses it for another one.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "opened": {
+            "default": [],
+            "description": "A record that is gone is left out.",
+            "items": {
+              "$ref": "#/components/schemas/OpenedRecordInput"
+            },
+            "title": "Opened",
+            "type": "array"
+          },
+          "searched": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DoneSearchInput"
+            },
+            "title": "Searched",
+            "type": "array"
+          },
+          "cleared_age_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Deletes every search that is at least this old, and keeps none that arrives later.",
+            "title": "Cleared Age Ms"
+          },
+          "keep_searches": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "False deletes the kept searches and keeps no other.",
+            "title": "Keep Searches"
+          },
+          "keep_age_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "How many milliseconds ago `keep_searches` was chosen; now without it. A search from before the switch went back on is not kept.",
+            "title": "Keep Age Ms"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
       "AddPasskeyRequest": {
         "properties": {
           "credential": {
@@ -21168,6 +22358,7 @@
             "type": "array"
           },
           "mention_count": {
+            "description": "The occurrences in Research Notes and in Notes.",
             "title": "Mention Count",
             "type": "integer"
           },
@@ -21176,6 +22367,14 @@
               "$ref": "#/components/schemas/Mention"
             },
             "title": "Mentions",
+            "type": "array"
+          },
+          "notes": {
+            "description": "The Notes that name it, the one changed last first.",
+            "items": {
+              "$ref": "#/components/schemas/MentionInNote"
+            },
+            "title": "Notes",
             "type": "array"
           },
           "verdicts": {
@@ -21198,6 +22397,7 @@
           "responses",
           "mention_count",
           "mentions",
+          "notes",
           "verdicts"
         ],
         "type": "object"
@@ -21430,7 +22630,7 @@
         "description": "``GET /api/arguments/{id}/usage``: a delete is refused while a count is not 0.",
         "properties": {
           "mentions": {
-            "description": "Research Notes that name the Argument.",
+            "description": "Research Notes and Notes that name the Argument.",
             "title": "Mentions",
             "type": "integer"
           },
@@ -21542,7 +22742,8 @@
                   "concept",
                   "position",
                   "argument",
-                  "project"
+                  "project",
+                  "note"
                 ],
                 "type": "string"
               },
@@ -21902,6 +23103,10 @@
           "abstract": {
             "title": "Abstract",
             "type": "boolean"
+          },
+          "annotation": {
+            "title": "Annotation",
+            "type": "boolean"
           }
         },
         "required": [
@@ -21923,7 +23128,8 @@
           "library",
           "doi",
           "url",
-          "abstract"
+          "abstract",
+          "annotation"
         ],
         "type": "object"
       },
@@ -22005,6 +23211,10 @@
           },
           "abstract": {
             "title": "Abstract",
+            "type": "boolean"
+          },
+          "annotation": {
+            "title": "Annotation",
             "type": "boolean"
           }
         },
@@ -22237,7 +23447,8 @@
               "concept",
               "position",
               "argument",
-              "project"
+              "project",
+              "note"
             ],
             "title": "Kind",
             "type": "string"
@@ -22348,6 +23559,49 @@
         ],
         "type": "object"
       },
+      "CitationsAnnotated": {
+        "additionalProperties": false,
+        "description": "``format: annotated``: the CSL-JSON items, and the Tags of each Work that has any.",
+        "properties": {
+          "format": {
+            "const": "annotated",
+            "title": "Format",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CslItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "tags": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Tag names by Work id.",
+            "title": "Tags",
+            "type": "object"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "items",
+          "tags",
+          "missing"
+        ],
+        "type": "object"
+      },
       "CitationsBibtex": {
         "additionalProperties": false,
         "description": "``format: bibtex``: each found Work's entry, separated by a blank line.",
@@ -22421,7 +23675,8 @@
           "format": {
             "enum": [
               "csl-json",
-              "bibtex"
+              "bibtex",
+              "annotated"
             ],
             "title": "Format",
             "type": "string"
@@ -22812,6 +24067,7 @@
             "type": "array"
           },
           "mention_count": {
+            "description": "The occurrences in Research Notes and in Notes.",
             "title": "Mention Count",
             "type": "integer"
           },
@@ -22820,6 +24076,14 @@
               "$ref": "#/components/schemas/Mention"
             },
             "title": "Mentions",
+            "type": "array"
+          },
+          "notes": {
+            "description": "The Notes that name it, the one changed last first.",
+            "items": {
+              "$ref": "#/components/schemas/MentionInNote"
+            },
+            "title": "Notes",
             "type": "array"
           }
         },
@@ -22833,7 +24097,8 @@
           "parents",
           "children",
           "mention_count",
-          "mentions"
+          "mentions",
+          "notes"
         ],
         "type": "object"
       },
@@ -23088,6 +24353,10 @@
           "abstract": {
             "title": "Abstract",
             "type": "string"
+          },
+          "annote": {
+            "title": "Annote",
+            "type": "string"
           }
         },
         "required": [
@@ -23219,6 +24488,55 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "DoneSearch": {
+        "additionalProperties": false,
+        "properties": {
+          "search": {
+            "$ref": "#/components/schemas/SavedViewSearch"
+          },
+          "results": {
+            "description": "How many files the search found then.",
+            "minimum": 0,
+            "title": "Results",
+            "type": "integer"
+          },
+          "at": {
+            "description": "UTC with a fixed width, so two of them compare as text.",
+            "title": "At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "search",
+          "results",
+          "at"
+        ],
+        "type": "object"
+      },
+      "DoneSearchInput": {
+        "properties": {
+          "search": {
+            "$ref": "#/components/schemas/SavedViewSearch"
+          },
+          "results": {
+            "minimum": 0,
+            "title": "Results",
+            "type": "integer"
+          },
+          "age_ms": {
+            "description": "How many milliseconds ago it happened, by the clock of the device.",
+            "minimum": 0,
+            "title": "Age Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "search",
+          "results",
+          "age_ms"
         ],
         "type": "object"
       },
@@ -23431,6 +24749,52 @@
             ],
             "title": "Parent Id"
           },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -23446,6 +24810,8 @@
           "description",
           "private_notes",
           "parent_id",
+          "color",
+          "symbol",
           "created_at",
           "updated_at"
         ],
@@ -23496,6 +24862,52 @@
             ],
             "title": "Parent Id"
           },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -23519,6 +24931,8 @@
           "description",
           "private_notes",
           "parent_id",
+          "color",
+          "symbol",
           "created_at",
           "updated_at",
           "work_count",
@@ -23559,6 +24973,52 @@
             ],
             "title": "Description"
           },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
           "work_count": {
             "title": "Work Count",
             "type": "integer"
@@ -23573,6 +25033,8 @@
           "title",
           "parent_id",
           "description",
+          "color",
+          "symbol",
           "work_count",
           "child_count"
         ],
@@ -23650,6 +25112,52 @@
             ],
             "title": "Parent Id"
           },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -23696,6 +25204,8 @@
           "description",
           "private_notes",
           "parent_id",
+          "color",
+          "symbol",
           "created_at",
           "updated_at",
           "children",
@@ -23708,6 +25218,9 @@
       "FolderFieldRevisions": {
         "additionalProperties": false,
         "properties": {
+          "color": {
+            "$ref": "#/components/schemas/Revision"
+          },
           "description": {
             "$ref": "#/components/schemas/Revision"
           },
@@ -23717,14 +25230,19 @@
           "private_notes": {
             "$ref": "#/components/schemas/Revision"
           },
+          "symbol": {
+            "$ref": "#/components/schemas/Revision"
+          },
           "title": {
             "$ref": "#/components/schemas/Revision"
           }
         },
         "required": [
+          "color",
           "description",
           "parent_id",
           "private_notes",
+          "symbol",
           "title"
         ],
         "type": "object"
@@ -23739,11 +25257,59 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
           }
         },
         "required": [
           "id",
-          "title"
+          "title",
+          "color",
+          "symbol"
         ],
         "type": "object"
       },
@@ -23794,6 +25360,30 @@
             ],
             "description": "Null: a root Folder.",
             "title": "Parent Id"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A name of the palette; null or empty: none (domain-checked).",
+            "title": "Color"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A name of the symbols; null or empty: none (domain-checked).",
+            "title": "Symbol"
           }
         },
         "type": "object"
@@ -24151,6 +25741,56 @@
         ],
         "type": "object"
       },
+      "ImportAuthor": {
+        "additionalProperties": false,
+        "description": "An author as People knows them. Only a ``known`` one can be linked.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "standing": {
+            "enum": [
+              "known",
+              "several",
+              "similar",
+              "new"
+            ],
+            "title": "Standing",
+            "type": "string"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The known person's name, or the first similar one.",
+            "title": "Person"
+          }
+        },
+        "required": [
+          "name",
+          "standing",
+          "person_id",
+          "person"
+        ],
+        "type": "object"
+      },
       "ImportConflictRefusal": {
         "additionalProperties": false,
         "description": "``409``: nothing was created.",
@@ -24297,6 +25937,30 @@
             "title": "Skipped",
             "type": "array"
           },
+          "keyword_fields": {
+            "description": "The skipped fields that ``tags`` holds whole.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Keyword Fields",
+            "type": "array"
+          },
+          "tags": {
+            "description": "The Tags that ``keywords_as_tags`` gives the Work.",
+            "items": {
+              "$ref": "#/components/schemas/ImportTag"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "authors": {
+            "description": "What ``link_authors`` does with each author.",
+            "items": {
+              "$ref": "#/components/schemas/ImportAuthor"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
           "unknown_codes": {
             "description": "The LaTeX commands PRKS does not know, kept in the fields as written.",
             "items": {
@@ -24359,6 +26023,9 @@
           "entry_type",
           "fields",
           "skipped",
+          "keyword_fields",
+          "tags",
+          "authors",
           "unknown_codes",
           "duplicate",
           "duplicate_of_entry",
@@ -24400,6 +26067,24 @@
           "line",
           "key",
           "message"
+        ],
+        "type": "object"
+      },
+      "ImportFolder": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
         ],
         "type": "object"
       },
@@ -24501,6 +26186,29 @@
             "minItems": 1,
             "title": "Entries",
             "type": "array"
+          },
+          "folder_id": {
+            "default": "",
+            "description": "The Folder of the new Works; empty for Uncategorized.",
+            "title": "Folder Id",
+            "type": "string"
+          },
+          "new_folder": {
+            "default": "",
+            "description": "The title of a new Folder for them, in place of ``folder_id``.",
+            "title": "New Folder",
+            "type": "string"
+          },
+          "keywords_as_tags": {
+            "default": false,
+            "title": "Keywords As Tags",
+            "type": "boolean"
+          },
+          "link_authors": {
+            "default": false,
+            "description": "Link authors who are exactly one Person. Creates nobody.",
+            "title": "Link Authors",
+            "type": "boolean"
           }
         },
         "required": [
@@ -24520,10 +26228,58 @@
             },
             "title": "Created",
             "type": "array"
+          },
+          "folder": {
+            "$ref": "#/components/schemas/ImportFolder"
           }
         },
         "required": [
-          "created"
+          "created",
+          "folder"
+        ],
+        "type": "object"
+      },
+      "ImportTag": {
+        "additionalProperties": false,
+        "description": "The Tag a keyword becomes: one with the same words, or a new one (``tag_id`` null).",
+        "properties": {
+          "keyword": {
+            "title": "Keyword",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tag_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag Id"
+          },
+          "similar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a new Tag, a name that is only a few letters apart.",
+            "title": "Similar"
+          }
+        },
+        "required": [
+          "keyword",
+          "name",
+          "tag_id",
+          "similar"
         ],
         "type": "object"
       },
@@ -25001,7 +26757,8 @@
               "position",
               "argument",
               "question",
-              "passage"
+              "passage",
+              "note"
             ],
             "title": "Type",
             "type": "string"
@@ -25075,7 +26832,7 @@
       "LinkTargetInput": {
         "properties": {
           "type": {
-            "description": "`work`, `person`, `concept`, `position`, `argument`, `question` or `passage`.",
+            "description": "`work`, `person`, `concept`, `position`, `argument`, `question`, `passage` or `note`.",
             "title": "Type",
             "type": "string"
           },
@@ -25732,6 +27489,34 @@
         ],
         "type": "object"
       },
+      "MentionInNote": {
+        "additionalProperties": false,
+        "description": "A Note that names the record, with each occurrence in text order.",
+        "properties": {
+          "note_id": {
+            "title": "Note Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "Empty for a Note without a title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "occurrences": {
+            "items": {
+              "$ref": "#/components/schemas/MentionOccurrence"
+            },
+            "title": "Occurrences",
+            "type": "array"
+          }
+        },
+        "required": [
+          "note_id",
+          "title",
+          "occurrences"
+        ],
+        "type": "object"
+      },
       "MentionOccurrence": {
         "additionalProperties": false,
         "properties": {
@@ -26057,6 +27842,55 @@
         "required": [
           "source",
           "target"
+        ],
+        "type": "object"
+      },
+      "MergePaper": {
+        "additionalProperties": false,
+        "description": "The paper copy of each Work; null for a Work that has none.",
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePaperCopy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePaperCopy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "type": "object"
+      },
+      "MergePaperCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "copy_place": {
+            "title": "Copy Place",
+            "type": "string"
+          },
+          "borrowed_until": {
+            "title": "Borrowed Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "copy_place",
+          "borrowed_until"
         ],
         "type": "object"
       },
@@ -26466,7 +28300,8 @@
                   "concept",
                   "position",
                   "argument",
-                  "project"
+                  "project",
+                  "note"
                 ],
                 "type": "string"
               },
@@ -26564,9 +28399,69 @@
         ],
         "type": "object"
       },
+      "NoteDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "Empty for a Note without a title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "title_revision": {
+            "description": "The base of the next `SET_NOTE_FIELD` of the title.",
+            "title": "Title Revision",
+            "type": "integer"
+          },
+          "text_revision": {
+            "description": "The base of the next `SET_NOTE_FIELD` of the text.",
+            "title": "Text Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "text",
+          "created_at",
+          "updated_at",
+          "title_revision",
+          "text_revision"
+        ],
+        "type": "object"
+      },
+      "NoteImage": {
+        "additionalProperties": false,
+        "description": "PUT /api/note-images/{picture_id}: the URL that names the picture in a note's Markdown.",
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "NoteMentions": {
         "additionalProperties": false,
-        "description": "The Research Notes that link to a Work or a Person.",
+        "description": "The Research Notes and the Notes that link to a Work, a Person or a Note.",
         "properties": {
           "pending": {
             "description": "True while a saved note waits for its index: the answer can still change.",
@@ -26580,11 +28475,55 @@
             },
             "title": "Mentions",
             "type": "array"
+          },
+          "notes": {
+            "description": "The Notes, the one changed last first, without the Note itself.",
+            "items": {
+              "$ref": "#/components/schemas/MentionInNote"
+            },
+            "title": "Notes",
+            "type": "array"
           }
         },
         "required": [
           "pending",
-          "mentions"
+          "mentions",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "NoteSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "Empty for a Note without a title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "excerpt": {
+            "description": "The start of the text, as written.",
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "excerpt",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -26598,6 +28537,80 @@
         },
         "required": [
           "dismissed"
+        ],
+        "type": "object"
+      },
+      "OpenedRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "work",
+              "project"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the user stopped in the PDF, counted from 1.",
+            "title": "Page"
+          },
+          "at": {
+            "description": "UTC with a fixed width, so two of them compare as text.",
+            "title": "At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "title",
+          "page",
+          "at"
+        ],
+        "type": "object"
+      },
+      "OpenedRecordInput": {
+        "properties": {
+          "type": {
+            "enum": [
+              "work",
+              "project"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "age_ms": {
+            "description": "How many milliseconds ago it happened, by the clock of the device.",
+            "minimum": 0,
+            "title": "Age Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "age_ms"
         ],
         "type": "object"
       },
@@ -27473,6 +29486,77 @@
         ],
         "type": "object"
       },
+      "PdfDetails": {
+        "additionalProperties": false,
+        "description": "What a copy of the Work's PDF would say about it; \"\" or [] for a detail that it does not write.",
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
+          "abstract": {
+            "title": "Abstract",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "date": {
+            "description": "A year, a year and month, or a full date.",
+            "title": "Date",
+            "type": "string"
+          },
+          "journal": {
+            "title": "Journal",
+            "type": "string"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "string"
+          },
+          "issue": {
+            "title": "Issue",
+            "type": "string"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "string"
+          },
+          "publisher": {
+            "title": "Publisher",
+            "type": "string"
+          },
+          "doi": {
+            "title": "Doi",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "authors",
+          "abstract",
+          "tags",
+          "date",
+          "journal",
+          "volume",
+          "issue",
+          "pages",
+          "publisher",
+          "doi"
+        ],
+        "type": "object"
+      },
       "PdfMaterialized": {
         "additionalProperties": false,
         "description": "The viewer's annotated PDF is the Work's bytes at the claimed set revision.",
@@ -28121,6 +30205,18 @@
             ],
             "title": "Death Date"
           },
+          "portrait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.",
+            "title": "Portrait"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -28158,6 +30254,7 @@
           "links_other",
           "birth_date",
           "death_date",
+          "portrait",
           "created_at",
           "updated_at",
           "assigned_roles",
@@ -28417,6 +30514,18 @@
             ],
             "title": "Death Date"
           },
+          "portrait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.",
+            "title": "Portrait"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -28462,6 +30571,7 @@
           "links_other",
           "birth_date",
           "death_date",
+          "portrait",
           "created_at",
           "updated_at",
           "works",
@@ -28974,6 +31084,16 @@
           "fields": {
             "$ref": "#/components/schemas/MergeFields"
           },
+          "portrait": {
+            "description": "An uploaded portrait: the kept Person takes it (`moved`), or keeps its own (`dropped`).",
+            "enum": [
+              "none",
+              "moved",
+              "dropped"
+            ],
+            "title": "Portrait",
+            "type": "string"
+          },
           "drafts": {
             "description": "Processing drafts that credit this Person.",
             "title": "Drafts",
@@ -28988,6 +31108,7 @@
           "groups",
           "aliases",
           "fields",
+          "portrait",
           "drafts"
         ],
         "type": "object"
@@ -29242,6 +31363,175 @@
             "title": "Group Ids"
           }
         },
+        "type": "object"
+      },
+      "PersonPortraitStored": {
+        "additionalProperties": false,
+        "description": "The profile after a change of the portrait.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "aliases": {
+            "description": "The aliases, comma-separated; empty when none.",
+            "title": "Aliases",
+            "type": "string"
+          },
+          "about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "About"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "link_wikipedia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Wikipedia"
+          },
+          "link_stanford_encyclopedia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Stanford Encyclopedia"
+          },
+          "link_iep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Iep"
+          },
+          "links_other": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Links Other"
+          },
+          "birth_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birth Date"
+          },
+          "death_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Death Date"
+          },
+          "portrait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.",
+            "title": "Portrait"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "image_url_revision": {
+            "description": "The revision to name in the next change.",
+            "title": "Image Url Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "first_name",
+          "last_name",
+          "aliases",
+          "about",
+          "image_url",
+          "link_wikipedia",
+          "link_stanford_encyclopedia",
+          "link_iep",
+          "links_other",
+          "birth_date",
+          "death_date",
+          "portrait",
+          "created_at",
+          "updated_at",
+          "image_url_revision"
+        ],
         "type": "object"
       },
       "PersonWork": {
@@ -32471,6 +34761,52 @@
             "title": "State",
             "type": "string"
           },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
           "revision": {
             "description": "Advanced by every change of this record's own fields; an edit sends it back as `base_revision`.",
             "minimum": 0,
@@ -32507,6 +34843,8 @@
           "description",
           "scope",
           "state",
+          "color",
+          "symbol",
           "revision",
           "created_at",
           "updated_at",
@@ -32950,6 +35288,52 @@
             "title": "State",
             "type": "string"
           },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
           "revision": {
             "description": "Advanced by every change of this record's own fields; an edit sends it back as `base_revision`.",
             "minimum": 0,
@@ -32992,6 +35376,8 @@
           "title",
           "purpose",
           "state",
+          "color",
+          "symbol",
           "revision",
           "question_count",
           "open_question_count",
@@ -33028,6 +35414,16 @@
           },
           "state": {
             "title": "State",
+            "type": "string"
+          },
+          "color": {
+            "description": "A name of the palette; empty: none (domain-checked).",
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "description": "A name of the symbols; empty: none (domain-checked).",
+            "title": "Symbol",
             "type": "string"
           }
         },
@@ -34544,6 +36940,7 @@
               "doi",
               "isbn",
               "abstract",
+              "summary",
               "notes",
               "pdf",
               "copy_place"
@@ -34560,7 +36957,7 @@
                 "type": "null"
               }
             ],
-            "description": "The value of the field; null for ``abstract``, ``notes`` and ``pdf``.",
+            "description": "The value of the field; null for ``abstract``, ``summary``, ``notes`` and ``pdf``.",
             "title": "Text"
           },
           "alias": {
@@ -36078,7 +38475,7 @@
       },
       "Tag": {
         "additionalProperties": false,
-        "description": "``GET /api/tags``: a Tag with its aliases, by name.",
+        "description": "``GET /api/tags``: a Tag with its aliases and field revisions, by name.",
         "properties": {
           "id": {
             "title": "Id",
@@ -36109,6 +38506,10 @@
             },
             "title": "Aliases",
             "type": "array"
+          },
+          "field_revisions": {
+            "$ref": "#/components/schemas/TagFieldRevisions",
+            "description": "The bases a ``SET_TAG_FIELD`` is measured from."
           }
         },
         "required": [
@@ -36116,7 +38517,8 @@
           "name",
           "color",
           "created_at",
-          "aliases"
+          "aliases",
+          "field_revisions"
         ],
         "type": "object"
       },
@@ -36235,6 +38637,24 @@
           "affected_tag_options_work_ids",
           "affected_tag_options_folder_ids",
           "status"
+        ],
+        "type": "object"
+      },
+      "TagFieldRevisions": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "integer"
+          },
+          "color": {
+            "title": "Color",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "color"
         ],
         "type": "object"
       },
@@ -36357,6 +38777,10 @@
             "title": "Aliases",
             "type": "array"
           },
+          "field_revisions": {
+            "$ref": "#/components/schemas/TagFieldRevisions",
+            "description": "The bases a ``SET_TAG_FIELD`` is measured from."
+          },
           "work_count": {
             "title": "Work Count",
             "type": "integer"
@@ -36372,6 +38796,7 @@
           "color",
           "created_at",
           "aliases",
+          "field_revisions",
           "work_count",
           "folder_count"
         ],
@@ -36885,6 +39310,10 @@
             "title": "Author Text",
             "type": "integer"
           },
+          "my_summary": {
+            "title": "My Summary",
+            "type": "integer"
+          },
           "source_url": {
             "title": "Source Url",
             "type": "integer"
@@ -36897,6 +39326,7 @@
         "required": [
           "abstract",
           "author_text",
+          "my_summary",
           "source_url",
           "title"
         ],
@@ -37109,6 +39539,11 @@
               }
             ],
             "title": "Abstract"
+          },
+          "my_summary": {
+            "description": "The user's own words about the file; empty when none.",
+            "title": "My Summary",
+            "type": "string"
           },
           "text_content": {
             "description": "The Research Note (Markdown); empty when none.",
@@ -37576,6 +40011,7 @@
           "title",
           "status",
           "abstract",
+          "my_summary",
           "text_content",
           "private_notes",
           "file_path",
@@ -37777,6 +40213,7 @@
                 "playlist",
                 "status",
                 "author_text",
+                "paper",
                 "note:research",
                 "note:private"
               ],
@@ -37830,6 +40267,9 @@
           "author_text": {
             "$ref": "#/components/schemas/MergeSides"
           },
+          "paper": {
+            "$ref": "#/components/schemas/MergePaper"
+          },
           "declined_duplicates": {
             "title": "Declined Duplicates",
             "type": "integer"
@@ -37854,6 +40294,7 @@
           "notes",
           "status",
           "author_text",
+          "paper",
           "declined_duplicates",
           "imported_items"
         ],
@@ -38141,6 +40582,18 @@
               }
             ],
             "title": "Abstract"
+          },
+          "my_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The user's own words about the file: at most 64 KiB.",
+            "title": "My Summary"
           },
           "text_content": {
             "description": "The Research Note (Markdown).",
@@ -38592,6 +41045,18 @@
             ],
             "title": "Links Other"
           },
+          "portrait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the portrait PRKS holds; null for none.",
+            "title": "Portrait"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -38644,6 +41109,7 @@
           "link_stanford_encyclopedia",
           "link_iep",
           "links_other",
+          "portrait",
           "created_at",
           "updated_at",
           "role_type",

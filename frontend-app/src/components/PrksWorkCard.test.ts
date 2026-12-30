@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h, render } from 'vue'
 import PrksWorkCard from './PrksWorkCard.vue'
+import { workMenu } from './work-menu'
 import { workPreview } from './work-preview'
 import {
   WORK_THUMB_PLACEHOLDER,
@@ -293,7 +294,7 @@ describe('PrksWorkCard preview', () => {
       title: 'Paper', href: '#/works/W-P', src: '/api/works/W-P/thumbnail?page=4', page: '4',
     })
     const link = wrapper.get<HTMLElement>('.work-card__link')
-    expect(link.attributes('aria-keyshortcuts')).toBe('P')
+    expect(link.attributes('aria-keyshortcuts')).toBe('P Shift+F10')
     await link.trigger('keydown', { key: 'p', ctrlKey: true })
     expect(openModal).toHaveBeenCalledTimes(1)
     await link.trigger('keydown', { key: 'п', code: 'KeyP' })
@@ -357,6 +358,67 @@ describe('PrksWorkCard preview', () => {
   it('has no preview without a thumbnail', () => {
     const wrapper = mount(PrksWorkCard, { props: { work: { id: 'W-1', title: 'Alpha' } } })
     expect(wrapper.find('.work-card__preview-btn').exists()).toBe(false)
-    expect(wrapper.get('.work-card__link').attributes('aria-keyshortcuts')).toBeUndefined()
+    expect(wrapper.get('.work-card__link').attributes('aria-keyshortcuts')).toBe('Shift+F10')
+  })
+})
+
+describe('PrksWorkCard menu', () => {
+  const work = { id: 'W-M', title: 'Harbours', doc_type: 'book' }
+
+  afterEach(() => {
+    workMenu.value = null
+    vi.useRealTimers()
+    window.getSelection()?.removeAllRanges()
+  })
+
+  function card() {
+    return mount(PrksWorkCard, { props: { work }, attachTo: document.body })
+  }
+
+  it('opens at the pointer, and leaves Shift, marked text and Select mode to the browser', async () => {
+    const wrapper = card()
+    const title = wrapper.get('.card-title')
+    const click = (init: MouseEventInit = {}) => {
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 60, ...init })
+      title.element.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(click({ shiftKey: true })).toBe(false)
+    window.getSelection()!.selectAllChildren(title.element)
+    expect(click()).toBe(false)
+    window.getSelection()!.removeAllRanges()
+    vi.stubGlobal('prksWorkSelectionIsActive', () => true)
+    expect(click()).toBe(false)
+    expect(workMenu.value).toBeNull()
+    vi.stubGlobal('prksWorkSelectionIsActive', () => false)
+    expect(click()).toBe(true)
+    expect(workMenu.value).toMatchObject({ id: 'W-M', title: 'Harbours', href: '#/works/W-M' })
+    expect(workMenu.value!.at.getBoundingClientRect()).toMatchObject({ x: 40, y: 60, width: 0 })
+    wrapper.unmount()
+  })
+
+  it('opens when a finger stays, not when it moves or is lifted', async () => {
+    vi.useFakeTimers()
+    const wrapper = card()
+    const send = (target: EventTarget, type: string, at = 10) => target.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, pointerType: 'touch', isPrimary: true, clientX: at, clientY: 10 }))
+    const link = wrapper.get('.work-card__link').element
+    for (const end of [() => send(window, 'pointerup'), () => send(window, 'pointermove', 40)]) {
+      send(link, 'pointerdown')
+      end()
+      vi.advanceTimersByTime(1000)
+      expect(workMenu.value).toBeNull()
+    }
+    send(link, 'pointerdown')
+    send(window, 'pointermove', 14)
+    vi.advanceTimersByTime(600)
+    expect(workMenu.value?.id).toBe('W-M')
+    const released = new Event('touchend', { bubbles: true, cancelable: true })
+    link.dispatchEvent(released)
+    expect(released.defaultPrevented).toBe(true)
+    const next = new Event('touchend', { bubbles: true, cancelable: true })
+    link.dispatchEvent(next)
+    expect(next.defaultPrevented).toBe(false)
+    wrapper.unmount()
   })
 })

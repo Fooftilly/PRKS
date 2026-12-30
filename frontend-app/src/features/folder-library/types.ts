@@ -12,6 +12,8 @@ export interface FolderRow {
   readonly parent_id: string | null
   readonly work_count: number
   readonly child_count: number
+  readonly color?: string
+  readonly symbol?: string
 }
 
 /** One effective recently-added work row (optional until loaded). */

@@ -35,6 +35,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 
 import psycopg
 
@@ -51,6 +52,7 @@ from tests.e2e.fixtures import (
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from backend.storage.config import StorageConfig
 from tests.acting_context import current_context
+from tests.narrowing import require
 
 GRAPH_CORE = "research-graph-core"
 
@@ -1346,6 +1348,43 @@ class MetadataImportTests(unittest.TestCase):
         self.assertEqual(review.locator("[data-citation-import-entry]").count(), 1)
         review.get_by_role("button", name="Discard").click()
 
+    def test_an_import_files_tags_and_links_all_its_entries_at_once(self):
+        server, page, _context = _start(self, seed_queue_library)
+        self.assertTrue(server.ids)
+        page.wait_for_function("() => !!window.prksLibraryEpochHeaders")
+        person = _api(page, "POST", "/api/persons", {"first_name": "Dušan", "last_name": "Marin"})["body"]["id"]
+        tag = _api(page, "POST", "/api/tags", {"name": "ports"})["body"]["id"]
+        page.evaluate("h => { prksNavigate(h); }", "#/processing-files")
+        bib = ("@article{a, title = {Ports and customs}, author = {Marin, Dusan and New, Author}, keywords = {port, customs}}\n"
+               "@book{b, title = {A town and its salt}, author = {New, Author}, keywords = {salt}}\n")
+        page.locator("[data-citation-import-picker]").set_input_files(
+            {"name": "new.bib", "mimeType": "text/plain", "buffer": bib.encode()})
+        review = page.locator("[data-citation-import-review]")
+        first = review.locator('[data-citation-import-entry="1"] [data-citation-import-gets]')
+        first.wait_for()
+        self.assertIn("Links Dušan Marin", first.inner_text())
+        self.assertIn("Author New (not in People)", first.inner_text())
+        review.locator("[data-field=target_folder_id]").click()
+        page.keyboard.type("Harbours")
+        review.locator("[data-processing-folder-create]").click()
+        known_tags = page.evaluate("() => prksOfflineDomainGeneration('tags')")
+        review.locator("[data-citation-import-run]").click()
+        folder = page.locator("[data-citation-import-folder]", has_text="Harbours")
+        folder.wait_for()
+        self.assertNotEqual(page.evaluate("() => prksOfflineDomainGeneration('tags')"), known_tags)
+        works = [page.locator("[data-citation-import-created] li a", has_text=title).get_attribute("href").rsplit("/", 1)[1]
+                 for title in ("Ports and customs", "A town and its salt")]
+        shelf = folder.get_attribute("href").rsplit("/", 1)[1]
+        first_work, second_work = (_api(page, "GET", "/api/works/%s" % work)["body"] for work in works)
+        self.assertEqual({first_work["folder_id"], second_work["folder_id"]}, {shelf})
+        self.assertIn(tag, [one["id"] for one in first_work["tags"]])
+        self.assertEqual([one["id"] for one in first_work["roles"]], [person])
+        self.assertEqual(second_work["roles"], [])
+        folder.click()
+        card = page.locator(".project-card--work-card", has_text="Ports and customs").first
+        card.wait_for()
+        self.assertIn("Dušan Marin, Author New", card.inner_text())
+
     def test_a_doi_lookup_is_reviewed_copied_and_saved(self):
         server, page, _context = _start(self, seed_library)
         work_id = server.ids["work_a"]
@@ -1400,6 +1439,118 @@ class MetadataImportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnSummaryTests(unittest.TestCase):
+    def test_summaries_reach_the_annotated_bibliography_and_the_clipboard(self) -> None:
+        server, page, context = _start(self, seed_library)
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
+        person = _api(page, "POST", "/api/persons", {"first_name": "Jane", "last_name": "Okafor"})["body"]["id"]
+        folder = _api(page, "POST", "/api/folders", {"title": "Marsh readings"})["body"]["id"]
+        works = []
+        for title, year in (("Second of the two", "2011"), ("First of the two", "2004")):
+            work = _api(page, "POST", "/api/works", {"title": title, "status": "Not Started", "doc_type": "book",
+                                                     "year": year, "folder_id": folder})["body"]["id"]
+            _api(page, "POST", "/api/roles", {"person_id": person, "work_id": work, "role_type": "Author"})
+            works.append(work)
+        page.evaluate("(id) => { prksNavigate(`#/works/${id}`); }", works[0])
+
+        page.locator('[data-prks-cite="bibtex"]').click()
+        page.locator('[data-prks-cite="bibtex"]', has_text="Copied").wait_for()
+        self.assertIn("@book{Okafor2011", page.evaluate("() => navigator.clipboard.readText()"))
+
+        for query, label, copied in (("bibtex", "Copy BibTeX", "@book{Okafor2011"), ("cite", "Copy citation", "Okafor, J. (2011)")):
+            page.evaluate("() => navigator.clipboard.writeText('')")
+            page.keyboard.press("Control+k")
+            page.locator("#prks-command-palette-input").fill(query)
+            page.locator(".prks-command-palette__option-label").get_by_text(label, exact=True).click()
+            wait_for_async(page, "async (text) => (await navigator.clipboard.readText()).includes(text)", copied)
+
+        page.locator('[data-prks-role="work-my-summary"] button').click()
+        field = page.locator("#meta-my-summary")
+        field.wait_for()
+        page.wait_for_function("() => document.activeElement?.id === 'meta-my-summary'")
+        field.fill("Why the marsh matters.")
+        page.locator("#save-work-metadata-btn").click()
+        page.locator("#panel-content").get_by_role("button", name="Close", exact=True).click()
+        page.locator('[data-prks-role="work-my-summary"]', has_text="Why the marsh matters.").wait_for()
+        wait_for_async(
+            page, "async (id) => (await (await fetch(`/api/works/${id}`)).json()).my_summary === 'Why the marsh matters.'", works[0])
+
+        page.evaluate("(id) => { prksNavigate(`#/folders/${id}`); }", folder)
+        page.locator('[data-prks-role="folder-annotated-bibliography"]').click()
+        dialog = page.locator("#annotated-bibliography-modal")
+        dialog.locator("[data-annotated-without] a", has_text="First of the two").wait_for()
+        paper = dialog.locator(".annotated__paper").inner_text()
+        self.assertLess(paper.index("First of the two"), paper.index("Second of the two"))
+        self.assertLess(paper.index("Second of the two"), paper.index("Why the marsh matters."))
+        dialog.locator("[data-annotated-copy]").click()
+        dialog.get_by_text("Copied with its formatting.").wait_for()
+        html = page.evaluate("async () => (await (await navigator.clipboard.read())[0].getType('text/html')).text()")
+        self.assertRegex(html, r"text-indent: ?-36pt")
+        self.assertRegex(html, r"<i[^>]*>Second of the two</i>")
+        with page.expect_download() as download:
+            dialog.locator('button[type="submit"]').click()
+        self.assertEqual(download.value.suggested_filename, "Marsh readings.docx")
+        with zipfile.ZipFile(download.value.path()) as document:
+            self.assertIn("Why the marsh matters.", document.read("word/document.xml").decode())
+
+        dialog.locator("[data-annotated-without] a", has_text="First of the two").click()
+        dialog.wait_for(state="hidden")
+        page.wait_for_function("(id) => location.hash === `#/works/${id}`", arg=works[1])
+
+
+class PdfDownloadTests(unittest.TestCase):
+    def test_details_and_the_toolbar_download_a_copy_with_the_details_also_for_a_reader(self) -> None:
+        import pymupdf
+
+        server, page, _context = _start(self, seed_library)
+        work_id = server.ids["work_a"]
+        library = require(server.library)
+        _api(page, "PATCH", f"/api/works/{work_id}", {"title": "Плима и осека", "year": "2019"})
+        with psycopg.connect(library.fixture_conninfo) as conn:
+            conn.execute("UPDATE prks.library_memberships SET role = 'reader'")
+        page.goto(f"{server.origin}/#/works/{work_id}")
+        page.reload()
+        a._wait_pdf_viewer(page)
+        page.locator("[data-prks-read-only]").first.wait_for()
+
+        def download() -> str:
+            dialog = page.locator("#pdf-download-modal")
+            dialog.locator("dd", has_text="Плима и осека").wait_for()
+            with page.expect_download() as got:
+                dialog.locator('button[type="submit"]').click()
+            dialog.wait_for(state="hidden")
+            self.assertEqual(got.value.suggested_filename, "Author 2019 - Плима и осека.pdf")
+            return str(got.value.path())
+
+        advanced = page.locator(".work-details-advanced")
+        advanced.locator("summary").click()
+        advanced.locator(".delete-work-btn").wait_for(state="hidden")
+        advanced.locator(".download-pdf-btn").click()
+        with pymupdf.open(download(), filetype="pdf") as copy:
+            said = copy.metadata or {}
+            self.assertEqual(said["title"], "Плима и осека")
+            self.assertTrue(said["producer"].startswith("PRKS "))
+        page.wait_for_function("() => document.activeElement?.classList.contains('download-pdf-btn')")
+
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.reload()
+        a._wait_pdf_viewer(page)
+        bar = page.locator(".prks-pdf-toolbar")
+        bar.locator('button[aria-label="Download PDF"]').click()
+        download()
+        self.assertLessEqual(*bar.evaluate("(bar) => [bar.scrollWidth, bar.clientWidth]"))
+
+        with psycopg.connect(library.fixture_conninfo) as conn:
+            conn.execute("UPDATE prks.library_memberships SET role = 'owner'")
+        page.reload()
+        a._wait_pdf_viewer(page)
+        more = bar.locator('button[title="More tools"]')
+        more.click()
+        bar.locator('[role="menu"] button[aria-label="Download PDF"]').click()
+        download()
+        page.wait_for_function("() => document.activeElement?.title === 'More tools'")
 
 
 class PdfReplacedBytesTests(unittest.TestCase):
