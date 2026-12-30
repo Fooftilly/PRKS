@@ -8356,7 +8356,7 @@ export interface components {
              * Base
              * @description The pages as the client shows them.
              */
-            base: components["schemas"]["PageArrangement"][];
+            base: components["schemas"]["ShownPage"][];
             /**
              * Pages
              * @description The pages in their new order. A page of ``base`` that is not here is deleted with its file.
@@ -10645,6 +10645,21 @@ export interface components {
              */
             storage: "choosable" | "fixed" | "restart_required";
         };
+        ShownPage: {
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Changed
+             * @description As the page had it. A page that is deleted needs it: a change that the client did not show keeps the page.
+             * @default null
+             */
+            changed?: number | null;
+            /**
+             * Turn
+             * @enum {integer}
+             */
+            turn: 0 | 90 | 180 | 270;
+        };
         SignedIn: {
             /** @description The account's notices before this sign-in. */
             notices: components["schemas"]["AccountNotices"];
@@ -12713,6 +12728,7 @@ export type SetupPasskeyRequest = components['schemas']['SetupPasskeyRequest'];
 export type SetupRefusal = components['schemas']['SetupRefusal'];
 export type SetupRequest = components['schemas']['SetupRequest'];
 export type SetupState = components['schemas']['SetupState'];
+export type ShownPage = components['schemas']['ShownPage'];
 export type SignedIn = components['schemas']['SignedIn'];
 export type SignedOut = components['schemas']['SignedOut'];
 export type SourceAuthor = components['schemas']['SourceAuthor'];

@@ -119,7 +119,7 @@ describe('the page of a source of pictures', () => {
     await press(pane, '[data-turn-left]')
     expect(drop.mock.calls).toEqual([['work', pane.props('workId'), { refill: true }]])
     expect(arranged()).toEqual([{
-      base: ['A', 'B', 'C'].map((id) => ({ asset_id: id, turn: 0 })),
+      base: ['A', 'B', 'C'].map((id) => ({ asset_id: id, turn: 0, changed: expect.any(Number) as number })),
       pages: [{ asset_id: 'A', turn: 270 }, { asset_id: 'B', turn: 0 }, { asset_id: 'C', turn: 0 }],
     }])
     expect(view.turn).toHaveBeenLastCalledWith(270)
@@ -441,6 +441,22 @@ describe('marked regions', () => {
     expect(say).toHaveBeenCalledWith('Somebody deleted the region. PRKS opened its page.', 'region on page 2 is not in this file')
   })
 
+  it('waits for the picture of the page before it shows the region of a link', async () => {
+    const pane = await open([page('A'), page('B', { turn: 90, regions: [region('B')] })])
+    let reply = (_: Response) => undefined as void
+    answer = ({ path }) => (path === '/api/assets/B/picture' ? new Promise<Response>((resolve) => { reply = resolve }) as never : null)
+    await press(pane, '[data-page="B"]')
+    await press(pane, '[data-region]')
+    await placed()
+    await new Promise(requestAnimationFrame)
+    expect([view.show.mock.calls.length, pane.find('[data-region-shape]').exists()]).toEqual([0, false])
+    reply(json({ width: 1800, height: 2400, tile: 512, levels: 4, frames: 1, has_place: false }))
+    await flushPromises()
+    await placed()
+    await new Promise(requestAnimationFrame)
+    expect(view.show).toHaveBeenCalledTimes(1)
+  })
+
   it('gives a Reader the regions without a change', async () => {
     readOnly.value = true
     const pane = await open([page('A', { regions: [region('A', { comment: 'Seal' })], transcription_revision: 0 })])
@@ -549,6 +565,14 @@ describe('the transcription', () => {
     const pane = await open([page('A', { transcription_revision: 1 }), page('B', { transcription_revision: 2 })], { found: ['first captain', 'first'] })
     expect(now(pane)).toBe('B')
     expect(pane.get('[data-transcription] mark').text()).toBe('first')
+  })
+
+  it('opens the page with a word that starts as the search, and with the words of a phrase in their order', async () => {
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'The cart of the list, the first', 1], ['B', 'An artist wrote the first list', 1]) : null)
+    const pages = [page('A', { transcription_revision: 1 }), page('B', { transcription_revision: 1 })]
+    const word = await open(pages, { found: ['art'] })
+    expect([now(word), word.findAll('mark').map((one) => one.text())]).toEqual(['B', ['artist']])
+    expect(now(await open(pages, { found: ['first list', 'list'] }))).toBe('B')
   })
 
   it('reads a text that another pane saved before it is changed', async () => {
