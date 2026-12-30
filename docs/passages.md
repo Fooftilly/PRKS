@@ -145,9 +145,10 @@ quote and the place of the Passage beside it. The pages are filled in from
 the captured labels and stay editable. An Argument has a Passage at most
 once; it MAY cite one Work at different pages.
 
-A source that names a waiting capture waits for `CREATE_PASSAGE`. When the
-researcher deletes a capture that was never sent, the source keeps its Work
-and pages and waits for nothing. `DELETE_PASSAGE` waits for each queued source
+A source that names a waiting capture waits for `CREATE_PASSAGE`. Such a
+capture is sent even when the researcher deletes it first: only the server
+can name the Version that the pages belong to. A source that loses its
+Passage keeps its Work, its pages and that Version. `DELETE_PASSAGE` waits for each queued source
 list that names the Passage or takes it out, because the delete advances
 the revision of that list on the server.
 

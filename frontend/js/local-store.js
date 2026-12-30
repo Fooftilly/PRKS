@@ -5472,38 +5472,9 @@
             return Array.isArray(held) ? held : [];
         }
 
-        /** Takes a Passage out of the citation lists that were never sent, so none of them needs it.
-         * @param {PrksStoreRequest} request
-         * @param {PrksStoredOperation[]} rows
-         * @param {string} passageId
-         * @returns {Promise<PrksStoredOperation[]>} the queue as it is then
-         */
-        async function releaseCitedPassage(request, rows, passageId) {
-            const creation = rows.find(row => row.operation === 'CREATE_PASSAGE' && row.entity_id === passageId);
-            /** @type {PrksStoredOperation[]} */
-            const out = [];
-            for (const row of rows) {
-                const cited = (row.operation === 'CREATE_ARGUMENT' || row.operation === 'SET_ARGUMENT_SOURCES') &&
-                    row.status === STATUS_PENDING && !row.attempt_count && row.payload.sources;
-                if (!Array.isArray(cited) || !cited.some((/** @type {unknown} */ s) => argumentSourceRow(s).passage_id === passageId)) { out.push(row); continue; }
-                const next = Object.assign({}, row, {
-                    payload: Object.assign({}, row.payload,
-                        { sources: argumentSourcesWithoutPassages(cited, id => id === passageId) }),
-                    depends_on: (row.depends_on || []).filter(id => !creation || id !== creation.op_id),
-                });
-                if (row.operation === 'SET_ARGUMENT_SOURCES') {
-                    next.local_context = Object.assign({}, row.local_context,
-                        { replaced_passages: replacedPassages(row).concat(passageId) });
-                }
-                await request(STORE_OPERATIONS, s => s.put(next));
-                out.push(next);
-            }
-            return out;
-        }
-
         /**
          * Delete a Passage, cancelling what was never sent. Resolves null when
-         * the capture itself was never sent.
+         * the capture itself was never sent and no Argument cites it.
          * @param {unknown} passageId
          * @param {unknown} [context] `{work_id, label}`
          * @returns {Promise<PrksStoredOperation | null>}
@@ -5516,13 +5487,11 @@
             const shown = Object.assign({ work_id: src.work_id }, deleteContext(src.label));
             return runIntent(
                 async (request, setResult) => {
-                    const queued = await request(STORE_OPERATIONS, s => s.getAll());
-                    assertWorkIsNotBeingDeleted(queued, shown.work_id, 'changed');
-                    const already = operationsNamingPassage(queued, passageId)
-                        .find(row => row.operation === 'DELETE_PASSAGE');
-                    if (already) { setResult(already); return; }
-                    const rows = await releaseCitedPassage(request, queued, passageId);
+                    const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    assertWorkIsNotBeingDeleted(rows, shown.work_id, 'changed');
                     const mine = operationsNamingPassage(rows, passageId);
+                    const already = mine.find(row => row.operation === 'DELETE_PASSAGE');
+                    if (already) { setResult(already); return; }
                     const neverSent = (/** @type {PrksStoredOperation} */ row) =>
                         row.status === STATUS_PENDING && !row.attempt_count;
                     /* A correction names the Passage; the server refuses one that names a Passage it no longer holds. */
@@ -5533,7 +5502,10 @@
                     /* Project links that wait for the capture go with it. */
                     const doomed = creation ? mine.concat(unresolvedDependentClosure(rows, creation.op_id)
                         .filter(row => mine.indexOf(row) === -1)) : mine;
-                    if (creation && doomed.every(neverSent) && !corrections.length) {
+                    /* A citation keeps its pages and their Version, which only the server
+                     * can name: the capture is sent, and its deletion follows the list. */
+                    const cited = doomed.some(row => row.entity_type === 'argument');
+                    if (creation && doomed.every(neverSent) && !corrections.length && !cited) {
                         for (const row of doomed) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         for (const row of keptAnnotationWrites(rows, creation)) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));

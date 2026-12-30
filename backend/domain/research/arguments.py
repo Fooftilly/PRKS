@@ -642,8 +642,10 @@ def _pin(scope: LibraryScope, argument_id: str, cleaned: list[tuple[str, str, Op
          held: Held) -> list[Citation]:
     """The Version of each entry of a legacy list (§8.5); refuses one it cannot name."""
     stored: dict[tuple[str, str], list[Optional[str]]] = {}
+    quoted = {passage_id for _work, _pages, passage_id in cleaned}
     for citation in _citations(scope, argument_id):
-        if citation.passage_id is None:
+        # A citation that loses its Passage keeps the Version of its pages.
+        if citation.passage_id is None or citation.passage_id not in quoted:
             stored.setdefault((citation.work_id, citation.pages), []).append(citation.manifestation_id)
     versions = {str(row["work_id"]): (int(row["n"]), str(row["only_id"]))
                 for row in scope.execute(_VERSIONS_SQL, {"ids": sorted({entry[0] for entry in cleaned})})}
