@@ -134,6 +134,7 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_keyboard_navigation",
     "tests.e2e.test_progress_route_surface",
     "tests.e2e.test_publishers_route_surface",
+    "tests.e2e.test_search_bangs",
     "tests.e2e.test_search_opens_at_match",
     "tests.e2e.test_places_in_notes",
     "tests.e2e.test_search_saved_views_route_surface",

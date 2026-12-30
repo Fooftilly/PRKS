@@ -21220,6 +21220,8 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
         read = page.locator("#prks-api-docs .opblock-get").first
         read.locator(".opblock-summary").click()
         read.locator(".try-out__btn").wait_for()
+        # The page renders only the operations near the view, and an open one pushes the next out of it.
+        read.locator(".opblock-summary").click()
         write = page.locator("#prks-api-docs .opblock-post").first
         write.locator(".opblock-summary").click()
         write.locator(".opblock-section-header").first.wait_for()

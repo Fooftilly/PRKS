@@ -97,6 +97,8 @@ export interface PrksPdfViewerOptions {
     onToolbarResize?: (toolbar: HTMLElement) => void;
     /** Toolbar control. The host owns the page numbering editor. */
     onPageLabelsRequest?: (info: { pageNumber: number; pageCount: number }) => void;
+    /** Toolbar control. The host makes the file; `from` is the control to give the focus back to. */
+    onDownloadRequest?: (from: HTMLElement) => void;
     onError?: (error: Error) => void;
 }
 

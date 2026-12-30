@@ -1,8 +1,8 @@
 """Authoritative research-note markup parser.
 
 Recognizes explicit [[concept:Name]], [[concept-encoded:URIComponent(Name)]]
-and [[argument:A-ID|Label]] references, and [[title]], [[work:W-ID|Title]] and
-[[person:P-ID|Name]] links, outside fenced/inline code and escaped
+and [[argument:A-ID|Label]] references, and [[title]], [[work:W-ID|Title]],
+[[person:P-ID|Name]] and [[note:N-ID|Title]] links, outside fenced/inline code and escaped
 \\[[ sequences. The encoded spelling is unambiguous for embedded delimiters;
 legacy Concept names (including literal backslashes) are never reinterpreted.
 
@@ -52,11 +52,11 @@ class ArgumentRef:
 
 @dataclass(frozen=True)
 class RecordLink:
-    """``[[target]]`` or ``[[target|label]]``: the id of a Work or a Person, or a lower-case name."""
+    """``[[target]]`` or ``[[target|label]]``: the id of a Work, a Person or a Note, or a lower-case name."""
 
     start: int
     end: int
-    kind: Literal["work", "person", "name"]
+    kind: Literal["work", "person", "note", "name"]
     target: str
 
 
@@ -276,7 +276,8 @@ def _find_fence_close(text: str, start: int, ch: str, flen: int) -> int:
 
 _OTHER_MARKER = re.compile(r"(?:concept|concept-encoded|argument|pdf):", re.IGNORECASE)
 # After the ``#`` stands a place in the file, such as ``page=12``.
-_RECORD_ID = re.compile(r"(work|person):([WP]-[0-9A-Za-z-]{1,64})(?:#.*)?")
+_RECORD_ID = re.compile(r"(work|person|note):([WPN]-[0-9A-Za-z-]{1,64})(?:#.*)?")
+_RECORD_KINDS: Dict[str, Literal["work", "person", "note"]] = {"work": "work", "person": "person", "note": "note"}
 
 
 def _try_record_link(scan: _Scan, bracket: _NextOccurrence, opener: _NextOccurrence, start: int) -> Optional[RecordLink]:
@@ -294,7 +295,7 @@ def _try_record_link(scan: _Scan, bracket: _NextOccurrence, opener: _NextOccurre
     target = inner.partition("|")[0].strip()
     record = _RECORD_ID.fullmatch(target)
     if record:
-        return RecordLink(start, end, "work" if record[1] == "work" else "person", record[2])
+        return RecordLink(start, end, _RECORD_KINDS[record[1]], record[2])
     return RecordLink(start, end, "name", target.lower()) if target else None
 
 

@@ -51,6 +51,7 @@ from tests.e2e.fixtures import (
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from backend.storage.config import StorageConfig
 from tests.acting_context import current_context
+from tests.narrowing import require
 
 GRAPH_CORE = "research-graph-core"
 
@@ -1090,6 +1091,59 @@ class MetadataImportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PdfDownloadTests(unittest.TestCase):
+    def test_details_and_the_toolbar_download_a_copy_with_the_details_also_for_a_reader(self) -> None:
+        import pymupdf
+
+        server, page, _context = _start(self, seed_library)
+        work_id = server.ids["work_a"]
+        library = require(server.library)
+        _api(page, "PATCH", f"/api/works/{work_id}", {"title": "Плима и осека", "year": "2019"})
+        with psycopg.connect(library.fixture_conninfo) as conn:
+            conn.execute("UPDATE prks.library_memberships SET role = 'reader'")
+        page.goto(f"{server.origin}/#/works/{work_id}")
+        page.reload()
+        a._wait_pdf_viewer(page)
+        page.locator("[data-prks-read-only]").first.wait_for()
+
+        def download() -> str:
+            dialog = page.locator("#pdf-download-modal")
+            dialog.locator("dd", has_text="Плима и осека").wait_for()
+            with page.expect_download() as got:
+                dialog.locator('button[type="submit"]').click()
+            dialog.wait_for(state="hidden")
+            self.assertEqual(got.value.suggested_filename, "Author 2019 - Плима и осека.pdf")
+            return str(got.value.path())
+
+        advanced = page.locator(".work-details-advanced")
+        advanced.locator("summary").click()
+        advanced.locator(".delete-work-btn").wait_for(state="hidden")
+        advanced.locator(".download-pdf-btn").click()
+        with pymupdf.open(download(), filetype="pdf") as copy:
+            said = copy.metadata or {}
+            self.assertEqual(said["title"], "Плима и осека")
+            self.assertTrue(said["producer"].startswith("PRKS "))
+        page.wait_for_function("() => document.activeElement?.classList.contains('download-pdf-btn')")
+
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.reload()
+        a._wait_pdf_viewer(page)
+        bar = page.locator(".prks-pdf-toolbar")
+        bar.locator('button[aria-label="Download PDF"]').click()
+        download()
+        self.assertLessEqual(*bar.evaluate("(bar) => [bar.scrollWidth, bar.clientWidth]"))
+
+        with psycopg.connect(library.fixture_conninfo) as conn:
+            conn.execute("UPDATE prks.library_memberships SET role = 'owner'")
+        page.reload()
+        a._wait_pdf_viewer(page)
+        more = bar.locator('button[title="More tools"]')
+        more.click()
+        bar.locator('[role="menu"] button[aria-label="Download PDF"]').click()
+        download()
+        page.wait_for_function("() => document.activeElement?.title === 'More tools'")
 
 
 class PdfReplacedBytesTests(unittest.TestCase):
