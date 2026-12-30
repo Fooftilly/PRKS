@@ -25,6 +25,21 @@ class EntryTestCase(unittest.TestCase):
         return text
 
 
+class PaperCopyTests(EntryTestCase):
+    def test_library_says_where_the_copy_is_and_until_when(self) -> None:
+        for work, line in (
+            ({"copy_kind": "paper", "copy_place": "Home, shelf 3 & 4"}, r"  library = {Home, shelf 3 \& 4},"),
+            ({"copy_kind": "paper", "copy_place": "City", "borrowed_until": "2027-01-20"},
+             "  library = {City, borrowed until 2027-01-20},"),
+            ({"copy_kind": "paper", "borrowed_until": "2027-01-20"}, "  library = {borrowed until 2027-01-20},"),
+        ):
+            with self.subTest(work=work):
+                self.assertEqual(field_lines(self.entry(work), "library"), [line])
+                self.assertEqual(field_lines(self.entry(work, {"library": False}), "library"), [])
+        for work in ({}, {"copy_kind": "paper"}, {"copy_kind": "", "copy_place": "Left over"}):
+            self.assertEqual(field_lines(self.entry(work), "library"), [], work)
+
+
 class DoiTests(EntryTestCase):
     def test_a_valid_doi_is_written_unchanged(self) -> None:
         for stored, doi in (

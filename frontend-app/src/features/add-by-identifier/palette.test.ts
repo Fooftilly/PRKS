@@ -138,7 +138,7 @@ describe('Search or jump by DOI or ISBN', () => {
     expect(rows.status()).toContain('PRKS has no connection')
     await rows.run('by-hand', close)
     expect(openModal).toHaveBeenCalledWith('work-modal')
-    expect(takeStart()).toBe(DOI)
+    expect(takeStart()).toEqual({ kind: 'reference', identifier: DOI })
   })
 
   it('drops an answer for a text that changed', async () => {

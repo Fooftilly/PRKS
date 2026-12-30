@@ -1,7 +1,7 @@
 """Search HTTP controller (PG-C3 #642).
 
 ``GET /api/search``: ``?q=`` keyword search, ``?tag=`` the Tag filter,
-``?author=`` and ``?publisher=`` filters, and ``?any=1`` to OR one term
+``?author=``, ``?publisher=``, ``?copy_kind=`` and ``?copy_place=`` filters, and ``?any=1`` to OR one term
 across them and add the Works whose PDF text matches ``q``. The answer is a
 JSON array of Work summaries (``200``, no ETag), each with ``matches``: the
 fields other than title and credits that hold a word of ``q``.
@@ -38,8 +38,9 @@ def search(req: Request) -> Response:
             *req.actor,
             q=req.query_value("q"),
             tag=req.query_value("tag"),
-            author=req.query_value("author"),
-            publisher=req.query_value("publisher"),
+            filters=search_commands.Filters(author=req.query_value("author"), publisher=req.query_value("publisher"),
+                                            copy_kind=req.query_value("copy_kind"),
+                                            copy_place=req.query_value("copy_place")),
             any_mode=req.query_value("any") in _ANY_ON,
         )
     except queries.QueryRefused as refused:
@@ -71,9 +72,11 @@ ROUTES = (
                              "``!j`` journal, ``!t`` tag, ``!n`` notes, ``!pdf`` text of the PDF, ``!s`` status, "
                              "``!type`` document type."), _filter("tag", "A Tag name."),
                 _filter("author", "An author name."), _filter("publisher", "A publisher name."),
+                _filter("copy_kind", "``paper``: only the Works with a copy on paper."),
+                _filter("copy_place", "Where the paper copy is. Ignored without ``copy_kind``."),
                 Param("any", schema={"type": "string"},
                       description="``1``, ``true`` or ``yes``: OR one term across the filters and add "
-                                  "the Works whose PDF text matches ``q`` and the author and publisher "
+                                  "the Works whose PDF text matches ``q`` and the "
                                   "filters. Ignored with ``tag``: the Tag filter wins.")))),
     route("POST", "/api/works/reindex-pdf-text", reindex_pdf_text, outcome=Outcome.UNPROTECTED, contract=Operation(
         "queuePdfTextRebuild", "Queue the rebuild of the PDF text index", "works",

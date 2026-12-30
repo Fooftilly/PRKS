@@ -17,6 +17,7 @@ import WorkCiteButtons from '../citations/WorkCiteButtons.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import WorkTagList from './WorkTagList.vue'
 import WorkCitation from '../citations/WorkCitation.vue'
+import { paperSearchHref } from './paper-copy'
 import { workPanelBibFields, type WorkPanelReadModel } from './panel-read'
 
 const props = defineProps<{
@@ -134,6 +135,7 @@ function publisherHref(value: string): string {
       <a v-if="field.field === 'publisher'" class="route-sidebar__link" :href="publisherHref(field.value)">{{
         field.value
       }}</a>
+      <a v-else-if="field.field === 'copy_kind'" class="route-sidebar__link" :href="paperSearchHref(model.display.paperPlace)">{{ field.value }}</a>
       <template v-else>{{ field.value }}</template>
     </p>
   </Teleport>

@@ -12,7 +12,7 @@ afterEach(() => {
   delete window.prksReportClientError
 })
 
-const SEARCH = { mode: 'all', q: 'x', tag: '', author: '', publisher: '' } as const
+const SEARCH = { mode: 'all', q: 'x', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' } as const
 function view(id: string, name: string): SavedView {
   return { id, name, search: { ...SEARCH }, revision: 0, created_at: null, updated_at: null }
 }

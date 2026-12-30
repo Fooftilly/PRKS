@@ -55,7 +55,7 @@ describe('PrksRouteInstance', () => {
     const search: PrksRouteInstance = {
       name: 'search',
       canonicalHash: '#/search?q=adorno',
-      params: { q: 'adorno', tag: '', author: '', publisher: '', any: false },
+      params: { q: 'adorno', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '', any: false },
       ownsMainShell: true,
       generation: 1,
     }

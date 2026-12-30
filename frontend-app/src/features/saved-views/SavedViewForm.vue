@@ -384,6 +384,24 @@ defineExpose({ title })
         >
       </PrksField>
     </div>
+    <div v-show="draft.mode !== 'all'" id="saved-view-field-paper-wrap">
+      <label class="saved-view-paper">
+        <input id="saved-view-paper" v-model="draft.onPaper" type="checkbox" :disabled="createFixed">
+        {{ t('search.onPaper') }}
+      </label>
+      <PrksField v-if="draft.onPaper" v-slot="{ labelledBy, describedBy }" :label="t('search.place')" for-id="saved-view-place">
+        <input
+          id="saved-view-place"
+          v-model="draft.place"
+          :readonly="createFixed"
+          type="text"
+          maxlength="200"
+          autocomplete="off"
+          :aria-labelledby="labelledBy"
+          :aria-describedby="describedBy"
+        >
+      </PrksField>
+    </div>
   </div>
   <Teleport defer to="#saved-view-modal-footer">
     <PrksButton

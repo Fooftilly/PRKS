@@ -8,7 +8,11 @@ import { saveNewFile } from './new-file/save'
 import { deleteProcessingItem, getProcessingItem, uploadProcessingItem, type ProcessingItemPdf } from '../../api/processing-items'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import { PrksApiError } from '../../api/http'
-import { startNewFileWith } from '../add-by-identifier/start'
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { createPrksQueryClient } from '../../query/client'
+import { readCopyPlaces } from '../../api/copy-places'
+import { openCamera, readIsbn, ScanError } from '../scan/reader'
+import { startNewFileOnPaper, startNewFileWith } from '../add-by-identifier/start'
 import { lookupMetadata } from '../../api/metadata-lookup'
 import { findAlikeWorks } from '../../api/works-alike'
 import { alikeOfAdded } from '../alike/added'
@@ -17,6 +21,8 @@ vi.mock('./new-file/save', { spy: true })
 vi.mock('../../api/processing-items', { spy: true })
 vi.mock('../../api/metadata-lookup', { spy: true })
 vi.mock('../../api/works-alike', { spy: true })
+vi.mock('../../api/copy-places', { spy: true })
+vi.mock('../scan/reader', { spy: true })
 
 const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T
 
@@ -34,7 +40,9 @@ beforeEach(() => {
   vi.mocked(findAlikeWorks).mockReset().mockResolvedValue([])
   vi.stubGlobal('fetchPersons', async () => [])
   vi.stubGlobal('fetchFolders', async () => [{ id: 'coast', title: 'Coast' }])
-  const wrapper = mount(CreateFormsHost, { attachTo: document.body })
+  const wrapper = mount(CreateFormsHost, {
+    attachTo: document.body, global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
+  })
   unmount = () => wrapper.unmount()
 })
 
@@ -557,5 +565,100 @@ describe('New File by DOI or ISBN', () => {
     open()
     await flushPromises()
     expect([byId('work-identifier').value, byId('work-source-kind').value]).toEqual(['', 'pdf'])
+  })
+})
+
+describe('New File on paper', () => {
+  const FOUND = {
+    kind: 'isbn', value: '9780195117899', service: { name: 'Open Library', host: 'openlibrary.org' },
+    fields: { title: 'Harbour atlas', author_text: 'Marin, Ana', year: '1998', publisher: 'Coast', isbn: '9780195117899' },
+  }
+  const type = (id: string, value: string) => {
+    byId(id).value = value
+    byId(id).dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const create = vi.fn(async (_fields: unknown, _options: unknown) => ({ create: { entity_id: 'W-1' } }))
+  const scanButton = () => document.querySelector<HTMLElement>('[data-scan-barcode]')
+
+  beforeEach(async () => {
+    vi.stubGlobal('prksGenerateEntityId', () => 'P-NEW')
+    vi.stubGlobal('prksParsePublishedDateInput', (raw: string) => (raw === '12/01/2027' ? '2027-01-12' : ''))
+    vi.stubGlobal('prksCreateWorkDurably', create)
+    vi.stubGlobal('prksNavigate', vi.fn())
+    vi.mocked(lookupMetadata).mockReset().mockResolvedValue(FOUND as never)
+    vi.mocked(readCopyPlaces).mockReset().mockResolvedValue(['Home, shelf 3', 'City library'])
+    vi.mocked(openCamera).mockReset().mockResolvedValue({ getTracks: () => [] } as never)
+    vi.mocked(readIsbn).mockReset().mockResolvedValue('9780195117899')
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+    create.mockClear()
+    startNewFileOnPaper()
+    open()
+    await flushPromises()
+  })
+
+  afterEach(async () => {
+    hideDialogs()
+    dialogsClosed()
+    await flushPromises()
+  })
+
+  it('looks the scanned book up, and saves it with its place and the day it goes back', async () => {
+    scanButton()!.click()
+    await flushPromises()
+    expect(lookupMetadata).toHaveBeenCalledExactlyOnceWith('isbn', '9780195117899', expect.anything())
+    expect(document.querySelector('[data-isbn-scanner]')).toBeNull()
+    document.querySelector<HTMLElement>('[data-place-suggestion]')!.click()
+    type('work-borrowed-until', '12/01/2027')
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(create.mock.calls[0][0]).toMatchObject({
+      title: 'Harbour atlas', doc_type: 'book', isbn: '9780195117899', source: null,
+      copy_kind: 'paper', copy_place: 'Home, shelf 3', borrowed_until: '2027-01-12',
+    })
+  })
+
+  it('turns the camera off when the dialog closes', async () => {
+    const stop = vi.fn()
+    vi.mocked(openCamera).mockResolvedValue({ getTracks: () => [{ stop }] } as never)
+    let scanned = (_isbn: string | null) => {}
+    vi.mocked(readIsbn).mockReturnValue(new Promise(resolve => { scanned = resolve }))
+    scanButton()!.click()
+    await flushPromises()
+    expect(stop).not.toHaveBeenCalled()
+    hideDialogs()
+    dialogsClosed()
+    await flushPromises()
+    expect(stop).toHaveBeenCalled()
+    scanned('9780195117899')
+    await flushPromises()
+    expect(lookupMetadata).not.toHaveBeenCalled()
+  })
+
+  it('takes a typed book when the camera is refused', async () => {
+    vi.mocked(openCamera).mockRejectedValue(new ScanError('denied'))
+    scanButton()!.click()
+    await flushPromises()
+    expect(document.querySelector('[data-scan-problem="denied"]')?.textContent).toContain('Type the number')
+    type('work-title', 'Harbour atlas')
+    type('work-borrowed-until', 'soon')
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(byId('work-borrowed-until-error').textContent).toBe('Use dd/mm/yyyy.')
+    expect(create).not.toHaveBeenCalled()
+    type('work-borrowed-until', '')
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(create.mock.calls[0][0]).toMatchObject({ title: 'Harbour atlas', doc_type: 'book', copy_kind: 'paper', copy_place: '', borrowed_until: '' })
+  })
+
+  it('saves no paper copy after the source changed', async () => {
+    type('work-copy-place', 'Home')
+    document.querySelector<HTMLElement>('[data-kind="reference"]')!.click()
+    await nextTick()
+    type('work-title', 'Harbour atlas')
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(create.mock.calls[0][0]).toMatchObject({ doc_type: 'article' })
+    expect(create.mock.calls[0][0]).not.toHaveProperty('copy_kind')
   })
 })

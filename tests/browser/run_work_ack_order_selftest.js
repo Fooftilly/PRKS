@@ -237,7 +237,7 @@ async function workPlacementRestored() {
     require('../../frontend/js/work-lifecycle-state.js');
     const { loadFrontendFunctions } = require('./lib/top_level_function.js');
     loadFrontendFunctions('js/app.js', ['prksPlacePendingWork', 'prksPlaceOpenWorks',
-        'prksShowPendingWorkPlacement', 'prksRestoreWorkPlacement', 'prksSettleWorkPlacement']);
+        'prksShowPendingWorkPlacement', 'prksRestoreWorkPlacement', 'prksShowCreatedWork', 'prksSettleWorkPlacement', 'initPrksWorkPlacementSettle']);
     globalThis.prksPlacementReads = new Map();
     globalThis.prksClearWorkPlaylistStatus = () => {};
     const move = (part, to, sequence) => ({ op_id: part + to, operation: 'SET_WORK_' + part.toUpperCase(),
@@ -315,8 +315,46 @@ async function workPlacementRestored() {
     assert.equal(page.entity.playlist_id, 'P1');
     assert.equal(globalThis.prksPlacementReads.size, 0);
 
+    /* The names of a created Work come with its acknowledgement; a Playlist acknowledged meanwhile is newer. */
     queueOf([]);
     await refreshPending();
+    page.entity = { id: 'W', title: 'Typed', folder_id: null, playlist_id: null, roles: [{ person_id: 'P' }] };
+    void globalThis.prksShowCreatedWork('W');
+    page.entity = { ...page.entity, playlist_id: 'P2', playlist_title: 'Next' };
+    await globalThis.prksSettleWorkPlacement(move('playlist', 'P2', 1), false);
+    await answer({ ...stored, roles: [{ id: 'P', last_name: 'Marin' }] });
+    assert.deepEqual(page.entity, { ...stored, title: 'Typed', playlist_id: 'P2', playlist_title: 'Next',
+        roles: [{ id: 'P', last_name: 'Marin' }] });
+    assert.equal(globalThis.prksPlacementReads.size, 0);
+
+    /* The page is loaded again, or gets a newer answer, while the created Work is read. */
+    for (const generation of [1, 2]) {
+        page.generation = 1;
+        page.entity = { id: 'W', title: 'Paper', folder_id: 'F1', folder_title: null, roles: [] };
+        void globalThis.prksShowCreatedWork('W');
+        const newer = { ...stored, folder_id: 'F2', folder_title: 'Later', roles: [{ id: 'Q' }] };
+        page.generation = generation;
+        page.entity = newer;
+        await answer({ ...stored, roles: [{ id: 'P' }] });
+        assert.equal(page.entity.folder_id, 'F2');
+        assert.deepEqual(page.entity.roles, [{ id: 'Q' }]);
+    }
+
+    /* A person linked while the created Work is read is not lost to that older answer. */
+    let settle;
+    globalThis.window = globalThis.window || globalThis;
+    globalThis.prksSync.subscribe = listener => { settle = listener; };
+    globalThis.initPrksWorkPlacementSettle();
+    settle({ acknowledged: true, op: { operation: 'CREATE_WORK', entity_id: 'W' } });
+    const linked = [{ id: 'P', last_name: 'Marin' }, { id: 'Q', last_name: 'Kos' }];
+    page.entity = { ...page.entity, roles: linked };
+    settle({ acknowledged: true, op: { operation: 'ADD_WORK_PERSON_ROLE', entity_id: 'W' } });
+    await answer({ ...stored, roles: [linked[0]] });
+    assert.deepEqual(page.entity.roles, linked);
+    await answer({ ...stored, roles: linked });
+    assert.deepEqual(page.entity.roles, linked);
+    assert.equal(globalThis.prksPlacementReads.size, 0);
+    delete globalThis.window.__prksWorkPlacementSettleBound;
     for (const name of ['prksSync', 'prksForEachLiveTabContext', 'prksPlacementReads', 'prksClearWorkPlaylistStatus']) {
         delete globalThis[name];
     }

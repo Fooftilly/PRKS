@@ -201,6 +201,7 @@ const PRKS_BIBTEX_EXPORT_FIELD_DEFS = [
     ['number', 'Issue (number)'],
     ['pages', 'Pages'],
     ['isbn', 'ISBN'],
+    ['library', 'Place of the paper copy (library)'],
     ['doi', 'DOI'],
     ['url', 'URL and access date'],
     ['abstract', 'Abstract'],
@@ -506,7 +507,7 @@ function prksPlaceOpenWorks(workId, place) {
     prksForEachLiveTabContext(function (ctx) {
         const held = ctx.getEntity ? ctx.getEntity('work') : null;
         if (!held || String(held.id) !== String(workId)) return;
-        const next = place(held);
+        const next = place(held, ctx);
         if (next === held) return;
         ctx.setEntity('work', next);
         if (typeof prksRefreshOwnedWorkFolder === 'function') prksRefreshOwnedWorkFolder(ctx, next);
@@ -549,6 +550,35 @@ async function prksRestoreWorkPlacement(workId, part) {
     }
 }
 
+/** Open pages of a Work this device just created show the names that only the server's answer has. */
+async function prksShowCreatedWork(workId) {
+    const run = {};
+    const parts = ['folder', 'playlist', 'roles'];
+    parts.forEach(part => prksPlacementReads.set(part + ':' + workId, run));
+    const before = new Map();
+    if (typeof prksForEachLiveTabContext === 'function') {
+        prksForEachLiveTabContext(ctx => before.set(ctx, { generation: ctx.generation, held: ctx.getEntity ? ctx.getEntity('work') : null }));
+    }
+    const read = await prksOfflineReadEntity('work', workId, '/api/works/' + encodeURIComponent(workId),
+        { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } });
+    const unchanged = parts.filter(part => prksPlacementReads.get(part + ':' + workId) === run);
+    unchanged.forEach(part => prksPlacementReads.delete(part + ':' + workId));
+    if (!read || !read.value) return;
+    const placed = prksPlacePendingWork(read.value);
+    prksPlaceOpenWorks(workId, function (held, ctx) {
+        const start = before.get(ctx);
+        /* A page that loaded, or got other values, during the read holds a newer answer. */
+        if (!start || start.generation !== ctx.generation) return held;
+        const names = {};
+        unchanged.forEach(function (part) {
+            const fields = part === 'roles' ? ['roles'] : [part + '_id', part + '_title'];
+            if (start.held && fields.some(field => held[field] !== start.held[field])) return;
+            fields.forEach(field => { names[field] = placed[field]; });
+        });
+        return Object.assign({}, held, names);
+    });
+}
+
 function initPrksWorkPlacementSettle() {
     if (window.__prksWorkPlacementSettleBound) return;
     if (typeof prksSync === 'undefined' || !prksSync || typeof prksSync.subscribe !== 'function') return;
@@ -556,6 +586,15 @@ function initPrksWorkPlacementSettle() {
     prksSync.subscribe(function (event) {
         const refused = event && (event.refused || event.undoRefused);
         const op = refused || (event && event.acknowledged && event.op);
+        if (op && !refused && op.operation === 'CREATE_WORK') {
+            void prksShowCreatedWork(String(op.entity_id)).catch(function () {});
+            return;
+        }
+        /* The people changed while the created Work is read: only a newer read has them. */
+        if (op && !refused && /_WORK_PERSON_ROLE(_CREDIT)?$/.test(op.operation)) {
+            if (prksPlacementReads.has('roles:' + op.entity_id)) void prksShowCreatedWork(String(op.entity_id)).catch(function () {});
+            return;
+        }
         if (!op || (op.operation !== 'SET_WORK_FOLDER' && op.operation !== 'SET_WORK_PLAYLIST')) return;
         void prksSettleWorkPlacement(op, !!refused).catch(function () {});
     });
@@ -2279,7 +2318,7 @@ function prksIsBrowseCardRowShape(row) {
         prksIsOptionalString(row.provider) && prksIsOptionalString(row.provider_id) &&
         prksIsOptionalString(row.year) && prksIsOptionalString(row.published_date) &&
         prksIsOptionalString(row.linked_authors) && prksIsOptionalString(row.primary_author) &&
-        prksIsOptionalString(row.primary_editor) &&
+        prksIsOptionalString(row.primary_editor) && prksIsOptionalString(row.copy_kind) &&
         prksIsOptionalNonNegativeInteger(row.thumb_page) &&
         prksIsOptionalNonNegativeInteger(row.file_size_bytes);
 }
@@ -2549,7 +2588,7 @@ function prksIsWorkCardRowShape(row) {
         prksIsOptionalString(row.status) && prksIsOptionalString(row.doc_type) && prksIsOptionalString(row.file_path) &&
         prksIsOptionalString(row.author_text) && prksIsOptionalString(row.linked_authors) &&
         prksIsOptionalString(row.primary_author) && prksIsOptionalString(row.primary_editor) &&
-        prksIsOptionalString(row.thumb_url) &&
+        prksIsOptionalString(row.thumb_url) && prksIsOptionalString(row.copy_kind) &&
         (row.file_size_bytes == null || prksIsFolderCount(row.file_size_bytes));
 }
 
@@ -4355,9 +4394,10 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const tag = route.params.tag || '';
                 const author = route.params.author || '';
                 const publisher = route.params.publisher || '';
+                const copy = { copy_kind: route.params.copy_kind || '', copy_place: route.params.copy_place || '' };
                 const any = route.params.any || '';
                 const { rows, folders, error: searchError } = await prksEffectiveSearchResults(
-                    query, tag, { author, publisher, any }, routeSignal, stale);
+                    query, tag, { author, publisher, ...copy, any }, routeSignal, stale);
                 if (stale()) return;
                 if (!internalRefresh && !searchError) {
                     const made = prksSearchQueryCodec.definitionFromRoute(route);
@@ -4368,11 +4408,13 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     tag,
                     author,
                     publisher,
+                    onPaper: copy.copy_kind === 'paper',
+                    place: copy.copy_place,
                     resultCount: searchError ? null : rows.length + folders.length,
                 });
                 titleOpts = { skipPageEnter: sameSearchWorkspace };
                 prksPresentVueRoute(ctx, contentDiv, 'search', {
-                    request: { q: query, tag, author, publisher, any, view: route.params.view || '', rev: route.params.rev || '' },
+                    request: { q: query, tag, author, publisher, ...copy, any, view: route.params.view || '', rev: route.params.rev || '' },
                     canonicalHash: route.canonicalHash,
                     rows: rows,
                     folders: folders,

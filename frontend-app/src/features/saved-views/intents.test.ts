@@ -15,7 +15,7 @@ afterEach(() => {
 const VIEW: SavedView = {
   id: 'SV-1',
   name: 'Critical theory',
-  search: { mode: 'all', q: 'x', tag: '', author: '', publisher: '' },
+  search: { mode: 'all', q: 'x', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' },
   revision: 3,
   created_at: '2026-10-03 10:00:00',
   updated_at: '2026-10-03 10:00:00',

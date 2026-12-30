@@ -9,6 +9,7 @@ import PrksIconButton from '../../components/PrksIconButton.vue'
 import { isWorkStatus, WORK_STATUSES } from '../../domain/work-status'
 import { LOOKUP_FIELDS, type LookupField } from '../../api/metadata-lookup'
 import MetadataLookup from './MetadataLookup.vue'
+import PlaceSuggestions from './PlaceSuggestions.vue'
 import CitationStyleChoices from '../citations/CitationStyleChoices.vue'
 import { loadImportedStyles } from '../citations/styles'
 import { workMetaGroupFields, type WorkMetaDraft, type WorkMetaField } from './metadata-draft'
@@ -136,6 +137,16 @@ const editsSaveDisabled = computed(() => ['identity', 'status', 'bib'].every(sav
 
 function setField(field: WorkMetaField, value: string): void {
   emit('updateField', field, value)
+}
+
+const onPaper = computed(() => props.draft.copy_kind === 'paper')
+
+/** Without the paper copy its place and date say nothing, so they go with it. */
+function setPaper(on: boolean): void {
+  setField('copy_kind', on ? 'paper' : '')
+  if (on) return
+  setField('copy_place', '')
+  setField('borrowed_until', '')
 }
 
 const lookupAccepts = computed(() => LOOKUP_FIELDS.filter((field) => !fieldOff(field)))
@@ -623,6 +634,35 @@ watch(() => props.draft.doc_type, () => {
         @blur="onBlur('thumb_page')"
       >
       </PrksField>
+
+      <label class="work-paper">
+        <input
+          id="meta-copy-kind" type="checkbox" data-prks-work-field="copy_kind" :checked="onPaper"
+          :disabled="fieldOff('copy_kind')" :title="fieldTitle('copy_kind')"
+          @change="setPaper(($event.target as HTMLInputElement).checked)" @focus="onFocus('copy_kind')" @blur="onBlur('copy_kind')"
+        >
+        {{ t('work.paper.onPaper') }}
+      </label>
+      <template v-if="onPaper">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.paper.place')" for-id="meta-copy-place">
+          <input
+            id="meta-copy-place" type="text" maxlength="200" data-prks-work-field="copy_place" autocomplete="off"
+            :placeholder="t('work.paper.placePlaceholder')" :value="draft.copy_place" :disabled="fieldOff('copy_place')"
+            :title="fieldTitle('copy_place')" :aria-labelledby="labelledBy" :aria-describedby="describedBy"
+            @input="onInput('copy_place', $event)" @focus="onFocus('copy_place')" @blur="onBlur('copy_place')"
+          >
+          <PlaceSuggestions :typed="draft.copy_place" :disabled="fieldOff('copy_place')" @pick="setField('copy_place', $event)" />
+        </PrksField>
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.paper.borrowedUntil')" for-id="meta-borrowed-until" :help="t('work.paper.borrowedHelp')" :error="errorText('borrowed_until')">
+          <input
+            id="meta-borrowed-until" type="text" data-prks-work-field="borrowed_until" autocomplete="off"
+            :placeholder="t('work.meta.datePlaceholder')" :value="draft.borrowed_until" :disabled="fieldOff('borrowed_until')"
+            :title="fieldTitle('borrowed_until')" :aria-invalid="invalid('borrowed_until') ? 'true' : undefined"
+            :aria-labelledby="labelledBy" :aria-describedby="describedBy"
+            @input="onInput('borrowed_until', $event)" @focus="onFocus('borrowed_until')" @blur="onBlur('borrowed_until')"
+          >
+        </PrksField>
+      </template>
       </template>
 
       <div ref="summarySection" tabindex="-1" data-prks-role="work-meta-summary">
@@ -694,6 +734,17 @@ watch(() => props.draft.doc_type, () => {
 @media (max-width: 900px), (any-pointer: coarse) {
   .work-meta-editor__sticky-actions .prks-btn { min-height: 44px; }
 }
+.work-paper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--control-height-md);
+}
+.work-paper > input {
+  flex: none;
+  width: auto;
+  min-height: 0;
+}
 .work-publication {
   border-block: 1px solid var(--border);
   padding-block: var(--space-xs);
@@ -707,6 +758,7 @@ watch(() => props.draft.doc_type, () => {
 }
 .work-publication[open] > * + * { margin-block-start: var(--space-sm); }
 @media (max-width: 900px), (any-pointer: coarse) {
+  .work-paper { min-height: 44px; }
   .work-publication summary { min-height: 44px; padding-block: var(--space-md); }
 }
 </style>

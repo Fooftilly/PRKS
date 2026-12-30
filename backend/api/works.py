@@ -59,6 +59,7 @@ from backend.api_contract.works import (
     AlikeResult,
     BulkWorkRequest,
     BulkWorkResult,
+    CopyPlaces,
     RecentlyAddedWork,
     RecentWork,
     WorkCatalog,
@@ -558,6 +559,13 @@ def alike(req: Request) -> Response:
     return json_response(req, 200, {"works": alike_works.read(*req.actor, probe)})
 
 
+def copy_places(req: Request) -> Response:
+    """``GET /api/works/copy-places``: where the paper copies are, the last used first."""
+    from backend.domain.search import search_commands
+
+    return json_response(req, 200, {"places": search_commands.copy_places(*req.actor)})
+
+
 def facts(req: Request) -> Response:
     """``POST /api/works/facts``: what tells the given Works apart; changes nothing."""
     from backend.domain.works import facts as work_facts
@@ -717,6 +725,9 @@ ROUTES = (
          502: error("The service could not be reached or answered badly (LOOKUP_UNAVAILABLE).")},
         request=body(LookupRequest),
         description="Sends exactly one request from the server to the service. Needs the right to edit.")),
+    route("GET", COLLECTION + "/copy-places", copy_places, contract=Operation(
+        "listCopyPlaces", "The places of the Library's paper copies", "works",
+        {200: ok(CopyPlaces, "At most 200, the last used first.")})),
     route("POST", COLLECTION + "/alike", alike, outcome=Outcome.NO_EFFECT, cost=Cost.SEARCH, contract=Operation(
         "findAlikeWorks", "Works that look like the one being added", _TAG,
         {200: ok(AlikeResult, "The matches, for the person to judge. Nothing was saved."),

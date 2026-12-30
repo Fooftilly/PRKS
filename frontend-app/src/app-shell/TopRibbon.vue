@@ -23,6 +23,7 @@ import { pinHash, pinIcon, pinKey, pinned } from '../features/pins/pins'
 import { PROJECTS_LINK, PROCESSING_LINK, RAIL_LINKS, navLinkLabel } from './catalog'
 import type { CreateAction, MissingBrowserFeature } from './chrome'
 import ShellIcon from '../components/PrksIcon.vue'
+import { startNewFileOnPaper } from '../features/add-by-identifier/start'
 import { createNamedRecord, recordOpener } from './create-record'
 
 const RAIL_PINS = 4
@@ -122,6 +123,7 @@ function onCloseAutoFocus(event: Event): void {
   if (!action && !trigger) return
   event.preventDefault()
   ;(trigger ?? chevron.value)?.focus({ preventScroll: true })
+  if (action?.id === 'new-book') startNewFileOnPaper()
   if (action?.modalId) window.openModal?.(action.modalId)
   else if (action?.id === 'new-project') createProject()
   else if (action?.id === 'new-note') void window.prksCreateNoteFlow?.()
