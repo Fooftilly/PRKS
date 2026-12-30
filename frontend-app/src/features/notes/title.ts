@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, type Ref } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowReactive, type Ref } from 'vue'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 import { onAcceptedTitle, unsentTitle, type NoteRecord } from './records'
 
@@ -28,6 +28,9 @@ onAcceptedTitle(({ opId, noteId, value, revision }) => {
   queued.delete(noteId)
   for (const entry of [own.entry, typed.get(noteId)]) if (entry) entry.base = { value, revision }
 })
+
+/** What each title field shows until it is left, by Note. Two panes with the same Note edit one title. */
+const drafts = shallowReactive(new Map<string, { readonly entry: Typed; readonly value: string; readonly field: symbol }>())
 
 const failed = ref<ReadonlyMap<string, string>>(new Map())
 
@@ -71,24 +74,22 @@ async function save(id: string): Promise<void> {
 
 /** The title field of an open Note. It saves after a pause, on Enter, and when the page goes. */
 export function useNoteTitle(note: Ref<NoteRecord | null | undefined>, title: Ref<string>) {
-  const draft = ref<string | null>(null)
-  /** The typing that the field shows. It keeps its base after its save, until the field shows the Note again. */
-  let inField: Typed | null = null
+  const field = Symbol('title field')
   const id = () => note.value?.id ?? ''
 
   function type(value: string): void {
     const held = note.value
     if (!held) return
-    draft.value = value
-    let entry = typed.get(held.id) ?? inField
+    // The typing keeps its base after its save, until the field shows the Note again.
+    let entry = typed.get(held.id) ?? drafts.get(held.id)?.entry
     if (!entry) {
       const unsent = unsentTitle(held)
       const waits = unsent && unsent.opId !== accepted.get(held.id) ? unsent : null
       entry = { value, base: waits?.base ?? { value: held.title, revision: held.title_revision }, saving: false }
       if (waits) queued.set(held.id, { opId: waits.opId, entry })
     }
-    inField = entry
     entry.value = value
+    drafts.set(held.id, { entry, value, field })
     clearTimeout(entry.timer)
     if (!entry.saving) entry.timer = setTimeout(() => void save(held.id), PAUSE_MS)
     typed.set(held.id, entry)
@@ -97,8 +98,7 @@ export function useNoteTitle(note: Ref<NoteRecord | null | undefined>, title: Re
 
   function finish(): void {
     void save(id())
-    draft.value = null
-    inField = null
+    drafts.delete(id())
   }
 
   const onPageHide = () => void save(id())
@@ -106,11 +106,12 @@ export function useNoteTitle(note: Ref<NoteRecord | null | undefined>, title: Re
   onBeforeUnmount(() => {
     window.removeEventListener('pagehide', onPageHide)
     void save(id())
+    if (drafts.get(id())?.field === field) drafts.delete(id())
   })
 
   return {
     /** The typed title, before its save. */
-    shown: computed(() => draft.value ?? typed.get(id())?.value ?? title.value),
+    shown: computed(() => drafts.get(id())?.value ?? typed.get(id())?.value ?? title.value),
     error: computed(() => failed.value.get(id()) ?? ''),
     type,
     finish,

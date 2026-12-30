@@ -168,3 +168,15 @@ describe('a title that this device still sends', () => {
     expect(await change(title, 'Rain')).toEqual([title.id, 'Rain', { value: 'Winds', revision: 5 }])
   })
 })
+
+it('is one title in two panes of the same Note', async () => {
+  const one = field()
+  const other = scope.run(() => useNoteTitle(one.note, ref('Tides')))!
+  one.type('Pane A')
+  expect(other.shown.value).toBe('Pane A')
+  other.type('Pane A and B')
+  expect(one.shown.value).toBe('Pane A and B')
+  one.finish()
+  await nextTick()
+  expect(save).toHaveBeenCalledExactlyOnceWith(one.id, 'Pane A and B', { value: 'Tides', revision: 4 })
+})
