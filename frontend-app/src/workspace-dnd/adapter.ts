@@ -43,6 +43,7 @@ export interface WorkspaceDndSnapshot {
     readonly route: string
     readonly title?: string
     readonly icon?: string
+    readonly color?: string
   }[]
 }
 
@@ -230,6 +231,8 @@ export function buildDragPreviewElement(
   }) | null
   if (typeof win?.prksIcon === 'function') {
     icon.innerHTML = win.prksIcon(iconFor(snap, tabId), { size: 'sm' })
+    const color = snap?.tabs.find((tab) => tab.id === tabId)?.color
+    if (color) icon.dataset.prksColor = color
   }
   const text = doc.createElement('span')
   text.className = 'prks-drag-preview__label'

@@ -2981,21 +2981,22 @@
                 return true;
             }
 
-            /** The cached details of the parent and the subfolders also hold this Folder's title.
+            /** The cached details of the parent and the subfolders also show this Folder's name and look.
              * @param {string} id
-             * @param {string} title
+             * @param {string} field
+             * @param {string} value
              * @param {number} ackRevision
              * @param {PrksSyncOperation} op
              */
-            async function patchFolderTitleInRelatives(id, title, ackRevision, op) {
+            async function patchFolderInRelatives(id, field, value, ackRevision, op) {
                 const db = requireStore();
                 if (typeof db.getEntitiesByKind !== 'function') return true;
                 const cached = await db.getEntitiesByKind('folder').catch(function () { return null; });
                 if (!cached) return false;
                 /** @param {unknown} row */
-                const isStale = row => isRow(row) && row.id === id && row.title !== title;
+                const isStale = row => isRow(row) && row.id === id && row[field] !== value;
                 /** @param {unknown} row */
-                const named = row => (isStale(row) ? Object.assign({}, row, { title: title }) : row);
+                const named = row => (isStale(row) ? Object.assign({}, row, { [field]: value }) : row);
                 /** @param {PrksRecord} folder */
                 const agrees = folder => !isStale(folder.parent) &&
                     !(Array.isArray(folder.children) && folder.children.some(isStale));
@@ -3092,7 +3093,8 @@
                             return next;
                         })) return false;
                 }
-                if (field === 'title' && !await patchFolderTitleInRelatives(id, String(value), ackRevision, op)) return false;
+                if (root.PRKS_FOLDER_SUMMARY_FIELDS?.includes(field) &&
+                    !await patchFolderInRelatives(id, field, String(value), ackRevision, op)) return false;
                 /* A cached Work detail embeds `folder_title`, and so does every
                  * card that names a file's folder. The answer NAMES the members
                  * rather than making this device guess, so exactly those Works

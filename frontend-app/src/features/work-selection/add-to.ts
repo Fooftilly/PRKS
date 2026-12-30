@@ -2,6 +2,7 @@ import type { ProjectSummary } from '../../api/projects'
 import { parseServerInstant } from '../../domain/server-time'
 import { formatters, t } from '../../i18n'
 import { projectHref } from '../../routing/route-model'
+import { lookOf, type Look } from '../looks/looks'
 import { linkWorks, pickPlace, type LinkedWork, type ProjectPlace } from '../projects/add-to-project'
 import { ProjectCatalogUnavailable, projectActionMessage, projectRecords, projectWrite } from '../projects/records'
 import type { ChangeStep } from '../undo/families'
@@ -24,6 +25,8 @@ export interface RecentPlace {
   readonly id: string
   readonly title: string
   readonly changed: Date | null
+  /** A Playlist has none. */
+  readonly look?: Look
 }
 
 export interface ChosenFile extends LinkedWork {
@@ -50,7 +53,9 @@ export async function readPlaces(records = projectRecords()): Promise<Places> {
 export function recentPlaces({ projects, playlists }: Places): RecentPlace[] {
   return [
     ...projects.filter(({ state }) => state === 'active' || state === 'paused')
-      .map(({ id, title, updated_at }) => ({ type: 'project' as const, id, title, changed: parseServerInstant(updated_at) })),
+      .map((project) => ({
+        type: 'project' as const, id: project.id, title: project.title, changed: parseServerInstant(project.updated_at), look: lookOf(project),
+      })),
     ...playlists.map((row) => ({ type: 'playlist' as const, ...row })),
   ].sort((a, b) => (b.changed?.getTime() ?? 0) - (a.changed?.getTime() ?? 0)).slice(0, RECENT)
 }

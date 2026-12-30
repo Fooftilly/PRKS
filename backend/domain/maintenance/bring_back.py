@@ -34,6 +34,7 @@ import psycopg
 from psycopg import sql
 
 from backend.db.database import Database, Isolation
+from backend.domain.annotations import marked_text
 from backend.domain.identity.authorization import AccessRefused, Capability, record_privilege_refusal
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
@@ -445,7 +446,7 @@ class _Rows:
         revisions.advance_many(self._scope, changed)
 
     def derive(self, plan: missing.Plan) -> None:
-        """Search rows and notes now; the links of Research Notes, PDF text and page labels by their jobs."""
+        """Search rows and notes now; the links of Research Notes, PDF text, text of highlights and page labels by their jobs."""
         search_refresh.refresh_work_search(
             self._scope, [str(row["work_id"]) for row in self._scope.execute(_SEARCH_ROWS).fetchall()])
         for work_id in sorted(plan.added[missing.WORK]):
@@ -455,6 +456,7 @@ class _Rows:
         for asset in self._scope.execute(_ADDED_ASSETS).fetchall():
             if asset["kind"] == "managed_file":
                 search_text.content_changed(self._scope, str(asset["id"]), asset["content_sha256"])
+                marked_text.queue_unread(self._scope, str(asset["id"]))
             if asset["labels_wait"]:
                 page_labels.enqueue(self._scope, str(asset["id"]))
 

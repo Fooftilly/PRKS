@@ -8,6 +8,7 @@ import type { NoteLink } from './source'
 export interface Target {
   readonly work: string
   readonly page?: string
+  readonly time?: string
 }
 
 export interface References {
@@ -22,6 +23,7 @@ export interface References {
 interface Place {
   readonly work: string
   readonly pageIndex?: number
+  readonly time?: string
 }
 
 async function orNothing<T>(read: Promise<T>): Promise<T | null> {
@@ -69,8 +71,8 @@ export async function readReferences(links: readonly NoteLink[], signal: AbortSi
   const open = new Map(links.flatMap((link) => (link.annotation && !link.work ? [[placeKey(link), link] as const] : [])))
   const found = await readEach(open.keys(), signal, (key) => placeOfAnnotation(open.get(key)!.annotation!, open.get(key)!.file, signal))
   const places = links.map((link): Place | null => {
-    const { work, pageIndex } = link
-    return work ? { work, ...(pageIndex == null ? {} : { pageIndex }) } : found.get(placeKey(link)) ?? null
+    const { work, pageIndex, time } = link
+    return work ? { work, ...(pageIndex == null ? {} : { pageIndex }), ...(time ? { time } : {}) } : found.get(placeKey(link)) ?? null
   })
   const ids = [...new Set(places.flatMap((place) => (place ? [place.work] : [])))]
   const items = new Map<string, CslItem>()
@@ -86,7 +88,7 @@ export async function readReferences(links: readonly NoteLink[], signal: AbortSi
   const counted = new Set<string>()
   const targets = places.map((place): Target | null => {
     if (!place || !items.has(place.work)) return null
-    if (place.pageIndex == null) return { work: place.work }
+    if (place.pageIndex == null) return { work: place.work, ...(place.time ? { time: place.time } : {}) }
     const label = labels.get(place.work)?.[place.pageIndex]?.trim()
     if (!label) counted.add(place.work)
     return { work: place.work, page: label || String(place.pageIndex + 1) }

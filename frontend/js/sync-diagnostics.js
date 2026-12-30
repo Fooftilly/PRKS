@@ -91,7 +91,7 @@
     const PROJECT_FIELD_KEYS = Object.freeze({
         project: Object.freeze({ title: 'projects.detail.title', purpose: 'projects.detail.purpose',
             description: 'projects.detail.description', scope: 'projects.detail.scope',
-            state: 'projects.detail.state' }),
+            state: 'projects.detail.state', color: 'fieldLabel.look.color', symbol: 'fieldLabel.look.symbol' }),
         'project-question': Object.freeze({ statement: 'projects.question.statement',
             notes: 'projects.question.notes', state: 'projects.question.state',
             resolution: 'projects.question.resolution', kind: 'projects.question.kind' }),

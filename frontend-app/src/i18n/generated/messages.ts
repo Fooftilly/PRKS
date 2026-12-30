@@ -969,6 +969,8 @@ export interface MessageParams {
   'fieldLabel.folder.parentId': never
   'fieldLabel.folder.privateNotes': never
   'fieldLabel.folder.title': never
+  'fieldLabel.look.color': never
+  'fieldLabel.look.symbol': never
   'fieldLabel.person.about': never
   'fieldLabel.person.aliases': never
   'fieldLabel.person.birthDate': never
@@ -1453,6 +1455,40 @@ export interface MessageParams {
   'localSave.position.failed.save': never
   'localSave.position.invalid': never
   'localSave.position.scopeBusy': never
+  'looks.color': never
+  'looks.noSymbols': never
+  'looks.none': never
+  'looks.saveFailed': never
+  'looks.searchSymbols': never
+  'looks.someFailed': { count: number }
+  'looks.someKept': { count: number }
+  'looks.subfolders': { count: number }
+  'looks.symbol': never
+  'looks.symbols.archive': never
+  'looks.symbols.atom': never
+  'looks.symbols.bookOpen': never
+  'looks.symbols.brain': never
+  'looks.symbols.calculator': never
+  'looks.symbols.camera': never
+  'looks.symbols.code': never
+  'looks.symbols.coins': never
+  'looks.symbols.dna': never
+  'looks.symbols.feather': never
+  'looks.symbols.flask': never
+  'looks.symbols.globe': never
+  'looks.symbols.graduationCap': never
+  'looks.symbols.heart': never
+  'looks.symbols.landmark': never
+  'looks.symbols.leaf': never
+  'looks.symbols.lightbulb': never
+  'looks.symbols.map': never
+  'looks.symbols.message': never
+  'looks.symbols.microphone': never
+  'looks.symbols.microscope': never
+  'looks.symbols.music': never
+  'looks.symbols.pen': never
+  'looks.symbols.scale': never
+  'looks.title': never
   'notes.reminders.busy': never
   'notes.reminders.changedElsewhere': never
   'notes.reminders.conflict': never
@@ -2076,6 +2112,19 @@ export interface MessageParams {
   'personMerge.thisPerson': never
   'personMerge.title': never
   'personMerge.tryAgain': never
+  'places.gone': { place: string | number }
+  'places.insert': { keys: string | number }
+  'places.menu': never
+  'places.noPdf': never
+  'places.noTime': never
+  'places.noVideo': never
+  'places.none': never
+  'places.page': { page: string | number }
+  'places.shortPdf': { count: number }
+  'places.shortVideo': { length: string | number }
+  'places.thisFile': never
+  'places.titlePage': { title: string | number }
+  'places.titleTime': { title: string | number }
   'playlists.attach.current': { title: string | number }
   'playlists.attach.hint': never
   'playlists.attach.new': never
@@ -3459,6 +3508,7 @@ export interface MessageParams {
   'shortcuts.action.help': never
   'shortcuts.action.image': never
   'shortcuts.action.indent': never
+  'shortcuts.action.insertPlace': never
   'shortcuts.action.italic': never
   'shortcuts.action.layoutNext': never
   'shortcuts.action.layoutPrevious': never
@@ -4254,6 +4304,7 @@ export interface MessageParams {
   'work.notes.help.passage': { markup: string | number }
   'work.notes.help.pdf': never
   'work.notes.help.peopleLinks': never
+  'work.notes.help.placeLink': { page: string | number; time: string | number }
   'work.notes.help.preview': never
   'work.notes.help.recordLink': { markup: string | number }
   'work.notes.help.replace': { keys: string | number }
