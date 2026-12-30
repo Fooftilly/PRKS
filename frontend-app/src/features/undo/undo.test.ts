@@ -154,6 +154,12 @@ describe('another role', () => {
     expect(save.mock.calls[0]?.[1]).toEqual({ person_id: 'P', role_type: 'Editor', state: 'E. D.', order_index: 2 })
   })
 
+  it('takes the place of a link that still waits, before an unlink cancels it', async () => {
+    target.prksDurableOperationsOrNone = async () => [{ op_id: 'op-1', operation: 'ADD_WORK_PERSON_ROLE', entity_id: 'W',
+      status: 'pending', payload: { person_id: 'P', role_type: 'Editor', credit_name: '', order_index: 0 } }]
+    expect(await valueBefore(role('Editor', null, null), null)).toEqual({ before: '', waiting: true, place: 0 })
+  })
+
   it('keeps the new link when the old one cannot come back, and tries both again', async () => {
     const works = save
     save = async () => { throw new Error('no storage') }

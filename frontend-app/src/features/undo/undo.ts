@@ -83,9 +83,13 @@ export async function queue(): Promise<QueuedOperation[]> {
 }
 
 /** The value the user saw before a change: one that still waits to be sent, or `held`. */
-export async function valueBefore(scope: ChangeScope, held: ChangeValue): Promise<Pick<ChangeStep, 'before' | 'waiting'>> {
+export async function valueBefore(
+  scope: ChangeScope, held: ChangeValue,
+): Promise<Pick<ChangeStep, 'before' | 'waiting' | 'place'>> {
   const queued = queuedChange(scope, await queue())
-  return queued ? { before: queued.value, waiting: true } : { before: held, waiting: false }
+  if (!queued) return { before: held, waiting: false }
+  const place = scope.kind === 'role' ? queued.op.payload.order_index : undefined
+  return { before: queued.value, waiting: true, ...(typeof place === 'number' ? { place } : {}) }
 }
 
 /** Tells what the user just changed and offers Undo. It replaces the change before it. */
