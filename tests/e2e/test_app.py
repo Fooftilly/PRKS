@@ -549,7 +549,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
                 };
             }"""
         )
-        self.assertEqual(grid["rows"], 15)
+        self.assertEqual(grid["rows"], 16)
         for part in ("icons", "labels", "heights", "chevrons"):
             self.assertEqual(len(grid[part]), 1, grid)
         self.assertLessEqual(grid["overflow"], 0, grid)
@@ -572,7 +572,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.locator(".prks-quick-nav--compact").wait_for()
         self.assertEqual(page.evaluate(surface, ".prks-quick-nav"), sidebar)
         for size, names in (
-            ({"width": 820, "height": 1180}, ["Recent", "Files for Processing", "Projects", "Graph", "Folders", "People", "Tags", "Saved Views"]),
+            ({"width": 820, "height": 1180}, ["Recent", "Files for Processing", "Projects", "Graph", "Folders", "Notes", "People", "Tags", "Saved Views"]),
             ({"width": 390, "height": 844}, ["Library", "Projects"]),
         ):
             page.set_viewport_size(size)
