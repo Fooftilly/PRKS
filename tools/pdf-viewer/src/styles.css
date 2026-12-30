@@ -783,6 +783,30 @@
     overflow-wrap: anywhere;
 }
 
+.prks-pdf-selection-popup--notice {
+    flex-flow: row wrap;
+    align-items: center;
+    max-width: min(360px, 90vw);
+}
+
+.prks-pdf-selection-popup--notice button {
+    border: 1px solid var(--border, #e2e8f0);
+}
+
+.prks-pdf-capture-notice {
+    padding: 6px 8px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.prks-pdf-capture-notice[data-empty] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+}
+
 /* The colors stay in a dark theme, and so does the icon on them. */
 .prks-pdf-meaning-chip {
     display: inline-flex;

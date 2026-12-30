@@ -63,6 +63,7 @@
     "headingLarger": "Heading, one level larger each time",
     "bulletList": "Bulleted list",
     "numberedList": "Numbered list",
+    "pastePlain": "Paste without format",
     "checkList": "Checklist",
     "indent": "Move the list item or quote one level deeper",
     "outdent": "Move the list item or quote one level back",

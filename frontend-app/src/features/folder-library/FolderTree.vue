@@ -6,6 +6,7 @@ import PrksEmptyLibrary from '../../components/PrksEmptyLibrary.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useLibraryEmpty } from '../../components/use-library-empty'
 import { useTreeKeys } from '../../components/tree-keys'
+import { useFolderDragScroll } from '../folder-drag/folder-drag'
 import FolderTreeNode from './FolderTreeNode.vue'
 import { buildFolderTree } from './tree'
 import { FOLDERS_LINK, navLinkLabel } from '../../app-shell/catalog'
@@ -42,6 +43,7 @@ function paintIcons(): void {
 }
 
 onMounted(paintIcons)
+useFolderDragScroll(iconRoot)
 onUpdated(paintIcons)
 
 const tree = computed(() =>

@@ -1,3 +1,4 @@
+import { placeOutsideCode } from './code-blocks'
 import { canMoveNoteLevel, moveNoteLevel } from './levels'
 import { renderNoteMarkdown } from './render'
 import { toggleNoteTask, toggleTaskList } from './tasks'
@@ -29,6 +30,7 @@ export function registerNoteMarkdownBridge(target: Window = window): void {
   target.prksToggleNoteTask = toggleNoteTask
   target.prksToggleTaskList = toggleTaskList
   target.prksMoveNoteLevel = moveNoteLevel
+  target.prksPlaceOutsideCode = placeOutsideCode
   target.prksCanMoveNoteLevel = canMoveNoteLevel
   target.document.addEventListener('click', followFootnote)
 }

@@ -18,6 +18,7 @@ from typing import Any, LiteralString, Optional
 from backend.domain import field_revisions
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.notes import index, rules
+from backend.domain.objects import pasted_pictures
 from backend.domain.research import arguments, concepts
 from backend.domain.works import note_rules, revisions
 
@@ -92,6 +93,7 @@ def _revision(scope: LibraryScope, note_id: str, field: str) -> int:
 def _hold_named(scope: LibraryScope, text: str) -> None:
     concepts.ensure_referenced(scope, text)
     arguments.share_referenced(scope, text)
+    pasted_pictures.keep_named(scope, text)
 
 
 def _insert(scope: LibraryScope, note_id: str, values: dict[str, str]) -> bool:

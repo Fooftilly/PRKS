@@ -51,7 +51,7 @@
 
     function orderPeople(rows) {
         return rows.slice().sort(function (a, b) {
-            const last = compareNames(a.last_name, b.last_name);
+            const last = compareNames(a.last_name || a.first_name, b.last_name || b.first_name);
             if (last) return last;
             const first = compareNames(a.first_name, b.first_name);
             if (first) return first;

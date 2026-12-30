@@ -1,7 +1,7 @@
 /**
- * Work lifecycle: CREATE_WORK (video) and DELETE_WORK.
+ * Work lifecycle: CREATE_WORK (a video or no file) and DELETE_WORK.
  *
- * Construction is video / YouTube only. PDF binary stays on POST /api/works.
+ * Construction is a YouTube video or a file without a PDF. PDF binary stays on POST /api/works.
  * Pending creations overlay Work detail; ACK fences the same coherence domains
  * the online create path published.
  *
@@ -150,7 +150,7 @@
     /**
      * A Work detail synthesised from a pending CREATE_WORK envelope.
      *
-     * Never written into the disposable cache. Enough for the video detail
+     * Never written into the disposable cache. Enough for the detail
      * route to render before the server has heard of the id.
      */
     function pendingWorkDetail(op) {
@@ -170,7 +170,7 @@
             id: op.entity_id,
             title: (p.title || '').trim() || 'Untitled', // i18n-exempt: the stored default title
             status: p.status || 'Not Started',
-            doc_type: 'online',
+            doc_type: p.doc_type || 'online',
             abstract: p.abstract || '',
             author_text: p.author_text || '',
             year: p.year || '',
@@ -182,9 +182,9 @@
             file_size_bytes: 0,
             thumb_url: p.thumb_url || '',
             thumb_page: null,
-            source_kind: 'video',
+            source_kind: p.source ? 'video' : '',
             source_url: url,
-            provider: provider,
+            provider: p.source ? provider : '',
             provider_id: providerId,
             folder_id: folderId,
             folder_title: null,
@@ -198,6 +198,15 @@
                     credit_name: r.credit_name || '',
                 };
             }) : [],
+            publisher: p.publisher || '',
+            location: p.location || '',
+            edition: p.edition || '',
+            journal: p.journal || '',
+            volume: p.volume || '',
+            issue: p.issue || '',
+            pages: p.pages || '',
+            isbn: p.isbn || '',
+            doi: p.doi || '',
             linked_authors: [],
             primary_author: null,
             primary_editor: null,

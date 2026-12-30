@@ -132,9 +132,10 @@ function tellNewNames(client: QueryClient): void {
     if (event.type !== 'updated' || event.query.queryHash !== hashKey(key)) return
     if (event.action.type === 'error') missed = true
     const now = names()
-    if (!now || now === told) return
-    const news = told !== undefined || missed
+    if (event.action.type !== 'success' || !now) return
+    const news = missed || (told !== undefined && now !== told)
     told = now
+    missed = false
     if (news) for (const heard of listeners) heard()
   })
 }
@@ -294,6 +295,17 @@ export function takeServerNote(id: string, read: NoteRecord | null, client: Quer
   void client.invalidateQueries({ queryKey: prksQueryKeys.notes.list(), refetchType: 'all' })
 }
 
+/** Call it before a read. The answer takes in what the page learned meanwhile: an accepted save, or that the Note was deleted. */
+function readBeside(id: string, client: QueryClient): (read: NoteRecord | null) => NoteRecord | null {
+  const held = () => client.getQueryData<NoteRecord | null>(prksQueryKeys.notes.detail(id))
+  const before = held()
+  return (read) => {
+    const now = held()
+    if (now === null && before !== null) return null
+    return read && now ? newestNote(now, read) : read
+  }
+}
+
 /** One Note as the server holds it, or as its unsent creation states it. `note` is null when there is none. */
 export function useNoteDetail(noteId: MaybeRefOrGetter<string>, client: QueryClient = prksQueryClient()) {
   watchNotes(client)
@@ -303,9 +315,8 @@ export function useNoteDetail(noteId: MaybeRefOrGetter<string>, client: QueryCli
     enabled: computed(() => !unsent.value),
     queryFn: async ({ signal }) => {
       const id = toValue(noteId)
-      const { note: read } = await readDetail(id, signal)
-      const held = client.getQueryData<NoteRecord | null>(prksQueryKeys.notes.detail(id))
-      return read && held ? newestNote(held, read) : read
+      const settle = readBeside(id, client)
+      return settle((await readDetail(id, signal)).note)
     },
     // The route read the same Note just before the page.
     staleTime: 2_000,
@@ -329,11 +340,10 @@ export async function readNoteForPage(
   if (window.prksNoteIsGone?.(pending, noteId)) return null
   const unsent = window.prksAcknowledgedNote?.(null, pending, noteId) ?? null
   // The server answers 404 for a Note that only this device knows.
+  const settle = readBeside(noteId, client)
   const read = unsent ? { note: null, source: 'cache' as const } : await readDetail(noteId, signal)
   const key = prksQueryKeys.notes.detail(noteId)
-  // A save can be accepted while the read is on its way.
-  const held = client.getQueryData<NoteRecord | null>(key)
-  const stored = read.note && held ? newestNote(held, read.note) : read.note
+  const stored = settle(read.note)
   const note = stored ?? unsent
   if (!note) {
     client.setQueryData(key, null)

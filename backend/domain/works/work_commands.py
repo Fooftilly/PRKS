@@ -221,7 +221,7 @@ def bibtex(db: Database, ctx: RequestContext, work_id: str) -> str:
 
 
 #: The formats ``POST /api/citations`` answers in.
-CITATION_FORMATS = ("csl-json", "bibtex")
+CITATION_FORMATS = ("csl-json", "bibtex", "annotated")
 
 
 _BIBTEX_KEY_RE = re.compile(r"^(@[^{]*\{)([^,\n]*)(,)")
@@ -265,12 +265,13 @@ def _unique_bibtex_keys(entries: list[str]) -> list[str]:
 def citations(db: Database, ctx: RequestContext, data: Any) -> dict:
     """``POST /api/citations``: the selected Works' citations in one format, read in one snapshot.
 
-    ``data`` is ``{"work_ids": [...], "format": "csl-json" | "bibtex"}``.
+    ``data`` is ``{"work_ids": [...], "format": "csl-json" | "bibtex" | "annotated"}``.
     The ids are validated as a bulk selection (at most
     ``PRKS_BULK_WORK_MAX``, deduplicated, in request order) before the
     database is read. ``csl-json`` answers ``items``, one CSL-JSON item per
     Work (``csl_format.format_csl``); ``bibtex`` answers ``text``, the
-    entries ``bibtex`` gives one Work each, separated by a blank line. Ids
+    entries ``bibtex`` gives one Work each, separated by a blank line;
+    ``annotated`` is ``csl-json`` with each Work's Tag names in ``tags``. Ids
     this Library has no Work for are listed in ``missing`` and left out, so
     a selection made before another tab deleted a Work still exports the
     rest. Raises ``BulkWorkError`` (400) for a malformed body.
@@ -287,18 +288,20 @@ def citations(db: Database, ctx: RequestContext, data: Any) -> dict:
         raise BulkWorkError("Unknown citation format.")
     work_ids = _normalize_bulk_ids(data.get("work_ids"), kind="work")
 
-    def read(scope: LibraryScope) -> tuple[list[tuple[str, Any]], dict[str, bool]]:
+    def read(scope: LibraryScope) -> tuple[list[tuple[str, Any]], dict[str, bool], dict[str, list[str]]]:
         found = [(work_id, None if "\x00" in work_id else citation.citation_inputs(scope, work_id))
                  for work_id in work_ids]
-        return found, (citation.bibtex_profile(scope) if fmt == "bibtex" else {})
+        return (found, citation.bibtex_profile(scope) if fmt == "bibtex" else {},
+                citation.tag_names(scope, work_ids) if fmt == "annotated" else {})
 
-    found, profile = library_query(db, ctx, read)
+    found, profile, tags = library_query(db, ctx, read)
     missing = [work_id for work_id, inputs in found if inputs is None]
     present = [(work_id, inputs) for work_id, inputs in found if inputs is not None]
-    if fmt == "csl-json":
+    if fmt != "bibtex":
         items = [format_csl(work_id, record, roles, video=record["source_kind"] == "video")
                  for work_id, (record, roles) in present]
-        return {"format": fmt, "items": items, "missing": missing}
+        out: dict[str, Any] = {"format": fmt, "items": items, "missing": missing}
+        return {**out, "tags": tags} if fmt == "annotated" else out
     entries = _unique_bibtex_keys([
         format_bibtex(record, roles, profile, video=record["source_kind"] == "video")
         for _work_id, (record, roles) in present])
@@ -571,6 +574,7 @@ METADATA_FIELDS = frozenset({
     "edition", "journal", "volume", "issue", "pages", "isbn", "doi", "text_content", "doc_type",
     "private_notes", "thumb_page", "source_kind", "source_url", "source_mime", "thumb_url", "provider",
     "provider_id", "urldate", "file_path", "hide_pdf_link_annotations", "citation_style",
+    "my_summary",
 })
 
 

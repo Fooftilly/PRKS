@@ -189,6 +189,39 @@ it('tells its listeners about the first list after a read that failed', async ()
   stop()
 })
 
+it('tells its listeners after a failed read of a list that it had, also with the same names', async () => {
+  const answer = list.getMockImplementation()!
+  const records = noteRecords(client)
+  await records.list()
+  const heard = vi.fn(() => void records.list())
+  const stop = records.onChange(heard)
+  list.mockRejectedValue(new Error('down'))
+  await client.invalidateQueries({ queryKey: ['notes', 'list'] })
+  await expect(records.list()).rejects.toThrow()
+  expect(heard).not.toHaveBeenCalled()
+  list.mockImplementation(answer)
+  await records.list()
+  await settle()
+  await settle()
+  expect(heard).toHaveBeenCalledOnce()
+  stop()
+})
+
+it('keeps a Note deleted when a read from before the delete answers late', async () => {
+  client.setQueryData(['notes', 'detail', ID], stored())
+  let answer: (value: unknown) => void = () => {}
+  entity.mockReturnValue(new Promise((done) => { answer = done }))
+  const { note } = scope.run(() => useNoteDetail(ID, client))!
+  void client.refetchQueries({ queryKey: ['notes', 'detail', ID] })
+  const opening = readNoteForPage(ID, undefined, client)
+  await settle()
+  takeServerNote(ID, null, client)
+  answer({ source: 'server', value: stored() })
+  expect(await opening).toBeNull()
+  await settle()
+  expect(note.value).toBeNull()
+})
+
 it('names a Note without a title by its text, for the pickers', async () => {
   list.mockResolvedValue({ source: 'server', value: [row(stored({ title: '', text: '# Moon\nmore' }))] })
   expect(await noteRecords(client).list()).toEqual([{ id: ID, title: 'Moon' }])

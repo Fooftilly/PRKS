@@ -531,14 +531,18 @@
 
     function refreshCurrentRoute(captured) {
         const route = captured && captured.route ? captured.route : currentRoute();
+        const main = root.prksGetMainTabContext?.();
         if (typeof root.prksCaptureCurrentRouteState === 'function') {
-            root.prksCaptureCurrentRouteState(route, root.prksGetMainTabContext?.());
+            root.prksCaptureCurrentRouteState(route, main);
         }
         if (typeof root.prksNavigate === 'function') {
             root.prksNavigate(route.canonicalHash || route.hash, {
                 replace: true,
                 internalRefresh: route.name === 'search',
+                tabId: main?.tabId,
             });
+            // Files can be moved from a page in another pane, which keeps its own route.
+            if (main) root.prksRepaintAfterUndo?.(main.tabId);
         } else if (typeof root.handleRoute === 'function') {
             void root.handleRoute();
         }

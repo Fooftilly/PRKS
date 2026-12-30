@@ -60,6 +60,7 @@
     "isbn": "ISBN:",
     "alias": "{{name}} (also {{alias}})",
     "abstract": "In the abstract",
+    "summary": "In My summary",
     "notes": "In the file notes",
     "pdf": "In the text of the PDF"
   },
