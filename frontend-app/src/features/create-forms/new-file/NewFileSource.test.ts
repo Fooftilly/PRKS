@@ -77,6 +77,13 @@ describe('an item of the Internet Archive', () => {
     expect(onArchive).toHaveBeenLastCalledWith(talks.fields)
   })
 
+  it('takes the title of the only recording while the player is kept', async () => {
+    const { wrapper, onArchive } = await chooseArchive('https://archive.org/details/talks', json({ ...talks, recordings: talks.recordings.slice(0, 1) }))
+    expect(onArchive).toHaveBeenLastCalledWith({ ...talks.fields, title: 'First' })
+    await wrapper.get('[name="new-file-archive-keep"][value="entry"]').setValue()
+    expect(onArchive).toHaveBeenLastCalledWith(talks.fields)
+  })
+
   it('never offers to save a book that is only lent', async () => {
     const { wrapper, choices } = await chooseArchive('https://archive.org/details/lent',
       json({ ...talks, medium: 'book', lend_only: true, pdfs: [], recordings: [] }))

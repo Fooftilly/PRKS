@@ -20,6 +20,11 @@ export interface ArchiveItem extends Omit<ArchiveItemResult, 'pdfs'> {
   pdfs: readonly ArchivePdf[]
 }
 
+/** The one recording that the player keeps: the chosen one, or the only one. */
+export function keptRecording(item: ArchiveItem, url: string): ArchiveItem['recordings'][number] | undefined {
+  return item.recordings.length === 1 ? item.recordings[0] : item.recordings.find((one) => one.url === url)
+}
+
 export async function readArchiveItem(url: string, signal?: AbortSignal): Promise<ArchiveItem> {
   const answer = await prksApiRequest('/api/works/archive-item', { method: 'POST', body: JSON.stringify({ url }), signal }) as Partial<ArchiveItemResult> | null
   if (!answer || typeof answer.identifier !== 'string' || typeof answer.url !== 'string' || !answer.fields ||

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { formatters, t } from '../../../i18n'
 import { joinFacts } from '../../../i18n/bidi'
-import { readArchiveItem, type ArchiveItem } from '../../../api/archive-item'
+import { keptRecording, readArchiveItem, type ArchiveItem } from '../../../api/archive-item'
 import { PrksApiError } from '../../../api/http'
 import { readVideoDetails, type VideoDetailsResult } from '../../../api/video-details'
 import { readVideo, videoSiteName } from '../../../domain/video-sites'
@@ -110,12 +110,12 @@ function clearArchive(): void {
 const archive = computed(() => (typeof state.archive.value === 'object' ? state.archive.value : null))
 
 function fillFromArchive(item: ArchiveItem): void {
-  const one = state.keep.value === 'player' ? item.recordings.find(({ url }) => url === state.recording.value) : undefined
+  const one = state.keep.value === 'player' ? keptRecording(item, state.recording.value) : undefined
   props.onArchive({ ...item.fields, ...(one?.title ? { title: one.title } : {}) })
 }
 
 // Only the player keeps one recording; a PDF and an entry are of the whole item.
-watch(state.keep, () => { if (archive.value && state.recording.value) fillFromArchive(archive.value) })
+watch(state.keep, () => { if (archive.value && keptRecording(archive.value, state.recording.value)) fillFromArchive(archive.value) })
 
 /** The recording an address names, as the item lists it. */
 function recordingAt(item: ArchiveItem, url: string): string {
