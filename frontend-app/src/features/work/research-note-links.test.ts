@@ -134,6 +134,9 @@ describe('a [[name]] link in a document', () => {
     ['an Argument', 'argument:A-1', { text: 'The knowledge argument' }],
     ['a highlight of this file with its page', 'pdf:AN-1|A quote - p. xii', { text: 'A quote', annotation: 'AN-1', work: 'W-own', pageIndex: 3 }],
     ['a highlight that only the server knows', 'pdf:AN-2|Far - p. 9', { text: 'Far', annotation: 'AN-2' }],
+    ['a highlight of a named file', 'pdf:AN-2@W-7|Far', { text: 'Far', annotation: 'AN-2', file: 'W-7' }],
+    ['a highlight of this file by its name', 'pdf:AN-1@W-own|A quote', { text: 'A quote', annotation: 'AN-1', work: 'W-own', pageIndex: 3 }],
+    ['the same id in another file', 'pdf:AN-1@W-7', { text: '', annotation: 'AN-1', file: 'W-7' }],
     ['a page of this file', 'pdf:page=12', { text: '', work: 'W-own', pageIndex: 11 }],
     ['a name that nothing has', 'Nobody|this one', { text: 'this one' }],
   ])('names %s', (_case, inner, named) => {

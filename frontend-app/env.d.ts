@@ -1130,7 +1130,7 @@ interface PrksClassicGlobals {
   syncPersonAliasesFromNames?: () => void
   toggleWorkMetaEdit?: unknown
   /** The Work and the page (from 0, or NaN) of an annotation, unsent changes included. An empty answer: not known now. */
-  prksLocatePdfAnnotation?: (id: string) => Promise<{ workId?: string, pageIndex?: number, missing?: boolean }>
+  prksLocatePdfAnnotation?: (id: string, workId?: string) => Promise<{ workId?: string, pageIndex?: number, missing?: boolean }>
 }
 
 /**

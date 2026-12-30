@@ -10,6 +10,8 @@ export interface NoteLink {
   readonly oldTitle?: string
   readonly work?: string
   readonly annotation?: string
+  /** The file that the link names beside its annotation: copies of a PDF hold the same ids. */
+  readonly file?: string
   /** The page in the PDF, from 0. */
   readonly pageIndex?: number
 }

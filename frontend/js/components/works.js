@@ -1281,13 +1281,13 @@ function prksLinkInDocument(inner, workId, knownArguments, highlights, works, pe
         return { text: label || (argument && argument.name) || id };
     }
     if (target.startsWith('pdf:')) {
-        const id = target.slice('pdf:'.length).trim();
+        const [, id, file] = /^(.*?)(?:@(W-[\w-]+))?$/.exec(target.slice('pdf:'.length).trim());
         const page = /^page=(\d+)$/.exec(id);
         if (page) return { text: label, work: workId, pageIndex: Math.max(0, Number(page[1]) - 1) };
-        const own = highlights.find((row) => row.id === id);
+        const own = (!file || file === workId) && highlights.find((row) => row.id === id);
         // The citation names the page, so the page that the picker wrote into the label goes.
         const text = label.replace(/\s-\s*p\.\s*\S+$/, '');
-        if (!own) return { text, annotation: id };
+        if (!own) return Object.assign({ text, annotation: id }, file && { file });
         return Object.assign({ text, annotation: id, work: workId },
             Number.isInteger(own.pageIndex) ? { pageIndex: own.pageIndex } : {});
     }
