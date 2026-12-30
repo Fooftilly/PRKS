@@ -730,6 +730,21 @@ describe('New File sources', () => {
     expect(create.mock.calls[0]![0]).toMatchObject({ title: 'An essay', source: null, source_url: 'https://www.example.org/essay' })
   })
 
+  it('has no second address beside the player of the Internet Archive', async () => {
+    const url = 'https://archive.org/details/talks'
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
+      identifier: 'talks', url, medium: 'audio', fields: { title: 'Talks' }, rights: '', lend_only: false, pages: null,
+      picture_url: '', picture: null, pdfs: [], recordings: [],
+    })))
+    await enter(url)
+    const row = byId('work-pdf-source-url-row')
+    expect(row.classList).toContain('hidden')
+    document.querySelector<HTMLInputElement>('[name="new-file-archive-keep"][value="entry"]')!.click()
+    await nextTick()
+    expect(row.classList).not.toContain('hidden')
+    expect(byId('work-pdf-source-url').value).toBe(url)
+  })
+
   it('takes away what the source filled in, and keeps what somebody typed', async () => {
     await enter('https://youtu.be/one')
     expect([byId('work-source-kind').value, byId('work-title').value, byId('work-doc-type').value]).toEqual(['video', 'Lecture', 'online'])

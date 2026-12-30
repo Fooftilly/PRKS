@@ -165,13 +165,25 @@ def _files(raw: object) -> list[dict[str, Any]]:
             and "\x00" not in row["name"]]
 
 
+def _scan(row: dict[str, Any]) -> str:
+    """The scan a PDF shows. The archive names its own copies ``<scan>_bw.pdf`` and ``<scan>_text.pdf``."""
+    name = row["name"][:-len(".pdf")]
+    return name if _first(row.get("source")) == "original" else re.sub(r"_(?:bw|text)$", "", name)
+
+
+def _rank(row: dict[str, Any]) -> int:
+    return {"Text PDF": 0, "Additional Text PDF": 1}.get(_first(row.get("format")), 2)
+
+
 def _pdfs(files: list[dict[str, Any]]) -> tuple[File, ...]:
     open_ones = [row for row in files if row["name"].lower().endswith(".pdf")
                  and _first(row.get("private")).lower() != "true" and "encrypted" not in _first(row.get("format")).lower() and _whole(row.get("size"))]
-    # A grayscale or older copy of the same scan is no second choice.
-    texts = [row for row in open_ones if _first(row.get("format")) == "Text PDF"]
-    return tuple(File(row["name"], _first(row.get("title")), _whole(row.get("size")))
-                 for row in (texts or open_ones)[:MAX_CHOICES])
+    # A grayscale or older copy of a scan is no second choice beside the one with text.
+    best: dict[str, int] = {}
+    for row in open_ones:
+        best[_scan(row)] = min(_rank(row), best.get(_scan(row), _rank(row)))
+    kept = [row for row in open_ones if _rank(row) == best[_scan(row)]]
+    return tuple(File(row["name"], _first(row.get("title")), _whole(row.get("size"))) for row in kept[:MAX_CHOICES])
 
 
 def _recordings(files: list[dict[str, Any]], medium: Medium, identifier: str) -> tuple[File, ...]:
