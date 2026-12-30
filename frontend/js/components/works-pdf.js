@@ -2884,6 +2884,8 @@ window.prksShowPdfPage = function (ctx, page) {
         runtime.pageOnOpen = page;
         return true;
     }
+    // The viewer can be here before its first page is shown: the newest link wins.
+    runtime.pageOnOpen = null;
     const count = runtime.viewer.getPageCount();
     void prksRevealWorkPdf(ctx);
     runtime.viewer.goToPage(page > count ? 1 : page, { jump: true });

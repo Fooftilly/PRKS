@@ -653,6 +653,9 @@ class NoteMentionsTests(_WorkNotesPage, unittest.TestCase):
         link.wait_for()
         self.assertEqual(section.locator('h3').inner_text(), 'Mentioned in notes')
         self.assertEqual(section.locator('mark').inner_text(), 'the reply')
+        # The page shows the answer before this device has stored it.
+        wait_for_async(page, "async key => !!(await prksOfflinePeekEntity('note-mentions', key))?.mentions.length",
+                       f'work:{server.ids["work_b"]}')
 
         self.offline(page, context)
         page.reload(wait_until='domcontentloaded')
