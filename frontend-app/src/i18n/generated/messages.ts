@@ -4561,6 +4561,7 @@ export interface MessageParams {
   'workMerge.keepOwn': { field: string | number; value: string | number }
   'workMerge.label.authorText': never
   'workMerge.label.folder': never
+  'workMerge.label.paper': never
   'workMerge.label.playlist': never
   'workMerge.label.reminders': never
   'workMerge.label.researchNotes': never

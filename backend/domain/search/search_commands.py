@@ -171,6 +171,9 @@ def _found(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bo
     if tag:
         return [row for row in tagged_rows(scope, tag) if allowed is None or row.get("id") in allowed]
     rows = any_rows(scope, (q or filters.author or filters.publisher or "").strip())
+    paper = _allowed(scope, Filters(copy_kind=filters.copy_kind, copy_place=filters.copy_place))
+    if paper is not None:
+        rows = [row for row in rows if row["id"] in paper]
     if not q.strip():
         return rows
     if among is not None:
@@ -188,7 +191,8 @@ def search(db: Database, ctx: RequestContext, *, q: str = "", tag: str = "", fil
 
     ``tag`` selects the Tag filter, narrowed by ``filters``. Otherwise
     ``any_mode`` ORs one term (``q``, else the author, else the publisher)
-    across the keyword, author, publisher and place matches, and adds the
+    across the keyword, author, publisher and place matches, only on paper
+    where the filters say so, and adds the
     Works whose PDF text matches ``q`` (after the filters); without it, ``q``
     is the keyword search ANDed with the filters.
     Each row's ``matches`` names the fields that hold a word of ``q``, besides
