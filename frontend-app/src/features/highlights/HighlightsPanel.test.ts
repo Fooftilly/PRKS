@@ -169,7 +169,7 @@ describe('HighlightsPanel', () => {
     delete window.prksWatchPassageSources
   })
 
-  it.each(['SET_WORK_FOLDER', 'DELETE_PROJECT_LINK'])('reads again when %s changes the files of the scope', async (operation) => {
+  it.each(['SET_WORK_FOLDER', 'DELETE_PROJECT_LINK', 'DELETE_WORK', 'MERGE_WORKS', 'DELETE_FOLDER'])('reads again when %s changes the files of the scope', async (operation) => {
     const wrapper = panel()
     await flushPromises()
     tell({ op: { operation } })
