@@ -20,6 +20,8 @@ export interface Formatters {
   relativeDay(value: unknown, now?: number): string
   list(items: readonly string[], type?: 'conjunction' | 'disjunction' | 'unit'): string
   languageName(code: string): string
+  /** The name of a writing system, from its ISO 15924 code: "Cyrl" gives "Cyrillic". */
+  scriptName(code: string): string
 }
 
 /** A Date for a Date, epoch milliseconds or an ISO string; null when it does not name a real instant. */
@@ -107,6 +109,9 @@ export function createFormatters(locale: string): Formatters {
       } catch {
         return code
       }
+    },
+    scriptName(code) {
+      return cached('sn', () => new Intl.DisplayNames([locale], { type: 'script' })).of(code) ?? code
     },
   }
 }

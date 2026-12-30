@@ -204,6 +204,7 @@ const PRKS_BIBTEX_EXPORT_FIELD_DEFS = [
     ['doi', 'DOI'],
     ['url', 'URL and access date'],
     ['abstract', 'Abstract'],
+    ['annotation', 'My summary'],
 ];
 window.PRKS_BIBTEX_EXPORT_FIELD_DEFS = PRKS_BIBTEX_EXPORT_FIELD_DEFS;
 
@@ -567,13 +568,13 @@ const PRKS_UNDO_ROUTES = [
     'tags', 'progress', 'search', 'people', 'people-role', 'people-groups', 'person-group-detail', 'person',
 ];
 
-/** Open pages show what an undo restored or a list changed. A page with an open form keeps it. */
-async function prksRepaintAfterUndo() {
+/** Open pages show what an undo restored or a list changed. A page with an open form keeps it. `except`: the tab that needs no repaint. */
+async function prksRepaintAfterUndo(except) {
     if (typeof prksForEachLiveTabContext !== 'function') return;
     const shown = [];
     prksForEachLiveTabContext(function (ctx) {
         const route = ctx.lastResolvedRoute;
-        if (!route || !route.canonicalHash || PRKS_UNDO_ROUTES.indexOf(route.name) === -1) return;
+        if (ctx.tabId === except || !route || !route.canonicalHash || PRKS_UNDO_ROUTES.indexOf(route.name) === -1) return;
         const editing = Object.keys(ctx.ui || {}).filter(key => key.endsWith('Editing') && ctx.ui[key] === true);
         if (route.name === 'playlist-detail') shown.push(prksReloadPlaylistDetail(ctx, route.params.playlistId));
         else if (editing.some(key => key !== 'personGroupMembersEditing') || window.prksTabHasUnsavedEdit?.(String(ctx.tabId))) return;
@@ -5584,6 +5585,12 @@ async function prksWaitForPeopleOnServer(personIds, timeoutMs) {
 async function prksWaitForTagsOnServer(tagIds, timeoutMs) {
     return prksWaitForCreatesOnServer(tagIds,
         typeof prksPendingTagCreates === 'function' ? prksPendingTagCreates : null, timeoutMs);
+}
+
+/** The metadata editor reads a new Work from the server: its CREATE_WORK may still be queued. */
+async function prksWaitForWorkOnServer(workId, timeoutMs) {
+    return prksWaitForCreatesOnServer([workId],
+        ops => ops.filter(op => op.operation === 'CREATE_WORK' && op.status !== 'acknowledged'), timeoutMs);
 }
 
 /** A refused (4xx) create says plainly that no Work exists, so a retry is safe. */

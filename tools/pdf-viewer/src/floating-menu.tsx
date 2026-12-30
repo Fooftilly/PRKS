@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type {
     ReactNode,
+    Ref,
     PointerEvent as ReactPointerEvent,
     MouseEvent as ReactMouseEvent,
 } from 'react';
@@ -77,10 +78,12 @@ export function MenuBar({
     className,
     children,
     onEscape,
+    menuRef,
 }: {
     className?: string;
     children: ReactNode;
     onEscape?: () => void;
+    menuRef?: Ref<HTMLDivElement>;
 }) {
     useEffect(() => {
         if (!onEscape) return;
@@ -96,6 +99,7 @@ export function MenuBar({
 
     return (
         <div
+            ref={menuRef}
             className={['prks-pdf-floating-menu', className].filter(Boolean).join(' ')}
             role="toolbar"
             data-no-interaction=""

@@ -18,6 +18,8 @@ export interface AlikeCheck {
   works: Readonly<Ref<readonly AlikeWork[]>>
   /** The form as it now is. The same values again ask nothing. */
   look: (probe: AlikeProbe) => void
+  /** Another request of this form already found these. */
+  show: (works: readonly AlikeWork[]) => void
   /** The form is gone or empty: forget the answer. */
   drop: () => void
 }
@@ -93,5 +95,5 @@ export function useAlikeCheck(ask = findAlikeWorks): AlikeCheck {
     unsubscribe?.()
     cancel()
   })
-  return { works, look, drop }
+  return { works, look, show: (found) => { works.value = found }, drop }
 }

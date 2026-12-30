@@ -30,7 +30,7 @@ globalThis.window = globalThis;
     loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone"]);
     loadFrontendFunctions("js/components/playlists.js", [
         "prksPlaylistSaveMessage", "prksPlaylistBaseUnavailable",
-        "createPlaylist", "updatePlaylist", "prksPinPlaylistEdit", "prksSetWorkPlaylist",
+        "createPlaylist", "updatePlaylist", "prksPinPlaylistEdit", "prksSetWorkPlaylist", "prksMoveWorkToPlaylist",
         "addWorkToPlaylist", "reorderPlaylist", "deletePlaylistCanonical", "deletePlaylistFromDetail",
         "prksPlaylistRuntimeOnline", "prksPreparePlaylistOrderBase"
     ]);

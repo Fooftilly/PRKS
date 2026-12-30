@@ -29,12 +29,14 @@ import { registerWorkMetadataEditorBridge } from './features/work/metadata-sessi
 import { registerTopLayerBridge } from './app-shell/top-layer'
 import { registerPageLeaveGuardBridge } from './lifecycle/page-leave-guard'
 import { registerWorkLists } from './components/work-lists'
+import { registerWorkSelection } from './features/work-selection/selection'
 import { registerWorkPrivateNotesBridge } from './features/work/private-note-session'
 import { watchNotesFreshness } from './features/work/notes-freshness'
 import { registerWorkResearchNotesBridge } from './features/work/research-note-session'
 import { registerResearchNotesRecoveryBridge } from './features/work/research-notes-recovery'
 import { registerPrivateNotesRecoveryBridge } from './features/work/private-notes-recovery'
 import { registerFolderPrivateNotesRecoveryBridge } from './features/folder-detail/private-notes-recovery'
+import { registerIdentifierRows } from './features/add-by-identifier/palette'
 import { registerPagePrint } from './features/print/page-print'
 import { registerNoteMarkdownBridge } from './note-markdown/bridge'
 import { registerUndo } from './features/undo/undo'
@@ -44,6 +46,7 @@ import { registerHighlightMeanings } from './features/work/highlight-meanings'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
 import { registerNoteMentions } from './features/note-mentions/register'
 import { registerPassageTitleLeave } from './features/passages/leave'
+import { registerSavedPassageBridge } from './features/passages/saved'
 import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annotation-drawer'
 import { registerCitationsBridge } from './features/citations/session'
 import { registerPageStatePresenter } from './route-surface/page-state'
@@ -101,6 +104,7 @@ registerWorkMetadataEditorBridge(window)
 registerPageLeaveGuardBridge(window)
 registerTopLayerBridge(window)
 registerWorkLists(window)
+registerWorkSelection(window)
 registerWorkPrivateNotesBridge(window)
 registerWorkResearchNotesBridge(window)
 watchNotesFreshness(window)
@@ -108,12 +112,14 @@ registerResearchNotesRecoveryBridge(window)
 registerPrivateNotesRecoveryBridge(window)
 registerFolderPrivateNotesRecoveryBridge(window)
 registerWorkDetailBridge(window)
+registerIdentifierRows(window)
 registerPagePrint(window)
 registerUndo(window)
 registerWorkStatus(window)
 registerHighlightMeanings(window)
 registerWorkPdfAnnotationPopupBridge(window)
 registerPassageTitleLeave(window)
+registerSavedPassageBridge(window)
 registerNoteMentions(window)
 registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)
