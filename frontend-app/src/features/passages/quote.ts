@@ -33,20 +33,20 @@ function lastWord(name: string): string {
 }
 
 /** "Chalmers, David" and "David Chalmers" are both Chalmers. */
+function familyName(person: string): string {
+  return person.includes(',') ? person.split(',')[0]!.trim() : lastWord(person.trim())
+}
+
+/** One person can be "van der Waals, Johannes Diderik": a comma does not part two of them. */
 function namesIn(line: string): string[] {
-  const parts = line.split(/\s*;\s*|\s+(?:and|&)\s+/)
-  const people = parts.flatMap((part) => {
-    const pieces = part.split(',').map((piece) => piece.trim()).filter(Boolean)
-    return pieces.length > 1 && pieces.every((piece) => /\s/.test(piece)) ? pieces : [part]
-  })
-  return people.map((person) => person.includes(',') ? person.split(',')[0]!.trim() : lastWord(person.trim())).filter(Boolean)
+  return line.split(/\s*;\s*|\s+(?:and|&)\s+/).map(familyName).filter(Boolean)
 }
 
 function authorsOf(work: CitedWork): string[] {
   const roles = Array.isArray(work.roles) ? (work.roles as Author[]) : []
   const names = roles
     .filter((role) => role?.role_type === 'Author')
-    .map((role) => text(role.credit_name) ? namesIn(text(role.credit_name))[0] ?? '' : text(role.last_name) || text(role.first_name))
+    .map((role) => text(role.credit_name) ? familyName(text(role.credit_name)) : text(role.last_name) || text(role.first_name))
     .filter(Boolean)
   return names.length ? names : namesIn(text(work.author_text))
 }
@@ -70,12 +70,14 @@ export function citeLabel(work: CitedWork, place: CitedPages): string {
   return [[who, year].filter(Boolean).join(' '), pagesOf(place)].filter(Boolean).join(', ')
 }
 
-/** The text as it is, where Markdown would read a mark of its own. */
+/** The text as it is, where the note would read a mark or an address of its own. */
 function plain(line: string): string {
   return line
     .trim()
     .replace(/[\\`*_[\]<$~]/g, '\\$&')
     .replace(/&(?=#?\w+;)/g, '\\&')
+    .replace(/={2,}/g, (signs) => '\\='.repeat(signs.length))
+    .replace(/:(?=\/\/)|(?<=\bwww)\.|(?<=\S)@(?=\S)/gi, '\\$&')
     .replace(/^([#+\-=>|])/, '\\$1')
     .replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2')
 }

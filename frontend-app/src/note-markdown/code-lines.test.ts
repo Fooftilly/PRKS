@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { marked } from 'marked'
-import { codeLines } from './code-blocks'
+import { codeLines, placeOutsideCode } from './code-blocks'
 import { renderNoteMarkdown } from './render'
 
 const STARTS = ['', '', '- ', '  ', '> ', '1. ', '   ', '    ', '- > ', '  > ', '> - ', '>   ', '-\t', '\t', '>\t']
@@ -39,4 +39,24 @@ it('finds the code samples in the footnotes that the preview shows', () => {
     expect(found, JSON.stringify(lines)).toEqual(wanted)
   }
   delete window.prksSanitizeMarkdownPreviewHtml
+})
+
+it.each([
+  ['in a fence', 'a\n```\nb|\n\nc\n```\nd', 'a\n```\nb\n\nc\n```|\nd'],
+  ['at the end of its first line', '```js|\nb\n```', '```js\nb\n```|'],
+  ['before a fence', 'a\n|```\nb\n```', null],
+  ['between two fences', '```\na\n```\n|\n```\nb\n```', null],
+  ['in a fence that nothing ends', 'a\n\n```\nb|\nc', 'a\n\n|```\nb\nc'],
+  ['in a fence that has only started', 'a\n```|', 'a\n|```'],
+  ['in a comment that nothing ends', '<!-- a|\n\nb', '|<!-- a\n\nb'],
+  ['in an indented sample', 'a\n\n    b|\n    c\n\nd', 'a\n\n    b\n    c|\n\nd'],
+  ['in a fence of a quote', '> ```\n> a|\n\nb', '> ```\n> a|\n\nb'],
+  ['in text', 'a| b\n\n```\nc\n```', null],
+])('places paragraphs outside of code: %s', (_, from, to) => {
+  const caretOf = (text: string) => {
+    const before = text.slice(0, text.indexOf('|')).split('\n')
+    return { line: before.length - 1, ch: before.at(-1)!.length }
+  }
+  const lines = from.replace('|', '').split('\n')
+  expect(placeOutsideCode((at) => lines[at]!, lines.length - 1, caretOf(from))).toEqual(to === null ? null : caretOf(to))
 })

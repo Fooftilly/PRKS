@@ -1070,6 +1070,7 @@ interface PrksVueGlobals {
   prksReadingPlaces?: import('./src/features/work/reading-places').ReadingPlaces
   prksReadingPlaceStoredNames?: (key: string) => { prefixes: string[] }
   prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
+  prksPlaceOutsideCode?: typeof import('./src/note-markdown/code-blocks').placeOutsideCode
   prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask
   prksToggleTaskList?: typeof import('./src/note-markdown/tasks').toggleTaskList
   prksMoveNoteLevel?: typeof import('./src/note-markdown/levels').moveNoteLevel

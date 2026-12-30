@@ -1375,7 +1375,7 @@ function prksInsertNotesMarkup(cm, markup) {
 
 /**
  * Puts paragraphs at the caret of the pane's Research Notes, or at the end
- * while nobody has put a caret there. One Undo takes them out. Answers
+ * while nobody has put a caret there, and never into a code sample. One Undo takes them out. Answers
  * 'caret' or 'end', or '' when the pane has no note that can change.
  */
 window.prksInsertNoteParagraphs = function (ctx, text) {
@@ -1385,7 +1385,8 @@ window.prksInsertNoteParagraphs = function (ctx, text) {
     const last = cm.lastLine();
     const placed = !!notes.caretPlaced;
     const end = { line: last, ch: cm.getLine(last).length };
-    const at = placed ? cm.getCursor('to') : end;
+    const caret = placed ? cm.getCursor('to') : end;
+    const at = window.prksPlaceOutsideCode(line => cm.getLine(line), last, caret) || caret;
     const before = cm.getRange({ line: 0, ch: 0 }, at);
     const after = cm.getRange(at, end);
     const lead = before.trim() ? '\n'.repeat(Math.max(0, 2 - /\n*$/.exec(before)[0].length)) : '';
