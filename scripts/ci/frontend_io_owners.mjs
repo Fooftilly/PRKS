@@ -26,7 +26,6 @@ export const IO_OWNERS = [
   { file: 'frontend-app/src/lifecycle/editor-recovery/identity.ts', allow: ['navigator.locks'] }, // draft owner lock
   // Approved bypasses.
   { file: 'frontend-app/src/features/citations/engine.ts', allow: ['fetch'] }, // CSL asset load
-  { file: 'frontend-app/src/features/create-forms/new-file/NewFileSource.vue', allow: ['fetch'] }, // oEmbed
 ];
 
 const GLOBAL_NAMES = new Set(['window', 'globalThis', 'self']);

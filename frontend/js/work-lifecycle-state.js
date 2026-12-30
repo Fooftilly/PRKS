@@ -1,7 +1,7 @@
 /**
  * Work lifecycle: CREATE_WORK (a video or no file) and DELETE_WORK.
  *
- * Construction is a YouTube video or a file without a PDF. PDF binary stays on POST /api/works.
+ * Construction is a video or a file without a PDF. PDF binary stays on POST /api/works.
  * Pending creations overlay Work detail; ACK fences the same coherence domains
  * the online create path published.
  *
@@ -156,13 +156,8 @@
         if (!op || op.operation !== 'CREATE_WORK' || !op.payload) return null;
         const p = op.payload;
         const url = p.source && p.source.url ? String(p.source.url) : '';
-        let provider = 'youtube';
-        let providerId = '';
-        if (typeof root.prksYoutubeVideoId === 'function') {
-            providerId = root.prksYoutubeVideoId(url) || '';
-        } else if (typeof root.prksExtractYoutubeVideoId === 'function') {
-            providerId = root.prksExtractYoutubeVideoId(url) || '';
-        }
+        const video = url && typeof root.prksCanonicalWorkSource === 'function'
+            ? root.prksCanonicalWorkSource(url) : null;
         const folderId = (p.folder_id || '').trim() || null;
         const playlistId = (p.playlist_id || '').trim() || null;
         return {
@@ -183,8 +178,8 @@
             thumb_page: null,
             source_kind: p.source ? 'video' : '',
             source_url: url || p.source_url || '',
-            provider: p.source ? provider : '',
-            provider_id: providerId,
+            provider: video ? video.provider : '',
+            provider_id: video ? video.provider_id : '',
             folder_id: folderId,
             folder_title: null,
             playlist_id: playlistId,

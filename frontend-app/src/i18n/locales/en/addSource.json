@@ -8,7 +8,7 @@
   "canAdd": "PRKS can add",
   "kind": {
     "pdf": "PDF",
-    "youtube": "YouTube video",
+    "video": "Video",
     "identifier": "DOI, ISBN"
   },
   "withoutFile": "Nothing to choose?",
@@ -20,14 +20,14 @@
   "unknownAddress": "PRKS cannot show pages from {{host}} yet. You can keep an entry with the link, and open the page from there.",
   "onPaper": "I have it on paper",
   "chosen": {
-    "video": "YouTube video",
+    "video": "Video from {{site}}. It can be played in PRKS.",
     "reference": "Without a file",
     "paper": "On paper"
   },
   "change": "Change",
   "changeTitle": "Choose another source. The fields below stay.",
   "refused": {
-    "video": "This is a video{{format}}. PRKS cannot keep videos from your device yet. If it is on YouTube, enter its address.",
+    "video": "This is a video{{format}}. PRKS cannot keep videos from your device yet. If it is on YouTube, Vimeo, Dailymotion or TED, enter its address.",
     "audio": "This is a sound recording{{format}}. PRKS cannot play it yet. You can add only the entry for now.",
     "picture": "This is a picture{{format}}. PRKS cannot show it as a file yet. Save it as a PDF and add that.",
     "ebook": "This is an e-book{{format}}. PRKS cannot open it yet. Save it as a PDF, or enter its ISBN.",

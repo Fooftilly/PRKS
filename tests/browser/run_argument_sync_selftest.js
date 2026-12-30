@@ -1064,7 +1064,7 @@ async function deletingWorkPreservesIndependentArgumentIntent() {
 
     // Folding an unsent locally created Work must not take independent
     // Argument authorship or its dependent field edit with it.
-    globalThis.prksIsValidYoutubeUrl = url => url.includes("youtube.com/watch");
+    globalThis.prksCanonicalWorkSource = url => ({ source_url: url });
     const local = newStore();
     const createdWork = (await local.createWork({
         title: "Never sent", source: {

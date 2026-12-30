@@ -640,7 +640,7 @@ const PRKS_HINT_HTML = {
     'group-edit-parent':
         '<p>Search or type a new top-level parent name (created on save).</p>',
     'upload-biblio-details':
-        '<p>For a PDF: published date, original URL, publisher, location, edition, journal, volume, issue, pages, ISBN, DOI and thumbnail page. For YouTube: channel, date published and accessed date.</p>',
+        '<p>For a PDF: published date, original URL, publisher, location, edition, journal, volume, issue, pages, ISBN, DOI and thumbnail page. For a video: channel, date published and accessed date.</p>',
 };
 
 let __prksHintAnchor = null;
@@ -6690,44 +6690,6 @@ function prksRouteSidebarTitleRow(titleInnerHtml, hintType, ariaLabel) {
     const btn = hintType ? prksHintBtnHtml(hintType, ariaLabel, 'route-sidebar__hint-btn') : '';
     return `<div class="route-sidebar__title-row"><h2 class="prks-page-title route-sidebar__title">${titleInnerHtml}</h2>${btn}</div>`;
 }
-
-// Shared YouTube URL/host contract used by creation validation. Kept in sync
-// with backend _is_youtube_host()/_youtube_video_id() and
-// frontend-app/src/features/work/video-embed.ts embed-URL parsing.
-const PRKS_YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be']);
-
-function prksIsRecognizedYoutubeHost(hostname) {
-    return PRKS_YOUTUBE_HOSTS.has(String(hostname || '').trim().toLowerCase());
-}
-
-function prksExtractYoutubeVideoId(rawUrl) {
-    let u;
-    try {
-        u = new URL(String(rawUrl || '').trim());
-    } catch (_e) {
-        return '';
-    }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
-    const host = (u.hostname || '').toLowerCase();
-    if (!prksIsRecognizedYoutubeHost(host)) return '';
-    if (host === 'youtu.be') {
-        const id = u.pathname.replace(/^\//, '').split('/')[0];
-        return id || '';
-    }
-    const v = u.searchParams.get('v') || '';
-    if (v) return v;
-    const parts = u.pathname.replace(/^\//, '').split('/');
-    if (parts[0] === 'embed' && parts[1]) return parts[1];
-    return '';
-}
-
-function prksIsValidYoutubeUrl(rawUrl) {
-    return !!prksExtractYoutubeVideoId(rawUrl);
-}
-
-window.prksIsRecognizedYoutubeHost = prksIsRecognizedYoutubeHost;
-window.prksExtractYoutubeVideoId = prksExtractYoutubeVideoId;
-window.prksIsValidYoutubeUrl = prksIsValidYoutubeUrl;
 
 // Person and Work pickers (role link, Person Group members). New File
 // keeps its own lists in the Vue form (#1036).

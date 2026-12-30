@@ -3189,6 +3189,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/video-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a video site says about one video
+         * @description Sends one request from the server to the site, and one for the picture. Needs the right to edit.
+         */
+        post: operations["describeVideo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/csp-report": {
         parameters: {
             query?: never;
@@ -3442,6 +3462,12 @@ export interface components {
              */
             title?: string;
             /**
+             * Video Url
+             * @description The address of a video, to find a Work with the same video.
+             * @default
+             */
+            video_url?: string;
+            /**
              * Volume
              * @default
              */
@@ -3467,7 +3493,7 @@ export interface components {
             id: string;
             /**
              * Match
-             * @description ``file``: the same bytes. ``same``: the same DOI or ISBN, or the same title and first author or year. ``similar``: a title a few letters away and the same first author or year.
+             * @description ``file``: the same bytes. ``same``: the same DOI, ISBN or video, or the same title and first author or year. ``similar``: a title a few letters away and the same first author or year.
              * @enum {string}
              */
             match: "file" | "same" | "similar";
@@ -9533,6 +9559,37 @@ export interface components {
             /** Sort Order */
             sort_order: number;
         };
+        VideoDetailsRequest: {
+            /**
+             * Url
+             * @description The address of a video on a site PRKS knows.
+             */
+            url: string;
+        };
+        VideoDetailsResult: {
+            /**
+             * Author
+             * @description The channel or the speaker.
+             */
+            author: string;
+            /**
+             * Picture
+             * @description A small copy of the picture as a ``data:`` URL.
+             */
+            picture: string | null;
+            /**
+             * Picture Url
+             * @description The picture's address, for ``thumb_url``, or empty.
+             */
+            picture_url: string;
+            /**
+             * Seconds
+             * @description The length, where the site gives it.
+             */
+            seconds: number | null;
+            /** Title */
+            title: string;
+        };
         /** @description ``GET /api/works?projection=browse``: the compact card row. */
         WorkBrowseRow: {
             /**
@@ -9626,7 +9683,7 @@ export interface components {
         /**
          * @description ``POST /api/works``: an upload, an existing managed PDF, a video URL or no file.
          *
-         *     Every field may be left out; an empty title or author of a YouTube video is
+         *     Every field may be left out; an empty title or author of a video is
          *     filled from its oEmbed answer.
          */
         WorkCreateRequest: {
@@ -9690,7 +9747,7 @@ export interface components {
             source_mime?: string;
             /**
              * Source Url
-             * @description A YouTube URL for a video Work, else the citation URL.
+             * @description The address of a video on a site PRKS knows for a video Work, else the citation URL.
              */
             source_url?: string;
             /** Status */
@@ -10865,6 +10922,8 @@ export type TargetInput = components['schemas']['TargetInput'];
 export type TextRebuildQueued = components['schemas']['TextRebuildQueued'];
 export type TextRebuildRequest = components['schemas']['TextRebuildRequest'];
 export type Verdict = components['schemas']['Verdict'];
+export type VideoDetailsRequest = components['schemas']['VideoDetailsRequest'];
+export type VideoDetailsResult = components['schemas']['VideoDetailsResult'];
 export type WorkBrowseRow = components['schemas']['WorkBrowseRow'];
 export type WorkByteLimitedRevisions = components['schemas']['WorkByteLimitedRevisions'];
 export type WorkCreated = components['schemas']['WorkCreated'];
@@ -19712,7 +19771,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkCreated"];
                 };
             };
-            /** @description An invalid YouTube URL, file_path or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description An invalid video URL, file_path or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -21746,6 +21805,58 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    describeVideo: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VideoDetailsRequest"];
+            };
+        };
+        responses: {
+            /** @description The title, channel, length and picture. Nothing was saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoDetailsResult"];
+                };
+            };
+            /** @description No address of a video on a site PRKS knows (VIDEO_URL_INVALID). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The site did not answer, or has no public video there (VIDEO_DETAILS_UNAVAILABLE). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };

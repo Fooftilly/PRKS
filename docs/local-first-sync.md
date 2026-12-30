@@ -55,7 +55,7 @@ operations both use.
 | `backend/domain/organization/work_tag_rules.py` | Relationship revisions, Tag lifecycle, tag-options, ADD/REMOVE handler |
 | `backend/domain/works/open_rules.py` | `last_opened_at` max-register, skew policy, MARK_WORK_OPENED handler |
 | `backend/domain/works/metadata_rules.py` | The synchronized field registry, per-field revisions, SET_WORK_METADATA_FIELD handler |
-| `backend/domain/works/source_rules.py` | Source-identity aggregate, YouTube parser, SET_WORK_SOURCE handler |
+| `backend/domain/works/source_rules.py` | Source-identity aggregate, SET_WORK_SOURCE handler (video addresses: `video_sites.py`) |
 | `backend/domain/people/role_rules.py` | Role-element revisions, credit validation, ADD/REMOVE/CREDIT handler |
 | `backend/domain/people/person_rules.py` | CREATE_PERSON handler, shared Person-field contract |
 | `backend/domain/entity_ids.py` | Collision-resistant `{prefix}-` + 32 hex ids; legacy 8-hex still valid |
@@ -1696,7 +1696,7 @@ percent-encoded control characters did the same at ~2.6 KB, because each one
 serializes to six bytes as `\u0001`.
 
 So identity has a canonical representation: `MAX_PROVIDER_ID_CHARS` (512) over
-`[A-Za-z0-9_-]`, enforced in the one YouTube parser on each side — the point
+`[A-Za-z0-9_-]`, enforced in the one parser of video addresses on each side — the point
 where an id comes into existence. A URL whose id is not a well-formed
 identifier has no video id at all and is refused at the boundary, rather than
 stored and discovered later by a conflict that cannot be delivered. The alphabet
@@ -1705,7 +1705,7 @@ diverge (a query value is decoded on both sides, a path segment on neither):
 `%` is not a legal identifier character, so every such spelling is refused by
 both.
 
-512 is generous on purpose — a real YouTube id is 11 characters, and the
+512 is generous on purpose — a YouTube id is 11 characters, a TED id is the name of the talk, and the
 arithmetic ceiling where a worst-case conflict stops fitting is 1842. The margin
 is checked by a test that builds the largest legal id on both sides together
 with a preview long enough to be capped, and requires the fitted result to fit
@@ -2312,7 +2312,7 @@ Tag identity stays PERSISTENT. Nothing here garbage-collects an unused Tag.
 
 ## Work creation (CREATE_WORK)
 
-Video / YouTube construction under a client-minted `W-` id. Empty
+Video construction under a client-minted `W-` id. Empty
 `base_revision`. Payload carries title/status/doc_type/bibliographic scalars,
 source intent `{kind: "video", url}`, optional `folder_id` / `playlist_id`, and
 initial `roles[]`. Provider columns are derived inside the mutation boundary via
@@ -3324,12 +3324,12 @@ spelling of that identity rather than provenance.
 
 ### Source transitions this milestone deliberately does not support
 
-`SET_WORK_SOURCE` replaces one YouTube video with another on an existing video
+`SET_WORK_SOURCE` replaces one video with another, of the same site or another one, on an existing video
 Work. It refuses, with `UNSUPPORTED_SOURCE_TRANSITION`, everything else:
 
 | Transition | Status |
 | --- | --- |
-| YouTube A -> YouTube B | supported |
+| video A -> video B | supported |
 | A different URL spelling of the same video | a no-op: same identity, no revision |
 | PDF -> video | **refused** |
 | video -> PDF | **refused** |

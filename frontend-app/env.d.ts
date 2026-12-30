@@ -851,7 +851,6 @@ interface PrksClassicGlobals {
   prksEffectiveWorkTags?: (work: Record<string, unknown>, operations: unknown[]) => object[]
   prksEnsureAllGroupsCache?: unknown
   prksEnsureWorkNotesBase?: unknown
-  prksExtractYoutubeVideoId?: (url: string) => string
   prksFindPersonInCache?: (personId: string) => import('./src/features/create-forms/new-file/runtime').PersonRow | null
   prksFlushPendingPrivateNotes?: (ctx: unknown) => void
   prksFlushPendingWorkResearchNotes?: (ctx: unknown) => void

@@ -1,30 +1,12 @@
 /**
- * Pure Work video source → embed decision.
+ * What the player pane and the header may show for a Work's video.
  *
- * The Vue player pane is the only caller. Identity still comes from the
- * effective Work (`provider`, `provider_id`, `source_url`); this module only
- * decides what may be placed in an iframe or an external link.
- *
- * Hosts and the provider-id alphabet match `backend/domain/works/source_rules.py` and
- * `frontend/js/work-source-state.js`. A present `provider_id` short-circuits
- * the URL: an identifier that is not well-formed does not fall through to a
- * different video, and it is never copied into an iframe src.
+ * Identity comes from the effective Work (`provider`, `provider_id`,
+ * `source_url`). A present `provider_id` short-circuits the URL: an identifier
+ * that is not well-formed does not fall through to a different video.
  */
+import { isPlayerAddress, isVideoId, readVideo, videoPage, type Video, type VideoProvider } from '../../domain/video-sites'
 import { t } from '../../i18n'
-
-export const YOUTUBE_HOSTS: readonly string[] = [
-  'youtube.com',
-  'www.youtube.com',
-  'm.youtube.com',
-  'youtu.be',
-]
-
-/** Matches `source_rules.MAX_PROVIDER_ID_CHARS` and its alphabet. */
-export const MAX_PROVIDER_ID_CHARS = 512
-
-const PROVIDER_ID_RE = /^[A-Za-z0-9_-]{1,512}$/
-const YOUTUBE_EMBED_ORIGIN = 'https://www.youtube.com'
-const HOSTS = new Set(YOUTUBE_HOSTS)
 
 export const VIDEO_IFRAME_ALLOW =
   'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
@@ -32,9 +14,9 @@ export const VIDEO_IFRAME_ALLOW =
 export const VIDEO_IFRAME_TITLE = (): string => t('work.surface.videoPlayer')
 
 /**
- * PRKS sends `Referrer-Policy: no-referrer` (#1305), but YouTube's embedded
- * player needs to know the embedding site. The frame sends the PRKS origin
- * only, never the page URL.
+ * PRKS sends `Referrer-Policy: no-referrer` (#1305), but an embedded player
+ * needs to know the embedding site. The frame sends the PRKS origin only,
+ * never the page URL.
  */
 export const VIDEO_IFRAME_REFERRER_POLICY = 'strict-origin-when-cross-origin'
 
@@ -42,10 +24,12 @@ export interface WorkVideoSource {
   readonly provider: string
   readonly providerId: string
   readonly sourceUrl: string
+  /** The address of the picture that stands in for the player. */
+  readonly picture?: string
 }
 
 export type WorkVideoPresentation =
-  | { readonly state: 'embed'; readonly src: string }
+  | { readonly state: 'embed'; readonly video: Video }
   | { readonly state: 'link'; readonly href: string }
   | { readonly state: 'unavailable' }
 
@@ -57,64 +41,22 @@ function asText(value: unknown): string {
 export function workVideoSourceFromWork(
   work: Record<string, unknown> | null | undefined,
 ): WorkVideoSource {
+  const picture = asText(work?.thumb_url)
   return {
     provider: asText(work?.provider),
     providerId: asText(work?.provider_id),
     sourceUrl: asText(work?.source_url),
+    ...(picture ? { picture } : {}),
   }
 }
 
-function isProviderId(value: string): boolean {
-  return PROVIDER_ID_RE.test(value)
-}
-
-function youtubeIdFromUrl(sourceUrl: string): string {
-  let parsed: URL
-  try {
-    parsed = new URL(sourceUrl)
-  } catch {
-    return ''
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return ''
-  const host = parsed.hostname.toLowerCase()
-  if (!HOSTS.has(host)) return ''
-  const bounded = (id: string) => (isProviderId(id) ? id : '')
-  if (host === 'youtu.be') {
-    return bounded((parsed.pathname.replace(/^\//, '').split('/')[0] || '').trim())
-  }
-  const fromQuery = (parsed.searchParams.get('v') || '').trim()
-  if (fromQuery) return bounded(fromQuery)
-  const parts = parsed.pathname.replace(/^\//, '').split('/')
-  if (parts[0] === 'embed' && parts[1]) return bounded(parts[1].trim())
-  return ''
-}
-
-/** The YouTube id a source names; an id that is not well-formed never falls through to the URL. */
-function youtubeId(source: WorkVideoSource): string {
-  if ((asText(source.provider) || 'youtube') !== 'youtube') return ''
-  const providerId = asText(source.providerId)
-  if (providerId) return isProviderId(providerId) ? providerId : ''
-  return youtubeIdFromUrl(asText(source.sourceUrl))
-}
-
-/** An embed src we built, or '' when the id cannot stay on that exact URL. */
-function embedSrc(id: string): string {
-  if (!isProviderId(id)) return ''
-  const encoded = encodeURIComponent(id)
-  if (encoded !== id) return ''
-  const src = `${YOUTUBE_EMBED_ORIGIN}/embed/${encoded}`
-  let parsed: URL
-  try {
-    parsed = new URL(src)
-  } catch {
-    return ''
-  }
-  if (parsed.protocol !== 'https:') return ''
-  if (parsed.origin !== YOUTUBE_EMBED_ORIGIN) return ''
-  if (parsed.hostname !== 'www.youtube.com') return ''
-  if (parsed.pathname !== `/embed/${id}`) return ''
-  if (parsed.search || parsed.hash || parsed.username || parsed.password) return ''
-  return src
+/** The video a source names. A blank provider with an id means YouTube. */
+function videoOf(source: WorkVideoSource): Video | null {
+  const provider = asText(source.provider)
+  const id = asText(source.providerId)
+  if (id) return isVideoId(provider || 'youtube', id) ? { provider: (provider || 'youtube') as VideoProvider, id } : null
+  const named = readVideo(asText(source.sourceUrl))
+  return named && (!provider || provider === named.provider) ? named : null
 }
 
 /** http(s) only. `javascript:`, `data:`, and other schemes are not links. */
@@ -131,27 +73,22 @@ function safeLink(raw: string): string {
   return parsed.href
 }
 
-/**
- * Supported YouTube identity becomes one `https://www.youtube.com/embed/`
- * URL. Anything else is an external http(s) link, or unavailable.
- */
+/** The video to play; else an external http(s) link, or nothing. */
 export function resolveWorkVideoEmbed(source: WorkVideoSource): WorkVideoPresentation {
-  const id = youtubeId(source)
-  if (id) {
-    const src = embedSrc(id)
-    if (src) return { state: 'embed', src }
-  }
+  const video = videoOf(source)
+  if (video) return { state: 'embed', video }
   const href = safeLink(asText(source.sourceUrl))
   if (href) return { state: 'link', href }
   return { state: 'unavailable' }
 }
 
-/** The page of the video on YouTube: the stored address when it names this video, as it can hold a start time. */
-export function youtubePage(source: WorkVideoSource): string {
-  const id = youtubeId(source)
-  if (!id || !embedSrc(id)) return ''
+/** The page of the video on its site: the stored address when it names this video, as it can hold a start time. */
+export function originalPage(source: WorkVideoSource): { provider: VideoProvider; href: string } | null {
+  const video = videoOf(source)
+  if (!video) return null
   const stored = asText(source.sourceUrl)
-  const url = youtubeIdFromUrl(stored) === id ? safeLink(stored) : ''
-  if (!url || /\/\/[^/]*@/.test(url) || new URL(url).pathname.startsWith('/embed/')) return `${YOUTUBE_EMBED_ORIGIN}/watch?v=${id}`
-  return url
+  const named = readVideo(stored)
+  const url = named?.provider === video.provider && named.id === video.id ? safeLink(stored) : ''
+  const usable = url && !/\/\/[^/]*@/.test(url) && !isPlayerAddress(url)
+  return { provider: video.provider, href: usable ? url : videoPage(video) }
 }

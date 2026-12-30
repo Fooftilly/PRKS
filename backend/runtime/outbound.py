@@ -1,7 +1,7 @@
 """Outbound requests from the PRKS server: each service's limits and the fixed-provider client.
 
 Two clients send every outbound HTTP request. :func:`fetch` reaches a fixed
-provider (DOI and ISBN lookup, YouTube oEmbed) at a host that PRKS names.
+provider (DOI and ISBN lookup, the oEmbed answers of video sites) at a host that PRKS names.
 ``backend/media/person_image.py`` reaches a user-named public image URL at a
 checked and pinned address. Both refuse redirects, bound the answer in size
 and in total time, send no credential and no cookie, and take a slot of their

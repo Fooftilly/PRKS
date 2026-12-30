@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Iterator, Optional
 from unittest import mock
 
-from backend.api import works as works_api
+from backend.domain.works import video_details
 from backend.media import person_image
 from backend.runtime import outbound
 
@@ -504,7 +504,7 @@ class OembedTests(unittest.TestCase):
     def test_the_answer_is_read_from_the_provider(self) -> None:
         server = LocalServer(self, _answer("200 OK", b'{"title": "T"}'))
         with _reaching(server) as hosts:
-            self.assertEqual(works_api.fetch_youtube_oembed(self.URL), {"title": "T"})
+            self.assertEqual(video_details.video_details(self.URL), video_details.VideoDetails(title="T"))
         self.assertEqual(hosts, ["www.youtube.com"])
         self.assertTrue(server.requests[0].startswith(b"GET /oembed?format=json&url=https%3A%2F%2Fwww.youtube.com"))
 
@@ -512,14 +512,14 @@ class OembedTests(unittest.TestCase):
         server = LocalServer(self, _answer("301 Moved", b"", "Location: https://www.youtube.com/elsewhere"),
                              _answer("200 OK", b'{"title": "T"}'))
         with _reaching(server):
-            self.assertIsNone(works_api.fetch_youtube_oembed(self.URL))
+            self.assertIsNone(video_details.video_details(self.URL))
         self.assertEqual(len(server.requests), 1)
 
     def test_an_endless_answer_is_bounded(self) -> None:
-        body = b'{"title": "' + b"x" * works_api.YOUTUBE_OEMBED.max_answer_bytes + b'"}'
+        body = b'{"title": "' + b"x" * video_details.SERVICES["youtube"].max_answer_bytes + b'"}'
         server = LocalServer(self, b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + body)
         with _reaching(server):
-            self.assertIsNone(works_api.fetch_youtube_oembed(self.URL))
+            self.assertIsNone(video_details.video_details(self.URL))
 
 
 
@@ -548,6 +548,7 @@ class OutboundOwnerTests(unittest.TestCase):
             ("GET", "/api/remote-images"),
             ("GET", "/api/persons/{person_id}/profile-image"),
             ("POST", "/api/works/lookup"),
+            ("POST", "/api/works/video-details"),
         })
 
     def test_only_the_two_outbound_clients_open_http_connections(self) -> None:

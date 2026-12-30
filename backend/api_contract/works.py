@@ -349,7 +349,7 @@ class InitialRole(BaseModel):
 class WorkCreateRequest(BaseModel):
     """``POST /api/works``: an upload, an existing managed PDF, a video URL or no file.
 
-    Every field may be left out; an empty title or author of a YouTube video is
+    Every field may be left out; an empty title or author of a video is
     filled from its oEmbed answer.
     """
 
@@ -375,7 +375,7 @@ class WorkCreateRequest(BaseModel):
     doi: str = omittable()
     file_path: str = omittable("A managed PDF (its ``/api/assets/<id>/content?v=<version>`` URL) the new Work adopts.")
     source_kind: str = omittable("``pdf`` or ``video``; inferred when left out.")
-    source_url: str = omittable("A YouTube URL for a video Work, else the citation URL.")
+    source_url: str = omittable("The address of a video on a site PRKS knows for a video Work, else the citation URL.")
     source_mime: str = omittable()
     provider: str = omittable()
     provider_id: str = omittable()
@@ -588,6 +588,22 @@ class CopyPlaces(BaseModel):
     places: list[str]
 
 
+class VideoDetailsRequest(BaseModel):
+    model_config = _IGNORE
+
+    url: str = Field(description="The address of a video on a site PRKS knows.")
+
+
+class VideoDetailsResult(BaseModel):
+    model_config = _FORBID
+
+    title: str
+    author: str = Field(description="The channel or the speaker.")
+    seconds: Optional[int] = Field(description="The length, where the site gives it.")
+    picture_url: str = Field(description="The picture's address, for ``thumb_url``, or empty.")
+    picture: Optional[str] = Field(description="A small copy of the picture as a ``data:`` URL.")
+
+
 class AlikeRequest(BaseModel):
     """The form so far. An empty field is not compared."""
 
@@ -602,6 +618,7 @@ class AlikeRequest(BaseModel):
     volume: str = ""
     issue: str = ""
     processing_item_id: Optional[str] = Field(None, description="The uploaded PDF, to find a Work with the same bytes.")
+    video_url: str = Field("", description="The address of a video, to find a Work with the same video.")
 
 
 class AlikeWork(BaseModel):
@@ -613,8 +630,8 @@ class AlikeWork(BaseModel):
     year: str
     folder: Optional[MergePlace]
     match: Literal["file", "same", "similar"] = Field(
-        description="``file``: the same bytes. ``same``: the same DOI or ISBN, or the same title and first author "
-                    "or year. ``similar``: a title a few letters away and the same first author or year.")
+        description="``file``: the same bytes. ``same``: the same DOI, ISBN or video, or the same title and first "
+                    "author or year. ``similar``: a title a few letters away and the same first author or year.")
 
 
 class AlikeResult(BaseModel):

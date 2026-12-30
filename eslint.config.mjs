@@ -67,6 +67,7 @@ export default [
       "frontend/js/owner-resource.js",
       "frontend/js/editor-recovery.js",
       "frontend/js/route-model.js",
+      "frontend/js/video-sites.js",
       "frontend/js/sync-reconcile.js",
       "frontend/js/note-save.js",
       "frontend/js/i18n.js",

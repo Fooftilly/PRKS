@@ -303,7 +303,7 @@
     "useServer": "Use server",
     "discard": "Discard my source",
     "apply": "Apply my source",
-    "invalidUrl": "Use a YouTube link, for example https://www.youtube.com/watch?v=…",
+    "invalidUrl": "Use the address of a video on YouTube, Vimeo, Dailymotion or TED.",
     "stillBusy": "This source is still syncing or needs a decision below.",
     "saveFailed": "Could not save the video source locally. Please retry."
   },

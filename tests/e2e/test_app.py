@@ -34,6 +34,7 @@ from tests.e2e.harness import (
     PageCollector,
     choose_entry,
     choose_video,
+    describe_videos,
     open_app_page,
     profile_e2e_phase,
     require_chromium,
@@ -19523,7 +19524,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
 
     def test_kind_switch_clears_stale_source(self):
         _server, page, _collector = self._start_app()
-        self._stub_youtube(page)
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         page.locator("#prks-ribbon-new-file").click()
         page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
         page.set_input_files("#work-file", str(MINIMAL_PDF))
@@ -19894,18 +19895,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         self.assertEqual(page.locator("#work-folder-id").input_value(), folder_id)
         self.assertEqual(page.locator("#work-folder-search").input_value(), "Single Pane Folder")
 
-    # -- Video (YouTube-only) source validation ------------------------------
-
-    def _stub_youtube(self, page):
-        """Answers for the page's whole life: the last file's embed can still load at the end."""
-        def answer(route):
-            if "oembed" in route.request.url:
-                route.fulfill(status=200, content_type="application/json",
-                              body=json.dumps({"title": "Stub Lecture", "author_name": "Stub Channel"}))
-            else:
-                route.fulfill(status=200, content_type="text/html", body="<html></html>")
-
-        page.route("https://www.youtube.com/**", answer)
+    # -- Video source validation --------------------------------------------
 
     def _open_video_mode(self, page, url="https://youtu.be/dQw4w9WgXcQ"):
         page.locator("#prks-ribbon-new-file").click()
@@ -19914,39 +19904,39 @@ class WorkCreateWorkflowTests(_BrowserE2E):
 
     def test_video_blank_url_shows_inline_error(self):
         _server, page, _collector = self._start_app()
-        self._stub_youtube(page)
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         self._open_video_mode(page)
         page.fill("#work-title", "Video Blank URL Work")
         page.fill("#work-video-url", "")
         page.locator("#save-work-btn").click()
-        page.locator("#work-video-url-error", has_text="valid YouTube URL").wait_for()
+        page.locator("#work-video-url-error", has_text="Enter the address of a video").wait_for()
         self.assertFalse(page.locator("#work-modal").evaluate("el => el.classList.contains('hidden')"))
 
     def test_video_malformed_url_shows_inline_error_and_retains_input(self):
         _server, page, _collector = self._start_app()
-        self._stub_youtube(page)
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         self._open_video_mode(page)
         page.fill("#work-title", "Video Malformed URL Work")
         page.fill("#work-video-url", "javascript:alert(1)")
         page.locator("#save-work-btn").click()
-        page.locator("#work-video-url-error", has_text="valid YouTube URL").wait_for()
+        page.locator("#work-video-url-error", has_text="Enter the address of a video").wait_for()
         self.assertEqual(page.locator("#work-video-url").input_value(), "javascript:alert(1)")
         self.assertEqual(page.locator("#work-title").input_value(), "Video Malformed URL Work")
 
-    def test_video_non_youtube_url_shows_inline_error(self):
+    def test_an_address_without_a_video_shows_inline_error(self):
         _server, page, _collector = self._start_app()
-        self._stub_youtube(page)
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         self._open_video_mode(page)
-        page.fill("#work-title", "Video Non YouTube URL Work")
+        page.fill("#work-title", "Video Other URL Work")
         page.fill("#work-video-url", "https://example.com/video")
         page.locator("#save-work-btn").click()
-        page.locator("#work-video-url-error", has_text="valid YouTube URL").wait_for()
+        page.locator("#work-video-url-error", has_text="Enter the address of a video").wait_for()
         titles = page.evaluate("""async () => (await fetchWorks()).map(w => w.title)""")
-        self.assertNotIn("Video Non YouTube URL Work", titles)
+        self.assertNotIn("Video Other URL Work", titles)
 
     def test_video_valid_watch_and_short_urls_accepted(self):
         _server, page, _collector = self._start_app()
-        self._stub_youtube(page)
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         for url, title in (
             ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "Video Watch URL Work"),
             ("https://youtu.be/dQw4w9WgXcQ", "Video Short URL Work"),
@@ -20380,7 +20370,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
 
     def test_youtube_source_details_and_playlist_live_in_disclosures(self):
         server, page, _collector = self._start_app()
-        self._stub_youtube(page)
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         self._open_new_file_ready(page)
         choose_video(page, "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         self._assert_modal_fits_without_scrolling(page)
@@ -20390,7 +20380,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
 
         page.fill("#work-video-url", "https://example.com/not-youtube")
         page.locator("#work-title").click()
-        page.locator("#work-video-url-error", has_text="valid YouTube URL").wait_for()
+        page.locator("#work-video-url-error", has_text="Enter the address of a video").wait_for()
         page.fill("#work-video-url", "https://youtu.be/dQw4w9WgXcQ")
         page.locator("#work-video-url-error").wait_for(state="hidden")
         page.locator("#work-title").click()  # blur fetches oEmbed metadata
@@ -20465,24 +20455,19 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         )
 
     def _hold_youtube_oembed(self, page):
-        """Route the preview iframe; hold every oEmbed fetch until released."""
-        def _stub_youtube(route):
-            route.fulfill(status=200, content_type="text/html", body="<html></html>")
-
-        page.route("https://www.youtube.com/embed/**", _stub_youtube)
-        self.addCleanup(lambda: page.unroute("https://www.youtube.com/embed/**", _stub_youtube))
+        """Hold every question about a video until released."""
         page.evaluate(
             """() => {
                 const realFetch = window.fetch;
                 window.__e2eOembedWaiters = [];
                 window.__e2eReleaseOembed = () => {
-                    const body = JSON.stringify({ title: 'Late Title', author_name: 'Late Channel' });
+                    const body = JSON.stringify({ title: 'Late Title', author: 'Late Channel', seconds: null, picture_url: '', picture: null });
                     window.__e2eOembedWaiters.splice(0).forEach((resolve) =>
                         resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } })));
                 };
                 window.fetch = (input, init) => {
                     const url = typeof input === 'string' ? input : (input && input.url) || '';
-                    if (url.indexOf('youtube.com/oembed') >= 0) {
+                    if (url.indexOf('/api/works/video-details') >= 0) {
                         return new Promise((resolve) => { window.__e2eOembedWaiters.push(resolve); });
                     }
                     return realFetch(input, init);
@@ -20515,7 +20500,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             """() => ({
                 title: document.getElementById('work-title').value,
                 channel: (document.getElementById('work-video-channel') || {}).value || '',
-                preview: !document.getElementById('upload-viewer').classList.contains('hidden'),
+                preview: !!document.querySelector('[data-prks-video-details]'),
                 statusHidden: document.getElementById('upload-status-msg').classList.contains('hidden'),
             })"""
         )
@@ -20540,7 +20525,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             """() => {
                 window.__e2eRejectCreate = null;
                 window.prksCreateWorkDurably = () => new Promise((_resolve, reject) => {
-                    window.__e2eRejectCreate = () => reject(new Error('Enter a valid YouTube URL'));
+                    window.__e2eRejectCreate = () => reject(new Error('Enter the address of a video.'));
                 });
             }"""
         )
@@ -20564,23 +20549,18 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         self._open_new_file_ready(page)
 
-        def _stub_youtube(route):
-            route.fulfill(status=200, content_type="text/html", body="<html></html>")
-
-        page.route("https://www.youtube.com/embed/**", _stub_youtube)
-        self.addCleanup(lambda: page.unroute("https://www.youtube.com/embed/**", _stub_youtube))
         page.evaluate(
             """() => {
                 const realFetch = window.fetch;
                 window.__e2eOembed = [];
                 window.__e2eResolveOembed = (i, title, author) => {
-                    const body = JSON.stringify({ title, author_name: author });
+                    const body = JSON.stringify({ title, author, seconds: null, picture_url: '', picture: null });
                     window.__e2eOembed[i].resolve(
                         new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } }));
                 };
                 window.fetch = (input, init) => {
                     const url = typeof input === 'string' ? input : (input && input.url) || '';
-                    if (url.indexOf('youtube.com/oembed') >= 0) {
+                    if (url.indexOf('/api/works/video-details') >= 0) {
                         return new Promise((resolve) => { window.__e2eOembed.push({ url, resolve }); });
                     }
                     return realFetch(input, init);
@@ -20602,11 +20582,11 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             """() => ({
                 title: document.getElementById('work-title').value,
                 channel: document.getElementById('work-video-channel').value,
-                embed: (document.querySelector('#upload-viewer iframe') || {}).src || '',
+                shown: document.querySelector('[data-prks-video-details]').textContent.trim(),
             })"""
         )
         self.assertEqual(state, {
-            "title": "Title B", "channel": "Channel B", "embed": "https://www.youtube.com/embed/9bZkp7q19f0",
+            "title": "Title B", "channel": "Channel B", "shown": "Title BChannel BVideo from YouTube. It can be played in PRKS.",
         })
 
     def _hold_same_name_check(self, page):
@@ -20675,7 +20655,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
     def test_the_first_step_works_with_the_keyboard(self):
         """#2365: the files, then the field, then a file without a source."""
         server, page, _collector = self._start_app()
-        self._stub_youtube(page)
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         self._open_new_file_ready(page)
         focused = "() => document.activeElement.id"
         self.assertEqual(page.evaluate(focused), "upload-drop-zone")

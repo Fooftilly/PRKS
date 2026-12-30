@@ -15439,7 +15439,7 @@
             }
           },
           "400": {
-            "description": "An invalid YouTube URL, file_path or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "An invalid video URL, file_path or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16272,6 +16272,101 @@
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/video-details": {
+      "post": {
+        "operationId": "describeVideo",
+        "summary": "What a video site says about one video",
+        "tags": [
+          "works"
+        ],
+        "description": "Sends one request from the server to the site, and one for the picture. Needs the right to edit.",
+        "x-prks-outcome": "no_effect",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoDetailsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The title, channel, length and picture. Nothing was saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoDetailsResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No address of a video on a site PRKS knows (VIDEO_URL_INVALID). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "502": {
+            "description": "The site did not answer, or has no public video there (VIDEO_DETAILS_UNAVAILABLE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/UnavailableOrMaintenance"
@@ -19881,6 +19976,12 @@
             "default": null,
             "description": "The uploaded PDF, to find a Work with the same bytes.",
             "title": "Processing Item Id"
+          },
+          "video_url": {
+            "default": "",
+            "description": "The address of a video, to find a Work with the same video.",
+            "title": "Video Url",
+            "type": "string"
           }
         },
         "type": "object"
@@ -19932,7 +20033,7 @@
             ]
           },
           "match": {
-            "description": "``file``: the same bytes. ``same``: the same DOI or ISBN, or the same title and first author or year. ``similar``: a title a few letters away and the same first author or year.",
+            "description": "``file``: the same bytes. ``same``: the same DOI, ISBN or video, or the same title and first author or year. ``similar``: a title a few letters away and the same first author or year.",
             "enum": [
               "file",
               "same",
@@ -35934,6 +36035,70 @@
         ],
         "type": "object"
       },
+      "VideoDetailsRequest": {
+        "properties": {
+          "url": {
+            "description": "The address of a video on a site PRKS knows.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "VideoDetailsResult": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "author": {
+            "description": "The channel or the speaker.",
+            "title": "Author",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The length, where the site gives it.",
+            "title": "Seconds"
+          },
+          "picture_url": {
+            "description": "The picture's address, for ``thumb_url``, or empty.",
+            "title": "Picture Url",
+            "type": "string"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A small copy of the picture as a ``data:`` URL.",
+            "title": "Picture"
+          }
+        },
+        "required": [
+          "title",
+          "author",
+          "seconds",
+          "picture_url",
+          "picture"
+        ],
+        "type": "object"
+      },
       "WorkBrowseRow": {
         "additionalProperties": false,
         "description": "``GET /api/works?projection=browse``: the compact card row.",
@@ -36248,7 +36413,7 @@
         "type": "object"
       },
       "WorkCreateRequest": {
-        "description": "``POST /api/works``: an upload, an existing managed PDF, a video URL or no file.\n\nEvery field may be left out; an empty title or author of a YouTube video is\nfilled from its oEmbed answer.",
+        "description": "``POST /api/works``: an upload, an existing managed PDF, a video URL or no file.\n\nEvery field may be left out; an empty title or author of a video is\nfilled from its oEmbed answer.",
         "properties": {
           "title": {
             "title": "Title",
@@ -36348,7 +36513,7 @@
             "type": "string"
           },
           "source_url": {
-            "description": "A YouTube URL for a video Work, else the citation URL.",
+            "description": "The address of a video on a site PRKS knows for a video Work, else the citation URL.",
             "title": "Source Url",
             "type": "string"
           },

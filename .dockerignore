@@ -51,6 +51,7 @@ frontend/js/route-model.js
 frontend/js/search-query-codec.js
 frontend/js/sync-reconcile.js
 frontend/js/tab-leave.js
+frontend/js/video-sites.js
 frontend/js/work-route-projection.js
 frontend/js/workspace-model.js
 

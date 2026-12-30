@@ -1,4 +1,4 @@
-"""``POST /api/works/lookup`` over HTTP (#1597), with a recorded answer for the service.
+"""``POST /api/works/lookup`` (#1597) and ``/video-details`` (#2366) over HTTP, with recorded answers.
 
 The route sends one request per call, saves nothing, and is admitted like an
 edit. No test reaches the service: :func:`backend.domain.works.lookup.fetch`
@@ -7,11 +7,15 @@ is replaced.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Optional
 from unittest import mock
 
 from backend.domain.works import lookup
+from backend.media import person_image
+from backend.runtime import outbound
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "metadata_lookup"
@@ -52,6 +56,39 @@ class LookupRouteTests(ServerApiTestCase):
         self.user("Reader", library=self.lib, role="reader")
         with mock.patch.object(lookup, "fetch") as fetch:
             res = self.call("POST", "/api/works/lookup", body={"kind": "doi", "value": "10.1/x"},
+                            cookies=self.session_cookie("Reader"), epoch=self.library_epoch())
+        self.assertEqual(res.status, 403, res.raw)
+        fetch.assert_not_called()
+
+
+class VideoDetailsRouteTests(ServerApiTestCase):
+    def test_a_video_is_described_with_a_small_picture_and_nothing_is_saved(self) -> None:
+        said = {"title": "Clocks", "author_name": "Ada", "duration": 61, "thumbnail_url": "https://i.example/1.jpg"}
+        picture = SimpleNamespace(body=b"abc", subtype="webp")
+        with mock.patch.object(outbound, "fetch", return_value=json.dumps(said).encode()) as fetch, \
+                mock.patch.object(person_image, "fetch_and_prepare", return_value=picture) as image, \
+                self.assertLogs("prks.server", "INFO") as logs:
+            answer = self.ok(self.send("POST", "/api/works/video-details", {"url": "https://vimeo.com/12/abcdef"}))
+        self.assertEqual(answer, {"title": "Clocks", "author": "Ada", "seconds": 61,
+                                  "picture_url": "https://i.example/1.jpg", "picture": "data:image/webp;base64,YWJj"})
+        fetch.assert_called_once()
+        image.assert_called_once_with("https://i.example/1.jpg", 320)
+        self.assertEqual(int(self.sql("SELECT count(*) AS n FROM prks.works")[0]["n"]), 0)
+        self.assertNotIn("abcdef", "\n".join(logs.output))
+
+    def test_refusals(self) -> None:
+        with mock.patch.object(outbound, "fetch", side_effect=OSError("down")) as fetch:
+            for body, status, code in (({"url": "https://example.org/film"}, 400, "VIDEO_URL_INVALID"),
+                                       ({"url": 5}, 400, "invalid_request"), ({}, 400, "invalid_request"),
+                                       ({"url": "https://vimeo.com/12"}, 502, "VIDEO_DETAILS_UNAVAILABLE")):
+                with self.subTest(body=body):
+                    self.assertEqual(self.refused(self.send("POST", "/api/works/video-details", body), status)["code"], code)
+            fetch.assert_called_once()
+
+    def test_a_reader_asks_no_site(self) -> None:
+        self.user("Reader", library=self.lib, role="reader")
+        with mock.patch.object(outbound, "fetch") as fetch:
+            res = self.call("POST", "/api/works/video-details", body={"url": "https://vimeo.com/12"},
                             cookies=self.session_cookie("Reader"), epoch=self.library_epoch())
         self.assertEqual(res.status, 403, res.raw)
         fetch.assert_not_called()

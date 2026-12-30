@@ -12,6 +12,7 @@ import unittest
 
 from backend.domain.works import metadata_rules as meta
 from backend.domain.works import source_rules as src
+from backend.domain.works.video_sites import MAX_PROVIDER_ID_CHARS
 
 WATCH = "https://www.youtube.com/watch?v=%s"
 
@@ -36,19 +37,19 @@ class SourceRuleTests(unittest.TestCase):
                 self.assertIsNone(src.canonical_source(payload))
 
     def test_an_identifier_too_large_or_strange_to_report_has_no_identity(self) -> None:
-        for bad in ("B" * (src.MAX_PROVIDER_ID_CHARS + 1), "B" * 3000, "%01" * 400, "ab%22cd", "ab%5Ccd",
+        for bad in ("B" * (MAX_PROVIDER_ID_CHARS + 1), "B" * 3000, "%01" * 400, "ab%22cd", "ab%5Ccd",
                     "a%20b", "a.b"):
             with self.subTest(bad=bad[:20]):
                 self.assertIsNone(src.canonical_source({"kind": "video", "url": WATCH % bad}))
-        biggest = src.canonical_source({"kind": "video", "url": WATCH % ("B" * src.MAX_PROVIDER_ID_CHARS)})
+        biggest = src.canonical_source({"kind": "video", "url": WATCH % ("B" * MAX_PROVIDER_ID_CHARS)})
         assert biggest is not None
-        self.assertEqual(biggest["provider_id"], "B" * src.MAX_PROVIDER_ID_CHARS)
+        self.assertEqual(biggest["provider_id"], "B" * MAX_PROVIDER_ID_CHARS)
 
     def test_the_largest_representable_conflict_fits_the_durable_bound(self) -> None:
-        biggest = "B" * src.MAX_PROVIDER_ID_CHARS
+        biggest = "B" * MAX_PROVIDER_ID_CHARS
         current = src.canonical_source({"kind": "video", "url": WATCH % biggest + "&pad=" + "x" * 4000})
         desired = src.canonical_source({"kind": "video", "url": "https://youtu.be/"
-                                        + "C" * src.MAX_PROVIDER_ID_CHARS + "?pad=" + "y" * 4000})
+                                        + "C" * MAX_PROVIDER_ID_CHARS + "?pad=" + "y" * 4000})
         assert current is not None and desired is not None
         result = {"work_id": "W-1", "code": "SOURCE_REVISION_CONFLICT", "current_revision": 2 ** 53 - 1}
         result.update(src.disagreement(current, desired))

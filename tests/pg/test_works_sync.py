@@ -23,7 +23,7 @@ from backend.sync import envelope
 from backend.domain.works import metadata_rules
 from backend.domain.works import note_rules
 from backend.domain.works import open_rules
-from backend.domain.works import source_rules
+from backend.domain.works.video_sites import MAX_PROVIDER_ID_CHARS
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.identity.request_context import RequestContext
@@ -901,7 +901,7 @@ class SourceSyncTests(SyncTestCase):
         extra["payload"]["extra"] = 1
         self.assertEqual(self.send(extra), (400, {"code": "INVALID_ENVELOPE"}))
         self.assertEqual(self.send(self.source_op(_WATCH % "BBB", None)), (400, {"code": "INVALID_BASE_REVISION"}))
-        for bad in ("B" * (source_rules.MAX_PROVIDER_ID_CHARS + 1), "ab%22cd", "a%20b", "a.b"):
+        for bad in ("B" * (MAX_PROVIDER_ID_CHARS + 1), "ab%22cd", "a%20b", "a.b"):
             with self.subTest(bad=bad[:20]):
                 self.assertEqual(self.send(self.source_op(_WATCH % bad))[1]["code"], "INVALID_ENVELOPE")
         self.assertEqual((self.ledger(), self.columns()["provider_id"], self.revision()), ([], "AAA", 0))
@@ -929,7 +929,7 @@ class SourceSyncTests(SyncTestCase):
         fields = require(work_commands.metadata_state(self.db, self.ctx, self.work))["fields"]
         self.assertEqual({entry["revision"] for entry in fields.values()}, {0})
         self.assertEqual(set(require(work_commands.detail(self.db, self.ctx, self.work))["field_revisions"].values()), {0})
-        self.assertEqual(self.send(self.source_op(_WATCH % ("B" * source_rules.MAX_PROVIDER_ID_CHARS), 1))[0],
+        self.assertEqual(self.send(self.source_op(_WATCH % ("B" * MAX_PROVIDER_ID_CHARS), 1))[0],
                          200)
 
     def test_a_conflict_reports_the_identity_exactly_within_the_durable_bound(self) -> None:
@@ -970,7 +970,7 @@ class SourceSyncTests(SyncTestCase):
                         "provider_id": "AAA"},
                        {"source_kind": "video", "source_url": _WATCH % "BBB", "provider": "vimeo"},
                        {"source_kind": "video", "source_url": _WATCH % "CCC",
-                        "provider_id": "B" * (source_rules.MAX_PROVIDER_ID_CHARS + 1)},
+                        "provider_id": "B" * (MAX_PROVIDER_ID_CHARS + 1)},
                        {"source_kind": "video", "source_url": _WATCH % "a.b"},
                        {"source_kind": "video", "source_url": _WATCH % "CCC", "provider_id": "a b"},
                        {"source_kind": "video"},

@@ -1,15 +1,13 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
+import { MAX_PROVIDER_ID_CHARS, videoPlayer } from '../../domain/video-sites'
 import {
-  MAX_PROVIDER_ID_CHARS,
+  originalPage,
   resolveWorkVideoEmbed,
   workVideoSourceFromWork,
-  YOUTUBE_HOSTS,
-  youtubePage,
   type WorkVideoSource,
 } from './video-embed'
 
-const EMBED = /^https:\/\/www\.youtube\.com\/embed\/[A-Za-z0-9_-]{1,512}$/
 const ID = 'abcdefghijk'
 
 function source(over: Partial<WorkVideoSource> = {}): WorkVideoSource {
@@ -22,17 +20,7 @@ function source(over: Partial<WorkVideoSource> = {}): WorkVideoSource {
 }
 
 function expectEmbed(result: ReturnType<typeof resolveWorkVideoEmbed>, id: string) {
-  expect(result).toEqual({ state: 'embed', src: `https://www.youtube.com/embed/${id}` })
-  if (result.state === 'embed') {
-    const url = new URL(result.src)
-    expect(url.protocol).toBe('https:')
-    expect(url.hostname).toBe('www.youtube.com')
-    expect(url.pathname).toBe(`/embed/${id}`)
-    expect(url.search).toBe('')
-    expect(url.hash).toBe('')
-    expect(url.username).toBe('')
-    expect(url.password).toBe('')
-  }
+  expect(result).toEqual({ state: 'embed', video: { provider: 'youtube', id } })
 }
 
 describe('resolveWorkVideoEmbed', () => {
@@ -69,6 +57,7 @@ describe('resolveWorkVideoEmbed', () => {
   })
 
   it('does not embed another provider even when the URL is YouTube', () => {
+    expect(resolveWorkVideoEmbed(source({ provider: 'vimeo', sourceUrl: `https://www.youtube.com/watch?v=${ID}` })).state).toBe('link')
     const result = resolveWorkVideoEmbed(source({
       provider: 'vimeo',
       providerId: ID,
@@ -175,25 +164,12 @@ describe('resolveWorkVideoEmbed', () => {
     expect(workVideoSourceFromWork(null)).toEqual({ provider: '', providerId: '', sourceUrl: '' })
   })
 
-  it('keeps the recognized host list explicit', () => {
-    expect(YOUTUBE_HOSTS).toEqual([
-      'youtube.com',
-      'www.youtube.com',
-      'm.youtube.com',
-      'youtu.be',
-    ])
-  })
-
   it('never emits an embed or link outside the safe shapes', () => {
     fc.assert(
       fc.property(fc.string(), fc.string(), fc.string(), (provider, providerId, sourceUrl) => {
         const result = resolveWorkVideoEmbed({ provider, providerId, sourceUrl })
         if (result.state === 'embed') {
-          expect(result.src).toMatch(EMBED)
-          const url = new URL(result.src)
-          expect(url.search).toBe('')
-          expect(url.hash).toBe('')
-          expect(url.username).toBe('')
+          expect(videoPlayer(result.video)).toMatch(/^https:\/\/(www\.youtube|player\.vimeo|geo\.dailymotion|embed\.ted)\.com\/[\w/.?=-]+$/)
         }
         if (result.state === 'link') {
           const url = new URL(result.href)
@@ -205,11 +181,11 @@ describe('resolveWorkVideoEmbed', () => {
   })
 })
 
-describe('youtubePage', () => {
+describe('originalPage', () => {
   it('keeps the stored address of the video, with its start time', () => {
     const url = `https://youtu.be/${ID}?t=90`
-    expect(youtubePage(source({ sourceUrl: url }))).toBe(url)
-    expect(youtubePage(source({ providerId: ID, sourceUrl: url }))).toBe(url)
+    expect(originalPage(source({ sourceUrl: url }))?.href).toBe(url)
+    expect(originalPage(source({ providerId: ID, sourceUrl: url }))?.href).toBe(url)
   })
 
   it.each([
@@ -219,13 +195,18 @@ describe('youtubePage', () => {
     [`https://name:word@www.youtube.com/watch?v=${ID}`, 'the address has a password'],
     ['javascript:alert(1)', 'the address is no web address'],
   ])('builds the address when %s: %s', (sourceUrl) => {
-    expect(youtubePage(source({ providerId: ID, sourceUrl }))).toBe(`https://www.youtube.com/watch?v=${ID}`)
+    expect(originalPage(source({ providerId: ID, sourceUrl }))).toEqual({ provider: 'youtube', href: `https://www.youtube.com/watch?v=${ID}` })
   })
 
-  it('is empty for a source without a YouTube video', () => {
-    expect(youtubePage(source())).toBe('')
-    expect(youtubePage(source({ sourceUrl: 'https://example.org/film' }))).toBe('')
-    expect(youtubePage(source({ provider: 'other', providerId: ID }))).toBe('')
-    expect(youtubePage(source({ providerId: '../x', sourceUrl: `https://youtu.be/${ID}` }))).toBe('')
+  it('is empty for a source without a video', () => {
+    expect(originalPage(source())).toBeNull()
+    expect(originalPage(source({ sourceUrl: 'https://example.org/film' }))).toBeNull()
+    expect(originalPage(source({ provider: 'other', providerId: ID }))).toBeNull()
+    expect(originalPage(source({ providerId: '../x', sourceUrl: `https://youtu.be/${ID}` }))).toBeNull()
+  })
+
+  it('leads to the other sites, with the second code of an unlisted video', () => {
+    expect(originalPage(source({ provider: 'vimeo', providerId: '12-abcdef', sourceUrl: 'https://player.vimeo.com/video/12?h=abcdef' })))
+      .toEqual({ provider: 'vimeo', href: 'https://vimeo.com/12/abcdef' })
   })
 })

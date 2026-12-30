@@ -4166,7 +4166,7 @@
             const sourceIn = isPlainObject(src.source) ? src.source : null;
             const withoutFile = src.source === null;
             if (!withoutFile && (!sourceIn || sourceIn.kind !== 'video' || typeof sourceIn.url !== 'string')) {
-                throw localStoreError('invalid_envelope', 'A video file needs a YouTube URL.');
+                throw localStoreError('invalid_envelope', 'A video file needs the address of a video.');
             }
             let canonicalSource = null;
             if (!sourceIn) {
@@ -4176,12 +4176,9 @@
                 if (parsed && parsed.source_url) {
                     canonicalSource = { kind: 'video', url: parsed.source_url };
                 }
-            } else if (typeof sourceIn.url === 'string' && typeof root.prksIsValidYoutubeUrl === 'function' &&
-                root.prksIsValidYoutubeUrl(sourceIn.url)) {
-                canonicalSource = { kind: 'video', url: String(sourceIn.url).trim() };
             }
             if (!withoutFile && !canonicalSource) {
-                throw localStoreError('invalid_envelope', 'Enter a valid YouTube URL.');
+                throw localStoreError('invalid_envelope', 'Enter the address of a video.');
             }
             const status = (src.status == null ? 'Not Started' : String(src.status)).trim() ||
                 'Not Started';

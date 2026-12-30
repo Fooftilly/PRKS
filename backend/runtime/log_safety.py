@@ -72,6 +72,7 @@ _STATIC_API_PATHS = frozenset(
         "/api/works/import-preview",
         "/api/works/import",
         "/api/works/lookup",
+        "/api/works/video-details",
         "/api/works/alike",
         "/api/works/copy-places",
         "/api/works/facts",

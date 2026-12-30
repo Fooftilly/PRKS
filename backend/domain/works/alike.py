@@ -5,7 +5,7 @@ nothing is stored, refused or merged. Up to :data:`LIMIT` Works, the surest
 first:
 
 - ``file``: the Work holds the same bytes as the uploaded PDF;
-- ``same``: the same DOI or ISBN, or the same title and the same first
+- ``same``: the same DOI, ISBN or video, or the same title and the same first
   author or year;
 - ``similar``: a title a few letters away, and the same first author or year.
 
@@ -25,6 +25,7 @@ from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.works.publication import Citation, identifier_keys
+from backend.domain.works.video_sites import read_video
 
 LIMIT = 3
 _CANDIDATES = 50
@@ -78,6 +79,14 @@ ORDER BY w.created_at, w.id
 _VERSIONS: LiteralString = """
 SELECT work_id, doi, isbn, doc_type FROM prks.manifestations
 WHERE library_id = %(library_id)s AND work_id = ANY(%(work_ids)s::text[])
+"""
+_SAME_VIDEO: LiteralString = _WORK + """
+  AND EXISTS (
+    SELECT 1 FROM prks.assets s
+    WHERE s.library_id = w.library_id AND s.work_id = w.id AND s.kind = 'external_stream'
+      AND s.provider = %(provider)s AND s.provider_id = %(provider_id)s)
+ORDER BY w.created_at, w.id
+LIMIT %(limit)s
 """
 # Many files can share a title such as "Introduction": those of the author or year come before the limit.
 # One swapped pair of letters leaves "Dune" and "Dnue" a single trigram in common, far below the % limit.
@@ -157,6 +166,8 @@ class Probe:
     volume: str = ""
     issue: str = ""
     item_id: Optional[str] = None
+    #: An address of a video; two addresses of one video name the same one.
+    video_url: str = ""
 
     def fields(self) -> dict[str, str]:
         return {"author_text": self.author, "year": self.year, "doi": self.doi, "isbn": self.isbn,
@@ -209,6 +220,10 @@ def find(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
     if probe.item_id:
         for row in scope.execute(_SAME_FILE, {"item_id": probe.item_id, "limit": LIMIT}):
             found[row["id"]] = _answer(dict(row), "file")
+    video = read_video(probe.video_url)
+    if video is not None:
+        for row in scope.execute(_SAME_VIDEO, {"provider": video[0], "provider_id": video[1], "limit": LIMIT}):
+            found[row["id"]] = _answer(dict(row), "same")
     for row in _identified(scope, probe):
         found.setdefault(row["id"], _answer(row, "same"))
     ours = Citation.read(probe.title, cast(dict[str, Optional[str]], probe.fields()))

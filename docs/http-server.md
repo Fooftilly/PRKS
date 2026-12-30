@@ -95,7 +95,7 @@ Uvicorn and with no framework. The `http.server`-shaped handler, its fake
 - `backend/api/<family>.py`: each family's `ROUTES`; `backend/api/__init__.py`
   collects them. Handlers are `(Request) -> Response` and import their domain
   commands inside the handler. Thumbnails, PDF bytes, backups, sync posting
-  and the YouTube oEmbed lookup moved here from `server.py`.
+  and the oEmbed lookup moved here from `server.py`.
 - `backend/server.py` only binds the storage root and Library into an `App`
   and starts or stops the server (`run_server`, `start_setup_server`).
 

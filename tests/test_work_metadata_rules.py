@@ -463,13 +463,14 @@ class WriterAuditTests(unittest.TestCase):
         works = (_ROOT / "backend" / "api" / "works.py").read_text(encoding="utf-8")
         create = works[works.index("def create("):]
         create = create[: create.index("\ndef ", 1)]
-        self.assertIn("fetch_youtube_oembed(", create)
+        self.assertIn("video_details.video_details(", create)
         self.assertIn("_new_work(", create)
         self.assertNotIn("update_metadata", create)
         new_work = works[works.index("def _new_work("):]
         new_work = new_work[: new_work.index("\ndef ", 1)]
         self.assertIn("work_commands.create(", new_work)
-        self.assertEqual(works.count("fetch_youtube_oembed("), 2)  # its definition and the create
+        # The create and New File, which reads and saves nothing.
+        self.assertEqual(works.count("video_details.video_details("), 2)
 
 
 if __name__ == "__main__":

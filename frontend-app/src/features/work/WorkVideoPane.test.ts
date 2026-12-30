@@ -1,12 +1,14 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { allowPlayer } from './allowed-players'
 import WorkVideoPane from './WorkVideoPane.vue'
 
 let state = 'online'
 let tell: (state: string) => void = () => {}
 
 beforeEach(() => {
+  allowPlayer('youtube', true)
   state = 'online'
   vi.stubGlobal('prksOfflineRuntimeState', () => state)
   vi.stubGlobal('prksOfflineRuntimeSubscribe', (fn: (state: string) => void) => {
@@ -42,5 +44,48 @@ describe('WorkVideoPane without a connection', () => {
     tell('offline')
     await nextTick()
     expect(pane.get('iframe').element).toBe(player)
+  })
+})
+
+describe('WorkVideoPane before Play', () => {
+  const vimeo = { provider: 'vimeo', providerId: '12-abcdef', sourceUrl: '', picture: 'https://i.example/1.jpg' }
+  beforeEach(() => {
+    localStorage.clear()
+    allowPlayer('vimeo', false)
+    vi.stubGlobal('prksSafeWorkThumbSrc', (src: string) => `/api/remote-images?url=${src}`)
+  })
+
+  it('loads nothing from the site until Play is pressed, and asks again for another video', async () => {
+    const pane = mount(WorkVideoPane, { props: { source: vimeo } })
+    expect(pane.find('iframe').exists()).toBe(false)
+    expect(pane.get('img').attributes('src')).toBe('/api/remote-images?url=https://i.example/1.jpg')
+    const button = pane.get('[data-prks-video-play]')
+    expect(button.text()).toBe('Play from vimeo.com')
+    expect(pane.get(`#${button.attributes('aria-describedby')}`).text()).toContain('Nothing is loaded from Vimeo until you press Play.')
+    await button.trigger('click')
+    expect(pane.get('iframe').attributes('src')).toBe('https://player.vimeo.com/video/12?h=abcdef&autoplay=1')
+    await pane.setProps({ source: { ...vimeo, providerId: '13' } })
+    expect(pane.find('iframe').exists()).toBe(false)
+  })
+
+  it('remembers a site that may always play, and keeps the player when that ends', async () => {
+    const pane = mount(WorkVideoPane, { props: { source: vimeo } })
+    const always = pane.get<HTMLInputElement>('input[type="checkbox"]')
+    await always.setValue(true)
+    const player = pane.get('iframe')
+    expect(player.attributes('src')).toBe('https://player.vimeo.com/video/12?h=abcdef')
+    expect(JSON.parse(localStorage.getItem('prks.ui.allowedPlayers')!)).toContain('vimeo')
+    const other = mount(WorkVideoPane, { props: { source: { provider: 'ted', providerId: 'a_b', sourceUrl: '' } } })
+    expect(other.find('iframe').exists()).toBe(false)
+    await always.setValue(false)
+    expect(pane.get('iframe').element).toBe(player.element)
+    expect(mount(WorkVideoPane, { props: { source: vimeo } }).find('iframe').exists()).toBe(false)
+  })
+
+  it('stands without a picture that does not load', async () => {
+    const pane = mount(WorkVideoPane, { props: { source: vimeo } })
+    await pane.get('img').trigger('error')
+    expect(pane.find('img').exists()).toBe(false)
+    expect(pane.find('[data-prks-video-play]').exists()).toBe(true)
   })
 })

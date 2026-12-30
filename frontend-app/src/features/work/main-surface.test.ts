@@ -1,8 +1,9 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import type { WorkMainSurfaceModel } from './main-surface'
+import { allowPlayer } from './allowed-players'
 import { VIDEO_IFRAME_ALLOW, VIDEO_IFRAME_TITLE, type WorkVideoSource } from './video-embed'
 import { presentWorkDetail, resetWorkDetailSessionForTests } from './session'
 import {
@@ -91,6 +92,7 @@ afterEach(() => {
 })
 
 describe('work main surface', () => {
+  beforeEach(() => { allowPlayer('youtube', true) })
   it('paints a YouTube embed from the typed source and keeps the header', () => {
     const ctx = mount('main')
     ctx.setEntity('work', { id: 'work-a' })

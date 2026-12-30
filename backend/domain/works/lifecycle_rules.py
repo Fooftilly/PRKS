@@ -1,6 +1,6 @@
 """Work lifecycle: CREATE_WORK (a video or no file), DELETE_WORK destruction and MERGE_WORKS.
 
-Construction is a YouTube video, or a Work without a file (a null `source`),
+Construction is a video, or a Work without a file (a null `source`),
 which also names its bibliographic fields, its
 copy on paper and the address it was found at. PDF binary ingestion stays
 intentionally online-only until a durable Blob design exists. Creation shares
