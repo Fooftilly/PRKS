@@ -89,11 +89,13 @@ _MESSAGES = {
     "TAG_NOT_FOUND": "A tag on this file no longer exists.",
     "WORK_NOT_FOUND": "That file no longer exists.",
     "WORK_HAS_FILE": "That file has a source already.",
+    "WORK_PAGES_FULL": "A source has room for 2,000 pictures.",
     "PROCESSING_NOT_A_PDF": "The upload is not a PDF.",
     "PROCESSING_NOT_THE_SOUND": "The upload is not the kind of sound file that it was sent as.",
     "PROCESSING_NOT_THE_PICTURE": "The upload is not the kind of picture that it was sent as.",
     "PROCESSING_PICTURE_UNREADABLE": "PRKS cannot read this picture. It can be damaged.",
     "PROCESSING_PICTURE_TOO_LARGE": f"The picture has more than {MAX_PIXELS // 1_000_000} megapixels.",
+    "PROCESSING_PICTURE_NOT_CHECKED": "PRKS cannot check pictures now. Try again later.",
     "PROCESSING_UPLOAD_TOO_LARGE": "The upload is larger than the upload limit.",
     "PROCESSING_UPLOAD_INCOMPLETE": "The upload ended before Content-Length bytes.",
     "PROCESSING_UPLOAD_TIMEOUT": "The upload stalled or was too slow; send it again.",
@@ -107,6 +109,7 @@ _UPLOAD_STATUS = {
     "PROCESSING_NOT_THE_PICTURE": 415,
     "PROCESSING_PICTURE_UNREADABLE": 422,
     "PROCESSING_PICTURE_TOO_LARGE": 422,
+    "PROCESSING_PICTURE_NOT_CHECKED": 503,
     "PROCESSING_UPLOAD_TOO_LARGE": 413,
     "PROCESSING_UPLOAD_INCOMPLETE": 400,
 }
@@ -484,8 +487,8 @@ ROUTES = (
          422: _refusal("The malware scanner detected the file (MALWARE_DETECTED), or the picture cannot be decoded "
                        "(PROCESSING_PICTURE_UNREADABLE) or has too many pixels (PROCESSING_PICTURE_TOO_LARGE); "
                        "no item was registered."),
-         503: _refusal("Scanning is required and the file got no clean verdict; no item was registered "
-                       "(MALWARE_SCAN_INCOMPLETE).")},
+         503: _refusal("Scanning is required and the file got no clean verdict (MALWARE_SCAN_INCOMPLETE), or the "
+                       "server cannot decode pictures now (PROCESSING_PICTURE_NOT_CHECKED); no item was registered.")},
         request=body(BINARY, media_type=PDF, alternatives=tuple((one, BINARY) for one in MEDIA_TYPES)),
         params=(Param("Idempotency-Key", "header", {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"},
                       required=True,
@@ -562,7 +565,7 @@ ROUTES = (
          409: _refusal("A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted "
                        "(IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a "
                        "named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a "
-                       "chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE), an item that "
+                       "chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE) or 2,000 pictures (WORK_PAGES_FULL), an item that "
                        "another Work got (PROCESSING_ITEM_IMPORTED), a "
                        "draft changed since the named revision (REVISION_CONFLICT), or missing bytes "
                        "(PROCESSING_OBJECT_MISSING).")},

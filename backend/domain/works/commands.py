@@ -248,6 +248,7 @@ def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: New
 
 WORK_NOT_FOUND = "ENTITY_NOT_FOUND"
 WORK_HAS_FILE = "WORK_HAS_FILE"
+WORK_PAGES_FULL = "WORK_PAGES_FULL"
 
 _SET_PRIMARY_ASSET: LiteralString = """
 UPDATE prks.manifestations SET primary_asset_id = %(asset_id)s, updated_at = now()
@@ -270,6 +271,7 @@ def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile
 
     ``WORK_NOT_FOUND`` when the Work is gone, ``WORK_HAS_FILE`` when it has a
     source already: a file that another session added is never replaced here.
+    ``WORK_PAGES_FULL`` when a source of pictures has no room for a page.
     The caller claims the keys it stored for a refused file. The Work's other
     rows stay, and its source revision advances (``source_rules``).
     """
@@ -279,6 +281,8 @@ def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile
                     and file.media_format in media_files.PICTURES)
     if row is None or (refused is not None and not another_page):
         return refused
+    if another_page and pictures.full(scope, str(row["manifestation_id"])):
+        return WORK_PAGES_FULL
     ids: dict[str, Optional[str]] = {"work_id": work_id, "manifestation_id": str(row["manifestation_id"]),
                                      "asset_id": asset_id}
     _insert_asset(scope, ids, NewAsset(source=file), objects)

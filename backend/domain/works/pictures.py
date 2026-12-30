@@ -18,28 +18,34 @@ from backend.domain.identity.library_scope import LibraryScope, library_command,
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import lifecycle, media_files
 from backend.domain.objects.content_url import asset_content_url
-from backend.domain.works import metadata, revisions
+from backend.domain.works import metadata, reading_places, revisions
 from backend.media.picture_tiles import TURNS
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 
 PAGES_MAX = 2000
 
 _PAGES_SQL: LiteralString = """
-SELECT p.asset_id, p.turn, p.name, a.media_format, a.byte_size, a.content_sha256, a.storage_locator
+SELECT p.asset_id, p.turn, p.name, (extract(epoch FROM p.updated_at) * 1000000)::bigint AS placed, a.media_format, a.byte_size, a.content_sha256, a.storage_locator
 FROM prks.picture_pages p
 JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
 WHERE p.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
 ORDER BY p.position, p.asset_id COLLATE "C"
 """
+_COUNT_SQL: LiteralString = """
+SELECT count(*) AS n FROM prks.picture_pages p
+JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
+WHERE p.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
+"""
+# clock_timestamp(), because the Work is locked by now: of two writes, the later one has the later time.
 _ADD_SQL: LiteralString = """
-INSERT INTO prks.picture_pages (library_id, asset_id, position, name)
-SELECT %(library_id)s, %(asset_id)s, coalesce(max(p.position) + 1, 0), %(name)s
+INSERT INTO prks.picture_pages (library_id, asset_id, position, name, updated_at)
+SELECT %(library_id)s, %(asset_id)s, coalesce(max(p.position) + 1, 0), %(name)s, clock_timestamp()
 FROM prks.picture_pages p
 JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
 WHERE p.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
 """
 _PLACE_SQL: LiteralString = """
-UPDATE prks.picture_pages p SET position = wanted.position, turn = wanted.turn, updated_at = now()
+UPDATE prks.picture_pages p SET position = wanted.position, turn = wanted.turn, updated_at = clock_timestamp()
 FROM unnest(%(asset_ids)s::text[], %(turns)s::int[]) WITH ORDINALITY AS wanted(asset_id, turn, position)
 WHERE p.library_id = %(library_id)s AND p.asset_id = wanted.asset_id
 """
@@ -89,6 +95,7 @@ def pages_of(scope: LibraryScope, manifestation_id: str) -> list[dict[str, Any]]
         "format": row["media_format"],
         "byte_size": int(row["byte_size"]),
         "turn": row["turn"],
+        "placed": row["placed"],
     } for row in scope.execute(_PAGES_SQL, {"manifestation_id": manifestation_id})]
 
 
@@ -117,6 +124,12 @@ def cover(db: Database, ctx: RequestContext, work_id: str) -> Optional[tuple[str
     return library_query(db, ctx, read)
 
 
+def full(scope: LibraryScope, manifestation_id: str) -> bool:
+    """Whether the source has no room for another page. The caller holds the Work."""
+    row = scope.execute(_COUNT_SQL, {"manifestation_id": manifestation_id}).fetchone()
+    return row is not None and row["n"] >= PAGES_MAX
+
+
 def add_page(scope: LibraryScope, manifestation_id: str, asset_id: str, name: str) -> None:
     """Make the new Asset the last page. The caller holds the Work, or has just made it."""
     scope.execute(_ADD_SQL, {"manifestation_id": manifestation_id, "asset_id": asset_id, "name": name})
@@ -134,6 +147,16 @@ def _arrangement(value: Any, what: str) -> list[tuple[str, int]]:
     if len({asset_id for asset_id, _turn in found}) != len(found):
         raise Invalid(f"{what} names a page twice.")
     return found
+
+
+def _numbers(before: list[str], after: list[str]) -> list[int]:
+    """The new number of each old page. For a deleted page it is the number of the next page that stays, or the last."""
+    places = {asset_id: number for number, asset_id in enumerate(after, 1)}
+    numbers, following = [0] * len(before), len(after)
+    for at in range(len(before) - 1, -1, -1):
+        following = places.get(before[at], following)
+        numbers[at] = following
+    return numbers
 
 
 def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: Any) -> list[dict[str, Any]]:
@@ -158,6 +181,8 @@ def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: A
         # First, because the Manifestation holds its primary Asset.
         scope.execute(_FIRST_SQL, {**manifestation, "asset_id": kept[0]})
         scope.execute(_PLACE_SQL, {"asset_ids": kept, "turns": [turn for _asset_id, turn in wanted]})
+        # Before the delete, which takes the places of a first page along.
+        reading_places.follow(scope, shown[0]["asset_id"], kept[0], _numbers([one for one, _turn in held], kept))
         gone = sorted(locators.keys() - set(kept))
         if gone:
             scope.execute(_REMOVE_SQL, {"asset_ids": gone})

@@ -7769,6 +7769,11 @@ export interface components {
              */
             name: string;
             /**
+             * Placed
+             * @description When the page got its place, in microseconds. Of two answers for one Work, the one with the newest page is the newer one.
+             */
+            placed: number;
+            /**
              * Turn
              * @description Degrees to the right, after what the file itself says.
              * @enum {integer}
@@ -19062,7 +19067,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description Scanning is required and the file got no clean verdict; no item was registered (MALWARE_SCAN_INCOMPLETE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            /** @description Scanning is required and the file got no clean verdict (MALWARE_SCAN_INCOMPLETE), or the server cannot decode pictures now (PROCESSING_PICTURE_NOT_CHECKED); no item was registered. Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -19284,7 +19289,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE), an item that another Work got (PROCESSING_ITEM_IMPORTED), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE) or 2,000 pictures (WORK_PAGES_FULL), an item that another Work got (PROCESSING_ITEM_IMPORTED), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -1996,6 +1996,7 @@ export interface MessageParams {
   'pictures.next': never
   'pictures.notAdded': never
   'pictures.notPictures': { count: number; name: string | number }
+  'pictures.notRead': never
   'pictures.notSaved': never
   'pictures.offline': never
   'pictures.pageNamed': { name: string | number; page: string | number }

@@ -24,7 +24,7 @@ interface OsdViewer {
   open(source: unknown): void
   close(): void
   destroy(): void
-  addHandler(name: string, run: (event: { preventDefaultAction?: boolean }) => void): void
+  addHandler(name: string, run: (event: { preventDefaultAction?: boolean; message?: string; maxReached?: boolean }) => void): void
 }
 export interface PictureViewerLibrary {
   (options: Record<string, unknown>): OsdViewer
@@ -115,7 +115,8 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
       tell()
     })
   })
-  viewer.addHandler('tile-load-failed', () => { on.failed() })
+  // Another page ends the requests of the one before.
+  viewer.addHandler('tile-load-failed', ({ message, maxReached }) => { if (maxReached && message !== 'Image load aborted.') on.failed() })
   const port = (run: (viewport: Viewport) => void) => { if (viewer.viewport) run(viewer.viewport) }
   return {
     open(assetId, { width, height, tile, levels }, turn) {

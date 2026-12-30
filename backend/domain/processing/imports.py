@@ -199,8 +199,8 @@ def _add_pages(scope: LibraryScope, storage: StorageBackend, work_id: str, ids: 
 
     for asset_id, page in zip(ids.page_asset_ids, pages, strict=True):
         refused = commands.add_file(scope, work_id, asset_id, _file_of(page), storage)
-        if refused is not None:  # pragma: no cover - the Work took the first picture in this command
-            raise RuntimeError("a source of pictures refused a page")
+        if refused is not None:
+            raise items.Refused(refused, items.item(scope, page["id"]))
         _done(scope, page["id"], work_id, None)
 
 

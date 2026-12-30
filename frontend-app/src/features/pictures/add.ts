@@ -15,6 +15,9 @@ export async function picturesOf(files: readonly File[]): Promise<{ pictures: Fi
   }
 }
 
+/** The pages are in the source, but the server did not tell what it has now. */
+export class PagesNotRead extends Error {}
+
 /** Adds pages at the end of a source of pictures: all of them, or none. */
 export async function addPages(workId: string, files: readonly File[], sending: (number: number) => void): Promise<PicturePage[]> {
   const sent: string[] = []
@@ -32,5 +35,5 @@ export async function addPages(workId: string, files: readonly File[], sending: 
       throw error
     }
   }
-  return readPages(workId)
+  return readPages(workId).catch(() => { throw new PagesNotRead() })
 }

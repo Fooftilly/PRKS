@@ -5,11 +5,18 @@ from __future__ import annotations
 import io
 import os
 from typing import Any, Optional
+from unittest import mock
 
 from PIL import Image
 
+from backend.domain.identity.library_scope import (
+    Capability,
+    library_command,
+    library_query,
+)
 from backend.domain.objects import lifecycle, media_files
-from backend.domain.works import pictures
+from backend.domain.works import pictures, reading_places
+from backend.media import picture_tiles
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
     LocalFilesystemStorage,
@@ -108,6 +115,43 @@ class PagesTests(PicturesTestCase):
                 self.refused(self.send("POST", f"/api/processing-items/{first}/import", {"page_item_ids": further}), status)
         self.assertEqual(self.ok(self.get("/api/works")), [])
 
+    def test_a_source_has_a_limited_number_of_pages(self) -> None:
+        work = self.add(RED, GREEN)
+        item = self.upload_pdf(picture(BLUE), "c.jpg", "image/jpeg")["id"]
+        more = self.upload_pdf(picture(RED), "d.jpg", "image/jpeg")["id"]
+        with mock.patch.object(pictures, "PAGES_MAX", 3):
+            refused = self.refused(self.send("POST", f"/api/processing-items/{item}/import",
+                                             {"work_id": work, "page_item_ids": [more]}), 409)
+            self.assertEqual(refused["code"], "WORK_PAGES_FULL")
+            self.assertEqual(len(self.pages(work)), 2)
+            self.ok(self.send("POST", f"/api/processing-items/{item}/import", {"work_id": work}))
+        self.assertEqual(len(self.pages(work)), 3)
+
+    def test_every_member_stays_at_the_page_that_was_open(self) -> None:
+        work = self.add(RED, GREEN, BLUE)
+        first, second, third = base = [{"asset_id": page["asset_id"], "turn": 0} for page in self.pages(work)]
+        colleague = self.user("Colleague", library=self.lib, role="reader")
+        place = lambda asset, page: self.sql(
+            "INSERT INTO prks.reading_places (library_id, asset_id, user_id, page, read_at) SELECT library_id, id, %s, %s, now()"
+            " FROM prks.assets WHERE id = %s", (colleague, page, asset["asset_id"]))
+        places = lambda: [(row["asset_id"], row["page"]) for row in self.sql("SELECT asset_id, page FROM prks.reading_places")]
+        place(first, 1)
+        # A device that did not know the new first page yet.
+        place(second, 3)
+        for now, wanted, kept in ((base, [second, third, first], (second, 3)), ([second, third, first], [second, first, third], (second, 2)),
+                                  ([second, first, third], [first, third], (first, 1)), ([first, third], [third], (third, 1))):
+            self.ok(self.arrange(work, now, wanted))
+            self.assertEqual(places(), [(kept[0]["asset_id"], kept[1])])
+
+    def test_an_answer_tells_that_it_is_newer(self) -> None:
+        work = self.add(RED, GREEN)
+        newest = lambda: max(page["placed"] for page in self.pages(work))
+        before, base = newest(), [{"asset_id": page["asset_id"], "turn": 0} for page in self.pages(work)]
+        self.ok(self.arrange(work, base, base[:1]))
+        removed = newest()
+        self.add(BLUE, work_id=work)
+        self.assertTrue(before < removed < newest())
+
     def test_a_pdf_never_becomes_a_page(self) -> None:
         work = self.add(RED)
         pdf = self.upload_pdf(b"%PDF-1.4\n" + b"0" * 40)["id"]
@@ -133,6 +177,14 @@ class PagesTests(PicturesTestCase):
         other = provision_actor(self.db, name="Other").context
         self.assertIsNone(pictures.stored_name(self.db, other, base[0]["asset_id"]))
         self.assertIsNone(pictures.cover(self.db, other, work))
+        ids = [page["asset_id"] for page in base]
+        held = self.sql("SELECT id FROM prks.manifestations")[0]["id"]
+        self.sql("INSERT INTO prks.reading_places (library_id, asset_id, user_id, page, read_at)"
+                 " SELECT library_id, id, %s, 2, now() FROM prks.assets", (self.owner,))
+        with mock.patch.object(pictures, "PAGES_MAX", 1):
+            self.assertFalse(library_query(self.db, other, lambda scope: pictures.full(scope, held)))
+        library_command(self.db, other, Capability.EDIT_LIBRARY, lambda scope: reading_places.follow(scope, ids[0], ids[1], [1, 1]))
+        self.assertEqual(self.sql("SELECT DISTINCT page, count(*) OVER () AS n FROM prks.reading_places"), [{"page": 2, "n": 2}])
         with self.assertRaises(pictures.NoSuchPictures):
             pictures.arrange(self.db, other, work, base, base[:1])
         self.assertEqual(len(self.pages(work)), 2)
@@ -204,8 +256,10 @@ class CopiesTests(PicturesTestCase):
                 (b"<svg/>" + b" " * 40, "image/svg+xml", 415, "unsupported_media_type")):
             with self.subTest(code=code):
                 self.assertEqual(self.upload_pdf(data, "a", content_type, status=status)["code"], code)
+        with mock.patch("backend.media.picture_tiles.build_bounded", return_value=picture_tiles.UNAVAILABLE):
+            self.assertEqual(self.upload_pdf(whole, "a", "image/jpeg", status=503)["code"], "PROCESSING_PICTURE_NOT_CHECKED")
         self.assertEqual(self.ok(self.get("/api/processing-items"))["items"], [])
-        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.object_cleanup_claims")[0]["n"], 2)
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.object_cleanup_claims")[0]["n"], 3)
 
 
 del PicturesTestCase

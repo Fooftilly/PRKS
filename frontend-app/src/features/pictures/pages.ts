@@ -11,6 +11,9 @@ export interface WorkPictures {
 /** One list for each file, so that two panes with the same file show the same pages. */
 const open = new Map<string, PicturePage[]>()
 
+const newest = (pages: readonly PicturePage[]) => pages.reduce((time, { placed }) => Math.max(time, placed), 0)
+
+/** Takes what the server answered, unless a newer answer is shown: the file can be read before a change and arrive after it. */
 export function putPages(workId: string, pages: readonly PicturePage[]): PicturePage[] {
   const held = open.get(workId)
   if (!held) {
@@ -18,6 +21,7 @@ export function putPages(workId: string, pages: readonly PicturePage[]): Picture
     open.set(workId, list)
     return list
   }
+  if (newest(pages) < newest(held)) return held
   held.splice(0, held.length, ...pages)
   return held
 }

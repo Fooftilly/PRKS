@@ -65,7 +65,8 @@ def media(db: Database, ctx: RequestContext, item_id: str) -> Any:
 
 
 _PICTURE_REFUSALS = {picture_tiles.FAILED: uploads.PICTURE_UNREADABLE,
-                     picture_tiles.TOO_LARGE: uploads.PICTURE_TOO_LARGE}
+                     picture_tiles.TOO_LARGE: uploads.PICTURE_TOO_LARGE,
+                     picture_tiles.UNAVAILABLE: uploads.PICTURE_NOT_CHECKED}
 
 
 @dataclass(frozen=True)
@@ -118,10 +119,10 @@ def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload
         lifecycle.release_refused(lambda fn: _command(db, ctx, fn), refused.key)
         raise
     if media_format in media_files.PICTURES:
-        refusal = _PICTURE_REFUSALS.get(picture_cache.make_tiles(storage, stored.key, cache_dir))
-        if refusal is not None:
+        made = picture_cache.make_tiles(storage, stored.key, cache_dir)
+        if made != picture_tiles.OK:
             lifecycle.release_refused(lambda fn: _command(db, ctx, fn), stored.key)
-            raise uploads.UploadRefused(refusal)
+            raise uploads.UploadRefused(_PICTURE_REFUSALS[made])
     new_id = item_id or generate("PI")
     registered = _command(db, ctx, lambda scope: uploads.register(
         scope, storage, stored, item_id=new_id, upload_key=upload_key, filename=filename,

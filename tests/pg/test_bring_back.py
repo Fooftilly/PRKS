@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime
 from typing import Any
 from unittest import mock
 
@@ -39,6 +40,11 @@ _NOT_CARRIED = {
     "prks.processing_items", "prks.processing_item_drafts", "prks.processing_item_roles", "prks.processing_item_tags",
     "prks.entity_revisions", "prks.sync_work_lifecycle", "prks.sync_tag_lifecycle", "prks.person_merges",
 }
+
+
+def _when(value: str) -> int:
+    """A revision, or a time in milliseconds."""
+    return int(value) if value.isdigit() else int(datetime.fromisoformat(value).timestamp() * 1000)
 
 
 class BringBackTests(EveryTableRoundTripTests):
@@ -110,6 +116,7 @@ class BringBackTests(EveryTableRoundTripTests):
         projects = ("prks.research_projects", "prks.research_questions", "prks.research_project_links", "prks.passages",
                     "prks.time_marks", "prks.transcripts")
         advanced = {**dict.fromkeys(projects, ("revision",)), "prks.asset_page_labels": ("revision",),
+                    "prks.picture_pages": ("updated_at",),
                     "prks.assets": ("canonical_annotation_set_revision", "materialized_pdf_annotation_revision")}
         for table in tables.BACKUP_CONTENT_TABLES:
             if table in _NOT_CARRIED:
@@ -120,7 +127,7 @@ class BringBackTests(EveryTableRoundTripTests):
                     rows, old = ([tuple(cell for at, cell in enumerate(row) if at not in counts) for row in shot[table]]
                                  for shot in (after, before))
                     self.assertEqual(sorted(rows), sorted(old))
-                    self.assertTrue(all(int(row[counts[0]]) >= started for row in after[table]))
+                    self.assertTrue(all(_when(row[counts[0]]) >= started for row in after[table]))
                 else:
                     self.assertEqual(after[table], before[table])
         library = self.library_row()

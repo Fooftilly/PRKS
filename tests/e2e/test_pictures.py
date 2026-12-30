@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import unittest
 
 from tests.e2e.fixtures import seed_playlists_library
@@ -184,6 +185,25 @@ class PictureTests(unittest.TestCase):
         self.context.set_offline(False)
         page.evaluate("() => window.dispatchEvent(new Event('online'))")
         self.shows("green")
+
+    def test_a_part_that_does_not_come_offers_retry(self) -> None:
+        page = self.page
+        self.choose(_files(a="red", b="green"))
+        self.create()
+        self.shows("red")
+        tiles = re.compile(r"/picture/\d+/\d+/\d+")
+        self.context.route(tiles, lambda route: route.fulfill(status=500))
+        page.get_by_role("button", name="Next page").click()
+        problem = page.locator(".work-pictures__problem")
+        problem.wait_for()
+        self.context.unroute(tiles)
+        problem.get_by_role("button", name="Retry").click()
+        self.shows("green")
+        page.get_by_role("button", name="Previous page").click()
+        page.get_by_role("button", name="Next page").click()
+        page.get_by_role("button", name="Previous page").click()
+        self.shows("red")
+        self.assertEqual(problem.count(), 0)
 
     def test_a_note_leads_to_a_page(self) -> None:
         page = self.page

@@ -21,6 +21,8 @@ class PicturePage(BaseModel):
     format: PictureFormat
     byte_size: int
     turn: Turn = Field(description="Degrees to the right, after what the file itself says.")
+    placed: int = Field(description="When the page got its place, in microseconds. Of two answers for one Work, the one "
+                                    "with the newest page is the newer one.")
 
 
 class PageArrangement(BaseModel):

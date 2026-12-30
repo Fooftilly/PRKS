@@ -43,6 +43,18 @@ ON CONFLICT (asset_id, user_id) DO UPDATE
 RETURNING """ + _PLACE
 
 
+_CLEAR_SQL: LiteralString = """
+DELETE FROM prks.reading_places p USING prks.reading_places o
+WHERE p.library_id = %(library_id)s AND p.asset_id = %(after)s
+  AND o.library_id = p.library_id AND o.asset_id = %(before)s AND o.user_id = p.user_id
+"""
+_FOLLOW_SQL: LiteralString = """
+UPDATE prks.reading_places
+SET asset_id = %(after)s, page = coalesce((%(numbers)s::int[])[page], 1)
+WHERE library_id = %(library_id)s AND asset_id = %(before)s
+"""
+
+
 class PlaceRefused(ValueError):
     """The page or its age is not a number the server can keep."""
 
@@ -61,6 +73,17 @@ def place_of(scope: LibraryScope, asset_id: str) -> Optional[dict[str, Any]]:
         return None
     row = scope.execute(_READ_SQL, {"asset_id": asset_id, "user_id": scope.actor}).fetchone()
     return None if row is None else dict(row)
+
+
+def follow(scope: LibraryScope, before: str, after: str, numbers: list[int]) -> None:
+    """Every member's place in a source of pictures, when its first page or its order changed.
+
+    ``numbers[n - 1]`` is the new number of page ``n``.
+    """
+    values = {"before": before, "after": after, "numbers": numbers}
+    if after != before:
+        scope.execute(_CLEAR_SQL, values)
+    scope.execute(_FOLLOW_SQL, values)
 
 
 def _whole(value: Any, name: str, least: int, most: int) -> int:

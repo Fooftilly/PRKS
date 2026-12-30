@@ -15,12 +15,13 @@ let tell: PictureViewEvents
 vi.mock('./viewer', () => ({ pictureView: async (_host: HTMLElement, on: PictureViewEvents) => { tell = on; return view } }))
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
-const page = (id: string, over: Partial<PicturePage> = {}): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, ...over })
+const page = (id: string, over: Partial<PicturePage> = {}): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, placed: ++time, ...over })
 interface Asked { method: string; path: string; body: Record<string, unknown> }
 let asked: Asked[]
 let answer: (one: Asked) => Response | null
 let frames = 1
 let number = 0
+let time = 0
 
 beforeEach(() => {
   asked = []
@@ -118,6 +119,29 @@ describe('the page of a source of pictures', () => {
     expect([order(pane), order(beside)]).toEqual([['C', 'D'], ['C', 'D']])
   })
 
+  it('keeps a change when an older read of the file comes later', async () => {
+    const pane = await show()
+    const older = [page('A'), page('B'), page('C')]
+    await choose(pane, 'later')
+    expect(order(pane)).toEqual(['B', 'A', 'C'])
+    picturesOfWork({ id: pane.props('workId'), pictures: older })
+    await flushPromises()
+    expect(order(pane)).toEqual(['B', 'A', 'C'])
+    picturesOfWork({ id: pane.props('workId'), pictures: [page('C')] })
+    await flushPromises()
+    expect(order(pane)).toEqual(['C'])
+  })
+
+  it('offers Retry when a part of the picture does not come', async () => {
+    const pane = await show()
+    tell.failed()
+    await flushPromises()
+    expect(pane.get('.work-pictures__problem').text()).toContain('could not get the picture')
+    await press(pane, '.work-pictures__problem button')
+    expect(view.open).toHaveBeenCalledTimes(2)
+    expect(pane.find('.work-pictures__problem').exists()).toBe(false)
+  })
+
   it('gives a Reader the pages and the original, and no change', async () => {
     readOnly.value = true
     const pane = await show()
@@ -195,6 +219,25 @@ describe('adding pages', () => {
     await pick(pane, [file('2.jpg'), file('1.jpg')])
     expect(asked.find(({ path }) => path.endsWith('/import'))!.body).toEqual({ work_id: pane.props().workId, page_item_ids: ['PI-2'] })
     expect([order(pane), now(pane)]).toEqual([['A', 'B', 'C'], 'B'])
+  })
+
+  it('reads the list again, and sends nothing twice, when only its answer got lost', async () => {
+    const pane = await show(['A'])
+    let lost = true
+    answer = ({ method, path }) => {
+      if (method === 'POST' && path === '/api/processing-items') return json({ item: { ...item('PI-1'), draft: null, status: 'imported', imported_work_id: 'W' }, created: true, duplicates: null }, 201)
+      if (path.endsWith('/import')) return json({})
+      if (!path.startsWith('/api/works/')) return null
+      if (lost) throw new TypeError('Failed to fetch')
+      return json({ pictures: [page('A'), page('B')] })
+    }
+    await pick(pane, [file('1.jpg')])
+    expect(pane.get('[role="alert"]').text()).toContain('The pages were added.')
+    lost = false
+    await press(pane, '.work-pictures__note--failed button')
+    expect([order(pane), now(pane)]).toEqual([['A', 'B'], 'B'])
+    expect(asked.filter(({ method, path }) => method === 'POST' && path === '/api/processing-items')).toHaveLength(1)
+    expect(pane.find('[role="alert"]').exists()).toBe(false)
   })
 
   it('leaves nothing behind when one of them is refused', async () => {

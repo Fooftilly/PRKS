@@ -3,7 +3,7 @@ import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenu
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
 import { PrksApiError } from '../../api/http'
-import { arrangePages, PagesChanged, pictureSize, smallPictureUrl, type PageTurn, type PicturePage, type PictureSize } from '../../api/pictures'
+import { arrangePages, PagesChanged, pictureSize, readPages, smallPictureUrl, type PageTurn, type PicturePage, type PictureSize } from '../../api/pictures'
 import { coverChanged } from '../../components/work-card'
 import { processingErrorMessage } from '../../api/processing-items'
 import PrksButton from '../../components/PrksButton.vue'
@@ -15,7 +15,7 @@ import { formatters, t, type LiveText } from '../../i18n'
 import { readOnly } from '../library-role/role'
 import { sayPlaceGone, shownPages } from '../places/open'
 import type { SourcePlace } from '../places/place'
-import { addPages, picturesOf } from './add'
+import { addPages, PagesNotRead, picturesOf } from './add'
 import { moved, putPages, type WorkPictures } from './pages'
 import PageStrip from './PageStrip.vue'
 import { pictureView, type PictureView } from './viewer'
@@ -93,7 +93,7 @@ async function showPicture(): Promise<void> {
     sizes.set(id, found)
     const held = view.value ?? await pictureView(stage.value!, {
       zoomed: (ratio) => { zoom.value = ratio },
-      failed: () => { if (!connected.value) problem.value = () => t('pictures.offline') },
+      failed: () => { problem.value = () => t('pictures.offline') },
     })
     if (signal.aborted) {
       if (held !== view.value) held.destroy()
@@ -133,6 +133,8 @@ function onKeydown(event: KeyboardEvent): void {
 
 const busy = ref(false)
 const failure = shallowRef<LiveText | null>(null)
+/** Pages were added, and the list does not show them yet. */
+const unread = ref(false)
 const working = shallowRef<LiveText | null>(null)
 const canEdit = computed(() => !readOnly.value)
 const locked = computed(() => busy.value || !connected.value)
@@ -141,6 +143,7 @@ async function change(run: () => Promise<PicturePage[]>, explain: (error: unknow
   if (locked.value) return false
   busy.value = true
   failure.value = null
+  unread.value = false
   try {
     putPages(props.workId, await run())
     coverChanged(props.workId)
@@ -150,6 +153,9 @@ async function change(run: () => Promise<PicturePage[]>, explain: (error: unknow
     if (error instanceof PagesChanged) {
       if (error.now.length) putPages(props.workId, error.now)
       failure.value = () => t('pictures.changed')
+    } else if (error instanceof PagesNotRead) {
+      unread.value = true
+      failure.value = () => t('pictures.notRead')
     } else failure.value = explain(error)
     return false
   } finally {
@@ -174,6 +180,13 @@ async function remove(): Promise<void> {
   })
   if (confirmed) await arrange(pages.filter((one) => one.asset_id !== id))
 }
+
+async function readAgain(): Promise<void> {
+  const last = pages.length
+  if (!(await change(() => readPages(props.workId).catch(() => { throw new PagesNotRead() }), () => () => t('pictures.notRead')))) return
+  if (pages[last]) open(pages[last].asset_id)
+}
+watch(connected, (now) => { if (now && unread.value) void readAgain() })
 
 async function add(files: readonly File[]): Promise<void> {
   if (locked.value) return
@@ -289,7 +302,10 @@ onBeforeUnmount(() => {
         </DropdownMenuRoot>
       </span>
     </div>
-    <p v-if="failure" class="work-pictures__note work-pictures__note--failed" role="alert">{{ failure() }}</p>
+    <p v-if="failure" class="work-pictures__note work-pictures__note--failed" role="alert">
+      {{ failure() }}
+      <PrksButton v-if="unread" size="sm" @click="readAgain">{{ t('common.action.retry') }}</PrksButton>
+    </p>
     <p v-else-if="working" class="work-pictures__note" role="status">{{ working() }}</p>
     <p v-if="size && size.frames > 1" class="work-pictures__note" data-frames>{{ t('pictures.frames', { count: size.frames }) }}</p>
     <div class="work-pictures__stage">
