@@ -2934,7 +2934,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecordingKept"
+                  "$ref": "#/components/schemas/RecordingState"
                 }
               }
             }
@@ -3028,11 +3028,11 @@
         },
         "responses": {
           "200": {
-            "description": "The mark as it is now.",
+            "description": "Kept.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TimeMarkKept"
+                  "$ref": "#/components/schemas/RecordingState"
                 }
               }
             }
@@ -3331,7 +3331,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecordingKept"
+                  "$ref": "#/components/schemas/RecordingState"
                 }
               }
             }
@@ -3442,7 +3442,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecordingKept"
+                  "$ref": "#/components/schemas/RecordingState"
                 }
               }
             }
@@ -3582,11 +3582,11 @@
         },
         "responses": {
           "200": {
-            "description": "The transcript as it is now.",
+            "description": "Kept.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TranscriptKept"
+                  "$ref": "#/components/schemas/RecordingState"
                 }
               }
             }
@@ -36445,6 +36445,39 @@
         "additionalProperties": false,
         "description": "The sound file of a Work, and what PRKS knows of it.",
         "properties": {
+          "changed": {
+            "description": "When the measures, the marks or the transcripts changed last. 0 before the first change.",
+            "title": "Changed",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until a browser has measured the file.",
+            "title": "Duration Ms"
+          },
+          "marks": {
+            "description": "In the order of their times.",
+            "items": {
+              "$ref": "#/components/schemas/TimeMark"
+            },
+            "title": "Marks",
+            "type": "array"
+          },
+          "transcripts": {
+            "description": "The first added comes first.",
+            "items": {
+              "$ref": "#/components/schemas/TranscriptName"
+            },
+            "title": "Transcripts",
+            "type": "array"
+          },
           "url": {
             "description": "Where its bytes are, with `Range` support. It changes with the bytes.",
             "title": "Url",
@@ -36469,18 +36502,6 @@
             "title": "Byte Size",
             "type": "integer"
           },
-          "duration_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Null until a browser has measured the file.",
-            "title": "Duration Ms"
-          },
           "bars": {
             "anyOf": [
               {
@@ -36495,53 +36516,18 @@
             ],
             "description": "The loudness of equal parts of the recording, 0 to 255 each. Null when no browser could read it.",
             "title": "Bars"
-          },
-          "marks": {
-            "description": "In the order of their times.",
-            "items": {
-              "$ref": "#/components/schemas/TimeMark"
-            },
-            "title": "Marks",
-            "type": "array"
-          },
-          "transcripts": {
-            "description": "The first added comes first.",
-            "items": {
-              "$ref": "#/components/schemas/TranscriptName"
-            },
-            "title": "Transcripts",
-            "type": "array"
-          },
-          "changed": {
-            "description": "When its measures, marks or transcripts changed last. Of two answers, the one with the higher number is newer. 0 before the first change.",
-            "title": "Changed",
-            "type": "integer"
           }
         },
         "required": [
+          "changed",
+          "duration_ms",
+          "marks",
+          "transcripts",
           "url",
           "format",
           "content_type",
           "byte_size",
-          "duration_ms",
-          "bars",
-          "marks",
-          "transcripts",
-          "changed"
-        ],
-        "type": "object"
-      },
-      "RecordingKept": {
-        "additionalProperties": false,
-        "properties": {
-          "changed": {
-            "description": "`changed` of the recording, as it is now.",
-            "title": "Changed",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "changed"
+          "bars"
         ],
         "type": "object"
       },
@@ -36572,6 +36558,52 @@
         },
         "required": [
           "duration_ms"
+        ],
+        "type": "object"
+      },
+      "RecordingState": {
+        "additionalProperties": false,
+        "description": "What can change of a recording. A client shows the state with the highest ``changed`` that it got.",
+        "properties": {
+          "changed": {
+            "description": "When the measures, the marks or the transcripts changed last. 0 before the first change.",
+            "title": "Changed",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until a browser has measured the file.",
+            "title": "Duration Ms"
+          },
+          "marks": {
+            "description": "In the order of their times.",
+            "items": {
+              "$ref": "#/components/schemas/TimeMark"
+            },
+            "title": "Marks",
+            "type": "array"
+          },
+          "transcripts": {
+            "description": "The first added comes first.",
+            "items": {
+              "$ref": "#/components/schemas/TranscriptName"
+            },
+            "title": "Transcripts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "changed",
+          "duration_ms",
+          "marks",
+          "transcripts"
         ],
         "type": "object"
       },
@@ -39183,7 +39215,7 @@
       },
       "TimeMarkConflict": {
         "additionalProperties": false,
-        "description": "The mark was not kept. After ``MARK_CHANGED``, ``mark`` is what it is now, or null when it is gone.",
+        "description": "The mark was not kept. ``recording`` has the marks as they are after ``MARK_CHANGED``, and is null otherwise.",
         "properties": {
           "error": {
             "title": "Error",
@@ -39197,10 +39229,10 @@
             "title": "Code",
             "type": "string"
           },
-          "mark": {
+          "recording": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TimeMark"
+                "$ref": "#/components/schemas/RecordingState"
               },
               {
                 "type": "null"
@@ -39211,25 +39243,7 @@
         "required": [
           "error",
           "code",
-          "mark"
-        ],
-        "type": "object"
-      },
-      "TimeMarkKept": {
-        "additionalProperties": false,
-        "properties": {
-          "changed": {
-            "description": "`changed` of the recording, as it is now.",
-            "title": "Changed",
-            "type": "integer"
-          },
-          "mark": {
-            "$ref": "#/components/schemas/TimeMark"
-          }
-        },
-        "required": [
-          "changed",
-          "mark"
+          "recording"
         ],
         "type": "object"
       },
@@ -39302,7 +39316,7 @@
       },
       "TranscriptConflict": {
         "additionalProperties": false,
-        "description": "Not kept. After ``TRANSCRIPT_CHANGED``, ``transcript`` is what it is now, or null when it is gone.",
+        "description": "Not kept. ``recording`` has the transcripts as they are after ``TRANSCRIPT_CHANGED``, and is null otherwise.",
         "properties": {
           "error": {
             "title": "Error",
@@ -39316,10 +39330,10 @@
             "title": "Code",
             "type": "string"
           },
-          "transcript": {
+          "recording": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TranscriptName"
+                "$ref": "#/components/schemas/RecordingState"
               },
               {
                 "type": "null"
@@ -39330,7 +39344,7 @@
         "required": [
           "error",
           "code",
-          "transcript"
+          "recording"
         ],
         "type": "object"
       },
@@ -39373,24 +39387,6 @@
         },
         "required": [
           "text"
-        ],
-        "type": "object"
-      },
-      "TranscriptKept": {
-        "additionalProperties": false,
-        "properties": {
-          "changed": {
-            "description": "`changed` of the recording, as it is now.",
-            "title": "Changed",
-            "type": "integer"
-          },
-          "transcript": {
-            "$ref": "#/components/schemas/TranscriptName"
-          }
-        },
-        "required": [
-          "changed",
-          "transcript"
         ],
         "type": "object"
       },

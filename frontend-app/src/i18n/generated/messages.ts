@@ -3630,6 +3630,7 @@ export interface MessageParams {
   'sound.transcript.count': { count: number }
   'sound.transcript.delete': never
   'sound.transcript.deleted': { name: string | number }
+  'sound.transcript.discard': never
   'sound.transcript.empty': never
   'sound.transcript.find': never
   'sound.transcript.gone': never

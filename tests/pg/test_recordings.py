@@ -37,7 +37,14 @@ class RecordingTests(ServerApiTestCase):
                          {"at_ms": at_ms, "name": name, "revision": revision})
 
     def marked(self, at_ms: Any, name: Any = "", revision: Any = None, mark: Optional[str] = None) -> dict[str, Any]:
-        return self.ok(self.mark(at_ms, name, revision, mark))["mark"]
+        mark = mark or generate("MK")
+        kept = self.now_of(mark, self.ok(self.mark(at_ms, name, revision, mark)))
+        assert kept is not None
+        return kept
+
+    @staticmethod
+    def now_of(mark: str, recording: dict[str, Any]) -> Optional[dict[str, Any]]:
+        return next((one for one in recording["marks"] if one["id"] == mark), None)
 
     def delete(self, mark: str, revision: Any, asset: Optional[str] = None):
         return self.call("DELETE", f"/api/assets/{asset or self.asset}/marks/{mark}?revision={revision}",
@@ -140,16 +147,16 @@ class MarkTests(RecordingTests):
         mark = self.marked(5, "One")
         now = self.marked(5, "Two", 1, mark["id"])
         for late in (self.mark(5, "Three", 1, mark["id"]), self.mark(5, "Three", None, mark["id"]), self.delete(mark["id"], 1)):
-            self.assertEqual((late.status, late.body["code"], late.body["mark"]), (409, "MARK_CHANGED", now))
+            self.assertEqual((late.status, late.body["code"], self.now_of(mark["id"], late.body["recording"])), (409, "MARK_CHANGED", now))
         self.ok(self.delete(mark["id"], 2))
         gone = self.mark(5, "Three", 2, mark["id"])
-        self.assertEqual((gone.status, gone.body["mark"]), (409, None))
+        self.assertEqual((gone.status, gone.body["recording"]["marks"]), (409, []))
 
     def test_a_late_request_never_makes_a_deleted_mark_again(self) -> None:
         mark = self.marked(5, "One")
         self.ok(self.delete(mark["id"], 1))
         late = self.mark(5, "One", None, mark["id"])
-        self.assertEqual((late.status, late.body["code"], late.body["mark"]), (409, "MARK_CHANGED", None))
+        self.assertEqual((late.status, late.body["code"], late.body["recording"]["marks"]), (409, "MARK_CHANGED", []))
         self.assertEqual(self.recording()["marks"], [])
 
     def test_a_refused_mark_does_not_use_up_its_id(self) -> None:
@@ -166,8 +173,9 @@ class MarkTests(RecordingTests):
         mark = generate("MK")
         for change in (lambda: self.mark(5, "One", None, mark), lambda: self.measure(9), lambda: self.mark(5, "Two", 1, mark),
                        lambda: self.delete(mark, 2)):
-            times.append(self.ok(change())["changed"])
-            self.assertEqual(self.recording()["changed"], times[-1])
+            answer, shown = self.ok(change()), self.recording()
+            self.assertEqual(answer, {name: shown[name] for name in ("changed", "duration_ms", "marks", "transcripts")})
+            times.append(answer["changed"])
         self.assertEqual(times, sorted(set(times)))
         self.assertEqual(self.ok(self.delete(mark, 2))["changed"], times[-1])
 

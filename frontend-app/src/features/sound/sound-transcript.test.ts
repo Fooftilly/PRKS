@@ -1,8 +1,10 @@
 import '../../../../frontend/js/research-links.js'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { reactive } from 'vue'
+import { defineComponent, h, reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Recording, TranscriptCue, TranscriptName } from '../../api/recordings'
+import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
+import { assessDetailEditLeave, detailEditOwnerKey, useDetailEditLeave } from '../detail-edit-leave'
 import SoundTranscript from './SoundTranscript.vue'
 
 enableAutoUnmount(afterEach)
@@ -18,6 +20,9 @@ const requests: { method: string; id: string; body: Record<string, unknown>; que
 let held: Map<string, TranscriptName & { cues: TranscriptCue[] }>
 let time = 0
 let refuse: (() => Response) | null
+const state = (transcripts: TranscriptName[] = [...held.values()]) => ({
+  changed: ++time, duration_ms: null, marks: [], transcripts: transcripts.map(({ id, name, revision }) => ({ id, name, revision })),
+})
 
 beforeEach(() => {
   requests.length = 0
@@ -33,17 +38,16 @@ beforeEach(() => {
     if (method === 'GET') return json(held.get(id))
     if (method === 'DELETE') {
       held.delete(id)
-      return json({ changed: ++time })
+      return json(state())
     }
-    const kept = { id, name: body.name, revision: Number(body.revision ?? 0) + 1 }
-    held.set(id, { ...kept, cues: body.cues })
-    return json({ transcript: kept, changed: ++time })
+    held.set(id, { id, name: body.name, revision: Number(body.revision ?? 0) + 1, cues: body.cues })
+    return json(state())
   })
 })
 afterEach(() => vi.unstubAllGlobals())
 
 async function show(over: { found?: string[]; time?: number } = {}) {
-  const recording = reactive({ changed: 0, transcripts: [...held.values()].map(({ id, name, revision }) => ({ id, name, revision })) }) as unknown as Recording
+  const recording = reactive({ ...state(), changed: 0 }) as unknown as Recording
   const wrapper = mount(SoundTranscript, { attachTo: document.body, props: { workId: 'W-1', assetId: 'AS-1', recording, time: 0, ...over } })
   await flushPromises()
   return wrapper
@@ -123,7 +127,7 @@ describe('the transcript of a recording', () => {
     expect(texts(page)).toEqual(['New'])
     held.set('TR-A', { id: 'TR-A', name: 'theirs.srt', revision: 5, cues: [{ at_ms: 0, end_ms: null, text: 'Theirs' }] })
     let first = true
-    refuse = () => (first ? (first = false, json({ error: 'x', code: 'TRANSCRIPT_CHANGED', transcript: { id: 'TR-A', name: 'theirs.srt', revision: 5 } }, 409)) : json(held.get('TR-A')))
+    refuse = () => (first ? (first = false, json({ error: 'x', code: 'TRANSCRIPT_CHANGED', recording: state([{ id: 'TR-A', name: 'theirs.srt', revision: 5 }]) }, 409)) : json(held.get('TR-A')))
     await press(page, 'Replace')
     await pick(page, 'mine.srt', '00:00:01,000 --> 00:00:02,000\nMine')
     expect(page.get('[role="alert"]').text()).toContain('changed in another window')
@@ -190,6 +194,28 @@ describe('the transcript of a recording', () => {
     expect([texts(page), page.find('[role="alert"]').exists()]).toEqual([['New'], false])
     await pick(page, 'new.srt', file)
     expect(new Set(requests.map(({ id }) => id)).size).toBe(2)
+  })
+
+  it('asks before the pane drops a file that was not saved, beside another editor of the pane', async () => {
+    const owner = { tabId: 'main' }
+    const Other = defineComponent(() => {
+      useDetailEditLeave(null, () => false, () => 'other')
+      return () => null
+    })
+    const recording = reactive(state([])) as unknown as Recording
+    const page = mount(() => [h(SoundTranscript, { workId: 'W-1', assetId: 'AS-1', recording, time: 0 }), h(Other)], {
+      attachTo: document.body, global: { provide: { [detailEditOwnerKey as symbol]: owner } },
+    })
+    const confirm = window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    refuse = () => { throw new TypeError('Failed to fetch') }
+    await pick(page as unknown as Page, 'new.srt', '00:00:01,000 --> 00:00:02,000\nNew')
+    expect(await assessDetailEditLeave(owner)).toMatchObject({ status: 'rejected-unsaved-edit' })
+    expect(confirm).toHaveBeenCalledWith({ message: 'The transcript that was not saved will be discarded.' })
+    expect(pageLeaveGuard().held()).toEqual(['detail-edit:main'])
+    refuse = null
+    await press(page as unknown as Page, 'Retry')
+    expect([await assessDetailEditLeave(owner), pageLeaveGuard().held()]).toEqual([null, []])
+    delete window.prksConfirmUnsavedRouteLeave
   })
 
   it('says that it could not be opened, and tries again', async () => {

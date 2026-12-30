@@ -11,8 +11,9 @@ import { newDomId } from '../../components/dom-id'
 import { t, type LiveText } from '../../i18n'
 import { nameMatches } from '../name-filter'
 import { clock } from '../places/place'
+import { useDetailEditLeave } from '../detail-edit-leave'
 import { matchParts } from '../search/result-matches'
-import { dropTranscript, putTranscript, recordingChanged } from './recordings'
+import { takeState } from './recordings'
 import { cueAt, languageOf, readTranscriptFile, type TranscriptProblem } from './transcript-file'
 
 const props = defineProps<{
@@ -57,6 +58,9 @@ const deleted = ref<Transcript | null>(null)
 /** The file that the server did not confirm. It may have it: only the same request is safe to send again. */
 const unsaved = shallowRef<{ id: string; name: string; cues: readonly TranscriptCue[]; revision: number | null } | null>(null)
 
+const leave = useDetailEditLeave(null, () => !!unsaved.value, () => t('sound.transcript.discard'))
+watch(unsaved, leave.sync)
+
 // -- reading ----------------------------------------------------------------------------
 
 let reading = new AbortController()
@@ -85,8 +89,10 @@ async function open(): Promise<void> {
     wanted = null
     read.value = answer
     query.value = words ?? query.value
-    putTranscript(props.recording, { id: answer.id, name: answer.name, revision: answer.revision })
     chosen.value = answer.id
+    // Somebody replaced it after this page read the file.
+    const listed = names.value.find(({ id }) => id === answer.id)
+    if (listed && listed.revision < answer.revision) Object.assign(listed, { name: answer.name, revision: answer.revision })
   } catch (error) {
     if (!signal.aborted) notRead.value = requestFailureText(error, () => t('sound.transcript.notRead'))
   }
@@ -152,12 +158,10 @@ async function change(id: string, run: () => Promise<void>, failed: LiveText): P
   } catch (error) {
     if (error instanceof TranscriptChanged) {
       refused = true
-      if (error.now) putTranscript(props.recording, error.now)
-      else {
-        dropTranscript(props.recording, id)
-        if (deleted.value?.id === id) deleted.value = null
-      }
-      problem.value = error.now ? () => t('sound.transcript.changed') : () => t('sound.transcript.gone')
+      takeState(props, error.recording)
+      const there = names.value.some((one) => one.id === id)
+      if (!there && deleted.value?.id === id) deleted.value = null
+      problem.value = () => t(there ? 'sound.transcript.changed' : 'sound.transcript.gone')
     } else problem.value = requestFailureText(error, failed)
     return false
   } finally {
@@ -167,11 +171,11 @@ async function change(id: string, run: () => Promise<void>, failed: LiveText): P
 
 function keep(id: string, name: string, added: readonly TranscriptCue[], revision: number | null): Promise<boolean> {
   return change(id, async () => {
-    const { transcript: kept, changed } = await saveTranscript(props.assetId, { id, name, cues: added, revision })
-    read.value = { ...kept, cues: [...added] }
-    putTranscript(props.recording, kept)
-    recordingChanged(props, changed)
-    chosen.value = kept.id
+    takeState(props, await saveTranscript(props.assetId, { id, name, cues: added, revision }))
+    const kept = names.value.find((one) => one.id === id)
+    // Somebody can have replaced it already: then its words are read.
+    if (kept?.revision === (revision ?? 0) + 1) read.value = { ...kept, cues: [...added] }
+    chosen.value = id
     query.value = ''
   }, () => t('sound.transcript.notSaved'))
 }
@@ -212,11 +216,9 @@ async function remove(): Promise<void> {
   const gone = read.value
   if (!gone || !isRead(shown.value)) return
   if (!(await change(gone.id, async () => {
-    const changed = await deleteTranscript(props.assetId, gone)
+    takeState(props, await deleteTranscript(props.assetId, gone))
     // An old request for the deleted transcript must not reach the one that Undo makes.
     deleted.value = { ...gone, id: newTranscriptId() }
-    dropTranscript(props.recording, gone.id)
-    recordingChanged(props, changed)
   }, () => t('sound.transcript.notDeleted')))) return
   void focus('[data-transcript-undo]')
 }

@@ -8,7 +8,7 @@ from backend.domain.entity_ids import generate
 from backend.domain.maintenance.overview import library_overview
 from backend.domain.search import rebuild
 from backend.domain.search import text as search_text
-from backend.domain.works import transcripts
+from backend.domain.works import recordings, transcripts
 from tests.pg.facade_context import provision_actor
 from tests.pg.test_recordings import RecordingTests
 
@@ -22,7 +22,14 @@ class TranscriptTests(RecordingTests):
                          {"name": name, "cues": cues, "revision": revision})
 
     def kept(self, cues: Any, name: Any = "talk.sr.srt", revision: Any = None, transcript: Optional[str] = None) -> dict[str, Any]:
-        return self.ok(self.put(cues, name, revision, transcript))["transcript"]
+        transcript = transcript or generate("TR")
+        kept = self.listed(transcript, self.ok(self.put(cues, name, revision, transcript)))
+        assert kept is not None
+        return kept
+
+    @staticmethod
+    def listed(transcript: str, recording: dict[str, Any]) -> Optional[dict[str, Any]]:
+        return next((one for one in recording["transcripts"] if one["id"] == transcript), None)
 
     def remove(self, transcript: str, revision: int):
         return self.call("DELETE", f"/api/assets/{self.asset}/transcripts/{transcript}?revision={revision}",
@@ -44,7 +51,7 @@ class TranscriptTests(RecordingTests):
         self.assertEqual(self.ok(self.get(url)),
                          {"id": first["id"], "name": "new.txt", "revision": 2, "cues": [{"at_ms": None, "end_ms": None, "text": "New"}]})
         for stale in (self.put(CUES, revision=1, transcript=first["id"]), self.remove(first["id"], 1)):
-            self.assertEqual((stale.status, stale.body["code"], stale.body["transcript"]), (409, "TRANSCRIPT_CHANGED", second))
+            self.assertEqual((stale.status, stale.body["code"], self.listed(first["id"], stale.body["recording"])), (409, "TRANSCRIPT_CHANGED", second))
         other = self.kept(CUES, "talk.en.srt")
         self.assertEqual([one["id"] for one in self.recording()["transcripts"]], [first["id"], other["id"]])
         for _ in range(2):
@@ -52,14 +59,14 @@ class TranscriptTests(RecordingTests):
         self.assertEqual(self.recording()["transcripts"], [other])
         self.refused(self.get(url), 404)
         gone = self.put(CUES, revision=2, transcript=first["id"])
-        self.assertEqual((gone.status, gone.body["transcript"]), (409, None))
+        self.assertEqual((gone.status, self.listed(first["id"], gone.body["recording"])), (409, None))
 
     def test_a_late_request_never_makes_a_deleted_transcript_again(self) -> None:
         kept = self.kept(CUES)
         times = [self.recording()["changed"], self.ok(self.remove(kept["id"], 1))["changed"], self.recording()["changed"]]
         self.assertTrue(times[0] < times[1] == times[2], times)
         late = self.put(CUES, transcript=kept["id"])
-        self.assertEqual((late.status, late.body["code"], late.body["transcript"]), (409, "TRANSCRIPT_CHANGED", None))
+        self.assertEqual((late.status, late.body["code"], late.body["recording"]["transcripts"]), (409, "TRANSCRIPT_CHANGED", []))
         self.assertEqual(self.recording()["transcripts"], [])
 
     def test_a_transcript_that_cannot_be_is_refused(self) -> None:
@@ -165,7 +172,7 @@ class TranscriptTests(RecordingTests):
         index = lambda scope: search_text._index_transcripts(scope, self.asset, 10)
         self.assertIsNone(library_command(self.db, other, Capability.EDIT_LIBRARY, index))
         self.assertEqual(library_command(self.db, other, Capability.EDIT_LIBRARY,
-                                         lambda scope: transcripts.names_of(scope, self.asset)), [])
+                                         lambda scope: recordings.state(scope, self.asset)["transcripts"]), [])
         self.assertEqual(library_command(self.db, other, Capability.EDIT_LIBRARY,
                                          lambda scope: search_text.file_text_matches(scope, "twenty")), {})
         self.assertEqual(self.found("twenty"), [(self.work, ["transcript"])])
