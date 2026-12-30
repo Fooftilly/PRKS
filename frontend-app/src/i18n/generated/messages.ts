@@ -3581,6 +3581,7 @@ export interface MessageParams {
   'sound.badTime': { length: string | number }
   'sound.cannotRead': never
   'sound.deleteMark': { name: string | number; time: string | number }
+  'sound.discardMark': never
   'sound.download': never
   'sound.draw': never
   'sound.editMark': { name: string | number; time: string | number }

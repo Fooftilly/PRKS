@@ -101,7 +101,10 @@ class RecordingTests(unittest.TestCase):
         expect(edit).to_be_focused()
         page.keyboard.press("Enter")
         page.locator("[data-mark-time]").fill("2:30")
-        page.keyboard.press("Enter")
+        # A page that would drop the typed time asks first.
+        page.evaluate("() => { prksNavigate('#/recent'); }")
+        page.get_by_role("button", name="Keep editing", exact=True).click()
+        page.locator("[data-mark-time]").press("Enter")
         expect(page.get_by_role("button", name="Edit mark The storm, 2:30")).to_be_focused()
 
         page.reload()

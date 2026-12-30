@@ -2,6 +2,8 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Recording, TimeMark } from '../../api/recordings'
+import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
+import { assessDetailEditLeave, detailEditOwnerKey } from '../detail-edit-leave'
 import { readOnly } from '../library-role/role'
 import NowPlaying from './NowPlaying.vue'
 import { player, stop } from './player'
@@ -43,13 +45,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number } | null = null) {
+function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number } | null = null, owner?: { tabId: string }) {
   const assetId = `AS-${++number}`
   const sound = soundOfWork({ recording: {
     url: `/api/assets/${assetId}/content?v=1`, format: 'mp3', content_type: 'audio/mpeg', byte_size: 48_234_496,
     duration_ms: 3_012_000, bars: Array(100).fill(100), marks: [mark(), mark({ id: 'MK-B', at_ms: 1_120_000, name: 'The Danica' })], ...over,
   } })!
-  return mount(WorkSoundPane, { attachTo: document.body, props: { workId: 'W-1', title: 'Interview', sound, dated: '2026-06-08', place } })
+  return mount(WorkSoundPane, { attachTo: document.body, global: { provide: owner ? { [detailEditOwnerKey as symbol]: owner } : {} }, props: { workId: 'W-1', title: 'Interview', sound, dated: '2026-06-08', place } })
 }
 type Pane = ReturnType<typeof show>
 const rows = (pane: Pane) => pane.findAll('.sound-marks__row').map((row) => row.text())
@@ -232,6 +234,26 @@ describe('the page of a recording', () => {
     expect(new Set(requests.map(({ path }) => path)).size).toBe(1)
     expect(requests.at(-1)!.body.at_ms).toBe(0)
     expect(pane.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('asks before the pane drops a changed mark, or a new one that was not kept', async () => {
+    const owner = { tabId: 'main' }
+    const pane = show({}, null, owner)
+    const confirm = window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
+    await press(pane, 'Edit mark Number of ships, 3:12')
+    expect(await assessDetailEditLeave(owner)).toBeNull()
+    await pane.get('[data-mark-name]').setValue('Twenty ships')
+    expect(pageLeaveGuard().held()).toEqual(['detail-edit:main'])
+    expect(await assessDetailEditLeave(owner)).toMatchObject({ status: 'rejected-unsaved-edit' })
+    expect(confirm).toHaveBeenCalledWith({ message: 'Your changes to the mark will be discarded.' })
+    await press(pane, 'Cancel')
+    expect(pageLeaveGuard().held()).toEqual([])
+    answer = () => json({}, 500)
+    await press(pane, 'Add mark')
+    expect(await assessDetailEditLeave(owner)).toMatchObject({ status: 'rejected-unsaved-edit' })
+    pane.unmount()
+    expect([await assessDetailEditLeave(owner), pageLeaveGuard().held()]).toEqual([null, []])
+    delete window.prksConfirmUnsavedRouteLeave
   })
 
   it('shows the same marks in two panes', async () => {

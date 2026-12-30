@@ -38,6 +38,7 @@
   "markNotDeleted": "The mark was not deleted. Try again when PRKS is online.",
   "markChanged": "This mark was changed in another window. Check it and try again.",
   "markGone": "This mark was deleted in another window.",
+  "discardMark": "Your changes to the mark will be discarded.",
   "markDeleted": "Deleted: {{name}}, {{time}}",
   "nowPlaying": "Now playing",
   "stop": "Stop the recording"
