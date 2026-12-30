@@ -38,7 +38,8 @@ export interface WorkPlayer {
   readonly host: string
   /** Names this video among all others. */
   readonly key: string
-  readonly src: (autoplay: boolean) => string
+  /** `start`: the second to play from, where the site can. */
+  readonly src: (autoplay: boolean, start?: number) => string
 }
 
 export type WorkVideoPresentation =
@@ -108,7 +109,7 @@ export function resolveWorkVideoEmbed(source: WorkVideoSource, sites: PlayerSite
   if (video) {
     return { state: 'embed', player: {
       site: video.provider, name: videoSiteName(video.provider), host: videoSiteHost(video.provider),
-      key: `${video.provider} ${video.id}`, src: (autoplay) => videoPlayer(video, autoplay),
+      key: `${video.provider} ${video.id}`, src: (autoplay, start) => videoPlayer(video, autoplay, start),
     } }
   }
   const href = safeLink(asText(source.sourceUrl))

@@ -2,11 +2,14 @@
 import { t } from '../../i18n'
 import PrksPageState from '../../components/PrksPageState.vue'
 import WorkMainSurface from './WorkMainSurface.vue'
+import type { SourcePlace } from '../places/place'
 import type { WorkMainSurfaceModel } from './main-surface'
 
 defineProps<{
   availability: 'ready' | 'not-found'
   surface: WorkMainSurfaceModel | null
+  /** The place that a followed link names, for a video. */
+  place?: SourcePlace | null
 }>()
 </script>
 
@@ -29,5 +32,6 @@ defineProps<{
     :video="surface.video"
     :paper="surface.paper"
     :web-page="surface.webPage"
+    :place="place"
   />
 </template>

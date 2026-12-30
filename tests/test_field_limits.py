@@ -9,6 +9,7 @@ import pathlib
 import subprocess
 import unittest
 
+from backend.domain.notes import rules as free_note_rules
 from backend.domain.organization import folder_rules, playlist_rules, tag_rules
 from backend.domain.people import group_rules, role_rules
 from backend.domain.projects import rules as project_rules
@@ -246,6 +247,8 @@ class FieldLimitsTests(unittest.TestCase):
             | {field: rule(QUESTION_TEXT[field], "chars", "raw", plain=True) for field in ("notes", "resolution")},
             "project-link": {"locator": rule(project_rules.LOCATOR_MAX, "chars", "words", plain=True),
                              "note": rule(project_rules.LINK_NOTE_MAX, "chars", "raw", plain=True)},
+            "note": {"title": rule(free_note_rules.TITLE_MAX, "chars", "words", plain=True),
+                     "text": rule(note_rules.MAX_RESEARCH_NOTE_UTF8_BYTES, "bytes", "raw", plain=True)},
             "work": {field: rule(metadata_rules.SYNCED_FIELDS[field],
                                  "bytes" if field in metadata_rules.BYTE_LIMITED_FIELDS else "chars", "strip")
                      for field in ("title", "abstract", "author_text", "year", "published_date",

@@ -61,7 +61,7 @@ class QueryRefused(ValueError):
 
 # A pair of quotation marks holds a phrase. Each opening mark has its own
 # closing marks, so an apostrophe or a mark without its pair is plain text.
-_PHRASE = re.compile("\"([^\"]*)\"|[\u201c\u201d\u201e\u201f]([^\u201c\u201d\u201e\u201f\"]*)[\u201c\u201d\u201f\"]"
+PHRASE = re.compile("\"([^\"]*)\"|[\u201c\u201d\u201e\u201f]([^\u201c\u201d\u201e\u201f\"]*)[\u201c\u201d\u201f\"]"
                      "|\u00ab([^\u00ab\u00bb]*)\u00bb|\u00bb([^\u00ab\u00bb]*)\u00ab|\u300c([^\u300c\u300d]*)\u300d")
 
 
@@ -101,8 +101,8 @@ def parse_query(text: str) -> Query:
         return " " + words + " "
 
     written = text or ""
-    text = _PHRASE.sub(unquoted, written)
-    loose = _PHRASE.sub(" ", written)
+    text = PHRASE.sub(unquoted, written)
+    loose = PHRASE.sub(" ", written)
     return Query(split_query(_DOI_ADDRESS.sub("", text)), phrases, split_query(_DOI_ADDRESS.sub("", loose)))
 
 

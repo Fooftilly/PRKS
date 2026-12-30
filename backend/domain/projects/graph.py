@@ -5,7 +5,7 @@ Concept, Position or Argument that one of its links names, at the Project or
 at one of its questions. The edge carries the roles of those links and their
 count. The layer also carries the node of each linked record, in the shape
 the Research Graph gives it, so a client can draw a record the graph does
-not hold. A link to a question is no edge: a question is no graph node.
+not hold. A link to a question or a Note is no edge: neither is a graph node.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ LEFT JOIN prks.persons pe ON pe.library_id = l.library_id AND pe.id = l.person_i
 LEFT JOIN prks.concepts c ON c.library_id = l.library_id AND c.id = l.concept_id
 LEFT JOIN prks.positions po ON po.library_id = l.library_id AND po.id = l.position_id
 LEFT JOIN prks.arguments a ON a.library_id = l.library_id AND a.id = l.argument_id
-WHERE l.library_id = %(library_id)s AND l.linked_question_id IS NULL
+WHERE l.library_id = %(library_id)s AND l.linked_question_id IS NULL AND l.note_id IS NULL
 GROUP BY l.project_id, target_type, target_id
 """
 _ROUTES = {"work": "works", "person": "people", "concept": "concepts", "position": "positions",

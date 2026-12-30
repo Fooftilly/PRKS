@@ -32,7 +32,8 @@ interface VideoSite {
   readonly page: (id: string) => string
   /** The only origin its player is loaded from. */
   readonly origin: string
-  readonly player: (id: string, autoplay: boolean) => string
+  /** `start`: whole seconds, 0 for the start. */
+  readonly player: (id: string, autoplay: boolean, start: number) => string
 }
 
 export const MAX_PROVIDER_ID_CHARS = 512
@@ -47,7 +48,7 @@ const SITES: Readonly<Record<VideoProvider, VideoSite>> = {
     pattern: new RegExp(`^[A-Za-z0-9_-]{1,${MAX_PROVIDER_ID_CHARS}}$`),
     page: (id) => `https://www.youtube.com/watch?v=${id}`,
     origin: 'https://www.youtube.com',
-    player: (id, autoplay) => `/embed/${id}${autoplay ? '?autoplay=1' : ''}`,
+    player: (id, autoplay, start) => `/embed/${id}${query({ start, autoplay })}`,
   },
   vimeo: {
     name: 'Vimeo',
@@ -68,10 +69,9 @@ const SITES: Readonly<Record<VideoProvider, VideoSite>> = {
     pattern: /^[0-9]{1,20}(?:-[0-9a-f]{6,20})?$/,
     page: (id) => `https://vimeo.com/${id.replace('-', '/')}`,
     origin: 'https://player.vimeo.com',
-    player: (id, autoplay) => {
-      const [number, code] = id.split('-')
-      const query = new URLSearchParams({ ...(code ? { h: code } : {}), ...(autoplay ? { autoplay: '1' } : {}) }).toString()
-      return `/video/${number}${query ? `?${query}` : ''}`
+    player: (id, autoplay, start) => {
+      const [number, h] = id.split('-')
+      return `/video/${number}${query({ h, autoplay })}${start ? `#t=${start}s` : ''}`
     },
   },
   dailymotion: {
@@ -89,7 +89,7 @@ const SITES: Readonly<Record<VideoProvider, VideoSite>> = {
     pattern: /^[A-Za-z0-9]{1,40}$/,
     page: (id) => `https://www.dailymotion.com/video/${id}`,
     origin: 'https://geo.dailymotion.com',
-    player: (id) => `/player.html?video=${id}`,
+    player: (id, _autoplay, startTime) => `/player.html${query({ video: id, startTime })}`,
   },
   ted: {
     name: 'TED',
@@ -115,11 +115,14 @@ const SITES: Readonly<Record<VideoProvider, VideoSite>> = {
     pattern: new RegExp(`^(?=.{1,${MAX_PROVIDER_ID_CHARS}}$)(?!.*/\\.{1,2}(?:/|$))[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:/(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+)*$`),
     page: (id) => `https://archive.org/details/${id}`,
     origin: 'https://archive.org',
-    player: (id, autoplay) => {
-      const query = [id.includes('/') ? '' : 'playlist=1', autoplay ? 'autoplay=1' : ''].filter(Boolean).join('&')
-      return `/embed/${id}${query ? `?${query}` : ''}`
-    },
+    player: (id, autoplay, start) => `/embed/${id}${query({ playlist: !id.includes('/'), autoplay, start })}`,
   },
+}
+
+/** The parts that say something, as a query. */
+function query(parts: Readonly<Record<string, string | number | boolean | undefined>>): string {
+  const said = Object.entries(parts).filter(([, value]) => value).map(([key, value]) => [key, value === true ? '1' : String(value)])
+  return said.length ? `?${new URLSearchParams(said)}` : ''
 }
 
 /** One part of a path in the one spelling both parsers use, or ''. */
@@ -177,8 +180,8 @@ export const videoSiteHost = (provider: VideoProvider): string => new URL(SITES[
 export const videoPage = ({ provider, id }: Video): string => SITES[provider].page(id)
 
 /** The address of the player, for an iframe. */
-export const videoPlayer = ({ provider, id }: Video, autoplay = false): string =>
-  SITES[provider].origin + SITES[provider].player(id, autoplay)
+export const videoPlayer = ({ provider, id }: Video, autoplay = false, start = 0): string =>
+  SITES[provider].origin + SITES[provider].player(id, autoplay, Math.floor(start))
 
 /** Whether an address is a player without the page around it. */
 export function isPlayerAddress(address: string): boolean {

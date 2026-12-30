@@ -73,7 +73,10 @@ class ResearchMarkupTests(unittest.TestCase):
             return [(link.kind, link.target) for link in parse_research_markup(text).record_links]
 
         self.assertEqual(links("[[work:W-1|A title]] and [[person:P-2]]"), [("work", "W-1"), ("person", "P-2")])
+        self.assertEqual(links("[[note:N-3|Draft]]"), [("note", "N-3")])
         self.assertEqual(links("[[ Das Kapital | the book ]] by [[MARX]]"), [("name", "das kapital"), ("name", "marx")])
+        self.assertEqual(links("[[work:W-1#page=214|page 214]] [[work:W-1#t=12:34]] [[work:W-1 #t=1]]"),
+                         [("work", "W-1"), ("work", "W-1"), ("name", "work:w-1 #t=1")])
         self.assertEqual(links("[[work:none]]"), [("name", "work:none")])
         (link,) = parse_research_markup("On [[Capital]].").record_links
         self.assertEqual((link.start, link.end), (3, 14))

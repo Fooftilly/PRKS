@@ -34,6 +34,8 @@ interface PrksNavigateOptions {
   target?: string
   /** With `target: 'new-tab'`: the new tab comes to the front. */
   activate?: boolean
+  /** With `target: 'tile'`: the tab that shows the page, before it loads. */
+  onTab?: (tabId: string) => void
 }
 
 /**
@@ -75,7 +77,7 @@ interface PrksClassicGlobals {
   /** Open pages of a Work show the Folder or Playlist it has now. */
   prksShowPendingWorkPlacement?: (workId: string, part: string) => void
   /** Open pages without an open form show what an undo restored. */
-  prksRepaintAfterUndo?: () => void
+  prksRepaintAfterUndo?: () => Promise<void> | void
   /** Open pages of a file take one field of it that a read of the server found. */
   prksShowWorkFieldValue?: (workId: string, field: string, value: string) => void
   prksCompareNames: (a: unknown, b: unknown) => number
@@ -494,6 +496,16 @@ interface PrksClassicGlobals {
   /** The URL when a Work thumbnail may load from it, else ''. */
   prksSafeWorkThumbSrc?: (raw: string) => string
   prksWorkSelectionIsActive?: () => boolean
+  prksWorkspacePaneFits?: () => boolean
+  prksWorkspaceSplitFits?: () => boolean
+  prksWorkspaceNavigate?: (hash: string, options: { target: 'new-tab' | 'tile'; activate?: boolean; title?: string; onTab?: (tabId: string) => void }) => Promise<unknown>
+  prksWorkSelectionIsSupportedRoute?: (route: unknown) => boolean
+  prksWorkSelectionEnter?: () => void
+  prksWorkSelectionToggle?: (workId: string) => void
+  /** Opens the Folder or Tags sheet of Select mode for one file, which saves the choice itself. */
+  prksWorkSelectionOpenFileSheet?: (file: import('./src/features/work-menu/actions').FileSheet, kind: 'folder' | 'tags') => void
+  /** Deletes a file from a list, after a question. False: it stays. */
+  prksDeleteListedWork?: (work: object, card: HTMLElement) => Promise<boolean>
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void
@@ -528,6 +540,8 @@ interface PrksClassicGlobals {
     wake?: () => Promise<void>
     /** Replaces or removes a refused operation; a discard stales its cache first. */
     resolveConflict?: (op: unknown, choice: 'apply' | 'discard' | 'adopted') => Promise<void>
+    /** Resolves when nothing waits to be sent any more, or after `timeoutMs`. */
+    settled?: (timeoutMs: number) => Promise<void>
     /** Tells sync the queue changed. */
     changed?: () => void
   }
@@ -646,6 +660,11 @@ interface PrksClassicGlobals {
   ) => Promise<{ record: Record<string, unknown> | null; gone: boolean }>
   /** False where the window is too narrow for two panes (`workspace-tabs.js`). */
   prksWorkspaceSplitFits?: () => boolean
+  /** The page that the PDF of this pane shows, and its printed number; null without a PDF. */
+  prksPdfPageNow?: (ctx: unknown) => { page: number; label: string } | null
+  /** Shows a page, from 1. False when the pane has no PDF. */
+  prksShowPdfPage?: (ctx: unknown, page: number) => boolean
+  prksInsertNotesMarkup?: (cm: unknown, markup: string) => void
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
   prksContextFromElement?: (element: Element | null) => {
     tabId: string
@@ -813,7 +832,7 @@ interface PrksClassicGlobals {
   jumpToPdfAnnotationFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
   openPdfAnnotationEditorFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
   parsePersonBirthDeathField?: (text: string) => string | null
-  patchWorkFolder?: (workId: string, folderId: string, still: () => boolean) => Promise<unknown>
+  patchWorkFolder?: (workId: string, folderId: string, still: () => boolean, title?: string) => Promise<unknown>
   personDisplayName?: unknown
   prksApplyOwnedWorkEntity?: unknown
   prksAutosizeTextarea?: (el: HTMLTextAreaElement) => void
@@ -1047,6 +1066,12 @@ interface PrksVueGlobals {
   /** The links of the notes, or what they open, changed: what was read before is out of date. */
   prksNoteMentionsChanged?: () => void
   prksExpectPlaceOfLink?: (link: HTMLElement, tabId?: string | null, waits?: boolean) => void
+  /** What a link in a note says about a place, for the preview (`features/places`). */
+  prksPlaceInLink?: (fragment: string) => { fragment: string; kind: 'page' | 'time'; label: string; page?: number; time?: string } | null
+  prksFollowPlaceLink?: typeof import('./src/features/places/open').followPlaceLink
+  prksMovePlaceToMergedFile?: typeof import('./src/features/places/open').movePlaceToMergedFile
+  prksTakePageOnOpen?: typeof import('./src/features/places/open').takePageOnOpen
+  prksSayPdfShorter?: (page: number, count: number) => void
   prksTakeFoundInPdf?: (workId: string, tabId: string) => readonly string[] | null
   prksShowExpectedNotePlace?: (workId: string, tabId: string, editor: import('./src/features/work/note-find').NoteEditor, workspace: Element) => void
   /** Says what the user just changed and offers Undo. */
@@ -1090,7 +1115,7 @@ interface PrksVueGlobals {
   prksReadProjectTitle?: (projectId: string, signal?: AbortSignal) => Promise<string | null>
   prksProjectRecords?: import('./src/features/projects/records').ProjectRecords
   /** "Add to Project" in the reader: the capture and its link, after a choice of Project. */
-  prksAddPassageToProject?: (capture: import('./src/features/projects/add-passage').ReaderCapture, workTitle: string, shown?: () => boolean) => Promise<'linked' | 'cancelled' | 'none' | 'unavailable'>
+  prksAddPassageToProject?: (capture: import('./src/features/projects/add-to-project').ReaderCapture, workTitle: string, shown?: () => boolean) => Promise<'linked' | 'cancelled' | 'none' | 'unavailable'>
   /** Installed by the Vue Workspaces dialog (`features/workspaces/WorkspacesForm.vue`) for the palette. */
   prksOpenWorkspacesDialog?: () => void
   /** Installed by the Vue merge dialog (`features/work-merge/WorkMergeForm.vue`) for Work detail and the Processing duplicate warning. */
@@ -1105,6 +1130,8 @@ interface PrksVueGlobals {
   ) => void
   /** Page labels for the PDF reader, and its Page numbering editor. Owned by frontend-app (#446). */
   prksPageLabels?: import('./src/features/page-labels/session').PageLabelsBridge
+  /** The window "Download PDF", for Details and the PDF toolbar. */
+  prksOpenPdfDownload?: import('./src/features/pdf-download/opening').OpenPdfDownload
   prksSwitchNamedWorkspace?: (id: string) => Promise<unknown>
   prksCycleNamedWorkspace?: (direction: 1 | -1) => Promise<unknown>
   /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */

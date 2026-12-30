@@ -5019,7 +5019,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertFalse(page.locator(".work-notes-more-tools").is_visible())
 
         more.focus()
-        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '660px'; }")
+        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '720px'; }")
         page.wait_for_selector(".editor-toolbar > .heading")
         self.assertTrue(more.is_hidden())
         # The tools stay one Tab stop, and focus does not fall to the page.
@@ -21224,6 +21224,8 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
         read = page.locator("#prks-api-docs .opblock-get").first
         read.locator(".opblock-summary").click()
         read.locator(".try-out__btn").wait_for()
+        # The page renders only the operations near the view, and an open one pushes the next out of it.
+        read.locator(".opblock-summary").click()
         write = page.locator("#prks-api-docs .opblock-post").first
         write.locator(".opblock-summary").click()
         write.locator(".opblock-section-header").first.wait_for()

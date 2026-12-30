@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { newDomId } from '../../components/dom-id'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
+import { sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
+import type { SourcePlace } from '../places/place'
+import { listening, youtubePlayer, type VideoPlayer } from '../places/video-player'
 import { readPlayerSites, usePlayerSites } from '../player-sites/sites'
 import { acknowledgedOperation } from '../arguments/work-arguments'
 import { allowPlayer, everyPlayerAllowed, playerAllowed } from './allowed-players'
@@ -19,6 +22,8 @@ import {
 
 const props = defineProps<{
   source: WorkVideoSource | null
+  /** Where a followed link starts the video. */
+  place?: SourcePlace | null
 }>()
 
 const sites = usePlayerSites()
@@ -36,11 +41,14 @@ const key = computed(() => player.value?.key ?? '')
 /** The video a person asked for here; another one waits for its own Play. */
 const askedFor = ref('')
 const autoplayFor = ref('')
+const start = ref<number>()
 const allowed = computed(() => !!player.value && playerAllowed(player.value.site))
 // Without the list of the Library's sites, a site that is switched off must not load.
-const playerSrc = computed(() =>
-  player.value && sites.value && (allowed.value || askedFor.value === key.value) ? player.value.src(autoplayFor.value === key.value) : '',
-)
+const playerSrc = computed(() => {
+  if (!player.value || !sites.value || !(allowed.value || askedFor.value === key.value)) return ''
+  const src = player.value.src(autoplayFor.value === key.value, start.value)
+  return player.value.site === 'youtube' ? listening(src) : src
+})
 function play(): void {
   askedFor.value = autoplayFor.value = key.value
   needSites()
@@ -78,10 +86,53 @@ const lead = computed(() => {
   const now = presentation.value
   return now.state === 'link' && now.off ? t('work.surface.siteOff', { site: now.off }) : t('work.surface.noEmbed')
 })
+
+const pane = ref<HTMLElement | null>(null)
+const frame = ref<HTMLIFrameElement | null>(null)
+let live: VideoPlayer | null = null
+/** The time that the frame opens with. A later one goes to the player that is there. */
+let asked: TimePlace | undefined
+/** The end of a span is a whole second, so it can be after the last part of one. */
+const has = (length: number, place: TimePlace) => place.from < length && (place.to ?? 0) <= Math.ceil(length)
+function checkLength(length: number): void {
+  if (!asked || has(length, asked)) return
+  live?.seek(0)
+  sayVideoShorter(asked, length)
+  asked = undefined
+}
+/** A link to a time is a Play for that video. */
+function playAt(place: TimePlace): void {
+  asked = place
+  start.value = place.from
+  play()
+}
+watch(frame, (element) => {
+  live?.stop()
+  live = element && player.value?.site === 'youtube' ? youtubePlayer(element, checkLength) : null
+}, { flush: 'sync' })
+watch(key, () => {
+  start.value = undefined
+  asked = undefined
+}, { flush: 'sync' })
+if (props.place?.kind === 'time') playAt(props.place)
+onMounted(() => {
+  if (!pane.value) return
+  shownVideo(pane.value, {
+    time: () => live?.time() ?? null,
+    show(place) {
+      if (!live) return playAt(place)
+      asked = place
+      const length = live.length()
+      if (length && !has(length, place)) checkLength(length)
+      else live.seek(place.from)
+    },
+  })
+})
+onBeforeUnmount(() => { live?.stop() })
 </script>
 
 <template>
-  <div v-if="player" class="work-pdf-pane work-video-pane">
+  <div v-if="player" ref="pane" class="work-pdf-pane work-video-pane">
     <PrksPictureState v-if="offline" class="work-video-pane__offline" picture="plug" :heading="t('work.surface.videoOffline')" :message="t('work.surface.videoOfflineText')">
       <PrksButton @click="retry">{{ t('work.surface.videoRetry') }}</PrksButton>
     </PrksPictureState>
@@ -89,6 +140,7 @@ const lead = computed(() => {
       <div class="prks-work-video-frame" :class="{ 'prks-work-video-frame--fill': archived }">
         <iframe
           v-if="playerSrc"
+          ref="frame"
           :src="playerSrc"
           :allow="VIDEO_IFRAME_ALLOW"
           :referrerpolicy="VIDEO_IFRAME_REFERRER_POLICY"

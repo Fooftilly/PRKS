@@ -338,6 +338,7 @@
       "openWork": "{{markup}} opens the file",
       "openWorkLabel": "{{markup}} opens the file and shows the label",
       "recordLink": "{{markup}} is what the list after [[ writes. The link stays when the title changes.",
+      "placeLink": "{{page}} and {{time}} open the file at the page or the time. The pin in the toolbar writes them.",
       "peopleLinks": "People links",
       "openPerson": "{{markup}} opens the person. A file with the same title comes first.",
       "openLastName": "{{markup}} works when one person has that last name",

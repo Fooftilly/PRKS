@@ -74,6 +74,7 @@ SELECT GREATEST(
          (SELECT max(updated_at) FROM prks.research_projects WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.research_questions WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.passages WHERE library_id = %(library_id)s),
+         (SELECT max(updated_at) FROM prks.notes WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.research_project_links WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.processing_items WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.entity_revisions WHERE library_id = %(library_id)s)) AS changed_at
