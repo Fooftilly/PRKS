@@ -94,8 +94,12 @@ function clearVideo(): void {
   state.videoEmbedUrl.value = ''
 }
 
+/** Counts the choices of a source, so that a slow read of an older file is dropped. */
+let sourceChanges = 0
+
 /** The source changes; what belongs to the old one goes, and the other fields stay. */
 function setKind(next: SourceKind | null): void {
+  sourceChanges += 1
   const prev = state.kind.value
   const untouched = next !== 'pdf' && next !== 'video' && isDialogOpen('work-modal') && !isDialogDirty('work-modal')
   state.kind.value = next
@@ -173,7 +177,9 @@ function titleIsOpen(): boolean {
 async function onDrop(event: DragEvent): Promise<void> {
   const files = [...event.dataTransfer?.files ?? []]
   if (!files.length) return
+  const drop = ++sourceChanges
   const why = files.length === 1 ? refusal(await fileKind(files[0]!), files[0]!.name) : null
+  if (drop !== sourceChanges) return
   if (files.length > 1) props.onFiles(files)
   else if (why) void alertMessage(why(), t('common.dialogTitle.notice'))
   else takePdf(files[0]!)
@@ -262,6 +268,12 @@ function initialControl(): HTMLElement | null {
   return document.getElementById('work-title')
 }
 
+/** The dialog closed: a file still being read is not taken into the next one. */
+function stop(): void {
+  sourceChanges += 1
+  choose.value?.stop()
+}
+
 function reset(): void {
   clearPdf()
   clearVideo()
@@ -280,7 +292,7 @@ const chosen = computed(() => {
   }
 })
 
-defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, isValidYoutubeUrl, initialControl, reset })
+defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, isValidYoutubeUrl, initialControl, reset, stop })
 </script>
 
 <template>

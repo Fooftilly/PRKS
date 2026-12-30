@@ -149,7 +149,7 @@ Derived from the precedence above. "Viewer" is what the user would see
 
 | Transition | Allowed today | Fields that must change together | Viewer result if only `source_url` changes |
 | --- | --- | --- | --- |
-| no source → URL, kind NULL, no file | **no longer creatable** (see §10) | `source_kind`, `provider`, `provider_id` | an entry with a link |
+| no source → URL, kind NULL, no file | an entry with a link (§10) | — | stays without a viewer |
 | URL A → URL B (generic, no provider_id) | via PATCH | — | follows the URL — coherent |
 | YouTube A → YouTube B | via PATCH | **`provider_id` too** | **stored URL says B, viewer plays A** ← the defect |
 | YouTube → blank URL | via PATCH | `provider_id`, `provider`, `source_kind`, `thumb_url` | viewer *still plays A* from `provider_id`; card keeps A's thumbnail |

@@ -118,7 +118,9 @@ function reset(): void {
   dragging.value = false
 }
 
-defineExpose({ take, reset, focus: () => zone.value?.focus(), zone })
+function stop(): void { picks += 1 }
+
+defineExpose({ take, reset, stop, focus: () => zone.value?.focus(), zone })
 </script>
 
 <template>

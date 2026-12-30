@@ -58,4 +58,21 @@ describe('New File source', () => {
     expect(state.getVideoMeta()).toEqual({ title: 'Second' })
     expect(state.getLastPreviewUrl()).toBe('https://youtube.com/watch?v=second')
   })
+
+  it.each(['stop', 'setKind'] as const)('drops a file whose reading ends after %s', async (later) => {
+    const { state, wrapper } = setup()
+    const source = wrapper.vm as unknown as { setKind: (kind: 'pdf' | null) => void, stop: () => void }
+    source.setKind('pdf')
+    await nextTick()
+    const slow = new File(['%PDF-'], 'slow.pdf')
+    let read: (bytes: ArrayBuffer) => void = () => {}
+    vi.spyOn(slow, 'slice').mockReturnValue({ arrayBuffer: () => new Promise<ArrayBuffer>(resolve => { read = resolve }) } as Blob)
+    const drop = Object.assign(new Event('drop', { cancelable: true }), { dataTransfer: { files: [slow] } })
+    wrapper.get('#upload-selected-file').element.dispatchEvent(drop)
+    if (later === 'stop') source.stop()
+    else source.setKind(null)
+    read(new TextEncoder().encode('%PDF-1.7').buffer as ArrayBuffer)
+    await flushPromises()
+    expect(state.pdf.value).toBeNull()
+  })
 })

@@ -20679,8 +20679,12 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         self._open_new_file_ready(page)
         focused = "() => document.activeElement.id"
         self.assertEqual(page.evaluate(focused), "upload-drop-zone")
-        with page.expect_file_chooser():
-            page.keyboard.press("Enter")
+        page.evaluate("""() => document.getElementById('work-file').addEventListener('click', event => {
+            event.preventDefault();
+            window.askedForFiles = true;
+        })""")
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => window.askedForFiles === true")
         page.keyboard.press("Tab")
         self.assertEqual(page.evaluate(focused), "work-source-address")
         page.keyboard.type("not a source")

@@ -411,7 +411,7 @@ async function onFiles(files: File[]): Promise<void> {
     })
     if (!confirmed || !state.isOpening(opening)) return
   }
-  sendToProcessing(files, fieldValue('work-folder-id').trim())
+  void sendToProcessing(files, fieldValue('work-folder-id').trim())
   runtime().closeModals?.()
 }
 
@@ -565,7 +565,7 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
 
 function startWith(start: NewFileStart | null): void {
   if (!start) return
-  if (start.folderId) folder.value?.applyFolder(start.folderId)
+  if (start.folderId !== undefined) folder.value?.applyFolder(start.folderId)
   if (start.onPaper) source.value?.setKind('paper')
   if (start.identifier) {
     source.value?.setKind('reference')
@@ -596,6 +596,7 @@ useDialogLifecycle({
   opened: (opening) => prepare(opening.isCurrent),
   focusInitial,
   closed: () => {
+    source.value?.stop()
     details.drop()
     uploadedItem = ''
     alike.drop()

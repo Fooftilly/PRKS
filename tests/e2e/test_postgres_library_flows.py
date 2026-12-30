@@ -320,8 +320,8 @@ class ProcessingQueueTests(unittest.TestCase):
             """({ name, bytes }) => {
                 const transfer = new DataTransfer();
                 transfer.items.add(new File([new Uint8Array(bytes)], name, { type: 'application/pdf' }));
-                const zone = document.querySelector('[data-processing-drop]');
-                zone.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+                const zone = document.querySelector('[data-prks-processing-queue]');
+                zone.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }));
                 zone.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
             }""",
             {"name": filename, "bytes": list(data)},

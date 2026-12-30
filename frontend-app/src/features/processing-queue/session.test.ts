@@ -124,7 +124,7 @@ describe('Processing queue page', () => {
     presentProcessingQueue({ owner: {}, host: el, folders: [], docTypes: [], api: api({ upload }) })
     await vi.waitFor(() => expect(upload).toHaveBeenCalled())
     await flush()
-    expect(upload).toHaveBeenCalledWith(file, expect.any(String), expect.any(Function))
+    expect(upload).toHaveBeenCalledWith(file, expect.any(String), expect.any(Function), '')
     expect(el.querySelector('[data-processing-item-id="item-2"]')).not.toBeNull()
   })
 

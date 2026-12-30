@@ -43,7 +43,7 @@ import { rememberAlike } from '../alike/added'
 export interface ProcessingQueueApi {
   list(options: { cursor?: string | null }): Promise<ProcessingItemPage>
   item(id: string): Promise<ProcessingItem>
-  upload(file: File, key: string, onProgress: (sent: number, total: number) => void): Promise<ProcessingItemUploaded>
+  upload(file: File, key: string, onProgress: (sent: number, total: number) => void, folderId?: string): Promise<ProcessingItemUploaded>
   update(id: string, revision: number, edit: ProcessingItemEdit): Promise<ProcessingItem>
   remove(id: string): Promise<ProcessingItem>
   importOne(id: string, choice?: { revision: number }): Promise<ProcessingItemImported>
@@ -53,7 +53,7 @@ export interface ProcessingQueueApi {
 export const browserProcessingQueueApi: ProcessingQueueApi = {
   list: (options) => listProcessingItems(options),
   item: (id) => getProcessingItem(id),
-  upload: (file, key, onProgress) => uploadProcessingItem(file, key, { onProgress }),
+  upload: (file, key, onProgress, folderId) => uploadProcessingItem(file, key, { onProgress, folderId }),
   update: updateProcessingItem,
   remove: deleteProcessingItem,
   importOne: importProcessingItem,
@@ -135,7 +135,6 @@ const REMOVE_FAILURE = (): string => t('processing.queue.deleteFailed')
 export const PROCESSING_IMPORT_BATCH_LIMIT = 500
 /** Reads a write overtook before the queue keeps its own painted state. */
 const READ_ATTEMPTS = 3
-const FOLDER_ATTEMPTS = 3
 /** Waits before asking again for what the server read in a new PDF. News starts them again. */
 const FACT_DELAYS_MS = [700, 1000, 2000, 4000, 8000, 15000, 30000]
 /** Items asked for at a time: the server reads one PDF after another. */
@@ -403,9 +402,9 @@ export class ProcessingQueue {
         }
         const uploaded = await this.write(() => this.api.upload(file, newUploadKey(), (sent, total) => {
           note().percent = total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 0
-        }))
+        }, folderId))
         this.place(uploaded.item)
-        const filed = !uploaded.created || !folderId || (await this.file(uploaded.item, folderId))
+        const filed = !uploaded.created || !folderId || uploaded.item.draft?.target_folder_id === folderId
         this.watchFacts()
         const dup = uploaded.duplicates
         const hasDup = dup.items.length > 0 || dup.works.length > 0
@@ -425,25 +424,6 @@ export class ProcessingQueue {
       }
     }
     this.count()
-  }
-
-  /** Fill in the Folder of a new draft. The server may be writing what it read in the PDF at the same time. */
-  private async file(item: ProcessingItem, folderId: string): Promise<boolean> {
-    let current = item
-    for (let attempt = 0; attempt < FOLDER_ATTEMPTS; attempt += 1) {
-      if (current.status !== 'ready' || current.draft?.target_folder_id) return true
-      try {
-        this.place(await this.write(() => this.api.update(current.id, current.revision, { target_folder_id: folderId })))
-        return true
-      } catch (error) {
-        noteFinalPrksTransportFailure(error)
-        const now = processingRefusal(error)?.item
-        if (!now || now.revision === current.revision) return false
-        this.place(now)
-        current = now
-      }
-    }
-    return false
   }
 
   private async act<T>(id: string, action: QueueAction, fallback: LiveText, run: () => Promise<T>): Promise<T | null> {

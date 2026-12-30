@@ -10382,6 +10382,15 @@
             "description": "The original filename, percent-encoded UTF-8; display only."
           },
           {
+            "name": "PRKS-Folder-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The Folder the new draft starts with. A Folder this Library does not have is left out, and the item is registered without one."
+          },
+          {
             "name": "Content-Length",
             "in": "header",
             "required": true,

@@ -80,7 +80,8 @@ class ProcessingHttpTestCase(HttpAuthTestCase):
 
     def raw_upload(self, data: bytes, *, key: Optional[str] = "", filename: Optional[str] = "paper.pdf",
                    content_type: Optional[str] = "application/pdf", length: Optional[int] = None,
-                   send_body: bool = True, epoch: Any = "", cookies: Optional[dict[str, str]] = None) -> Response:
+                   send_body: bool = True, epoch: Any = "", cookies: Optional[dict[str, str]] = None,
+                   folder_id: Optional[str] = None) -> Response:
         """``POST /api/processing-items`` with exactly the given headers; ``send_body=False`` sends none."""
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         try:
@@ -94,6 +95,8 @@ class ProcessingHttpTestCase(HttpAuthTestCase):
                 conn.putheader("Idempotency-Key", key or uuid.uuid4().hex)
             if filename is not None:
                 conn.putheader("PRKS-Filename", quote(filename))
+            if folder_id is not None:
+                conn.putheader("PRKS-Folder-Id", folder_id)
             if content_type is not None:
                 conn.putheader("Content-Type", content_type)
             conn.putheader("Content-Length", str(len(data) if length is None else length))
@@ -397,6 +400,13 @@ class QueueTests(ProcessingHttpTestCase):
 
 
 class ImportAndDeleteTests(ProcessingHttpTestCase):
+    def test_an_upload_starts_its_draft_with_the_named_folder_or_without_one_that_is_gone(self) -> None:
+        folder = self.ok(self.send("POST", "/api/folders", {"title": "Harbour"}))["id"]
+        item = self.upload(folder_id=folder)
+        self.assertEqual((item["draft"]["target_folder_id"], item["revision"]), (folder, 0))
+        self.ok(self.send("DELETE", f"/api/folders/{folder}"))
+        self.assertEqual(self.upload(folder_id=folder)["draft"]["target_folder_id"], "")
+
     def test_the_picture_of_a_queued_pdf_is_kept_until_the_item_leaves(self) -> None:
         with tempfile.TemporaryDirectory() as folder, open(pdf_file(folder, pages=("Page",)), "rb") as handle:
             data = handle.read()

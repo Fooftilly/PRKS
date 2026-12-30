@@ -184,21 +184,16 @@ describe('Processing queue', () => {
     expect(queue.state.uploads[0].itemId).toBe('a')
   })
 
-  it('starts a new draft with the Folder the files were dropped on', async () => {
-    const current = item('a', { revision: 2, draft: { title: 'From the PDF' } as never })
-    const update = vi.fn()
-      .mockRejectedValueOnce(refusal(409, 'Changed', current))
-      .mockResolvedValueOnce(item('a', { revision: 3 }))
-      .mockRejectedValueOnce(new TypeError('PRKS API request failed.'))
-    const queue = new ProcessingQueue(fakeApi({
-      update,
-      upload: vi.fn(async (file: File) => ({ item: item(file.name.slice(0, -4)), created: file.name !== 'old.pdf', duplicates: NO_DUPLICATES })),
+  it('sends the Folder with the files and says when a new draft did not get it', async () => {
+    const upload = vi.fn(async (file: File, _key: string, _progress: unknown, folderId?: string) => ({
+      item: item(file.name.slice(0, -4), { draft: { target_folder_id: file.name === 'a.pdf' ? folderId : '' } as never }),
+      created: file.name !== 'old.pdf', duplicates: NO_DUPLICATES,
     }))
+    const update = vi.fn()
+    const queue = new ProcessingQueue(fakeApi({ update, upload }))
     await queue.upload(['a.pdf', 'old.pdf', 'c.pdf'].map(name => new File(['%PDF-'], name)), 'F-1')
-    expect(update.mock.calls).toEqual([
-      ['a', 1, { target_folder_id: 'F-1' }], ['a', 2, { target_folder_id: 'F-1' }], ['c', 1, { target_folder_id: 'F-1' }],
-    ])
-    expect(queue.state.items.map(one => [one.id, one.revision])).toEqual([['a', 3], ['old', 1], ['c', 1]])
+    expect(upload.mock.calls.map(call => call[3])).toEqual(['F-1', 'F-1', 'F-1'])
+    expect(update).not.toHaveBeenCalled()
     expect(queue.state.uploads.map(one => one.message())).toEqual([
       'Added to the queue.', 'Already in the queue.', 'The PDF is in the queue, but PRKS could not fill in the folder. Choose it below.',
     ])

@@ -785,4 +785,16 @@ describe('New File sources', () => {
     await vi.waitFor(() => expect(byId('work-source-kind').value).toBe('pdf'))
     expect([byId('work-title').value, byId('work-folder-id').value]).toEqual(['tide log', 'coast'])
   })
+
+  it('does not take the Folder of another pane for a file dropped on a page without one', async () => {
+    window.location.hash = '#/folders/coast'
+    try {
+      startNewFileWithFiles([new File(['%PDF-1'], 'tide_log.pdf')], '')
+      open()
+      await vi.waitFor(() => expect(byId('work-source-kind').value).toBe('pdf'))
+      expect(byId('work-folder-id').value).toBe('')
+    } finally {
+      window.location.hash = ''
+    }
+  })
 })
