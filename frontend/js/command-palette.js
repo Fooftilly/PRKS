@@ -23,6 +23,7 @@
     const MAX_NOTES = 4;
     const MAX_CONTINUE = 4;
     const MAX_LAST_SEARCHES = 3;
+    const MAX_PINNED = 8;
 
     const ALLOWED_MODALS = {
         'work-modal': true,
@@ -828,6 +829,22 @@
         return out;
     }
 
+    function pinnedRows() {
+        const pins = root.prksPins;
+        return pins ? pins.view().slice(0, MAX_PINNED).map(function (pin) {
+            return {
+                id: 'pinned-' + pin.type + '-' + pin.id,
+                kind: 'open',
+                entity: pin.type,
+                entityId: pin.id,
+                label: pin.title || T('pins.untitled'),
+                icon: pins.icon(pin),
+                hash: pins.hash(pin),
+                section: 'pinned',
+            };
+        }) : [];
+    }
+
     function lastSearchRows() {
         const codec = root.prksSearchQueryCodec;
         if (!codec) return [];
@@ -1213,6 +1230,7 @@
 
     const SECTION_KEYS = {
         continue: 'palette.section.continue',
+        pinned: 'pins.section',
         searches: 'palette.section.searches',
         bangs: 'search.bang.list',
         goto: 'palette.section.goto',
@@ -1590,7 +1608,7 @@
         function take(list, remaining) {
             for (let i = 0; i < list.length && combined.length - byIdentifier.length < remaining; i++) combined.push(list[i]);
         }
-        if (!q && state.scope !== 'create') combined.push(...continueRows(), ...lastSearchRows());
+        if (!q && state.scope !== 'create') combined.push(...continueRows(), ...pinnedRows(), ...lastSearchRows());
         take(staticCmds, budget);
         take(workspaceRows(q), budget);
         // A Work can match in its notes or credits. Promote exact display names
@@ -2267,11 +2285,14 @@
     /** The copy of this browser shows at once; the list of the server takes its place when it comes. */
     function watchActivity() {
         const own = root.prksActivity;
-        if (!own || state.activityUnwatch) return;
-        state.activityUnwatch = own.subscribe(function () {
+        const pins = root.prksPins;
+        if (state.activityUnwatch) return;
+        const again = function () {
             if (state.open && !state.query.trim()) publish();
-        });
-        void own.refresh();
+        };
+        const stops = [own, pins].filter(Boolean).map(function (list) { return list.subscribe(again); });
+        state.activityUnwatch = function () { stops.forEach(function (stop) { stop(); }); };
+        if (own) void own.refresh();
     }
 
     function unwatchActivity() {

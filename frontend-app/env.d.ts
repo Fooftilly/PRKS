@@ -1182,6 +1182,9 @@ interface PrksVueGlobals {
   prksPaletteActions?: () => import('./src/palette/actions').PaletteAction[]
   prksRunPaletteAction?: (id: string) => void
   prksActivityStoredNames?: (key: string) => { prefixes: string[] }
+  prksPins?: import('./src/features/pins/pins').OwnPins
+  prksPinsStoredNames?: (key: string) => { prefixes: string[] }
+  prksPinChangesStoredNames?: (key: string) => { prefixes: string[] }
   prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
   prksPlaceOutsideCode?: typeof import('./src/note-markdown/code-blocks').placeOutsideCode
   prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask

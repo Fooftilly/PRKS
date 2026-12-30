@@ -155,6 +155,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("INSERT INTO prks.reading_places (library_id, asset_id, user_id, page, read_at) "
                  "SELECT library_id, id, %s, 12, '2026-05-01 10:00:00.123456+00' FROM prks.assets WHERE work_id = %s",
                  (self.actor.user_id, first))
+        self.sql("INSERT INTO prks.pin_lists (library_id, user_id, pins, changed_at) "
+                 "VALUES (%s, %s, jsonb_build_array(jsonb_build_object('type', 'work', 'id', %s::text)), "
+                 "'2026-05-01 10:00:00.123456+00')", (self.actor.library_id, self.actor.user_id, first))
         # Passages: one made from the annotation, and its correction.
         for passage_id, corrects, annotation in (("PS-" + "1" * 32, None, HIGHLIGHT["id"]),
                                                  ("PS-" + "2" * 32, "PS-" + "1" * 32, None)):

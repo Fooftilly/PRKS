@@ -2113,6 +2113,18 @@ export interface MessageParams {
   'personMerge.thisPerson': never
   'personMerge.title': never
   'personMerge.tryAgain': never
+  'pins.full': { max: string | number }
+  'pins.menu': { title: string | number }
+  'pins.moveDown': never
+  'pins.moveUp': never
+  'pins.moved': { count: string | number; place: string | number; title: string | number }
+  'pins.newTab': never
+  'pins.notPinned': { titles: string | number }
+  'pins.notStored': never
+  'pins.pin': never
+  'pins.section': never
+  'pins.unpin': never
+  'pins.untitled': never
   'places.gone': { place: string | number }
   'places.insert': { keys: string | number }
   'places.menu': never
