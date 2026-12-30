@@ -18,9 +18,16 @@ from backend.domain.organization import folder_commands, playlist_commands, tag_
 from backend.domain.people import group_commands, person_commands, role_commands, roles
 from backend.domain.projects import commands as project_commands
 from backend.domain.projects.rules import ProjectError
-from backend.domain.research import argument_commands, concept_commands, note_commands, position_commands, reindex
+from backend.domain.research import (
+    argument_commands,
+    concept_commands,
+    note_commands,
+    position_commands,
+    reindex,
+)
 from backend.domain.works import work_commands
 from backend.storage.objects import StorageKey
+from tests.pg.facade_context import provision_actor
 from tests.pg.test_annotations import HIGHLIGHT
 from tests.pg.test_restore_round_trip import EveryTableRoundTripTests
 from tests.request_keys import test_key
@@ -379,3 +386,15 @@ class BringBackTests(EveryTableRoundTripTests):
                 self.contents(archive.path)
             self.assertEqual(caught.exception.reason, "other_library")
             self.refuses("other_library", archive.path, ("work", "W-" + "0" * 32))
+
+    def test_the_member_of_another_library_brings_nothing_back_here(self) -> None:
+        ids = self.populate()
+        archive = self.backup()
+        before = self.sql("SELECT * FROM prks.time_marks")
+        self.assertTrue(before)
+        other = provision_actor(self.db, name="Other").context
+        with self.assertRaises(RestoreFailed) as caught:
+            bring_back.bring_back(self.db, other, self.objects, archive.path, [("work", ids["recorded"])],
+                                  staging_dir=self.staging_dir)
+        self.assertEqual(caught.exception.reason, "other_library")
+        self.assertEqual(self.sql("SELECT * FROM prks.time_marks"), before)
