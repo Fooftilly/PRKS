@@ -70,6 +70,8 @@
     "gone": "Somebody deleted this region meanwhile.",
     "notSaved": "PRKS could not save the region. Check the connection and try again.",
     "notDeleted": "PRKS could not delete the region. Check the connection and try again.",
+    "pageGone": "The page is deleted, and the mark that was not saved is gone with it.",
+    "commentLost": "The region of this comment is deleted. Copy the comment if you need it:",
     "goneFromFile": "Somebody deleted the region. PRKS opened its page."
   },
   "text": {

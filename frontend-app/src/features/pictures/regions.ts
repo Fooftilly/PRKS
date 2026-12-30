@@ -27,12 +27,23 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   const regionsOf = (assetId: string) => pages.find((one) => one.asset_id === assetId)?.regions ?? []
   const find = (assetId: string, id: string) => regionsOf(assetId).find((one) => one.id === id)
   const changed = () => !!edit.id && (edit.comment.trim() !== edit.wasComment || edit.color !== edit.wasColor)
-  const leave = useDetailEditLeave(null, () => changed() || !!unsaved.value, () => t('pictures.region.discard'))
-  watch([edit, unsaved], leave.sync)
+  /** Comments that were not saved, of regions that are gone now. */
+  const orphans = ref<{ id: string; comment: string }[]>([])
+  const leave = useDetailEditLeave(null, () => changed() || !!unsaved.value || orphans.value.length > 0, () => t('pictures.region.discard'))
+  watch([edit, unsaved, orphans], leave.sync)
   watch(() => pages.map((one) => one.asset_id), (ids) => {
-    if (edit.id && !ids.includes(edit.assetId)) edit.id = ''
-    if (unsaved.value && !ids.includes(unsaved.value.assetId)) unsaved.value = null
+    if (unsaved.value && !ids.includes(unsaved.value.assetId)) {
+      unsaved.value = null
+      problem.value = () => t('pictures.region.pageGone')
+    }
   })
+
+  watch(() => !!edit.id && !find(edit.assetId, edit.id), (gone) => { if (gone) closeLost() })
+  function closeLost(): void {
+    const comment = edit.comment.trim()
+    if (comment !== edit.wasComment) orphans.value.push({ id: edit.id, comment })
+    edit.id = ''
+  }
 
   /** The server answered the last change with another state. */
   let refused = false
@@ -54,7 +65,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
         const now = find(assetId, id)
         if (edit.id === id) {
           if (now) takeNow(now)
-          else edit.id = ''
+          else closeLost()
         }
         problem.value = () => t(now ? 'pictures.region.changed' : 'pictures.region.gone')
       } else problem.value = requestFailureText(error, failed)
@@ -83,7 +94,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     if (!changed()) return true
     const now = find(edit.assetId, edit.id)
     if (!now) {
-      edit.id = ''
+      closeLost()
       problem.value = () => t('pictures.region.gone')
       return false
     }
@@ -145,6 +156,9 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     unsaved.value = null
     problem.value = null
   }
+  function forgetOrphan(id: string): void {
+    orphans.value = orphans.value.filter((one) => one.id !== id)
+  }
 
   /** Gives a region another shape. */
   async function reshape({ id, color: own, comment, revision }: PictureRegion, shape: RegionShape): Promise<boolean> {
@@ -186,7 +200,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
 
   const chosen = computed(() => page.value.regions.find(({ id }) => id === selected.value) ?? null)
 
-  return { busy, problem, selected, chosen, color, unsaved, edit, change, submit, cancel, add, sendAgain, remind, forget, reshape, remove }
+  return { busy, problem, selected, chosen, color, unsaved, orphans, edit, change, submit, cancel, add, sendAgain, remind, forget, forgetOrphan, reshape, remove }
 }
 
 export type Regions = ReturnType<typeof useRegions>

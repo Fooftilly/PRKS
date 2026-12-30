@@ -2182,6 +2182,7 @@ export interface MessageParams {
   'pictures.region.again': never
   'pictures.region.changed': never
   'pictures.region.color': never
+  'pictures.region.commentLost': never
   'pictures.region.commentOf': { number: string | number }
   'pictures.region.delete': never
   'pictures.region.deleteMessage': never
@@ -2205,6 +2206,7 @@ export interface MessageParams {
   'pictures.region.notSaved': never
   'pictures.region.now': { height: string | number; left: string | number; top: string | number; width: string | number }
   'pictures.region.number': { number: string | number }
+  'pictures.region.pageGone': never
   'pictures.region.rect': never
   'pictures.region.shape': never
   'pictures.region.title': never

@@ -107,9 +107,9 @@ const parts = computed(() => (query.value ? matchParts(text.value, query.value) 
 
 const busy = ref(false)
 const problem = shallowRef<LiveText | null>(null)
-/** The text that came first, for the page where it did. */
-const other = ref<(Text & { id: string }) | null>(null)
-const clash = computed(() => (other.value?.id === id.value ? other.value : null))
+/** The page where another text came first. It can be replaced again before the user chooses. */
+const clashAt = ref('')
+const clash = computed(() => (clashAt.value === id.value ? texts.get(id.value) ?? null : null))
 watch(id, () => { problem.value = null })
 
 async function focus(selector: string): Promise<void> {
@@ -136,7 +136,7 @@ async function save(): Promise<void> {
     const revision = pages.find((page) => page.asset_id === assetId)?.transcription_revision ?? 0
     // Another revision, or a newer text here: somebody has replaced it already.
     if (revision <= one.revision + 1 && revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: typed, revision })
-    other.value = null
+    clashAt.value = ''
     // What was typed during the request stays in the field.
     if (one.text.replace(/\r\n?/g, '\n').trim() === typed) drafts.delete(assetId)
     else Object.assign(one, { was: typed, revision })
@@ -145,8 +145,8 @@ async function save(): Promise<void> {
     if (assetId === id.value && !drafts.has(assetId)) void focus('[data-transcribe]')
   } catch (error) {
     if (error instanceof TranscriptionChanged) {
-      texts.set(assetId, { text: error.text, revision: error.revision })
-      other.value = { id: assetId, text: error.text, revision: error.revision }
+      if (error.revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: error.text, revision: error.revision })
+      clashAt.value = assetId
     }
     if (error instanceof PagesChanged) putPages(props.workId, error.now)
     else if (assetId === id.value) problem.value = requestFailureText(error, () => t('pictures.text.notSaved'))
@@ -155,12 +155,12 @@ async function save(): Promise<void> {
   }
 }
 function keepMine(): void {
-  Object.assign(draft.value!, { was: other.value!.text, revision: other.value!.revision })
-  other.value = null
+  Object.assign(draft.value!, { was: clash.value!.text, revision: clash.value!.revision })
+  clashAt.value = ''
   void save()
 }
 function takeTheirs(): void {
-  other.value = null
+  clashAt.value = ''
   drop()
 }
 async function cancel(): Promise<void> {
