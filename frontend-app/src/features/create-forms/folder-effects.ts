@@ -1,4 +1,5 @@
 import { t } from '../../i18n'
+import { showCreated } from '../undo/undo'
 
 export interface FolderDraft {
   title: string
@@ -42,15 +43,16 @@ function effectsWindow(): FolderEffectsWindow {
 
 /**
  * After `createFolder` resolves: attach the new folder to the Work that
- * opened the modal, or open the new folder (the Folder Library root stays
- * on the library). The owner is the one
- * captured when Save was pressed.
+ * opened the modal. From a Folder, open the new one. Any other page stays, and
+ * a message leads to the new folder. The owner is the one captured when Save
+ * was pressed.
  */
 export async function finishFolderCreate(
   newFolderId: string,
   ownerCtx: unknown,
   stillOpening: () => boolean,
   pending: PendingAttach | null = null,
+  title = '',
 ): Promise<void> {
   const w = effectsWindow()
   const owner = (ownerCtx || null) as TabCtx | null
@@ -96,20 +98,23 @@ export async function finishFolderCreate(
   }
   if (!stillOpening()) return
   w.closeModals?.()
+  const ownerRoute = owner && (owner.lastResolvedRoute || owner.route)
+  const page = `#/folders/${encodeURIComponent(newFolderId)}`
+  if (ownerRoute?.name !== 'folders' && ownerRoute?.name !== 'folder-detail') {
+    showCreated(t('createForms.folder.created', { target: title }), title, { label: t('createForms.folder.open'), href: page })
+    return
+  }
   if (typeof w.prksNavigate !== 'function') return
   // The tab that saved may have closed while the create resolved. Navigation
   // would then fall back to whichever tab has focus, so drop it instead.
   if (owner && owner.tabId && typeof w.prksGetTabContext === 'function' && !w.prksGetTabContext(owner.tabId)) {
     return
   }
-  const ownerRoute = owner && (owner.lastResolvedRoute || owner.route)
   const tabOption = owner && owner.tabId ? { tabId: owner.tabId } : {}
   // Saved from the Folder Library root: the library already lists the new folder.
-  if (ownerRoute && ownerRoute.name === 'folders') {
+  if (ownerRoute.name === 'folders') {
     w.prksNavigate('#/folders', { replace: true, ...tabOption })
     return
   }
-  // Anywhere else, open the folder just made in the tab that saved it (#827),
-  // as New Group, New Person and New File open what they create.
-  w.prksNavigate(`#/folders/${encodeURIComponent(newFolderId)}`, tabOption)
+  w.prksNavigate(page, tabOption)
 }

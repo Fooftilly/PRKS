@@ -14,6 +14,11 @@ export interface Change {
   readonly steps: readonly ChangeStep[]
 }
 
+export interface MessageLink {
+  readonly label: string
+  readonly href: string
+}
+
 /** The change still waits for its own save longer than this: the user can try again. */
 const SAVE_WAIT_MS = 10_000
 /** The answer can come between two looks at the queue. */
@@ -28,6 +33,8 @@ const state = reactive({
   target: '',
   /** Why Undo could not finish. */
   note: '',
+  /** A page to open in place of Undo. */
+  open: null as MessageLink | null,
   undoable: false,
   busy: false,
 })
@@ -57,12 +64,13 @@ const MAX_ANSWERS = 1000
 let sent = new Set<string>()
 let kept = 0
 
-function show(text: string, options: { target?: string; undoable?: boolean; note?: string } = {}): void {
+function show(text: string, options: { target?: string; undoable?: boolean; note?: string; open?: MessageLink } = {}): void {
   state.shown += 1
   state.text = text
   state.target = options.target ?? ''
   state.undoable = !!options.undoable
   state.note = options.note ?? ''
+  state.open = options.open ?? null
 }
 
 /** Why something was not saved while an undo ran: it shows with the result of the undo. */
@@ -72,6 +80,12 @@ let problem = ''
 export function showProblem(text: string): void {
   if (state.busy) problem = text
   else show(text)
+}
+
+/** Says that a record was made while the page stays as it is. */
+export function showCreated(text: string, target: string, open: MessageLink): void {
+  if (state.busy) problem = text
+  else show(text, { target, open })
 }
 
 export function hideMessage(): void {

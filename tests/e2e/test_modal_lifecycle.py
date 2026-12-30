@@ -656,7 +656,7 @@ class ModalLifecycleTests(unittest.TestCase):
         """A Work's "New folder", cancelled, leaves no attach behind.
 
         The next New Folder from the global Add menu is an independent
-        creation: it opens the new Folder and leaves the Work where it was.
+        creation: the page stays, and a message leads to the new Folder.
         """
         server = AppServer(seed_fn=seed_library)
         self.addCleanup(server.stop_later)
@@ -697,20 +697,26 @@ class ModalLifecycleTests(unittest.TestCase):
         page.locator("#save-folder-btn").click()
         page.locator("#folder-modal").wait_for(state="hidden")
 
-        # An independent create opens the new Folder (#827); an attach would
-        # have kept the Work page instead.
+        # An independent create leaves the Work open (#827) and says so.
+        message = page.locator('[data-prks-role="change-message"]')
+        message.get_by_text("Folder Independent Global Folder created").wait_for()
+        self.assertEqual(page.evaluate("() => prksFocusedEntity('work')?.id"), work_id)
+        # The pointer on it keeps the message.
+        message.hover()
+        link = message.get_by_role("link", name="Open folder").get_attribute("href")
         wait_for_async(
             page,
-            """async () => {
+            """async (link) => {
                 const res = await prksRequest('/api/folders');
                 if (!res.ok) return false;
                 const rows = await res.json();
                 const list = Array.isArray(rows) ? rows : (rows.folders || rows.items || []);
                 const hit = list.find((f) => f.title === 'Independent Global Folder');
-                return !!hit && location.hash === '#/folders/' + encodeURIComponent(hit.id);
+                return !!hit && link === '#/folders/' + encodeURIComponent(hit.id);
             }""",
+            link,
             timeout=20000,
-            message="the global New Folder did not open its own Folder",
+            message="the message did not lead to the new Folder",
         )
         # Give a stray attach every chance to land before checking the Work.
         wait_for_async(
@@ -723,6 +729,10 @@ class ModalLifecycleTests(unittest.TestCase):
             message="durable operations never drained",
         )
         self.assertEqual(page.evaluate(folder_of, work_id), folder_before)
+        message.get_by_role("link", name="Open folder").click()
+        page.get_by_role("heading", name="Independent Global Folder").wait_for()
+        self.assertEqual(page.evaluate("() => location.hash"), link)
+        message.wait_for(state="detached")
 
     def test_new_person_create_reopens_blank_and_edit_keeps_existing(self):
         page = self._start()

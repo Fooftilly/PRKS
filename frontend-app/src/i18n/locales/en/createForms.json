@@ -26,7 +26,9 @@
     "fallbackName": "Folder",
     "titleConflict": "A folder with this name already exists in this location.",
     "createFailed": "Could not create folder",
-    "assignFailed": "Folder created but could not assign this file."
+    "assignFailed": "Folder created but could not assign this file.",
+    "created": "Folder {{target}} created",
+    "open": "Open folder"
   },
   "group": {
     "namePlaceholder": "e.g. Frankfurt School",

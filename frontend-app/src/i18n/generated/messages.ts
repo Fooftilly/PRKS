@@ -427,9 +427,11 @@ export interface MessageParams {
   'createForms.folder.assignFailed': never
   'createForms.folder.clearParent': never
   'createForms.folder.createFailed': never
+  'createForms.folder.created': { target: string | number }
   'createForms.folder.creating': never
   'createForms.folder.fallbackName': never
   'createForms.folder.noResults': never
+  'createForms.folder.open': never
   'createForms.folder.parent': never
   'createForms.folder.parentHelp': never
   'createForms.folder.parentNotPicked': never
