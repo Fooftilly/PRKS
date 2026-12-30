@@ -1,6 +1,8 @@
 /** Clipboard text can come from any page. Text over a limit, also one made to be slow, is pasted as plain text. */
 const MAX_HTML = 2_000_000
 const MAX_ELEMENTS = 50_000
+/** Keeps each list of nodes short enough to be the arguments of one call. */
+const MAX_NODES = 100_000
 const MAX_DEPTH = 100
 const MAX_CELLS = 20_000
 
@@ -192,7 +194,7 @@ function joined(parts: string[]): string {
 }
 
 function fence(text: string, least: number): string {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length))
+  const longest = (text.match(/`+/g) ?? []).reduce((most, run) => Math.max(most, run.length), 0)
   return '`'.repeat(longest < least ? least : longest + 1)
 }
 
@@ -314,8 +316,11 @@ function blocks(root: Element): string[] {
 
 function withinLimits(root: Element): boolean {
   let depth = 0
+  let nodes = 0
   let count = 0
   for (let el: Element | null = root; el;) {
+    nodes += el.childNodes.length
+    count += 1
     if (el.firstElementChild) {
       el = el.firstElementChild
       depth += 1
@@ -326,8 +331,7 @@ function withinLimits(root: Element): boolean {
       }
       el = el === root ? null : el?.nextElementSibling ?? null
     }
-    count += 1
-    if (depth > MAX_DEPTH || count > MAX_ELEMENTS) return false
+    if (depth > MAX_DEPTH || count > MAX_ELEMENTS || nodes > MAX_NODES) return false
   }
   return true
 }

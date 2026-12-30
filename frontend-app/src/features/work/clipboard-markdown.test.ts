@@ -21,6 +21,15 @@ describe('Markdown of a clipboard', () => {
     expect(clipboardMarkdown('<p>a <code>b\n   c</code></p>')).toBe('a `b c`')
   })
 
+  it('keeps code with very many backticks', () => {
+    const code = 'a`'.repeat(200_000)
+    expect(clipboardMarkdown(`<pre>${code}</pre>`)).toBe(`\`\`\`\n${code}\n\`\`\``)
+  })
+
+  it('leaves text in very many pieces to the plain paste', () => {
+    expect(clipboardMarkdown(`<b>${'a<!---->'.repeat(200_000)}</b>`)).toBeNull()
+  })
+
   it('keeps a backslash before a pipe inside a cell', () => {
     expect(clipboardMarkdown('<table><tr><th>a</th><th><code>x\\|y</code></th></tr><tr><td>b</td><td>x\\|y</td></tr></table>'))
       .toBe('| a | `x\\\\\\|y` |\n| --- | --- |\n| b | x\\\\\\|y |')
