@@ -21,6 +21,7 @@
   <AppChrome />
   <ChangeMessage />
   <LinkCard />
+  <FolderDragLabel />
 </template>
 
 <script setup lang="ts">
@@ -40,6 +41,7 @@ import LinkRecordsDialog from './features/projects/LinkRecordsDialog.vue'
 import PageLabelsDialog from './features/page-labels/PageLabelsDialog.vue'
 import ChangeMessage from './features/undo/ChangeMessage.vue'
 import LinkCard from './features/link-card/LinkCard.vue'
+import FolderDragLabel from './features/folder-drag/FolderDragLabel.vue'
 import HeldChangesDialog from './features/library-role/HeldChangesDialog.vue'
 import ShortcutsDialog from './features/shortcuts/ShortcutsDialog.vue'
 

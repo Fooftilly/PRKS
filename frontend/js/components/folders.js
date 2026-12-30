@@ -644,6 +644,7 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
     // Destroyed before await: begin returned null. After await we re-check via
     // prksFolderHierarchyClaimMayCommit.
     if (refreshToken == null && ctx && ctx.destroyed) return;
+    const base = window.prksFolderHierarchyBase?.();
     const load =
         typeof prksLoadFolderHierarchyCatalogue === 'function'
             ? prksLoadFolderHierarchyCatalogue
@@ -681,14 +682,16 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
     // The tree lists what the Library lists, and the open Folder.
     const shown = typeof prksLibraryFolders === 'function' ? prksLibraryFolders(rows, commitFolder.id) : rows;
     // Same-workspace Folder→Folder: keep the published rows; only move selection.
+    // A page that is painted again drops a full refill, so rows of an older catalogue are not kept.
     const previous = prksReadFolderDetailTreeSnapshot(liveHost);
-    if (selectionOnly && prksSnapshotHasFolder(previous, commitFolder.id) &&
+    if (selectionOnly && previous?.base === base && prksSnapshotHasFolder(previous, commitFolder.id) &&
         prksSameFolderIds(previous.rows, shown)) {
         prksPublishFolderDetailTree(liveHost, {
             status: 'ready',
             rows: previous.rows,
             selectedId: String(commitFolder.id),
             selectionOnly: true,
+            base,
         });
         return;
     }
@@ -707,6 +710,7 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
         rows: shown,
         selectedId: String(commitFolder.id),
         selectionOnly: false,
+        base,
     });
     // A Retry recovers the catalogue for the compact band too, which keeps its failure until repainted.
     if (opts.force && typeof prksPaintFolderHierarchyNav === 'function') {

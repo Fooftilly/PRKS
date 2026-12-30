@@ -7,6 +7,7 @@ import PrksDocType from './PrksDocType.vue'
 import PrksStatusBadge from './PrksStatusBadge.vue'
 import PrksIconButton from './PrksIconButton.vue'
 import { t } from '../i18n'
+import { folderDrag, useFileDrag } from '../features/folder-drag/folder-drag'
 import { openWorkPreview } from './work-preview'
 import {
   WORK_THUMB_PLACEHOLDER,
@@ -71,6 +72,8 @@ watch(
 )
 
 const card = ref<HTMLElement | null>(null)
+const link = ref<HTMLElement | null>(null)
+useFileDrag(link, () => ({ id: workId.value, title: title.value }))
 
 /** Opens the preview, unless Select mode is on or the thumbnail could not load. */
 function preview(returnFocus: HTMLElement): boolean {
@@ -97,13 +100,14 @@ function onPreviewKey(event: KeyboardEvent): void {
   <div
     ref="card"
     class="project-card project-card--work-card"
+    :class="{ 'is-dragged': folderDrag.files?.ids.includes(workId) }"
     :data-work-id="workId"
     :data-prks-route="href || undefined"
     data-prks-middleclick-nav="1"
     :data-prks-found="options.found"
     @keydown="onPreviewKey"
   >
-    <a v-if="href" class="work-card__link" :href="href" :data-prks-record-title="title" :aria-label="title" :aria-describedby="facts" :aria-keyshortcuts="thumbSrc ? 'P' : undefined">
+    <a v-if="href" ref="link" class="work-card__link" :href="href" :data-prks-record-title="title" :aria-label="title" :aria-describedby="facts" :aria-keyshortcuts="thumbSrc ? 'P' : undefined">
       <div
         v-if="thumbSrc"
         :key="thumbSrc"
@@ -114,7 +118,7 @@ function onPreviewKey(event: KeyboardEvent): void {
         :data-prks-thumb-preview-kind="isVideoKind ? 'video' : 'pdf'"
         :data-prks-thumb-page="thumbPage || undefined"
       >
-        <img loading="lazy" alt="" :src="WORK_THUMB_PLACEHOLDER" data-prks-thumb-lazy="1" />
+        <img loading="lazy" alt="" draggable="false" :src="WORK_THUMB_PLACEHOLDER" data-prks-thumb-lazy="1" />
       </div>
       <div
         v-else

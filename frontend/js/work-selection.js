@@ -1395,7 +1395,8 @@
         return true;
     }
 
-    async function runBulkPayload(payload) {
+    /** `given`: what the message calls the target, when the sheet did not choose it. */
+    async function runBulkPayload(payload, given) {
         if (searchRefreshPending()) return;
         if (!payload || state.submitting) return;
         const captured = {
@@ -1410,7 +1411,7 @@
         try {
             const fn = typeof root.bulkUpdateWorks === 'function' ? root.bulkUpdateWorks : null;
             if (!fn) throw new Error(T('bulk.updateFailed'));
-            const names = { folder: selectedFolderName(), tag: selectedTagName(payload) };
+            const names = given || { folder: selectedFolderName(), tag: selectedTagName(payload) };
             const tags = state.tagsById;
             const answer = await fn(payload);
             showBulkChange(payload, answer, names, tags);

@@ -490,6 +490,12 @@ interface PrksClassicGlobals {
   /** The URL when a Work thumbnail may load from it, else ''. */
   prksSafeWorkThumbSrc?: (raw: string) => string
   prksWorkSelectionIsActive?: () => boolean
+  prksWorkSelectionGetIds?: () => string[]
+  /** Saves a change of several files, tells it with Undo and ends Select mode. `names`: what the message calls the target. */
+  prksWorkSelectionSubmitPayload?: (
+    payload: { work_ids: readonly string[]; action: 'move_folder'; folder_id: string },
+    names?: { folder?: string },
+  ) => Promise<{ ok: boolean; stale: boolean; error?: string } | undefined>
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void
@@ -645,7 +651,7 @@ interface PrksClassicGlobals {
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
   prksContextFromElement?: (element: Element | null) => {
     tabId: string
-    lastResolvedRoute?: { canonicalHash?: string } | null
+    lastResolvedRoute?: { name?: string; params?: Readonly<Record<string, string>>; canonicalHash?: string } | null
     getResource?: (name: string) => unknown
   } | null
   prksGraphFocusHash?: (kind: string, id: string) => string
@@ -809,7 +815,7 @@ interface PrksClassicGlobals {
   jumpToPdfAnnotationFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
   openPdfAnnotationEditorFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
   parsePersonBirthDeathField?: (text: string) => string | null
-  patchWorkFolder?: (workId: string, folderId: string, still: () => boolean) => Promise<unknown>
+  patchWorkFolder?: (workId: string, folderId: string, still: () => boolean, title?: string) => Promise<unknown>
   personDisplayName?: unknown
   prksApplyOwnedWorkEntity?: unknown
   prksAutosizeTextarea?: (el: HTMLTextAreaElement) => void

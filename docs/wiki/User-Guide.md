@@ -173,6 +173,8 @@ In **Tags**, choose **Add tags** or **Remove tags**. Search for each tag in turn
 
 On supported work-list pages (folder, recent, search, file type, progress, and Saved View results), choose **Select**, pick files, and use the bulk toolbar to change progress, move or clear folders, or add and remove tags.
 
+With a mouse you can also drag a file card to a folder in the tree beside the files. Rest on a closed folder to open it. If the card is selected, all selected files move. **Undo** in the message takes the move back.
+
 A bulk action is one request and one database transaction. If any selected file or target is invalid, none of the selected files are changed.
 
 ## Undo a change
