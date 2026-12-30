@@ -6,6 +6,7 @@
  * the place of the copy.
  */
 import { accountStorage } from '../../api/account-storage'
+import { newRequestId } from '../../api/request-id'
 import { fetchActivity, sendActivity } from '../../api/activity'
 import { noteFinalPrksTransportFailure, PrksApiError } from '../../api/http'
 import type { Activity, SavedViewSearch } from '../../api/generated/openapi'
@@ -62,11 +63,13 @@ interface Held extends ActivityView {
   readonly choseAt: number | null
   /** The change of the server's list that this copy holds. */
   readonly changedAt: string
+  /** Another one after each answer and each deletion: a request that began before it can hold an older list. */
+  readonly stamp: string
 }
 
 const EMPTY: Held = {
   records: [], searches: [], keepSearches: true, opened: [], searched: [], clearedAt: null, choseAt: null,
-  changedAt: '',
+  changedAt: '', stamp: '',
 }
 
 const recordKey = (row: { type: string, id: string }) => `${row.type}:${row.id}`
@@ -99,6 +102,7 @@ function readHeld(value: unknown): Held {
     clearedAt: typeof value.clearedAt === 'number' ? value.clearedAt : null,
     choseAt: typeof value.choseAt === 'number' ? value.choseAt : null,
     changedAt: typeof value.changedAt === 'string' ? value.changedAt : '',
+    stamp: typeof value.stamp === 'string' ? value.stamp : '',
   }
 }
 
@@ -159,6 +163,11 @@ export function registerActivity(target: Window): () => void {
     const waiting = withoutSent(now, sent)
     // Another tab can hold a later list than the answer to this one.
     if (answer.changed_at < now.changedAt) return write({ ...now, ...waiting })
+    // `changed_at` does not tell that a record was deleted or renamed.
+    if (now.stamp !== sent.stamp) {
+      again = true
+      return write({ ...now, ...waiting })
+    }
     const { clearedAt, choseAt } = waiting
     const keepSearches = choseAt !== null ? now.keepSearches : answer.keep_searches
     write({
@@ -167,15 +176,20 @@ export function registerActivity(target: Window): () => void {
         ? [] : answer.searches.map((row) => ({ ...row, at: Date.parse(row.at) })),
       keepSearches,
       changedAt: answer.changed_at,
+      stamp: newRequestId(),
       ...waiting,
     })
   }
+
+  let running: Promise<void> | null = null
+  let again = false
 
   /** True when the server answered. */
   async function sync(): Promise<boolean> {
     const key = storage.key()
     const user = userId()
-    if (!key || !user) return false
+    // The list goes out when the connection is back.
+    if (!key || !user || target.prksOfflineRuntimeState?.() === 'offline') return false
     await readQueue()
     if (storage.key() !== key) return false
     const held = read()
@@ -207,8 +221,6 @@ export function registerActivity(target: Window): () => void {
     }
   }
 
-  let running: Promise<void> | null = null
-  let again = false
   /** One request at a time: the answer of an older one would bring back an older list. */
   function refresh(): Promise<void> {
     again = true
@@ -252,8 +264,8 @@ export function registerActivity(target: Window): () => void {
     forget(type, id) {
       const held = read()
       const others = (row: RecentRecord) => row.type !== type || row.id !== id
-      if (held.opened.every(others) && held.records.every(others)) return
-      write({ ...held, opened: held.opened.filter(others), records: held.records.filter(others) })
+      if (!running && held.opened.every(others) && held.records.every(others)) return
+      write({ ...held, opened: held.opened.filter(others), records: held.records.filter(others), stamp: newRequestId() })
     },
     clearSearches() {
       change((held) => ({ ...held, searches: [], searched: [], clearedAt: Date.now() }))
@@ -284,8 +296,10 @@ export function registerActivity(target: Window): () => void {
     target.prksOfflineRuntimeSubscribe?.((state) => { if (state === 'online') sendWaiting() }),
     target.prksBrowserScope?.subscribe?.((event) => { if (event.type === 'signed-in') sendWaiting() }),
     target.prksSync?.subscribe?.((event) => {
+      // Another tab can own the runner: it relays what the server answered.
+      const { relayed } = (event ?? {}) as { relayed?: unknown }
       const { acknowledged, operation, op } =
-        (event ?? {}) as { acknowledged?: unknown, operation?: unknown, op?: { entity_id?: unknown } }
+        (relayed ?? event ?? {}) as { acknowledged?: unknown, operation?: unknown, op?: { entity_id?: unknown } }
       const id = op?.entity_id
       if (acknowledged && typeof id === 'string') {
         if (operation === 'DELETE_WORK') target.prksActivity?.forget('work', id)

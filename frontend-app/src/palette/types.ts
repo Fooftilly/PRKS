@@ -47,6 +47,8 @@ export interface PaletteView {
   status: string
   /** The number of results of a typed query, for screen readers. */
   count?: string
+  /** What else the keys do while a limit such as `!a` is typed. */
+  hints?: string
   orientation?: string
   showHints: boolean
   revision: number

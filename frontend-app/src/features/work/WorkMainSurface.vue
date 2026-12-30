@@ -9,6 +9,7 @@ import { youtubePage, type WorkVideoSource } from './video-embed'
 import WorkPdfEmpty from './pdf-file/WorkPdfEmpty.vue'
 import WorkPdfProblem, { type PdfProblem } from './pdf-file/WorkPdfProblem.vue'
 import WorkVideoPane from './WorkVideoPane.vue'
+import AddedAnyway from '../alike/AddedAnyway.vue'
 
 const props = defineProps<{
   showHeader: boolean
@@ -43,6 +44,7 @@ function showProblem(event: Event): void {
       <PrksRelSummary :parts="relSummaryParts" />
     </div>
     <h1 v-else class="prks-sr-only">{{ title }}</h1>
+    <AddedAnyway :work-id="workId" :title="title" />
     <div class="document-view document-view--work">
       <div class="work-main-column">
         <div class="work-workspace" :data-work-id="workId">

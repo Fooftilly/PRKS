@@ -13,6 +13,7 @@ from backend.domain.identity.library_scope import library_command, library_query
 from backend.domain.maintenance import bring_back, missing, tables
 from backend.domain.maintenance.archive import ArchiveRefused
 from backend.domain.maintenance.restore import RestoreFailed
+from backend.domain.notes import notes
 from backend.domain.organization import folder_commands, playlist_commands, tag_commands
 from backend.domain.people import group_commands, person_commands, role_commands, roles
 from backend.domain.projects import commands as project_commands
@@ -69,6 +70,7 @@ class BringBackTests(EveryTableRoundTripTests):
         project_commands.delete(self.db, self.ctx, ids["project"])
         for work in works:
             work_commands.delete(self.db, self.ctx, work)
+        self.edit_command(lambda scope: notes.delete(scope, ids["note"]))
         for name in ("Reply", "Base"):
             argument_commands.delete(self.db, self.ctx, next(row["id"] for row in arguments if row["name"] == name))
         for position in self.ids("positions"):
@@ -97,6 +99,7 @@ class BringBackTests(EveryTableRoundTripTests):
         self.bring(archive.path, *gone)
 
         after = self.snapshot()
+        self.assertEqual(self.sql("SELECT cardinality(links) AS n FROM derived.free_notes"), [{"n": 2}])
         projects = ("prks.research_projects", "prks.research_questions", "prks.research_project_links", "prks.passages")
         advanced = {**dict.fromkeys(projects, ("revision",)), "prks.asset_page_labels": ("revision",),
                     "prks.assets": ("canonical_annotation_set_revision", "materialized_pdf_annotation_revision")}

@@ -47,7 +47,9 @@ from tests.e2e.postgres_identity import (
     sign_in,
     virtual_credentials,
 )
+from tests.e2e.pdf_readiness import _wait_pdf_viewer
 from tests.e2e.recovery_codes import assert_recovery_codes_can_be_saved
+from tests.e2e.test_app import _wait_pdf_annotation_durable
 
 READER = "reader"
 
@@ -1869,11 +1871,88 @@ class ReaderRoleTests(_AccountPages):
                 "(all) => all.filter((el) => el.checkVisibility()).map((el) => el.dataset.bulkOpen)"),
             ["review", "cite"])
         page.keyboard.press("Escape")
+        page.locator(".project-card--work-card").first.click(button="right")
+        self.assertEqual(
+            page.locator("#prks-work-menu [data-work-menu]").evaluate_all("all => all.map(el => el.dataset.workMenu)"),
+            ["open", "new-tab", "beside", "citation", "link", "select"])
+        page.keyboard.press("Escape")
+        page.locator("#prks-work-menu").wait_for(state="detached")
         page.keyboard.press("Control+k")
         page.keyboard.type("person")
         page.locator("#prks-command-palette [role='option']", has_text="People").first.wait_for()
         names = page.locator("#prks-command-palette [role='option']").all_inner_texts()
         self.assertEqual([name for name in names if re.match(r"(New|Add|Link|Import|Save)\b", name.strip())], [])
+
+    def test_a_reader_reaches_the_comments_that_make_room_above_the_column(self):
+        route = "#/works/%s" % self.work_id
+        page = self.open_as("editor", route=route)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        page.evaluate("""() => {
+            const box = (y) => ({ origin: { x: 60, y }, size: { width: 80, height: 5 } });
+            const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
+            return Promise.all(Array.from({ length: 14 }, (_, at) => viewer.createAnnotation(0, {
+                id: crypto.randomUUID(), type: 5, rect: box(60 + at * 8), color: '#E44234', contents: 'Comment ' + (at + 1) })));
+        }""")
+        wait_for_async(
+            page, "async (id) => (await (await fetch('/api/works/' + id + '/annotations-snapshot', { cache: 'no-store' })).json()).items.length === 14",
+            arg=self.work_id, message="the server never held the comments")
+        page.close()
+        page = self.open_as("reader", route=route)
+        page.get_by_role("button", name="Comments", exact=True).click()
+        page.locator(".work-comments__list > li").nth(13).wait_for()
+        page.evaluate("""() => { const { viewer } = prksGetFocusedTabContext().getResource('pdf');
+            viewer.selectAnnotation(viewer.getAnnotations().find((a) => a.comment === 'Comment 14').id); }""")
+        page.locator(".work-comment[aria-current=true]").wait_for()
+        above = """() => document.querySelector('.work-comments').getBoundingClientRect().top
+            - document.querySelector('.work-comments__list > li').getBoundingClientRect().top"""
+        hidden = page.evaluate(above)
+        self.assertGreater(hidden, 50)
+        page.locator(".work-comments").hover(position={"x": 40, "y": 300})
+        page.mouse.wheel(0, -hidden)
+        page.wait_for_function("() => (%s)() <= 1" % above)
+        self.assertTrue(page.locator(".work-comment", has_text="Comment 1").first.is_visible())
+
+    def test_a_reader_reads_the_comments_beside_the_pages(self):
+        route = "#/works/%s" % self.work_id
+        page = self.open_as("editor", route=route)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        page.evaluate("""() => prksGetFocusedTabContext().getResource('pdf').viewer.createAnnotation(0, {
+            id: crypto.randomUUID(), type: 9, pageIndex: 0, contents: 'A thought to read\\n'.repeat(80), color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
+            rect: { origin: { x: 72, y: 60 }, size: { width: 60, height: 14 } },
+            segmentRects: [{ origin: { x: 72, y: 60 }, size: { width: 60, height: 14 } }],
+        })""")
+        page.evaluate("""() => prksGetFocusedTabContext().getResource('pdf').viewer.createAnnotation(0, {
+            id: crypto.randomUUID(), type: 9, pageIndex: 0, contents: '', color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
+            rect: { origin: { x: 72, y: 160 }, size: { width: 60, height: 14 } },
+            segmentRects: [{ origin: { x: 72, y: 160 }, size: { width: 60, height: 14 } }],
+        })""")
+        wait_for_async(
+            page, "async (id) => (await (await fetch('/api/works/' + id + '/annotations-snapshot', { cache: 'no-store' })).json()).items.length === 2",
+            arg=self.work_id, message="the server never held the comment")
+        page.close()
+        page = self.open_as("reader", route=route)
+        page.get_by_role("button", name="Comments", exact=True).click()
+        card = page.locator(".work-comment")
+        card.wait_for()
+        self.assertIn("A thought to read", card.inner_text())
+        card.click()
+        page.locator(".work-comment[aria-current=true]").wait_for()
+        self.assertEqual(page.locator("[data-prks-role='pdf-annotation-popup']").count(), 0)
+        self.assertEqual(page.evaluate(_EDITING), [])
+        # A comment longer than the column scrolls in its card, and the card stays in view.
+        self.assertTrue(card.evaluate("""(card) => {
+            card.scrollTop = 1e6;
+            const area = card.closest('.work-comments').getBoundingClientRect();
+            const box = card.getBoundingClientRect();
+            const end = card.querySelector('.work-comment__text').getBoundingClientRect().bottom;
+            return card.scrollTop > 0 && box.top >= area.top - 1 && box.bottom <= area.bottom + 1 && end <= area.bottom;
+        }"""))
+        # A mark without a comment has no card for a reader, and so no line.
+        page.evaluate("() => { const { viewer } = prksGetFocusedTabContext().getResource('pdf'); viewer.selectAnnotation(viewer.getAnnotations().find((a) => !a.comment).id); }")
+        page.locator(".work-comment[aria-current=true]").wait_for(state="detached")
+        self.assertEqual(page.locator(".prks-pdf-comment-lines path").count(), 1)
 
     def test_an_open_menu_or_palette_closes_for_a_new_reader(self):
         page = self.open_as("editor")

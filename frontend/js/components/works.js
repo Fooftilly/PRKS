@@ -28,7 +28,7 @@ function prksBuildWikiAutocompleteWorkList(works) {
         .map((w) => ({
             id: w.id,
             title: String(w.title || '').trim(),
-            author: String(w.linked_authors || w.author_text || w.primary_editor || '').trim(),
+            author: String(window.prksWholeAuthors(w) || w.linked_authors || w.author_text || w.primary_editor || '').trim(),
             year: String(w.year || w.published_date || '').trim().slice(0, 4),
             folderId: w.folder_id || '',
             opened: String(w.last_opened_at || ''),
@@ -577,10 +577,21 @@ function prksResearchNotesApplyInPlace(notes, text) {
     prksRefreshResearchNotesPreview(cm.getWrapperElement(), notes);
 }
 
-function prksRefreshResearchNotesPreview(wrap, notes) {
+/** The HTML that each open preview shows. */
+const prksNotesPreviewHtml = new WeakMap();
+
+/**
+ * Paints the open preview again. A preview that shows the same HTML keeps its elements, and with them the focus,
+ * the selection and the card of a link, unless `always`.
+ */
+function prksRefreshResearchNotesPreview(wrap, notes, always = false) {
     const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
-    const place = preview && preview.scrollTop ? prksPreviewPlace(preview) : null;
-    if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
+    if (!preview) return;
+    const html = notes.editor.options.previewRender(notes.editor.value());
+    if (!always && prksNotesPreviewHtml.get(preview) === html) return;
+    const place = preview.scrollTop ? prksPreviewPlace(preview) : null;
+    preview.innerHTML = html;
+    prksNotesPreviewHtml.set(preview, html);
     if (place) place.restore();
 }
 
@@ -1692,29 +1703,45 @@ function prksWorkDeleteMessage(work, passages, noteDrafts, mentions) {
     return [what, mentions === null ? t('work.delete.mentionsUnknown') : mentions ? t('work.delete.mentions', { count: mentions }) : '', t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
 }
 
-async function deleteWork(w_id, ownerCtx) {
-    const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
-    const generation = ctx && ctx.generation;
+/** Asks before a file is deleted, with what goes with it. `still`: the page that asks still shows the file. */
+async function prksConfirmWorkDelete(w_id, readWork, still) {
     const [passages, noteDrafts, mentions] = await Promise.all([
         typeof prksCountWorkPassages === 'function' ? prksCountWorkPassages(w_id) : null,
         typeof prksWorkHasNoteDrafts === 'function' ? prksWorkHasNoteDrafts(w_id) : false,
         typeof window.prksCountNoteMentions === 'function' ? window.prksCountNoteMentions('work', w_id) : null,
     ]);
-    if (
-        typeof prksTabContextOwnsEntityRoute === 'function' &&
-        !prksTabContextOwnsEntityRoute(ctx, generation, 'work', w_id, 'work')
-    ) return;
-    const work = ctx && typeof ctx.getEntity === 'function' ? ctx.getEntity('work') : null;
+    if (!still()) return false;
     const confirmed = await prksConfirmDestructive({
         title: prksI18n.t('work.delete.title'),
-        message: prksWorkDeleteMessage(work, passages, noteDrafts, mentions),
+        message: prksWorkDeleteMessage(readWork(), passages, noteDrafts, mentions),
         confirmLabel: prksI18n.t('work.delete.confirm'),
     });
-    if (!confirmed) return;
-    if (
-        typeof prksTabContextOwnsEntityRoute === 'function' &&
-        !prksTabContextOwnsEntityRoute(ctx, generation, 'work', w_id, 'work')
-    ) return;
+    return confirmed && still();
+}
+
+/** Deletes a file from the list that holds `card`, after a question. False: the file stays. */
+window.prksDeleteListedWork = async function (work, card) {
+    // The question waits for the server. It must not open over another page, which it could seem to mean.
+    const list = prksOwnerTabContext(card);
+    const address = list?.route?.canonicalHash;
+    const shown = () => !!list?.root?.isConnected && list.route?.canonicalHash === address;
+    if (!await prksConfirmWorkDelete(work.id, () => work, shown)) return false;
+    try {
+        await prksDeleteWorkDurably(work.id);
+        return true;
+    } catch (_e) {
+        await prksAlertMessage((_e && _e.message) || prksI18n.t('work.delete.failed'), prksI18n.t('common.dialogTitle.error'));
+        return false;
+    }
+};
+
+async function deleteWork(w_id, ownerCtx) {
+    const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
+    const generation = ctx && ctx.generation;
+    const still = () => typeof prksTabContextOwnsEntityRoute !== 'function' ||
+        prksTabContextOwnsEntityRoute(ctx, generation, 'work', w_id, 'work');
+    const readWork = () => ctx && typeof ctx.getEntity === 'function' ? ctx.getEntity('work') : null;
+    if (!await prksConfirmWorkDelete(w_id, readWork, still)) return;
     try {
         if (typeof prksDeleteWorkDurably !== 'function') {
             throw new Error('File deletion is not available.');
@@ -2145,8 +2172,11 @@ function initEasyMDE(ctx, work, ticket) {
         ],
         status: ["lines", "words", "cursor"],
         minHeight: "120px",
-        previewRender: (plainText) => {
-            return prksRenderResearchNotes(ctx, work, plainText);
+        // The editor names the element that it is about to fill; other callers only read the HTML.
+        previewRender: (plainText, preview) => {
+            const html = prksRenderResearchNotes(ctx, work, plainText);
+            if (preview) prksNotesPreviewHtml.set(preview, html);
+            return html;
         },
     });
 
@@ -2277,7 +2307,8 @@ function initEasyMDE(ctx, work, ticket) {
             const cm = easyMDE.codemirror;
             const line = prksWorkNotesMutationAllowed(ctx, cm) && !cm.isReadOnly()
                 ? window.prksToggleNoteTask(cm, Number(box.dataset.prksTask), box.dataset.prksTaskText) : -1;
-            prksRefreshResearchNotesPreview(wrap, workNotes);
+            // The box already shows the new state, also when the text did not take it.
+            prksRefreshResearchNotesPreview(wrap, workNotes, true);
             const again = wrap.querySelector(':is(.editor-preview-active, .editor-preview-active-side) [data-prks-task="' + line + '"]');
             if (again) again.focus({ preventScroll: true });
         });
@@ -3307,6 +3338,10 @@ function initWorkDetailRightPanelActions(work, ownerCtx) {
     const copyBtn = panel.querySelector('.copy-bibtex-btn');
     if (copyBtn) {
         copyBtn.addEventListener('click', () => void copyBibTeX(work.id, copyBtn));
+    }
+    const downloadBtn = panel.querySelector('.download-pdf-btn');
+    if (downloadBtn) {
+        downloadBtn.addEventListener('click', () => window.prksOpenPdfDownload?.(String(work.id), { returnFocus: downloadBtn }));
     }
     const mergeBtn = panel.querySelector('.merge-work-btn');
     if (mergeBtn) {

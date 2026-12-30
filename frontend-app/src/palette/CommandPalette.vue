@@ -285,6 +285,7 @@ watch(
                 :aria-label="row.shortLabel ? row.label : undefined"
                 :aria-selected="row.index === view.activeIndex ? 'true' : 'false'"
                 :aria-disabled="row.unavailable ? 'true' : undefined"
+                @mousedown.prevent
                 @click="onOptionClick(row.index, $event)"
               >
                 <span class="prks-command-palette__option-icon" v-html="iconHtml(row.icon)"></span>
@@ -323,6 +324,7 @@ watch(
             <span v-if="view.rows.length > 1" class="palette-hint palette-hint--move">
               <PrksKey sign="↑" :name="t('shortcuts.key.arrows')" /><PrksKey sign="↓" aria-hidden="true" />{{ t('palette.hint.move') }}
             </span>
+            <span v-if="view.hints" class="palette-hint">{{ view.hints }}</span>
           </span>
           <span class="prks-command-palette__here" v-text="view.orientation"></span>
         </div>

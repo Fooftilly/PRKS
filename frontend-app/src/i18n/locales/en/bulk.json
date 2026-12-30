@@ -52,6 +52,9 @@
     "moveSelected": "Move {{files}} to the selected folder?",
     "tagsUnavailable": "Tag choices are not available yet.",
     "chooseTags": "Select one or more tags.",
+    "chooseFileTags": "Mark the tags of this file, then apply.",
+    "fileTags_one": "Change {{count}} tag of this file?",
+    "fileTags_other": "Change {{count}} tags of this file?",
     "removeTags": "Remove {{tags}} from {{files}}?",
     "addTags": "Add {{tags}} to {{files}}?"
   },

@@ -962,6 +962,11 @@ one:
 linked Author(s)  ->  author_text  ->  linked Editor  ->  no credit
 ```
 
+When `author_text` names more people than are linked, and every linked Author is
+one of them, the credit shows all names in the order of `author_text`.
+`prksWholeAuthorList()` in `frontend/js/research-links.js` and
+`whole_author_list()` in `backend/domain/works/credits.py` hold that rule.
+
 So a pending `author_text` always changes the FIELD and only sometimes changes
 what the user sees. That is not a defect to design around; it is the existing
 composition, and synchronization must not quietly take it over.
@@ -1806,7 +1811,10 @@ at, so a stale aliases edit is refused as a conflict.
 credit must not need two operations, which would briefly display the wrong name
 — and `SET_WORK_PERSON_ROLE_CREDIT` edits it later under the same scope and
 revision. An operation named ADD that silently edited an existing link would be
-harder to reason about than a second named operation.
+harder to reason about than a second named operation. An ADD that Undo makes
+also carries the `order_index` that the link had, so an author comes back at the
+same place in the citation; without it a link goes after all others. The
+acknowledgement of a present link names its `order_index`.
 
 ### Construction is not mutation
 
@@ -1846,7 +1854,7 @@ depending on a Person cache being present.
 
 ## User controls
 
-Open a Work's **Manage tags** panel online once to prepare its catalog and
+Choose **Add tag** on a Work online once to prepare its catalog and
 relationship snapshot. Offline Add needs a cached Work, catalog and tag-options.
 Remove needs the Work and tag-options, so a missing catalog need not block it.
 Creating a Tag is durable (`CREATE_TAG`): the picker's create row is live with
@@ -2270,9 +2278,23 @@ rather than replaying an add against somebody who no longer exists.
 ## The Tag vocabulary (3E)
 
 The Work-Tag *relationship* has been durable since Phase 2. `CREATE_TAG`,
-`DELETE_TAG` and `MERGE_TAG` are the other half, and they are the whole half:
-PRKS has no rename and no colour editor, so a `SET_TAG_FIELD` family would be
-inventing product semantics rather than moving existing ones off the network.
+`SET_TAG_FIELD`, `DELETE_TAG` and `MERGE_TAG` are the other half.
+
+`SET_TAG_FIELD` sets the `name` or the `color` of one Tag. Each of the two has
+its own revision (`field_revisions`), so a rename on one device and a new color
+on another both apply. A second edit of one field replaces the first while that
+one was never sent, and waits for its answer when it was. The base moves on only
+with an edit that the row showed (`pendingOp`) or that the page made itself; an
+edit of another tab that the user did not see is refused with
+`REVISION_CONFLICT`. An answer changes the chips of an open Work or Folder under
+the shared ordering rule: the chips carry no revision, so a copy that is not
+proven older is read again. A name that another
+Tag has, also as an alias, is refused with `NAME_TAKEN` and the id of that Tag;
+the Tags page then offers the merge. The former name becomes an alias when a
+Work, a Folder or a Saved View uses the Tag, so that a link by name keeps
+finding it. The answer names the Works and Folders whose cached copies show the
+old value. The effective catalogue and the chips of a Work or Folder overlay a
+pending name and color, and nothing pending is written to the cache.
 
 A Tag name is unique across canonical names **and aliases**, case-insensitively,
 and only the server sees every Tag. A client that minted an id for a name
@@ -2799,6 +2821,24 @@ research-note auto-creation all construct through
 a legal Concept is. Note auto-creation reuses the database primitive, never the
 operation handler: resolve-then-construct stays a higher-level workflow inside
 the caller's note-save transaction.
+
+## Notes
+
+| Operation | Shape | Conflict unit | Base revision |
+| --- | --- | --- | --- |
+| `CREATE_NOTE` | construction | the note | none |
+| `SET_NOTE_FIELD` | scalar mutation | one field | `note-field/[note, field]` |
+| `DELETE_NOTE` | destruction | the identity | none |
+
+The fields are `title` and `text`. Nothing joins them: a title has no
+uniqueness rule, so a change of the title never conflicts with a change of the
+text. `CREATE_NOTE` mints an `N-` id with 128 random bits, so a new note can be
+linked to a Project before the server knows it.
+
+A free note has no HTTP write route. Every change goes through the outbox.
+
+`DELETE_NOTE` depends only on the creation of its note. An edit that was already
+sent must be answered first, but a refused edit does not hold the deletion.
 
 ## Positions (3I)
 

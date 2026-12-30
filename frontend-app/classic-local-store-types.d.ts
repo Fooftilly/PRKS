@@ -173,6 +173,8 @@ interface PrksTagRelationshipIntent {
 
 /** One Work-Person link in one role: `state` is null (absent) or the credit name. */
 interface PrksWorkRoleLink {
+  /** The place among the links of the Work that an Undo gives back. */
+  readonly order_index?: number
   readonly person_id: string
   readonly role_type: string
   readonly state: string | null

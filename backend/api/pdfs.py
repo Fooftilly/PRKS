@@ -10,25 +10,33 @@ Library's Asset names (an id from another Library reads as missing) and
 streams the bytes from the Library's ``StorageBackend``. The URL a Work
 reports carries ``?v=<sha256 head>`` so it changes with the bytes
 (``backend/domain/objects/content_url.py``).
+
+``GET /api/works/<work id>/pdf-copy`` and ``/pdf-original`` are the files a
+user takes away (#2247): a copy that carries the Work's details, and the
+bytes as they were uploaded. ``/pdf-details`` says what the copy would carry.
 """
 
 from __future__ import annotations
 
 import io
 import logging
+import os
+import tempfile
 from typing import BinaryIO
 
-from backend.api_contract.operation import ATTACHMENT, BINARY, PDF, Header, Operation, Param, Reply, ok, plain
+from backend.api_contract.operation import ATTACHMENT, BINARY, PDF, Header, Operation, Param, Reply, error, ok, plain
+from backend.api_contract.works import PdfDetails
 from backend.web.byte_range import parse_byte_range
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
     InvalidStorageKey,
     ObjectNotFound,
+    StorageBackend,
     StorageKey,
     StorageObjectError,
 )
-from backend.web.http import Request, Response, Write, attachment, error_response
-from backend.web.routing import route
+from backend.web.http import Request, Response, Write, attachment, error_response, json_response
+from backend.web.routing import Cost, route
 
 LOGGER = logging.getLogger("prks.server")
 
@@ -46,6 +54,15 @@ def _skip_to(stream: BinaryIO, offset: int) -> None:
         if not chunk:
             return
         offset -= len(chunk)
+
+
+def _send(stream: BinaryIO, length: int, write: Write) -> None:
+    while length > 0:
+        chunk = stream.read(min(CHUNK_BYTES, length))
+        if not chunk:
+            return
+        write(chunk)
+        length -= len(chunk)
 
 
 def pdf_response(req: Request, file_size: int, stream: BinaryIO) -> Response:
@@ -80,15 +97,24 @@ def pdf_response(req: Request, file_size: int, stream: BinaryIO) -> Response:
     def send(write: Write) -> None:
         if start:
             _skip_to(stream, start)
-        remaining = length
-        while remaining > 0:
-            chunk = stream.read(min(CHUNK_BYTES, remaining))
-            if not chunk:
-                break
-            write(chunk)
-            remaining -= len(chunk)
+        _send(stream, length, write)
 
     return Response(status, headers, stream=send, cleanup=stream.close)
+
+
+def _open_object(store: StorageBackend, key: StorageKey) -> tuple[BinaryIO, int]:
+    """The object's stream and byte size; the caller closes the stream."""
+    stream = store.open_read(key)
+    try:
+        if stream.seekable():
+            return stream, _object_size(stream)
+        info = store.stat(key)
+        if info is None:
+            raise ObjectNotFound("key does not exist")
+        return stream, info.size
+    except (StorageObjectError, OSError):
+        stream.close()
+        raise
 
 
 def _object_size(stream: BinaryIO) -> int:
@@ -118,22 +144,75 @@ def asset_content(req: Request) -> Response:
         key = None
     if key is None:
         return error_response(404, "PDF not found")
-    store = objects(req)
     try:
-        stream = store.open_read(key)
+        stream, file_size = _open_object(objects(req), key)
     except (StorageObjectError, OSError):
-        return error_response(404, "PDF not found")
-    try:
-        file_size = _object_size(stream) if stream.seekable() else None
-        if file_size is None:
-            info = store.stat(key)
-            if info is None:
-                raise ObjectNotFound("key does not exist")
-            file_size = info.size
-    except (StorageObjectError, OSError):
-        stream.close()
         return error_response(404, "PDF not found")
     return pdf_response(req, file_size, stream)
+
+
+def _download(stream: BinaryIO, file_size: int, name: str) -> Response:
+    headers = [("Content-Type", PDF), attachment(name), ("Content-Length", str(file_size))]
+    return Response(200, headers, stream=lambda write: _send(stream, file_size, write), cleanup=stream.close)
+
+
+def _no_pdf(req: Request) -> Response:
+    return json_response(req, 404, {"error": "Work not found, or it has no stored PDF"})
+
+
+_COPY_REFUSALS = {
+    "signed": "This PDF is signed. A changed copy would lose the signature.",
+    "protected": "This PDF is protected, so PRKS cannot write its details into a copy.",
+    "unreadable": "PRKS cannot read this file, so it cannot write details into a copy.",
+}
+
+
+def pdf_copy(req: Request) -> Response:
+    """``GET /api/works/<id>/pdf-copy``: a copy of the stored PDF that carries the Work's details."""
+    from backend.api.common import objects
+    from backend.domain.works import pdf_copy as copies
+    from backend.pdf.pdf_details import DetailsRefused
+
+    with_tags = req.query.get("tags") == ["include"]
+    # The open file outlives its directory and is gone once the answer is sent.
+    with tempfile.TemporaryDirectory(prefix="prks-pdf-copy-") as directory:
+        try:
+            path, name = copies.write_copy(
+                *req.actor, objects(req), req.params["work_id"], with_tags=with_tags, directory=directory)
+        except copies.NotFound:
+            return _no_pdf(req)
+        except DetailsRefused as refused:
+            return json_response(req, 409, {
+                "error": _COPY_REFUSALS[refused.reason], "code": f"PDF_COPY_{refused.reason.upper()}"})
+        stream = open(path, "rb")
+    return _download(stream, os.fstat(stream.fileno()).st_size, name)
+
+
+def pdf_details(req: Request) -> Response:
+    """``GET /api/works/<id>/pdf-details``: what a copy made now would say, before it is made."""
+    from backend.domain.works import pdf_copy as copies
+
+    try:
+        said = copies.details(*req.actor, req.params["work_id"])
+    except copies.NotFound:
+        return _no_pdf(req)
+    return json_response(req, 200, {
+        "title": said.title, "authors": said.creators, "abstract": said.description, "tags": said.subjects,
+        "date": said.date, "journal": said.publication, "volume": said.volume, "issue": said.number,
+        "pages": said.pages, "publisher": said.publisher, "doi": said.doi})
+
+
+def pdf_original(req: Request) -> Response:
+    """``GET /api/works/<id>/pdf-original``: the PDF as it was uploaded."""
+    from backend.api.common import objects
+    from backend.domain.works import pdf_copy as copies
+
+    try:
+        key, name = copies.original(*req.actor, req.params["work_id"])
+        stream, file_size = _open_object(objects(req), key)
+    except (copies.NotFound, StorageObjectError, OSError):
+        return _no_pdf(req)
+    return _download(stream, file_size, name)
 
 
 _LENGTH = Header("The bytes in this answer.", {"type": "integer", "minimum": 0}, required=True)
@@ -161,7 +240,26 @@ _PDF = Operation(
         "No managed Asset of this Library by that id, or `v` no longer names its bytes.")},
     params=(RANGE, VERSION))
 
+_DOWNLOAD = ok(BINARY, "The file.", media_type=PDF, headers={**ATTACHMENT, "Content-Length": _LENGTH})
+_NO_PDF = error("No such Work, or it has no stored PDF.")
+
 ROUTES = (
     route("GET", "/api/assets/{asset_id}/content", asset_content, contract=_PDF),
     route("HEAD", "/api/assets/{asset_id}/content", asset_content, contract=_PDF.head()),
+    route("GET", "/api/works/{work_id}/pdf-copy", pdf_copy, cost=Cost.RENDER, contract=Operation(
+        "downloadPdfCopy", "A copy of a Work's PDF that carries the Work's details", "works",
+        {200: _DOWNLOAD, 404: _NO_PDF,
+         409: error("The file is signed, protected or not readable, so no copy was made "
+                    "(PDF_COPY_SIGNED, PDF_COPY_PROTECTED, PDF_COPY_UNREADABLE).")},
+        params=(Param("tags", schema={"type": "string", "enum": ["include"]},
+                      description="`include` writes the Tags too. Without it the copy never names them."),),
+        description="The title, authors, abstract and tags go into the document information and the XMP packet; the "
+                    "date, journal, volume, issue, pages, DOI and publisher only into the XMP packet, because the "
+                    "document information has no field for them. The stored files do not change.")),
+    route("GET", "/api/works/{work_id}/pdf-details", pdf_details, contract=Operation(
+        "getPdfDetails", "The details that a copy of a Work's PDF would carry", "works",
+        {200: ok(PdfDetails, "The details, as they are written. An empty value is not written."), 404: _NO_PDF})),
+    route("GET", "/api/works/{work_id}/pdf-original", pdf_original, contract=Operation(
+        "downloadPdfOriginal", "A Work's PDF as it was uploaded", "works",
+        {200: _DOWNLOAD, 404: _NO_PDF})),
 )

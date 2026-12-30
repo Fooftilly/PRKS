@@ -7,14 +7,15 @@ import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import { t } from '../../i18n'
 import { readOnly } from '../library-role/role'
 import I18nText from '../../i18n/I18nText'
-import { roleLabel } from '../../domain/labels'
 import { computed } from 'vue'
 import PinButton from '../pins/PinButton.vue'
 import PrksDocType from '../../components/PrksDocType.vue'
 import PrksStatusBadge from '../../components/PrksStatusBadge.vue'
+import WorkPeopleList from './WorkPeopleList.vue'
 import WorkStatusControl from './WorkStatusControl.vue'
+import WorkTagList from './WorkTagList.vue'
 import WorkCitation from '../citations/WorkCitation.vue'
-import { workPanelBibFields, type WorkPanelPerson, type WorkPanelReadModel } from './panel-read'
+import { workPanelBibFields, type WorkPanelReadModel } from './panel-read'
 
 const props = defineProps<{
   model: WorkPanelReadModel
@@ -69,28 +70,6 @@ const summaryParts = computed(() => {
   })
   return parts.filter((part) => part.text.trim())
 })
-
-function peopleGroups(people: readonly WorkPanelPerson[]): { role: string; people: WorkPanelPerson[] }[] {
-  const order: string[] = []
-  const groups = new Map<string, WorkPanelPerson[]>()
-  for (const person of people) {
-    const role = person.roleType || 'Linked'
-    if (!groups.has(role)) {
-      groups.set(role, [])
-      order.push(role)
-    }
-    groups.get(role)?.push(person)
-  }
-  return order.map((role) => ({ role, people: groups.get(role) ?? [] }))
-}
-
-function personHref(personId: string): string {
-  return `#/people/${encodeURIComponent(personId)}`
-}
-
-function tagHref(name: string): string {
-  return `#/search?tag=${encodeURIComponent(name)}`
-}
 
 function folderHref(id: string): string {
   return `#/folders/${encodeURIComponent(id)}`
@@ -191,38 +170,11 @@ function publisherHref(value: string): string {
   </Teleport>
 
   <Teleport v-if="slots.people" to="[data-prks-role='work-people-read']">
-    <p v-if="model.display.people.length === 0" class="meta-row work-linked-persons__empty">{{ t('work.panel.noPeople') }}</p>
-    <div v-for="group in peopleGroups(model.display.people)" :key="group.role" class="work-linked-persons__role">
-      <h4 class="work-linked-persons__role-title">{{ roleLabel(group.role) }}</h4>
-      <div class="tag-cloud">
-        <span
-          v-for="person in group.people"
-          :key="`${group.role}:${person.personId}:${person.orderIndex}`"
-          class="work-linked-persons__chip tag"
-        >
-          <a
-            class="work-linked-persons__chip-link"
-            :href="personHref(person.personId)"
-            :title="person.displayName !== person.canonicalName ? t('work.panel.profile', { name: person.canonicalName }) : undefined"
-          >
-            <span class="prks-icon prks-icon--sm" data-lucide="user"></span>
-            {{ person.displayName }}
-          </a>
-        </span>
-      </div>
-    </div>
+    <WorkPeopleList :work-id="model.workId" :people="model.display.people" />
   </Teleport>
 
   <Teleport v-if="slots.tags" to="[data-prks-role='work-tags-read']">
-    <span v-if="model.display.tags.length === 0" class="work-tags-empty">{{ t('work.panel.noTags') }}</span>
-    <span
-      v-for="tag in model.display.tags"
-      :key="tag.id || tag.name"
-      class="tag work-tag-chip work-tag-chip--colored"
-      :style="{ '--tag-accent': tag.color || '#6d6cf7' }"
-    >
-      <a class="work-tag-chip__link" :href="tagHref(tag.name)">{{ tag.name }}</a>
-    </span>
+    <WorkTagList :tags="model.display.tags" />
   </Teleport>
 
   <Teleport v-if="slots.folder" to="[data-prks-role='work-folder-read']">

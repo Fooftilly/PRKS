@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import WorkMergeForm from './WorkMergeForm.vue'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
-import { previewPayload } from '../../api/work-merge.fixtures'
+import { factsPayload, previewPayload } from '../../api/work-merge.fixtures'
 import { dialogsClosed, provideDialogId, resetDialogsForTest } from '../../modal/dialogs'
 import { installCoordinator, removeCoordinator, type Send } from '../../api/coordinator.fixtures'
 
@@ -36,6 +36,7 @@ const TARGET = { id: 'W-BBBBBBBB', title: 'Ethics' }
 
 let wrapper: VueWrapper | null = null
 let answers: Array<{ status: number, body: unknown }> = []
+let facts: unknown[] = []
 let fetchMock: ReturnType<typeof vi.fn>
 const stubs = () => window as unknown as StubWindow
 
@@ -79,7 +80,9 @@ async function choose(name: string, value: string): Promise<void> {
 beforeEach(() => {
   document.body.innerHTML = '<div id="host"></div>'
   answers = []
-  fetchMock = vi.fn(async () => {
+  facts = []
+  fetchMock = vi.fn(async (url: string) => {
+    if (String(url).endsWith('/api/works/facts')) return new Response(JSON.stringify({ works: facts }), { status: 200 })
     const next = answers.shift()
     if (!next) throw new Error('unexpected request')
     return new Response(JSON.stringify(next.body), { status: next.status })
@@ -525,12 +528,125 @@ describe('Merge dialog', () => {
     expect(rows.map((row) => row.querySelector('.prks-work-merge__detail')?.textContent)).toEqual([
       'Ada Lovelace · 1999 · 2 Versions · W-BBBBBBBB', 'Grace Hopper · 2001 · W-CCCCCCCC',
     ])
-    answers.push({ status: 200, body: previewPayload({ target: { id: twin.id, title: twin.title } }) })
+    answers.push({ status: 200, body: previewPayload({ target: { ...factsPayload(twin.id), title: twin.title } }) })
     await pick(twin.id)
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(JSON.parse(String(init.body))).toEqual({ target_work_id: twin.id })
-    expect(document.querySelector('[data-merge-side="target"]')?.textContent).toContain('Grace Hopper · 2001 · W-CCCCCCCC')
+    expect(document.querySelector('[data-merge-side="target"]')?.textContent).toMatch(/Grace Hopper · 2001 · Added .*ID: W-CCCCCCCC/)
     expect(document.querySelector('[data-merge-side="source"]')?.textContent).toContain(SOURCE.id)
+  })
+
+  it('tells the files of the list apart by what is in them', async () => {
+    const twin = { ...TARGET, id: 'W-CCCCCCCC' }
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, TARGET, twin] })
+    facts = [
+      factsPayload(TARGET.id, { folder: { id: 'F-1', title: 'Reading' }, pages: 12, note_words: 1, highlights: 3, other_marks: 1, tags: 2 }),
+      factsPayload(twin.id),
+    ]
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await open()
+      const text = (id: string) => document.querySelector(`#work-merge-target-results [data-work-id="${id}"]`)?.textContent ?? ''
+      expect(text(twin.id)).toContain(twin.id)
+      vi.advanceTimersByTime(200)
+      await flush()
+      expect(text(TARGET.id)).toMatch(/Added .*Reading.*12 pages · 1 word of notes · 3 highlights · 1 other mark · 2 tags/)
+      expect(text(twin.id)).toMatch(/no notes · no highlights · no tags/)
+      expect(text(twin.id)).not.toContain(twin.id)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('swaps the two files, marks the open one and keeps the new choice', async () => {
+    window.location.hash = `#/works/${TARGET.id}` // Main shows another file than the pane that asks.
+    vi.stubGlobal('prksFocusedRouteRecord', () => ({ name: 'work', params: { workId: SOURCE.id } }))
+    try {
+      await open()
+      const left = { ...factsPayload(SOURCE.id, { highlights: 2 }), title: SOURCE.title }
+      const right = { ...factsPayload(TARGET.id), title: TARGET.title }
+      answers.push({ status: 200, body: previewPayload({ source: left, target: right }) })
+      await pick(TARGET.id)
+      await choose('folder', 'target')
+      const here = () => wrapper!.get('[data-merge-here]').element.closest('dt')?.nextElementSibling?.getAttribute('data-merge-side')
+      expect(here()).toBe('source')
+      expect(wrapper!.find('[data-merge-holds-more]').exists()).toBe(true)
+      answers.push({ status: 200, body: previewPayload({ source: right, target: left, plan_token: 'b'.repeat(64) }) })
+      await wrapper!.get('[data-merge-swap]').trigger('click')
+      await flush()
+      const [url, init] = fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit]
+      expect(url).toContain(`/api/works/${TARGET.id}/merge-preview`)
+      expect(JSON.parse(String(init.body))).toEqual({ target_work_id: SOURCE.id })
+      expect(here()).toBe('target')
+      expect(wrapper!.find('[data-merge-holds-more]').exists()).toBe(false)
+      expect(wrapper!.find('input[type="radio"]:checked').exists()).toBe(false)
+      await choose('folder', 'target')
+      await choose('note:research', 'both')
+      answers.push({ status: 200, body: {
+        status: 'merged', work_id: TARGET.id, target_work_id: SOURCE.id, manifestations_moved: 1,
+      } })
+      confirm().click()
+      await flush()
+      expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith(expect.objectContaining({ work_id: TARGET.id, target_work_id: SOURCE.id }))
+      expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${SOURCE.id}`, { replace: true })
+    } finally {
+      vi.unstubAllGlobals()
+      window.location.hash = ''
+    }
+  })
+
+  it('keeps the first file to remove when the preview of the swap fails or is left', async () => {
+    const other = { id: 'W-CCCCCCCC', title: 'Another edition' }
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, TARGET, other] })
+    const lastPreview = () => String((fetchMock.mock.calls as unknown as [string][]).filter(([url]) => url.includes('/merge-preview')).at(-1)?.[0])
+    await open()
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    answers.push({ status: 503, body: { error: 'unavailable' } })
+    await wrapper!.get('[data-merge-swap]').trigger('click')
+    await flush()
+    expect(lastPreview()).toContain(`/api/works/${TARGET.id}/`)
+    expect(wrapper!.get('.modal-helper').text()).toContain(SOURCE.title)
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(other.id)
+    expect(lastPreview()).toContain(`/api/works/${SOURCE.id}/`)
+
+    await wrapper!.get('[data-merge-swap]').trigger('click')
+    await wrapper!.get('#work-merge-target-search').trigger('input')
+    await flush()
+    expect(wrapper!.get('.modal-helper').text()).toContain(SOURCE.title)
+    expect(document.querySelector(`#work-merge-target-results [data-work-id="${SOURCE.id}"]`)).toBeNull()
+  })
+
+  it('keeps the ids of files that nothing else tells apart', async () => {
+    const twin = { ...TARGET, id: 'W-CCCCCCCC' }
+    const third = { ...TARGET, id: 'W-DDDDDDDD' }
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, TARGET, twin, third] })
+    facts = [factsPayload(TARGET.id), factsPayload(twin.id), factsPayload(third.id, { tags: 9 })]
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await open()
+      vi.advanceTimersByTime(200)
+      await flush()
+      const shown = (id: string) => document.querySelector(`#work-merge-target-results [data-work-id="${id}"]`)?.textContent?.includes(id)
+      expect([TARGET.id, twin.id, third.id].map(shown)).toEqual([true, true, false])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('looks for another file to merge the first one into after a swap', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    answers.push({ status: 200, body: previewPayload({
+      source: { ...factsPayload(TARGET.id), title: TARGET.title }, target: { ...factsPayload(SOURCE.id), title: SOURCE.title } }) })
+    await wrapper!.get('[data-merge-swap]').trigger('click')
+    await flush()
+    await wrapper!.get('.merge-review-bar [aria-controls]').trigger('click')
+    await flush()
+    expect(wrapper!.get('.modal-helper').text()).toContain(SOURCE.title)
+    expect(document.querySelector(`#work-merge-target-results [data-work-id="${SOURCE.id}"]`)).toBeNull()
   })
 
   it('jumps to an unanswered choice and clears answers when changing the target', async () => {
@@ -549,7 +665,7 @@ describe('Merge dialog', () => {
     await wrapper!.get('.merge-review-actions button').trigger('click')
     expect(document.activeElement?.closest('fieldset')?.dataset.mergeChoice).toBe('note:research')
     expect(confirm().disabled).toBe(true)
-    await wrapper!.get('.merge-review-bar button').trigger('click')
+    await wrapper!.get('.merge-review-bar [aria-controls]').trigger('click')
     await flush()
     expect(document.activeElement).toBe(input.element)
     expect(input.isVisible()).toBe(true)
@@ -557,7 +673,7 @@ describe('Merge dialog', () => {
     expect(confirm().disabled).toBe(true)
     await input.setValue(other.title)
     await flush()
-    answers.push({ status: 200, body: previewPayload({ target: other }) })
+    answers.push({ status: 200, body: previewPayload({ target: { ...factsPayload(other.id), title: other.title } }) })
     await pick(other.id)
     const [, init] = fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit]
     expect(JSON.parse(String(init.body))).toEqual({ target_work_id: other.id })

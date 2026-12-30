@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import PERSON_DISPLAY, seed_arguments_library
-from tests.e2e.harness import AppServer, open_app_page, profile_e2e_phase, record_e2e_phase_seconds, require_chromium, wait_for_async
+from tests.e2e.harness import AppServer, open_app_page, profile_e2e_phase, record_e2e_phase_seconds, require_chromium, wait_for_async, unlink_person
 from tests.e2e.policy import PROFILE_ENV, env_flag_enabled
 
 CORE = 'research-graph-core'
@@ -202,15 +202,14 @@ class ResearchGraphOfflineTests(unittest.TestCase):
                 self.assertIsNotNone(o._cached_entity(page, d, 'snapshot'))
 
     def open_people(self, page, work_id):
-        """Manage relationships, after its revision base is actually readable.
+        """The People card of Details, after its revision base is actually readable.
 
-        The role modal hiding, or the Unlink button existing, does not mean
+        The role modal hiding, or the chip existing, does not mean
         `work-people-state` has been read. Durable save refuses without that
         base, and a waiter on an empty operation queue then succeeds vacuously.
         """
         o._open_work_from_home(page, o.WORK_A_TITLE)
         o._open_details_drawer_if_tiled(page)
-        page.evaluate("() => { void prksSetWorkDetailsMode('people'); }")
         page.wait_for_selector('.work-link-person-btn')
         o._wait_entity_cached(page, 'work-people-state', work_id)
         page.wait_for_function(
@@ -705,7 +704,7 @@ class ResearchGraphOfflineTests(unittest.TestCase):
         }''', ids)
         page.locator('#save-role-btn').click()
         page.locator('#role-modal').wait_for(state='hidden')
-        page.wait_for_selector('.work-linked-persons__unlink[data-role-type="Reviewer"]')
+        page.wait_for_selector('.work-linked-persons__menu[data-role-type="Reviewer"]')
         self.changed(page, before, (False, False))
         # Unlink the existing Author, then link again through the same modal.
         # Author ACK patches the People Graph edge in place: the snapshot stays
@@ -717,10 +716,8 @@ class ResearchGraphOfflineTests(unittest.TestCase):
             before = self.generations(page)
             self.open_people(page, ids['work_a'])
             if not linking:
-                page.locator('.work-linked-persons__unlink[data-role-type="Author"]').click()
-                page.locator('#prks-modal-confirm:not(.hidden)').wait_for()
-                page.locator('#prks-modal-confirm-ok').click()
-                page.wait_for_selector('.work-linked-persons__unlink[data-role-type="Author"]',
+                unlink_person(page, ids['person'], 'Author')
+                page.wait_for_selector('.work-linked-persons__menu[data-role-type="Author"]',
                                        state='detached')
             else:
                 page.locator('.work-link-person-btn').click()
@@ -734,7 +731,7 @@ class ResearchGraphOfflineTests(unittest.TestCase):
                 }''', ids)
                 page.locator('#save-role-btn').click()
                 page.locator('#role-modal').wait_for(state='hidden')
-                page.wait_for_selector('.work-linked-persons__unlink[data-role-type="Author"]')
+                page.wait_for_selector('.work-linked-persons__menu[data-role-type="Author"]')
             self.assertEqual(o._domain_generation(page, CORE), before[0])
             self.assertIsNotNone(o._cached_entity(page, PEOPLE, 'snapshot'),
                                  'Author ACK must patch the People Graph, not discard it')
