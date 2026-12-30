@@ -31,7 +31,10 @@ MARKS_MAX = 1000
 _CONTROL = re.compile("[\x00-\x1f\x7f\ud800-\udfff]")
 
 _KNOWN_SQL: LiteralString = """
-SELECT duration_ms, bars, (extract(epoch FROM changed_at) * 1000000)::bigint AS changed FROM prks.recordings WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
+SELECT duration_ms, (extract(epoch FROM changed_at) * 1000000)::bigint AS changed FROM prks.recordings WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
+"""
+_BARS_SQL: LiteralString = """
+SELECT bars FROM prks.recordings WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
 """
 _MARKS_SQL: LiteralString = """
 SELECT id, at_ms, name, revision FROM prks.time_marks
@@ -90,11 +93,11 @@ class TooManyMarks(Exception):
 
 
 class MarkChanged(Exception):
-    """The mark is not the one that the client changed; ``now`` is what it is, or None when it is gone."""
+    """The mark is not the one that the client changed; ``recording`` is :func:`state`, where it is or is gone."""
 
-    def __init__(self, now: Optional[dict[str, Any]]) -> None:
+    def __init__(self, recording: dict[str, Any]) -> None:
         super().__init__("the mark changed")
-        self.now = now
+        self.recording = recording
 
 
 def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[dict[str, Any]]:
@@ -102,17 +105,14 @@ def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[dict[str, 
     media_format = core["media_format"]
     if media_format is None:
         return None
-    asset = {"asset_id": core["primary_asset_id"]}
-    known = scope.execute(_KNOWN_SQL, asset).fetchone()
+    bars = scope.execute(_BARS_SQL, {"asset_id": core["primary_asset_id"]}).fetchone()
     return {
         "url": asset_content_url(core["primary_asset_id"], core["content_sha256"]),
         "format": media_format,
         "content_type": media_files.CONTENT_TYPES[media_format],
         "byte_size": int(core["byte_size"]),
-        "duration_ms": known["duration_ms"] if known else None,
-        "bars": list(bytes(known["bars"])) if known and known["bars"] is not None else None,
-        "changed": known["changed"] if known else 0,
-        "marks": [dict(row) for row in scope.execute(_MARKS_SQL, asset)],
+        "bars": list(bytes(bars["bars"])) if bars and bars["bars"] is not None else None,
+        **state(scope, core["primary_asset_id"]),
     }
 
 
@@ -129,25 +129,32 @@ def _hold(scope: LibraryScope, asset_id: str) -> str:
     return str(row["work_id"])
 
 
-def _stamp(scope: LibraryScope, asset_id: str) -> int:
-    known = scope.execute(_KNOWN_SQL, {"asset_id": asset_id}).fetchone()
-    return known["changed"] if known else 0
+def state(scope: LibraryScope, asset_id: str) -> dict[str, Any]:
+    """What can change of a recording. Every write answers all of it: a page then shows the newest answer, and never
+    puts one mark of an older answer into it."""
+    asset = {"asset_id": asset_id}
+    known = scope.execute(_KNOWN_SQL, asset).fetchone()
+    return {
+        "changed": known["changed"] if known else 0,
+        "duration_ms": known["duration_ms"] if known else None,
+        "marks": [dict(row) for row in scope.execute(_MARKS_SQL, asset)],
+    }
 
 
-def _changed(scope: LibraryScope, work_id: str, asset_id: str) -> int:
+def _changed(scope: LibraryScope, work_id: str, asset_id: str) -> dict[str, Any]:
     scope.execute(_CHANGED_SQL, {"asset_id": asset_id})
     revisions.touch_works(scope, [work_id])
-    return _stamp(scope, asset_id)
+    return state(scope, asset_id)
 
 
-def measure(db: Database, ctx: RequestContext, asset_id: str, duration_ms: Any, bars: Any) -> int:
-    """Keep the length and, when the browser could read it, the loudness of a recording. When it changed."""
+def measure(db: Database, ctx: RequestContext, asset_id: str, duration_ms: Any, bars: Any) -> dict[str, Any]:
+    """Keep the length and, when the browser could read it, the loudness of a recording; its :func:`state`."""
     length = _whole(duration_ms, "duration_ms", 1, TIME_MAX_MS)
     if bars is not None and not (isinstance(bars, list) and 1 <= len(bars) <= BARS_MAX):
         raise Invalid(f"bars must be a list of 1 to {BARS_MAX} numbers.")
     shape = None if bars is None else bytes(_whole(bar, "A bar", 0, 255) for bar in bars)
 
-    def run(scope: LibraryScope) -> int:
+    def run(scope: LibraryScope) -> dict[str, Any]:
         work_id = _hold(scope, asset_id)
         scope.execute(_MEASURE_SQL, {"asset_id": asset_id, "duration_ms": length, "bars": shape})
         return _changed(scope, work_id, asset_id)
@@ -166,7 +173,7 @@ def put_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, at_
              revision: Any) -> dict[str, Any]:
     """Make the mark, or change the one that is at ``revision``; ``revision`` is None for a new mark.
 
-    The answer has the mark, and ``changed`` of the recording."""
+    The answer is :func:`state`."""
     if not is_distributed(mark_id, MARK_PREFIX):
         raise Invalid("The id of a mark is MK- and 32 hexadecimal digits.")
     values = {"asset_id": asset_id, "mark_id": mark_id, "at_ms": _whole(at_ms, "at_ms", 0, TIME_MAX_MS),
@@ -177,33 +184,33 @@ def put_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, at_
         work_id = _hold(scope, asset_id)
         now = scope.execute(_MARK_SQL, values).fetchone()
         if now is not None and (now["at_ms"], now["name"]) == (values["at_ms"], values["name"]):
-            return {"mark": dict(now), "changed": _stamp(scope, asset_id)}
+            return state(scope, asset_id)
         if (None if now is None else now["revision"]) != base:
-            raise MarkChanged(None if now is None else dict(now))
+            raise MarkChanged(state(scope, asset_id))
         if now is None and not request_outcomes.first_time(scope, ctx, mark_id):
-            raise MarkChanged(None)
+            raise MarkChanged(state(scope, asset_id))
         kept = scope.execute(_ADD_MARK_SQL if now is None else _CHANGE_MARK_SQL, values).fetchone()
         if kept is None:
             if len(scope.execute(_MARKS_SQL, values).fetchall()) >= MARKS_MAX:
                 raise TooManyMarks
             # Another file has a mark with this id.
-            raise MarkChanged(None)
-        return {"mark": dict(kept), "changed": _changed(scope, work_id, asset_id)}
+            raise MarkChanged(state(scope, asset_id))
+        return _changed(scope, work_id, asset_id)
 
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
 
-def delete_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, revision: int) -> int:
-    """Delete the mark that is at ``revision``. One that is gone already changes nothing. When the recording changed."""
+def delete_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, revision: int) -> dict[str, Any]:
+    """Delete the mark that is at ``revision``; one that is gone already changes nothing. The answer is :func:`state`."""
 
-    def run(scope: LibraryScope) -> int:
+    def run(scope: LibraryScope) -> dict[str, Any]:
         work_id = _hold(scope, asset_id)
         values = {"asset_id": asset_id, "mark_id": mark_id}
         now = scope.execute(_MARK_SQL, values).fetchone()
         if now is None:
-            return _stamp(scope, asset_id)
+            return state(scope, asset_id)
         if now["revision"] != revision:
-            raise MarkChanged(dict(now))
+            raise MarkChanged(state(scope, asset_id))
         scope.execute(_DELETE_MARK_SQL, values)
         return _changed(scope, work_id, asset_id)
 

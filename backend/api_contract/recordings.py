@@ -20,7 +20,17 @@ class TimeMark(BaseModel):
     revision: int = Field(..., ge=1)
 
 
-class Recording(BaseModel):
+class RecordingState(BaseModel):
+    """What can change of a recording. A client shows the state with the highest ``changed`` that it got."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    changed: int = Field(description="When the measures or the marks changed last. 0 before the first change.")
+    duration_ms: Optional[int] = Field(description="Null until a browser has measured the file.")
+    marks: list[TimeMark] = Field(description="In the order of their times.")
+
+
+class Recording(RecordingState):
     """The sound file of a Work, and what PRKS knows of it."""
 
     model_config = ConfigDict(extra="forbid")
@@ -29,12 +39,8 @@ class Recording(BaseModel):
     format: MediaFormat
     content_type: str
     byte_size: int
-    duration_ms: Optional[int] = Field(description="Null until a browser has measured the file.")
     bars: Optional[list[int]] = Field(
         description="The loudness of equal parts of the recording, 0 to 255 each. Null when no browser could read it.")
-    marks: list[TimeMark] = Field(description="In the order of their times.")
-    changed: int = Field(description="When its measures or marks changed last. Of two answers, the one with the higher "
-                                     "number is newer. 0 before the first change.")
 
 
 class RecordingMeasureRequest(BaseModel):
@@ -52,21 +58,11 @@ class TimeMarkRequest(BaseModel):
     revision: Optional[int] = Field(None, ge=1, description="The revision that the client changed; null for a new mark.")
 
 
-class RecordingKept(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    changed: int = Field(description="`changed` of the recording, as it is now.")
-
-
-class TimeMarkKept(RecordingKept):
-    mark: TimeMark
-
-
 class TimeMarkConflict(BaseModel):
-    """The mark was not kept. After ``MARK_CHANGED``, ``mark`` is what it is now, or null when it is gone."""
+    """The mark was not kept. ``recording`` has the marks as they are after ``MARK_CHANGED``, and is null otherwise."""
 
     model_config = ConfigDict(extra="forbid")
 
     error: str
     code: Literal["MARK_CHANGED", "TOO_MANY_MARKS"]
-    mark: Optional[TimeMark]
+    recording: Optional[RecordingState]

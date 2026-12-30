@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import type { Recording, TimeMark } from '../../api/recordings'
+import type { Recording, RecordingState } from '../../api/recordings'
 import type { ReadingPlace } from '../../api/generated/openapi'
 
 export interface WorkSound {
@@ -25,17 +25,8 @@ export function soundOfWork(work: Record<string, unknown>): WorkSound | null {
   return { workId: String(work.id ?? ''), assetId, recording, left: (work.reading_place as ReadingPlace | null | undefined) ?? null }
 }
 
-/** After every change that the server kept: `changed` is from its answer. */
-export function recordingChanged({ workId, recording }: Pick<WorkSound, 'workId' | 'recording'>, changed: number): void {
-  recording.changed = Math.max(recording.changed, changed)
+/** What a write answered, also a refused one. A later change can be shown already. */
+export function takeState({ workId, recording }: Pick<WorkSound, 'workId' | 'recording'>, state: RecordingState): void {
+  if (state.changed >= recording.changed) Object.assign(recording, state)
   window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
-}
-
-export function putMark(recording: Recording, mark: TimeMark): void {
-  recording.marks = [...recording.marks.filter((one) => one.id !== mark.id), mark]
-    .sort((one, other) => one.at_ms - other.at_ms || (one.id < other.id ? -1 : 1))
-}
-
-export function dropMark(recording: Recording, id: string): void {
-  recording.marks = recording.marks.filter((one) => one.id !== id)
 }
