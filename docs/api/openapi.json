@@ -18220,6 +18220,166 @@
         ]
       }
     },
+    "/api/works/{work_id}/pdf-copy": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "downloadPdfCopy",
+        "summary": "A copy of a Work's PDF that carries the Work's details",
+        "tags": [
+          "works"
+        ],
+        "description": "The title, authors, abstract and tags go into the document information and the XMP packet; the date, journal, volume, issue, pages, DOI and publisher only into the XMP packet, because the document information has no field for them. The stored files do not change.",
+        "parameters": [
+          {
+            "name": "tags",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "include"
+              ]
+            },
+            "description": "`include` writes the Tags too. Without it the copy never names them."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              },
+              "Content-Length": {
+                "description": "The bytes in this answer.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work, or it has no stored PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file is signed, protected or not readable, so no copy was made (PDF_COPY_SIGNED, PDF_COPY_PROTECTED, PDF_COPY_UNREADABLE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/pdf-details": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getPdfDetails",
+        "summary": "The details that a copy of a Work's PDF would carry",
+        "tags": [
+          "works"
+        ],
+        "responses": {
+          "200": {
+            "description": "The details, as they are written. An empty value is not written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work, or it has no stored PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/works/{work_id}/pdf-materialization": {
       "parameters": [
         {
@@ -18256,6 +18416,83 @@
           },
           "404": {
             "description": "No Work with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/pdf-original": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "downloadPdfOriginal",
+        "summary": "A Work's PDF as it was uploaded",
+        "tags": [
+          "works"
+        ],
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              },
+              "Content-Length": {
+                "description": "The bytes in this answer.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work, or it has no stored PDF.",
             "content": {
               "application/json": {
                 "schema": {
@@ -26466,6 +26703,77 @@
           "contents",
           "pageIndex",
           "color"
+        ],
+        "type": "object"
+      },
+      "PdfDetails": {
+        "additionalProperties": false,
+        "description": "What a copy of the Work's PDF would say about it; \"\" or [] for a detail that it does not write.",
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
+          "abstract": {
+            "title": "Abstract",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "date": {
+            "description": "A year, a year and month, or a full date.",
+            "title": "Date",
+            "type": "string"
+          },
+          "journal": {
+            "title": "Journal",
+            "type": "string"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "string"
+          },
+          "issue": {
+            "title": "Issue",
+            "type": "string"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "string"
+          },
+          "publisher": {
+            "title": "Publisher",
+            "type": "string"
+          },
+          "doi": {
+            "title": "Doi",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "authors",
+          "abstract",
+          "tags",
+          "date",
+          "journal",
+          "volume",
+          "issue",
+          "pages",
+          "publisher",
+          "doi"
         ],
         "type": "object"
       },

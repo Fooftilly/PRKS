@@ -85,6 +85,9 @@ ROWS: tuple[Row, ...] = (
     Row("works", READ, "GET", "/api/works/{work}"),
     Row("works", EDIT, "PATCH", "/api/works/{work}", {"title": "Renamed by the matrix"}),
     Row("pdfs", READ, "GET", "/api/assets/{asset}/content"),  # streams a managed file
+    Row("pdfs", READ, "GET", "/api/works/{work}/pdf-copy", allowed=(409,)),  # the matrix file is no readable PDF
+    Row("pdfs", READ, "GET", "/api/works/{work}/pdf-details"),
+    Row("pdfs", READ, "GET", "/api/works/{work}/pdf-original"),
     Row("thumbnails", READ, "GET", "/api/works/{work}/thumbnail", allowed=(404,)),  # no PDF page to render
     Row("research_graph", READ, "GET", "/api/research-graph"),
     Row("research_notes", EDIT, "PATCH", "/api/works/{work}", {"text_content": "A note from the matrix {unique}"},
