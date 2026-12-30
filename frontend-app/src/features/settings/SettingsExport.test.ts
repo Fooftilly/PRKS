@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CitationExportError, exportCitations } from '../citations/export'
-import { citationsBridge } from '../citations/session'
+import { settleBibtexProfile } from '../citations/bibtex-profile'
 import { CITATION_STYLE_EVENT, resetImportedStylesForTests } from '../citations/styles'
 import { openSettingsToLastCategory, settingsActiveCategory } from './navigation'
 import SettingsExport from './SettingsExport.vue'
@@ -309,7 +309,7 @@ describe('SettingsExport BibTeX toggles', () => {
     await wrapper.get('[data-bibtex-field="doi"]').trigger('click')
     wrapper.unmount()
     let settled: boolean | null = null
-    void citationsBridge().settleBibtexProfile().then((ok) => { settled = ok })
+    void settleBibtexProfile().then((ok) => { settled = ok })
     await flushPromises()
     expect(held).toHaveLength(1)
     expect(settled).toBeNull()

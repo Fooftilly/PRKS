@@ -83,8 +83,8 @@ Every crossing in this file has one of these decisions:
   durable queue, the PDF and EasyMDE runtimes, or a shared rule like icons,
   dates or comboboxes. It is not a classic renderer kept alive for a surface
   that Vue already paints.
-- **MOVE**: the dialogs marked MOVED in the dialog inventory are done. The one
-  open MOVE is the bulk edit sheet for selected Works (#1325).
+- **MOVE**: the dialogs marked MOVED in the dialog inventory are done. No
+  MOVE is open.
 - **RETIRE**: everything under "Retired by the final audit" and in "Shell
   chrome" is gone. Rule for a future crossing: a Vue publication with no
   classic reader is dead, and it is removed rather than kept.
@@ -308,7 +308,7 @@ Every live dialog and dialog-like surface, with its owner and its decision.
 | Research link picker (`#prks-research-picker`) | `works.js` | KEEP: it lives inside the Research Notes editor (EasyMDE) runtime, which #1033 keeps. |
 | Sign in (`sign-in.js`) | classic | KEEP: it must work before the Vue bundle and without a session. |
 | Folder hierarchy panel, workspace overview | `folder-hierarchy-nav.js`, `workspace-overview.js` | KEEP: navigation popovers in the shell, not forms. |
-| Bulk edit sheet for selected Works (`#prks-bulk-sheet`) | `work-selection.js` | DEFERRED to #1325. |
+| Bulk edit sheet for selected Works (`#prks-bulk-sheet`) | `features/work-selection` (`SelectionBar.vue`, `BulkSheet.vue`) | MOVED (#1325). `work-selection.js` keeps which files are selected, the keys and the save, and shows them with `prksShowWorkSelection`. |
 
 ## Retired by the final audit
 

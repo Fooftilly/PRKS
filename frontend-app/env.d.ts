@@ -518,18 +518,29 @@ interface PrksClassicGlobals {
   /** The URL when a Work thumbnail may load from it, else ''. */
   prksSafeWorkThumbSrc?: (raw: string) => string
   prksWorkSelectionIsActive?: () => boolean
-  prksWorkSelectionExit?: () => void
   prksWorkSelectionGetIds?: () => string[]
-  /** Saves a change of several files, tells it with Undo and ends Select mode. `names`: what the message calls the target. */
-  prksWorkSelectionSubmitPayload?: (
-    payload: { work_ids: readonly string[]; action: 'move_folder'; folder_id: string },
-    names?: { folder?: string },
-  ) => Promise<{ ok: boolean; stale: boolean; error?: string } | undefined>
   prksWorkspaceSplitFits?: () => boolean
   prksWorkspaceNavigate?: (hash: string, options: { target: 'new-tab' | 'tile'; activate?: boolean; title?: string; onTab?: (tabId: string) => void }) => Promise<unknown>
   prksWorkSelectionIsSupportedRoute?: (route: unknown) => boolean
   prksWorkSelectionEnter?: () => void
   prksWorkSelectionToggle?: (workId: string) => void
+  prksWorkSelectionExit?: () => void
+  prksWorkSelectionSelectAllVisible?: () => void
+  prksWorkSelectionClear?: () => void
+  prksWorkSelectionOpenSheet?: (kind: import('./src/features/work-selection/selection').SheetKind) => void
+  prksWorkSelectionCloseSheet?: () => void
+  /** The files of the lists on the page, by id. */
+  prksWorkSelectionFiles?: () => ReadonlyMap<string, import('./src/features/work-selection/selection').SelectionFile>
+  prksWorkSelectionDrop?: (ids: readonly string[]) => void
+  /** Saves a change of several files, tells it with Undo and ends Select mode. `names`: what the message calls the target. */
+  prksWorkSelectionSubmitPayload?: (payload: import('./src/features/work-selection/selection').BulkPayload, names?: import('./src/features/work-selection/selection').BulkNames) => Promise<{ ok: boolean; stale: boolean; error?: string } | undefined>
+  prksWorkSelectionSubmitFile?: (save: (file: import('./src/features/work-menu/actions').FileSheet, saved: () => void) => Promise<unknown>) => Promise<void>
+  /** A dialog covers the page, so keys belong to it. */
+  prksWorkSelectionCovered?: () => boolean
+  prksFolderPathLabel?: (id: string, folders: ReadonlyMap<string, object>) => string
+  prksMoveWorkToPlaylist?: (
+    workId: string, playlistId: string, observed: null, still: (() => boolean) | undefined, title: string,
+  ) => Promise<import('./src/features/undo/families').ChangeStep | null>
   /** Opens the Folder or Tags sheet of Select mode for one file, which saves the choice itself. */
   prksWorkSelectionOpenFileSheet?: (file: import('./src/features/work-menu/actions').FileSheet, kind: 'folder' | 'tags') => void
   /** Deletes a file from a list, after a question. False: it stays. */
@@ -1082,6 +1093,8 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** Select mode tells its bar and window what to show. */
+  prksShowWorkSelection?: (view: import('./src/features/work-selection/selection').SelectionView) => void
   /** The highlight colors with their meanings, for the PDF reader (`features/work/highlight-meanings.ts`). */
   prksHighlightMeanings?: import('./src/features/work/highlight-meanings').HighlightChoice
   /** The browser storage names of the account's copy of them, for the sign-out. */

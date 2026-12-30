@@ -3026,7 +3026,7 @@ Three record kinds. Each is one aggregate on the revision its detail carries.
 | `CREATE_PROJECT_LINK` | construction | the link | none |
 | `SET_PROJECT_LINK_FIELDS` | aggregate | the link's role, locator and note | `research_project_links.revision` |
 | `MOVE_PROJECT_LINK` | relationship element | the Passage a link names | none |
-| `DELETE_PROJECT_LINK` | destruction | the identity | none |
+| `DELETE_PROJECT_LINK` | destruction | the identity | none; the Undo of a new link sends its first revision, and a link that changed since stays (`link_kept`) |
 
 The entity types are `project`, `project-question` and `project-link`. A
 question or link operation names its Project as `payload.project_id`. The

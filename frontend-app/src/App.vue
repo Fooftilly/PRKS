@@ -21,6 +21,8 @@
   <WorkspaceShell />
   <AppChrome />
   <WorkMenu />
+  <SelectionBar />
+  <BulkSheet />
   <ChangeMessage />
   <LinkCard />
   <FolderDragLabel />
@@ -43,6 +45,8 @@ import PdfDownloadDialog from './features/pdf-download/PdfDownloadDialog.vue'
 import LinkRecordsDialog from './features/projects/LinkRecordsDialog.vue'
 import PageLabelsDialog from './features/page-labels/PageLabelsDialog.vue'
 import ChangeMessage from './features/undo/ChangeMessage.vue'
+import BulkSheet from './features/work-selection/BulkSheet.vue'
+import SelectionBar from './features/work-selection/SelectionBar.vue'
 import WorkMenu from './features/work-menu/WorkMenu.vue'
 import LinkCard from './features/link-card/LinkCard.vue'
 import FolderDragLabel from './features/folder-drag/FolderDragLabel.vue'
