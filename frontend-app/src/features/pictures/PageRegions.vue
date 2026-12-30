@@ -93,8 +93,19 @@ async function remove(region: PictureRegion): Promise<void> {
 
 // Links of a place
 
+/** The list to choose from is on its way, or open. */
+const picking = ref('')
+async function picked<T>(what: 'link' | 'same', pick: Promise<T>): Promise<T> {
+  picking.value = what
+  try {
+    return await pick
+  } finally {
+    picking.value = ''
+  }
+}
+
 async function addLink(region: PictureRegion): Promise<void> {
-  const target = await pickPlaceTarget(region, props.workId)
+  const target = await picked('link', pickPlaceTarget(region, props.workId))
   if (target) await props.regions.link(region, target)
   void focus(`[data-region-row="${region.id}"] [data-place-link]`)
 }
@@ -102,7 +113,7 @@ async function removeLink(region: PictureRegion, link: PlaceLink): Promise<void>
   if (await props.regions.unlink(region, link)) void focus(`[data-region-row="${region.id}"] [data-place-link]`)
 }
 async function joinPlace(region: PictureRegion): Promise<void> {
-  const other = await pickSamePlace(region)
+  const other = await picked('same', pickSamePlace(region, props.page.regions))
   if (other) await props.regions.same(region, other)
   void focus(`[data-region-row="${region.id}"] [data-place-same]`)
 }
@@ -179,8 +190,8 @@ defineExpose({ focusForm, focusRetry })
               </li>
             </ul>
             <div v-if="editable && region.name && region.id === selected" class="page-regions__actions page-regions__more" data-prks-edit>
-              <PrksButton size="sm" :disabled="busy || locked" data-place-link @click="addLink(region)">{{ t('pictures.place.link') }}</PrksButton>
-              <PrksButton size="sm" :disabled="busy || locked" data-place-same @click="joinPlace(region)">{{ t('pictures.place.same') }}</PrksButton>
+              <PrksButton size="sm" :disabled="busy || locked" :busy="picking === 'link'" data-place-link @click="addLink(region)">{{ t('pictures.place.link') }}</PrksButton>
+              <PrksButton size="sm" :disabled="busy || locked" :busy="picking === 'same'" data-place-same @click="joinPlace(region)">{{ t('pictures.place.same') }}</PrksButton>
               <PrksButton v-if="region.same.length" size="sm" variant="ghost" :disabled="busy || locked" data-place-part @click="partPlace(region)">{{ t('pictures.place.part') }}</PrksButton>
             </div>
           </template>

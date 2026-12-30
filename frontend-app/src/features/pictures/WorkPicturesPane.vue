@@ -473,7 +473,7 @@ onBeforeUnmount(() => {
       <PrksButton size="sm" variant="ghost" @click="marking.cancel()">{{ t('common.action.cancel') }}</PrksButton>
     </div>
     <p class="prks-sr-only" role="status">{{ markSaid }}</p>
-    <div class="work-pictures__body" :class="{ 'work-pictures__body--panel': panel }">
+    <div class="work-pictures__body" :class="{ 'work-pictures__body--panel': panel, 'work-pictures__body--marking': markingOn }">
       <div class="work-pictures__stage">
         <div
           ref="stage" class="work-pictures__view" :class="{ 'work-pictures__view--marking': markingOn, 'work-pictures__view--region': overRegion }" tabindex="0" role="group" data-picture-view
@@ -505,7 +505,8 @@ onBeforeUnmount(() => {
 .work-pictures__note { flex: none; background: var(--surface); margin: 0; padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--border); color: var(--text-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .work-pictures__note--failed { color: var(--text-danger); }
 .work-pictures__marking { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--border); background: var(--surface-selected); }
-.work-pictures__marking :deep(.prks-field) { flex: 0 1 20rem; margin: 0; }
+.work-pictures__marking :deep(.prks-field) { flex: 0 1 28rem; margin: 0; }
+.work-pictures__marking :deep(.prks-choice-group) { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(6.75rem, 1fr)); }
 .work-pictures__marking :deep(.prks-field__label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .work-pictures__hint { flex: 1 1 16rem; margin: 0; font-size: var(--text-sm); }
 .work-pictures__body { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
@@ -523,6 +524,7 @@ onBeforeUnmount(() => {
 @container prks-pdf-pane (max-width: 640px) {
   .work-pictures__body { flex-direction: column; }
   .work-pictures__panel { flex: 0 1 50%; width: 100%; border-inline-start: 0; border-block-start: 1px solid var(--border); }
+  .work-pictures__body--marking > .work-pictures__panel { display: none; }
   .work-pictures__bar { column-gap: var(--space-sm); }
   .work-pictures__word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

@@ -35,7 +35,9 @@ const numbers = computed(() => areas.value.map((region) => {
 /** The body of a pin `width` pixels wide, with its tip at 0 0. */
 const pinPath = (width: number) => {
   const side = width / 2 - 12
-  return ['M0 0L-6 -9H', -side, 'A12 12 0 0 1', -side, '-33H', side, 'A12 12 0 0 1', side, '-9H6Z'].join(' ')
+  if (side < 4) return ['M0 0L', -side - 9, '-13A12 12 0 0 1', -side, '-33H', side, 'A12 12 0 0 1', side + 9, '-13Z'].join(' ')
+  const tip = Math.min(7, side)
+  return ['M0 0L', -tip, '-9H', -side, 'A12 12 0 0 1', -side, '-33H', side, 'A12 12 0 0 1', side, '-9H', tip, 'Z'].join(' ')
 }
 const marks = computed(() => props.pins.map(({ at, label, width, regions }) => ({
   id: regions[0].id, label, path: pinPath(width), place: `translate(${at.x} ${at.y})`,

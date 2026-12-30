@@ -26,8 +26,8 @@ export async function pickPlaceTarget(region: PictureRegion, mapId: string): Pro
 }
 
 /** Asks which place is the same one: its region, or null. The places with the same name come first. */
-export async function pickSamePlace(region: PictureRegion): Promise<string | null> {
-  const held = new Set([region.id, ...region.same.map((one) => one.region_id)])
+export async function pickSamePlace(region: PictureRegion, onPage: readonly PictureRegion[]): Promise<string | null> {
+  const held = new Set([...onPage.map(({ id }) => id), ...region.same.map((one) => one.region_id)])
   let places
   try {
     places = (await readMapPlaces(null)).filter((one) => !held.has(one.region_id))
