@@ -6,6 +6,7 @@ import {
 } from 'reka-ui'
 import { t } from '../../i18n'
 import PrksIcon from '../../components/PrksIcon.vue'
+import LookIcon from '../looks/LookIcon.vue'
 import {
   addElsewhere, addToNewProject, addToPlaylist, addToProject, chosenFiles, placeDetail, readPlaces, recentPlaces, stillChosen,
   type ChosenFile, type Places, type RecentPlace,
@@ -74,7 +75,7 @@ function onClosed(): void {
           :disabled="place.type === 'playlist' && !files.some(({ video }) => video)"
           @select="pending = () => add(place)"
         >
-          <span class="prks-workspace-menu__icon" aria-hidden="true"><PrksIcon :name="place.type === 'project' ? 'folder-kanban' : 'clapperboard'" size="sm" /></span>
+          <span class="prks-workspace-menu__icon" aria-hidden="true"><LookIcon :color="place.look?.color" :symbol="place.look?.symbol" :fallback="place.type === 'project' ? 'folder-kanban' : 'clapperboard'" size="sm" /></span>
           <span class="prks-workspace-menu__label">
             <span class="prks-add-to__name">{{ place.title }}</span>
             <span class="prks-add-to__detail">{{ placeDetail(place, files) }}</span>

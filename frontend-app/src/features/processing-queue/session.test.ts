@@ -138,8 +138,11 @@ describe('Processing queue page', () => {
   })
 
   it('normalizes folders and document types', () => {
-    expect(folderOptions([{ id: 'b', title: 'Beta' }, { id: 'a', title: 'Alpha' }, { title: 'no id' }, null]))
-      .toEqual([{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }])
+    expect(folderOptions([{ id: 'b', title: 'Beta' }, { id: 'a', title: 'Alpha', color: 'blue', symbol: 'map' }, { title: 'no id' }, null]))
+      .toEqual([
+        { value: 'a', label: 'Alpha', look: { color: 'blue', symbol: 'map' } },
+        { value: 'b', label: 'Beta', look: { color: '', symbol: '' } },
+      ])
     expect(docTypeOptions([{ value: 'book', label: 'Book' }, { label: 'x' }])).toEqual([{ value: 'book', label: 'Book' }])
   })
 
@@ -151,7 +154,7 @@ describe('Processing queue page', () => {
       { id: 's-marsh', title: 'Marsh', parent_id: 's' },
       { id: 'w', title: 'West', parent_id: 'w' },
     ]
-    expect(folderOptions(rows)).toEqual([
+    expect(folderOptions(rows)).toMatchObject([
       { value: 'n-marsh', label: 'Marsh', path: 'North' },
       { value: 's-marsh', label: 'Marsh', path: 'North → South' },
       { value: 'n', label: 'North' },

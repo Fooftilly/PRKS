@@ -653,6 +653,9 @@ class NoteMentionsTests(_WorkNotesPage, unittest.TestCase):
         link.wait_for()
         self.assertEqual(section.locator('h3').inner_text(), 'Mentioned in notes')
         self.assertEqual(section.locator('mark').inner_text(), 'the reply')
+        # The page shows the answer before this device has stored it.
+        wait_for_async(page, "async key => !!(await prksOfflinePeekEntity('note-mentions', key))?.mentions.length",
+                       f'work:{server.ids["work_b"]}')
 
         self.offline(page, context)
         page.reload(wait_until='domcontentloaded')
@@ -2451,7 +2454,7 @@ class EditorRecoveryDiagnosticsTests(_RecoveryPage, unittest.TestCase):
             notes.locator('[data-prks-role="editor-recovery-diag-download"]').click()
         with open(download.value.path(), encoding='utf-8') as fh:
             self.assertEqual(fh.read(), text)
-        self.assertTrue(download.value.suggested_filename.startswith('prks-recovered-research-notes-'))
+        self.assertTrue(download.value.suggested_filename.startswith('prks-recovered-file-notes-'))
         # Reading changed nothing, and the server was never asked about the Work.
         self.assertEqual(sorted(self.all_records(tab)), ['work-private-note:' + work, 'work-research-note:' + work])
         self.assertEqual(probes, [])

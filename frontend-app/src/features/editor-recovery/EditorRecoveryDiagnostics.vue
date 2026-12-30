@@ -242,7 +242,7 @@ async function downloadText(row: Row): Promise<void> {
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = downloadName(rowKind(row), rowEntityId(row), rowTime(row) ?? Date.now())
+    link.download = downloadName(rowKind(row), rowEntityType(row), rowEntityId(row), rowTime(row) ?? Date.now())
     link.hidden = true
     document.body.appendChild(link)
     link.click()

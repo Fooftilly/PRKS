@@ -4999,6 +4999,11 @@ export interface components {
         };
         /** @description A Folder row. */
         Folder: {
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "" | "violet" | "green" | "orange" | "slate" | "crimson" | "blue" | "olive" | "purple";
             /** Created At */
             created_at: string;
             /** Description */
@@ -5009,6 +5014,11 @@ export interface components {
             parent_id: string | null;
             /** Private Notes */
             private_notes: string | null;
+            /**
+             * Symbol
+             * @enum {string}
+             */
+            symbol: "" | "archive" | "atom" | "book-open" | "brain" | "calculator" | "camera" | "code" | "coins" | "dna" | "feather" | "flask-conical" | "globe" | "graduation-cap" | "heart" | "landmark" | "leaf" | "lightbulb" | "map" | "message-square" | "mic" | "microscope" | "music" | "pen-line" | "scale";
             /** Title */
             title: string;
             /** Updated At */
@@ -5018,6 +5028,11 @@ export interface components {
         FolderCard: {
             /** Child Count */
             child_count: number;
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "" | "violet" | "green" | "orange" | "slate" | "crimson" | "blue" | "olive" | "purple";
             /** Created At */
             created_at: string;
             /** Description */
@@ -5028,6 +5043,11 @@ export interface components {
             parent_id: string | null;
             /** Private Notes */
             private_notes: string | null;
+            /**
+             * Symbol
+             * @enum {string}
+             */
+            symbol: "" | "archive" | "atom" | "book-open" | "brain" | "calculator" | "camera" | "code" | "coins" | "dna" | "feather" | "flask-conical" | "globe" | "graduation-cap" | "heart" | "landmark" | "leaf" | "lightbulb" | "map" | "message-square" | "mic" | "microscope" | "music" | "pen-line" | "scale";
             /** Title */
             title: string;
             /** Updated At */
@@ -5038,12 +5058,22 @@ export interface components {
         FolderChild: {
             /** Child Count */
             child_count: number;
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "" | "violet" | "green" | "orange" | "slate" | "crimson" | "blue" | "olive" | "purple";
             /** Description */
             description: string | null;
             /** Id */
             id: string;
             /** Parent Id */
             parent_id: string | null;
+            /**
+             * Symbol
+             * @enum {string}
+             */
+            symbol: "" | "archive" | "atom" | "book-open" | "brain" | "calculator" | "camera" | "code" | "coins" | "dna" | "feather" | "flask-conical" | "globe" | "graduation-cap" | "heart" | "landmark" | "leaf" | "lightbulb" | "map" | "message-square" | "mic" | "microscope" | "music" | "pen-line" | "scale";
             /** Title */
             title: string;
             /** Work Count */
@@ -5070,6 +5100,11 @@ export interface components {
         FolderDetail: {
             /** Children */
             children: components["schemas"]["FolderChild"][];
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "" | "violet" | "green" | "orange" | "slate" | "crimson" | "blue" | "olive" | "purple";
             /** Created At */
             created_at: string;
             /** Description */
@@ -5081,6 +5116,11 @@ export interface components {
             parent_id: string | null;
             /** Private Notes */
             private_notes: string | null;
+            /**
+             * Symbol
+             * @enum {string}
+             */
+            symbol: "" | "archive" | "atom" | "book-open" | "brain" | "calculator" | "camera" | "code" | "coins" | "dna" | "feather" | "flask-conical" | "globe" | "graduation-cap" | "heart" | "landmark" | "leaf" | "lightbulb" | "map" | "message-square" | "mic" | "microscope" | "music" | "pen-line" | "scale";
             /** Tags */
             tags: components["schemas"]["WorkTag"][];
             /** Title */
@@ -5091,19 +5131,36 @@ export interface components {
             works: components["schemas"]["WorkSummary"][];
         };
         FolderFieldRevisions: {
+            color: components["schemas"]["Revision"];
             description: components["schemas"]["Revision"];
             parent_id: components["schemas"]["Revision"];
             private_notes: components["schemas"]["Revision"];
+            symbol: components["schemas"]["Revision"];
             title: components["schemas"]["Revision"];
         };
         FolderParent: {
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "" | "violet" | "green" | "orange" | "slate" | "crimson" | "blue" | "olive" | "purple";
             /** Id */
             id: string;
+            /**
+             * Symbol
+             * @enum {string}
+             */
+            symbol: "" | "archive" | "atom" | "book-open" | "brain" | "calculator" | "camera" | "code" | "coins" | "dna" | "feather" | "flask-conical" | "globe" | "graduation-cap" | "heart" | "landmark" | "leaf" | "lightbulb" | "map" | "message-square" | "mic" | "microscope" | "music" | "pen-line" | "scale";
             /** Title */
             title: string;
         };
         /** @description The fields to change; a field left out stays. */
         FolderPatch: {
+            /**
+             * Color
+             * @description A name of the palette; null or empty: none (domain-checked).
+             */
+            color?: string | null;
             /** Description */
             description?: string | null;
             /**
@@ -5113,6 +5170,11 @@ export interface components {
             parent_id?: string | null;
             /** Private Notes */
             private_notes?: string | null;
+            /**
+             * Symbol
+             * @description A name of the symbols; null or empty: none (domain-checked).
+             */
+            symbol?: string | null;
             /** Title */
             title?: string | null;
         };
@@ -8552,6 +8614,11 @@ export interface components {
         };
         /** @description ``GET /api/projects/{id}``, and the answer of every write to the Project except a question create. */
         ProjectDetail: {
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "" | "violet" | "green" | "orange" | "slate" | "crimson" | "blue" | "olive" | "purple";
             /** Created At */
             created_at: string;
             /** Description */
@@ -8576,6 +8643,11 @@ export interface components {
              * @enum {string}
              */
             state: "active" | "paused" | "completed" | "archived";
+            /**
+             * Symbol
+             * @enum {string}
+             */
+            symbol: "" | "archive" | "atom" | "book-open" | "brain" | "calculator" | "camera" | "code" | "coins" | "dna" | "feather" | "flask-conical" | "globe" | "graduation-cap" | "heart" | "landmark" | "leaf" | "lightbulb" | "map" | "message-square" | "mic" | "microscope" | "music" | "pen-line" | "scale";
             /** Title */
             title: string;
             /** Updated At */
@@ -8761,6 +8833,11 @@ export interface components {
         };
         /** @description One row of ``GET /api/projects``. */
         ProjectSummary: {
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "" | "violet" | "green" | "orange" | "slate" | "crimson" | "blue" | "olive" | "purple";
             /** Created At */
             created_at: string;
             /** Id */
@@ -8791,6 +8868,11 @@ export interface components {
              * @enum {string}
              */
             state: "active" | "paused" | "completed" | "archived";
+            /**
+             * Symbol
+             * @enum {string}
+             */
+            symbol: "" | "archive" | "atom" | "book-open" | "brain" | "calculator" | "camera" | "code" | "coins" | "dna" | "feather" | "flask-conical" | "globe" | "graduation-cap" | "heart" | "landmark" | "leaf" | "lightbulb" | "map" | "message-square" | "mic" | "microscope" | "music" | "pen-line" | "scale";
             /** Title */
             title: string;
             /** Updated At */
@@ -8800,6 +8882,11 @@ export interface components {
         ProjectUpdateRequest: {
             /** Base Revision */
             base_revision: number;
+            /**
+             * Color
+             * @description A name of the palette; empty: none (domain-checked).
+             */
+            color?: string;
             /** Description */
             description?: string;
             /** Purpose */
@@ -8808,6 +8895,11 @@ export interface components {
             scope?: string;
             /** State */
             state?: string;
+            /**
+             * Symbol
+             * @description A name of the symbols; empty: none (domain-checked).
+             */
+            symbol?: string;
             /** Title */
             title?: string;
         };

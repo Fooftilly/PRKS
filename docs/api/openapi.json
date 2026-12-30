@@ -24420,6 +24420,52 @@
             ],
             "title": "Parent Id"
           },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -24435,6 +24481,8 @@
           "description",
           "private_notes",
           "parent_id",
+          "color",
+          "symbol",
           "created_at",
           "updated_at"
         ],
@@ -24485,6 +24533,52 @@
             ],
             "title": "Parent Id"
           },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -24508,6 +24602,8 @@
           "description",
           "private_notes",
           "parent_id",
+          "color",
+          "symbol",
           "created_at",
           "updated_at",
           "work_count",
@@ -24548,6 +24644,52 @@
             ],
             "title": "Description"
           },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
           "work_count": {
             "title": "Work Count",
             "type": "integer"
@@ -24562,6 +24704,8 @@
           "title",
           "parent_id",
           "description",
+          "color",
+          "symbol",
           "work_count",
           "child_count"
         ],
@@ -24639,6 +24783,52 @@
             ],
             "title": "Parent Id"
           },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -24685,6 +24875,8 @@
           "description",
           "private_notes",
           "parent_id",
+          "color",
+          "symbol",
           "created_at",
           "updated_at",
           "children",
@@ -24697,6 +24889,9 @@
       "FolderFieldRevisions": {
         "additionalProperties": false,
         "properties": {
+          "color": {
+            "$ref": "#/components/schemas/Revision"
+          },
           "description": {
             "$ref": "#/components/schemas/Revision"
           },
@@ -24706,14 +24901,19 @@
           "private_notes": {
             "$ref": "#/components/schemas/Revision"
           },
+          "symbol": {
+            "$ref": "#/components/schemas/Revision"
+          },
           "title": {
             "$ref": "#/components/schemas/Revision"
           }
         },
         "required": [
+          "color",
           "description",
           "parent_id",
           "private_notes",
+          "symbol",
           "title"
         ],
         "type": "object"
@@ -24728,11 +24928,59 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
           }
         },
         "required": [
           "id",
-          "title"
+          "title",
+          "color",
+          "symbol"
         ],
         "type": "object"
       },
@@ -24783,6 +25031,30 @@
             ],
             "description": "Null: a root Folder.",
             "title": "Parent Id"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A name of the palette; null or empty: none (domain-checked).",
+            "title": "Color"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A name of the symbols; null or empty: none (domain-checked).",
+            "title": "Symbol"
           }
         },
         "type": "object"
@@ -34155,6 +34427,52 @@
             "title": "State",
             "type": "string"
           },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
           "revision": {
             "description": "Advanced by every change of this record's own fields; an edit sends it back as `base_revision`.",
             "minimum": 0,
@@ -34191,6 +34509,8 @@
           "description",
           "scope",
           "state",
+          "color",
+          "symbol",
           "revision",
           "created_at",
           "updated_at",
@@ -34634,6 +34954,52 @@
             "title": "State",
             "type": "string"
           },
+          "color": {
+            "enum": [
+              "",
+              "violet",
+              "green",
+              "orange",
+              "slate",
+              "crimson",
+              "blue",
+              "olive",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "",
+              "archive",
+              "atom",
+              "book-open",
+              "brain",
+              "calculator",
+              "camera",
+              "code",
+              "coins",
+              "dna",
+              "feather",
+              "flask-conical",
+              "globe",
+              "graduation-cap",
+              "heart",
+              "landmark",
+              "leaf",
+              "lightbulb",
+              "map",
+              "message-square",
+              "mic",
+              "microscope",
+              "music",
+              "pen-line",
+              "scale"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
           "revision": {
             "description": "Advanced by every change of this record's own fields; an edit sends it back as `base_revision`.",
             "minimum": 0,
@@ -34676,6 +35042,8 @@
           "title",
           "purpose",
           "state",
+          "color",
+          "symbol",
           "revision",
           "question_count",
           "open_question_count",
@@ -34712,6 +35080,16 @@
           },
           "state": {
             "title": "State",
+            "type": "string"
+          },
+          "color": {
+            "description": "A name of the palette; empty: none (domain-checked).",
+            "title": "Color",
+            "type": "string"
+          },
+          "symbol": {
+            "description": "A name of the symbols; empty: none (domain-checked).",
+            "title": "Symbol",
             "type": "string"
           }
         },

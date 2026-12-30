@@ -10,6 +10,7 @@ export interface NoteEditor {
   codemirror: {
     getValue(): string
     getCursor(): Position
+    getRange(from: Position, to: Position): string
     getTokenAt(position: Position, precise: boolean): { type: string | null }
     getScrollInfo(): { top: number; left: number; clientHeight: number }
     posFromIndex(offset: number): Position

@@ -52,6 +52,7 @@
             route: tab.route,
             title: tab.title,
             icon: tab.icon,
+            color: tab.color || '',
             history: tab.history.slice(),
             historyIndex: tab.historyIndex,
             titleRouteGen: tab.titleRouteGen,
@@ -264,6 +265,12 @@
             return visualTiled() && root.containsTab(state.secondaryTree, tabId);
         }
 
+        /** Whether navigateTile can put a new file on the screen without another pane or a hint in its place. */
+        function canAddPane() {
+            if (narrowFallback) return false;
+            return !state.secondaryTree || (!!defaultSplitTargetLeafId() && !paneCapReached());
+        }
+
         function paneCapReached() {
             return workspaceModelApi.secondaryLeafCapReached(state.secondaryTree);
         }
@@ -330,6 +337,7 @@
             tab.title = routeLoadingTitle(hash);
             tab.titleBuiltIn = 'loading';
             tab.icon = routeTabIcon(hash);
+            tab.color = '';
             tab.surface = null;
             tab.titleRouteGen = null;
         }
@@ -372,6 +380,7 @@
                 title: title,
                 titleBuiltIn: titleBuiltIn,
                 icon: icon || routeTabIcon(route),
+                color: record && typeof record.color === 'string' && /^[a-z]{1,20}$/.test(record.color) ? record.color : '',
                 surface: (record && record.surface) || null,
                 history: [route],
                 historyIndex: 0,
@@ -908,6 +917,7 @@
             tab.title = planned.title;
             tab.titleBuiltIn = 'loading';
             tab.icon = planned.icon;
+            tab.color = '';
             tab.surface = null;
             tab.history = planned.history;
             tab.historyIndex = planned.historyIndex;
@@ -2303,6 +2313,25 @@
             return changed;
         }
 
+        /** The own symbol and color of each record of `rows`, on every tab that shows it at `prefix` and its id. */
+        function lookRecords(prefix, rows) {
+            let changed = false;
+            state.tabs.forEach(function (tab) {
+                if (!tab.route.startsWith(prefix)) return;
+                // The query of a Project route names a place on the page.
+                const route = tab.route.split('?')[0];
+                const row = rows.find(row => row && prefix + encodeURIComponent(row.id) === route);
+                if (!row) return;
+                const icon = row.symbol || routeTabIcon(tab.route);
+                const color = row.color || '';
+                if (tab.icon === icon && (tab.color || '') === color) return;
+                tab.icon = icon;
+                tab.color = color;
+                changed = true;
+            });
+            if (changed) paint();
+        }
+
         /** Repaints built-in tab titles in the active language. Record titles stay. */
         function retitleBuiltIn() {
             let changed = false;
@@ -2555,6 +2584,7 @@
             focusTab: focusTab,
             makeMain: makeMain,
             tileTab: tileTab,
+            canAddPane: canAddPane,
             splitLeaf: splitLeafAction,
             hideLeaf: hideLeaf,
             movePane: movePane,
@@ -2570,6 +2600,7 @@
             setResolvedTitleForTab: setResolvedTitleForTab,
             retitleBuiltIn: retitleBuiltIn,
             retitleRecord: retitleRecord,
+            lookRecords: lookRecords,
             getMainSplitRatio: getMainSplitRatio,
             setMainSplitRatio: setMainSplitRatio,
             resetMainSplitRatio: resetMainSplitRatio,
@@ -2975,6 +3006,11 @@
         return !(typeof root.matchMedia === 'function' && root.matchMedia('(max-width: 720px)').matches);
     }
 
+    /** Whether a file can open beside the others now, with the panes that there are. */
+    function prksWorkspacePaneFits() {
+        return !!production && prksWorkspaceSplitFits() && production.canAddPane();
+    }
+
     function updateTabOverflow() {
         if (typeof document === 'undefined') return;
         const list = document.getElementById('prks-workspace-tabs');
@@ -3300,7 +3336,7 @@
     function handleNavEvent(e) {
         if (!e || !e.target || !e.target.closest) return;
         if (isPdfWikiLink(e.target)) return;
-        const intent = prksWorkspaceNavigationIntent(e);
+        let intent = prksWorkspaceNavigationIntent(e);
         if (intent === 'ignore') return;
         const navEl = e.target.closest('[data-prks-route], a[href]');
         if (!navEl) return;
@@ -3334,6 +3370,10 @@
         e.stopPropagation();
         const ownerTabId = ownerTabIdFromEvent(e);
         const title = navEl.getAttribute('data-prks-record-title') || undefined;
+        // A place in a file shows in the pane that has the file, else beside the note.
+        const place = intent === 'current' && navEl.hasAttribute('data-prks-place') ? root.prksFollowPlaceLink?.(navEl, ownerTabId) : null;
+        if (place === 'shown') return;
+        if (place === 'beside') intent = 'tile';
         if (intent === 'background') {
             void prksWorkspaceNavigate(hash, { target: 'new-tab', activate: false, title: title }).then(function (tab) {
                 if (tab) root.prksExpectPlaceOfLink?.(navEl, tab.id, true);
@@ -3683,6 +3723,10 @@
         return production.setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn, surface);
     }
 
+    function prksWorkspaceLookRecords(prefix, rows) {
+        if (production && Array.isArray(rows)) production.lookRecords(prefix, rows);
+    }
+
     function prksWorkspaceRetitleRecord(hash, title) {
         return !!production && production.retitleRecord(hash, title);
     }
@@ -3797,6 +3841,7 @@
         prksWorkspaceCanReopenTab: prksWorkspaceCanReopenTab,
         prksWorkspaceReopenTab: prksWorkspaceReopenTab,
         prksWorkspaceSplitFits: prksWorkspaceSplitFits,
+        prksWorkspacePaneFits: prksWorkspacePaneFits,
         prksWorkspaceCloseOtherTabs: prksWorkspaceCloseOtherTabs,
         prksWorkspaceCloseTabsToTheRight: prksWorkspaceCloseTabsToTheRight,
         prksWorkspaceRestoreFocus: prksWorkspaceRestoreFocus,
@@ -3825,6 +3870,7 @@
         prksWorkspaceSetResolvedTitle: prksWorkspaceSetResolvedTitle,
         prksWorkspaceSetResolvedTitleForTab: prksWorkspaceSetResolvedTitleForTab,
         prksWorkspaceRetitleRecord: prksWorkspaceRetitleRecord,
+        prksWorkspaceLookRecords: prksWorkspaceLookRecords,
         prksWorkspaceGetSplitRatio: prksWorkspaceGetSplitRatio,
         prksWorkspaceSetMainSplitRatio: prksWorkspaceSetMainSplitRatio,
         prksWorkspaceResetMainSplitRatio: prksWorkspaceResetMainSplitRatio,

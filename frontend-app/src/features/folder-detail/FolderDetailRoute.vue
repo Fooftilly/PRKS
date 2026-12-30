@@ -8,6 +8,8 @@ import PrksWorkList from '../../components/PrksWorkList.vue'
 import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { useWorkSort } from '../../components/work-sort'
 import { formatters, t } from '../../i18n'
+import { openFolderLook } from '../looks/folder-look'
+import { lookOf } from '../looks/looks'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardId, workCardThumbOptions, workCardMatchesFilter, type PrksWorkCardWork } from '../../components/work-card'
 import { openAnnotatedBibliography } from '../annotated-bibliography/opening'
@@ -40,11 +42,23 @@ const unavailable = computed(() => props.projection.availability === 'unavailabl
 const folder = computed(() => props.projection.folder)
 const title = computed(() => folder.value?.title ?? '')
 const description = computed(() => folder.value?.description || t('folders.detail.noDescription'))
-const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('folder') ?? '')
+const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('folder', folder.value?.source) ?? '')
+watch(() => folder.value?.source, (source) => {
+  if (source) window.prksWorkspaceLookRecords?.('#/folders/', [{ id: String(source.id), ...lookOf(source) }])
+}, { immediate: true })
+watch(headerIcon, () => window.prksRefreshIcons?.(rootEl.value), { flush: 'post' })
 const encodedId = computed(() => encodeURIComponent(String(folder.value?.id || '')))
 
 const subfolderCount = (count: number): string => t('folders.tree.subfolders', { count })
 const fileCount = (count: number): string => t('folders.tree.files', { count })
+
+let mounted = true
+function chooseLook(): void {
+  const shown = folder.value
+  const { generation } = props.projection
+  if (!shown) return
+  void openFolderLook(shown, () => mounted && props.projection.generation === generation && folder.value?.id === shown.id)
+}
 
 const editing = ref(false)
 const editButton = ref<InstanceType<typeof PrksButton> | null>(null)
@@ -269,6 +283,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  mounted = false
   treeSize?.disconnect()
   treeApplyAlive = false
   clearTreeApply(boundTreeHost)
@@ -353,6 +368,15 @@ watch(
             data-prks-edit
             data-prks-role="folder-detail-edit"
             @click="editing = true"
+          />
+          <PrksButton
+            v-if="folder"
+            size="sm"
+            icon="palette"
+            :compact-label="t('looks.title')"
+            data-prks-edit
+            data-prks-role="folder-look"
+            @click="chooseLook"
           />
           <PrksButton size="sm" icon="folder-plus" data-prks-role="folder-detail-new-folder" @click="onNewFolder">
             {{ t('folders.detail.newSubfolder') }}

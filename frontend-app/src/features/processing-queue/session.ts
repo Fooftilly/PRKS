@@ -16,6 +16,7 @@ import {
 } from '../../route-surface/lifecycle'
 import { listProcessingItems } from '../../api/processing-items'
 import { ancestorPath } from '../create-forms/parent-options'
+import { lookOf, type Look } from '../looks/looks'
 import type { LeaveAssessResult, LeaveProbe } from '../../lifecycle/tab-leave'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 import type { ProcessingRouteInstance } from './route'
@@ -92,18 +93,18 @@ function text(value: unknown): string {
 // Keep the title and its ancestors separate even when a title contains punctuation.
 export function folderOptions(value: unknown): ProcessingQueueOption[] {
   if (!Array.isArray(value)) return []
-  const rows = new Map<string, { id: string; parent_id: string; label: string }>()
+  const rows = new Map<string, { id: string; parent_id: string; label: string; look: Look }>()
   for (const row of value) {
     if (!row || typeof row !== 'object') continue
     const record = row as Record<string, unknown>
     const id = text(record.id)
     if (!id) continue
     const label = text(record.title) || text(record.name) || t('processing.queue.untitledFolder')
-    rows.set(id, { id, parent_id: text(record.parent_id), label })
+    rows.set(id, { id, parent_id: text(record.parent_id), label, look: lookOf(record) })
   }
   const options = [...rows.values()].map((row): ProcessingQueueOption => {
     const path = ancestorPath(row, rows, folder => folder.label)
-    return { value: row.id, label: row.label, ...(path && { path }) }
+    return { value: row.id, label: row.label, look: row.look, ...(path && { path }) }
   })
   return options.sort((a, b) => window.prksCompareNames(a.label, b.label) || window.prksCompareNames(a.path, b.path))
 }
