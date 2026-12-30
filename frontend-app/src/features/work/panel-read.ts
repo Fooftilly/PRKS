@@ -12,6 +12,8 @@ export interface WorkPanelTag {
   readonly id: string
   readonly name: string
   readonly color: string
+  /** A change of this tag waits for a new try or an answer, so another one cannot start. */
+  readonly waiting: boolean
 }
 
 export interface WorkPanelPerson {
@@ -232,7 +234,7 @@ function tagsFrom(rows: readonly unknown[] | null | undefined): WorkPanelTag[] {
     const name = text(tag.name).trim()
     const id = text(tag.id).trim()
     if (!id && !name) continue
-    tags.push(Object.freeze({ id, name, color: safeTagColorCss(text(tag.color)) }))
+    tags.push(Object.freeze({ id, name, color: safeTagColorCss(text(tag.color)), waiting: tag.waiting === true }))
   }
   return tags
 }

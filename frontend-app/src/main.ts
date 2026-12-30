@@ -49,11 +49,16 @@ import { registerCitationsBridge } from './features/citations/session'
 import { registerPageStatePresenter } from './route-surface/page-state'
 import { registerPdfDownload } from './features/pdf-download/opening'
 import { registerPageLabelsBridge } from './features/page-labels/session'
+import { registerPaletteActions } from './palette/actions'
+import { registerActivity } from './features/activity/activity'
 import { registerReadingPlaces } from './features/work/reading-places'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
 setSourceMessages(englishMessages())
 installLocaleReactivity()
+
+// Settings subscribes to it when it mounts.
+registerActivity(window)
 
 const target = document.getElementById(PRKS_VUE_ROOT_ID)
 if (target) {
@@ -112,4 +117,5 @@ registerCitationsBridge(window)
 registerPageLabelsBridge(window)
 registerPdfDownload(window)
 registerReadingPlaces(window)
+registerPaletteActions(window)
 registerPageStatePresenter(window)

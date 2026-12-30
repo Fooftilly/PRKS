@@ -4,6 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { formatters, t } from '../../i18n'
+import { alikeOfAdded, forgetAlike } from '../alike/added'
 import type { ProcessingQueueState } from './queue'
 
 const props = defineProps<{ state: ProcessingQueueState }>()
@@ -15,20 +16,29 @@ const queuedId = useId()
 const importedId = useId()
 const expanded = ref<'queued' | 'imported' | null>(null)
 const loaded = computed(() => new Set(props.state.items.map(item => item.id)))
-const imported = computed(() => new Map(props.state.imported.map(done => [done.itemId, done.workId])))
+const imported = computed(() => new Set(props.state.imported.map(done => done.itemId)))
 const queued = computed(() => props.state.uploads.filter(note =>
   note.batch === props.state.uploadBatch && note.itemId && loaded.value.has(note.itemId)))
 const sending = computed(() => props.state.uploads.filter(note => note.state === 'sending'))
 const failed = computed(() => props.state.uploads.filter(note => note.state === 'failed'))
 const errors = computed(() => props.state.items.filter(item => props.state.errors[item.id]))
-// Imported duplicates still need the original Work link and merge action.
+/** Uploads that have the bytes of another file, while one of the two waits. */
 const duplicates = computed(() => props.state.uploads.flatMap(note => {
   if (!note.itemId || !note.duplicates) return []
-  const source = imported.value.get(note.itemId)
-  if (!source && !loaded.value.has(note.itemId) && !props.state.nextCursor) return []
-  return [{ id: note.itemId, name: note.filename, matches: note.duplicates, source }]
+  if (imported.value.has(note.itemId)) {
+    const items = note.duplicates.items.filter(item => loaded.value.has(item.id))
+    return items.length
+      ? [{ id: note.itemId, name: note.filename, matches: { items, works: [], more_items: false, more_works: false } }] : []
+  }
+  if (!loaded.value.has(note.itemId) && !props.state.nextCursor) return []
+  return [{ id: note.itemId, name: note.filename, matches: note.duplicates }]
 }))
-const attention = computed(() => failed.value.length + errors.value.length + duplicates.value.length)
+/** Imported although the Library has a file like it. */
+const likeOthers = computed(() => props.state.imported.flatMap((done) => {
+  const works = alikeOfAdded(done.workId)
+  return works.length ? [{ ...done, works, same: works.every(work => work.match === 'file') }] : []
+}))
+const attention = computed(() => failed.value.length + errors.value.length + duplicates.value.length + likeOthers.value.length)
 const newestImports = computed(() => [...props.state.imported].reverse())
 // One mounted status summarizes the activity. Lists created with their rows,
 // and each progress tick, would be missed or announced too often.
@@ -63,13 +73,20 @@ function review(id: string): void {
   emit('choose', id)
 }
 
+const root = ref<HTMLElement | null>(null)
+/** The button goes with its row, so the list takes the focus. */
+function dismiss(workId: string): void {
+  forgetAlike(workId)
+  root.value?.focus()
+}
+
 function toggle(group: 'imported' | 'queued'): void {
   expanded.value = expanded.value === group ? null : group
 }
 </script>
 
 <template>
-  <div class="processing-activity">
+  <div ref="root" class="processing-activity" tabindex="-1">
     <p class="prks-sr-only" role="status" data-processing-activity-status>{{ summary }}</p>
     <div data-processing-uploads>
       <ul v-if="sending.length">
@@ -103,16 +120,29 @@ function toggle(group: 'imported' | 'queued'): void {
               {{ t('processing.queue.sameFileAs') }}
               <template v-for="work in row.matches.works" :key="work.id">
                 <a :href="`#/works/${encodeURIComponent(work.id)}`">{{ work.title || t('processing.queue.aWork') }}</a>
-                <PrksButton
-                  v-if="row.source" data-prks-edit size="sm" :aria-label="t('processing.queue.mergeInto', { work: work.title || t('processing.queue.thisWork') })"
-                  :data-processing-merge-into="work.id" @click="emit('merge', row.source, work, $event)"
-                >{{ t('processing.queue.mergeIntoButton') }}</PrksButton>
               </template>
               <template v-for="other in row.matches.items" :key="other.id">
                 <PrksButton v-if="loaded.has(other.id)" variant="ghost" @click="review(other.id)">{{ other.original_filename }}</PrksButton>
                 <span v-else>{{ other.original_filename }}</span>
               </template>
               <span v-if="row.matches.more_items || row.matches.more_works">{{ t('processing.queue.andMore') }}</span>
+            </div>
+          </li>
+          <li v-for="done in likeOthers" :key="done.itemId" class="activity-duplicate" :data-processing-alike="done.workId">
+            <strong>{{ done.title }}</strong>
+            <div class="activity-line">
+              {{ t(done.same ? 'processing.queue.sameFileAs' : 'processing.queue.likeOthers') }}
+              <template v-for="work in done.works" :key="work.id">
+                <a :href="`#/works/${encodeURIComponent(work.id)}`">{{ work.title || t('processing.queue.aWork') }}</a>
+                <PrksButton
+                  data-prks-edit size="sm" :aria-label="t('processing.queue.mergeInto', { work: work.title || t('processing.queue.thisWork') })"
+                  :data-processing-merge-into="work.id" @click="emit('merge', done.workId, work, $event)"
+                >{{ t('processing.queue.mergeIntoButton') }}</PrksButton>
+              </template>
+              <PrksButton
+                size="sm" variant="ghost" icon="x" :compact-label="t('alike.dismiss')"
+                data-alike-dismiss @click="dismiss(done.workId)"
+              />
             </div>
           </li>
         </ul>

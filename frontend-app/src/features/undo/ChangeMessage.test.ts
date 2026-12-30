@@ -54,6 +54,20 @@ it('says what changed for eight seconds', async () => {
   expect(shown().exists()).toBe(false)
 })
 
+it('leads to a new record while the page stays', async () => {
+  undo.showCreated('Folder Ethics created', 'Ethics', { label: 'Open folder', href: '#/folders/F-1' })
+  await nextTick()
+  expect(shown().get('strong').text()).toBe('Ethics')
+  expect(shown().find('button').exists()).toBe(false)
+  const link = shown().get('a')
+  expect([link.text(), link.attributes('href')]).toEqual(['Open folder', '#/folders/F-1'])
+  await link.trigger('click')
+  expect(shown().exists()).toBe(false)
+  undo.showMessage('Nothing was saved.')
+  await nextTick()
+  expect(shown().find('a').exists()).toBe(false)
+})
+
 it('stays while the pointer or the focus is on it', async () => {
   await change()
   await shown().trigger('pointerenter')
@@ -64,6 +78,16 @@ it('stays while the pointer or the focus is on it', async () => {
   await vi.advanceTimersByTimeAsync(20_000)
   expect(shown().exists()).toBe(true)
   button().element.blur()
+  await vi.advanceTimersByTimeAsync(8_100)
+  expect(shown().exists()).toBe(false)
+})
+
+it('forgets the pointer when the message goes away under it', async () => {
+  await change()
+  await shown().trigger('pointerenter')
+  undo.hideMessage()
+  await nextTick()
+  await change()
   await vi.advanceTimersByTimeAsync(8_100)
   expect(shown().exists()).toBe(false)
 })

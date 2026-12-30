@@ -25,6 +25,10 @@ export interface ChangeStep extends ChangeScope {
   readonly saved?: unknown
   /** The Tag (`tag`) or `{ person }` (`role`), so that it has a name before the server answers. */
   readonly context?: unknown
+  /** `role`: the operation that must reach the server before this step takes the link away. */
+  readonly prior?: string
+  /** `role`: the place among the links of the file that the link left. */
+  readonly place?: number
   /** `playlist`: the order the file left, to give it its place back. */
   readonly order?: readonly string[]
 }
@@ -36,6 +40,8 @@ export interface QueuedOperation {
   readonly status: string
   readonly base_revision?: number | null
   readonly attempt_count?: number
+  /** On an acknowledged row: a refusal that was dealt with. */
+  readonly server_result?: unknown
   readonly payload: Readonly<Record<string, unknown>>
   readonly local_context?: { readonly undo?: unknown; readonly order?: unknown } | null
 }
@@ -136,8 +142,8 @@ const FAMILIES: Readonly<Record<ChangeKind, Family>> = {
       return seen(held?.state, held?.revision)
     },
     write: async (step, observed) => window.prksSync?.store?.saveWorkPersonRole?.(
-      step.id, { person_id: step.part, role_type: step.role, state: step.before },
-      { state: observed.value, revision: observed.revision }, step.context ?? null),
+      step.id, { person_id: step.part, role_type: step.role, state: step.before, order_index: step.place },
+      { state: observed.value, revision: observed.revision }, step.context ?? null, undefined, step.prior ?? null, !!step.prior),
   },
   member: {
     queued(op, scope) {

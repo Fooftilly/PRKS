@@ -14,6 +14,8 @@
 -- - `work-tag / ["W-…","T-…"]` and `folder-tag / ["F-…","T-…"]`: one per
 --   relationship (work_tag_sync, folder_tag_sync);
 -- - `folder-field / ["F-…","field"]` and `work-folder / W-…` (folder_sync);
+-- - `tag-field / ["T-…","field"]`; a Tag id is never used again, so a delete
+--   or merge leaves this scope as it is;
 -- - `playlist-field / ["PL-…","field"]`, `playlist-order / PL-…` and
 --   `work-playlist / W-…` (playlist_sync).
 --

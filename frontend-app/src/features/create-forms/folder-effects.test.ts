@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { hideMessage, message } from '../undo/undo'
 import { finishFolderCreate } from './folder-effects'
 
 interface EffectsWindow {
@@ -90,7 +91,7 @@ describe('folder create follow-up', () => {
     expect(tabId).toBe('tab-library')
   })
 
-  it('opens the new folder in the owner tab when saved from a folder or a Work (#827)', async () => {
+  it('opens the new folder from a folder, and keeps any other page with a message (#827)', async () => {
     const w = effects()
     w.__prksPendingWorkFolderAttach = null
     const navs: Array<[string, string, boolean]> = []
@@ -99,13 +100,12 @@ describe('folder create follow-up', () => {
       navs.push([next, options?.tabId || '', options?.replace === true])
     }
     await finishFolderCreate('F-SUB', { tabId: 'tab-parent', route: { name: 'folder-detail' } }, () => true)
-    await finishFolderCreate('F/2', { tabId: 'tab-work', lastResolvedRoute: { name: 'work' } }, () => true)
-    await finishFolderCreate('F-3', null, () => true)
-    expect(navs).toEqual([
-      ['#/folders/F-SUB', 'tab-parent', false],
-      ['#/folders/F%2F2', 'tab-work', false],
-      ['#/folders/F-3', '', false],
-    ])
+    expect(message.text).toBe('')
+    await finishFolderCreate('F/2', { tabId: 'tab-work', lastResolvedRoute: { name: 'work' } }, () => true, null, 'Ethics')
+    expect(navs).toEqual([['#/folders/F-SUB', 'tab-parent', false]])
+    expect(message).toMatchObject({ text: 'Folder Ethics created', target: 'Ethics', undoable: false,
+      open: { label: 'Open folder', href: '#/folders/F%2F2', tabId: 'tab-work' } })
+    hideMessage()
   })
 
   it('drops the navigation when the tab that saved has closed', async () => {

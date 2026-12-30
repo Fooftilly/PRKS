@@ -26,10 +26,8 @@ with the keywords of their entries and link the authors who are in People
 from __future__ import annotations
 
 import logging
-import re
-import unicodedata
 from dataclasses import dataclass
-from typing import Any, LiteralString, Optional, Sequence, cast
+from typing import Any, LiteralString, Optional, cast
 
 
 from backend.db.database import Database, Isolation
@@ -39,9 +37,8 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.request_outcomes import RequestKey
 from backend.domain.works import bib_import_parse as parse
 from backend.domain.works import import_links
-from backend.domain.works.credits import whole_author_list
-from backend.domain.works.identifiers import doi_key, isbn_keys
 from backend.domain.works.import_links import AuthorUse, TagUse
+from backend.domain.works.publication import Citation, identifier_keys
 from backend.domain.works.rules import PRKS_BULK_WORK_MAX
 
 LOGGER = logging.getLogger("prks.server")
@@ -51,7 +48,6 @@ FORMATS = ("bibtex", "ris")
 MAX_TEXT_CHARS = 5 * 1024 * 1024
 #: The most entries one file may hold.
 MAX_ENTRIES = PRKS_BULK_WORK_MAX
-_PART_TYPES = frozenset({"inbook", "incollection", "inproceedings"})
 
 _IDENTIFIERS: LiteralString = """
 SELECT w.id AS work_id, w.title, m.doi, m.isbn, m.doc_type
@@ -90,95 +86,37 @@ class ImportRefused(ValueError):
         self.detail = detail or {}
 
 
-def _identifier_keys(fields: dict[str, str]) -> list[tuple[str, str]]:
-    keys: list[tuple[str, str]] = []
-    doi = doi_key(fields.get("doi"))
-    if doi:
-        keys.append(("doi", doi))
-    if fields.get("doc_type") not in _PART_TYPES:
-        keys.extend(("isbn", key) for key in isbn_keys(fields.get("isbn")))
-    return keys
-
-
 def _library_identifiers(scope: LibraryScope) -> dict[tuple[str, str], dict[str, str]]:
     """Each DOI and ISBN key of this Library's Works, to the first Work that has it."""
     found: dict[tuple[str, str], dict[str, str]] = {}
     for row in scope.execute(_IDENTIFIERS).fetchall():
         fields = {"doi": row["doi"] or "", "isbn": row["isbn"] or "", "doc_type": row["doc_type"] or ""}
-        for key in _identifier_keys(fields):
+        for key in identifier_keys(fields):
             found.setdefault(key, {"work_id": str(row["work_id"]), "title": str(row["title"] or ""),
                                    "identifier": key[0]})
     return found
 
 
-# Letters that no accent makes, so that decomposition leaves them.
-_BASE_LETTERS = str.maketrans({"\u0111": "d", "\u00f0": "d", "\u0142": "l", "\u00f8": "o", "\u0127": "h",
-                               "\u0131": "i", "\u00e6": "ae", "\u0153": "oe", "\u00fe": "th"})
-_NOT_WORD_RE = re.compile(r"[\W_]+")
-_YEAR_RE = re.compile(r"\d{4}")
-
-
-def _words(value: Optional[str]) -> str:
-    """``value`` without case, accents and punctuation: its words, one space apart."""
-    letters = unicodedata.normalize("NFKD", (value or "").casefold())
-    plain = "".join(c for c in letters if not unicodedata.combining(c)).translate(_BASE_LETTERS)
-    return _NOT_WORD_RE.sub(" ", plain).strip()
-
-
-def _family(name: Optional[str]) -> str:
-    """The last word of a ``Family, Given`` or ``Given Family`` name's family part."""
-    return _words((name or "").split(",", 1)[0]).rpartition(" ")[2]
-
-
-@dataclass(frozen=True)
-class _Citation:
-    """What tells one publication from another when it has no shared identifier."""
-
-    title: str
-    year: str
-    authors: frozenset[str]
-    parts: tuple[str, str, str]
-
-    @classmethod
-    def read(cls, title: Optional[str], fields: dict[str, Optional[str]], linked: Sequence[str] = ()) -> _Citation:
-        written = fields.get("year") or fields.get("published_date") or ""
-        year = _YEAR_RE.search(written)
-        text = fields.get("author_text")
-        whole = whole_author_list(text, linked)
-        first = whole[0] if whole else None
-        # Without a whole list the text and the linked People were edited apart, and either can be right.
-        names = ((linked[first] if isinstance(first, int) else first,) if whole
-                 else ((text or "").split(";")[0], *linked[:1]))
-        return cls(_words(title), year.group() if year else _words(written), frozenset(filter(None, map(_family, names))),
-                   (doi_key(fields.get("doi")) or "", _words(fields.get("volume")), _words(fields.get("issue"))))
-
-    def matches(self, other: _Citation) -> bool:
-        """Whether two of one title and year are probably one publication."""
-        return ((bool(self.authors & other.authors) or self.authors == other.authors)
-                and not any(mine and theirs and mine != theirs
-                            for mine, theirs in zip(self.parts, other.parts)))
-
-
-def _library_citations(scope: LibraryScope) -> list[tuple[_Citation, dict[str, str]]]:
-    found: list[tuple[_Citation, dict[str, str]]] = []
+def _library_citations(scope: LibraryScope) -> list[tuple[Citation, dict[str, str]]]:
+    found: list[tuple[Citation, dict[str, str]]] = []
     for raw in scope.execute(_CITATIONS).fetchall():
         row = cast(dict[str, Optional[str]], raw)
         linked = cast(Optional[list[str]], raw["linked_authors"]) or []
         work = {"work_id": str(row["work_id"]), "title": str(row["title"] or "")}
         for title in dict.fromkeys(filter(None, (row["title"], row["version_title"]))):
-            found.append((_Citation.read(title, row, linked), work))
+            found.append((Citation.read(title, row, linked), work))
     return found
 
 
 def _probable(entries: tuple[parse.ParsedEntry, ...], certain: dict[int, dict[str, Any]],
-              library: list[tuple[_Citation, dict[str, str]]]) -> dict[int, dict[str, Any]]:
+              library: list[tuple[Citation, dict[str, str]]]) -> dict[int, dict[str, Any]]:
     """The probable duplicate of each entry that is no certain one, in the shape of :func:`_duplicates`."""
     out: dict[int, dict[str, Any]] = {}
-    known: dict[tuple[str, str], list[tuple[_Citation, dict[str, Any]]]] = {}
+    known: dict[tuple[str, str], list[tuple[Citation, dict[str, Any]]]] = {}
     for citation, work in library:
         known.setdefault((citation.title, citation.year), []).append((citation, {"work": work}))
     for entry in entries:
-        citation = _Citation.read(entry.fields["title"], {**entry.fields})
+        citation = Citation.read(entry.fields["title"], {**entry.fields})
         if not citation.title:
             continue
         alike = known.setdefault((citation.title, citation.year), [])
@@ -218,13 +156,13 @@ def _duplicates(entries: tuple[parse.ParsedEntry, ...] | list[parse.ParsedEntry]
     out: dict[int, dict[str, Any]] = {}
     earlier: dict[tuple[str, str], int] = {}
     for entry in entries:
-        for key in _identifier_keys(entry.fields):
+        for key in identifier_keys(entry.fields):
             if key in library:
                 out[entry.number] = {"work": library[key]}
                 break
             if key in earlier:
                 out.setdefault(entry.number, {"entry": earlier[key]})
-        for key in _identifier_keys(entry.fields):
+        for key in identifier_keys(entry.fields):
             earlier.setdefault(key, entry.number)
     return out
 

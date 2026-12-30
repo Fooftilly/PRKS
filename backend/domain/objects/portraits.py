@@ -28,6 +28,11 @@ so a portrait never outlives the URL it was made from, and in
 is not the Person's ``image_url``. No command deletes bytes: settle does,
 after the three-valued check finds no Person of any Library naming the key.
 
+An uploaded picture is stored the same way and named by :func:`commit_upload`.
+It has no URL: ``portrait_source_url`` and ``image_url`` are both "", so a
+Person's portrait is either the URL's image or the upload. Setting an
+``image_url`` drops the upload, and an upload clears the ``image_url``.
+
 A Person delete runs SERIALIZABLE and a commit updates the Person row, so
 the two serialize: the delete either sees and claims the new key, or fails
 and is retried, or runs first and the commit finds no Person.
@@ -148,6 +153,31 @@ def commit(scope: LibraryScope, storage: StorageBackend, person_id: str, source_
     if old is not None and old != obj.key.name:
         lifecycle.release(scope, StorageKey(NAMESPACE_PORTRAITS, str(old)))
     return Portrait(person_id, obj.key.name, obj.sha256, obj.size, source_url)
+
+
+def commit_upload(scope: LibraryScope, storage: StorageBackend, person_id: str, obj: StoredObject) -> Portrait:
+    """Name uploaded bytes ``obj`` as the Person's portrait, in place of any other.
+
+    The caller holds the Person row lock and has cleared ``image_url``. Raises
+    ``lifecycle.ObjectMissing`` as :func:`commit` does.
+    """
+    if obj.key.namespace != NAMESPACE_PORTRAITS:
+        raise ValueError("a portrait lives in the portraits namespace")
+    forget(scope, person_id)
+    lifecycle.adopt(scope, storage, obj)
+    scope.execute(_NAME, {"person_id": person_id, "locator": obj.key.name, "sha256": obj.sha256,
+                          "size": obj.size, "source_url": ""})
+    return Portrait(person_id, obj.key.name, obj.sha256, obj.size, "")
+
+
+def move(scope: LibraryScope, source_id: str, target_id: str) -> None:
+    """Give the source Person's uploaded portrait to the target, which has none; the caller holds both rows."""
+    found = current(scope, source_id)
+    if found is None or found.source_url:
+        raise ValueError("only an uploaded portrait moves to another Person")
+    scope.execute(_FORGET, {"person_id": source_id})
+    scope.execute(_NAME, {"person_id": target_id, "locator": found.locator, "sha256": found.sha256,
+                          "size": found.size, "source_url": ""})
 
 
 def forget(scope: LibraryScope, person_id: str) -> Optional[str]:
