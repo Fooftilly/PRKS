@@ -296,6 +296,7 @@
       "position": "Position",
       "argument": "Argument",
       "project": "Project",
+      "note": "Note",
       "tag": "Tag"
     },
     "count": {
@@ -317,6 +318,8 @@
       "argument_other": "{{count}} arguments",
       "project_one": "{{count}} project",
       "project_other": "{{count}} projects",
+      "note_one": "{{count}} note",
+      "note_other": "{{count}} notes",
       "tag_one": "{{count}} tag",
       "tag_other": "{{count}} tags"
     },

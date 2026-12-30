@@ -7,6 +7,9 @@
   },
   "tags": [
     {
+      "name": "Notes"
+    },
+    {
       "name": "Passages"
     },
     {
@@ -7365,6 +7368,268 @@
         ]
       }
     },
+    "/api/notes": {
+      "get": {
+        "operationId": "listNotes",
+        "summary": "The Notes, or the ones a search finds",
+        "tags": [
+          "Notes"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Words that the title or the text must hold."
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Note changed last comes first. With ``q``, a title that holds every word comes before a text that does.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NoteSummary"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: If-None-Match matched the current ETag. Bodyless.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
+          "400": {
+            "description": "The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts (QUERY_TOO_COMPLEX).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/notes/{note_id}": {
+      "parameters": [
+        {
+          "name": "note_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getNote",
+        "summary": "One Note",
+        "tags": [
+          "Notes"
+        ],
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Note with the revision of its title and of its text.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDetail"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: If-None-Match matched the current ETag. Bodyless.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Note.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/notes/{note_id}/note-mentions": {
+      "parameters": [
+        {
+          "name": "note_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getNoteNoteMentions",
+        "summary": "The notes that link to a Note",
+        "tags": [
+          "Notes"
+        ],
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The notes with each link. Empty when none links to the Note, also when there is no such Note.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteMentions"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: If-None-Match matched the current ETag. Bodyless.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/openapi.json": {
       "get": {
         "operationId": "getOpenApiDocument",
@@ -11756,7 +12021,8 @@
                 "position",
                 "argument",
                 "question",
-                "passage"
+                "passage",
+                "note"
               ]
             }
           },
@@ -14113,7 +14379,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``\"\u2026\"``, ``\u201c\u2026\u201d``, ``\u201e\u2026\u201c``, ``\u00ab\u2026\u00bb``) are found only as this phrase."
+            "description": "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``\"\u2026\"``, ``\u201c\u2026\u201d``, ``\u201e\u2026\u201c``, ``\u00ab\u2026\u00bb``) are found only as this phrase. A bang limits the search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, ``!j`` journal, ``!t`` tag, ``!n`` notes, ``!pdf`` text of the PDF, ``!s`` status, ``!type`` document type."
           },
           {
             "name": "tag",
@@ -14167,7 +14433,7 @@
             }
           },
           "400": {
-            "description": "The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts (QUERY_TOO_COMPLEX).",
+            "description": "The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts, or more than 12 bangs (QUERY_TOO_COMPLEX).",
             "content": {
               "application/json": {
                 "schema": {
@@ -18351,6 +18617,166 @@
         ]
       }
     },
+    "/api/works/{work_id}/pdf-copy": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "downloadPdfCopy",
+        "summary": "A copy of a Work's PDF that carries the Work's details",
+        "tags": [
+          "works"
+        ],
+        "description": "The title, authors, abstract and tags go into the document information and the XMP packet; the date, journal, volume, issue, pages, DOI and publisher only into the XMP packet, because the document information has no field for them. The stored files do not change.",
+        "parameters": [
+          {
+            "name": "tags",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "include"
+              ]
+            },
+            "description": "`include` writes the Tags too. Without it the copy never names them."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              },
+              "Content-Length": {
+                "description": "The bytes in this answer.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work, or it has no stored PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file is signed, protected or not readable, so no copy was made (PDF_COPY_SIGNED, PDF_COPY_PROTECTED, PDF_COPY_UNREADABLE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/pdf-details": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getPdfDetails",
+        "summary": "The details that a copy of a Work's PDF would carry",
+        "tags": [
+          "works"
+        ],
+        "responses": {
+          "200": {
+            "description": "The details, as they are written. An empty value is not written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work, or it has no stored PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/works/{work_id}/pdf-materialization": {
       "parameters": [
         {
@@ -18387,6 +18813,83 @@
           },
           "404": {
             "description": "No Work with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/pdf-original": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "downloadPdfOriginal",
+        "summary": "A Work's PDF as it was uploaded",
+        "tags": [
+          "works"
+        ],
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              },
+              "Content-Length": {
+                "description": "The bytes in this answer.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work, or it has no stored PDF.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20483,6 +20986,7 @@
             "type": "array"
           },
           "mention_count": {
+            "description": "The occurrences in Research Notes and in Notes.",
             "title": "Mention Count",
             "type": "integer"
           },
@@ -20491,6 +20995,14 @@
               "$ref": "#/components/schemas/Mention"
             },
             "title": "Mentions",
+            "type": "array"
+          },
+          "notes": {
+            "description": "The Notes that name it, the one changed last first.",
+            "items": {
+              "$ref": "#/components/schemas/MentionInNote"
+            },
+            "title": "Notes",
             "type": "array"
           },
           "verdicts": {
@@ -20513,6 +21025,7 @@
           "responses",
           "mention_count",
           "mentions",
+          "notes",
           "verdicts"
         ],
         "type": "object"
@@ -20745,7 +21258,7 @@
         "description": "``GET /api/arguments/{id}/usage``: a delete is refused while a count is not 0.",
         "properties": {
           "mentions": {
-            "description": "Research Notes that name the Argument.",
+            "description": "Research Notes and Notes that name the Argument.",
             "title": "Mentions",
             "type": "integer"
           },
@@ -20857,7 +21370,8 @@
                   "concept",
                   "position",
                   "argument",
-                  "project"
+                  "project",
+                  "note"
                 ],
                 "type": "string"
               },
@@ -21543,7 +22057,8 @@
               "concept",
               "position",
               "argument",
-              "project"
+              "project",
+              "note"
             ],
             "title": "Kind",
             "type": "string"
@@ -22118,6 +22633,7 @@
             "type": "array"
           },
           "mention_count": {
+            "description": "The occurrences in Research Notes and in Notes.",
             "title": "Mention Count",
             "type": "integer"
           },
@@ -22126,6 +22642,14 @@
               "$ref": "#/components/schemas/Mention"
             },
             "title": "Mentions",
+            "type": "array"
+          },
+          "notes": {
+            "description": "The Notes that name it, the one changed last first.",
+            "items": {
+              "$ref": "#/components/schemas/MentionInNote"
+            },
+            "title": "Notes",
             "type": "array"
           }
         },
@@ -22139,7 +22663,8 @@
           "parents",
           "children",
           "mention_count",
-          "mentions"
+          "mentions",
+          "notes"
         ],
         "type": "object"
       },
@@ -24340,7 +24865,8 @@
               "position",
               "argument",
               "question",
-              "passage"
+              "passage",
+              "note"
             ],
             "title": "Type",
             "type": "string"
@@ -24414,7 +24940,7 @@
       "LinkTargetInput": {
         "properties": {
           "type": {
-            "description": "`work`, `person`, `concept`, `position`, `argument`, `question` or `passage`.",
+            "description": "`work`, `person`, `concept`, `position`, `argument`, `question`, `passage` or `note`.",
             "title": "Type",
             "type": "string"
           },
@@ -25066,6 +25592,34 @@
         },
         "required": [
           "work_id",
+          "title",
+          "occurrences"
+        ],
+        "type": "object"
+      },
+      "MentionInNote": {
+        "additionalProperties": false,
+        "description": "A Note that names the record, with each occurrence in text order.",
+        "properties": {
+          "note_id": {
+            "title": "Note Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "Empty for a Note without a title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "occurrences": {
+            "items": {
+              "$ref": "#/components/schemas/MentionOccurrence"
+            },
+            "title": "Occurrences",
+            "type": "array"
+          }
+        },
+        "required": [
+          "note_id",
           "title",
           "occurrences"
         ],
@@ -25755,7 +26309,8 @@
                   "concept",
                   "position",
                   "argument",
-                  "project"
+                  "project",
+                  "note"
                 ],
                 "type": "string"
               },
@@ -25853,9 +26408,55 @@
         ],
         "type": "object"
       },
+      "NoteDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "Empty for a Note without a title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "title_revision": {
+            "description": "The base of the next `SET_NOTE_FIELD` of the title.",
+            "title": "Title Revision",
+            "type": "integer"
+          },
+          "text_revision": {
+            "description": "The base of the next `SET_NOTE_FIELD` of the text.",
+            "title": "Text Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "text",
+          "created_at",
+          "updated_at",
+          "title_revision",
+          "text_revision"
+        ],
+        "type": "object"
+      },
       "NoteMentions": {
         "additionalProperties": false,
-        "description": "The Research Notes that link to a Work or a Person.",
+        "description": "The Research Notes and the Notes that link to a Work, a Person or a Note.",
         "properties": {
           "pending": {
             "description": "True while a saved note waits for its index: the answer can still change.",
@@ -25869,11 +26470,55 @@
             },
             "title": "Mentions",
             "type": "array"
+          },
+          "notes": {
+            "description": "The Notes, the one changed last first, without the Note itself.",
+            "items": {
+              "$ref": "#/components/schemas/MentionInNote"
+            },
+            "title": "Notes",
+            "type": "array"
           }
         },
         "required": [
           "pending",
-          "mentions"
+          "mentions",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "NoteSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "Empty for a Note without a title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "excerpt": {
+            "description": "The start of the text, as written.",
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "excerpt",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -26833,6 +27478,77 @@
           "contents",
           "pageIndex",
           "color"
+        ],
+        "type": "object"
+      },
+      "PdfDetails": {
+        "additionalProperties": false,
+        "description": "What a copy of the Work's PDF would say about it; \"\" or [] for a detail that it does not write.",
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
+          "abstract": {
+            "title": "Abstract",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "date": {
+            "description": "A year, a year and month, or a full date.",
+            "title": "Date",
+            "type": "string"
+          },
+          "journal": {
+            "title": "Journal",
+            "type": "string"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "string"
+          },
+          "issue": {
+            "title": "Issue",
+            "type": "string"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "string"
+          },
+          "publisher": {
+            "title": "Publisher",
+            "type": "string"
+          },
+          "doi": {
+            "title": "Doi",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "authors",
+          "abstract",
+          "tags",
+          "date",
+          "journal",
+          "volume",
+          "issue",
+          "pages",
+          "publisher",
+          "doi"
         ],
         "type": "object"
       },

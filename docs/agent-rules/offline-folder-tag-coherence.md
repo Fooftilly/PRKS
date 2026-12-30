@@ -53,6 +53,9 @@ contract, not the whole Work detail schema. Backend hierarchy rules (cycle
 detection, parent existence, unique titles, count correctness) stay canonical
 and must not be re-implemented in the validator.
 
+A Folder detail leaves out a Work whose deletion, or whose move to another
+Folder, waits in the durable queue (`prksEffectiveFolderDetailWorks`).
+
 A cached Folder detail renders its Work cards with `suppressThumbnail: true`
 and skips `prksInitLazyWorkThumbs()` entirely — a thumbnail is a PRKS-server
 request that cannot succeed from IndexedDB, and a broken image is worse than
