@@ -296,7 +296,7 @@ export function takeServerNote(id: string, read: NoteRecord | null, client: Quer
 }
 
 /** Call it before a read. The answer takes in what the page learned meanwhile: an accepted save, or that the Note was deleted. */
-function readBeside(id: string, client: QueryClient): (read: NoteRecord | null) => NoteRecord | null {
+export function readBeside(id: string, client: QueryClient = prksQueryClient()): (read: NoteRecord | null) => NoteRecord | null {
   const held = () => client.getQueryData<NoteRecord | null>(prksQueryKeys.notes.detail(id))
   const before = held()
   return (read) => {

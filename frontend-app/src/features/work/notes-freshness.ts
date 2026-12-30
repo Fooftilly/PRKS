@@ -1,4 +1,4 @@
-import { takeServerNote, type NoteRecord } from '../notes/records'
+import { readBeside, takeServerNote, type NoteRecord } from '../notes/records'
 
 /**
  * Keeps the notes of an open Work, or an open free Note, on the newest saved text (#2241). A note
@@ -53,10 +53,12 @@ export function watchNotesFreshness(target: Window): NotesFreshness {
   }
 
   async function readFreeNote(id: string): Promise<NotesState | null> {
+    const settle = readBeside(id)
     const response = await root.prksRequest?.(`/api/notes/${encodeURIComponent(id)}`, {}, { priority: 'background' })
     if (response?.status === 404) takeServerNote(id, null)
     if (!response?.ok) return null
-    const note = await response.json() as NoteRecord
+    const note = settle(await response.json() as NoteRecord)
+    if (!note) return null
     takeServerNote(id, note)
     return { research_note_revision: note.text_revision }
   }
