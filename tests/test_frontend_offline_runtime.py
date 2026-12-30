@@ -140,6 +140,9 @@ class OfflineRuntimeNodeTests(unittest.TestCase):
     def test_the_runtime_decides_what_a_discard_stales(self):
         self.run_selftest("discard_consequences", "discard consequence checks passed")
 
+    def test_notes_are_queued_listed_and_cached(self):
+        self.run_selftest("note_sync", "checks passed")
+
     def test_a_workspace_record_404_drops_the_cached_record(self):
         self.run_selftest("workspace_record_existence", "workspace record existence checks passed")
 

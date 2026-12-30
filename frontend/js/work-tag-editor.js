@@ -49,20 +49,22 @@
         state.operations = rows.filter(o => o.entity_type === 'work' && o.entity_id === state.workId &&
             ['ADD_WORK_TAG', 'REMOVE_WORK_TAG'].includes(o.operation) && o.status !== 'acknowledged');
         const work = ctx.getEntity('work');
-        const effectiveTags = root.prksEffectiveWorkTags(work, state.operations);
+        const linked = root.prksEffectiveWorkTags(work, state.operations);
+        const effectiveTags = root.prksEffectiveTagChips ? root.prksEffectiveTagChips(linked, rows) : linked;
         const effective = { ...work, tags: effectiveTags };
         root.prksRefreshWorkHeader?.(ctx, work);
         if (!owns(ctx, state)) return;
         const panel = document.getElementById('panel-content');
         const list = panel.querySelector('#work-tags-list');
         if (!list) return;
-        const editable = ctx.ui.workDetailsMode === 'tags';
+        const editable = ctx.ui.workTagPicker;
         let useLegacyTags = true;
-        if (!editable && owns(ctx, state) && typeof root.prksRefreshOwnedWorkPanelTags === 'function') {
+        if (typeof root.prksRefreshOwnedWorkPanelTags === 'function') {
             const rows = (effectiveTags || []).map(tag => ({
                 id: tag && tag.id != null ? String(tag.id) : '',
                 name: tag && tag.name != null ? String(tag.name) : '',
                 color: tag && tag.color != null ? String(tag.color) : '',
+                waiting: !!tag && blocked(state, tag.id),
             }));
             const refreshed = root.prksRefreshOwnedWorkPanelTags(ctx, work, rows);
             useLegacyTags = refreshed == null;
@@ -73,20 +75,11 @@
         // produces exactly what the panel was rendered with.
         // A null refresh means the Vue bridge is unavailable. false from an
         // already-mounted bridge must not overwrite a Vue-owned target.
-        const chips = root.renderWorkTagsChips(effective, { editable });
+        const chips = root.renderWorkTagsChips(effective);
         if (list.innerHTML !== chips) list.innerHTML = chips;
-        if (editable) root.prksRepaintWorkTagCount?.(panel, effectiveTags || []);
         }
-        list.querySelectorAll('[data-tag-id]').forEach(button => {
-            button.disabled = !state.options || blocked(state, button.dataset.tagId);
-            if (button.disabled) button.title = state.options ? root.prksI18n.t('sync.tagEditor.waitingRetry') : missingText(state);
-        });
-        let status = panel.querySelector('[data-work-tag-sync]');
-        if (!status) {
-            status = document.createElement('div'); status.dataset.workTagSync = '';
-            status.className = 'meta-row'; status.setAttribute('aria-live', 'polite');
-            list.after(status);
-        }
+        const status = panel.querySelector('[data-work-tag-sync]');
+        if (!status) return;
         status.textContent = state.error || (editable && !state.options ? missingText(state) : statusText(state.operations));
         for (const op of state.operations.filter(o => o.status === 'conflict')) {
             const result = op.server_result || {};
@@ -153,6 +146,11 @@
             const known = !input.disabled || (state.loading && !state.loading.shown);
             input.placeholder = root.prksI18n.t(known ? 'sync.tagEditor.search'
                 : (state.loading ? 'sync.tagEditor.loading' : 'sync.tagEditor.tagsUnavailable'));
+            if (state.focusPicker && !input.disabled) {
+                state.focusPicker = false;
+                const active = document.activeElement;
+                if (!active || active === document.body || active.closest('[data-prks-action="work-tag-picker"]')) input.focus();
+            }
         }
     }
     /* `op` is the acknowledged operation when there is one: its creation time
@@ -217,22 +215,36 @@
             ackRevision: ack.server_revision,
             heldRevision,
             operationOrder: operationOrder(op),
-        }, {
-            get: () => {
-                const work = ctx.getEntity('work');
-                return work && work.id === ack.work_id && Array.isArray(work.tags) ? work : null;
-            },
-            set: value => ctx.setEntity('work', value),
+        }, ownerTags(ctx, ack.work_id, {
             agrees: work => work.tags.some(t => t.id === ack.tag_id) === !!ack.present,
             patch: work => {
                 const tags = work.tags.filter(t => t.id !== ack.tag_id);
                 if (ack.present) tags.push(ack.tag);
                 return { ...work, tags };
             },
+        }));
+    }
+    /** An acknowledged name or colour of a Tag, on the chips that this owner holds. The chips carry no revision. */
+    function applyWorkTagFieldAck(ctx, event) {
+        const ack = root.prksTagFieldAcknowledgement?.(event);
+        const held = ack && ctx.getEntity('work');
+        if (!held) return;
+        reconcileCore.applyOwnerAck({ ackRevision: ack.revision, heldRevision: null, operationOrder: operationOrder(ack.op) },
+            ownerTags(ctx, held.id, ack));
+    }
+    function ownerTags(ctx, workId, change) {
+        return {
+            get: () => {
+                const work = ctx.getEntity('work');
+                return work && work.id === workId && Array.isArray(work.tags) ? work : null;
+            },
+            set: value => ctx.setEntity('work', value),
+            agrees: change.agrees,
+            patch: change.patch,
             // A corrective read must start after the ACK, never join an older flight.
-            read: () => root.prksOfflineReadEntity('work', ack.work_id,
-                '/api/works/' + encodeURIComponent(ack.work_id),
-                { validate: value => !!value && value.id === ack.work_id, requestPolicy: { dedupe: false } }),
+            read: () => root.prksOfflineReadEntity('work', workId,
+                '/api/works/' + encodeURIComponent(workId),
+                { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } }),
             // Only the links come from the re-read: the held Work also carries
             // pending Folder, Playlist and source values and other ACKs.
             merge: (held, fresh) => ({ ...held, tags: Array.isArray(fresh.tags) ? fresh.tags : held.tags }),
@@ -240,9 +252,9 @@
              * started it: a warm park and resume replaces the editor while
              * keeping this Work, and the new one measures edits against
              * options read before the links moved. */
-            adopted: () => refreshMountedOptions(ctx, ack.work_id),
-            correction: { scope: ctx, entity: ack.work_id, family: 'work', part: 'tags' },
-        });
+            adopted: () => refreshMountedOptions(ctx, workId),
+            correction: { scope: ctx, entity: workId, family: 'work', part: 'tags' },
+        };
     }
     function setOptionsBase(options, tagId, present, revision) {
         options.assigned = options.assigned.filter(t => t.tag_id !== tagId);
@@ -343,7 +355,8 @@
             }),
         };
     }
-    function mount(ctx, workId) {
+    /** `focusPicker`: the user opened the tag field, which takes the focus when it can be used. */
+    function mount(ctx, workId, focusPicker) {
         if (!ctx || !root.prksSync) return;
         let state = ctx.getResource('workTagEditor');
         if (!state || state.workId !== workId || state.generation !== ctx.generation) {
@@ -381,8 +394,9 @@
             });
             state = next;
         }
+        state.focusPicker = !!ctx.ui.workTagPicker && !!(focusPicker || state.focusPicker);
         void paint(ctx, state).catch(() => {});
-        if (ctx.ui.workDetailsMode === 'tags') {
+        if (ctx.ui.workTagPicker && ctx.ui.workDetailsMode === 'view') {
             bindPicker(ctx, state);
             state.preparing = prepare(ctx, state);
         } else {
@@ -531,6 +545,8 @@
         let queued = false;
         try {
             if (state.preparing) await state.preparing;
+            if (!state.options) await (state.preparing = prepare(ctx, state));
+            if (!live(ctx, state)) return;
             if (!state.options) throw new Error();
             if (present && !knownTag &&
                 state.catalogGeneration !== root.prksOfflineDomainGeneration('tags')) {
@@ -613,7 +629,7 @@
             if (!live(ctx, state)) return queued;
             state.error = queued
                 ? root.prksI18n.t('sync.tagEditor.refreshFailed')
-                : root.prksI18n.t('sync.tagEditor.saveFailed');
+                : !state.options ? missingText(state) : root.prksI18n.t('sync.tagEditor.saveFailed');
             await paint(ctx, state);
             return queued;
         }
@@ -622,4 +638,5 @@
     root.prksReleaseWorkTagPicker = function () { releasePicker(); };
     root.prksWorkTagEdit = edit;
     root.prksApplyWorkTagEntityAck = applyWorkTagEntityAck;
+    root.prksApplyWorkTagFieldAck = applyWorkTagFieldAck;
 })(typeof window === 'undefined' ? globalThis : window);

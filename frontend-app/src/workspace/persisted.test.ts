@@ -13,7 +13,7 @@ function stored(): Record<string, unknown> {
   return {
     version: 1,
     tabs: [
-      { id: 'tab-1', route: '#/folders', title: 'Folders', icon: 'folder' },
+      { id: 'tab-1', route: '#/folders', title: 'Folders', icon: 'folder', color: 'green' },
       { id: 'tab-2', route: '#/works/W-1', title: 'Paper' },
       { id: 'tab-3', route: '#/people/P-1' },
       { id: 'tab-4', route: '#/recent' },
@@ -42,7 +42,7 @@ describe('parsePersistedWorkspace', () => {
   it('reads tabs, the split tree, ratios, mode and the focused pane', () => {
     const layout = parsed()
     expect(layout.tabs.map((tab) => tab.id)).toEqual(['tab-1', 'tab-2', 'tab-3', 'tab-4'])
-    expect(layout.tabs[0]).toEqual({ id: 'tab-1', route: '#/folders', title: 'Folders', icon: 'folder' })
+    expect(layout.tabs[0]).toEqual({ id: 'tab-1', route: '#/folders', title: 'Folders', icon: 'folder', color: 'green' })
     expect(layout.mainTabId).toBe('tab-1')
     expect(layout.focusedTabId).toBe('tab-3')
     expect(layout.mode).toBe('tiled')
@@ -256,17 +256,26 @@ describe('named workspaces', () => {
   })
 
   it('round-trips an archived record and omits the flag when active', () => {
-    const archived = makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1, true)
+    const archived = makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1, { archived: true })
     expect(archived.archived).toBe(true)
     expect(parseNamedWorkspace(JSON.parse(JSON.stringify(archived)))).toEqual({ ok: true, value: archived })
     expect('archived' in makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1)).toBe(false)
   })
 
   it('round-trips the archive count and omits it at zero', () => {
-    const counted = makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1, false, 2)
+    const counted = makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1, { archives: 2 })
     expect(JSON.parse(JSON.stringify(counted)).archives).toBe(2)
     expect(parseNamedWorkspace(JSON.parse(JSON.stringify(counted)))).toEqual({ ok: true, value: counted })
     expect('archives' in makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1)).toBe(false)
+  })
+
+  it('round-trips a locked record and the layout it started from, unless the panes are the same', () => {
+    const start = { ...parsed(), mainSplitRatio: 0.2 }
+    const record = makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1, { locked: true, start })
+    expect(record).toMatchObject({ locked: true, start: { mainSplitRatio: 0.2 } })
+    expect(parseNamedWorkspace(JSON.parse(JSON.stringify(record)))).toEqual({ ok: true, value: record })
+    const renamed = { ...parsed(), tabs: parsed().tabs.map((tab) => ({ ...tab, title: 'Another title' })) }
+    expect('start' in makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1, { start: renamed })).toBe(false)
   })
 
   it.each([
@@ -279,6 +288,8 @@ describe('named workspaces', () => {
     ['a malformed workspace', { workspace: { version: 1 } }],
     ['a false archived flag', { archived: false }],
     ['a string archived flag', { archived: 'yes' }],
+    ['a false lock', { locked: false }],
+    ['a malformed first layout', { start: { version: 1 } }],
     ['a zero archive count', { archives: 0 }],
     ['a fractional archive count', { archives: 1.5 }],
   ])('refuses %s', (_label, patch) => {

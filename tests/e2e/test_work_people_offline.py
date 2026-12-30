@@ -8,6 +8,8 @@ the right helper is exactly the failure a unit test cannot see.
 import os
 import unittest
 
+import psycopg
+
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import (
     ED_DISPLAY,
@@ -21,6 +23,7 @@ from tests.e2e.harness import (
     AppServer,
     open_app_page,
     require_chromium,
+    unlink_person,
     wait_for_async,
 )
 from tests.e2e.library_store import library_for
@@ -97,15 +100,8 @@ class OfflineWorkPeopleTests(unittest.TestCase):
             "        return !!b && !b.disabled && !!f && !f.disabled; }")
 
     def manage_people(self, page, work_id):
-        """Open the Manage relationships view and wait for its base to be read."""
-        # The panel has one mode at a time; switch directly rather than
-        # depending on which button the current mode happens to offer.
-        #
-        # `void`, because `page.evaluate` AWAITS a returned promise and has no
-        # timeout of its own -- a mode switch that never settles offline blocks
-        # the whole worker silently rather than failing. What follows waits on
-        # observable DOM state instead.
-        page.evaluate("() => { void prksSetWorkDetailsMode('people'); }")
+        """Show the details and wait until the links of the file can be changed."""
+        page.evaluate("() => { void prksSetWorkDetailsMode('view'); }")
         page.wait_for_selector('.work-link-person-btn')
         o._wait_entity_cached(page, 'work-people-state', work_id)
         page.wait_for_function(
@@ -136,13 +132,7 @@ class OfflineWorkPeopleTests(unittest.TestCase):
         page.locator('#role-modal').wait_for(state='hidden')
 
     def unlink(self, page, person_id, role='Author'):
-        # After a durable link the panel may still be settling from people-mode
-        # refresh; wait for the control rather than racing the first paint.
-        sel = ('.work-linked-persons__unlink[data-person-id="%s"][data-role-type="%s"]'
-               % (person_id, role))
-        page.wait_for_selector(sel)
-        page.locator(sel).click()
-        page.locator('#prks-modal-confirm-ok').click()
+        unlink_person(page, person_id, role)
 
     def pending(self, page, count, pred=None):
         # wait_for_async: page.wait_for_function treats a settled Promise as
@@ -530,14 +520,116 @@ class OfflineWorkPeopleTests(unittest.TestCase):
         credits = self.db_for(server).query('SELECT credit_name FROM prks.roles WHERE work_id = %s', params=(work,))
         self.assertEqual([row['credit_name'] for row in credits], ['J. Austen'])
 
+    def test_undo_gives_an_author_the_old_place_back(self):
+        server, page, _ = self.start()
+        work = server.ids['people_work']
+        self.manage_people(page, work)
+        for name in (JANE_DISPLAY, ED_DISPLAY):
+            self.link(page, name)
+            self.pending(page, 0)
+        author = page.locator('.work-linked-persons__menu[data-person-id="%s"][data-role-type="Author"]' % server.ids['jane'])
+        author.press('Enter')
+        page.locator('[data-role="Editor"]').press('Enter')
+        author.wait_for(state='detached')
+        self.pending(page, 0)
+        page.locator('[data-prks-role="change-undo"]').click()
+        author.wait_for()
+        self.assertEqual(self.detail_people(page), [JANE_DISPLAY, ED_DISPLAY], 'before the server answers')
+        self.pending(page, 0)
+        rows = self.db_for(server).query(
+            "SELECT person_id FROM prks.roles WHERE work_id = %s AND role_type = 'Author' ORDER BY order_index, seq", params=(work,))
+        self.assertEqual([row['person_id'] for row in rows], [server.ids['jane'], server.ids['ed']])
+        self.wait_detail_people(page, present=[JANE_DISPLAY, ED_DISPLAY])
+        self.assertEqual(self.detail_people(page), [JANE_DISPLAY, ED_DISPLAY])
+
     # ---- 9: never-sent opposite cancel (thin UI boundary) -------------------
+
+    def test_the_menu_of_a_person_changes_the_link_with_the_keyboard(self):
+        """A role change is one step to undo, and the focus stays in the list."""
+        server, page, context = self.start(PEOPLE_CREDITED_TITLE)
+        jane = server.ids['jane']
+        self.manage_people(page, server.ids['credited_work'])
+        self.offline(page, context)
+        author = page.locator('.work-linked-persons__menu[data-person-id="%s"][data-role-type="Author"]' % jane)
+        editor = page.locator('.work-linked-persons__menu[data-person-id="%s"][data-role-type="Editor"]' % jane)
+
+        author.press('Enter')
+        page.locator('[data-role="Editor"]').press('Enter')
+        editor.wait_for()
+        author.wait_for(state='detached')
+        page.wait_for_function("() => document.activeElement.matches('.work-linked-persons__menu[data-role-type=\"Editor\"]')")
+
+        page.locator('[data-prks-role="change-undo"]').click()
+        author.wait_for()
+        editor.wait_for(state='detached')
+        self.pending(page, 0)
+
+        translator = page.locator('.work-linked-persons__menu[data-person-id="%s"][data-role-type="Translator"]' % jane)
+        author.press('Enter')
+        page.locator('[data-role="Editor"]').press('Enter')
+        author.wait_for(state='detached')
+        editor.press('Enter')
+        page.locator('[data-role="Translator"]').press('Enter')
+        translator.wait_for()
+        editor.wait_for(state='detached')
+        page.locator('[data-prks-role="change-undo"]').click()
+        translator.wait_for(state='detached')
+        editor.wait_for()
+        waits_for_editor = page.evaluate("""async () => {
+            const rows = await window.prksSync.store.listOperations()
+            const added = rows.find((op) => op.operation === 'ADD_WORK_PERSON_ROLE')
+            const removed = rows.find((op) => op.operation === 'REMOVE_WORK_PERSON_ROLE')
+            return added?.payload.role_type === 'Editor' && removed?.depends_on.includes(added.op_id)
+        }""")
+        self.assertTrue(waits_for_editor, 'the old link goes only after the link that replaces it')
+        editor.press('Enter')
+        page.locator('[data-role="Author"]').press('Enter')
+        author.wait_for()
+        self.pending(page, 0)
+
+        author.press('Enter')
+        page.locator('[data-person-action="credit"]').press('Enter')
+        page.wait_for_function("() => document.activeElement.tagName === 'INPUT'")
+        page.keyboard.press('Escape')
+        page.wait_for_function("() => document.activeElement.matches('.work-linked-persons__menu')")
+
+        author.press('Enter')
+        page.locator('[data-person-action="unlink"]').press('Enter')
+        author.wait_for(state='detached')
+        self.assertFalse(page.locator('#prks-modal-confirm').is_visible())
+        page.wait_for_function("() => document.activeElement.matches('.work-link-person-btn, .work-linked-persons__menu')")
+
+    def test_escape_closes_the_menu_and_keeps_the_details_drawer(self):
+        _server, page, _context = self.start(PEOPLE_CREDITED_TITLE)
+        page.set_viewport_size({'width': 390, 'height': 844})
+        page.locator('#prks-mobile-details-btn').click()
+        menu = page.locator('.work-linked-persons__menu').first
+        menu.click()
+        page.locator('.work-person-menu').wait_for()
+        page.keyboard.press('Escape')
+        page.locator('.work-person-menu').wait_for(state='detached')
+        self.assertTrue(menu.is_visible())
+        page.keyboard.press('Escape')
+        page.wait_for_function("() => !document.body.classList.contains('prks-right-panel-open')")
+
+    def test_a_reader_sees_the_people_and_tags_without_controls(self):
+        server, page, _context = self.start(PEOPLE_CREDITED_TITLE)
+        with psycopg.connect(require(server.library).fixture_conninfo) as db:
+            db.execute("UPDATE prks.library_memberships SET role = 'reader'")
+        page.reload()
+        page.locator('.work-linked-persons__chip-link').first.wait_for()
+        page.wait_for_function("() => prksBrowserScope.role() === 'reader'")
+        for control in ('.work-linked-persons__menu', '.work-link-person-btn', '.work-tag-remove',
+                        '[data-prks-action="work-tag-picker"]'):
+            with self.subTest(control=control):
+                self.assertEqual(page.locator(control).filter(visible=True).count(), 0)
 
     def test_linking_and_unlinking_before_it_sends_leaves_no_intent(self):
         """Thin browser boundary for SPLIT opposite cancel.
 
         Node `coalescing()` owns the store algorithm (absent→ADD→REMOVE /
         present→REMOVE→ADD leave an empty role queue). This scenario keeps the
-        real role-modal link, optimistic chip, unlink confirmation, empty
+        real role-modal link, optimistic chip, unlink from its menu, empty
         relationship list, and reconnect that must transmit nothing — the path
         `saveWorkPersonRole` alone cannot see.
         """

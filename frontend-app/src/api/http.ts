@@ -182,30 +182,34 @@ function contentType(body: string | Blob | undefined): Record<string, string> {
   return {}
 }
 
-export async function prksApiRequest(
-  path: string,
-  init: {
-    method?: string
-    /** A JSON string, or a Blob sent as is under its own type (an upload). */
-    body?: string | Blob
-    /** Extra request headers. Accept, Content-Type and the epoch header are set here. */
-    headers?: Record<string, string>
-    signal?: AbortSignal
-    /** Query parameters. The path itself never carries a query. */
-    query?: Record<string, string>
-    /**
-     * Reads the fields a feature service needs from a failed answer's body.
-     * The result is the error's `detail`; the body itself is not kept.
-     */
-    readError?: (payload: unknown) => unknown
-    /**
-     * Upload progress for a Blob body, in bytes sent. Fetch cannot report
-     * it, so such a request goes through XMLHttpRequest with the same
-     * headers, epoch and answer handling.
-     */
-    onUploadProgress?: (sent: number, total: number) => void
-  } = {},
-): Promise<unknown> {
+interface PrksRequestInit {
+  method?: string
+  /** A JSON string, or a Blob sent as is under its own type (an upload). */
+  body?: string | Blob
+  /** Extra request headers. Accept, Content-Type and the epoch header are set here. */
+  headers?: Record<string, string>
+  signal?: AbortSignal
+  /** Query parameters. The path itself never carries a query. */
+  query?: Record<string, string>
+  /**
+   * Reads the fields a feature service needs from a failed answer's body.
+   * The result is the error's `detail`; the body itself is not kept.
+   */
+  readError?: (payload: unknown) => unknown
+  /**
+   * Upload progress for a Blob body, in bytes sent. Fetch cannot report
+   * it, so such a request goes through XMLHttpRequest with the same
+   * headers, epoch and answer handling.
+   */
+  onUploadProgress?: (sent: number, total: number) => void
+  /** The request may outlive the page. The browser allows it only small bodies. */
+  keepalive?: boolean
+}
+
+/** One request and its whole answer, the body read by `read`. */
+async function exchange<T>(
+  path: string, init: PrksRequestInit, read: (response: Response) => Promise<T>,
+): Promise<{ response: Response, body: T }> {
   const apiPath = resolvePrksApiPath(path)
   const search = init.query ? new URLSearchParams(init.query).toString() : ''
   const method = (init.method ?? 'GET').toUpperCase()
@@ -233,15 +237,44 @@ export async function prksApiRequest(
         signal: init.signal,
         credentials: 'same-origin',
         headers,
+        ...(init.keepalive ? { keepalive: true } : {}),
       })
   } catch (error) {
     throw transportFailure(error, !isManagedPdfPath(apiPath))
   }
   noteLibraryEpoch(response)
-  const text = await readBody(response, !isManagedPdfPath(apiPath))
+  let body: T
+  try {
+    body = await read(response)
+  } catch (error) {
+    throw transportFailure(error, !isManagedPdfPath(apiPath))
+  }
   // Headers alone are not an answer: the connection can still drop.
   if (!isManagedPdfPath(apiPath)) callReachabilityHook('prksOfflineNoteRequestSuccess', issuedAtGeneration)
-  return readAnswer(response, text, init.readError)
+  return { response, body }
+}
+
+export async function prksApiRequest(path: string, init: PrksRequestInit = {}): Promise<unknown> {
+  const { response, body } = await exchange(path, init, (answer) => answer.text())
+  return readAnswer(response, body, init.readError)
+}
+
+/** The file name a `Content-Disposition` header gives, or ''. */
+function attachmentName(header: string | null): string {
+  const extended = /;\s*filename\*=UTF-8''([^;]+)/i.exec(header ?? '')?.[1]
+  try {
+    if (extended) return decodeURIComponent(extended)
+  } catch { /* The plain name below still serves. */ }
+  return /;\s*filename="([^"]+)"/i.exec(header ?? '')?.[1] ?? ''
+}
+
+/** A file the server makes for the user, with the name it gives. */
+export async function prksApiDownload(
+  path: string, init: { query?: Record<string, string>, signal?: AbortSignal } = {},
+): Promise<{ blob: Blob, name: string }> {
+  const { response, body } = await exchange(path, init, (answer) => answer.blob())
+  if (!response.ok) readAnswer(response, await body.text())
+  return { blob: body, name: attachmentName(response.headers.get('Content-Disposition')) }
 }
 
 /** What to throw when no complete answer came: an abort as it is, anything else a TypeError. */
@@ -290,13 +323,16 @@ type PrksCoordinatorRoot = typeof globalThis & {
  * A Library mutation through the classic request coordinator
  * (`frontend/js/request-coordinator.js`). It is sent only after every write
  * accepted before it, and is never retried. The coordinator sets the Library
- * epoch and reports reachability.
+ * epoch and reports reachability; `noteFinalPrksTransportFailure` reports an
+ * answer that stopped part way.
  */
 export async function prksCoordinatedMutation(
   path: string,
   init: {
     method?: 'POST' | 'PATCH' | 'PUT' | 'DELETE'
-    body?: string
+    /** As in `prksApiRequest`. */
+    body?: string | Blob
+    query?: Record<string, string>
     readError?: (payload: unknown) => unknown
     /** The `PRKS-Request-Key` of a keyed route. */
     requestKey?: string
@@ -307,7 +343,8 @@ export async function prksCoordinatedMutation(
   if (typeof send !== 'function') {
     throw new PrksApiError(PRKS_API_FALLBACK_ERROR, 0, 'coordinator_unavailable', null, true)
   }
-  const response = await send(apiPath, {
+  const search = init.query ? `?${new URLSearchParams(init.query).toString()}` : ''
+  const response = await send(`${apiPath}${search}`, {
     method: init.method ?? 'POST',
     body: init.body,
     headers: {
@@ -316,4 +353,17 @@ export async function prksCoordinatedMutation(
     },
   })
   return readAnswer(response, await readBody(response, true), init.readError)
+}
+
+/** The bytes of a picture that a page of PRKS shows; null when PRKS does not have it. */
+export async function readPictureFile(src: string, signal?: AbortSignal): Promise<Blob | null> {
+  const url = new URL(src, location.href)
+  if (url.origin !== location.origin) return null
+  // An answer does not show that the server is there: it can come from the browser's own copy.
+  try {
+    const response = await fetch(url, { credentials: 'same-origin', signal })
+    return response.ok ? await response.blob() : null
+  } catch (error) {
+    throw transportFailure(error, true)
+  }
 }

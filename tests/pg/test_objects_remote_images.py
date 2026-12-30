@@ -31,8 +31,10 @@ from backend.storage.objects import NAMESPACE_REMOTE_IMAGES, LocalFilesystemStor
 from tests import acting_context as facade_context
 from tests.pg.jobs_fixtures import LEASE
 from tests.pg.test_works_mutations import MutationTestCase
-from backend.domain.research import concept_commands
-from tests import works_fixtures
+from backend.domain.research import argument_commands, concept_commands, position_commands
+from backend.domain.notes import notes as free_notes
+from backend.domain.works import notes
+from tests import notes_fixtures, works_fixtures
 
 THUMB = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
 FIGURE = "https://example.org/figures/graph.png"
@@ -438,6 +440,105 @@ class LifecycleTests(RemoteImageTestCase):
         self.assertEqual(self.run_prune(), Outcome.SUCCEEDED)
         self.assertEqual(set(self.rows()), {url})
         self.assertEqual(self.claims(), set())
+
+    def paste(self, picture_id: str = "0" * 32, picture: Optional[PortraitImage] = None) -> str:
+        return remote_images.save_pasted(self.db, self.actor.context, self.objects, picture_id, picture or image())
+
+    def test_a_pasted_picture_is_saved_once_and_never_fetched(self) -> None:
+        url = self.paste()
+        first = self.saved(url)
+        self.assertEqual(self.paste(picture=image((1, 2, 3))), url)
+        self.assertEqual(self.saved(url), first)
+        self.assertEqual(len(self.claims()), 1)
+        self.assertFalse(remote_images.fetchable(url))
+        self.assertEqual(remote_images.normalize_url(url), url)
+        self.assertEqual(self.prunes(), [{"state": "queued", "later": True}])
+        with self.assertRaises(ValueError):
+            self.paste("../0")
+
+    def test_the_prune_drops_a_pasted_picture_only_a_month_after_its_last_name(self) -> None:
+        url = self.paste()
+        work_id = self.noted("")
+
+        def unnamed(days: int) -> None:
+            self.sql("UPDATE prks.remote_images SET unnamed_since = now() - make_interval(days => %s)", (days,))
+
+        def since() -> Any:
+            return self.sql("SELECT unnamed_since FROM prks.remote_images")[0]["unnamed_since"]
+
+        self.assertEqual(self.run_prune(), Outcome.SUCCEEDED)
+        self.assertIsNotNone(since())
+        unnamed(29)
+        self.assertEqual(self.run_prune(), Outcome.SUCCEEDED)
+        self.assertEqual(set(self.rows()), {url})
+        # Named again: the month starts anew.
+        self.sql("UPDATE prks.work_notes SET body = %s WHERE work_id = %s", (f"![]({url})", work_id))
+        unnamed(31)
+        self.assertEqual(self.run_prune(), Outcome.SUCCEEDED)
+        self.assertIsNone(since())
+        self.sql("UPDATE prks.work_notes SET body = '' WHERE work_id = %s", (work_id,))
+        unnamed(31)
+        self.assertEqual(self.run_prune(), Outcome.SUCCEEDED)
+        self.assertEqual(self.rows(), {})
+        self.assertEqual(len(self.claims()), 1)
+
+    def test_each_save_that_names_a_pasted_picture_starts_its_month_anew(self) -> None:
+        text = f"![]({self.paste()})"
+        work_id = self.noted("")
+        context = self.actor.context
+
+        def note(kind: str, body: str) -> None:
+            library_command(self.db, context, Capability.EDIT_LIBRARY,
+                            lambda scope: notes.set_note(scope, work_id, kind, body))
+
+        concept = concept_commands.create(self.db, context, "Kept")["id"]
+        position = position_commands.create(self.db, context, "Kept")["id"]
+        argument = argument_commands.create(self.db, context, name="Kept", kind="argument")["id"]
+        free = notes_fixtures.add_note(self.db, context, "Kept", "")
+        saves: dict[str, Callable[[], object]] = {
+            "free note": lambda: library_command(self.db, context, Capability.EDIT_LIBRARY,
+                                                 lambda scope: free_notes.set_field(scope, free, "text", text, 0)),
+            "new free note": lambda: notes_fixtures.add_note(self.db, context, "New", text),
+            "research note": lambda: note("research", text),
+            "private note": lambda: note("private", text),
+            "concept": lambda: concept_commands.update(self.db, context, concept, description=text),
+            "new concept": lambda: concept_commands.create(self.db, context, "New", text),
+            "position": lambda: position_commands.update(self.db, context, position, description=text),
+            "new position": lambda: position_commands.create(self.db, context, "New", text),
+            "argument": lambda: argument_commands.update(self.db, context, argument, main_text=text),
+            "new argument": lambda: argument_commands.create(self.db, context, name="New", kind="argument",
+                                                            main_text=text),
+            "new file": lambda: works_fixtures.add_work(self.db, self.ctx, self.storage, "New", text_content=text),
+        }
+        for name, save in saves.items():
+            with self.subTest(name):
+                self.sql("UPDATE prks.remote_images SET unnamed_since = now()")
+                save()
+                self.assertIsNone(self.sql("SELECT unnamed_since FROM prks.remote_images")[0]["unnamed_since"])
+
+    def test_a_pasted_picture_of_another_library_with_the_same_id_stays_as_it_is(self) -> None:
+        url = self.paste()
+        other = self.other_actor()
+        with facade_context.acting_as(other.context):
+            remote_images.save_pasted(self.db, other.context, self.objects, "0" * 32, image((1, 2, 3)))
+        theirs = self.saved(url, other.context)
+        self.assertNotEqual(self.saved(url), theirs)
+
+        def since() -> dict[str, Any]:
+            return {str(row["library_id"]): row["unnamed_since"] for row in self.sql(
+                "SELECT library_id, unnamed_since FROM prks.remote_images")}
+
+        self.sql("UPDATE prks.remote_images SET unnamed_since = now() - interval '31 days'")
+        before = since()[str(other.library_id)]
+        concept_commands.create(self.db, self.actor.context, "Kept", f"![]({url})")
+        self.assertEqual(since(), {str(self.actor.library_id): None, str(other.library_id): before})
+        self.sql("UPDATE prks.concepts SET description = ''")
+        self.sql("UPDATE prks.remote_images SET unnamed_since = now() - interval '31 days'")
+        before = since()[str(other.library_id)]
+        self.sql("DELETE FROM prks.jobs WHERE library_id = %s", (other.library_id,))
+        self.assertEqual(self.run_prune(), Outcome.SUCCEEDED)
+        self.assertEqual(since(), {str(other.library_id): before})
+        self.assertEqual(self.saved(url, other.context), theirs)
 
     def test_a_backup_carries_the_saved_copy(self) -> None:
         self.video()

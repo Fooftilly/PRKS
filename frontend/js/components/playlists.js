@@ -58,6 +58,7 @@ async function fetchPlaylistDetails(id, options) {
                 '/api/playlists/' + encodeURIComponent(id),
                 { signal: signal, validate: v => prksIsPlaylistShape(v, id), requestPolicy: options && options.requestPolicy });
             value = cached && cached.value;
+            if (!value && cached && cached.source === 'server' && options && options.outcome) options.outcome.gone = true;
         } catch (e) {
             if (typeof prksIsAbortError === 'function' && prksIsAbortError(e)) return null;
             value = null;
@@ -191,16 +192,6 @@ function prksApplyPlaylistOfflineState(container) {
     }
 }
 
-/** The Playlist editor lives in the shared right panel, so it is only settled
- *  when this context actually owns that panel -- a background Playlist tab must
- *  never disable or rewrite the panel another tab owns. */
-function prksApplyPlaylistPanelOfflineState(ctx) {
-    const panel = document.getElementById('panel-content');
-    if (!panel) return;
-    if (typeof prksRightPanelOwnedBy === 'function' && !prksRightPanelOwnedBy(ctx, panel)) return;
-    prksApplyPlaylistOfflineState(panel);
-}
-
 /** Keeps a mounted Playlist route in step with connectivity. The subscription
  *  belongs to the route's TabContext and each bind replaces the previous one on
  *  the same container -- there is no global Playlist runtime singleton. */
@@ -215,7 +206,6 @@ function prksBindPlaylistOfflineState(ctx, container) {
     }
     const apply = function () {
         prksApplyPlaylistOfflineState(container);
-        prksApplyPlaylistPanelOfflineState(ctx);
     };
     // Read current state immediately: a page rendered after the runtime already
     // left 'online' is never briefly mutable.
@@ -369,6 +359,17 @@ async function updatePlaylist(playlistId, fields, options) {
  * callers do not change.
  */
 async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, still, title) {
+    const step = await prksMoveWorkToPlaylist(workId, playlistIdOrNull, knownObserved, still, title);
+    if (!step) return null;
+    const key = !step.after ? 'undo.change.playlistNone' : (title ? 'undo.change.playlist' : 'undo.change.playlistUnnamed');
+    window.prksShowChange?.({
+        text: prksI18n.t(key, { target: title }), target: title, steps: [step],
+    });
+    return null;
+}
+
+/** The change as one step for the message with Undo, or null when its page is gone. */
+async function prksMoveWorkToPlaylist(workId, playlistIdOrNull, knownObserved, still, title) {
     const observed = knownObserved || await prksAcknowledgedWorkPlaylist(workId);
     const step = { kind: 'playlist', id: workId, after: playlistIdOrNull == null ? '' : String(playlistIdOrNull) };
     /* Recheck the caller's session after the acknowledged-base read, immediately
@@ -395,12 +396,7 @@ async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, stil
         throw new Error(prksPlaylistSaveMessage(error, 'localSave.playlist.failed.membership'));
     }
     if (typeof prksShowPendingWorkPlacement === 'function') prksShowPendingWorkPlacement(workId, 'playlist');
-    Object.assign(step, await before);
-    const key = !step.after ? 'undo.change.playlistNone' : (title ? 'undo.change.playlist' : 'undo.change.playlistUnnamed');
-    window.prksShowChange?.({
-        text: prksI18n.t(key, { target: title }), target: title, steps: [step],
-    });
-    return null;
+    return Object.assign(step, await before);
 }
 
 /** The order the user has now: of an open page, or else as read with a waiting reorder. Null when neither is known. */
@@ -611,15 +607,6 @@ function prksOpenNewPlaylistModalFromPlaylistsPage(owner) {
     if (typeof openModal === 'function') openModal('playlist-modal');
 }
 
-/** Binds #prks-create-playlist-btn in the right panel (playlists index route). */
-function prksBindPlaylistsIndexCreateBtn() {
-    const btn = document.getElementById('prks-create-playlist-btn');
-    if (btn && btn.dataset.bound !== '1') {
-        btn.dataset.bound = '1';
-        btn.onclick = () => prksOpenNewPlaylistModalFromPlaylistsPage();
-    }
-}
-
 function renderPlaylistsIndex(playlists, container, ctx) {
     if (!container) return;
     prksPresentVueRoute(ctx, container, 'playlists', {
@@ -630,6 +617,23 @@ function renderPlaylistsIndex(playlists, container, ctx) {
     prksBindPlaylistOfflineState(ctx, container);
     if (typeof prksRefreshIcons === 'function') prksRefreshIcons(container);
 }
+
+const PRKS_PLAYLIST_GONE_WAIT_MS = 4000;
+
+/** Whether PRKS answers that it has no such Playlist. False offline, and for one that this device did not send yet.
+ * A Save waits for the answer, so a server that does not give one in time counts as offline. */
+async function prksPlaylistGone(playlistId) {
+    const outcome = { gone: false };
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), PRKS_PLAYLIST_GONE_WAIT_MS);
+    try {
+        await fetchPlaylistDetails(playlistId, { outcome: outcome, signal: limit.signal, requestPolicy: { dedupe: false } });
+    } finally {
+        clearTimeout(timer);
+    }
+    return outcome.gone;
+}
+window.prksPlaylistGone = prksPlaylistGone;
 
 /**
  * Re-read one Playlist through the public detail wrapper and repaint this
@@ -648,11 +652,23 @@ async function prksReloadPlaylistDetail(ctx, playlistId) {
     if (!owns()) return null;
     const read = {};
     ctx.playlistReload = read;
+    const outcome = { gone: false };
     const fresh = await fetchPlaylistDetails(id, {
+        outcome: outcome,
         signal: ctx.abortController && ctx.abortController.signal,
         /* A read joined to one from before the change would show the older playlist. */
         requestPolicy: { dedupe: false },
     });
+    // A form whose Save still runs holds text that the Save can refuse.
+    const formHeld = window.prksTabHasUnsavedEdit?.(String(ctx.tabId))
+        || (ctx.ui.playlistEditing && (ctx.ui.playlistSaves || []).length > 0);
+    if (ctx.playlistReload === read && owns() && outcome.gone && !formHeld) {
+        ctx.ui.playlistEditing = false;
+        ctx.setEntity('playlist', null);
+        const route = ctx.lastResolvedRoute || ctx.route;
+        await prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
+        return null;
+    }
     if (ctx.playlistReload !== read || !owns() || !fresh || String(fresh.id) !== id) return null;
     if (typeof ctx.setEntity === 'function') ctx.setEntity('playlist', fresh);
     ctx.routeSidebar = {
@@ -1027,18 +1043,17 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
 
 window.fetchPlaylists = fetchPlaylists;
 window.fetchPlaylistDetails = fetchPlaylistDetails;
-window.prksBindPlaylistsIndexCreateBtn = prksBindPlaylistsIndexCreateBtn;
 window.prksOpenNewPlaylistModalFromPlaylistsPage = prksOpenNewPlaylistModalFromPlaylistsPage;
 window.prksTakePlaylistIndexCreateTabId = prksTakePlaylistIndexCreateTabId;
 window.prksReloadPlaylistDetail = prksReloadPlaylistDetail;
 window.prksPinPlaylistEdit = prksPinPlaylistEdit;
 window.deletePlaylistFromDetail = deletePlaylistFromDetail;
 window.renderPlaylistsIndex = renderPlaylistsIndex;
-window.prksApplyPlaylistPanelOfflineState = prksApplyPlaylistPanelOfflineState;
 window.updatePlaylist = updatePlaylist;
 window.createPlaylist = createPlaylist;
 window.addWorkToPlaylist = addWorkToPlaylist;
 window.removeWorkFromPlaylist = removeWorkFromPlaylist;
+window.prksMoveWorkToPlaylist = prksMoveWorkToPlaylist;
 window.reorderPlaylist = reorderPlaylist;
 window.prksPreparePlaylistOrderBase = prksPreparePlaylistOrderBase;
 window.deletePlaylistCanonical = deletePlaylistCanonical;

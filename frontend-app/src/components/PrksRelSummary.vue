@@ -15,7 +15,7 @@ const visibleParts = computed(() => relSummaryItems(props.parts))
     <template v-for="(part, index) in visibleParts" :key="`${index}:${part.text}`">
       <span v-if="index > 0" class="prks-summary-sep" aria-hidden="true"> · </span>
       <a v-if="part.href" class="prks-summary-link" :href="part.href">{{ part.text }}</a>
-      <template v-else>{{ part.text }}</template>
+      <bdi v-else>{{ part.text }}</bdi>
     </template>
   </p>
 </template>

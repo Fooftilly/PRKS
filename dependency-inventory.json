@@ -478,6 +478,20 @@
       "dependabot_monitored": true
     },
     {
+      "name": "marked",
+      "scope": "build",
+      "authoritative_source": "frontend-app/package.json -> dependencies.marked",
+      "manifest": "frontend-app/package.json",
+      "lockfile": "frontend-app/package-lock.json",
+      "generated_assets": [
+        "frontend/vue/prks-vue.js",
+        "frontend/vue/BUILD-MANIFEST.json"
+      ],
+      "version_metadata": null,
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true
+    },
+    {
       "name": "@vueuse/core",
       "scope": "build",
       "authoritative_source": "frontend-app/package.json -> dependencies.@vueuse/core",
@@ -847,6 +861,22 @@
         "frontend/vendor/idb/VERSION"
       ],
       "version_metadata": "frontend/vendor/idb/VERSION",
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true
+    },
+    {
+      "name": "katex",
+      "scope": "vendor",
+      "authoritative_source": "tools/frontend-vendor/package.json -> dependencies.katex",
+      "manifest": "tools/frontend-vendor/package.json",
+      "lockfile": "tools/frontend-vendor/package-lock.json",
+      "generated_assets": [
+        "frontend/vendor/katex/katex.min.js",
+        "frontend/vendor/katex/katex.min.css",
+        "frontend/vendor/katex/fonts",
+        "frontend/vendor/katex/VERSION"
+      ],
+      "version_metadata": "frontend/vendor/katex/VERSION",
       "exact_installed_version_check": false,
       "dependabot_monitored": true
     },

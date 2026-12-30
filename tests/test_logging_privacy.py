@@ -186,6 +186,8 @@ class TestSafeRoute(unittest.TestCase):
         self.assertEqual(safe_route("/api/passages"), "/api/passages")
         self.assertEqual(safe_route("/api/passages/PS-ABC"), "/api/passages/:id")
         self.assertEqual(safe_route("/api/works/W-ABC/passages"), "/api/works/:id/passages")
+        self.assertEqual(safe_route("/api/works/W-ABC/note-mentions"), "/api/works/:id/note-mentions")
+        self.assertEqual(safe_route("/api/persons/P-ABC/note-mentions"), "/api/persons/:id/note-mentions")
         self.assertEqual(safe_route("/api/assets/AS-ABC/pages"), "/api/assets/:id/pages")
         self.assertEqual(safe_route("/api/argument-verdicts"), "/api/argument-verdicts")
         self.assertEqual(safe_route("/api/research-graph"), "/api/research-graph")

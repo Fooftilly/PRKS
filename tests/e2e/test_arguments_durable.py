@@ -541,6 +541,8 @@ class DurableArgumentTests(unittest.TestCase):
             target = server.ids["argument_target"]
             with profile_e2e_phase("arg_overlay_target_write"):
                 profiled_argument_rename(page, target, "Pending Target Name", "target")
+            preview = page.evaluate("id => prksRecordPreview('argument', id)", server.ids["argument_a"])
+            self.assertIn("Pending Target Name", [row["name"] for row in preview["record"]["targets"]])
             with profile_e2e_phase("arg_overlay_target_render"):
                 self.detail(page, server.ids["argument_a"])
             with profile_e2e_phase("arg_overlay_target_visible"):

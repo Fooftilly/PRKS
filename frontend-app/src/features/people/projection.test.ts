@@ -1,5 +1,6 @@
+import '../../../../frontend/js/research-links.js'
 import { describe, expect, it } from 'vitest'
-import { buildPeopleIndexProjection, buildPersonDetailProjection, personDetailFromRow, personWorkCredit, roleLabel } from './projection'
+import { buildPeopleIndexProjection, buildPersonDetailProjection, personDetailFromRow, personWorkCredit } from './projection'
 
 const ada = {
   id: 'P1',
@@ -34,7 +35,7 @@ const ada = {
 }
 
 describe('People projections', () => {
-  it('keeps the full collection and labels a role view', () => {
+  it('keeps the full collection in a role view', () => {
     const projection = buildPeopleIndexProjection({
       items: [ada, { id: 'P2', first_name: 'Grace', last_name: 'Hopper', assigned_roles: ['Reviewer'] }],
       roleFilter: 'Author',
@@ -43,7 +44,6 @@ describe('People projections', () => {
     expect(projection.availability).toBe('ready')
     expect(projection.people.map((person) => person.id)).toEqual(['P1', 'P2'])
     expect(projection.roleFilter).toBe('Author')
-    expect(roleLabel('Author')).toBe('Authors')
     expect(projection.generation).toBe(3)
   })
 
@@ -116,6 +116,7 @@ describe('the credit line of a file on a person page', () => {
     expect(credit([babbage, by('P1', 'Author', 'Ada Lovelace'), by('P3', 'Author', 'Ada Lovelace'), by('P4', 'Editor', 'Mary Somerville')]))
       .toBe('with Babbage, Jr., Charles and Ada Lovelace')
     expect(credit([by('P1', 'Editor', 'Ada Lovelace'), by('P1', 'Author', 'Ada Lovelace')])).toBe('')
+    expect(credit([by('P1', 'Author', 'Ada Lovelace')], { author_text: 'Menabrea, Luigi; Lovelace, Ada' })).toBe('with Luigi Menabrea')
   })
 
   it('keeps the author line when the person has another role', () => {

@@ -43,10 +43,10 @@ _WORDS: LiteralString = r"""
       WHERE prks.search_token(t) <> '')
 """
 _FOUND: LiteralString = """
-SELECT n.id, n.work_id, n.asset_id, a.ingest_sha256, n.type, n.page_index, n.color, n.content AS comment, n.marked_text AS text,
+SELECT n.id, n.work_id, n.asset_id, a.document_sha256, n.type, n.page_index, n.color, n.content AS comment, n.marked_text AS text,
        CASE WHEN """ + marked_text.UNREAD + """ THEN 'unread'
             WHEN n.marked_failed THEN 'failed'
-            WHEN n.marked_sha256 IS DISTINCT FROM a.ingest_sha256 THEN 'earlier'
+            WHEN n.marked_sha256 IS DISTINCT FROM a.document_sha256 THEN 'earlier'
             ELSE 'read' END AS text_state,
        COALESCE(n.geometry->'custom'->>'prksMeaning', '') AS meaning,
        COALESCE(m.title, w.title) AS work_title,
@@ -65,7 +65,7 @@ _PAGE_START: LiteralString = "WITH found AS MATERIALIZED ("
 _PAGE_END: LiteralString = """
 )
 SELECT f.id, f.work_id, f.type, f.page_index, f.color, f.comment, f.text, f.text_state, f.meaning,
-       CASE WHEN l.native_sha256 = f.ingest_sha256 AND f.page_index < l.page_count
+       CASE WHEN l.native_sha256 = f.document_sha256 AND f.page_index < l.page_count
             THEN COALESCE(l.custom_ranges, l.native_ranges) END AS labels, t.total
 FROM (SELECT count(*) AS total FROM found) t
 LEFT JOIN LATERAL (

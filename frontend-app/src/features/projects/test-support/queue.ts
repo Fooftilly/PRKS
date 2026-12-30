@@ -83,6 +83,10 @@ export function fakeQueue() {
   const store = {
     listOperations: async () => rows.map((row) => ({ ...row })),
     projectFieldReading: (kind: string, field: string, value: unknown) => realFieldReading()(kind, field, value),
+    asUndo: <T>(write: () => T, how: { holds: (operations: readonly QueuedOperation[]) => boolean }): T => {
+      if (!how.holds(rows)) throw Object.assign(new Error('superseded'), { prksLocalStoreCode: 'superseded' })
+      return write()
+    },
     createProject: async (fields: Record<string, unknown>) =>
       add('CREATE_PROJECT', 'project', `RP-NEW-${made + 1}`, {
         title: '', purpose: '', description: '', scope: '', state: 'active', ...fields,
@@ -119,6 +123,11 @@ export function fakeQueue() {
       add('CREATE_PROJECT_LINK', 'project-link', `RL-NEW-${made + 1}`, {
         project_id: projectId, question_id: null, role: 'related', locator: '', note: '', ...link,
       }, null, context),
+    createProjectLinks: async (
+      projectId: string, links: readonly { link: Record<string, unknown>; context: Record<string, unknown> }[],
+    ) => links.map(({ link, context }) => add('CREATE_PROJECT_LINK', 'project-link', `RL-NEW-${made + 1}`, {
+      project_id: projectId, question_id: null, role: 'related', locator: '', note: '', ...link,
+    }, null, context)),
     createPassageWithProjectLink: async (
       capture: Record<string, unknown>,
       projectId: string,
@@ -134,13 +143,14 @@ export function fakeQueue() {
         }, null, context),
       }
     },
-    deleteProjectRecord: async (kind: keyof typeof KIND, projectId: string, entityId: string, label: string) => {
+    deleteProjectRecord: async (kind: keyof typeof KIND, projectId: string, entityId: string, label: string,
+      base: number | null = null) => {
       const creation = rows.find((row) => row.operation === KIND[kind].create && row.entity_id === entityId)
       if (creation && !creation.attempt_count) {
         rows.splice(rows.indexOf(creation), 1)
         return null
       }
-      return add(KIND[kind].remove, KIND[kind].type, entityId, scoped(kind, projectId, {}), null, { label })
+      return add(KIND[kind].remove, KIND[kind].type, entityId, scoped(kind, projectId, {}), base, { label })
     },
     resolveConflict: async (opId: string, apply: boolean) => {
       const at = rows.findIndex((row) => row.op_id === opId)

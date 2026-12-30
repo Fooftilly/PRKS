@@ -5,7 +5,7 @@
  */
 import { PrksApiError, prksApiRequest } from './http'
 import { PRKS_REQUEST_KEY_HEADER } from './request-id'
-import type { ImportEntry, ImportEntryError, ImportPreview, ImportResult } from './generated/openapi'
+import type { ImportEntry, ImportEntryError, ImportPreview, ImportRequest, ImportResult } from './generated/openapi'
 
 export type { ImportEntry, ImportEntryError, ImportPreview, ImportResult }
 export type ImportFormat = 'bibtex' | 'ris'
@@ -28,7 +28,8 @@ export function parseImportPreview(payload: unknown): ImportPreview {
   for (const entry of record.entries) {
     if (!entry || typeof entry.number !== 'number' || typeof entry.line !== 'number' || typeof entry.key !== 'string'
       || !entry.fields || typeof entry.fields.title !== 'string' || !Array.isArray(entry.skipped)
-      || !Array.isArray(entry.unknown_codes)) throw invalid()
+      || !Array.isArray(entry.unknown_codes) || !Array.isArray(entry.keyword_fields)
+      || !Array.isArray(entry.tags) || !Array.isArray(entry.authors)) throw invalid()
   }
   for (const error of record.errors) {
     if (!error || typeof error.line !== 'number' || typeof error.message !== 'string') throw invalid()
@@ -38,7 +39,7 @@ export function parseImportPreview(payload: unknown): ImportPreview {
 
 export function parseImportResult(payload: unknown): ImportResult {
   const record = payload as Partial<ImportResult> | null
-  if (!record || !Array.isArray(record.created)
+  if (!record || !Array.isArray(record.created) || typeof record.folder?.id !== 'string' || typeof record.folder.title !== 'string'
     || !record.created.every((one) => one && typeof one.number === 'number' && typeof one.work_id === 'string' && one.work_id)) {
     throw invalid()
   }
@@ -75,19 +76,23 @@ export function readImportConflicts(payload: unknown): ImportConflict[] | null {
   return conflicts
 }
 
+/** What one import does with all its files. */
+export type ImportChoices = Required<Pick<ImportRequest, 'folder_id' | 'new_folder' | 'keywords_as_tags' | 'link_authors'>>
+
 /**
- * `importKey` names this import. Sent again with the same file and entries,
+ * `importKey` names this import. Sent again with the same file, entries and choices,
  * it answers the first import's Works and creates nothing.
  */
 export async function importWorks(
   format: ImportFormat,
   text: string,
   entries: readonly number[],
+  choices: ImportChoices,
   importKey: string,
 ): Promise<ImportResult> {
   return parseImportResult(await prksApiRequest('/api/works/import', {
     method: 'POST',
-    body: JSON.stringify({ format, text, entries }),
+    body: JSON.stringify({ format, text, entries, ...choices }),
     headers: { [PRKS_REQUEST_KEY_HEADER]: importKey },
     readError: readImportConflicts,
   }))

@@ -26,7 +26,10 @@ export function loadPrksPdfViewerModule(assetBaseUrl) {
     const base = normalizeBase(assetBaseUrl);
     if (!loaders.has(base)) {
         ensureViewerCss(base);
-        loaders.set(base, import(base + 'prks-pdf-viewer.js'));
+        const loading = import(base + 'prks-pdf-viewer.js');
+        loaders.set(base, loading);
+        // A failed load must not answer the next try.
+        loading.catch(() => loaders.delete(base));
     }
     return loaders.get(base);
 }
@@ -52,4 +55,10 @@ export async function createPrksPdfViewer(options) {
         ...opts,
         assetBaseUrl,
     });
+}
+
+/** Whether a PDF, a file or an address, can be read: 'readable', 'locked' or 'damaged'. */
+export async function inspectPdf(source) {
+    const mod = await loadPrksPdfViewerModule();
+    return mod.inspectPdf(source, DEFAULT_ASSET_BASE);
 }

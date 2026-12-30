@@ -1,5 +1,5 @@
 import { workCardCreditText } from '../../components/work-card'
-import { formatters, t, type LiveText, type PlainMessageKey } from '../../i18n'
+import { formatters, t, type LiveText } from '../../i18n'
 import type {
   PeopleIndexAvailability,
   PersonDetail,
@@ -28,16 +28,6 @@ export interface PersonDetailProjection {
   readonly worksEditing: boolean
   readonly offlineCached: boolean
   readonly generation: number
-}
-
-const ROLE_LABELS: Record<string, PlainMessageKey> = {
-  Author: 'people.index.rolePlural.author',
-  Editor: 'people.index.rolePlural.editor',
-  Reviewer: 'people.index.rolePlural.reviewer',
-  Translator: 'people.index.rolePlural.translator',
-  Introduction: 'people.index.rolePlural.introduction',
-  Foreword: 'people.index.rolePlural.foreword',
-  Afterword: 'people.index.rolePlural.afterword',
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -90,12 +80,6 @@ function httpUrl(value: string): string {
   const trimmed = value.trim()
   if (/^https?:\/\//i.test(trimmed)) return trimmed
   return ''
-}
-
-export function roleLabel(role: string): string {
-  if (!role) return ''
-  const key = Object.hasOwn(ROLE_LABELS, role) ? ROLE_LABELS[role] : undefined
-  return key ? t(key) : role
 }
 
 export function personIndexItemFromRow(row: unknown): PersonIndexItem | null {
@@ -195,7 +179,11 @@ export function personWorkCredit(work: PersonWorkItem, personId: string): string
     .filter((credit) => credit.role === role && credit.personId !== personId && credit.name)
     .map((credit) => credit.name)
   if (own.some((credit) => credit.role === 'Author')) {
-    const names = others('Author')
+    const authors = work.people.filter((credit) => credit.role === 'Author' && credit.name)
+    const mine = authors.filter((credit) => credit.personId === personId).map((credit) => credit.name)
+    const whole = window.prksWholeAuthorList(work.sourceKind === 'video' ? '' : work.authorText, authors.map((credit) => credit.name))
+    mine.forEach((name) => whole?.splice(whole.indexOf(name), 1))
+    const names = whole ?? others('Author')
     return names.length ? t('people.detail.coauthors', { names: formatters().list(names) }) : ''
   }
   // Without an author the card names its first editor.
@@ -204,6 +192,8 @@ export function personWorkCredit(work: PersonWorkItem, personId: string): string
   }
   return workCardCreditText({
     linked_authors: work.linkedAuthors,
+    linked_people: work.linkedPeople,
+    source_kind: work.sourceKind,
     primary_author: work.primaryAuthor,
     author_text: work.authorText,
     primary_editor: work.primaryEditor,
@@ -273,6 +263,7 @@ export function personDetailFromRow(row: unknown): PersonDetail | null {
     aliases,
     about: fields.about.trim(),
     imageUrl: fields.image_url.trim(),
+    portrait: text(record.portrait),
     links: linksFrom(fields),
     otherLinks: fields.links_other,
     groups: chips(record.groups),

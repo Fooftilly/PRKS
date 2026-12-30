@@ -13,7 +13,7 @@ import {
 import { createPdfAnnotationCatchUp } from '/js/pdf-annotation-catch-up.js';
 import { createPdfAnnotationEdits } from '/js/pdf-annotation-edits.js';
 import { createPdfViewerReplacement } from '/js/pdf-viewer-replacement.js';
-import { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';
+import { createPrksPdfViewer, inspectPdf } from '/js/pdf-viewer-runtime.js';
 
 function prksResolvePdfCtx(element) {
     if (typeof prksOwnerTabContext === 'function' && element) {
@@ -1154,6 +1154,7 @@ function prksPdfToolbarLabels() {
         twoPages: prksI18n.t('pdfViewer.twoPages'),
         twoPagesCover: prksI18n.t('pdfViewer.twoPagesCover'),
         pagesInRow: prksI18n.t('pdfViewer.pagesInRow'),
+        download: prksI18n.t('pdfDownload.open'),
         noRoomForTwo: prksI18n.t('pdfViewer.noRoomForTwo'),
         pageColor: prksI18n.t('pdfViewer.pageColor'),
         pageColors: {
@@ -1212,8 +1213,9 @@ const prksPdfPageColor = (function () {
  * Mount the PRKS PDF viewer read-only ('preview' mode: no annotation
  * mutation, nothing persisted) for a PDF that is not a Work yet, such as a
  * Processing queue item. Resolves the viewer; the caller destroys it.
+ * `selectionUses` are what the selected text can be used for: { label, take(text) }.
  */
-window.prksMountPdfPreview = function (target, src, title) {
+window.prksMountPdfPreview = function (target, src, title, { selectionUses } = {}) {
     return createPrksPdfViewer({
         target: target,
         src: src,
@@ -1222,9 +1224,12 @@ window.prksMountPdfPreview = function (target, src, title) {
         toolbarLabels: prksPdfToolbarLabels(),
         shortcutLetter: window.prksShortcutLetter,
         pageColor: prksPdfPageColor,
+        selectionUses,
         onError: (err) => console.error('PDF preview failed', err),
     });
 };
+
+window.prksInspectPdf = inspectPdf;
 
 window.prksGetPdfAnnotationHintList = function (ctx) {
     const owner = prksPdfOwnerOrFocused(ctx);
@@ -1354,6 +1359,7 @@ async function prksLocatePdfAnnotation(id, workId = '', exact = true) {
         return {};
     }
 }
+window.prksLocatePdfAnnotation = prksLocatePdfAnnotation;
 
 /* A place in a PDF waits here, by tab, for the reader of the Work that has it.
  * It belongs to one navigation of that tab: a later route of the tab drops it. */
@@ -2202,19 +2208,28 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     }
 }
 
-function prksPdfLastPageLocalKey(workId) {
-    return 'prks.pdf.lastPage.' + workId; // i18n-exempt: storage key
-}
-
 const PRKS_PDF_LAST_PAGE_DEBOUNCE_MS = 900;
 
 function createPdfLastPageController(work, runtime) {
     const workId = work && work.id;
+    const assetId = prksPdfAssetId((work && work.file_path) || '');
     let debounceTimer = null;
     let alive = true;
     let persistOk = false;
     let changed = false;
+    /** The page shows a match of the search: the remembered page stays until the reader moves the document. */
+    let held = false;
+    /** The last input was outside Find: a click or a key alone moves nothing, but the next page change is its. */
+    let movedByReader = false;
+    /** The last turn since the last save, also to the saved page again: another device can have saved one since. */
+    let turnedAt = null;
     const openedAt = Date.now();
+
+    function remembers() {
+        return !!assetId && !!window.prksReadingPlaces &&
+            typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
+            window.prksGetPdfRememberLastPageEnabled();
+    }
 
     function debounceClear() {
         if (debounceTimer != null) {
@@ -2223,41 +2238,19 @@ function createPdfLastPageController(work, runtime) {
         }
     }
 
-    function persistPayload(s) {
-        if (!s || s.workId !== workId) return;
-        const p = s.pageNumber;
-        const n = s.totalPages;
-        if (!Number.isFinite(p) || p < 1) return;
-        try {
-            localStorage.setItem(
-                prksPdfLastPageLocalKey(workId),
-                JSON.stringify({
-                    p: Math.floor(p),
-                    n: Number.isFinite(n) ? Math.floor(n) : undefined,
-                    z: s.zoom,
-                    s: s.spread,
-                })
-            );
-            changed = false;
-        } catch (_e) {}
-    }
-
     function persistNow() {
-        if (!changed) return;
-        const enabled =
-            typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
-            window.prksGetPdfRememberLastPageEnabled();
-        if (!enabled) return;
-        persistPayload(runtime && runtime.pageSession);
+        const session = runtime && runtime.pageSession;
+        if (!changed || !remembers() || !session || session.workId !== workId) return;
+        changed = false;
+        const page = Math.floor(session.pageNumber);
+        window.prksReadingPlaces.save(assetId, { page, zoom: session.zoom, spread: session.spread }, turnedAt);
+        turnedAt = null;
     }
 
     function persistDebounced() {
-        if (!alive) return;
+        if (!alive || held) return;
         changed = true;
-        const enabled =
-            typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
-            window.prksGetPdfRememberLastPageEnabled();
-        if (!enabled) return;
+        if (!remembers()) return;
         const sess = runtime && runtime.pageSession;
         if (!sess || sess.workId !== workId) return;
         debounceClear();
@@ -2267,35 +2260,15 @@ function createPdfLastPageController(work, runtime) {
         }, PRKS_PDF_LAST_PAGE_DEBOUNCE_MS);
     }
 
-    function parseStored() {
-        try {
-            const raw = localStorage.getItem(prksPdfLastPageLocalKey(workId));
-            if (!raw) return null;
-            const o = JSON.parse(raw);
-            const p = o && o.p != null ? Number(o.p) : NaN;
-            const n = o && o.n != null ? Number(o.n) : null;
-            const z = o && (o.z === 'fit-width' || o.z === 'fit-page' || (Number.isFinite(o.z) && o.z > 0)) ? o.z : undefined;
-            const s = o && ['one', 'two', 'cover'].includes(o.s) ? o.s : undefined; // i18n-exempt: stored values
-            if (!Number.isFinite(p) || p < 1) return null;
-            return { p: Math.floor(p), n: Number.isFinite(n) ? Math.floor(n) : null, z, s };
-        } catch (_e) {
-            return null;
-        }
-    }
-
-    const stored = parseStored();
-    const rememberOn =
-        typeof window.prksGetPdfRememberLastPageEnabled !== 'function' ||
-        window.prksGetPdfRememberLastPageEnabled();
-    const initialPage = rememberOn && stored && stored.p > 1 ? stored.p : 1;
+    const place = remembers() ? window.prksReadingPlaces.open(assetId, work.reading_place) : null;
+    const initialPage = place ? place.page : 1;
     if (initialPage <= 1) persistOk = true;
     if (runtime) {
         runtime.pageSession = {
             workId,
             pageNumber: initialPage,
-            totalPages: stored && stored.n != null ? stored.n : undefined,
-            zoom: rememberOn && stored ? stored.z : undefined,
-            spread: rememberOn && stored ? stored.s : undefined,
+            zoom: place ? place.zoom : undefined,
+            spread: place ? place.spread : undefined,
         };
     }
 
@@ -2310,6 +2283,13 @@ function createPdfLastPageController(work, runtime) {
         setViewer() {},
         persistNow,
         debounceClear,
+        holdUntilMoved(host) {
+            held = true;
+            ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach((type) => host.addEventListener(type, (event) => {
+                movedByReader = !event.target.closest('[data-prks-role="pdf-search"]');
+                if (movedByReader && (type === 'wheel' || type === 'touchmove')) held = false;
+            }, { capture: true, passive: true }));
+        },
         onPageChange(info) {
             if (!alive) return;
             if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -2323,11 +2303,12 @@ function createPdfLastPageController(work, runtime) {
                 else return;
             }
             if (pn === 1 && target > 1 && Date.now() - openedAt < 8000) return;
+            if (movedByReader) held = false;
             if (runtime) {
+                if (!held && (!runtime.pageSession || runtime.pageSession.pageNumber !== pn)) turnedAt = Date.now();
                 runtime.pageSession = {
                     workId,
                     pageNumber: pn,
-                    totalPages: Number.isFinite(tn) ? tn : undefined,
                     zoom: runtime.pageSession && runtime.pageSession.zoom,
                     spread: runtime.pageSession && runtime.pageSession.spread,
                 };
@@ -2972,6 +2953,30 @@ window.prksShowWorkPdfPage = function (tabId, generation, workId, assetId, pageI
     return prksShowPassagePageIn(ctx, runtime, assetId, pageIndex, source);
 };
 
+window.prksPdfPageNow = function (ctx) {
+    const runtime = ctx && typeof ctx.getResource === 'function' ? ctx.getResource('pdf') : null;
+    if (!runtime || runtime._destroyed || !runtime.viewer) return null;
+    const page = runtime.viewer.getCurrentPage();
+    return { page, label: prksPdfPageLabelText(runtime.pageLabels, page) };
+};
+
+/** Shows a page, from 1, now or once the PDF is there. False without a PDF. */
+window.prksShowPdfPage = function (ctx, page) {
+    const runtime = ctx && typeof ctx.getResource === 'function' ? ctx.getResource('pdf') : null;
+    if (!runtime || runtime._destroyed) return false;
+    if (!runtime.viewer) {
+        runtime.pageOnOpen = page;
+        return true;
+    }
+    // The viewer can be here before its first page is shown: the newest link wins.
+    runtime.pageOnOpen = null;
+    const count = runtime.viewer.getPageCount();
+    void prksRevealWorkPdf(ctx);
+    runtime.viewer.goToPage(page > count ? 1 : page, { jump: true });
+    if (page > count) window.prksSayPdfShorter?.(page, count);
+    return true;
+};
+
 function prksShowPassagePageIn(ctx, runtime, assetId, pageIndex, source) {
     const viewer = runtime.viewer;
     const shown = runtime.passageSource;
@@ -3101,6 +3106,35 @@ function prksPdfPageLabelsRequest(work, runtime) {
     };
 }
 
+/** Tells the page (WorkPdfProblem.vue) what stands in place of the PDF; null when the PDF shows. */
+function prksTellPdfProblem(ctx, problem) {
+    const pane = ctx && typeof ctx.query === 'function' ? ctx.query('.work-pdf-pane') : null;
+    if (pane) pane.dispatchEvent(new CustomEvent('prks-pdf-problem', { detail: problem }));
+}
+
+/** The viewer waits for a password. The page asks for it, and hands it to the PDF engine only. */
+function prksPdfLockedRequest(ctx, runtime, generation) {
+    return function (locked) {
+        const stale = typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation);
+        if (stale || !runtime || runtime._destroyed) {
+            locked.close();
+            return;
+        }
+        runtime.lockedPdf = locked;
+        prksTellPdfProblem(ctx, {
+            kind: 'locked',
+            unlock: async function (password) {
+                const opened = await locked.unlock(password);
+                if (opened && runtime.lockedPdf === locked) {
+                    runtime.lockedPdf = null;
+                    prksTellPdfProblem(ctx, null);
+                }
+                return opened;
+            },
+        });
+    };
+}
+
 /**
  * What each viewer of a Work PDF gets, the first one and a replacement. The
  * caller stores the created viewer in `owner.viewer`: a callback of a viewer
@@ -3136,6 +3170,8 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         },
         onToolbarResize: prksPlaceAnnotationDrawerBelowToolbar,
         onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
+        onDownloadRequest: (from) => window.prksOpenPdfDownload?.(String(work.id), { returnFocus: from }),
+        onLocked: prksPdfLockedRequest(ctx, runtime, generation),
         onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation),
         passageCaptureLabel: prksI18n.t('passages.capture.action'),
         passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
@@ -3279,6 +3315,8 @@ export function initPdfViewerForWork(ctx, work) {
                 },
                 dispose: function () {
                     const pane = typeof ctx.query === 'function' ? ctx.query('.work-pdf-pane') : null;
+                    if (runtime.lockedPdf) runtime.lockedPdf.close();
+                    runtime.lockedPdf = null;
                     runtime.destroy();
                     if (pane && typeof window.prksApplyPdfAnnotationDrawerChrome === 'function') {
                         window.prksApplyPdfAnnotationDrawerChrome(pane, { placement: 'closed' });
@@ -3302,10 +3340,23 @@ export function initPdfViewerForWork(ctx, work) {
         if (typeof bindPdfSurfaceSearch === 'function') {
             bindPdfSurfaceSearch(ctx, runtime, targetNode, _pdfGen);
         }
+        const found = window.prksTakeFoundInPdf?.(String(work.id), String(ctx.tabId));
+        if (found && runtime.findOnOpen(found)) lastPage.holdUntilMoved(targetNode);
+        runtime.pageOnOpen = window.prksTakePageOnOpen?.(String(work.id), String(ctx.tabId)) ?? null;
         prksWatchAnnotationDrawerPane(ctx, runtime, _pdfGen);
         prksLayoutAnnotationDrawer(ctx);
-        void prksMountPdfViewer(ctx, work, runtime, targetNode, lastPage.initialPage, 'preview').catch((err) => {
+        void prksMountPdfViewer(ctx, work, runtime, targetNode, lastPage.initialPage, 'preview').then((viewer) => {
+            if (viewer && runtime.pageOnOpen) window.prksShowPdfPage(ctx, runtime.pageOnOpen);
+            runtime.pageOnOpen = null;
+        }).catch((err) => {
+            if (runtime._destroyed) return;
             console.error('Failed to load PDF viewer', err);
+            if (!runtime.viewer) {
+                prksTellPdfProblem(ctx, {
+                    kind: err && err.condition === 'damaged' ? 'damaged' : 'failed',
+                    file: String(work.file_path || ''),
+                });
+            }
         });
     }, 100);
     if (ctx && typeof ctx.setTimer === 'function') ctx.setTimer('pdfDeferredSetup', setupTimer);

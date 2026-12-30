@@ -41,7 +41,7 @@ class SearchTestCase(WorksFacadeTestCase):
         return self.command(lambda scope: refresh.refresh_work_search(scope, work_ids))
 
     def row(self, work_id: str) -> dict[str, Any] | None:
-        rows = self.sql("SELECT library_id, title_norm, people_norm, text_norm, doc::text AS doc"
+        rows = self.sql("SELECT library_id, title_norm, people_norm, details_norm, text_norm, phrases, doc::text AS doc"
                         " FROM derived.work_search WHERE work_id = %s", (work_id,))
         return rows[0] if rows else None
 
@@ -190,10 +190,11 @@ class RefreshTests(SearchTestCase):
 
     def test_title_people_abstract_and_notes_carry_their_weights(self) -> None:
         work = works_fixtures.add_work(self.db, self.ctx, self.storage, "Alpha", abstract="Gamma", text_content="Delta", author_text="Beta")
+        work_commands.update_metadata(self.db, self.ctx, work, {"my_summary": "Epsilon"})
         self.refresh(work)
         row = self.row(work)
         assert row is not None
-        self.assertEqual(row["doc"], "'alpha':1A 'beta':2B 'delta':4 'gamma':3C")
+        self.assertEqual(row["doc"], "'alpha':1A 'beta':2B 'delta':5 'epsilon':4C 'gamma':3C")
 
     def test_inputs_too_long_for_a_tsvector_are_capped_in_doc_only(self) -> None:
         # A distinct corpus for each weighted input, 30000 words (180000

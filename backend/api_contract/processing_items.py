@@ -110,6 +110,21 @@ class ProcessingItemDraft(BaseModel):
     tags: list[ProcessingFileTag]
 
 
+class ProcessingItemPdf(BaseModel):
+    """What the PDF says about itself. Empty text and null stand for what it does not say."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    state: Literal["read", "protected", "unreadable"]
+    page_count: int | None
+    title: str
+    author_text: str = Field(description="The names, joined with `; `.")
+    year: str
+    doi: str
+    first_line: str = Field(description="The first line of text on its first pages.")
+    has_text: bool = Field(description="False: its first pages hold no text, as in a scan.")
+
+
 class ProcessingItem(BaseModel):
     """One queue item: a ``ready`` item with its draft, or an ``imported`` or ``deleted`` marker."""
 
@@ -127,6 +142,8 @@ class ProcessingItem(BaseModel):
     # Null on an imported marker once its Work was deleted.
     imported_work_id: str | None
     deleted_at: str | None
+    # Null on a marker, and until the server has read the PDF.
+    pdf: ProcessingItemPdf | None
     # Null on a marker.
     draft: ProcessingItemDraft | None
 
@@ -266,6 +283,9 @@ class ProcessingItemImportRequest(BaseModel):
     revision: int | None = Field(default=None, ge=0, description=(
         "The draft revision the caller wrote; refused when the draft changed since, also for an item imported "
         "from another revision."))
+    work_id: str | None = Field(default=None, description=(
+        "Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft "
+        "is dropped."))
 
 
 class ProcessingImportRequest(BaseModel):

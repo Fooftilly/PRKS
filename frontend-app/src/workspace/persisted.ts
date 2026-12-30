@@ -35,6 +35,9 @@ const RUNTIME_KEYS: Readonly<Record<string, true>> = {
   titleRouteGen: true,
 }
 
+/** What a tab on a file showed: its PDF, its video, or its notes alone. */
+export type TabSurface = 'pdf' | 'video' | 'notes'
+
 export interface PersistedTab {
   readonly id: string
   readonly route: string
@@ -42,6 +45,9 @@ export interface PersistedTab {
   /** `route`: the tab showed its route's own title; `title` then holds it in English for older readers, and a restore names the tab in the active language. */
   readonly titleKind?: 'route'
   readonly icon?: string
+  readonly color?: string
+  /** Only for a file that was on the screen. */
+  readonly surface?: TabSurface
 }
 
 export interface PersistedLeaf {
@@ -80,7 +86,11 @@ export interface NamedWorkspace {
   readonly archived?: true
   /** How often the workspace was archived; absent means never. A tab linked before an archive stays unlinked. */
   readonly archives?: number
+  /** Present: the workspace takes no change while it is open. */
+  readonly locked?: true
   readonly workspace: PersistedWorkspace
+  /** The layout when the workspace was last opened or named; absent while `workspace` still shows the same panes. */
+  readonly start?: PersistedWorkspace
 }
 
 /** Route policy from the route model; absent checks accept every route. */
@@ -101,6 +111,8 @@ export interface WorkspaceLayoutSource {
     readonly title?: unknown
     readonly titleKind?: unknown
     readonly icon?: unknown
+    readonly color?: unknown
+    readonly surface?: unknown
   }[]
   readonly mainTabId?: unknown
   readonly focusedTabId?: unknown
@@ -166,10 +178,20 @@ function unstorableShape(value: unknown): boolean {
   return false
 }
 
-function tabOut(id: string, route: string, title: unknown, titleKind: unknown, icon: unknown): PersistedTab {
-  const t = cleanTitle(title)
-  const i = cleanIcon(icon)
-  return { id, route, ...(t ? { title: t } : {}), ...(titleKind === 'route' ? { titleKind } : {}), ...(i ? { icon: i } : {}) }
+function tabOut(id: string, tab: Plain & { readonly route: string }): PersistedTab {
+  const title = cleanTitle(tab.title)
+  const icon = cleanIcon(tab.icon)
+  const color = cleanIcon(tab.color)
+  const { route, titleKind, surface } = tab
+  return {
+    id,
+    route,
+    ...(title ? { title } : {}),
+    ...(titleKind === 'route' ? { titleKind } : {}),
+    ...(icon ? { icon } : {}),
+    ...(color ? { color } : {}),
+    ...(surface === 'pdf' || surface === 'video' || surface === 'notes' ? { surface } : {}),
+  }
 }
 
 function treeOut(node: unknown): PersistedPaneNode | null {
@@ -215,7 +237,7 @@ export function serializePersistedWorkspace(state: WorkspaceLayoutSource | null 
   const tabs: PersistedTab[] = []
   for (const tab of state.tabs) {
     if (!tab || !isPersistedTabId(tab.id) || !isPersistedRoute(tab.route)) return null
-    tabs.push(tabOut(tab.id, tab.route, tab.title, tab.titleKind, tab.icon))
+    tabs.push(tabOut(tab.id, { ...tab, route: tab.route }))
   }
   const mainTabId = String(state.mainTabId)
   const secondaryTree = treeOut(state.secondaryTree)
@@ -267,7 +289,7 @@ export function parsePersistedWorkspace(raw: unknown, checks: PersistedRouteChec
     if (!isPersistedRoute(tab.route)) return MALFORMED
     if (checks.routeKnown && !checks.routeKnown(tab.route)) return MALFORMED
     if (tab.titleKind !== undefined && tab.titleKind !== 'route') return MALFORMED
-    byId.set(tab.id, tabOut(tab.id, tab.route, tab.title, tab.titleKind, tab.icon))
+    byId.set(tab.id, tabOut(tab.id, { ...tab, route: tab.route }))
   }
   const mainTabId = raw.mainTabId
   if (!byId.has(mainTabId)) return MALFORMED
@@ -361,13 +383,29 @@ export function isNamedWorkspaceId(value: unknown): value is string {
   return typeof value === 'string' && NAMED_ID_RE.test(value)
 }
 
+/** The same places in the same panes. Titles and the focus are left out. */
+export function samePanes(a: PersistedWorkspace, b: PersistedWorkspace): boolean {
+  const places = (layout: PersistedWorkspace) => {
+    const at = new Map(layout.tabs.map(({ id }, i) => [id, i]))
+    const panes = (node: PersistedPaneNode | null): unknown =>
+      !node ? null : node.type === 'leaf' ? at.get(node.tabId) : [node.axis, node.ratio, panes(node.first), panes(node.second)]
+    const { mode, mainSplitRatio, secondaryTree } = layout
+    return JSON.stringify([layout.tabs.map(({ route }) => route), at.get(layout.mainTabId), mode, mainSplitRatio, panes(secondaryTree)])
+  }
+  return places(a) === places(b)
+}
+
 export function makeNamedWorkspace(
   id: string,
   name: string,
   workspace: PersistedWorkspace,
   savedAt: number,
-  archived = false,
-  archives = 0,
+  { archived = false, archives = 0, locked = false, start }: {
+    archived?: boolean
+    archives?: number
+    locked?: boolean
+    start?: PersistedWorkspace | undefined
+  } = {},
 ): NamedWorkspace {
   return {
     version: NAMED_WORKSPACE_VERSION,
@@ -376,7 +414,9 @@ export function makeNamedWorkspace(
     savedAt,
     ...(archived ? { archived: true as const } : {}),
     ...(archives > 0 ? { archives } : {}),
+    ...(locked ? { locked: true as const } : {}),
     workspace,
+    ...(start && !samePanes(start, workspace) ? { start } : {}),
   }
 }
 
@@ -398,8 +438,18 @@ export function parseNamedWorkspace(raw: unknown, checks: PersistedRouteChecks =
   }
   if (raw.archived !== undefined && raw.archived !== true) return MALFORMED
   if (raw.archives !== undefined && (!Number.isSafeInteger(raw.archives) || (raw.archives as number) < 1)) return MALFORMED
+  if (raw.locked !== undefined && raw.locked !== true) return MALFORMED
   const workspace = parsePersistedWorkspace(raw.workspace, checks)
   if (!workspace.ok) return workspace
-  const archives = (raw.archives as number | undefined) ?? 0
-  return { ok: true, value: makeNamedWorkspace(raw.id, name, workspace.value, raw.savedAt, raw.archived === true, archives) }
+  const start = raw.start === undefined ? undefined : parsePersistedWorkspace(raw.start, checks)
+  if (start && !start.ok) return start
+  return {
+    ok: true,
+    value: makeNamedWorkspace(raw.id, name, workspace.value, raw.savedAt, {
+      archived: raw.archived === true,
+      archives: (raw.archives as number | undefined) ?? 0,
+      locked: raw.locked === true,
+      start: start?.value,
+    }),
+  }
 }

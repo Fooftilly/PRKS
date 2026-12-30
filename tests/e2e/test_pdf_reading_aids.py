@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import os
+import time
 import unittest
 
 from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_library
 from tests.e2e.harness import AppServer, PageCollector, require_chromium
 from tests.e2e.pdf_readiness import _wait_pdf_text_at, _wait_pdf_viewer
+from tests.e2e.postgres_identity import OWNER_LOGIN, sign_in
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -36,6 +38,7 @@ def tearDownModule():
         _BROWSER = None
 
 
+_VIEWER = '[data-prks-role="pdf-viewer"]'
 WIDE_PAGE = 4
 LINKED_PAGE = 19
 
@@ -102,7 +105,7 @@ class PdfReadingAidsTests(unittest.TestCase):
         page = context.new_page()
         self.addCleanup(PageCollector(page, self.server.origin).assert_clean)
         page.goto(self.server.origin + "/", wait_until="domcontentloaded")
-        self.viewer = page.locator('[data-prks-role="pdf-viewer"]')
+        self.viewer = page.locator(_VIEWER)
         self.pages = self.viewer.get_by_role("region", name="PDF pages")
         self.open(page, "work_b", WORK_B_TITLE)
         return page
@@ -212,7 +215,7 @@ class PdfReadingAidsTests(unittest.TestCase):
         page.set_viewport_size({"width": 1200, "height": 900})
         expect(zoom).to_have_text("150%")
         self.choose("Fit width")
-        page.wait_for_function("() => Object.entries(localStorage).some(([key, value]) => key.startsWith('prks.pdf.lastPage.') && value.includes('fit-width'))")
+        page.wait_for_function("() => Object.entries(localStorage).some(([key, value]) => key.startsWith('prks.readingPlace.') && value.includes('fit-width'))")
         page.set_viewport_size({"width": 3440, "height": 1440})
         page.reload(wait_until="domcontentloaded")
         _wait_pdf_viewer(page)
@@ -253,7 +256,7 @@ class PdfReadingAidsTests(unittest.TestCase):
         self.expect_position("page 1")
         page.keyboard.press("PageDown")
         self.expect_position("pages 2–3")
-        page.wait_for_function("() => Object.entries(localStorage).some(([key, value]) => key.startsWith('prks.pdf.lastPage.') && value.includes('cover') && value.includes('\"p\":2'))")
+        page.wait_for_function("() => Object.entries(localStorage).some(([key, value]) => key.startsWith('prks.readingPlace.') && value.includes('cover') && value.includes('\"page\":2'))")
         page.reload(wait_until="domcontentloaded")
         _wait_pdf_viewer(page)
         self.expect_position("pages 2–3")
@@ -268,6 +271,111 @@ class PdfReadingAidsTests(unittest.TestCase):
         page.keyboard.press("Escape")
         page.set_viewport_size({"width": 2560, "height": 1000})
         self.expect_position("pages 2–3")
+
+    def other_browser(self, login=None, goes_offline=False):
+        """Another browser of the same account, or of ``login``, on the page of the same file."""
+        assert _BROWSER is not None
+        context = _BROWSER.new_context(viewport={"width": 1000, "height": 800}, service_workers="block")
+        self.addCleanup(context.close)
+        if login:
+            answer = sign_in(context.request, self.server.origin, self.server.library, login)
+            self.assertEqual(answer.status, 200, answer.text())
+        page = context.new_page()
+        problems = PageCollector(page, self.server.origin)
+        if not goes_offline:
+            self.addCleanup(problems.assert_clean)
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        self.open(page, "work_b", WORK_B_TITLE)
+        return page
+
+    def read_page(self, page, number):
+        """Goes to a page and waits until the server has it."""
+        with page.expect_response(lambda r: r.url.endswith("/reading-place") and r.json()["page"] == number):
+            self.go_to(page, number)
+
+    def go_to(self, page, number):
+        field = page.locator(_VIEWER).get_by_role("textbox", name="Page number")
+        field.fill(str(number))
+        field.press("Enter")
+
+    def expect_page_in(self, page, number):
+        from playwright.sync_api import expect
+
+        expect(page.locator(_VIEWER).get_by_role("textbox", name="Page number")).to_have_value(str(number))
+
+    def test_another_browser_opens_the_file_where_the_last_one_stopped(self):
+        first = self.start(_book)
+        self.read_page(first, 12)
+        second = self.other_browser()
+        self.expect_page_in(second, 12)
+        self.read_page(second, 5)
+        self.open(first, "work_a", WORK_A_TITLE)
+        self.open(first, "work_b", WORK_B_TITLE)
+        self.expect_page_in(first, 5)
+        first.evaluate("() => localStorage.clear()")
+        first.reload(wait_until="domcontentloaded")
+        _wait_pdf_viewer(first)
+        self.expect_page_in(first, 5)
+
+    def test_a_page_that_is_read_again_counts_as_read_now(self):
+        self.start(_book)
+        first = self.other_browser()
+        self.read_page(first, 3)
+        page_is = "(page) => prksGetFocusedTabContext().getResource('pdf').pageSession.pageNumber === page"
+        with first.expect_request(lambda request: request.url.endswith("/reading-place")
+                                  and (request.post_data_json or {}).get("page") == 3) as back:
+            self.go_to(first, 4)
+            first.wait_for_function(page_is, arg=4)
+            self.go_to(first, 3)
+            first.wait_for_function(page_is, arg=3)
+        # The page counts from its turn: another device can read on while this one waits for more turns.
+        self.assertGreaterEqual((back.value.post_data_json or {})["age_ms"], 700)
+
+    def test_a_page_turned_just_before_the_tab_closes_reaches_the_server(self):
+        self.start(_book)
+        first = self.other_browser()
+        self.read_page(first, 3)
+        # The save of a page before is still on its way.
+        first.route("**/reading-place", lambda route: None if (route.request.post_data_json or {}).get("page") == 5 else route.continue_())
+        with first.expect_request("**/reading-place"):
+            self.go_to(first, 5)
+        self.go_to(first, 9)
+        first.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').pageSession.pageNumber === 9")
+        # The reader still waits for more turns when the tab closes.
+        self.assertIn('"page":5,', first.evaluate(
+            "() => Object.entries(localStorage).find(([key]) => key.startsWith('prks.readingPlace.'))[1]"))
+        work, context = self.server.ids["work_b"], first.context
+        first.close()
+        deadline = time.monotonic() + 10
+        kept = None
+        while kept != 9 and time.monotonic() < deadline:
+            kept = context.request.get(f"{self.server.origin}/api/works/{work}").json()["reading_place"]["page"]
+        self.assertEqual(kept, 9)
+
+    def test_a_page_read_offline_reaches_the_server_later(self):
+        self.start(_book)
+        first = self.other_browser(goes_offline=True)
+        self.read_page(first, 3)
+        first.context.set_offline(True)
+        self.go_to(first, 9)
+        first.wait_for_function("""() => Object.entries(localStorage).some(([key, value]) =>
+            key.startsWith('prks.readingPlace.') && JSON.parse(value).page === 9)""")
+        self.expect_page_in(self.other_browser(), 3)
+        with first.expect_response(lambda r: r.url.endswith("/reading-place") and r.json()["page"] == 9):
+            first.context.set_offline(False)
+        self.expect_page_in(self.other_browser(), 9)
+
+    def test_a_reader_has_a_page_of_their_own(self):
+        self.server = AppServer(seed_fn=lambda root: seed_library(root, prepare_related_pdf=_book),
+                                auth="session", members=("reader",))
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        self.read_page(self.other_browser(OWNER_LOGIN), 12)
+        reader = self.other_browser("reader")
+        self.expect_page_in(reader, 1)
+        self.read_page(reader, 4)
+        self.expect_page_in(self.other_browser("reader"), 4)
+        self.expect_page_in(self.other_browser(OWNER_LOGIN), 12)
 
     def test_the_right_page_of_a_pair_works_like_the_left_one(self):
         from playwright.sync_api import expect
@@ -356,7 +464,7 @@ class PdfReadingAidsTests(unittest.TestCase):
         page.wait_for_function("""() => document.querySelector('.prks-pdf-viewport').getBoundingClientRect().top <= 100""")
         more = page.locator(".prks-quick-nav").get_by_role("button", name="More")
         expect(more).to_be_in_viewport(ratio=1)
-        for name in ("New File", "Open details panel", "New tab"):
+        for name in ("New File", "Details panel", "New tab"):
             expect(page.locator("#main-content").get_by_role("button", name=name).first).to_be_in_viewport(ratio=0.95)
         more.tap()
         expect(page.locator("#sidebar").get_by_role("link", name="Concepts")).to_be_visible()

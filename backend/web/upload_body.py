@@ -60,12 +60,16 @@ def single_header(req: Request, name: str) -> Optional[str]:
     return values[0] if len(values) == 1 else None
 
 
-class PdfHeadRefused(Exception):
-    """The head of a PDF upload is refused: ``reason`` is ``length_required``, ``invalid_length`` or ``not_pdf_media``."""
+class UploadHeadRefused(Exception):
+    """The head of an upload is refused: ``length_required``, ``invalid_length`` or the media type's reason."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+class PdfHeadRefused(UploadHeadRefused):
+    """``reason`` is ``length_required``, ``invalid_length`` or ``not_pdf_media``."""
 
 
 def body_refused(request: Request, reason: str, session: Optional[ValidSession] = None) -> None:
@@ -78,32 +82,42 @@ def body_refused(request: Request, reason: str, session: Optional[ValidSession] 
                            actor=None if who is None else who.user_id, library=None if who is None else who.library_id)
 
 
-_PDF_HEAD_EVENTS = {"length_required": "length_required", "invalid_length": "invalid_content_length",
-                    "not_pdf_media": "unsupported_media_type"}
+_HEAD_EVENTS = {"length_required": "length_required", "invalid_length": "invalid_content_length",
+                "not_pdf_media": "unsupported_media_type", "not_image_media": "unsupported_media_type"}
+IMAGE_MEDIA_TYPES = ("image/jpeg", "image/png", "image/webp", "image/gif")
 
 
 def pdf_content_length(req: Request) -> int:
     """The declared length of a PDF body sent as ``application/pdf`` with ``Content-Length``."""
     try:
-        return _pdf_content_length(req)
-    except PdfHeadRefused as refused:
-        body_refused(req, _PDF_HEAD_EVENTS[refused.reason])
+        return _content_length(req, ("application/pdf",), "not_pdf_media")
+    except UploadHeadRefused as refused:
+        body_refused(req, _HEAD_EVENTS[refused.reason])
+        raise PdfHeadRefused(refused.reason) from None
+
+
+def image_content_length(req: Request) -> int:
+    """The declared length of a picture sent as one of ``IMAGE_MEDIA_TYPES`` with ``Content-Length``."""
+    try:
+        return _content_length(req, IMAGE_MEDIA_TYPES, "not_image_media")
+    except UploadHeadRefused as refused:
+        body_refused(req, _HEAD_EVENTS[refused.reason])
         raise
 
 
-def _pdf_content_length(req: Request) -> int:
+def _content_length(req: Request, media_types: tuple[str, ...], wrong_media: str) -> int:
     from email.message import Message
 
     if req.headers.get_all("Transfer-Encoding"):
-        raise PdfHeadRefused("length_required")
+        raise UploadHeadRefused("length_required")
     raw_length = single_header(req, "Content-Length")
     if raw_length is None:
-        raise PdfHeadRefused("length_required")
+        raise UploadHeadRefused("length_required")
     if not raw_length.isdigit() or len(raw_length) > 19:
-        raise PdfHeadRefused("invalid_length")
+        raise UploadHeadRefused("invalid_length")
     content_type = single_header(req, "Content-Type")
     parsed = Message()
     parsed["content-type"] = content_type or ""
-    if content_type is None or parsed.get_content_type() != "application/pdf":
-        raise PdfHeadRefused("not_pdf_media")
+    if content_type is None or parsed.get_content_type() not in media_types:
+        raise UploadHeadRefused(wrong_media)
     return int(raw_length)

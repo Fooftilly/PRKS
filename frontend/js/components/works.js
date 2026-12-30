@@ -28,7 +28,7 @@ function prksBuildWikiAutocompleteWorkList(works) {
         .map((w) => ({
             id: w.id,
             title: String(w.title || '').trim(),
-            author: String(w.linked_authors || w.author_text || w.primary_editor || '').trim(),
+            author: String(window.prksWholeAuthors(w) || w.linked_authors || w.author_text || w.primary_editor || '').trim(),
             year: String(w.year || w.published_date || '').trim().slice(0, 4),
             folderId: w.folder_id || '',
             opened: String(w.last_opened_at || ''),
@@ -288,6 +288,47 @@ async function prksCheckResearchNotesRefused(ctx, notes, generation) {
     }
 }
 
+/**
+ * A new editor starts with an empty status line. It says that the shown body
+ * waits in the queue, or that the server holds the body this tab last queued
+ * (#1388): the page is drawn again on a reconnect, just after the
+ * acknowledgement. An empty queue proves nothing: a change can be taken back.
+ */
+async function prksPaintResearchNotesQueue(ctx, notes, generation) {
+    if (typeof prksReadPendingWorkNotesSnapshot !== 'function' || typeof prksWorkNoteOperations !== 'function') return;
+    const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
+    if (!statusEl || statusEl.textContent) return;
+    const all = await prksReadPendingWorkNotesSnapshot();
+    if (!all || statusEl.textContent || !prksWorkNotesSessionLive(ctx, notes, generation)) return;
+    if (notes.drafting || notes.pendingSave) return;
+    const rows = prksWorkNoteOperations(all, notes.workId, 'work-research-note');
+    if (rows.some(row => row.status === 'conflict')) return;
+    if (notes.saveError) {
+        prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.saveError'));
+        return;
+    }
+    const noteText = window.prksNoteSave.noteText;
+    const shown = noteText(notes.editor.value());
+    if (rows.length) {
+        const waiting = rows[rows.length - 1].payload.text;
+        if (noteText(waiting) !== shown) return;
+        prksRememberQueuedResearchNote(ctx, notes.workId, waiting);
+        prksSetResearchNotesStatus(statusEl, prksUnsentStatus(rows));
+        return;
+    }
+    const canonical = ctx.getResource('workNotesCanonical');
+    const held = canonical && canonical.id === notes.workId ? canonical.text_content : null;
+    const queued = ctx.ui && ctx.ui.researchNoteQueued;
+    if (queued && queued.workId === notes.workId && queued.text === shown &&
+        held !== null && noteText(held) === shown) {
+        prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.saved'));
+    }
+}
+
+function prksRememberQueuedResearchNote(ctx, workId, text) {
+    if (ctx && ctx.ui) ctx.ui.researchNoteQueued = { workId: String(workId), text: window.prksNoteSave.noteText(text) };
+}
+
 function prksResearchNotesShowsRefusal(ctx) {
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
     const key = statusEl && statusEl.dataset ? statusEl.dataset.i18n : '';
@@ -532,13 +573,25 @@ function prksResearchNotesApplyInPlace(notes, text) {
     }
     const now = handle ? cm.getLineNumber(handle) : null;
     cm.scrollTo(null, now === null ? top : cm.heightAtLine(now, 'local') + below);
+    prksNotesFollowDirection(cm, next);
     prksRefreshResearchNotesPreview(cm.getWrapperElement(), notes);
 }
 
-function prksRefreshResearchNotesPreview(wrap, notes) {
+/** The HTML that each open preview shows. */
+const prksNotesPreviewHtml = new WeakMap();
+
+/**
+ * Paints the open preview again. A preview that shows the same HTML keeps its elements, and with them the focus,
+ * the selection and the card of a link, unless `always`.
+ */
+function prksRefreshResearchNotesPreview(wrap, notes, always = false) {
     const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
-    const place = preview && preview.scrollTop ? prksPreviewPlace(preview) : null;
-    if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
+    if (!preview) return;
+    const html = notes.editor.options.previewRender(notes.editor.value());
+    if (!always && prksNotesPreviewHtml.get(preview) === html) return;
+    const place = preview.scrollTop ? prksPreviewPlace(preview) : null;
+    preview.innerHTML = html;
+    prksNotesPreviewHtml.set(preview, html);
     if (place) place.restore();
 }
 
@@ -656,6 +709,7 @@ window.prksResearchNotesMayPaint = prksResearchNotesMayPaint;
 window.prksResearchNotesSyncEventStatus = prksResearchNotesSyncEventStatus;
 window.prksPaintResearchNotesRefused = prksPaintResearchNotesRefused;
 window.prksCheckResearchNotesRefused = prksCheckResearchNotesRefused;
+window.prksPaintResearchNotesQueueForTest = prksPaintResearchNotesQueue;
 window.prksScheduleResearchNotesBusyRetryForTest = prksScheduleResearchNotesBusyRetry;
 window.prksSetResearchRecoveryRestoreMsForTest = function (ms) {
     const adapter = prksResearchNotesRecovery();
@@ -853,7 +907,7 @@ function prksWikiLinkHint(cm) {
         icon: row.person ? 'user' : 'file-text',
         detail: () => row.person
             ? prksI18n.t('work.notes.hintPerson')
-            : [row.author, row.year, folders.get(row.folderId)].filter(Boolean).join(' · '),
+            : prksI18n.joinFacts([row.author, row.year, folders.get(row.folderId)]),
         hint: prksWikiLinkCompletionPick,
     })));
 }
@@ -910,19 +964,21 @@ function prksAttachWikiLinkAutocomplete(cm, ownerCtx) {
  * What `[[target]]` names. `work:W-…` and `person:P-…` name one record, and
  * `name` is what it is called now. The link stays for an id that no list
  * holds: the page of a merged file opens the one it became, and the page of a
- * deleted one says so. Any other target is compared without case: the
+ * deleted one says so. After a `#` stands a place in the file, such as
+ * `work:W-…#t=754`; one that PRKS cannot read leads to the file. Any other target is compared without case: the
  * Work with that title, or else the one Person with that display name or, when
  * no display name fits, that last name. For a title of several Works the link
  * searches for it. `hint` without `href` says why the target names nothing.
  */
 function prksWikiLinkTarget(target, works, persons) {
-    const record = /^(work|person):([WP]-[0-9A-Za-z-]{1,64})$/.exec(target);
+    const record = /^(work|person):([WP]-[0-9A-Za-z-]{1,64})(?:#(.*))?$/.exec(target);
     if (record) {
         const person = record[1] === 'person';
         const names = person ? persons && persons.names : works && works.names;
         return {
             href: (person ? '#/people/' : '#/works/') + encodeURIComponent(record[2]),
             name: (names && names.get(record[2])) || '',
+            place: (!person && record[3] && window.prksPlaceInLink?.(record[3].trim())) || null,
         };
     }
     const key = target.toLowerCase();
@@ -963,6 +1019,12 @@ function prksReplaceWikiMarkersWithLinks(plainText, works, persons) {
                 prksEscapeHtmlLite('[[' + inner + ']]') +
                 '</span>'
             );
+        }
+        if (named.place) {
+            const hint = named.name && prksI18n.t(named.place.kind === 'page' ? 'places.titlePage' : 'places.titleTime', { title: named.name });
+            return '<a href="' + prksEscapeAttr(named.href) + '" class="wiki-link-internal prks-place prks-place--' + named.place.kind +
+                '" data-prks-place="' + prksEscapeAttr(named.place.fragment) + '"' + (hint ? ' title="' + prksEscapeAttr(hint) + '"' : '') + '>' +
+                prksEscapeHtmlLite(pipe >= 0 ? label : named.place.label) + '</a>';
         }
         return (
             '<a href="' + prksEscapeAttr(named.href) + '" class="wiki-link-internal"' +
@@ -1168,7 +1230,23 @@ async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
 function prksRenderResearchNotes(ctx, work, markdown) {
     const linked = prksRenderResearchNotesLinks(markdown, prksPreviewResearchRefs(ctx, work),
         ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'));
-    return prksSanitizeMarkdownPreviewHtml(EasyMDE.prototype.markdown.call({ options: {} }, linked));
+    return window.prksRenderNoteMarkdown(linked, {
+        source: markdown,
+        editable: !(typeof window.prksLibraryReadOnly === 'function' && window.prksLibraryReadOnly()),
+    });
+}
+
+/** What follows from the text of a note: the direction of the editor, and the formula program. */
+function prksNotesFollowDirection(cm, text) {
+    const direction = prksI18n.mainDirection(text);
+    if (cm.getOption('direction') !== direction) cm.setOption('direction', direction);
+}
+
+function prksNotesFollowText(ctx, work, editor) {
+    const text = editor.value();
+    prksNotesFollowDirection(editor.codemirror, text);
+    /* Paper cannot wait for the formula program, so a note with a formula asks for it before. */
+    if (!window.katex && text.includes('$')) prksRenderResearchNotes(ctx, work, text);
 }
 
 /** The whole note of the pane's Work, for paper. The editor starts after several reads; until then the note is the Work's own. */
@@ -1179,6 +1257,62 @@ function prksResearchNotesHtml(ctx, work) {
     return text.trim() ? prksRenderResearchNotes(ctx, work, text) : '';
 }
 window.prksResearchNotesHtml = prksResearchNotesHtml;
+
+/** The note of the pane's Work and what its links name, for a file that other programs open. */
+window.prksNoteForDocument = function (ctx) {
+    const work = ctx.getEntity('work');
+    const notes = ctx.getResource('workNotes');
+    if (!work || !notes || !notes.editor) return null;
+    const known = prksPreviewResearchRefs(ctx, work).arguments;
+    const highlights = window.prksGetPdfAnnotationHintList ? window.prksGetPdfAnnotationHintList(ctx) : [];
+    return {
+        title: work.title || '',
+        style: work.citation_style || '',
+        text: notes.editor.value(),
+        link: (inner) => prksLinkInDocument(inner, work.id, known, highlights,
+            ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap')),
+    };
+};
+
+function prksLinkInDocument(inner, workId, knownArguments, highlights, works, persons) {
+    const encoded = /^concept-encoded:(.+)$/.exec(inner);
+    if (encoded) {
+        try {
+            return { text: decodeURIComponent(encoded[1]) };
+        } catch (_e) {
+            return { text: encoded[1] };
+        }
+    }
+    const concept = /^concept:(.+)$/.exec(inner);
+    if (concept) return { text: concept[1].trim() };
+    const [, target, label] = /^([^|]*)\|?([^]*)$/.exec(inner).map((part) => part.trim());
+    if (target.startsWith('argument:')) {
+        const id = target.slice('argument:'.length);
+        const argument = knownArguments.find((row) => row && row.id === id);
+        return { text: label || (argument && argument.name) || id };
+    }
+    if (target.startsWith('pdf:')) {
+        const [, id, file] = /^(.*?)(?:@(W-[\w-]+))?$/.exec(target.slice('pdf:'.length).trim());
+        const page = /^page=(\d+)$/.exec(id);
+        if (page) return { text: label, work: workId, pageIndex: Math.max(0, Number(page[1]) - 1) };
+        const own = (!file || file === workId) && highlights.find((row) => row.id === id);
+        // The citation names the page, so the page that the picker wrote into the label goes.
+        const text = label.replace(/\s-\s*p\.\s*\S+$/, '');
+        if (!own) return Object.assign({ text, annotation: id }, file && { file });
+        return Object.assign({ text, annotation: id, work: workId },
+            Number.isInteger(own.pageIndex) ? { pageIndex: own.pageIndex } : {});
+    }
+    const named = prksWikiLinkTarget(target, works, persons);
+    const work = /^#\/works\/(.+)$/.exec(named.href || '');
+    const byId = /^(?:work|person):/.test(target);
+    if (work && named.place) {
+        const { page, time } = named.place;
+        return Object.assign({ text: '', oldTitle: label || named.place.label, work: decodeURIComponent(work[1]) },
+            page ? { pageIndex: page - 1 } : { time });
+    }
+    if (work) return Object.assign({ text: byId ? '' : label, work: decodeURIComponent(work[1]) }, byId && { oldTitle: label });
+    return { text: named.name || label || target };
+}
 
 /** Use a distinct marker for names containing syntax delimiters. A legacy
  * [[concept:Name]] keeps its exact backslash/bracket meaning. URL encoding
@@ -1255,9 +1389,10 @@ function prksInsertNotesMarkup(cm, markup) {
     cm.focus();
 }
 
+window.prksInsertNotesMarkup = prksInsertNotesMarkup;
 /**
  * Puts paragraphs at the caret of the pane's Research Notes, or at the end
- * while nobody has put a caret there. One Undo takes them out. Answers
+ * while nobody has put a caret there, and never into a code sample. One Undo takes them out. Answers
  * 'caret' or 'end', or '' when the pane has no note that can change.
  */
 window.prksInsertNoteParagraphs = function (ctx, text) {
@@ -1267,7 +1402,8 @@ window.prksInsertNoteParagraphs = function (ctx, text) {
     const last = cm.lastLine();
     const placed = !!notes.caretPlaced;
     const end = { line: last, ch: cm.getLine(last).length };
-    const at = placed ? cm.getCursor('to') : end;
+    const caret = placed ? cm.getCursor('to') : end;
+    const at = window.prksPlaceOutsideCode(line => cm.getLine(line), last, caret) || caret;
     const before = cm.getRange({ line: 0, ch: 0 }, at);
     const after = cm.getRange(at, end);
     const lead = before.trim() ? '\n'.repeat(Math.max(0, 2 - /\n*$/.exec(before)[0].length)) : '';
@@ -1406,7 +1542,8 @@ function prksOpenResearchPicker(opts) {
                     (r.pickType
                         ? ' data-pick-type="' + prksEscapeAttr(r.pickType) + '"'
                         : '') +
-                    '><span class="prks-research-row__body">' +
+                    '>' + (r.look ? prksRecordIcon(r.look, 'telescope', { size: 'nav' }) : '') +
+                    '<span class="prks-research-row__body">' +
                     kind +
                     '<span class="prks-research-row__title">' +
                     prksEscapeHtmlLite(r.label) +
@@ -1435,6 +1572,7 @@ function prksOpenResearchPicker(opts) {
         const empty = !html;
         if (empty) html = '<p class="meta-row">' + prksEscapeHtmlLite(prksI18n.t('common.noResults')) + '</p>';
         list.innerHTML = html;
+        if (matches.some(function (row) { return row.look; })) prksRefreshIcons(list);
         status.textContent = empty ? prksI18n.t('common.noResults') : '';
         list.scrollTop = 0;
         const first = typed && list.querySelector('button[data-id]');
@@ -1614,36 +1752,53 @@ function prksOpenArgumentPicker(cm, work) {
     });
 }
 
-function prksWorkDeleteMessage(work, passages, noteDrafts) {
+function prksWorkDeleteMessage(work, passages, noteDrafts, mentions) {
     const t = prksI18n.t;
     let what = t('work.delete.other');
     if (passages > 0) what = t('work.delete.pdfPassages', { count: passages });
     else if (prksInferWorkSourceKind(work) === 'pdf') what = t(passages == null ? 'work.delete.pdfPassagesUnknown' : 'work.delete.pdf');
-    return [what, t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
+    return [what, mentions === null ? t('work.delete.mentionsUnknown') : mentions ? t('work.delete.mentions', { count: mentions }) : '', t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
 }
+
+/** Asks before a file is deleted, with what goes with it. `still`: the page that asks still shows the file. */
+async function prksConfirmWorkDelete(w_id, readWork, still) {
+    const [passages, noteDrafts, mentions] = await Promise.all([
+        typeof prksCountWorkPassages === 'function' ? prksCountWorkPassages(w_id) : null,
+        typeof prksWorkHasNoteDrafts === 'function' ? prksWorkHasNoteDrafts(w_id) : false,
+        typeof window.prksCountNoteMentions === 'function' ? window.prksCountNoteMentions('work', w_id) : null,
+    ]);
+    if (!still()) return false;
+    const confirmed = await prksConfirmDestructive({
+        title: prksI18n.t('work.delete.title'),
+        message: prksWorkDeleteMessage(readWork(), passages, noteDrafts, mentions),
+        confirmLabel: prksI18n.t('work.delete.confirm'),
+    });
+    return confirmed && still();
+}
+
+/** Deletes a file from the list that holds `card`, after a question. False: the file stays. */
+window.prksDeleteListedWork = async function (work, card) {
+    // The question waits for the server. It must not open over another page, which it could seem to mean.
+    const list = prksOwnerTabContext(card);
+    const address = list?.route?.canonicalHash;
+    const shown = () => !!list?.root?.isConnected && list.route?.canonicalHash === address;
+    if (!await prksConfirmWorkDelete(work.id, () => work, shown)) return false;
+    try {
+        await prksDeleteWorkDurably(work.id);
+        return true;
+    } catch (_e) {
+        await prksAlertMessage((_e && _e.message) || prksI18n.t('work.delete.failed'), prksI18n.t('common.dialogTitle.error'));
+        return false;
+    }
+};
 
 async function deleteWork(w_id, ownerCtx) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const generation = ctx && ctx.generation;
-    const [passages, noteDrafts] = await Promise.all([
-        typeof prksCountWorkPassages === 'function' ? prksCountWorkPassages(w_id) : null,
-        typeof prksWorkHasNoteDrafts === 'function' ? prksWorkHasNoteDrafts(w_id) : false,
-    ]);
-    if (
-        typeof prksTabContextOwnsEntityRoute === 'function' &&
-        !prksTabContextOwnsEntityRoute(ctx, generation, 'work', w_id, 'work')
-    ) return;
-    const work = ctx && typeof ctx.getEntity === 'function' ? ctx.getEntity('work') : null;
-    const confirmed = await prksConfirmDestructive({
-        title: prksI18n.t('work.delete.title'),
-        message: prksWorkDeleteMessage(work, passages, noteDrafts),
-        confirmLabel: prksI18n.t('work.delete.confirm'),
-    });
-    if (!confirmed) return;
-    if (
-        typeof prksTabContextOwnsEntityRoute === 'function' &&
-        !prksTabContextOwnsEntityRoute(ctx, generation, 'work', w_id, 'work')
-    ) return;
+    const still = () => typeof prksTabContextOwnsEntityRoute !== 'function' ||
+        prksTabContextOwnsEntityRoute(ctx, generation, 'work', w_id, 'work');
+    const readWork = () => ctx && typeof ctx.getEntity === 'function' ? ctx.getEntity('work') : null;
+    if (!await prksConfirmWorkDelete(w_id, readWork, still)) return;
     try {
         if (typeof prksDeleteWorkDurably !== 'function') {
             throw new Error('File deletion is not available.');
@@ -1673,23 +1828,29 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     quote: 'quote',
     'unordered-list': 'list',
     'ordered-list': 'list-ordered',
+    'prks-task-list': 'list-checks',
+    'prks-indent': 'list-indent-increase',
+    'prks-outdent': 'list-indent-decrease',
     link: 'link',
     image: 'image',
     'prks-insert-concept': 'lightbulb',
     'prks-insert-argument': 'message-square',
     'prks-insert-highlight': 'highlighter',
+    'prks-notes-place': 'map-pin',
     preview: 'eye',
     'side-by-side': 'columns-2',
     fullscreen: 'maximize-2',
     'prks-notes-look': 'a-large-small',
+    'prks-notes-export': 'file-down',
+    'prks-notes-outline': 'list-tree',
     'prks-notes-help': 'circle-help',
     'prks-notes-more': 'ellipsis',
 };
 
 /** The tools that leave a narrow toolbar for its More tools menu, the first one first. */
 const PRKS_NOTES_TOOLS_OVERFLOW = [
-    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'ordered-list', 'quote', 'unordered-list',
-    'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept',
+    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-export', 'prks-notes-look', 'prks-notes-outline', 'prks-outdent', 'prks-indent', 'prks-task-list', 'ordered-list', 'quote', 'unordered-list',
+    'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept', 'prks-notes-place',
     'prks-insert-highlight',
 ];
 
@@ -1715,8 +1876,10 @@ function prksBindNotesToolbar(toolbar) {
     toolbar.setAttribute('role', 'toolbar');
     toolbar.setAttribute('aria-label', prksI18n.t('work.surface.researchNotes'));
     toolbar.setAttribute('data-i18n-attr', 'aria-label:work.surface.researchNotes');
-    const look = toolbar.querySelector('.prks-notes-look');
-    if (look) look.popoverTargetElement = toolbar.closest('.work-notes-pane')?.querySelector('[data-notes-look]') || null;
+    for (const [tool, menu] of [['.prks-notes-look', '[data-notes-look]'], ['.prks-notes-export', '[data-notes-export]']]) {
+        const button = toolbar.querySelector(tool);
+        if (button) button.popoverTargetElement = toolbar.closest('.work-notes-pane')?.querySelector(menu) || null;
+    }
     prksNotesToolbarTabStop(toolbar);
     toolbar.addEventListener('focusin', (event) => prksNotesToolbarTabStop(toolbar, event.target));
     toolbar.addEventListener('keydown', (event) => {
@@ -1861,21 +2024,59 @@ function prksWorkNotesSessionLive(ctx, notes, generation) {
     return typeof ctx.getResource === 'function' && ctx.getResource('workNotes') === notes;
 }
 
+// On a Mac, Option+Shift+arrow selects words and Ctrl+Shift+arrow changes the desktop. The arrows are on every keyboard, brackets are not.
+const prksNotesOnMac = () => /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+
+function prksNoteLevelKey(arrow) {
+    // i18n-exempt: names of keys
+    return (prksNotesOnMac() ? '⌃⌘' : 'Alt+Shift+') + arrow;
+}
+
+function prksMoveNotesLevel(ctx, cm, step) {
+    if (!cm.getOption('readOnly') && prksWorkNotesMutationAllowed(ctx, cm)) window.prksMoveNoteLevel(cm, step);
+    cm.focus();
+}
+
+function prksInsertPlace(ctx, cm) {
+    if (cm.getOption('readOnly') || !prksWorkNotesMutationAllowed(ctx, cm)) return;
+    cm.getWrapperElement().dispatchEvent(new CustomEvent('prks-insert-place', { bubbles: true }));
+}
+
+/** The level tools are for list items and quotes only. */
+function prksBindNotesLevelTools(cm, toolbar) {
+    const tools = [['.prks-indent', 1], ['.prks-outdent', -1]].map(([name, step]) => [toolbar?.querySelector(name), step]);
+    if (!toolbar || tools.some(([button]) => !button)) return;
+    const paint = () => {
+        let changed = false;
+        for (const [button, step] of tools) {
+            const off = !window.prksCanMoveNoteLevel(cm, step);
+            if (button.disabled === off) continue;
+            button.disabled = off;
+            changed = true;
+        }
+        if (changed) prksNotesToolbarTabStop(toolbar);
+    };
+    cm.on('cursorActivity', paint);
+    paint();
+}
+
 /** The syntax samples are part of the note format and are not translated. */
 function prksNotesHelpHtml() {
     const sample = markup => ({ markup: '<code>' + prksEscapeHtmlLite(markup) + '</code>' });
-    const mod = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘' : 'Ctrl+';
-    const keys = key => ({ keys: '<kbd>' + mod + key + '</kbd>' });
+    const keys = arrow => ({ keys: '<kbd>' + prksNoteLevelKey(arrow) + '</kbd>' });
     return [
         [prksTHtml('work.notes.help.keyboard'), [
             prksTHtml('work.notes.help.leave', { keys: '<kbd>Tab</kbd>' }),
-            prksTHtml('work.notes.help.indent', keys(']')),
-            prksTHtml('work.notes.help.outdent', keys('[')),
+            prksTHtml('work.notes.help.indent', keys('→')),
+            prksTHtml('work.notes.help.outdent', keys('←')),
+            prksTHtml('work.notes.help.headingLevel', { keys: '<kbd>' + prksNoteLevelKey('↓') + '</kbd> / <kbd>↑</kbd>' }),
+            prksTHtml('work.notes.help.replace', { keys: '<kbd>' + (prksNotesOnMac() ? '⌘⌥F' : 'Ctrl+H') + '</kbd>' }),
         ]],
         [prksTHtml('work.notes.help.workLinks'), [
             prksTHtml('work.notes.help.openWork', sample('[[Work Title]]')),
             prksTHtml('work.notes.help.openWorkLabel', sample('[[Work Title|Label]]')),
             prksTHtml('work.notes.help.recordLink', sample('[[work:W-123|Work Title]]')),
+            prksTHtml('work.notes.help.placeLink', { page: sample('[[work:W-123#page=12|page 12]]').markup, time: sample('[[work:W-123#t=12:34|12:34]]').markup }),
         ]],
         [prksTHtml('work.notes.help.peopleLinks'), [
             prksTHtml('work.notes.help.openPerson', sample('[[First Last]]')),
@@ -1893,6 +2094,12 @@ function prksNotesHelpHtml() {
             prksTHtml('work.notes.help.annotation', sample('[[pdf:<annotationId>]]')),
             prksTHtml('work.notes.help.annotationLabel', sample('[[pdf:<annotationId>|Label]]')),
             prksTHtml('work.notes.help.passage', sample('[[passage:<passageId>|Label]]')),
+        ]],
+        [prksTHtml('work.notes.help.formatting'), [
+            prksTHtml('work.notes.help.tasks', sample('- [ ] Task')),
+            prksTHtml('work.notes.help.footnotes', { markup: sample('[^1]').markup, note: sample('[^1]: Note').markup }),
+            prksTHtml('work.notes.help.marked', sample('==word==')),
+            prksTHtml('work.notes.help.formula', { markup: sample('$x^2$').markup, block: sample('$$x^2$$').markup }),
         ]],
         [prksTHtml('work.notes.help.autocomplete'), [
             prksTHtml('work.notes.help.typeName', sample('[[')),
@@ -1931,8 +2138,8 @@ function initEasyMDE(ctx, work, ticket) {
         autoDownloadFontAwesome: false,
         /* Durable store is the source of truth; EasyMDE localStorage autosave would restore stale drafts after reload. */
         autosave: { enabled: false },
-        /* Ctrl/Cmd+K opens the command palette. */
-        shortcuts: { drawLink: null },
+        /* Ctrl/Cmd+K opens the command palette, and Ctrl+H replaces. */
+        shortcuts: { drawLink: null, toggleHeadingSmaller: null, toggleHeadingBigger: null },
         toolbar: [
             "bold",
             "italic",
@@ -1941,6 +2148,28 @@ function initEasyMDE(ctx, work, ticket) {
             "quote",
             "unordered-list",
             "ordered-list",
+            {
+                name: "prks-task-list",
+                className: "fa fa-tasks prks-task-list",
+                title: prksI18n.t('work.notes.taskList'),
+                action: (editor) => {
+                    if (!prksWorkNotesMutationAllowed(ctx, editor.codemirror)) return;
+                    window.prksToggleTaskList(editor.codemirror);
+                    editor.codemirror.focus();
+                },
+            },
+            {
+                name: "prks-outdent",
+                className: "fa fa-outdent prks-outdent",
+                title: prksI18n.t('work.notes.outdent', { keys: prksNoteLevelKey('←') }),
+                action: (editor) => prksMoveNotesLevel(ctx, editor.codemirror, -1),
+            },
+            {
+                name: "prks-indent",
+                className: "fa fa-indent prks-indent",
+                title: prksI18n.t('work.notes.indent', { keys: prksNoteLevelKey('→') }),
+                action: (editor) => prksMoveNotesLevel(ctx, editor.codemirror, 1),
+            },
             "|",
             "link",
             "image",
@@ -1976,16 +2205,36 @@ function initEasyMDE(ctx, work, ticket) {
                     window.prksShowHighlightsTab(ctx);
                 },
             },
+            {
+                // The menu is `NotesPlaceMenu.vue`.
+                name: "prks-notes-place",
+                className: "fa fa-map-marker prks-notes-place",
+                title: prksI18n.t('places.insert', { keys: prksNoteLevelKey(prksI18n.t('shortcuts.key.enter')) }),
+                action: (editor) => prksInsertPlace(ctx, editor.codemirror),
+            },
             "|",
             "preview",
             "side-by-side",
             "fullscreen",
             "|",
             {
+                // The list is `WorkNotesFind.vue`.
+                name: "prks-notes-outline",
+                className: "fa fa-list prks-notes-outline no-disable",
+                title: prksI18n.t('work.notes.outline'),
+                action: () => {},
+            },
+            {
                 // The menu is `NotesLookMenu.vue`. Preview locks the writing tools only.
                 name: "prks-notes-look",
                 className: "fa fa-font prks-notes-look no-disable",
                 title: prksI18n.t('work.notes.look.title'),
+            },
+            {
+                // The panel is `NoteExport.vue`.
+                name: "prks-notes-export",
+                className: "fa fa-download prks-notes-export no-disable",
+                title: prksI18n.t('work.notes.export.title'),
             },
             {
                 name: "prks-notes-help",
@@ -2006,14 +2255,23 @@ function initEasyMDE(ctx, work, ticket) {
         ],
         status: ["lines", "words", "cursor"],
         minHeight: "120px",
-        previewRender: (plainText) => {
-            return prksRenderResearchNotes(ctx, work, plainText);
+        // The editor names the element that it is about to fill; other callers only read the HTML.
+        previewRender: (plainText, preview) => {
+            const html = prksRenderResearchNotes(ctx, work, plainText);
+            if (preview) prksNotesPreviewHtml.set(preview, html);
+            return html;
         },
     });
 
-    // Tab belongs to the page: it leaves the editor. Ctrl/Cmd+] and [ indent (CodeMirror's own keys).
+    // Tab belongs to the page: it leaves the editor.
+    const levelKey = prksNotesOnMac() ? 'Cmd-Ctrl-' : 'Shift-Alt-';
     easyMDE.codemirror.setOption('extraKeys', {
         ...easyMDE.codemirror.getOption('extraKeys'), Tab: false, 'Shift-Tab': false,
+        [levelKey + 'Right']: (cm) => prksMoveNotesLevel(ctx, cm, 1),
+        [levelKey + 'Left']: (cm) => prksMoveNotesLevel(ctx, cm, -1),
+        [levelKey + 'Enter']: (cm) => prksInsertPlace(ctx, cm),
+        [levelKey + 'Down']: () => EasyMDE.toggleHeadingSmaller(easyMDE),
+        [levelKey + 'Up']: () => EasyMDE.toggleHeadingBigger(easyMDE),
     });
 
     const cmInput = easyMDE.codemirror && typeof easyMDE.codemirror.getInputField === 'function'
@@ -2104,10 +2362,13 @@ function initEasyMDE(ctx, work, ticket) {
         if (draftingStatus) prksSetResearchNotesStatus(draftingStatus, prksI18n.t('work.notes.drafting'));
         prksScheduleWorkResearchNotesSave(ctx, work.id);
     }
+    void prksPaintResearchNotesQueue(ctx, workNotes, notesGeneration).catch(function () {});
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
+    prksNotesFollowText(ctx, work, easyMDE);
     const toolbarHost = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
     workNotes.toolbarObserver = prksBindNotesToolbar(toolbarHost);
     prksPaintEasyMDEToolbarIcons(toolbarHost);
+    prksBindNotesLevelTools(easyMDE.codemirror, toolbarHost);
 
     const wrap = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap') : null;
     if (wrap) {
@@ -2126,6 +2387,17 @@ function initEasyMDE(ctx, work, ticket) {
         };
         wrap.addEventListener('click', openAnnotationLink, true);
         wrap.addEventListener('auxclick', openAnnotationLink, true);
+        wrap.addEventListener('change', (e) => {
+            const box = e.target;
+            if (!box.matches('[data-prks-task]')) return;
+            const cm = easyMDE.codemirror;
+            const line = prksWorkNotesMutationAllowed(ctx, cm) && !cm.isReadOnly()
+                ? window.prksToggleNoteTask(cm, Number(box.dataset.prksTask), box.dataset.prksTaskText) : -1;
+            // The box already shows the new state, also when the text did not take it.
+            prksRefreshResearchNotesPreview(wrap, workNotes, true);
+            const again = wrap.querySelector(':is(.editor-preview-active, .editor-preview-active-side) [data-prks-task="' + line + '"]');
+            if (again) again.focus({ preventScroll: true });
+        });
     }
 
     const tellNoteText = () => document.dispatchEvent(new CustomEvent('prks:work-notes-text', {
@@ -2150,6 +2422,8 @@ function initEasyMDE(ctx, work, ticket) {
     easyMDE.codemirror.on('focus', () => { workNotes.caretPlaced = true; });
     easyMDE.__notesChangeHandler = notesChangeHandler;
     if (typeof window.prksApplyNotesRole === 'function') window.prksApplyNotesRole(ctx);
+    const workspace = wrap && wrap.closest('.work-workspace');
+    if (workspace && window.prksShowExpectedNotePlace) window.prksShowExpectedNotePlace(String(work.id), ctx ? ctx.tabId : '', easyMDE, workspace);
 }
 
 window.initEasyMDE = initEasyMDE;
@@ -2187,6 +2461,8 @@ function prksScheduleWorkResearchNotesSave(ctx, workId) {
             ctx.clearTimer('saveNotesTimeout');
         }
         prksEnqueueWorkResearchNotesSave(ctx, workId);
+        const notes = ctx && ctx.getResource ? ctx.getResource('workNotes') : null;
+        if (notes && notes.workId === String(workId) && notes.editor) prksNotesFollowText(ctx, { id: workId }, notes.editor);
     }, 2000);
     if (ctx && typeof ctx.setTimer === 'function') ctx.setTimer('saveNotesTimeout', tid);
 }
@@ -2471,6 +2747,7 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
         usedBase = prksResearchNotesBaseCopy(observed);
         const saved = await prksSaveWorkNoteDurably(id, 'work-research-note', content, observed);
         if (saved && saved.code === 'saved' && saved.opId) prksResearchNotesRememberOwnOp(owner, id, saved.opId);
+        if (saved && saved.code === 'saved') prksRememberQueuedResearchNote(owner, id, content);
         /* Provenance for a later blocked body: every save this session queued,
          * newest token wins, recorded before the pending scan and whether or
          * not a newer save has since taken over the session's status. */
@@ -2615,23 +2892,17 @@ function prksReapplyWorkNotesSplitLayout(ctx) {
     if (!workId) return;
     const handle = ws.querySelector('.work-split-handle');
     if (!handle) return;
+    // The panel first: it decides how wide this workspace is.
+    if (typeof prksSyncDockedDetails === 'function') prksSyncDockedDetails();
     const width = ws.clientWidth || 0;
-    const mobileForceSide =
-        typeof prksGetMobileWorkNotesRightEnabled === 'function' && prksGetMobileWorkNotesRightEnabled();
+    const mobileForceSide = prksWorkNotesForcedBeside();
     const inTiled = !!(ws.closest && ws.closest('.prks-workspace-canvas--tiled'));
-    const narrowPx =
-        typeof window.PRKS_WORKSPACE_NARROW_PX === 'number' && window.PRKS_WORKSPACE_NARROW_PX > 0
-            ? window.PRKS_WORKSPACE_NARROW_PX
-            : 720;
-    const isNarrowWidth =
-        typeof window.prksWorkspaceWidthIsNarrow === 'function'
-            ? !!window.prksWorkspaceWidthIsNarrow(width)
-            : width > 0 && width <= narrowPx;
+    const isNarrowWidth = prksWorkWorkspaceIsNarrow(width);
     /* Stacked wide → sidecar. Tiled expanded → always drawer (never a side strip against
      * the Main/Secondary separator — Settings cannot override that). Narrow stacked →
      * drawer unless Settings forces a sidecar and both parts keep their minimum. Narrow
      * matches CSS max-width:NARROW_PX (inclusive at the threshold). */
-    const roomForSide = width >= PRKS_NOTES_SIDE_MIN + PRKS_NOTES_SIDE_MIN_PDF + 16;
+    const roomForSide = width >= PRKS_NOTES_SIDE_ROOM;
     const wantSide =
         !inTiled && width > 0 && (!isNarrowWidth || (mobileForceSide && roomForSide));
     const collapsed = ws.classList.contains('work-workspace--notes-collapsed');
@@ -2673,20 +2944,124 @@ function prksReapplyWorkNotesSplitLayout(ctx) {
     });
 }
 
-// A browser that denies site storage throws on any localStorage access; the layout then keeps its defaults.
-function prksReadWorkLayoutPref(key) {
-    try {
-        return localStorage.getItem(key);
-    } catch (_e) {
-        return null;
+function prksWorkNotesForcedBeside() {
+    return typeof prksGetMobileWorkNotesRightEnabled === 'function' && prksGetMobileWorkNotesRightEnabled();
+}
+
+function prksWorkWorkspaceIsNarrow(width) {
+    if (typeof window.prksWorkspaceWidthIsNarrow === 'function') return !!window.prksWorkspaceWidthIsNarrow(width);
+    return width > 0 && width <= 720;
+}
+
+const PRKS_FILE_NOTES_PREF_KEY = 'prks.ui.fileNotes';
+const PRKS_WORK_NOTES_COLLAPSED_PREFIX = 'prks.workNotesCollapsed.';
+
+/** The choice for this file, else the layout of this device. In a small window open notes cover a PDF, but they stand under a video. */
+function prksWorkNotesStartCollapsed(workId, kind) {
+    const own = prksReadWorkLayoutPref(PRKS_WORK_NOTES_COLLAPSED_PREFIX + workId);
+    if (own != null) return own === '1';
+    return (prksIsSmallScreen() && kind !== 'video') || prksReadWorkLayoutPref(PRKS_FILE_NOTES_PREF_KEY) === 'closed';
+}
+window.prksWorkNotesStartCollapsed = prksWorkNotesStartCollapsed;
+
+function prksFocusedWorkWorkspace() {
+    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    return ctx && typeof ctx.query === 'function' ? ctx.query('.work-workspace[data-work-id]') : null;
+}
+
+/** Whether open Notes fit beside the file only without the docked Details panel. */
+function prksWorkNotesNeedDetailsWidth() {
+    const panel = document.getElementById('right-panel');
+    if (!panel || !prksFileHasFocus()) return false;
+    // The form for the bibliographic details takes this width itself, and it MUST stay open.
+    if (panel.querySelector('.work-details-panel--metadata')) return false;
+    const ws = prksFocusedWorkWorkspace();
+    const route = prksGetFocusedTabContext().route;
+    const collapsed = ws
+        ? ws.classList.contains('work-workspace--notes-collapsed')
+        : prksWorkNotesStartCollapsed(route.params && route.params.workId);
+    // Before the file is there, the page gives its width.
+    const width = (ws || prksTabContextHost())?.clientWidth || 0;
+    if (collapsed || !width) return false;
+    const full = width + panel.offsetWidth;
+    const beside = full - (Number.parseFloat(getComputedStyle(panel).width) || 0);
+    if (prksWorkNotesForcedBeside() && beside >= PRKS_NOTES_SIDE_ROOM) return false;
+    return prksWorkWorkspaceIsNarrow(beside) && !prksWorkWorkspaceIsNarrow(full);
+}
+
+const PRKS_WORK_LAYOUTS = ['read', 'notes', 'all'];
+
+/** The layout of the focused file: `read`, `notes` or `all`, `mixed` for Details without Notes, null on other pages. */
+function prksWorkLayout() {
+    const ws = prksFocusedWorkWorkspace();
+    if (!ws) return null;
+    const notes = !ws.classList.contains('work-workspace--notes-collapsed');
+    if (prksDetailsPanelOpen()) return notes ? 'all' : 'mixed';
+    return notes ? 'notes' : 'read';
+}
+
+/** Beside the page, the layout is for every file on this device. In split view and in a small window it is for the focused file. */
+function prksSetWorkLayout(layout) {
+    const ws = prksFocusedWorkWorkspace();
+    if (!ws || PRKS_WORK_LAYOUTS.indexOf(layout) < 0) return;
+    const notes = layout !== 'read';
+    const details = layout === 'all';
+    const pane = ws.querySelector('.work-notes-pane');
+    const toggle = ws.querySelector('[data-prks-role="work-notes-collapse-btn"]');
+    const hadFocus = !!(pane && pane.contains(document.activeElement));
+    const everyFile = prksDetailsPanelDocked();
+    if (everyFile) {
+        prksWriteWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY, details ? 'open' : 'closed');
+        prksSyncDockedDetails();
+    } else {
+        prksToggleRightPanelOverlay(details);
+    }
+    prksShowWorkNotes(ws, notes);
+    if (everyFile) {
+        // A file in another tab keeps its page, so it does not read the choice again.
+        window.prksForEachLiveTabContext?.((ctx) => prksShowWorkNotes(ctx.query('.work-workspace[data-work-id]'), notes));
+        prksForgetWorkNotesChoices();
+        prksWriteWorkLayoutPref(PRKS_FILE_NOTES_PREF_KEY, notes ? null : 'closed');
+    }
+    if (!notes && hadFocus) {
+        ws.dataset.prksNotesHadFocus = '1';
+        (ws.querySelector('.prks-pdf-viewport') || toggle)?.focus({ preventScroll: true });
+    } else if (notes && ws.dataset.prksNotesHadFocus) {
+        delete ws.dataset.prksNotesHadFocus;
+        prksWorkNotesEditor(prksGetFocusedTabContext())?.codemirror?.focus();
+    }
+}
+window.prksWorkLayout = prksWorkLayout;
+window.prksSetWorkLayout = prksSetWorkLayout;
+
+function prksShowWorkNotes(ws, notes) {
+    if (ws && ws.classList.contains('work-workspace--notes-collapsed') === notes) {
+        ws.querySelector('[data-prks-role="work-notes-collapse-btn"]')?.click();
     }
 }
 
-function prksWriteWorkLayoutPref(key, value) {
+function prksForgetWorkNotesChoices() {
+    for (const key of prksUnsavedLayoutPrefs.keys()) {
+        if (key.startsWith(PRKS_WORK_NOTES_COLLAPSED_PREFIX)) prksUnsavedLayoutPrefs.delete(key);
+    }
     try {
-        localStorage.setItem(key, value);
+        Object.keys(localStorage)
+            .filter((key) => key.startsWith(PRKS_WORK_NOTES_COLLAPSED_PREFIX))
+            .forEach((key) => localStorage.removeItem(key));
     } catch (_e) {}
 }
+
+/** The next layout of the focused file, or the one before with `step` -1. */
+function prksStepWorkLayout(step) {
+    const layout = prksWorkLayout();
+    if (!layout) return null;
+    const count = PRKS_WORK_LAYOUTS.length;
+    const at = layout === 'mixed' ? count - 1 : PRKS_WORK_LAYOUTS.indexOf(layout);
+    const next = PRKS_WORK_LAYOUTS[(at + step + count) % count];
+    prksSetWorkLayout(next);
+    return next;
+}
+window.prksStepWorkLayout = prksStepWorkLayout;
 
 window.prksReapplyWorkNotesSplitLayout = prksReapplyWorkNotesSplitLayout;
 
@@ -2702,6 +3077,8 @@ function prksClampWorkNotesHeight(ws, handle, px) {
 /** The narrowest Notes pane beside a PDF whose header and tools fit one line each. */
 const PRKS_NOTES_SIDE_MIN = 280;
 const PRKS_NOTES_SIDE_MIN_PDF = 120;
+/** Both parts and the handle between them. */
+const PRKS_NOTES_SIDE_ROOM = PRKS_NOTES_SIDE_MIN + PRKS_NOTES_SIDE_MIN_PDF + 16;
 
 // Use the workspace, not the browser width.
 function prksWorkNotesPreferredWidth(ws, saved) {
@@ -2908,7 +3285,7 @@ function setupWorkNotesSplitResize(ctx, workId) {
         if (collapsed && isOutOfViewport && isSmall) {
             ws.classList.remove('work-workspace--notes-collapsed');
             try {
-                localStorage.setItem('prks.workNotesCollapsed.' + workId, '0');
+                localStorage.setItem(PRKS_WORK_NOTES_COLLAPSED_PREFIX + workId, '0');
             } catch (_e) {}
             requestAnimationFrame(() => refreshNotesEditor());
         }
@@ -2920,7 +3297,7 @@ function setupWorkNotesCollapseToggle(ctx, workId) {
     const btn = ctx && ctx.query ? ctx.query('[data-prks-role="work-notes-collapse-btn"]') : null;
     if (!ws || !btn) return;
 
-    const storageKey = 'prks.workNotesCollapsed.' + workId;
+    const storageKey = PRKS_WORK_NOTES_COLLAPSED_PREFIX + workId;
 
     function syncToggleUi() {
         const collapsed = ws.classList.contains('work-workspace--notes-collapsed');
@@ -2948,6 +3325,7 @@ function setupWorkNotesCollapseToggle(ctx, workId) {
             prksReapplyWorkNotesSplitLayout(ctx);
         }
         syncToggleUi();
+        prksSyncMobileToggleButtons();
         requestAnimationFrame(() => {
             const _mdeC = prksWorkNotesEditor(ctx);
             if (_mdeC && _mdeC.codemirror) {
@@ -2964,98 +3342,14 @@ function setupWorkNotesCollapseToggle(ctx, workId) {
     btn.addEventListener('click', () => setCollapsed(!ws.classList.contains('work-workspace--notes-collapsed')));
 }
 
-const copyBibTeXResetTimers = new WeakMap();
-
-async function prksCopyBibTeXToClipboard(text) {
-    const s = text == null ? '' : String(text);
-    // A deleted Work can currently return HTTP 200 with an empty export.
-    // Never report success without placing an actual citation on the clipboard.
-    if (!s.trim()) {
-        const error = new Error('No BibTeX export available');
-        error.code = 'bibtex_empty';
-        throw error;
-    }
-    // The shared helper handles Clipboard API failures and insecure-context
-    // textarea fallback. Do not maintain a second implementation here.
-    if (typeof window.prksCopyTextToClipboard !== 'function') {
-        throw new Error('Clipboard helper unavailable');
-    }
-    await window.prksCopyTextToClipboard(s);
-}
-
-async function copyBibTeX(workId, btn) {
-    if (!btn) return;
-    const snapshotIfNeeded = () => {
-        if (btn.dataset.copyBibtexOriginal == null) {
-            btn.dataset.copyBibtexOriginal = btn.innerHTML;
-            btn.dataset.copyBibtexStyle = btn.style.cssText;
-        }
-    };
-    const restore = () => {
-        if (btn.dataset.copyBibtexOriginal != null) {
-            btn.innerHTML = btn.dataset.copyBibtexOriginal;
-            delete btn.dataset.copyBibtexOriginal;
-        }
-        if (btn.dataset.copyBibtexStyle != null) {
-            // CSSOM, not the style attribute: the CSP refuses inline style.
-            btn.style.cssText = btn.dataset.copyBibtexStyle;
-            delete btn.dataset.copyBibtexStyle;
-        }
-    };
-    const previousTimer = copyBibTeXResetTimers.get(btn);
-    if (previousTimer) {
-        clearTimeout(previousTimer);
-        copyBibTeXResetTimers.delete(btn);
-        restore();
-    }
-    try {
-        /* PRKS builds BibTeX from the saved export profile, so toggles still being saved are sent first. */
-        const citations = window.prksCitations;
-        if (citations && typeof citations.settleBibtexProfile === 'function' &&
-            !await citations.settleBibtexProfile()) {
-            throw Object.assign(new Error('bibtex profile unsaved'), { code: 'bibtex_profile_unsaved' });
-        }
-        const res = await prksRequest('/api/bibtex/' + encodeURIComponent(workId));
-        if (!res.ok) throw new Error('bibtex fetch failed');
-        const text = await res.text();
-        await prksCopyBibTeXToClipboard(text);
-        snapshotIfNeeded();
-        btn.innerHTML =
-            (typeof prksIcon === 'function' ? prksIcon('check', { size: 'sm' }) : '') + ' ' +
-            prksEscapeHtmlLite(prksI18n.t('work.bibtex.copied'));
-        if (typeof prksRefreshIcons === 'function') prksRefreshIcons(btn);
-        btn.style.color = 'var(--text-success)';
-        btn.style.borderColor = 'var(--success)';
-        const resetTimer = setTimeout(() => {
-            restore();
-            copyBibTeXResetTimers.delete(btn);
-        }, 2500);
-        copyBibTeXResetTimers.set(btn, resetTimer);
-    } catch (e) {
-        snapshotIfNeeded();
-        btn.innerHTML =
-            (typeof prksIcon === 'function' ? prksIcon('x', { size: 'sm' }) : '') +
-            ' ' + prksEscapeHtmlLite(prksI18n.t(e && e.code === 'bibtex_empty' ? 'work.bibtex.empty'
-                : e && e.code === 'bibtex_profile_unsaved' ? 'work.bibtex.profileUnsaved' : 'common.status.copyFailed'));
-        if (typeof prksRefreshIcons === 'function') prksRefreshIcons(btn);
-        btn.style.color = 'var(--text-danger)';
-        btn.style.borderColor = 'var(--danger)';
-        const resetTimer = setTimeout(() => {
-            restore();
-            copyBibTeXResetTimers.delete(btn);
-        }, 2500);
-        copyBibTeXResetTimers.set(btn, resetTimer);
-    }
-}
-
-/** Wire Copy BibTeX / Merge into / Delete File in #panel-content (right column Details tab). */
+/** Wire Merge into / Delete File in #panel-content (right column Details tab). */
 function initWorkDetailRightPanelActions(work, ownerCtx) {
     const panel = document.getElementById('panel-content');
     if (ownerCtx && typeof prksRightPanelOwnedBy === 'function' && !prksRightPanelOwnedBy(ownerCtx, panel)) return;
     if (!panel || !work || !work.id) return;
-    const copyBtn = panel.querySelector('.copy-bibtex-btn');
-    if (copyBtn) {
-        copyBtn.addEventListener('click', () => void copyBibTeX(work.id, copyBtn));
+    const downloadBtn = panel.querySelector('.download-pdf-btn');
+    if (downloadBtn) {
+        downloadBtn.addEventListener('click', () => window.prksOpenPdfDownload?.(String(work.id), { returnFocus: downloadBtn }));
     }
     const mergeBtn = panel.querySelector('.merge-work-btn');
     if (mergeBtn) {
@@ -3093,8 +3387,6 @@ if (typeof module !== 'undefined' && module.exports) {
         prksGetConceptLinkAutocompleteContext,
         prksConceptLinkCompletionPick,
         prksConceptPickerOptions,
-        prksCopyBibTeXToClipboard,
-        copyBibTeX,
         deleteWork,
     };
 }

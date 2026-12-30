@@ -1,7 +1,8 @@
 """Authoritative research-note markup parser.
 
 Recognizes explicit [[concept:Name]], [[concept-encoded:URIComponent(Name)]]
-and [[argument:A-ID|Label]] references outside fenced/inline code and escaped
+and [[argument:A-ID|Label]] references, and [[title]], [[work:W-ID|Title]],
+[[person:P-ID|Name]] and [[note:N-ID|Title]] links, outside fenced/inline code and escaped
 \\[[ sequences. The encoded spelling is unambiguous for embedded delimiters;
 legacy Concept names (including literal backslashes) are never reinterpreted.
 
@@ -14,7 +15,7 @@ import re
 import unicodedata
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, Dict, List, Optional, Tuple
+from typing import Deque, Dict, List, Literal, Optional, Tuple
 from urllib.parse import unquote
 
 CONCEPT_REF_MAX = 160
@@ -50,9 +51,20 @@ class ArgumentRef:
 
 
 @dataclass(frozen=True)
+class RecordLink:
+    """``[[target]]`` or ``[[target|label]]``: the id of a Work, a Person or a Note, or a lower-case name."""
+
+    start: int
+    end: int
+    kind: Literal["work", "person", "note", "name"]
+    target: str
+
+
+@dataclass(frozen=True)
 class ResearchMarkup:
     concept_refs: Tuple[ConceptRef, ...]
     argument_refs: Tuple[ArgumentRef, ...]
+    record_links: Tuple[RecordLink, ...] = ()
 
 
 def canonical_concept_name(raw: str) -> str:
@@ -144,6 +156,9 @@ def parse_research_markup(text: str) -> ResearchMarkup:
                  _NextOccurrence(live, "N"))
     concepts: List[ConceptRef] = []
     arguments: List[ArgumentRef] = []
+    links: List[RecordLink] = []
+    bracket = _NextOccurrence(text, "]")
+    opener = _NextOccurrence(text, "[[")
     n = len(text)
     i = 0
     while i < n:
@@ -171,8 +186,14 @@ def parse_research_markup(text: str) -> ResearchMarkup:
                 arguments.append(parsed_arg)
                 i = parsed_arg.end
                 continue
+        if text.startswith("[[", i):
+            link = _try_record_link(scan, bracket, opener, i)
+            if link is not None:
+                links.append(link)
+                i = link.end
+                continue
         i += 1
-    return ResearchMarkup(tuple(concepts), tuple(arguments))
+    return ResearchMarkup(tuple(concepts), tuple(arguments), tuple(links))
 
 
 def _at_line_start(text: str, i: int) -> bool:
@@ -251,6 +272,31 @@ def _find_fence_close(text: str, start: int, ch: str, flen: int) -> int:
                     return n if rest >= n else rest + 1
         i += 1
     return n
+
+
+_OTHER_MARKER = re.compile(r"(?:concept|concept-encoded|argument|pdf):", re.IGNORECASE)
+# After the ``#`` stands a place in the file, such as ``page=12``.
+_RECORD_ID = re.compile(r"(work|person|note):([WPN]-[0-9A-Za-z-]{1,64})(?:#.*)?")
+_RECORD_KINDS: Dict[str, Literal["work", "person", "note"]] = {"work": "work", "person": "person", "note": "note"}
+
+
+def _try_record_link(scan: _Scan, bracket: _NextOccurrence, opener: _NextOccurrence, start: int) -> Optional[RecordLink]:
+    """The link that the notes preview makes of the marker at ``start`` (``prksWikiLinkTarget``)."""
+    end = _marker_end(scan, start, start + 2)
+    # The preview's marker holds no ``]``; one that opens another marker is left to that one.
+    if end is None or bracket.at_or_after(start + 2) != end - 2:
+        return None
+    # Before the text is copied: a note can hold many openers and one end.
+    if 0 <= opener.at_or_after(start + 2) < end - 2:
+        return None
+    inner = scan.text[start + 2:end - 2].strip()
+    if _OTHER_MARKER.match(inner):
+        return None
+    target = inner.partition("|")[0].strip()
+    record = _RECORD_ID.fullmatch(target)
+    if record:
+        return RecordLink(start, end, _RECORD_KINDS[record[1]], record[2])
+    return RecordLink(start, end, "name", target.lower()) if target else None
 
 
 def _span_live(live: str, start: int, end: int) -> bool:

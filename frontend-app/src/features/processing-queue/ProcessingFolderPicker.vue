@@ -4,7 +4,9 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { t } from '../../i18n'
+import LookIcon from '../looks/LookIcon.vue'
 import { rankByNameThenPath } from '../create-forms/parent-options'
+import { sameSpelling } from '../name-filter'
 import type { ProcessingQueueOption } from './queue'
 
 const props = defineProps<{
@@ -13,8 +15,14 @@ const props = defineProps<{
   value: string
   recent?: string
   disabled: boolean
+  /** Its own label, and what no choice means there. */
+  label?: string
+  none?: string
+  /** A new folder can be named here. `title` is one that the caller has not made yet. */
+  creatable?: boolean
+  title?: string
 }>()
-const emit = defineEmits<{ choose: [id: string] }>()
+const emit = defineEmits<{ choose: [id: string]; create: [title: string] }>()
 const trigger = ref<InstanceType<typeof PrksButton> | null>(null)
 const search = ref<HTMLInputElement | null>(null)
 const results = ref<HTMLElement | null>(null)
@@ -22,6 +30,12 @@ const open = ref(false)
 const query = ref('')
 const focused = ref(0)
 const current = computed(() => !props.value ? undefined : props.folders.find(row => row.value === props.value))
+const fieldLabel = computed(() => props.label ?? t('processing.card.folder'))
+const newTitle = computed(() => {
+  const typed = query.value.trim()
+  const taken = [props.none ?? '', ...props.folders.filter(row => !row.path).map(row => row.label)]
+  return props.creatable && typed && !taken.some(name => sameSpelling(name, typed)) ? typed : ''
+})
 const recent = computed(() => !props.recent || props.recent === props.value ? undefined : props.folders.find(row => row.value === props.recent))
 
 const matches = computed(() => rankByNameThenPath(props.folders, query.value, row => row.label, row => row.path ?? ''))
@@ -68,6 +82,13 @@ function choose(value: string): void {
   trigger.value?.focus()
 }
 
+function create(): void {
+  if (props.disabled || !newTitle.value) return
+  emit('create', newTitle.value)
+  close()
+  trigger.value?.focus()
+}
+
 function pick(event: MouseEvent, value: string): void {
   // Any button keeps focus in the search field; only the primary button picks.
   event.preventDefault()
@@ -89,39 +110,43 @@ function escape(event: KeyboardEvent): void {
 
 <template>
   <div class="folder-picker" @keydown.esc="escape">
-    <PrksField v-slot="{ labelledBy, describedBy }" :for-id="id" :label="t('processing.card.folder')">
+    <PrksField v-slot="{ labelledBy, describedBy }" :for-id="id" :label="fieldLabel">
       <div class="folder-picker__row">
         <PrksButton
-          :id="id" ref="trigger" icon="folder" :value="value" data-field="target_folder_id"
+          :id="id" ref="trigger" :value="value" data-field="target_folder_id"
           :aria-labelledby="labelledBy + ' ' + id + '-value'" :aria-describedby="describedBy" :aria-expanded="open"
-          :aria-controls="open ? id + '-options' : undefined" :disabled="disabled || !folders.length"
+          :aria-controls="open ? id + '-options' : undefined" :disabled="disabled || !(folders.length || creatable)"
           @click="toggle"
         >
+          <LookIcon v-bind="current?.look" fallback="folder" size="nav" />
           <span :id="id + '-value'" class="folder-picker__name">
-            {{ current ? current.label : value ? t('processing.card.unknownFolder') : t('processing.card.noFolder') }}
+            {{ title || (current ? current.label : value ? t('processing.card.unknownFolder') : none ?? t('processing.card.noFolder')) }}
+            <span v-if="title" class="folder-picker__path">{{ t('processing.citation.newFolder') }}</span>
             <span v-if="current && current.path" class="folder-picker__path">{{ current.path }}</span>
           </span>
           <PrksIcon :name="open ? 'chevron-up' : 'chevron-down'" size="nav" />
         </PrksButton>
         <PrksButton
-          v-if="value" icon="x" :compact-label="t('processing.card.clearFolder')" :disabled="disabled"
+          v-if="value || title" icon="x" :compact-label="t('processing.card.clearFolder')" :disabled="disabled"
           data-processing-folder-clear @click="choose('')"
         />
       </div>
     </PrksField>
     <div v-if="open" :id="id + '-options'" class="folder-picker__panel">
-      <template v-if="folders.length > 6">
+      <template v-if="creatable || folders.length > 6">
         <input
           ref="search" v-model="query" type="search" autocomplete="off"
-          data-processing-folder-query :placeholder="t('processing.card.findFolder')" :aria-label="t('processing.card.findFolder')"
+          data-processing-folder-query :placeholder="creatable ? t('processing.citation.findOrName') : t('processing.card.findFolder')"
+          :aria-label="creatable ? t('processing.citation.findOrName') : t('processing.card.findFolder')"
           :disabled="disabled" @keydown.enter.prevent
         >
-        <div ref="results" class="processing-folder-matches" :aria-label="t('processing.card.folder')">
+        <div ref="results" class="processing-folder-matches" :aria-label="fieldLabel">
           <div
             v-for="choice in matches" :key="choice.value" class="result-item" :data-folder-option="choice.value"
             :aria-current="choice.value === value ? 'true' : undefined" @mousedown="pick($event, choice.value)"
           >
-            <PrksIcon :name="choice.value === value ? 'check' : 'folder'" size="nav" />
+            <PrksIcon v-if="choice.value === value" name="check" size="nav" />
+            <LookIcon v-else v-bind="choice.look" fallback="folder" size="nav" />
             <span class="folder-picker__name">
               {{ choice.label }}
               <span v-if="choice.path" class="folder-picker__path">{{ choice.path }}</span>
@@ -129,16 +154,20 @@ function escape(event: KeyboardEvent): void {
           </div>
           <div v-if="!matches.length" class="result-item no-results">{{ t('common.noResults') }}</div>
         </div>
+        <PrksButton v-if="newTitle" variant="secondary" icon="folder-plus" :disabled="disabled" data-processing-folder-create @click="create">
+          {{ t('createForms.newFile.createFolderNamed', { title: newTitle }) }}
+        </PrksButton>
       </template>
       <div v-else ref="results" class="processing-folder-matches">
         <PrksButton
           v-for="(choice, index) in matches" :key="choice.value" :data-folder-option="choice.value"
-          variant="ghost" :icon="choice.value === value ? 'check' : 'folder'" :aria-pressed="choice.value === value"
+          variant="ghost" :icon="choice.value === value ? 'check' : undefined" :aria-pressed="choice.value === value"
           :tabindex="index === Math.min(focused, matches.length - 1) ? 0 : -1"
           :disabled="disabled" @focus="focused = index" @click="choose(choice.value)"
           @keydown.down.prevent="focusResult(index + 1)"
           @keydown.up.prevent="focusResult(index - 1)"
         >
+          <LookIcon v-if="choice.value !== value" v-bind="choice.look" fallback="folder" size="nav" />
           <span class="folder-picker__name">
             {{ choice.label }}
             <span v-if="choice.path" class="folder-picker__path">{{ choice.path }}</span>
@@ -148,7 +177,7 @@ function escape(event: KeyboardEvent): void {
       <span class="prks-sr-only" role="status">{{ matches.length ? '' : t('common.noResults') }}</span>
     </div>
     <PrksButton
-      v-if="recent && !open" variant="ghost" icon="rotate-ccw" :disabled="disabled"
+      v-if="recent && !open && !title" variant="ghost" icon="rotate-ccw" :disabled="disabled"
       class="processing-recent-folder" @click="choose(recent.value)"
     >
       <span class="folder-picker__name">
@@ -183,7 +212,18 @@ function escape(event: KeyboardEvent): void {
   font-weight: var(--weight-normal);
   color: var(--text-secondary);
 }
-.folder-picker input { width: 100%; max-width: none; }
+.folder-picker input {
+  width: 100%;
+  max-width: none;
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-md);
+}
 .processing-folder-matches {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
