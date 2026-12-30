@@ -56,6 +56,7 @@
             historyIndex: tab.historyIndex,
             titleRouteGen: tab.titleRouteGen,
             titleBuiltIn: tab.titleBuiltIn || null,
+            surface: tab.surface || null,
         };
     }
 
@@ -288,6 +289,7 @@
                 if (old && old !== tab && tab.titleBuiltIn === undefined && old.title === tab.title) {
                     tab.titleBuiltIn = old.titleBuiltIn || null;
                 }
+                if (old && old !== tab && tab.surface === undefined && old.route === tab.route) tab.surface = old.surface;
             }
             state.version = next.version;
             state.mode = next.mode;
@@ -328,6 +330,7 @@
             tab.title = routeLoadingTitle(hash);
             tab.titleBuiltIn = 'loading';
             tab.icon = routeTabIcon(hash);
+            tab.surface = null;
             tab.titleRouteGen = null;
         }
 
@@ -369,6 +372,7 @@
                 title: title,
                 titleBuiltIn: titleBuiltIn,
                 icon: icon || routeTabIcon(route),
+                surface: (record && record.surface) || null,
                 history: [route],
                 historyIndex: 0,
                 titleRouteGen: null,
@@ -700,6 +704,7 @@
                 const live = getTab(snap.tabs[i].id);
                 snap.tabs[i].titleRouteGen = live && live.titleRouteGen != null ? live.titleRouteGen : null;
                 snap.tabs[i].titleBuiltIn = live ? live.titleBuiltIn || null : null;
+                snap.tabs[i].surface = live ? live.surface || null : null;
             }
             return snap;
         }
@@ -903,6 +908,7 @@
             tab.title = planned.title;
             tab.titleBuiltIn = 'loading';
             tab.icon = planned.icon;
+            tab.surface = null;
             tab.history = planned.history;
             tab.historyIndex = planned.historyIndex;
             tab.titleRouteGen = null;
@@ -2249,7 +2255,8 @@
         }
 
         /** `builtIn`: the title is the route's own, not a record's, so a language change replaces it. */
-        function setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn) {
+        /** `surface`: what a file shows (`pdf`, `video` or `notes`), for the plan of a saved workspace. */
+        function setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn, surface) {
             const tab = getTab(tabId);
             if (!tab) return false;
             const want = canonical(hash);
@@ -2265,6 +2272,7 @@
             if (!text) return false;
             tab.title = text;
             tab.titleBuiltIn = builtIn ? 'route' : null;
+            tab.surface = surface || null;
             if (routeGen != null) tab.titleRouteGen = routeGen;
             paint();
             return true;
@@ -3667,9 +3675,9 @@
         return production.setResolvedTitle(hash, title, routeGen, builtIn);
     }
 
-    function prksWorkspaceSetResolvedTitleForTab(tabId, hash, title, routeGen, builtIn) {
+    function prksWorkspaceSetResolvedTitleForTab(tabId, hash, title, routeGen, builtIn, surface) {
         if (!production || typeof production.setResolvedTitleForTab !== 'function') return false;
-        return production.setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn);
+        return production.setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn, surface);
     }
 
     function prksWorkspaceRetitleRecord(hash, title) {

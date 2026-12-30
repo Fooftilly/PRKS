@@ -422,7 +422,8 @@ body {
     [data-prks-role$="-edit-control"],
     [data-prks-role$="-create-control"],
     #prks-ribbon-create, .quick-new, .ribbon-shortcut,
-    [data-prks-action="work-details-mode"], .work-details-advanced, #prks-work-folder-edit-btn,
+    [data-prks-action="work-details-mode"], .work-details-advanced:not(:has(.download-pdf-btn)),
+    .work-details-advanced > :is(.merge-work-btn, .delete-work-btn), #prks-work-folder-edit-btn,
     .prks-folder-tree__empty-state .prks-btn--primary,
     .annotation-row__edit-comment, .annotation-row__delete,
     [data-prks-role="work-passage-region"], [data-prks-role="work-passage-move-links"],
@@ -2409,11 +2410,11 @@ body.prks-workspace-dragging * {
 }
 
 .prks-workspaces__open {
-    flex: 1 1 10rem;
+    flex: 1 1 14rem;
     min-width: 0;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-md);
     background: transparent;
     color: var(--text-primary);
     text-align: left;
@@ -2425,6 +2426,61 @@ body.prks-workspace-dragging * {
     display: flex;
     padding: var(--space-xs) var(--space-sm);
     cursor: default;
+}
+
+.prks-workspaces__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    gap: 2px;
+}
+
+.prks-workspace-plan {
+    flex: none;
+    width: 84px;
+    height: 48px;
+    overflow: hidden;
+    fill: none;
+    stroke: var(--text-secondary);
+}
+
+.prks-workspace-plan__frame,
+.prks-workspace-plan__pane rect {
+    fill: var(--surface);
+}
+
+.prks-workspace-plan__pane rect {
+    stroke: var(--border-strong);
+}
+
+.prks-workspace-plan__pane path {
+    stroke-width: 1.5;
+}
+
+.prks-workspace-plan--enter .prks-workspace-plan__pane {
+    animation: prks-workspace-plan-enter 400ms ease-out backwards;
+}
+
+.prks-workspace-plan--enter [data-from="left"] {
+    --from: -84px, 0;
+}
+
+.prks-workspace-plan--enter [data-from="right"] {
+    --from: 84px, 0;
+    animation-delay: 120ms;
+}
+
+.prks-workspace-plan--enter [data-from="bottom"] {
+    --from: 0, 48px;
+    animation-delay: 240ms;
+}
+
+@keyframes prks-workspace-plan-enter {
+    from {
+        transform: translate(var(--from));
+    }
 }
 
 .prks-workspaces__name,
@@ -2456,6 +2512,10 @@ body.prks-workspace-dragging * {
     margin-inline-start: var(--space-sm);
 }
 
+.prks-workspaces__state {
+    display: block;
+}
+
 .prks-workspaces__current {
     color: var(--text-primary);
     font-weight: var(--weight-semibold);
@@ -2483,7 +2543,7 @@ body.prks-workspace-dragging * {
     color: var(--text-secondary);
 }
 
-@container saved-workspaces (max-width: 400px) {
+@container saved-workspaces (max-width: 560px) {
     .prks-workspaces__row {
         flex-direction: column;
         align-items: stretch;
@@ -2496,11 +2556,22 @@ body.prks-workspace-dragging * {
 
     .prks-workspaces__actions {
         gap: 0;
-        justify-content: space-between;
+        align-items: center;
+    }
+
+    .prks-workspaces__back {
+        margin-inline-end: var(--space-sm);
     }
 
     .prks-workspaces__actions .prks-btn--quiet-danger {
         margin-inline-start: auto;
+    }
+}
+
+@container saved-workspaces (max-width: 400px) {
+    .prks-workspaces__back {
+        flex: 0 0 100%;
+        margin-inline-end: 0;
     }
 }
 
@@ -6473,7 +6544,7 @@ i.prks-icon[data-lucide="x"]::before {
     background: none;
     font-size: var(--text-2xs);
 }
-.work-card__preview-btn.prks-icon-btn {
+:is(.work-card__preview-btn, .work-card__menu-btn).prks-icon-btn {
     position: absolute;
     inset-block-start: var(--space-sm);
     inset-inline-end: var(--space-sm);
@@ -6483,7 +6554,12 @@ i.prks-icon[data-lucide="x"]::before {
     opacity: 0;
 }
 
-.project-card--work-card:is(:hover, :focus-within) > .work-card__preview-btn {
+.project-card--work-card > .work-card__preview-btn.prks-icon-btn {
+    inset-inline-end: calc(var(--space-sm) + 28px + var(--space-xs));
+}
+
+.project-card--work-card:is(:hover, :focus-within) > :is(.work-card__preview-btn, .work-card__menu-btn),
+.work-card__menu-btn.prks-icon-btn[aria-expanded="true"] {
     opacity: 1;
 }
 
@@ -6493,6 +6569,15 @@ i.prks-icon[data-lucide="x"]::before {
     margin-block: auto;
 }
 
+.work-browse-collection--list .work-card__menu-btn.prks-icon-btn {
+    inset-block: 0;
+    margin-block: auto;
+}
+
+.work-browse-collection--list .work-card__link {
+    padding-inline-end: calc(28px + 2 * var(--space-sm));
+}
+
 /* A touch screen shows no hover state, so the button would take taps while it is invisible. */
 @media (hover: none) {
     .work-card__preview-btn.prks-icon-btn {
@@ -6500,7 +6585,26 @@ i.prks-icon[data-lucide="x"]::before {
     }
 }
 
-body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
+/* A long press opens the menu of the card, not the one of the link. */
+@media (hover: none) {
+    .work-card__menu-btn.prks-icon-btn {
+        opacity: 1;
+    }
+
+    .work-card__menu-btn.prks-icon-btn::after {
+        content: '';
+        position: absolute;
+        inset: -8px;
+    }
+
+    .project-card--work-card {
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+    }
+}
+
+body.prks-bulk-selection-active :is(.work-card__preview-btn, .work-card__menu-btn).prks-icon-btn,
 .work-card__link:has(.work-card__thumb--error) + .work-card__preview-btn.prks-icon-btn {
     display: none;
 }

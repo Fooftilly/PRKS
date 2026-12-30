@@ -20,6 +20,7 @@ export const TOOLBAR_LABELS = {
     transcribeRegion: 'Transcribe a region',
     drawRegion: 'Drag a rectangle on the page. Esc cancels.',
     closeNotice: 'Close',
+    download: 'Download PDF',
     onePage: 'One page',
     twoPages: 'Two pages',
     twoPagesCover: 'Two pages with a cover',

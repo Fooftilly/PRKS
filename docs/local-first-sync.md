@@ -962,6 +962,11 @@ one:
 linked Author(s)  ->  author_text  ->  linked Editor  ->  no credit
 ```
 
+When `author_text` names more people than are linked, and every linked Author is
+one of them, the credit shows all names in the order of `author_text`.
+`prksWholeAuthorList()` in `frontend/js/research-links.js` and
+`whole_author_list()` in `backend/domain/works/credits.py` hold that rule.
+
 So a pending `author_text` always changes the FIELD and only sometimes changes
 what the user sees. That is not a defect to design around; it is the existing
 composition, and synchronization must not quietly take it over.
@@ -2799,6 +2804,24 @@ research-note auto-creation all construct through
 a legal Concept is. Note auto-creation reuses the database primitive, never the
 operation handler: resolve-then-construct stays a higher-level workflow inside
 the caller's note-save transaction.
+
+## Notes
+
+| Operation | Shape | Conflict unit | Base revision |
+| --- | --- | --- | --- |
+| `CREATE_NOTE` | construction | the note | none |
+| `SET_NOTE_FIELD` | scalar mutation | one field | `note-field/[note, field]` |
+| `DELETE_NOTE` | destruction | the identity | none |
+
+The fields are `title` and `text`. Nothing joins them: a title has no
+uniqueness rule, so a change of the title never conflicts with a change of the
+text. `CREATE_NOTE` mints an `N-` id with 128 random bits, so a new note can be
+linked to a Project before the server knows it.
+
+A free note has no HTTP write route. Every change goes through the outbox.
+
+`DELETE_NOTE` depends only on the creation of its note. An edit that was already
+sent must be answered first, but a refused edit does not hold the deletion.
 
 ## Positions (3I)
 
