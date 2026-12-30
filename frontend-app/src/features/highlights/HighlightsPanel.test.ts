@@ -187,6 +187,24 @@ describe('HighlightsPanel', () => {
     delete window.prksWatchPassageSources
   })
 
+  it('reads again when this device hears of a merge of files or people', async () => {
+    let merged: () => void = () => undefined
+    window.prksOfflineOnMergeLearned = vi.fn((listener: () => void) => { merged = listener })
+    const wrapper = panel()
+    await flushPromises()
+    lists['folder:F-1'] = answer([row('a')])
+    merged()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(texts(wrapper)).toEqual(['Text a'])
+
+    wrapper.unmount()
+    mounted = null
+    merged()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(reads).toHaveLength(2)
+    delete window.prksOfflineOnMergeLearned
+  })
+
   it.each(['SET_WORK_FOLDER', 'DELETE_PROJECT_LINK', 'DELETE_WORK', 'MERGE_WORKS', 'DELETE_FOLDER', 'DELETE_PASSAGE'])('reads again when %s changes the files of the scope', async (operation) => {
     const wrapper = panel()
     await flushPromises()

@@ -165,6 +165,20 @@ function changesList(op: SentOperation): boolean {
     || (operation === 'SET_WORK_METADATA_FIELD' && CITED_FIELDS.includes(String(op.payload?.field)))
 }
 
+const mergeListeners = new Set<() => void>()
+let heardMerges: Window['prksOfflineOnMergeLearned']
+
+/** A merge is no queued operation, and the runtime keeps its listeners for ever. */
+function watchMerges(listener: () => void): () => void {
+  const onMerged = window.prksOfflineOnMergeLearned
+  if (onMerged && heardMerges !== onMerged) {
+    heardMerges = onMerged
+    onMerged(() => mergeListeners.forEach((each) => each()))
+  }
+  mergeListeners.add(listener)
+  return () => mergeListeners.delete(listener)
+}
+
 /** Runs when a highlight, its page number, its source or the files of a scope changed on this device, with `true`
  * once the server has the change. */
 export function watchHighlights(listener: (sent: boolean) => void): () => void {
@@ -178,8 +192,10 @@ export function watchHighlights(listener: (sent: boolean) => void): () => void {
     else if (answer?.acknowledged && answer.op && changesList(answer.op)) listener(true)
   })
   const stopSources = window.prksWatchPassageSources?.(() => listener(true))
+  const stopMerges = watchMerges(() => listener(true))
   return () => {
     stop?.()
+    stopMerges()
     stopSources?.()
   }
 }
