@@ -1,7 +1,7 @@
 import '../../../../frontend/js/playlist-state.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChangeStep } from './families'
-import { canUndo, hideMessage, message, registerUndo, showChange, showMessage, undoLast, valueBefore } from './undo'
+import { canUndo, hideMessage, message, registerUndo, showChange, showCreated, showMessage, undoLast, valueBefore } from './undo'
 
 interface Row {
   op_id: string
@@ -390,6 +390,18 @@ it('tries again when the change is sent while its base is read', async () => {
   showChange({ text: 'one', steps: [saved('own', 'A', 'Paused', 'Planned')] })
   await undoLast()
   expect(writes).toEqual([['A', { status: 'Paused' }, { status: { value: 'Planned', revision: 4 } }]])
+})
+
+it('leads to what was made while an undo ran', async () => {
+  showChange({ text: 'one', steps: [status('A', 'Paused', 'Planned', 5)] })
+  const undone = undoLast()
+  const open = { label: 'Open folder', href: '#/folders/F-1', tabId: 'tab-2' }
+  showCreated('Folder Ethics created', 'Ethics', open)
+  expect(message).toMatchObject({ busy: true, open: null })
+  await undone
+  expect(message).toMatchObject({ text: 'Undone: one', note: 'Folder Ethics created', open })
+  showChange({ text: 'two', steps: [status('A', 'Paused', 'Planned', 7)] })
+  expect(message.open).toBeNull()
 })
 
 it('shows a problem that came while an undo ran with its result', async () => {

@@ -14,6 +14,13 @@ export interface Change {
   readonly steps: readonly ChangeStep[]
 }
 
+export interface MessageLink {
+  readonly label: string
+  readonly href: string
+  /** The tab that opens it, while that tab is open. */
+  readonly tabId?: string | undefined
+}
+
 /** The change still waits for its own save longer than this: the user can try again. */
 const SAVE_WAIT_MS = 10_000
 /** The answer can come between two looks at the queue. */
@@ -28,6 +35,8 @@ const state = reactive({
   target: '',
   /** Why Undo could not finish. */
   note: '',
+  /** A page to open. */
+  open: null as MessageLink | null,
   undoable: false,
   busy: false,
 })
@@ -59,21 +68,31 @@ let kept = 0
 /** Those that the server refused. They leave the queue as an accepted one does. */
 const refused = new Set<string>()
 
-function show(text: string, options: { target?: string; undoable?: boolean; note?: string } = {}): void {
+function show(text: string, options: { target?: string; undoable?: boolean; note?: string; open?: MessageLink } = {}): void {
   state.shown += 1
   state.text = text
   state.target = options.target ?? ''
   state.undoable = !!options.undoable
   state.note = options.note ?? ''
+  state.open = options.open ?? null
 }
 
-/** Why something was not saved while an undo ran: it shows with the result of the undo. */
+/** What was said while an undo ran, why something was not saved or what was made: it shows with the result of the undo. */
 let problem = ''
+let created: MessageLink | null = null
 
 /** Says what Undo does not know, such as a copy, or why something was not saved. The change before it can still be undone with the keyboard. */
 export function showMessage(text: string): void {
   if (state.busy) problem = text
   else show(text)
+}
+
+/** Says that a record was made while the page stays as it is. */
+export function showCreated(text: string, target: string, open: MessageLink): void {
+  if (state.busy) {
+    problem = text
+    created = open
+  } else show(text, { target, open })
 }
 
 export function hideMessage(): void {
@@ -338,7 +357,9 @@ export async function undoLast(): Promise<void> {
     })
   } else showResult(change)
   if (problem) state.note = [state.note, problem].filter(Boolean).join(' ')
+  if (created) state.open = created
   problem = ''
+  created = null
 }
 
 let finished: Change | null = null
@@ -385,6 +406,7 @@ export function registerUndo(target: Window): () => void {
     refused.clear()
     newer = null
     problem = ''
+    created = null
     state.text = ''
     state.busy = false
   }

@@ -3278,8 +3278,9 @@
              * neither lookup above ever matches a click that originates inside it. It already
              * records its own owner (panel.dataset.prksOwnerTabId); use that recorded owner
              * instead of falling through to Main or the focused tab, which would misattribute
-             * a Secondary-owned panel link's navigation to whichever tab happens to be Main. */
-            const panel = e.target.closest('#panel-content');
+             * a Secondary-owned panel link's navigation to whichever tab happens to be Main.
+             * The link of a message at the bottom of the page names its owner itself. */
+            const panel = e.target.closest('#panel-content, a[data-prks-owner-tab-id]');
             if (panel) {
                 const ownerTabId = panel.dataset ? panel.dataset.prksOwnerTabId : '';
                 if (

@@ -2,6 +2,7 @@ import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import '../../../../frontend/js/research-links.js'
+import { hideMessage, message } from '../undo/undo'
 import CreateFormsHost from './CreateFormsHost.vue'
 import localStoreSource from '../../../../frontend/js/local-store.js?raw'
 import uiSource from '../../../../frontend/js/ui.js?raw'
@@ -497,7 +498,8 @@ describe('create form host', () => {
     expect(button.textContent?.trim()).toBe('Creating…')
     resolveCreate('F-NEW')
     await flush()
-    expect(navigated).toBe('#/folders/F-NEW')
+    expect([navigated, message.text]).toEqual(['', 'Folder Opening B created'])
+    hideMessage()
   })
 
   it('refuses a person without a last name and creates one with the durable writer', async () => {
