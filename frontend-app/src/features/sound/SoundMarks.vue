@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { deleteMark, MarkChanged, newMarkId, saveMark, type Recording, type TimeMark } from '../../api/recordings'
 import { requestFailureText } from '../../api/failure-text'
 import PrksButton from '../../components/PrksButton.vue'
@@ -28,8 +28,8 @@ const busy = ref(false)
 const problem = ref<LiveText | null>(null)
 /** A new mark that the server did not get. */
 const unsaved = ref<{ id: string; at_ms: number } | null>(null)
-/** `was`, `at` and `revision` are of the mark that the form shows: another pane can change the mark meanwhile. */
-const edit = reactive({ id: '', name: '', time: '', was: '', at: 0, revision: 0, conflict: false })
+/** `was`, `at` and `revision` are of the mark that the form shows: another pane can change the mark meanwhile. Without a revision the server has no such mark. */
+const edit = reactive({ id: '', name: '', time: '', was: '', at: 0, revision: null as number | null, conflict: false })
 /** The mark that Undo makes again, under a new id: an old request must not reach it. */
 const deleted = ref<TimeMark | null>(null)
 
@@ -37,9 +37,17 @@ const deleted = ref<TimeMark | null>(null)
 let gone = ''
 
 const markNow = (id: string) => props.recording.marks.find((one) => one.id === id)
-const edited = () => !!edit.id && (edit.name !== edit.was || edit.time !== clock(edit.at / 1000))
+const edited = () => !!edit.id && (edit.revision === null || edit.name !== edit.was || edit.time !== clock(edit.at / 1000))
 const leave = useDetailEditLeave(null, () => edited() || !!unsaved.value, () => t('sound.discardMark'))
 watch([edit, unsaved], leave.sync)
+
+/** The marks, and the open form of one that another pane deleted. */
+const rows = computed(() => {
+  const { marks } = props.recording
+  if (!edit.id || edit.revision !== null || markNow(edit.id)) return marks
+  return [...marks, { id: edit.id, at_ms: edit.at, name: edit.was, revision: 0 }].sort((one, other) => one.at_ms - other.at_ms)
+})
+watch(() => !busy.value && !!edit.id && edit.revision !== null && !markNow(edit.id), (lost) => { if (lost) loseMark() })
 
 const nameOf = (mark: TimeMark) => mark.name || t('sound.unnamed')
 
@@ -66,7 +74,7 @@ async function change(id: string, run: () => Promise<void>, failed: LiveText): P
       }
       if (edit.id === id) {
         if (now) takeNow(now)
-        else edit.id = ''
+        else return loseMark(), false
       }
       problem.value = () => t(now ? 'sound.markChanged' : 'sound.markGone')
     } else problem.value = requestFailureText(error, failed)
@@ -87,6 +95,13 @@ function takeNow(now: TimeMark): void {
   Object.assign(edit, { was: now.name, at: now.at_ms, revision: now.revision, conflict: true })
 }
 
+/** The mark of the open form was deleted elsewhere. What the user typed stays, and Save makes a new mark of it. */
+function loseMark(): void {
+  const typed = edited()
+  Object.assign(edit, typed ? { id: newMarkId(), revision: null, conflict: true } : { id: '' })
+  problem.value = () => t(typed ? 'sound.markGoneTyped' : 'sound.markGone')
+}
+
 function open(mark: TimeMark): void {
   problem.value = null
   Object.assign(edit, { id: mark.id, name: mark.name, time: clock(mark.at_ms / 1000), was: mark.name, at: mark.at_ms, revision: mark.revision, conflict: false })
@@ -97,7 +112,7 @@ function open(mark: TimeMark): void {
 async function keepOpenForm(): Promise<boolean> {
   if (!edit.id || (edit.conflict && !edited())) return true
   if (!edit.conflict) return save()
-  problem.value = () => t('sound.markChanged')
+  problem.value = () => t(edit.revision === null ? 'sound.markGoneTyped' : 'sound.markChanged')
   void focus('[data-mark-name]')
   return false
 }
@@ -122,7 +137,7 @@ async function save(): Promise<boolean> {
     return false
   }
   const name = edit.name.replace(/\s+/g, ' ').trim()
-  if (edit.was === name && edit.at === at) return true
+  if (edit.revision !== null && edit.was === name && edit.at === at) return true
   return change(edit.id, async () => {
     await keep({ id: edit.id, at_ms: at, name, revision: edit.revision })
   }, () => t('sound.markNotSaved'))
@@ -174,9 +189,9 @@ defineExpose({ add: () => add() })
 <template>
   <section ref="root" class="sound-marks" :aria-labelledby="headingId" data-prks-role="sound-marks">
     <h2 :id="headingId" class="sound-marks__heading">{{ t('sound.marks') }}</h2>
-    <p v-if="!recording.marks.length && !deleted" class="meta-row">{{ t('sound.noMarks') }}</p>
+    <p v-if="!rows.length && !deleted" class="meta-row">{{ t('sound.noMarks') }}</p>
     <ul v-else class="sound-marks__list">
-      <li v-for="mark in recording.marks" :key="mark.id" class="sound-marks__row">
+      <li v-for="mark in rows" :key="edit.id === mark.id ? 'edit' : mark.id" class="sound-marks__row">
         <form v-if="edit.id === mark.id" class="sound-marks__form" @submit.prevent="submit" @keydown.esc.stop.prevent="cancel">
           <label class="sound-marks__field sound-marks__field--time">
             <span>{{ t('sound.time') }}</span>

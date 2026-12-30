@@ -3787,6 +3787,7 @@ export interface MessageParams {
   'sound.markChanged': never
   'sound.markDeleted': { name: string | number; time: string | number }
   'sound.markGone': never
+  'sound.markGoneTyped': never
   'sound.markNotDeleted': never
   'sound.markNotSaved': never
   'sound.marks': never

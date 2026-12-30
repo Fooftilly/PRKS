@@ -247,7 +247,37 @@ describe('the page of a recording', () => {
     expect(pane.get('[data-mark-edit="MK-B"]').attributes('disabled')).toBeUndefined()
   })
 
-  it('adds a mark after the one in the form was deleted elsewhere', async () => {
+  it('keeps the typed text when another pane deletes the mark, and Save makes a new mark of it', async () => {
+    const one = show()
+    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound: one.props('sound'), dated: '' } })
+    await press(one, 'Edit mark Number of ships, 3:12')
+    const name = one.get('[data-mark-name]').element as HTMLInputElement
+    await one.get('[data-mark-name]').setValue('Ships')
+    name.focus()
+    await press(two, 'Delete mark Number of ships, 3:12')
+    expect(document.activeElement).toBe(name)
+    expect(name.value).toBe('Ships')
+    expect(one.get('[role="alert"]').text()).toContain('Save keeps your text as a new mark')
+    expect(two.findAll('.sound-marks__name').map((each) => each.text())).toEqual(['The Danica', 'Deleted: Number of ships, 3:12'])
+
+    await one.get('.sound-marks__form').trigger('submit')
+    await flushPromises()
+    const { path, body } = requests.at(-1)!
+    expect(path).not.toContain('MK-A')
+    expect(body).toMatchObject({ at_ms: 192_000, name: 'Ships', revision: null })
+    expect(rows(one)).toEqual(['3:12Ships', '18:40The Danica'])
+  })
+
+  it('closes the form without a change when another pane deletes the mark', async () => {
+    const one = show()
+    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound: one.props('sound'), dated: '' } })
+    await press(one, 'Edit mark Number of ships, 3:12')
+    await press(two, 'Delete mark Number of ships, 3:12')
+    expect(one.find('.sound-marks__form').exists()).toBe(false)
+    expect(one.get('[role="alert"]').text()).toBe('This mark was deleted in another window.')
+  })
+
+  it('keeps the typed text when Save tells that the mark was deleted elsewhere', async () => {
     const pane = show()
     await press(pane, 'Edit mark Number of ships, 3:12')
     await pane.get('[data-mark-name]').setValue('Ships')
@@ -256,9 +286,8 @@ describe('the page of a recording', () => {
     await press(pane, 'Add mark')
     expect(pane.get('[role="alert"]').text()).toContain('deleted in another window')
     answer = usual
-    await press(pane, 'Add mark')
-    expect(rows(pane)).toContain('18:40The Danica')
-    expect(pane.findAll('.sound-marks__row')).toHaveLength(2)
+    await press(pane, 'Save')
+    expect(rows(pane)).toEqual(['3:12Ships', '18:40The Danica'])
   })
 
   it('takes away a mark that is gone', async () => {
