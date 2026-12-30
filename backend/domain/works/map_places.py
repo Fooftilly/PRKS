@@ -1,0 +1,276 @@
+"""Places on maps (#2372): what each one leads to, and which of them are the same place.
+
+A place is a named region of a picture (:mod:`backend.domain.works.picture_regions`).
+Its links lead to Works, People, Concepts and Research Projects. A place that
+is on several maps is one region on each, with an equal ``place_id``, and all
+of them have the same links. A link is written to every one of them, so the
+rest keep it when one map is deleted.
+
+A command answers the pages of the picture it names, as the region commands
+do. It locks every Work that it changes and runs SERIALIZABLE, because a
+merge of Works or People reads the links as a set.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Final, LiteralString, Optional
+
+from backend.db.database import Database, Isolation
+from backend.domain.entity_ids import generate
+from backend.domain.identity.authorization import Capability
+from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
+from backend.domain.identity.request_context import RequestContext
+from backend.domain.works import revisions
+
+LINKS_MAX = 200
+FOUND_MAX = 100
+_LINK_PREFIX = "PK"
+_PLACE_PREFIX = "PL"
+
+_TITLES: LiteralString = """
+LEFT JOIN prks.works w ON w.library_id = l.library_id AND w.id = l.work_id
+LEFT JOIN prks.manifestations wm ON wm.library_id = w.library_id AND wm.id = w.primary_manifestation_id
+LEFT JOIN prks.persons p ON p.library_id = l.library_id AND p.id = l.person_id
+LEFT JOIN prks.concepts c ON c.library_id = l.library_id AND c.id = l.concept_id
+LEFT JOIN prks.research_projects rp ON rp.library_id = l.library_id AND rp.id = l.project_id
+"""
+_LINKS_SQL: LiteralString = """
+SELECT region_id, kind, id, title FROM (
+  SELECT DISTINCT r.id AS region_id,
+         CASE WHEN l.work_id IS NOT NULL THEN 'work' WHEN l.person_id IS NOT NULL THEN 'person'
+              WHEN l.concept_id IS NOT NULL THEN 'concept' ELSE 'project' END AS kind,
+         coalesce(l.work_id, l.person_id, l.concept_id, l.project_id) AS id,
+         coalesce(wm.title, w.title, btrim(p.first_name || ' ' || p.last_name), c.name, rp.title, '') AS title
+  FROM prks.assets a
+  JOIN prks.picture_regions r ON r.library_id = a.library_id AND r.asset_id = a.id
+  JOIN prks.picture_regions g ON g.library_id = r.library_id AND g.place_id = r.place_id
+  JOIN prks.place_links l ON l.library_id = g.library_id AND l.region_id = g.id
+""" + _TITLES + """
+  WHERE a.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
+) found
+ORDER BY title COLLATE prks.name_order, id COLLATE "C"
+"""
+# The number of the page is that of its place in the order, as a reader counts.
+_WHERE_COLUMNS: LiteralString = """
+SELECT r.id AS region_id, r.name, r.comment, m.work_id, coalesce(m.title, w.title) AS title,
+       (SELECT count(*) FROM prks.picture_pages e
+        JOIN prks.assets ea ON ea.library_id = e.library_id AND ea.id = e.asset_id
+        JOIN prks.picture_pages own ON own.library_id = e.library_id AND own.asset_id = r.asset_id
+        WHERE ea.library_id = a.library_id AND ea.manifestation_id = a.manifestation_id
+          AND (e.position, e.asset_id COLLATE "C") <= (own.position, own.asset_id COLLATE "C"))::int AS page
+"""
+_WHERE_JOINS: LiteralString = """
+JOIN prks.assets a ON a.library_id = r.library_id AND a.id = r.asset_id
+JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
+JOIN prks.works w ON w.library_id = m.library_id AND w.primary_manifestation_id = m.id
+"""
+_SAME_SQL: LiteralString = _WHERE_COLUMNS + """, mine.id AS mine
+FROM prks.assets ma
+JOIN prks.picture_regions mine ON mine.library_id = ma.library_id AND mine.asset_id = ma.id
+JOIN prks.picture_regions r ON r.library_id = mine.library_id AND r.place_id = mine.place_id AND r.id <> mine.id
+""" + _WHERE_JOINS + """
+WHERE ma.library_id = %(library_id)s AND ma.manifestation_id = %(manifestation_id)s
+ORDER BY coalesce(m.title, w.title) COLLATE prks.name_order, r.id COLLATE "C"
+"""
+KINDS: Final[dict[str, LiteralString]] = {
+    "work": "work_id", "person": "person_id", "concept": "concept_id", "project": "project_id"}
+_OF_RECORD_SQL: dict[str, LiteralString] = {
+    kind: _WHERE_COLUMNS + """
+FROM prks.picture_regions r
+""" + _WHERE_JOINS + """
+WHERE r.library_id = %(library_id)s AND r.place_id IN (
+  SELECT g.place_id FROM prks.place_links l
+  JOIN prks.picture_regions g ON g.library_id = l.library_id AND g.id = l.region_id
+  WHERE l.library_id = %(library_id)s AND l.""" + column + """ = %(target_id)s)
+ORDER BY coalesce(m.title, w.title) COLLATE prks.name_order, r.name COLLATE prks.name_order, r.id COLLATE "C"
+"""
+    for kind, column in KINDS.items()
+}
+_NAMED_SQL: LiteralString = _WHERE_COLUMNS + """
+FROM prks.picture_regions r
+""" + _WHERE_JOINS + """
+WHERE r.library_id = %(library_id)s AND r.place_id IS NOT NULL
+  AND prks.search_spellings(r.name || E'\\n' || coalesce(m.title, w.title))
+      LIKE '%%' || prks.like_escape(prks.search_norm(%(query)s)) || '%%' ESCAPE '\\'
+ORDER BY r.name COLLATE prks.name_order, coalesce(m.title, w.title) COLLATE prks.name_order, r.id COLLATE "C"
+LIMIT %(most)s
+"""
+
+# Every region of the places that the named ones belong to.
+_REGIONS_SQL: LiteralString = """
+SELECT r.id, r.place_id, r.asset_id, m.id AS manifestation_id, m.work_id
+FROM prks.picture_regions r
+JOIN prks.assets a ON a.library_id = r.library_id AND a.id = r.asset_id
+JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
+WHERE r.library_id = %(library_id)s AND r.place_id IN (
+  SELECT place_id FROM prks.picture_regions WHERE library_id = %(library_id)s AND id = ANY (%(region_ids)s))
+ORDER BY r.id COLLATE "C"
+"""
+_LOCK_SQL: LiteralString = """
+SELECT id FROM prks.works WHERE library_id = %(library_id)s AND id = ANY (%(work_ids)s) ORDER BY id COLLATE "C" FOR NO KEY UPDATE
+"""
+_CHANGED_SQL: LiteralString = """
+UPDATE prks.picture_pages SET updated_at = clock_timestamp() WHERE library_id = %(library_id)s AND asset_id = ANY (%(asset_ids)s)
+"""
+_TARGET_SQL: dict[str, LiteralString] = {
+    "work": "SELECT 1 FROM prks.works WHERE library_id = %(library_id)s AND id = %(target_id)s FOR KEY SHARE",
+    "person": "SELECT 1 FROM prks.persons WHERE library_id = %(library_id)s AND id = %(target_id)s FOR KEY SHARE",
+    "concept": "SELECT 1 FROM prks.concepts WHERE library_id = %(library_id)s AND id = %(target_id)s FOR KEY SHARE",
+    "project": "SELECT 1 FROM prks.research_projects WHERE library_id = %(library_id)s AND id = %(target_id)s FOR KEY SHARE",
+}
+_HELD_SQL: LiteralString = """
+SELECT region_id, work_id, person_id, concept_id, project_id FROM prks.place_links
+WHERE library_id = %(library_id)s AND region_id = ANY (%(region_ids)s)
+"""
+_ADD_SQL: LiteralString = """
+INSERT INTO prks.place_links (library_id, id, region_id, work_id, person_id, concept_id, project_id)
+VALUES (%(library_id)s, %(id)s, %(region_id)s, %(work_id)s, %(person_id)s, %(concept_id)s, %(project_id)s)
+"""
+_REMOVE_SQL: dict[str, LiteralString] = {
+    kind: "DELETE FROM prks.place_links WHERE library_id = %(library_id)s AND region_id = ANY (%(region_ids)s) AND "
+          + column + " = %(target_id)s RETURNING region_id"
+    for kind, column in KINDS.items()
+}
+_PLACE_SQL: LiteralString = """
+UPDATE prks.picture_regions SET place_id = %(place_id)s, updated_at = now()
+WHERE library_id = %(library_id)s AND id = ANY (%(region_ids)s)
+"""
+_TWINS_SQL: dict[str, LiteralString] = {
+    kind: "DELETE FROM prks.place_links s USING prks.place_links t WHERE s.library_id = %(library_id)s AND s." + column
+          + " = %(source)s AND t.library_id = s.library_id AND t.region_id = s.region_id AND t." + column + " = %(target)s"
+    for kind, column in KINDS.items()
+}
+_MOVE_SQL: dict[str, LiteralString] = {
+    kind: "UPDATE prks.place_links SET " + column + " = %(target)s WHERE library_id = %(library_id)s AND "
+          + column + " = %(source)s"
+    for kind, column in KINDS.items()
+}
+
+_Target = tuple[Optional[str], Optional[str], Optional[str], Optional[str]]
+
+
+class NoSuchPlace(LookupError):
+    """The picture has no such place."""
+
+
+class NoSuchTarget(LookupError):
+    """The Library does not have the record or the other place."""
+
+
+class TooManyLinks(Exception):
+    """The place has :data:`LINKS_MAX` links."""
+
+
+def _shown(row: Any) -> dict[str, Any]:
+    return {name: row[name] for name in ("region_id", "name", "comment", "work_id", "title", "page")}
+
+
+def of_manifestation(scope: LibraryScope, manifestation_id: str) -> tuple[dict[str, list[Any]], dict[str, list[Any]]]:
+    """Per region of the pictures: its links, and where else the same place is."""
+    links: dict[str, list[Any]] = {}
+    same: dict[str, list[Any]] = {}
+    values = {"manifestation_id": manifestation_id}
+    for row in scope.execute(_LINKS_SQL, values):
+        links.setdefault(row["region_id"], []).append({name: row[name] for name in ("kind", "id", "title")})
+    for row in scope.execute(_SAME_SQL, values):
+        same.setdefault(row["mine"], []).append(_shown(row))
+    return links, same
+
+
+def of_record(db: Database, ctx: RequestContext, kind: str, target_id: str) -> list[dict[str, Any]]:
+    """The places that lead to a record."""
+    return library_query(db, ctx, lambda scope: [
+        _shown(row) for row in scope.execute(_OF_RECORD_SQL[kind], {"target_id": target_id})])
+
+
+def named(db: Database, ctx: RequestContext, query: str) -> list[dict[str, Any]]:
+    """The first :data:`FOUND_MAX` places whose name or map holds ``query``."""
+    return library_query(db, ctx, lambda scope: [
+        _shown(row) for row in scope.execute(_NAMED_SQL, {"query": query.strip(), "most": FOUND_MAX})])
+
+
+def _hold(scope: LibraryScope, asset_id: str, region_id: str, other: Optional[str] = None) -> tuple[Any, list[Any]]:
+    """The named region, and every region of its place and of the place of ``other``. Their Works are locked."""
+    ids = [region_id] if other is None else [region_id, other]
+    rows = scope.execute(_REGIONS_SQL, {"region_ids": ids}).fetchall()
+    own = next((row for row in rows if row["id"] == region_id and row["asset_id"] == asset_id), None)
+    if own is None:
+        raise NoSuchPlace
+    scope.execute(_LOCK_SQL, {"work_ids": sorted({row["work_id"] for row in rows})}).fetchall()
+    return own, rows
+
+
+def _changed(scope: LibraryScope, own: Any, regions: list[Any]) -> list[dict[str, Any]]:
+    from backend.domain.works.pictures import pages_of
+
+    if regions:
+        scope.execute(_CHANGED_SQL, {"asset_ids": sorted({row["asset_id"] for row in regions})})
+        revisions.touch_works(scope, sorted({row["work_id"] for row in regions}))
+    return pages_of(scope, own["manifestation_id"])
+
+
+def _give(scope: LibraryScope, regions: list[Any], more: Optional[_Target] = None) -> bool:
+    """Every region gets the links of all of them, and ``more``. Whether one was added."""
+    held: dict[str, set[_Target]] = {row["id"]: set() for row in regions}
+    for row in scope.execute(_HELD_SQL, {"region_ids": list(held)}):
+        held[row["region_id"]].add((row["work_id"], row["person_id"], row["concept_id"], row["project_id"]))
+    wanted = set().union(*held.values(), [] if more is None else [more])
+    if len(wanted) > LINKS_MAX:
+        raise TooManyLinks
+    missing = [(region_id, target) for region_id, targets in held.items() for target in wanted - targets]
+    for region_id, target in missing:
+        scope.execute(_ADD_SQL, {"id": generate(_LINK_PREFIX), "region_id": region_id, **dict(zip(KINDS.values(), target))})
+    return bool(missing)
+
+
+def add_link(db: Database, ctx: RequestContext, asset_id: str, region_id: str, kind: str, target_id: str) -> list[dict[str, Any]]:
+    """Let the place lead to a record; one it leads to already changes nothing. The pages as they are now."""
+
+    def run(scope: LibraryScope) -> list[dict[str, Any]]:
+        own, regions = _hold(scope, asset_id, region_id)
+        if scope.execute(_TARGET_SQL[kind], {"target_id": target_id}).fetchone() is None:
+            raise NoSuchTarget
+        work, person, concept, project = (target_id if name == kind else None for name in KINDS)
+        return _changed(scope, own, regions if _give(scope, regions, (work, person, concept, project)) else [])
+
+    return library_command(db, ctx, Capability.EDIT_LIBRARY, run, isolation=Isolation.SERIALIZABLE)
+
+
+def remove_link(db: Database, ctx: RequestContext, asset_id: str, region_id: str, kind: str, target_id: str) -> list[dict[str, Any]]:
+    """Take a link from the place; one that is gone already changes nothing. The pages as they are now."""
+
+    def run(scope: LibraryScope) -> list[dict[str, Any]]:
+        own, regions = _hold(scope, asset_id, region_id)
+        gone = scope.execute(_REMOVE_SQL[kind], {"region_ids": [row["id"] for row in regions], "target_id": target_id}).fetchall()
+        return _changed(scope, own, regions if gone else [])
+
+    return library_command(db, ctx, Capability.EDIT_LIBRARY, run, isolation=Isolation.SERIALIZABLE)
+
+
+def join(db: Database, ctx: RequestContext, asset_id: str, region_id: str, other: Optional[str]) -> list[dict[str, Any]]:
+    """Say that the place is the one of the region ``other``, or with None that it is no other place. The pages as they are now."""
+
+    def run(scope: LibraryScope) -> list[dict[str, Any]]:
+        own, regions = _hold(scope, asset_id, region_id, other)
+        if other is None:
+            if len(regions) > 1:
+                scope.execute(_PLACE_SQL, {"place_id": generate(_PLACE_PREFIX), "region_ids": [region_id]})
+                return _changed(scope, own, regions)
+            return _changed(scope, own, [])
+        there = next((row for row in regions if row["id"] == other), None)
+        if there is None:
+            raise NoSuchTarget
+        if there["place_id"] == own["place_id"]:
+            return _changed(scope, own, [])
+        scope.execute(_PLACE_SQL, {"place_id": there["place_id"], "region_ids": [row["id"] for row in regions]})
+        _give(scope, regions)
+        return _changed(scope, own, regions)
+
+    return library_command(db, ctx, Capability.EDIT_LIBRARY, run, isolation=Isolation.SERIALIZABLE)
+
+
+def move_links(scope: LibraryScope, kind: str, source: str, target: str) -> None:
+    """The links to a Work or Person that is merged away lead to the one that is kept. The caller is the merge."""
+    pair = {"source": source, "target": target}
+    scope.execute(_TWINS_SQL[kind], pair)
+    scope.execute(_MOVE_SQL[kind], pair)

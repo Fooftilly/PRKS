@@ -1,0 +1,146 @@
+"""Places on maps (#2372): their links, the same place on several maps, and where each record finds them."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any, Optional
+
+from backend.domain.entity_ids import generate
+from tests.pg.test_picture_regions import RegionsTestCase
+
+POINT = {"shape": "point", "points": [0.25, 0.75]}
+
+
+class MapPlaceTests(RegionsTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.other = self.titled("The Outer Sea", (200, 180, 0))
+        self.there = self.pages(self.other)[0]["asset_id"]
+        self.person = self.made("persons", first_name="Luka", last_name="Horvat")
+        self.letter = self.titled("Letter of 14 March", (0, 90, 90))
+
+    def made(self, what: str, **fields: Any) -> str:
+        found = self.keyed(f"/api/{what}", fields)
+        self.assertIn(found.status, (200, 201), found.raw)
+        return found.body["id"]
+
+    def keyed(self, path: str, body: dict[str, Any]):
+        return self.send("POST", path, body, headers=[("PRKS-Request-Key", str(uuid.uuid4()))])
+
+    def merge(self, what: str, name: str, source: str, target: str) -> None:
+        plan = self.ok(self.send("POST", f"/api/{what}/{source}/merge-preview", {name: target}))
+        self.ok(self.keyed(f"/api/{what}/{source}/merge", {name: target, "plan_token": plan["plan_token"], "choices": {}}))
+
+    def titled(self, title: str, color: tuple[int, int, int]) -> str:
+        work = self.add(color)
+        self.sql("UPDATE prks.works SET title = %s WHERE id = %s", (title, work))
+        self.sql("UPDATE prks.manifestations SET title = NULL WHERE work_id = %s", (work,))
+        return work
+
+    def place(self, asset: str, name: str = "Customs Tower", **over: Any) -> dict[str, Any]:
+        region = generate("RG")
+        pages = self.ok(self.put(asset, region, name=name, **{**POINT, **over}))["pages"]
+        return self.one(pages, region)
+
+    def one(self, pages: list[dict[str, Any]], region: str) -> dict[str, Any]:
+        return next(one for page in pages for one in page["regions"] if one["id"] == region)
+
+    def link(self, asset: str, region: str, kind: str, target: str, method: str = "PUT"):
+        return self.call(method, f"/api/assets/{asset}/regions/{region}/links/{kind}/{target}",
+                         cookies=self.cookies, epoch=self.library_epoch(), body={} if method == "PUT" else None)
+
+    def same(self, asset: str, region: str, other: Optional[str]):
+        return self.send("PUT", f"/api/assets/{asset}/regions/{region}/same", {"region_id": other})
+
+    def on_maps(self, kind: str, target: str) -> list[tuple[str, str, int]]:
+        found = self.ok(self.get(f"/api/map-places?kind={kind}&id={target}"))["places"]
+        return [(one["title"], one["name"], one["page"]) for one in found]
+
+    def links(self, work: str, region: str) -> list[tuple[str, str]]:
+        return [(one["kind"], one["title"]) for one in self.one(self.pages(work), region)["links"]]
+
+    def test_a_place_is_a_point_or_an_area_with_a_name(self) -> None:
+        tower = self.place(self.first, "  Customs \n Tower ", comment="Where the lists were kept.")
+        self.assertEqual({name: tower[name] for name in ("number", "shape", "points", "name", "comment", "links", "same")},
+                         {"number": 1, **POINT, "name": "Customs Tower", "comment": "Where the lists were kept.", "links": [], "same": []})
+        area = self.place(self.first, "Bay", shape="rect", points=[0, 0, 0.5, 0.5])
+        self.assertEqual((area["number"], area["shape"]), (2, "rect"))
+        for wrong in ({**POINT, "name": ""}, {**POINT, "points": [0, 0, 1, 1]}, {"name": "a" * 201}, {"name": 4}):
+            self.assertEqual(self.put(self.first, generate("RG"), **wrong).status, 400, wrong)
+
+    def test_a_place_leads_to_records_and_each_of_them_finds_it(self) -> None:
+        tower = self.place(self.second)
+        concept = self.made("concepts", name="Smuggling")
+        project = self.made("projects", title="Harbours")
+        targets = {"work": self.letter, "person": self.person, "concept": concept, "project": project}
+        for kind, target in targets.items():
+            self.ok(self.link(self.second, tower["id"], kind, target))
+            self.ok(self.link(self.second, tower["id"], kind, target))
+        self.assertEqual(self.links(self.work, tower["id"]), [
+            ("project", "Harbours"), ("work", "Letter of 14 March"), ("person", "Luka Horvat"), ("concept", "Smuggling")])
+        for kind, target in targets.items():
+            self.assertEqual([one[1:] for one in self.on_maps(kind, target)], [("Customs Tower", 2)], kind)
+            self.ok(self.link(self.second, tower["id"], kind, target, "DELETE"))
+            self.ok(self.link(self.second, tower["id"], kind, target, "DELETE"))
+            self.assertEqual(self.on_maps(kind, target), [])
+        self.assertEqual(self.link(self.second, tower["id"], "person", "P-NONE").status, 404)
+        self.assertEqual(self.link(self.second, tower["id"], "tag", self.person).status, 400)
+        self.assertEqual(self.link(self.first, tower["id"], "person", self.person).status, 404)
+        self.assertEqual(self.link(self.second, self.mark(self.second)["id"], "person", self.person).status, 404)
+        self.assertEqual(self.get("/api/map-places?kind=tag&id=x").status, 400)
+
+    def test_the_same_place_on_two_maps_has_one_list_of_links(self) -> None:
+        here, there = self.place(self.first), self.place(self.there, "Zollturm")
+        self.ok(self.link(self.first, here["id"], "person", self.person))
+        self.ok(self.link(self.there, there["id"], "work", self.letter))
+        before = max(page["changed"] for page in self.pages(self.other))
+        joined = self.one(self.ok(self.same(self.first, here["id"], there["id"]))["pages"], here["id"])
+        self.assertEqual([(one["title"], one["name"], one["page"]) for one in joined["same"]], [("The Outer Sea", "Zollturm", 1)])
+        self.assertGreater(max(page["changed"] for page in self.pages(self.other)), before)
+        both = [("work", "Letter of 14 March"), ("person", "Luka Horvat")]
+        self.assertEqual([self.links(self.work, here["id"]), self.links(self.other, there["id"])], [both, both])
+        self.assertEqual(len(self.on_maps("person", self.person)), 2)
+        self.ok(self.link(self.there, there["id"], "person", self.person, "DELETE"))
+        self.assertEqual(self.links(self.work, here["id"]), both[:1])
+        # Each keeps the links when they are not the same any more, and when one is gone.
+        self.ok(self.same(self.there, there["id"], None))
+        self.assertEqual([self.links(self.work, here["id"]), self.links(self.other, there["id"])], [both[:1], both[:1]])
+        self.assertEqual(self.one(self.pages(self.work), here["id"])["same"], [])
+        self.ok(self.same(self.first, here["id"], there["id"]))
+        self.ok(self.delete(self.there, there["id"], there["revision"]))
+        self.assertEqual(self.links(self.work, here["id"]), both[:1])
+        self.assertEqual(self.same(self.first, here["id"], there["id"]).status, 404)
+
+    def test_a_place_without_its_name_has_no_links(self) -> None:
+        area = self.place(self.first, "Bay", shape="rect", points=[0, 0, 0.5, 0.5])
+        self.ok(self.link(self.first, area["id"], "person", self.person))
+        self.ok(self.put(self.first, area["id"], area["revision"]))
+        self.assertEqual(self.links(self.work, area["id"]), [])
+        self.assertEqual(self.on_maps("person", self.person), [])
+
+    def test_a_merge_takes_the_links_along(self) -> None:
+        tower, bay = self.place(self.first), self.place(self.first, "Bay")
+        kept = self.made("persons", first_name="Luka", last_name="Horvat II")
+        copy = self.titled("Letter, copy", (90, 0, 90))
+        for region in (tower, bay):
+            self.ok(self.link(self.first, region["id"], "person", self.person))
+            self.ok(self.link(self.first, region["id"], "work", self.letter))
+        self.ok(self.link(self.first, tower["id"], "person", kept))
+        self.ok(self.link(self.first, tower["id"], "work", copy))
+        self.merge("persons", "target_person_id", self.person, kept)
+        self.merge("works", "target_work_id", self.letter, copy)
+        for region in (tower, bay):
+            self.assertEqual(self.links(self.work, region["id"]), [("work", "Letter, copy"), ("person", "Luka Horvat II")])
+
+    def test_places_and_comments_are_found(self) -> None:
+        tower = self.place(self.first, comment="Where the lists were kept.")
+        mark = self.mark(self.second, comment="A cross in the margin")
+        self.assertEqual(self.found("customs"), [(self.work, ["place"])])
+        self.assertEqual(self.found("lists"), [(self.work, ["place"])])
+        self.assertEqual(self.found("margin"), [(self.work, ["region"])])
+        self.ok(self.put(self.first, tower["id"], 1, name="Salt House", **POINT))
+        self.ok(self.delete(self.second, mark["id"], 1))
+        self.assertEqual([self.found("customs"), self.found("margin"), self.found("salt")], [[], [], [(self.work, ["place"])]])
+        self.assertEqual([one["name"] for one in self.ok(self.get("/api/map-places?q=salt"))["places"]], ["Salt House"])
+        self.put_pages(self.second)
+        self.assertEqual(self.found("salt"), [])

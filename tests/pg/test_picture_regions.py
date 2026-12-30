@@ -60,7 +60,7 @@ class RegionTests(RegionsTestCase):
     def test_a_region_is_marked_changed_and_deleted(self) -> None:
         one = self.mark(self.second, comment="  A cross\nin the margin  ")
         self.assertEqual(one, {"id": one["id"], "number": 1, "shape": "rect", "points": BOX, "color": YELLOW,
-                               "comment": "A cross\nin the margin", "revision": 1})
+                               "name": "", "comment": "A cross\nin the margin", "revision": 1, "links": [], "same": []})
         free = self.mark(self.second, shape="free", points=[0, 0, 1, 0, 0.1234567, 1], color=TEAL)
         self.assertEqual((free["number"], free["points"]), (2, [0, 0, 1, 0, 0.12346, 1]))
         before = max(page["changed"] for page in self.pages(self.work))

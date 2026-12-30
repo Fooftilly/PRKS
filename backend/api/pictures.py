@@ -13,6 +13,7 @@ from backend.api.common import objects
 from backend.api.thumbnails import image_answer
 from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, Param, body, error, ok
 from backend.api_contract.pictures import (
+    MapPlaces,
     PageTranscriptions,
     PicturePages,
     PicturePagesConflict,
@@ -20,13 +21,14 @@ from backend.api_contract.pictures import (
     PictureSize,
     RegionConflict,
     RegionDraft,
+    SamePlace,
     TranscriptionConflict,
     TranscriptionDraft,
 )
 from backend.media import picture_cache, picture_tiles
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import Cost, Outcome, route
+from backend.web.routing import Body, Cost, Outcome, route
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -104,10 +106,18 @@ def arrange(req: Request) -> Response:
 
 def _answer(req: Request, work: "Callable[[], object]") -> Response:
     """The answer of a region or transcription command; ``work`` gives the body of a success."""
+    from backend.domain.works import map_places
     from backend.domain.works import picture_regions as regions
 
     try:
         return json_response(req, 200, work())
+    except map_places.NoSuchPlace:
+        return json_response(req, 404, {"error": "Place not found"})
+    except map_places.NoSuchTarget:
+        return json_response(req, 404, {"error": "The Library has no such record."})
+    except map_places.TooManyLinks:
+        return json_response(req, 409, {
+            "error": f"A place has at most {map_places.LINKS_MAX} links.", "code": "TOO_MANY_LINKS"})
     except regions.Invalid as refused:
         return json_response(req, 400, {"error": str(refused)})
     except regions.NoSuchPictures:
@@ -153,9 +163,54 @@ def read_transcriptions(req: Request) -> Response:
     return _answer(req, lambda: {"transcriptions": regions.texts(*req.actor, req.params["work_id"])})
 
 
+def add_place_link(req: Request) -> Response:
+    from backend.domain.works import map_places
+
+    kind = req.params["kind"]
+    if kind not in map_places.KINDS:
+        return json_response(req, 400, {"error": "A place leads to a work, a person, a concept or a project."})
+    return _answer(req, lambda: {"pages": map_places.add_link(
+        *req.actor, req.params["asset_id"], req.params["region_id"], kind, req.params["target_id"])})
+
+
+def remove_place_link(req: Request) -> Response:
+    from backend.domain.works import map_places
+
+    kind = req.params["kind"]
+    if kind not in map_places.KINDS:
+        return json_response(req, 400, {"error": "A place leads to a work, a person, a concept or a project."})
+    return _answer(req, lambda: {"pages": map_places.remove_link(
+        *req.actor, req.params["asset_id"], req.params["region_id"], kind, req.params["target_id"])})
+
+
+def same_place(req: Request) -> Response:
+    from backend.domain.works import map_places
+
+    other = req.data.get("region_id")
+    if other is not None and not isinstance(other, str):
+        return json_response(req, 400, {"error": "region_id must be the id of a place, or null."})
+    return _answer(req, lambda: {"pages": map_places.join(*req.actor, req.params["asset_id"], req.params["region_id"], other)})
+
+
+def find_places(req: Request) -> Response:
+    from backend.domain.works import map_places
+
+    kind, target_id = req.query_value("kind"), req.query_value("id")
+    if not kind:
+        return json_response(req, 200, {"places": map_places.named(*req.actor, (req.query_value("q") or "")[:200])})
+    if kind not in map_places.KINDS or not target_id:
+        return json_response(req, 400, {"error": "kind must be work, person, concept or project, with the id of one."})
+    return json_response(req, 200, {"places": map_places.of_record(*req.actor, kind, target_id)})
+
+
 _PICTURE = "/api/assets/{asset_id}/picture"
 _REGION = "/api/assets/{asset_id}/regions/{region_id}"
+_PLACE_LINK = _REGION + "/links/{kind}/{target_id}"
 _NOT_FOUND = error("The Library has no such picture.")
+_LINK_ANSWERS = {
+    200: ok(PicturePages, "The pages of this map as they are now."), 400: error("The kind or the id is not valid."),
+    404: error("The picture has no such place, or the Library no such record."),
+    409: error("The place has too many links (`TOO_MANY_LINKS`). Nothing is changed.", RegionConflict)}
 _UNAVAILABLE = error("The server cannot decode pictures now.")
 _JPEG = {200: ok(BINARY, "A JPEG.", media_type=JPEG, headers=ATTACHMENT), 404: _NOT_FOUND, 503: _UNAVAILABLE}
 
@@ -191,6 +246,19 @@ ROUTES = (
         {200: ok(PicturePages, "The pages as they are now."), 400: error("The revision is not a number."), 404: _NOT_FOUND,
          409: error("The region was changed since that revision.", RegionConflict)},
         params=(Param("revision", required=True, description="The revision that the client shows."),))),
+    route("PUT", _PLACE_LINK, add_place_link, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "addPlaceLink", "Let a place on a map lead to a file, a person, a concept or a project", "works", _LINK_ANSWERS)),
+    route("DELETE", _PLACE_LINK, remove_place_link, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "removePlaceLink", "Take a link from a place on a map; removing it again changes nothing", "works", _LINK_ANSWERS)),
+    route("PUT", _REGION + "/same", same_place, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "putSamePlace", "Say that two places on maps are the same one, or that a place is no other", "works", _LINK_ANSWERS,
+        request=body(SamePlace), description="Places that are the same have the links of all of them.")),
+    route("GET", "/api/map-places", find_places, contract=Operation(
+        "listMapPlaces", "The places on maps that lead to one record, or that have a name", "works",
+        {200: ok(MapPlaces, "The places."), 400: error("An unknown kind, or no id.")},
+        params=(Param("kind", description="``work``, ``person``, ``concept`` or ``project``."),
+                Param("id", description="The record, with ``kind``."),
+                Param("q", description="Without ``kind``: a part of the name of a place or of the title of its map. At most 100 answers.")))),
     route("PUT", "/api/assets/{asset_id}/transcription", write_transcription, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putPictureTranscription", "Keep the text that a user typed from a picture", "works",
         {200: ok(PicturePages, "The pages as they are now."), 400: error("The text or the revision is not valid."), 404: _NOT_FOUND,

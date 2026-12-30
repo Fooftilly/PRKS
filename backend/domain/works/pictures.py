@@ -19,7 +19,8 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import lifecycle, media_files
 from backend.domain.objects.content_url import asset_content_url
 from backend.domain.search import text as search_text
-from backend.domain.works import metadata, reading_places, revisions
+from backend.domain.search.refresh import refresh_work_search
+from backend.domain.works import map_places, metadata, reading_places, revisions
 from backend.media.picture_tiles import TURNS
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 
@@ -33,7 +34,7 @@ WHERE p.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)
 ORDER BY p.position, p.asset_id COLLATE "C"
 """
 _REGIONS_SQL: LiteralString = """
-SELECT r.asset_id, r.id, r.number, r.shape, r.points, r.color, r.comment, r.revision
+SELECT r.asset_id, r.id, r.number, r.shape, r.points, r.color, r.name, r.comment, r.revision
 FROM prks.picture_regions r
 JOIN prks.assets a ON a.library_id = r.library_id AND a.id = r.asset_id
 WHERE r.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
@@ -104,9 +105,10 @@ def pages_of(scope: LibraryScope, manifestation_id: str) -> list[dict[str, Any]]
     values = {"manifestation_id": manifestation_id}
     # Before the regions: a change between the two reads then has a later time than these pages say.
     pages = scope.execute(_PAGES_SQL, values).fetchall()
+    links, same = map_places.of_manifestation(scope, manifestation_id)
     regions: dict[str, list[dict[str, Any]]] = {}
     for row in scope.execute(_REGIONS_SQL, values):
-        region = dict(row)
+        region = {**row, "links": links.get(row["id"], []), "same": same.get(row["id"], [])}
         regions.setdefault(region.pop("asset_id"), []).append(region)
     texts = {row["asset_id"]: row["revision"] for row in scope.execute(_TEXTS_SQL, values)}
     return [{
@@ -212,6 +214,8 @@ def arrange(db: Database, ctx: RequestContext, work_id: str, base: Any, pages: A
             search_text.drop_assets(scope, gone)
             for name in sorted(locators[asset_id] for asset_id in gone):
                 lifecycle.release(scope, StorageKey(NAMESPACE_ASSET_OBJECTS, name))
+            if any(page["regions"] for page in shown if page["asset_id"] in gone):
+                refresh_work_search(scope, [work_id])
         if any(page["transcription_revision"] for page in shown):
             for first in {shown[0]["asset_id"], kept[0]} - set(gone):
                 search_text.written_text_changed(scope, first)

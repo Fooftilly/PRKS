@@ -45,7 +45,7 @@ from backend.domain.projects import links as project_links
 from backend.domain.projects.links import SourceLink
 from backend.domain.processing import items
 from backend.domain.people.role_rules import credit_promotable_as_alias, parse_person_aliases
-from backend.domain.works import revisions
+from backend.domain.works import map_places, revisions
 
 NAME_FIELDS = ("first_name", "last_name")
 # Every profile column but the name, in the order the preview lists them.
@@ -380,6 +380,7 @@ def _write(scope: LibraryScope, plan: PersonMergePlan) -> None:
         portraits.move(scope, source, target)
     if plan.project_links:
         project_links.move_person(scope, source, target)
+    map_places.move_links(scope, "person", source, target)
     # The source holds no credit now: the protected delete removes its
     # memberships and aliases and tombstones its scopes.
     deleted, linked = persons.delete_person(scope, source)

@@ -259,6 +259,19 @@ _ROWS: tuple[_Copy, ...] = (
     _Copy("prks.picture_texts", _WORK_ASSET, _NEXT_REVISION),
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),
     _own("prks.research_questions", "project", "project_id", _NEXT_REVISION),
+    _Copy("prks.place_links", """
+        JOIN {s}.picture_regions sr ON sr.id = t.region_id
+        JOIN {s}.assets a ON a.id = sr.asset_id
+        JOIN _entry m ON m.kind = 'work' AND m.id = a.work_id
+        LEFT JOIN _entry w ON w.kind = 'work' AND w.id = t.work_id
+        LEFT JOIN _entry p ON p.kind = 'person' AND p.id = t.person_id
+        LEFT JOIN _entry c ON c.kind = 'concept' AND c.id = t.concept_id
+        LEFT JOIN _entry r ON r.kind = 'project' AND r.id = t.project_id
+        WHERE (m.added OR w.added OR p.added OR c.added OR r.added)
+          AND num_nonnulls(w.other, p.other, c.other, r.other) = 1
+          AND EXISTS (SELECT 1 FROM prks.picture_regions q
+                       WHERE q.library_id = t.library_id AND q.id = t.region_id AND q.place_id IS NOT NULL)
+    """, {"work_id": "w.other", "person_id": "p.other", "concept_id": "c.other", "project_id": "r.other"}, link=True),
     _own("prks.passages", "work", "work_id", _NEXT_REVISION),
     _own("prks.notes", "note"),
     _Copy("prks.research_project_links", """

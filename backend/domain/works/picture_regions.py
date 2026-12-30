@@ -1,7 +1,8 @@
 """What a user marks and writes on the pages of a source of pictures (#2371): regions and transcriptions.
 
 A region is a rectangle or a free shape on one picture, with a number, a color
-and a comment. A transcription is the text of one picture. A client writes
+and a comment. With a name it is a place on a map, which can also be a point
+(:mod:`backend.domain.works.map_places` has its links). A transcription is the text of one picture. A client writes
 either one whole and names the revision that it changed, so a repeated request
 changes nothing and an edit never replaces another person's. Every write
 answers all pages (:func:`pictures.pages_of`): a page then shows the newest
@@ -17,24 +18,28 @@ from typing import Any, LiteralString, Optional
 
 from backend.db.database import Database
 from backend.domain import request_outcomes
-from backend.domain.entity_ids import is_distributed
+from backend.domain.entity_ids import generate, is_distributed
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.search import text as search_text
+from backend.domain.search.refresh import refresh_work_search
 from backend.domain.settings.highlight_meanings import COLORS
 from backend.domain.works import revisions
 from backend.domain.works.pictures import Invalid, NoSuchPictures, pages_of
 
 REGION_PREFIX = "RG"
+PLACE_PREFIX = "PL"
 REGIONS_MAX = 500
 COMMENT_MAX = 5000
+NAME_MAX = 200
 TEXT_MAX = 100_000
 NUMBERS_MAX = 1000
 # A tenth of a pixel in a picture that is 10,000 pixels wide.
 _DIGITS = 5
 
 _CONTROL_IN_COMMENT = re.compile("[\x00-\x09\x0b-\x1f\x7f\ud800-\udfff]")
+_CONTROL_IN_NAME = re.compile("[\x00-\x1f\x7f\ud800-\udfff]")
 _CONTROL_IN_TEXT = re.compile("[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]")
 
 # The Work first, as every Works command locks. Two new regions wait for each other here, so their numbers differ.
@@ -46,24 +51,30 @@ WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'pictur
 FOR NO KEY UPDATE OF w
 """
 _REGION_SQL: LiteralString = """
-SELECT shape, points, color, comment, revision FROM prks.picture_regions
+SELECT shape, points, color, name, comment, revision FROM prks.picture_regions
 WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND id = %(region_id)s
 """
 _COUNT_SQL: LiteralString = """
 SELECT count(*) AS n FROM prks.picture_regions WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
 """
 _ADD_SQL: LiteralString = """
-INSERT INTO prks.picture_regions (library_id, id, asset_id, number, shape, points, color, comment)
-SELECT %(library_id)s, %(region_id)s, %(asset_id)s, coalesce(max(number), 0) + 1, %(shape)s, %(points)s::jsonb, %(color)s, %(comment)s
+INSERT INTO prks.picture_regions (library_id, id, asset_id, number, shape, points, color, name, place_id, comment)
+SELECT %(library_id)s, %(region_id)s, %(asset_id)s, coalesce(max(number), 0) + 1, %(shape)s, %(points)s::jsonb, %(color)s,
+       %(name)s, %(place_id)s, %(comment)s
 FROM prks.picture_regions WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
 ON CONFLICT (id) DO NOTHING
 RETURNING id
 """
 _CHANGE_SQL: LiteralString = """
 UPDATE prks.picture_regions
-SET shape = %(shape)s, points = %(points)s::jsonb, color = %(color)s, comment = %(comment)s, revision = revision + 1, updated_at = now()
+SET shape = %(shape)s, points = %(points)s::jsonb, color = %(color)s, name = %(name)s,
+    place_id = CASE WHEN %(name)s <> '' THEN coalesce(place_id, %(place_id)s) END,
+    comment = %(comment)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND id = %(region_id)s
 RETURNING id
+"""
+_NO_LINKS_SQL: LiteralString = """
+DELETE FROM prks.place_links WHERE library_id = %(library_id)s AND region_id = %(region_id)s
 """
 _DELETE_SQL: LiteralString = """
 DELETE FROM prks.picture_regions WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND id = %(region_id)s
@@ -132,8 +143,8 @@ def _revision(value: Any, least: int) -> int:
 
 
 def _points(shape: Any, value: Any) -> list[float]:
-    if shape not in ("rect", "free"):
-        raise Invalid("shape must be rect or free.")
+    if shape not in ("rect", "free", "point"):
+        raise Invalid("shape must be rect, free or point.")
     if not isinstance(value, list) or len(value) > NUMBERS_MAX or any(
             isinstance(one, bool) or not isinstance(one, (int, float)) or not math.isfinite(one) or not 0 <= one <= 1 for one in value):
         raise Invalid(f"points must be a list of at most {NUMBERS_MAX} numbers from 0 to 1.")
@@ -141,6 +152,9 @@ def _points(shape: Any, value: Any) -> list[float]:
     if shape == "rect":
         if len(points) != 4 or points[0] >= points[2] or points[1] >= points[3]:
             raise Invalid("A rect has its upper left and its lower right corner.")
+    elif shape == "point":
+        if len(points) != 2:
+            raise Invalid("A point has one x and one y.")
     elif len(points) < 6 or len(points) % 2:
         raise Invalid("A free shape has at least three points.")
     return points
@@ -155,10 +169,16 @@ def put_region(db: Database, ctx: RequestContext, asset_id: str, region_id: str,
         raise Invalid("The color is not one that PRKS offers.")
     if not isinstance(comment, str) or len(comment.strip()) > COMMENT_MAX or _CONTROL_IN_COMMENT.search(comment):
         raise Invalid(f"comment must be text of at most {COMMENT_MAX} characters.")
+    name = " ".join(written.split()) if isinstance(written := draft.get("name", ""), str) else None
+    if name is None or len(name) > NAME_MAX or _CONTROL_IN_NAME.search(name):
+        raise Invalid(f"name must be text of at most {NAME_MAX} characters.")
+    if draft.get("shape") == "point" and not name:
+        raise Invalid("A point needs a name.")
     wanted = {"shape": draft.get("shape"), "points": _points(draft.get("shape"), draft.get("points")), "color": color,
-              "comment": comment.strip()}
+              "name": name, "comment": comment.strip()}
     base = None if draft.get("revision") is None else _revision(draft["revision"], 1)
-    values = {**wanted, "points": json.dumps(wanted["points"]), "asset_id": asset_id, "region_id": region_id}
+    values = {**wanted, "points": json.dumps(wanted["points"]), "asset_id": asset_id, "region_id": region_id,
+              "place_id": generate(PLACE_PREFIX) if name else None}
 
     def run(scope: LibraryScope) -> list[dict[str, Any]]:
         held = _hold(scope, asset_id)
@@ -176,6 +196,10 @@ def put_region(db: Database, ctx: RequestContext, asset_id: str, region_id: str,
         if scope.execute(_ADD_SQL if now is None else _CHANGE_SQL, values).fetchone() is None:
             # Another picture has a region with this id.
             raise RegionChanged(pages_of(scope, held["manifestation_id"]))
+        if now is not None and now["name"] and not name:
+            scope.execute(_NO_LINKS_SQL, values)
+        if now is None or (now["name"], now["comment"]) != (name, wanted["comment"]):
+            refresh_work_search(scope, [held["work_id"]])
         return _changed(scope, held, asset_id)
 
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
@@ -193,6 +217,7 @@ def delete_region(db: Database, ctx: RequestContext, asset_id: str, region_id: s
         if now["revision"] != revision:
             raise RegionChanged(pages_of(scope, held["manifestation_id"]))
         scope.execute(_DELETE_SQL, values)
+        refresh_work_search(scope, [held["work_id"]])
         return _changed(scope, held, asset_id)
 
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)

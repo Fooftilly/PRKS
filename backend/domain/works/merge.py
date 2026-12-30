@@ -67,7 +67,7 @@ from typing import TYPE_CHECKING, Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.processing import imports
-from backend.domain.works import commands, lifecycle, lifecycle_rules, metadata_rules, revisions
+from backend.domain.works import commands, lifecycle, lifecycle_rules, map_places, metadata_rules, revisions
 from backend.domain.works import facts as work_facts
 
 if TYPE_CHECKING:
@@ -166,6 +166,9 @@ RELATIONSHIPS: tuple[Relationship, ...] = (
     # Nothing to do: what is marked and written on a picture follows it.
     Relationship("picture_regions", "picture_regions_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#2371", peer=False),
+    # Equal links collapse into the target's.
+    Relationship("place_links", "place_links_work_fkey", "works", Disposition.UNION,
+                 OnSourceDelete.CASCADE, "#2372", peer=True),
     Relationship("picture_texts", "picture_texts_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#2371", peer=False),
     # Nothing to do: a Passage quotes one file and follows the Asset.
@@ -223,8 +226,8 @@ PEER_WRITERS: frozenset[str] = frozenset({
     "MERGE_WORKS",              # every peer table, onto the target
 })
 # A Processing import (processing_items.imported_work_id) and a Research
-# Project link add are no sync operations; their transactions are SERIALIZABLE
-# (``processing.commands``, ``projects.commands.add_link``).
+# Project link add are no sync operations, and no link of a place on a map is; their transactions are
+# SERIALIZABLE (``processing.commands``, ``projects.commands.add_link``, ``map_places``).
 
 
 class MergeRefused(Exception):
@@ -883,6 +886,7 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
         imports.repoint(scope, source, target)
     if plan.project_links:
         project_links.move_work(scope, source, target)
+    map_places.move_links(scope, "work", source, target)
     if plan.duplicate_decisions:
         scope.execute(_DROP_DECISIONS, pair)
     folders.release_work(scope, source)
