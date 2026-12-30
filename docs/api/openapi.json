@@ -3001,7 +3001,7 @@
         "tags": [
           "works"
         ],
-        "description": "The client names the id, so a request whose answer was lost can be sent again.",
+        "description": "The client names the id, so a request whose answer was lost can be sent again. The id of a deleted mark is never used again (`MARK_CHANGED`).",
         "x-prks-outcome": "idempotent",
         "parameters": [
           {
@@ -3032,7 +3032,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TimeMark"
+                  "$ref": "#/components/schemas/TimeMarkKept"
                 }
               }
             }
@@ -3586,7 +3586,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TranscriptName"
+                  "$ref": "#/components/schemas/TranscriptKept"
                 }
               }
             }
@@ -36511,6 +36511,11 @@
             },
             "title": "Transcripts",
             "type": "array"
+          },
+          "changed": {
+            "description": "When its measures, marks or transcripts changed last. Of two answers, the one with the higher number is newer. 0 before the first change.",
+            "title": "Changed",
+            "type": "integer"
           }
         },
         "required": [
@@ -36521,21 +36526,22 @@
           "duration_ms",
           "bars",
           "marks",
-          "transcripts"
+          "transcripts",
+          "changed"
         ],
         "type": "object"
       },
       "RecordingKept": {
         "additionalProperties": false,
         "properties": {
-          "status": {
-            "const": "ok",
-            "title": "Status",
-            "type": "string"
+          "changed": {
+            "description": "`changed` of the recording, as it is now.",
+            "title": "Changed",
+            "type": "integer"
           }
         },
         "required": [
-          "status"
+          "changed"
         ],
         "type": "object"
       },
@@ -39209,6 +39215,24 @@
         ],
         "type": "object"
       },
+      "TimeMarkKept": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "`changed` of the recording, as it is now.",
+            "title": "Changed",
+            "type": "integer"
+          },
+          "mark": {
+            "$ref": "#/components/schemas/TimeMark"
+          }
+        },
+        "required": [
+          "changed",
+          "mark"
+        ],
+        "type": "object"
+      },
       "TimeMarkRequest": {
         "properties": {
           "at_ms": {
@@ -39349,6 +39373,24 @@
         },
         "required": [
           "text"
+        ],
+        "type": "object"
+      },
+      "TranscriptKept": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "`changed` of the recording, as it is now.",
+            "title": "Changed",
+            "type": "integer"
+          },
+          "transcript": {
+            "$ref": "#/components/schemas/TranscriptName"
+          }
+        },
+        "required": [
+          "changed",
+          "transcript"
         ],
         "type": "object"
       },

@@ -16,6 +16,7 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 const requests: { method: string; id: string; body: Record<string, unknown>; query: string }[] = []
 /** What the server holds, by id. */
 let held: Map<string, TranscriptName & { cues: TranscriptCue[] }>
+let time = 0
 let refuse: (() => Response) | null
 
 beforeEach(() => {
@@ -32,18 +33,18 @@ beforeEach(() => {
     if (method === 'GET') return json(held.get(id))
     if (method === 'DELETE') {
       held.delete(id)
-      return json({ status: 'ok' })
+      return json({ changed: ++time })
     }
     const kept = { id, name: body.name, revision: Number(body.revision ?? 0) + 1 }
     held.set(id, { ...kept, cues: body.cues })
-    return json(kept)
+    return json({ transcript: kept, changed: ++time })
   })
 })
 afterEach(() => vi.unstubAllGlobals())
 
 async function show(over: { found?: string[]; time?: number } = {}) {
-  const recording = reactive({ transcripts: [...held.values()].map(({ id, name, revision }) => ({ id, name, revision })) }) as unknown as Recording
-  const wrapper = mount(SoundTranscript, { attachTo: document.body, props: { assetId: 'AS-1', recording, time: 0, ...over } })
+  const recording = reactive({ changed: 0, transcripts: [...held.values()].map(({ id, name, revision }) => ({ id, name, revision })) }) as unknown as Recording
+  const wrapper = mount(SoundTranscript, { attachTo: document.body, props: { workId: 'W-1', assetId: 'AS-1', recording, time: 0, ...over } })
   await flushPromises()
   return wrapper
 }

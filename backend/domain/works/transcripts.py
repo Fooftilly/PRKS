@@ -15,13 +15,13 @@ import re
 from typing import Any, LiteralString, Optional
 
 from backend.db.database import Database
+from backend.domain import request_outcomes
 from backend.domain.entity_ids import is_distributed
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.search import text as search_text
-from backend.domain.works import revisions
-from backend.domain.works.recordings import TIME_MAX_MS, Invalid, NoSuchRecording, hold
+from backend.domain.works.recordings import TIME_MAX_MS, Invalid, NoSuchRecording, changed, hold, stamp
 
 TRANSCRIPT_PREFIX = "TR"
 TRANSCRIPTS_MAX = 20
@@ -130,7 +130,9 @@ def read(db: Database, ctx: RequestContext, asset_id: str, transcript_id: str) -
 
 def put(db: Database, ctx: RequestContext, asset_id: str, transcript_id: str, name: Any, cues: Any,
         revision: Any) -> dict[str, Any]:
-    """Add the transcript, or replace the one that is at ``revision``; ``revision`` is None for a new one."""
+    """Add the transcript, or replace the one that is at ``revision``; ``revision`` is None for a new one.
+
+    The answer has its name and revision, and ``changed`` of the recording."""
     if not is_distributed(transcript_id, TRANSCRIPT_PREFIX):
         raise Invalid("The id of a transcript is TR- and 32 hexadecimal digits.")
     if revision is not None and (isinstance(revision, bool) or not isinstance(revision, int)):
@@ -143,40 +145,41 @@ def put(db: Database, ctx: RequestContext, asset_id: str, transcript_id: str, na
         row = scope.execute(_NOW_SQL, values).fetchone()
         now = None if row is None else {"id": row["id"], "name": row["name"], "revision": row["revision"]}
         if now is not None and row is not None and row["same"]:
-            return now
+            return {"transcript": now, "changed": stamp(scope, asset_id)}
         if (None if now is None else now["revision"]) != revision:
             raise TranscriptChanged(now)
+        if now is None and not request_outcomes.first_time(scope, ctx, transcript_id):
+            raise TranscriptChanged(None)
         kept = scope.execute(_ADD_SQL if now is None else _CHANGE_SQL, values).fetchone()
         if kept is None:
             if len(names_of(scope, asset_id)) >= TRANSCRIPTS_MAX:
                 raise TooManyTranscripts
             # Another file has a transcript with this id.
             raise TranscriptChanged(None)
-        _changed(scope, work_id, asset_id)
-        return dict(kept)
+        return {"transcript": dict(kept), "changed": _changed(scope, work_id, asset_id)}
 
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
 
-def delete(db: Database, ctx: RequestContext, asset_id: str, transcript_id: str, revision: int) -> None:
-    """Delete the transcript that is at ``revision``. One that is gone already changes nothing."""
+def delete(db: Database, ctx: RequestContext, asset_id: str, transcript_id: str, revision: int) -> int:
+    """Delete the transcript that is at ``revision``. One that is gone already changes nothing. When the recording changed."""
 
-    def run(scope: LibraryScope) -> None:
+    def run(scope: LibraryScope) -> int:
         work_id = hold(scope, asset_id)
         now = next((one for one in names_of(scope, asset_id) if one["id"] == transcript_id), None)
         if now is None:
-            return
+            return stamp(scope, asset_id)
         if now["revision"] != revision:
             raise TranscriptChanged(now)
         scope.execute(_DELETE_SQL, {"asset_id": asset_id, "transcript_id": transcript_id})
-        _changed(scope, work_id, asset_id)
+        return _changed(scope, work_id, asset_id)
 
-    library_command(db, ctx, Capability.EDIT_LIBRARY, run)
+    return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
 
-def _changed(scope: LibraryScope, work_id: str, asset_id: str) -> None:
+def _changed(scope: LibraryScope, work_id: str, asset_id: str) -> int:
     search_text.transcripts_changed(scope, asset_id)
-    revisions.touch_works(scope, [work_id])
+    return changed(scope, work_id, asset_id)
 
 
 __all__ = ["Invalid", "NoSuchRecording", "NoSuchTranscript", "TooManyTranscripts", "TranscriptChanged",

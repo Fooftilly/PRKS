@@ -21,6 +21,9 @@ class TranscriptTests(RecordingTests):
         return self.send("PUT", f"/api/assets/{self.asset}/transcripts/{transcript or generate('TR')}",
                          {"name": name, "cues": cues, "revision": revision})
 
+    def kept(self, cues: Any, name: Any = "talk.sr.srt", revision: Any = None, transcript: Optional[str] = None) -> dict[str, Any]:
+        return self.ok(self.put(cues, name, revision, transcript))["transcript"]
+
     def remove(self, transcript: str, revision: int):
         return self.call("DELETE", f"/api/assets/{self.asset}/transcripts/{transcript}?revision={revision}",
                          cookies=self.cookies, epoch=self.library_epoch())
@@ -30,19 +33,19 @@ class TranscriptTests(RecordingTests):
         return [(row["id"], [match["field"] for match in row["matches"]]) for row in rows]
 
     def test_a_transcript_is_added_replaced_and_deleted(self) -> None:
-        first = self.ok(self.put(CUES))
+        first = self.kept(CUES)
         self.assertEqual((first["name"], first["revision"]), ("talk.sr.srt", 1))
         self.assertEqual(self.recording()["transcripts"], [first])
         url = f"/api/assets/{self.asset}/transcripts/{first['id']}"
         self.assertEqual(self.ok(self.get(url)), {**first, "cues": CUES})
         # The same request again, after its answer was lost.
-        self.assertEqual(self.ok(self.put(CUES, transcript=first["id"])), first)
-        second = self.ok(self.put([{"text": "New"}], "new.txt", 1, first["id"]))
+        self.assertEqual(self.kept(CUES, transcript=first["id"]), first)
+        second = self.kept([{"text": "New"}], "new.txt", 1, first["id"])
         self.assertEqual(self.ok(self.get(url)),
                          {"id": first["id"], "name": "new.txt", "revision": 2, "cues": [{"at_ms": None, "end_ms": None, "text": "New"}]})
         for stale in (self.put(CUES, revision=1, transcript=first["id"]), self.remove(first["id"], 1)):
             self.assertEqual((stale.status, stale.body["code"], stale.body["transcript"]), (409, "TRANSCRIPT_CHANGED", second))
-        other = self.ok(self.put(CUES, "talk.en.srt"))
+        other = self.kept(CUES, "talk.en.srt")
         self.assertEqual([one["id"] for one in self.recording()["transcripts"]], [first["id"], other["id"]])
         for _ in range(2):
             self.ok(self.remove(first["id"], 2))
@@ -50,6 +53,14 @@ class TranscriptTests(RecordingTests):
         self.refused(self.get(url), 404)
         gone = self.put(CUES, revision=2, transcript=first["id"])
         self.assertEqual((gone.status, gone.body["transcript"]), (409, None))
+
+    def test_a_late_request_never_makes_a_deleted_transcript_again(self) -> None:
+        kept = self.kept(CUES)
+        times = [self.recording()["changed"], self.ok(self.remove(kept["id"], 1))["changed"], self.recording()["changed"]]
+        self.assertTrue(times[0] < times[1] == times[2], times)
+        late = self.put(CUES, transcript=kept["id"])
+        self.assertEqual((late.status, late.body["code"], late.body["transcript"]), (409, "TRANSCRIPT_CHANGED", None))
+        self.assertEqual(self.recording()["transcripts"], [])
 
     def test_a_transcript_that_cannot_be_is_refused(self) -> None:
         for cues in (None, [], "text", [{"text": " "}], [{"text": "a\0b"}], [{"text": 5}], [{"text": "a", "at_ms": -1}],
@@ -67,19 +78,19 @@ class TranscriptTests(RecordingTests):
 
     def test_a_file_has_a_limited_number_of_transcripts(self) -> None:
         for _ in range(transcripts.TRANSCRIPTS_MAX):
-            self.ok(self.put([{"text": "One"}]))
+            self.kept([{"text": "One"}])
         full = self.put(CUES)
         self.assertEqual((full.status, full.body["code"]), (409, "TOO_MANY_TRANSCRIPTS"))
 
     def test_the_search_finds_what_is_said(self) -> None:
-        kept = self.ok(self.put(CUES))
-        other = self.ok(self.put([{"text": "Dvadeset brodova"}], "talk.hr.srt"))
+        kept = self.kept(CUES)
+        other = self.kept([{"text": "Dvadeset brodova"}], "talk.hr.srt")
         self.run_jobs()
         for query in ("twenty", "%22twenty%20ships%22", "djordje%20had", "brodov"):
             with self.subTest(query=query):
                 self.assertEqual(self.found(query), [(self.work, ["transcript"])])
         self.assertEqual(self.found("!pdf%20twenty"), [])
-        self.ok(self.put([{"text": "Thirty ships"}], revision=1, transcript=kept["id"]))
+        self.kept([{"text": "Thirty ships"}], revision=1, transcript=kept["id"])
         self.run_jobs()
         self.assertEqual((self.found("twenty"), self.found("thirty")), ([], [(self.work, ["transcript"])]))
         for one, revision in ((kept, 2), (other, 1)):
@@ -89,13 +100,13 @@ class TranscriptTests(RecordingTests):
 
     def test_a_text_that_the_index_cannot_hold_is_cut(self) -> None:
         words = " ".join(f"w{number:x}q{number * 7919:x}" for number in range(120_000))
-        self.ok(self.put([{"text": words}]))
+        self.kept([{"text": words}])
         self.run_jobs()
         self.assertEqual(self.found("w0q0"), [(self.work, ["transcript"])])
         self.assertEqual(self.sql("SELECT truncated FROM derived.asset_text"), [{"truncated": True}])
 
     def test_a_rebuild_reads_the_transcripts_again(self) -> None:
-        self.ok(self.put(CUES))
+        self.kept(CUES)
         self.run_jobs()
         self.sql("DELETE FROM derived.asset_text")
         self.ok(self.send("POST", "/api/works/reindex-pdf-text", {}))
@@ -103,7 +114,7 @@ class TranscriptTests(RecordingTests):
         self.assertEqual(self.found("twenty"), [(self.work, ["transcript"])])
 
     def test_a_rebuild_repairs_a_row_that_a_lost_job_left(self) -> None:
-        self.ok(self.put(CUES))
+        self.kept(CUES)
         self.run_jobs()
         for change in ("UPDATE prks.transcripts SET cues = '[{\"text\": \"Thirty ships\"}]'", "DELETE FROM prks.transcripts"):
             with self.subTest(change=change):
@@ -115,8 +126,8 @@ class TranscriptTests(RecordingTests):
         self.assertEqual(self.sql("SELECT asset_id FROM derived.asset_text"), [])
 
     def test_each_transcript_is_a_text_of_its_own(self) -> None:
-        self.ok(self.put([{"text": "This is the last"}]))
-        self.ok(self.put([{"text": "chapter one"}, {"text": "is long"}], "b.srt"))
+        self.kept([{"text": "This is the last"}])
+        self.kept([{"text": "chapter one"}, {"text": "is long"}], "b.srt")
         self.run_jobs()
         self.assertEqual(self.found("%22last%20chapter%22"), [])
         self.assertEqual(self.found("%22one%20is%22"), [(self.work, ["transcript"])])
@@ -125,13 +136,13 @@ class TranscriptTests(RecordingTests):
         self.assertEqual(search_text._share(["a" * 50, "b" * 3, "c" * 50], 25), ["a" * 10, "b" * 3, "c" * 10])
         self.assertEqual(search_text._share(["ab", "c"], 25), ["ab", "c"])
         words = " ".join(f"w{number:x}q{number * 7919:x}" for number in range(120_000))
-        self.ok(self.put([{"text": words}]))
-        self.ok(self.put([{"text": "Dvadeset brodova"}], "b.srt"))
+        self.kept([{"text": words}])
+        self.kept([{"text": "Dvadeset brodova"}], "b.srt")
         self.run_jobs()
         self.assertEqual(self.found("brodova"), [(self.work, ["transcript"])])
 
     def test_a_reader_reads_and_another_library_does_not(self) -> None:
-        kept = self.ok(self.put(CUES))
+        kept = self.kept(CUES)
         other = provision_actor(self.db, name="Other").context
         for run, refusal in (
                 (lambda: transcripts.read(self.db, other, self.asset, kept["id"]), transcripts.NoSuchTranscript),
@@ -148,7 +159,7 @@ class TranscriptTests(RecordingTests):
     def test_the_index_of_another_library_is_not_touched(self) -> None:
         from backend.domain.identity.library_scope import Capability, library_command
 
-        self.ok(self.put(CUES))
+        self.kept(CUES)
         self.run_jobs()
         other = provision_actor(self.db, name="Other").context
         index = lambda scope: search_text._index_transcripts(scope, self.asset, 10)

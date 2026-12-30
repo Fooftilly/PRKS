@@ -12,10 +12,11 @@ import { t, type LiveText } from '../../i18n'
 import { nameMatches } from '../name-filter'
 import { clock } from '../places/place'
 import { matchParts } from '../search/result-matches'
-import { dropTranscript, putTranscript } from './recordings'
+import { dropTranscript, putTranscript, recordingChanged } from './recordings'
 import { cueAt, languageOf, readTranscriptFile, type TranscriptProblem } from './transcript-file'
 
 const props = defineProps<{
+  workId: string
   assetId: string
   recording: Recording
   /** Seconds. */
@@ -152,7 +153,10 @@ async function change(id: string, run: () => Promise<void>, failed: LiveText): P
     if (error instanceof TranscriptChanged) {
       refused = true
       if (error.now) putTranscript(props.recording, error.now)
-      else dropTranscript(props.recording, id)
+      else {
+        dropTranscript(props.recording, id)
+        if (deleted.value?.id === id) deleted.value = null
+      }
       problem.value = error.now ? () => t('sound.transcript.changed') : () => t('sound.transcript.gone')
     } else problem.value = requestFailureText(error, failed)
     return false
@@ -163,9 +167,10 @@ async function change(id: string, run: () => Promise<void>, failed: LiveText): P
 
 function keep(id: string, name: string, added: readonly TranscriptCue[], revision: number | null): Promise<boolean> {
   return change(id, async () => {
-    const kept = await saveTranscript(props.assetId, { id, name, cues: added, revision })
+    const { transcript: kept, changed } = await saveTranscript(props.assetId, { id, name, cues: added, revision })
     read.value = { ...kept, cues: [...added] }
     putTranscript(props.recording, kept)
+    recordingChanged(props, changed)
     chosen.value = kept.id
     query.value = ''
   }, () => t('sound.transcript.notSaved'))
@@ -207,10 +212,11 @@ async function remove(): Promise<void> {
   const gone = read.value
   if (!gone || !isRead(shown.value)) return
   if (!(await change(gone.id, async () => {
-    await deleteTranscript(props.assetId, gone)
+    const changed = await deleteTranscript(props.assetId, gone)
     // An old request for the deleted transcript must not reach the one that Undo makes.
     deleted.value = { ...gone, id: newTranscriptId() }
     dropTranscript(props.recording, gone.id)
+    recordingChanged(props, changed)
   }, () => t('sound.transcript.notDeleted')))) return
   void focus('[data-transcript-undo]')
 }

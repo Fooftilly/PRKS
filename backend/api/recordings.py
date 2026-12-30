@@ -12,12 +12,12 @@ from backend.api_contract.operation import Operation, Param, body, error, ok
 from backend.api_contract.recordings import (
     RecordingKept,
     RecordingMeasureRequest,
-    TimeMark,
     TimeMarkConflict,
+    TimeMarkKept,
     TimeMarkRequest,
     Transcript,
     TranscriptConflict,
-    TranscriptName,
+    TranscriptKept,
     TranscriptRequest,
 )
 from backend.web.http import Request, Response, json_response
@@ -52,11 +52,8 @@ def _answer(req: Request, run: Callable[[], Any]) -> Response:
 def measure(req: Request) -> Response:
     from backend.domain.works import recordings
 
-    def run() -> dict[str, str]:
-        recordings.measure(*req.actor, req.params["asset_id"], req.data.get("duration_ms"), req.data.get("bars"))
-        return {"status": "ok"}
-
-    return _answer(req, run)
+    return _answer(req, lambda: {"changed": recordings.measure(
+        *req.actor, req.params["asset_id"], req.data.get("duration_ms"), req.data.get("bars"))})
 
 
 def put_mark(req: Request) -> Response:
@@ -67,16 +64,12 @@ def put_mark(req: Request) -> Response:
         req.data.get("revision")))
 
 
-def _delete(req: Request, run: Callable[[int], None]) -> Response:
+def _delete(req: Request, run: Callable[[int], int]) -> Response:
     revision = req.query_value("revision") or ""
     if not (revision.isascii() and revision.isdigit() and len(revision) < 16):
         return json_response(req, 400, {"error": "The revision is not valid."})
 
-    def delete() -> dict[str, str]:
-        run(int(revision))
-        return {"status": "ok"}
-
-    return _answer(req, delete)
+    return _answer(req, lambda: {"changed": run(int(revision))})
 
 
 def delete_mark(req: Request) -> Response:
@@ -121,11 +114,12 @@ ROUTES = (
                     "are kept stay.")),
     route("PUT", _MARK, put_mark, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putTimeMark", "Make or change a named moment of a recording", "works",
-        {200: ok(TimeMark, "The mark as it is now."), 400: error("A bad id, time or name."), 404: _NOT_FOUND,
+        {200: ok(TimeMarkKept, "The mark as it is now."), 400: error("A bad id, time or name."), 404: _NOT_FOUND,
          409: error("Another write came first (`MARK_CHANGED`), or the recording has too many marks "
                     "(`TOO_MANY_MARKS`).", TimeMarkConflict)},
         request=body(TimeMarkRequest),
-        description="The client names the id, so a request whose answer was lost can be sent again.")),
+        description="The client names the id, so a request whose answer was lost can be sent again. The id of a "
+                    "deleted mark is never used again (`MARK_CHANGED`).")),
     route("DELETE", _MARK, delete_mark, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteTimeMark", "Delete a named moment of a recording; deleting it again changes nothing", "works",
         {200: ok(RecordingKept, "It is gone."), 400: error("A bad revision."), 404: _NOT_FOUND,
@@ -136,7 +130,7 @@ ROUTES = (
         {200: ok(Transcript, "The transcript."), 404: error("The file has no such transcript.")})),
     route("PUT", _TRANSCRIPT, put_transcript, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putTranscript", "Add or replace a transcript of a recording", "works",
-        {200: ok(TranscriptName, "The transcript as it is now."), 400: error("A bad id, name, time or text."),
+        {200: ok(TranscriptKept, "The transcript as it is now."), 400: error("A bad id, name, time or text."),
          404: _NOT_FOUND,
          409: error("Another write came first (`TRANSCRIPT_CHANGED`), or the recording has too many transcripts "
                     "(`TOO_MANY_TRANSCRIPTS`).", TranscriptConflict)},
