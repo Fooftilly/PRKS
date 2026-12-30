@@ -776,7 +776,13 @@ async function prksShowFolderEdit(folderId, title) {
 }
 
 function prksEffectiveFolderDetailWorks(folder) {
-    const works = folder && Array.isArray(folder.works) ? folder.works : [];
+    const held = folder && Array.isArray(folder.works) ? folder.works : [];
+    // A file that waits to be deleted, or to move to another folder, is gone from this one.
+    const works = held.filter(work => {
+        if (window.prksIsLivePendingWorkDeletion?.(work.id)) return false;
+        const [moved] = window.prksApplyPendingWorkFolders?.([{ id: work.id, folder_id: folder.id }]) || [];
+        return !moved || moved.folder_id === folder.id;
+    });
     /* Acknowledged summaries + pending Work-field edits. The cached Folder is
      * never mutated; the overlay is applied where the rows are rendered, and
      * the rules for it live in work-metadata-state.js so this component never

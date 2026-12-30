@@ -75,7 +75,7 @@ interface PrksClassicGlobals {
   /** Open pages of a Work show the Folder or Playlist it has now. */
   prksShowPendingWorkPlacement?: (workId: string, part: string) => void
   /** Open pages without an open form show what an undo restored. */
-  prksRepaintAfterUndo?: (exceptTabId?: string) => void
+  prksRepaintAfterUndo?: (exceptTabId?: string) => Promise<void> | void
   /** Open pages of a file take one field of it that a read of the server found. */
   prksShowWorkFieldValue?: (workId: string, field: string, value: string) => void
   prksCompareNames: (a: unknown, b: unknown) => number
@@ -497,6 +497,15 @@ interface PrksClassicGlobals {
     payload: { work_ids: readonly string[]; action: 'move_folder'; folder_id: string },
     names?: { folder?: string },
   ) => Promise<{ ok: boolean; stale: boolean; error?: string } | undefined>
+  prksWorkspaceSplitFits?: () => boolean
+  prksWorkspaceNavigate?: (hash: string, options: { target: 'new-tab' | 'tile'; activate?: boolean; title?: string; onTab?: (tabId: string) => void }) => Promise<unknown>
+  prksWorkSelectionIsSupportedRoute?: (route: unknown) => boolean
+  prksWorkSelectionEnter?: () => void
+  prksWorkSelectionToggle?: (workId: string) => void
+  /** Opens the Folder or Tags sheet of Select mode for one file, which saves the choice itself. */
+  prksWorkSelectionOpenFileSheet?: (file: import('./src/features/work-menu/actions').FileSheet, kind: 'folder' | 'tags') => void
+  /** Deletes a file from a list, after a question. False: it stays. */
+  prksDeleteListedWork?: (work: object, card: HTMLElement) => Promise<boolean>
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void
@@ -531,6 +540,8 @@ interface PrksClassicGlobals {
     wake?: () => Promise<void>
     /** Replaces or removes a refused operation; a discard stales its cache first. */
     resolveConflict?: (op: unknown, choice: 'apply' | 'discard' | 'adopted') => Promise<void>
+    /** Resolves when nothing waits to be sent any more, or after `timeoutMs`. */
+    settled?: (timeoutMs: number) => Promise<void>
     /** Tells sync the queue changed. */
     changed?: () => void
   }
@@ -1094,7 +1105,7 @@ interface PrksVueGlobals {
   prksReadProjectTitle?: (projectId: string, signal?: AbortSignal) => Promise<string | null>
   prksProjectRecords?: import('./src/features/projects/records').ProjectRecords
   /** "Add to Project" in the reader: the capture and its link, after a choice of Project. */
-  prksAddPassageToProject?: (capture: import('./src/features/projects/add-passage').ReaderCapture, workTitle: string, shown?: () => boolean) => Promise<'linked' | 'cancelled' | 'none' | 'unavailable'>
+  prksAddPassageToProject?: (capture: import('./src/features/projects/add-to-project').ReaderCapture, workTitle: string, shown?: () => boolean) => Promise<'linked' | 'cancelled' | 'none' | 'unavailable'>
   /** Installed by the Vue Workspaces dialog (`features/workspaces/WorkspacesForm.vue`) for the palette. */
   prksOpenWorkspacesDialog?: () => void
   /** Installed by the Vue merge dialog (`features/work-merge/WorkMergeForm.vue`) for Work detail and the Processing duplicate warning. */
@@ -1109,6 +1120,8 @@ interface PrksVueGlobals {
   ) => void
   /** Page labels for the PDF reader, and its Page numbering editor. Owned by frontend-app (#446). */
   prksPageLabels?: import('./src/features/page-labels/session').PageLabelsBridge
+  /** The window "Download PDF", for Details and the PDF toolbar. */
+  prksOpenPdfDownload?: import('./src/features/pdf-download/opening').OpenPdfDownload
   prksSwitchNamedWorkspace?: (id: string) => Promise<unknown>
   prksCycleNamedWorkspace?: (direction: 1 | -1) => Promise<unknown>
   /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */

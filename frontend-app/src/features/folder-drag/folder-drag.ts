@@ -9,7 +9,7 @@ import { autoScrollForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-sc
 import { newDomId } from '../../components/dom-id'
 import { t } from '../../i18n'
 import { readOnly } from '../library-role/role'
-import { showProblem } from '../undo/undo'
+import { showMessage } from '../undo/undo'
 
 /** The pointer rests on a closed Folder this long before it opens. */
 export const OPEN_FOLDER_MS = 600
@@ -82,9 +82,9 @@ export async function moveFiles(files: DraggedFiles, folder: FolderTarget): Prom
     }
     const answer = await window.prksWorkSelectionSubmitPayload?.(
       { work_ids: files.ids, action: 'move_folder', folder_id: folder.id }, { folder: folder.title })
-    if (!answer?.ok) showProblem(answer?.error || t('bulk.updateFailed'))
+    if (!answer?.ok) showMessage(answer?.error || t('bulk.updateFailed'))
   } catch (error) {
-    showProblem(error instanceof Error && error.message ? error.message : t('bulk.updateFailed'))
+    showMessage(error instanceof Error && error.message ? error.message : t('bulk.updateFailed'))
   }
 }
 
