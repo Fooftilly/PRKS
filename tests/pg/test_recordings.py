@@ -6,11 +6,15 @@ import hashlib
 from typing import Any, Optional
 
 from backend.domain.entity_ids import generate
+from backend.domain.identity import sessions
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import library_command
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.maintenance.overview import library_overview
 from backend.domain.request_outcomes import first_time
 from backend.domain.works import recordings
+from tests import works_fixtures
+from tests.narrowing import require
 from tests.pg.facade_context import provision_actor
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
@@ -211,6 +215,19 @@ class MarkTests(RecordingTests):
             with self.assertRaises(recordings.NoSuchRecording):
                 run()
         self.assertEqual((self.recording()["marks"], self.recording()["duration_ms"]), ([mark], None))
+
+    def test_the_backup_overview_counts_only_the_recordings_of_its_library(self) -> None:
+        self.ok(self.measure(9))
+        other = provision_actor(self.db, name="Other").context
+        works_fixtures.add_work(self.db, other, self.storage, "Theirs",
+                                source_kind="video", source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        self.sql("INSERT INTO prks.recordings (library_id, asset_id, changed_at) "
+                 "SELECT library_id, id, '2099-02-01' FROM prks.assets WHERE library_id = %s", (other.library_id,))
+        session = require(sessions.resolve_session(self.db, self.cookies["prks_session"]))
+        own = RequestContext.for_session(session, epoch=self.library_epoch())
+        self.assertFalse(str(library_overview(self.db, own)["library"]["changed_at"]).startswith("2099"))
+        self.sql("UPDATE prks.recordings SET changed_at = '2099-01-01' WHERE asset_id = %s", (self.asset,))
+        self.assertTrue(library_overview(self.db, own)["library"]["changed_at"].startswith("2099-01-01"))
 
     def test_a_library_remembers_only_the_ids_that_it_used(self) -> None:
         mark = self.marked(5, "One")["id"]
