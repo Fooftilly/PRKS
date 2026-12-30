@@ -8,7 +8,7 @@ import WorkPdfComments from './WorkPdfComments.vue'
 
 enableAutoUnmount(afterEach)
 
-interface Place { annotation: object; top: number; bottom: number; right: number }
+interface Place { annotation: object; top: number; bottom: number; end: number; right: number }
 
 function viewer() {
   let listener: ((places: object) => void) | null = null
@@ -29,7 +29,7 @@ function viewer() {
 const box = { origin: { x: 1, y: 2 }, size: { width: 3, height: 4 } }
 const place = (id: string, comment: string, top = 10, raw: object = {}): Place => ({
   annotation: { id, pageIndex: 0, comment, raw: { type: 9, color: '#ffcd45', segmentRects: [box], created: new Date('2026-12-26T10:00:00Z'), ...raw } },
-  top, bottom: top + 10, right: 50,
+  top, bottom: top + 10, end: top + 10, right: 50,
 })
 
 let tab = 0
@@ -74,6 +74,26 @@ describe('comments beside the pages', () => {
     const card = page.get('li').element as HTMLElement
     reader.tell([{ ...first, top: 77 }])
     expect(card.style.transform).toBe('translateY(49px)')
+  })
+
+  it('keeps the open comment in view while any of its text is, not only the first line', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 600))
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(100)
+    const reader = viewer()
+    const margin = commentMargin(tabId)
+    followCommentViewer(tabId, reader)
+    margin.editing = 'a'
+    const page = show()
+    const long = { ...place('a', '', -300), end: 200 }
+    reader.tell([long], 'a')
+    await flushPromises()
+    const card = page.get('li').element as HTMLElement
+    reader.tell([long], 'a')
+    expect(card.style.transform).toBe('translateY(0px)')
+    reader.tell([{ ...long, top: -600, bottom: -590, end: -100 }], 'a')
+    expect(card.style.transform).toBe('translateY(-600px)')
+    margin.editing = ''
+    vi.restoreAllMocks()
   })
 
   it('selects the highlight of a comment, and scrolls the pages with the wheel', async () => {

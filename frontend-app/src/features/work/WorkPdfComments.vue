@@ -78,16 +78,16 @@ function place(): void {
   // A comment that nobody can edit here has no box: its card is the only place to read it.
   const whole = editing || (readOnly.value || opened === selectedId ? selectedId : '')
   const places = props.margin.places.filter(({ annotation }) => heights.has(annotation.id))
-  const wanted = places.map(({ annotation: { id }, top, bottom }) => {
+  const wanted = places.map(({ annotation: { id }, top, end }) => {
     const card = heights.get(id)!
     // At the start of a file nothing can scroll a card back into view.
     const at = top + offset.y - Math.min(LIFT, Math.max(0, top + offset.y - 4))
     // The open comment stays whole in view for as long as its text is.
-    const inView = id === whole && bottom + offset.y > 0 && at < height
+    const inView = id === whole && end + offset.y > 0 && at < height
     return { id, height: card, top: inView ? Math.max(0, Math.min(at, height - card)) : at }
   })
   const free = layoutCards(wanted, focused)
-  const inColumn = ({ top, height: card }: (typeof wanted)[number]) => !editing && top < height && top + card > 0
+  const inColumn = ({ top, height: card }: (typeof wanted)[number]) => top < height && top + card > 0
   below = Math.max(0, ...wanted.map((card, index) => (inColumn(card) && free[index]! > card.top ? free[index]! + card.height - height : 0)))
   above = Math.max(0, ...wanted.map((card, index) => (inColumn(card) && free[index]! < card.top ? -free[index]! : 0)))
   moved = Math.max(-above, Math.min(moved, below))
@@ -115,7 +115,10 @@ watch(() => [props.margin.viewer, props.margin.editing] as const, ([reader, id],
   reader?.writeComment(id)
 }, { immediate: true })
 onBeforeUnmount(() => props.margin.viewer?.writeComment(''))
-watch([shown, () => props.margin.editing], measure, { flush: 'post' })
+watch([shown, () => props.margin.editing], ([, editing], [, before]) => {
+  if (editing !== before) moved = 0
+  measure()
+}, { flush: 'post' })
 
 onMounted(() => {
   viewport = area.value?.closest('.work-workspace')?.querySelector<HTMLElement>('.prks-pdf-viewport') ?? null
@@ -154,9 +157,9 @@ watch(() => props.margin.editing, async (now, before) => {
 }, { flush: 'post' })
 
 /** Moves the cards that hang above or below the column, and returns the way that is left for the pages. */
-function moveCards(way: number): number {
+function moveCards(way: number, from = -above, to = below): number {
   const before = moved
-  moved = Math.max(-above, Math.min(below, moved + way))
+  moved = Math.max(from, Math.min(to, moved + way))
   if (moved === before) return way
   place()
   return way - (moved - before)
@@ -164,6 +167,11 @@ function moveCards(way: number): number {
 
 function reveal(event: FocusEvent, id: string): void {
   const target = event.target
+  if (id === props.margin.editing) {
+    moved = 0
+    place()
+    return
+  }
   if (!(target instanceof HTMLElement) || !target.matches('button.work-comment:focus-visible')) return
   const box = cards.get(id)?.getBoundingClientRect()
   const top = area.value?.getBoundingClientRect().top
@@ -186,7 +194,10 @@ function wheel(event: WheelEvent): void {
   }
   event.preventDefault()
   const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? height : 1
-  props.margin.viewer?.scrollBy(event.deltaX * unit, moveCards(event.deltaY * unit))
+  const way = event.deltaY * unit
+  // The box that is open stays in view: the wheel only takes back what the keyboard moved.
+  const left = props.margin.editing ? moveCards(way, Math.min(0, moved), Math.max(0, moved)) : moveCards(way)
+  props.margin.viewer?.scrollBy(event.deltaX * unit, left)
 }
 
 let dockedAt = ''

@@ -310,7 +310,7 @@ class CommentMarginTests(unittest.TestCase):
             const box = (y) => ({ origin: { x: 60, y }, size: { width: 80, height: 5 } });
             const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
             return Promise.all(Array.from({ length: 14 }, (_, at) => viewer.createAnnotation(0, {
-                id: crypto.randomUUID(), type: 5, rect: box(60 + at * 8), color: '#E44234', contents: 'Comment ' + (at + 1) })));
+                id: crypto.randomUUID(), type: 9, rect: box(60 + at * 8), segmentRects: [box(60 + at * 8)], color: '#E44234', contents: 'Comment ' + (at + 1) })));
         }""")
         self._cards(*["Comment %d" % (at + 1) for at in range(14)])
         below = """() => document.querySelector('.work-comments__list > li:last-child').getBoundingClientRect().bottom
@@ -324,6 +324,28 @@ class CommentMarginTests(unittest.TestCase):
         self.assertAlmostEqual(page.locator(".prks-pdf-page").first.bounding_box()["y"], at, delta=1)
         page.mouse.wheel(0, 60)
         page.wait_for_function("(y) => document.querySelector('.prks-pdf-page').getBoundingClientRect().top < y - 30", arg=at)
+
+        # With the last one open, the cards above it move out of the column. The keyboard still reaches them.
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.scrollBy(0, -2000)")
+        page.locator(".work-comment").last.click()
+        box = page.locator(".work-comments textarea")
+        box.fill("A draft")
+        inside = """(selector) => {
+            const column = document.querySelector('.work-comments').getBoundingClientRect();
+            const found = selector ? document.querySelector(selector) : document.activeElement;
+            const { top, bottom } = found.getBoundingClientRect();
+            return top >= column.top - 1 && bottom <= column.bottom + 1;
+        }"""
+        first = page.locator(".work-comment").first
+        self.assertFalse(page.evaluate(inside, ".work-comment"))
+        page.locator(".work-comments li").nth(12).locator("button").focus()
+        for _ in range(12):
+            page.keyboard.press("Shift+Tab")
+        self.assertTrue(first.evaluate("card => card === document.activeElement"))
+        self.assertTrue(page.evaluate(inside, None))
+        box.focus()
+        self.assertTrue(page.evaluate(inside, ".work-comments textarea"))
+        self.assertEqual(box.input_value(), "A draft")
 
     def test_a_comment_that_prks_cannot_edit_is_shown(self):
         page = self.page

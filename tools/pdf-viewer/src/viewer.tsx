@@ -428,7 +428,7 @@ function ApiBinder({
         const list = () => {
             listed = records()
                 .filter((record) => takesComment(subtypeCode(record.subtype)))
-                .map((record) => ({ page: record.page, line: firstLine(record), annotation: annotationOf(record) }));
+                .map((record) => ({ page: record.page, line: firstLine(record), rect: record.rect, annotation: annotationOf(record) }));
             show();
         };
         // Loading a file changes many annotations in one turn.

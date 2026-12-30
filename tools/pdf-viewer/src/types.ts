@@ -124,6 +124,8 @@ export interface PrksCommentPlaces {
         /** The first line that the annotation marks. */
         top: number;
         bottom: number;
+        /** Where all that the annotation marks ends. */
+        end: number;
         right: number;
         /** Where the line gets to the margin. No two lines lie on each other. */
         lane: number;

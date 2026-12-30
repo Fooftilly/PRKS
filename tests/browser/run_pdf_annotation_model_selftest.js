@@ -22,11 +22,11 @@ const mark = (blendMode) => ({ id: 'a', type: 9, rect: box(1, 2, 3, 4), segmentR
 const at = (x, y) => ({ upperLeft: { x, y }, upperRight: { x: x + 10, y }, lowerLeft: { x, y: y + 2 }, lowerRight: { x: x + 10, y: y + 2 } });
 check('a comment stands at the first line that it marks', [firstLine({ rect: { x: 0, y: 0, width: 9, height: 9 }, quadPoints: [at(5, 20), at(0, 23)] }),
     firstLine({ rect: { x: 1, y: 2, width: 3, height: 4 } })], [{ x: 5, y: 20, width: 10, height: 2 }, { x: 1, y: 2, width: 3, height: 4 }]);
-const said = (id, page, y, comment) => ({ page, line: { x: 1, y, width: 10, height: 2 }, annotation: { id, pageIndex: page, comment } });
+const said = (id, page, y, comment) => ({ page, line: { x: 1, y, width: 10, height: 2 }, rect: { x: 1, y, width: 10, height: 6 }, annotation: { id, pageIndex: page, comment } });
 const near = [said('b', 1, 5, 'B'), said('a2', 0, 9, 'A2'), said('a1', 0, 3, 'A1'), said('none', 0, 1, ' '), said('far', 7, 1, 'F')];
 const view = { isVisible: (page) => page < 2, toViewport: (page, rect) => ({ ...rect, x: rect.x * 2, y: page * 100 + rect.y * 2, width: rect.width * 2, height: rect.height * 2 }) };
-check('the pages in view tell their comments from top to bottom', layLines(placesOf(near, '', view), []).map(({ annotation, top, bottom, right }) => [annotation.id, top, bottom, right]),
-    [['a1', 6, 10, 22], ['a2', 18, 22, 22], ['b', 110, 114, 22]]);
+check('the pages in view tell their comments from top to bottom', layLines(placesOf(near, '', view), []).map(({ annotation, top, bottom, end, right }) => [annotation.id, top, bottom, end, right]),
+    [['a1', 6, 10, 18, 22], ['a2', 18, 22, 30, 22], ['b', 110, 114, 122, 22]]);
 check('the one being written is told also without a comment and out of view', [layLines(placesOf(near, 'none', view), [])[0].annotation.id, layLines(placesOf(near, 'far', view), [])[3].annotation.id, hasComment({ comment: ' ' })], ['none', 'far', false]);
 const textRow = (left, right, y) => ({ left, right, top: y, bottom: y + 8 });
 const placed = (id, right, y, height = 10) => ({ id, top: y, bottom: y + height, right });

@@ -494,6 +494,14 @@ onBeforeUnmount(() => {
 .work-workspace--notes-collapsed [data-notes-find-open],
 .work-workspace--notes-collapsed [data-notes-find] { display: none; }
 .work-notes-pane-header button:focus-visible { outline-offset: -2px; }
+.work-notes-pane-header { container: notes-header / inline-size; }
+/* No room for a word beside the title. */
+@container notes-header (max-width: 340px) {
+  .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button[data-prks-role="work-notes-view"] {
+    grid-area: 2 / 1 / auto / -1;
+    justify-self: end;
+  }
+}
 .document-view--work .work-notes-pane:has([data-note-outline]) .work-notes-editor-wrap { display: none; }
 .document-view--work .work-notes-pane:has([data-notes-find]) :deep(.editor-toolbar) { display: none; }
 .document-view--work .work-notes-pane :deep(:is(.CodeMirror, .editor-preview) .notes-find-hit) {
