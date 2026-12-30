@@ -69,7 +69,7 @@ async function moveOne(id: string, folder: FolderTarget): Promise<void> {
   if (await window.patchWorkFolder?.(id, folder.id, () => true, folder.title, true) === false) return
   // The card leaves the page, and a later change of the selection must not take it along.
   if (window.prksWorkSelectionIsActive?.() && window.prksWorkSelectionGetIds?.().includes(id)) window.prksWorkSelectionExit?.()
-  window.prksRepaintAfterUndo?.()
+  void window.prksRepaintAfterUndo?.()
 }
 
 export async function moveFiles(files: DraggedFiles, folder: FolderTarget): Promise<void> {
