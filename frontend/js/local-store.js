@@ -6916,10 +6916,13 @@
             const old = (Array.isArray(before) ? before : []).map(argumentSourceRow);
             const place = (/** @type {PrksArgumentSourceRow} */ row) => row.work_id + '\n' + row.pages;
             const plain = new Set(old.filter(row => !row.passage_id).map(place));
-            const going = new Map(old.filter(row => row.passage_id && !plain.has(place(row)) &&
-                operationsNamingPassage(rows, row.passage_id).some(op => op.operation === 'DELETE_PASSAGE'))
-                .map(row => [place(row), row]));
-            return desired.map(row => (!row.passage_id && going.get(place(row))) || row);
+            const going = old.filter(row => row.passage_id &&
+                operationsNamingPassage(rows, row.passage_id).some(op => op.operation === 'DELETE_PASSAGE'));
+            /* One shown row can stand for quotes of several Versions. */
+            return desired.flatMap(row => {
+                const quotes = row.passage_id ? [] : going.filter(quote => place(quote) === place(row));
+                return quotes.length && !plain.has(place(row)) ? quotes : [row].concat(quotes);
+            });
         }
 
         /**
