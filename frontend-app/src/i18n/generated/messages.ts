@@ -2218,6 +2218,7 @@ export interface MessageParams {
   'pictures.text.none': never
   'pictures.text.notRead': never
   'pictures.text.notSaved': never
+  'pictures.text.pageGone': never
   'pictures.text.takeTheirs': never
   'pictures.text.title': { page: string | number }
   'pictures.text.write': never

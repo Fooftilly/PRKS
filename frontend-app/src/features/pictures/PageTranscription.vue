@@ -41,8 +41,20 @@ const draft = computed(() => drafts.get(id.value))
 const missing = (page: PicturePage) => page.transcription_revision > (texts.get(page.asset_id)?.revision ?? 0)
 const text = computed(() => texts.get(id.value)?.text ?? '')
 
-const leave = useDetailEditLeave(null, () => [...drafts.values()].some((one) => one.text.trim() !== one.was), () => t('pictures.text.discard'))
-watch(drafts, leave.sync)
+/** Texts that were not saved, of pages that are gone now. */
+const orphans = ref<{ id: string; text: string }[]>([])
+const leave = useDetailEditLeave(null, () => orphans.value.length > 0 || [...drafts.values()].some((one) => one.text.trim() !== one.was), () => t('pictures.text.discard'))
+watch([drafts, orphans], leave.sync)
+watch(() => props.pages.map((page) => page.asset_id), (ids) => {
+  for (const [assetId, one] of drafts) {
+    if (ids.includes(assetId)) continue
+    drafts.delete(assetId)
+    if (one.text.trim() !== one.was) orphans.value.push({ id: assetId, text: one.text })
+  }
+})
+function forget(id: string): void {
+  orphans.value = orphans.value.filter((one) => one.id !== id)
+}
 
 // Reading
 
@@ -168,6 +180,11 @@ defineExpose({ write })
 <template>
   <section ref="root" class="page-text" :aria-labelledby="headingId">
     <h2 :id="headingId" class="page-text__heading">{{ t('pictures.text.title', { page: number }) }}</h2>
+    <div v-for="one in orphans" :key="one.id" class="page-text__clash" role="alert" data-transcription-orphan>
+      <p class="prks-status prks-status--danger">{{ t('pictures.text.pageGone') }}</p>
+      <blockquote class="page-text__other" dir="auto">{{ one.text }}</blockquote>
+      <PrksButton size="sm" variant="ghost" @click="forget(one.id)">{{ t('pictures.region.forget') }}</PrksButton>
+    </div>
     <form v-if="editable && draft" class="page-text__form" @submit.prevent="save">
       <label :for="fieldId" class="prks-sr-only">{{ t('pictures.text.title', { page: number }) }}</label>
       <textarea :id="fieldId" v-model="draft.text" class="prks-textarea page-text__field" rows="12" maxlength="100000" dir="auto" :aria-describedby="problem || clash ? problemId : undefined"></textarea>

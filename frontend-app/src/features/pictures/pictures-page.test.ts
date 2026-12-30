@@ -454,6 +454,17 @@ describe('the transcription', () => {
     expect(pane.get('[data-transcription]').text()).toBe('Theirs')
   })
 
+  it('keeps the text of a page that somebody deleted, until the user discards it', async () => {
+    const pane = await open([page('A'), page('B')])
+    await press(pane, '[data-write]')
+    await field(pane).setValue('Long work')
+    putPages(`W-${number}`, [page('B')])
+    await flushPromises()
+    expect([now(pane), pane.get('[data-transcription-orphan] blockquote').text()]).toEqual(['B', 'Long work'])
+    await press(pane, '[data-transcription-orphan] button')
+    expect(pane.find('[data-transcription-orphan]').exists()).toBe(false)
+  })
+
   it('asks before Cancel drops a text', async () => {
     const ask = vi.fn(async () => false)
     vi.stubGlobal('prksConfirmUnsavedRouteLeave', ask)
