@@ -1262,9 +1262,11 @@ function prksRepaintNoteNames(ctx, notes = ctx.getResource('workNotes')) {
 function prksRenderResearchNotes(ctx, work, markdown) {
     const linked = prksRenderResearchNotesLinks(markdown, prksPreviewResearchRefs(ctx, work),
         ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'), ctx.getResource('wikiNoteNames'));
+    const { editor } = ctx.getResource('workNotes') || {};
+    const locked = !!(editor && editor.codemirror && editor.codemirror.getOption('readOnly'));
     return window.prksRenderNoteMarkdown(linked, {
         source: markdown,
-        editable: !(typeof window.prksLibraryReadOnly === 'function' && window.prksLibraryReadOnly()),
+        editable: !locked && !(typeof window.prksLibraryReadOnly === 'function' && window.prksLibraryReadOnly()),
     });
 }
 

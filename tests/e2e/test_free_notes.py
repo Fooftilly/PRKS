@@ -187,18 +187,19 @@ class FreeNotesTests(unittest.TestCase):
     def test_the_text_of_a_note_deleted_elsewhere_can_only_be_read_and_copied(self):
         from backend.domain.notes import notes
 
-        _server, page, _context, (note_id,) = self.start(seeded=[('Tides', 'The *moon*')])
+        _server, page, _context, (note_id,) = self.start(seeded=[('Tides', 'The *moon*\n\n- [ ] Low tide')])
         self.open(page, note_id)
         page.locator('[data-prks-note-page] .editor-toolbar .bold').wait_for()
         self.library.command(lambda scope: notes.delete(scope, note_id))
         page.evaluate("() => window.dispatchEvent(new Event('focus'))")
         page.locator('.editor-preview-active em', has_text='moon').wait_for()
+        self.assertTrue(page.locator('.editor-preview-active input[type=checkbox]').is_disabled())
         self.assertFalse(page.locator('[data-prks-note-page] .editor-toolbar .bold').is_visible())
         self.assertFalse(page.locator(TITLE).is_editable())
         page.evaluate("() => { window.prksCopyTextToClipboard = async text => { window.copied = text; }; }")
         page.get_by_role('button', name='Copy text').click()
         page.get_by_role('button', name='Copied').wait_for()
-        self.assertEqual(page.evaluate('() => window.copied'), 'The *moon*')
+        self.assertEqual(page.evaluate('() => window.copied'), 'The *moon*\n\n- [ ] Low tide')
 
     def test_text_changed_on_two_devices_is_a_conflict_that_keeps_both(self):
         from backend.domain.notes import notes

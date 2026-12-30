@@ -243,4 +243,7 @@ class NoteLibraryTests(NoteTestCase):
                                 lambda scope: notes.create(scope, mine, {"title": "", "text": ""}))
         self.assertEqual(self.read(mine)["text"], "Secret words")
         self.assertEqual(self.ok("GET", f"/api/notes/{mine}/note-mentions")["notes"], [])
+        self.add("Beside", f"Local words [[note:{mine}]]")
+        self.assertEqual([row["excerpt"] for row in self.ok("GET", f"/api/notes/{mine}/note-mentions")["notes"]],
+                         [f"Local words [[note:{mine}]]"])
 
