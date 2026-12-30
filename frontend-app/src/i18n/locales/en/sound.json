@@ -40,5 +40,31 @@
   "markGone": "This mark was deleted in another window.",
   "markDeleted": "Deleted: {{name}}, {{time}}",
   "nowPlaying": "Now playing",
-  "stop": "Stop the recording"
+  "stop": "Stop the recording",
+  "transcript": {
+    "title": "Transcript",
+    "none": "No transcript yet. Add an SRT, VTT or text file to read and search what is said.",
+    "add": "Add transcript",
+    "addAnother": "Add another",
+    "replace": "Replace",
+    "delete": "Delete",
+    "choose": "Choose a transcript",
+    "find": "Find in transcript…",
+    "count_one": "{{count}} place",
+    "count_other": "{{count}} places",
+    "noHit": "The transcript has no such text.",
+    "playFrom": "Play from {{time}}",
+    "loading": "Opening the transcript…",
+    "notRead": "The transcript could not be opened.",
+    "saving": "Saving the transcript…",
+    "notSaved": "The transcript was not saved. Try again when PRKS is online.",
+    "notDeleted": "The transcript was not deleted. Try again when PRKS is online.",
+    "changed": "This transcript was changed in another window. Look at it and try again.",
+    "gone": "This transcript was deleted in another window.",
+    "deleted": "Deleted: {{name}}",
+    "wrongKind": "Choose an SRT, VTT or text file. Word and other files can be saved as text first.",
+    "badLetters": "PRKS cannot read the letters of this file. Save it as UTF-8 text and add it again.",
+    "empty": "This file has no text that PRKS can read as a transcript.",
+    "tooLong": "This file is too long for a transcript."
+  }
 }

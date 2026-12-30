@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import type { Recording, TimeMark } from '../../api/recordings'
+import type { Recording, TimeMark, TranscriptName } from '../../api/recordings'
 import type { ReadingPlace } from '../../api/generated/openapi'
 
 export interface WorkSound {
@@ -21,6 +21,15 @@ export function soundOfWork(work: Record<string, unknown>): WorkSound | null {
   if (recording) Object.assign(recording, read)
   else open.set(assetId, recording = reactive({ ...read }))
   return { assetId, recording, left: (work.reading_place as ReadingPlace | null | undefined) ?? null }
+}
+
+export function putTranscript(recording: Recording, one: TranscriptName): void {
+  const has = recording.transcripts.some(({ id }) => id === one.id)
+  recording.transcripts = has ? recording.transcripts.map((kept) => (kept.id === one.id ? one : kept)) : [...recording.transcripts, one]
+}
+
+export function dropTranscript(recording: Recording, id: string): void {
+  recording.transcripts = recording.transcripts.filter((one) => one.id !== id)
 }
 
 export function putMark(recording: Recording, mark: TimeMark): void {

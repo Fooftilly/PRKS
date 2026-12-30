@@ -6497,6 +6497,84 @@
       },
       "row_security": true
     },
+    "prks.transcripts": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "asset_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "cues",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "default": "1",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "transcripts_asset_fkey": "FOREIGN KEY (library_id, asset_id) REFERENCES prks.assets(library_id, id) ON DELETE CASCADE",
+        "transcripts_asset_id_not_null": "NOT NULL asset_id",
+        "transcripts_created_at_not_null": "NOT NULL created_at",
+        "transcripts_cues_check": "CHECK (jsonb_typeof(cues) = 'array'::text AND jsonb_array_length(cues) >= 1 AND jsonb_array_length(cues) <= 20000)",
+        "transcripts_cues_not_null": "NOT NULL cues",
+        "transcripts_id_check": "CHECK (id ~ '^TR-[0-9A-F]{32}$'::text)",
+        "transcripts_id_not_null": "NOT NULL id",
+        "transcripts_library_id_not_null": "NOT NULL library_id",
+        "transcripts_name_check": "CHECK (char_length(name) >= 1 AND char_length(name) <= 255 AND name = btrim(name) AND name !~ '[\\x01-\\x1f\\x7f]'::text)",
+        "transcripts_name_not_null": "NOT NULL name",
+        "transcripts_pkey": "PRIMARY KEY (id)",
+        "transcripts_revision_check": "CHECK (revision > 0)",
+        "transcripts_revision_not_null": "NOT NULL revision",
+        "transcripts_updated_at_not_null": "NOT NULL updated_at"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "transcripts_asset": "CREATE INDEX transcripts_asset ON prks.transcripts USING btree (library_id, asset_id, created_at)",
+        "transcripts_pkey": "CREATE UNIQUE INDEX transcripts_pkey ON prks.transcripts USING btree (id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
     "prks.users": {
       "columns": [
         {

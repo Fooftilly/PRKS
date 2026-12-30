@@ -1,4 +1,4 @@
-"""PDF text for search: ``text.extract`` and ``derived.asset_text`` (L-S-1 #637; §8.3, §12.1).
+"""The text of files for search: ``text.extract`` and ``derived.asset_text`` (L-S-1 #637; §8.3, §12.1).
 
 The text of a managed PDF Asset is extracted by a job, never in the
 request that stores the bytes, into ``derived.asset_text``, keyed by the
@@ -47,6 +47,12 @@ text and of the words its lines break: prefix matching needs the lexemes only, a
 a long PDF under the ``tsvector`` size limit. A text whose lexemes still
 exceed the limit is halved until they fit and is marked ``truncated``.
 ``phrases`` holds the words in their order, for the phrases of a query.
+
+**Transcripts.** The text of a sound file is the text of its transcripts
+(``prks.transcripts``, #2370), under the hash of the sound file. Its bytes do
+not change with a transcript, so every change of one queues the job
+(:func:`transcripts_changed`), and the job always reads them again
+(:func:`_index_transcripts`).
 """
 
 from __future__ import annotations
@@ -112,6 +118,11 @@ WHERE library_id = %(library_id)s AND asset_id = ANY(%(asset_ids)s::text[])
 """
 
 
+def transcripts_changed(scope: LibraryScope, asset_id: str) -> None:
+    """A transcript of the sound file was added, replaced or deleted: queue the job that reads them again."""
+    queue.enqueue_library_job(scope, KIND, {"asset_id": asset_id})
+
+
 def drop_assets(scope: LibraryScope, asset_ids: list[str]) -> None:
     """Delete the rows of Assets the caller has just deleted (after the delete, see the module docs)."""
     if asset_ids:
@@ -167,6 +178,35 @@ def write_text(scope: LibraryScope, asset_id: str, sha256: str, status: str, tex
     return True
 
 
+# FOR NO KEY UPDATE, not FOR SHARE: two jobs of one file wait for each other,
+# so the later one cannot read the transcripts first and write last.
+_LOCK_SOUND: LiteralString = """
+SELECT content_sha256 FROM prks.assets
+WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind = 'media_file'
+FOR NO KEY UPDATE
+"""
+_TRANSCRIPT_TEXT: LiteralString = """
+SELECT cue->>'text' AS text
+FROM prks.transcripts t, jsonb_array_elements(t.cues) WITH ORDINALITY AS c(cue, at)
+WHERE t.library_id = %(library_id)s AND t.asset_id = %(asset_id)s
+ORDER BY t.created_at, t.id COLLATE "C", c.at
+"""
+
+
+def _index_transcripts(scope: LibraryScope, asset_id: str, most: int) -> Optional[str]:
+    """Store the text of a sound file's transcripts, at most ``most`` characters; None for another file."""
+    asset = scope.execute(_LOCK_SOUND, {"asset_id": asset_id}).fetchone()
+    if asset is None:
+        return None
+    text = "\n".join(row["text"] for row in scope.execute(_TRANSCRIPT_TEXT, {"asset_id": asset_id}))
+    if not text:
+        drop_assets(scope, [asset_id])
+        return "empty"
+    scope.execute(_UPSERT, {"asset_id": asset_id, "sha256": asset["content_sha256"], "version": EXTRACTOR_VERSION,
+                            "status": "indexed", "truncated": len(text) > most, "pages": None, "text": text[:most]})
+    return "indexed"
+
+
 def extract_pdf(path: str) -> Extracted:
     """What the text index stores of the PDF at ``path`` (``backend.pdf.pdf_text.extract_pdf_bounded``)."""
     from backend.pdf.pdf_text import extract_pdf_bounded as extract
@@ -185,7 +225,9 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
     from backend.pdf.pdf_text import PDFTextExtractionError
 
     asset = run.library_command(Capability.EDIT_LIBRARY, lambda scope: _read_asset(scope, asset_id))
-    if asset is None or asset["done"] or not asset["storage_locator"] or not asset["content_sha256"]:
+    if asset is None:
+        return _read_transcripts(run, asset_id)
+    if asset["done"] or not asset["storage_locator"] or not asset["content_sha256"]:
         return None
     sha256 = str(asset["content_sha256"])
     key = StorageKey(NAMESPACE_ASSET_OBJECTS, str(asset["storage_locator"]))
@@ -213,6 +255,20 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
             continue
         return status if written else None
     raise RuntimeError("the extracted text does not fit a tsvector")
+
+
+def _read_transcripts(run: JobRun, asset_id: str) -> Optional[str]:
+    most = MAX_CHARS
+    for _ in range(MAX_HALVINGS + 1):
+        run.check()
+        try:
+            return run.library_command(
+                Capability.EDIT_LIBRARY, lambda scope, most=most: _index_transcripts(scope, asset_id, most))
+        except DatabaseError as exc:
+            if exc.sqlstate != _TOO_LONG:
+                raise
+            most //= 2
+    raise RuntimeError("the text of the transcripts does not fit a tsvector")
 
 
 def _read_asset(scope: LibraryScope, asset_id: str) -> Optional[dict[str, Any]]:
@@ -258,8 +314,8 @@ def without_text(scope: LibraryScope, asset_id: str) -> bool:
         "asset_id": asset_id, "version": EXTRACTOR_VERSION, "max_chars": MAX_CHARS}).fetchone() is not None
 
 
-# The Works whose primary managed PDF's current bytes, read by this
-# extractor version, hold every token as a prefix (``/api/search``'s any
+# The Works whose primary file is of one of ``kinds`` and whose text, read by
+# this extractor version, holds every token as a prefix (``/api/search``'s any
 # mode, through ``search_commands``), and every phrase.
 # ``doc`` keeps no positions, so a rank could not tell matches apart: they
 # come most recently updated first.
@@ -272,7 +328,7 @@ WITH q AS (
 phrase AS MATERIALIZED (
   SELECT prks.phrase_patterns(p) AS patterns FROM unnest(%(phrases)s::text[]) AS p
 )
-SELECT w.id AS work_id
+SELECT w.id AS work_id, a.kind
 FROM q, prks.works w
 JOIN prks.manifestations m
   ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.work_id = w.id
@@ -280,7 +336,7 @@ JOIN prks.assets a
   ON a.library_id = m.library_id AND a.id = m.primary_asset_id AND a.manifestation_id = m.id
 JOIN derived.asset_text t
   ON t.library_id = a.library_id AND t.asset_id = a.id AND t.content_sha256 = a.content_sha256
-WHERE w.library_id = %(library_id)s AND a.kind = 'managed_file' AND t.status = 'indexed'
+WHERE w.library_id = %(library_id)s AND a.kind = ANY(%(kinds)s::text[]) AND t.status = 'indexed'
   AND (t.extractor_version = %(version)s OR (t.extractor_version = 1 AND %(version)s = 2))
   AND t.doc @@ q.query
   AND NOT EXISTS (SELECT 1 FROM phrase WHERE NOT (t.phrases LIKE ANY (phrase.patterns)))
@@ -289,13 +345,18 @@ LIMIT %(limit)s
 """
 
 
-def pdf_text_work_ids(scope: LibraryScope, text: str, limit: Optional[int] = 2000) -> list[str]:
-    """Works whose PDF text matches the free-text query (every token as a prefix, every phrase)."""
+# What ``matches`` calls the text of a file of each kind.
+TEXT_FIELDS = {"managed_file": "pdf", "media_file": "transcript"}
+
+
+def file_text_matches(scope: LibraryScope, text: str, limit: Optional[int] = 2000,
+                      kinds: tuple[str, ...] = tuple(TEXT_FIELDS)) -> dict[str, str]:
+    """The Works whose file holds the free-text query (every token as a prefix, every phrase), each with its field."""
     from backend.domain.search.queries import parse_query
 
     query = parse_query(text)
     if not query.tokens:
-        return []
+        return {}
     rows = scope.execute(_PDF_TEXT_SQL, {"tokens": query.tokens, "phrases": query.phrases, "version": EXTRACTOR_VERSION,
-                                         "limit": None if limit is None else max(1, limit)})
-    return [str(row["work_id"]) for row in rows]
+                                         "kinds": list(kinds), "limit": None if limit is None else max(1, limit)})
+    return {str(row["work_id"]): TEXT_FIELDS[row["kind"]] for row in rows}

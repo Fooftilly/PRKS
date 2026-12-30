@@ -1,0 +1,154 @@
+import '../../../../frontend/js/research-links.js'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { reactive } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Recording, TranscriptCue, TranscriptName } from '../../api/recordings'
+import SoundTranscript from './SoundTranscript.vue'
+
+enableAutoUnmount(afterEach)
+
+const cues: TranscriptCue[] = [
+  { at_ms: 1000, end_ms: 2000, text: 'He first says twenty ships.' },
+  { at_ms: 5000, end_ms: null, text: 'Later Đorđe says thirty.' },
+  { at_ms: null, end_ms: null, text: 'The end.' },
+]
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
+const requests: { method: string; id: string; body: Record<string, unknown>; query: string }[] = []
+/** What the server holds, by id. */
+let held: Map<string, TranscriptName & { cues: TranscriptCue[] }>
+let refuse: (() => Response) | null
+
+beforeEach(() => {
+  requests.length = 0
+  refuse = null
+  held = new Map([['TR-A', { id: 'TR-A', name: 'talk.sr.srt', revision: 1, cues }]])
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    const [path, query = ''] = String(url).split('?')
+    const id = path!.split('/').pop()!
+    const method = init.method ?? 'GET'
+    const body = init.body ? JSON.parse(String(init.body)) : {}
+    requests.push({ method, id, body, query })
+    if (refuse) return refuse()
+    if (method === 'GET') return json(held.get(id))
+    if (method === 'DELETE') {
+      held.delete(id)
+      return json({ status: 'ok' })
+    }
+    const kept = { id, name: body.name, revision: Number(body.revision ?? 0) + 1 }
+    held.set(id, { ...kept, cues: body.cues })
+    return json(kept)
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+async function show(over: { found?: string[]; time?: number } = {}) {
+  const recording = reactive({ transcripts: [...held.values()].map(({ id, name, revision }) => ({ id, name, revision })) }) as unknown as Recording
+  const wrapper = mount(SoundTranscript, { attachTo: document.body, props: { assetId: 'AS-1', recording, time: 0, ...over } })
+  await flushPromises()
+  return wrapper
+}
+type Page = Awaited<ReturnType<typeof show>>
+const texts = (page: Page) => page.findAll('.sound-transcript__text').map((row) => row.text())
+const press = async (page: Page, label: string) => {
+  await page.findAll('button').find((one) => one.text() === label)!.trigger('click')
+  await flushPromises()
+}
+async function pick(page: Page, name: string, content: string) {
+  const picker = page.get('input[type="file"]').element as HTMLInputElement
+  Object.defineProperty(picker, 'files', { configurable: true, value: [new File([content], name)] })
+  picker.dispatchEvent(new Event('change'))
+  await vi.waitFor(() => expect(page.findAll('[aria-busy="true"]')).toHaveLength(0))
+  await new Promise((done) => setTimeout(done, 5))
+  await flushPromises()
+}
+
+describe('the transcript of a recording', () => {
+  it('shows what is said, marks the present part and plays from another one', async () => {
+    const page = await show({ time: 5.2 })
+    expect(texts(page)).toEqual(cues.map((cue) => cue.text))
+    expect(page.get('.sound-transcript__list').attributes('lang')).toBe('sr')
+    expect(page.get('[aria-current="true"]').text()).toContain('thirty')
+    await page.get('[aria-label="Play from 0:01"]').trigger('click')
+    await page.findAll('.sound-transcript__text')[1]!.trigger('click')
+    await page.findAll('.sound-transcript__text')[2]!.trigger('click')
+    expect(page.emitted('play')).toEqual([[1], [5]])
+    await page.setProps({ time: 2 })
+    expect(page.get('[aria-current="true"]').text()).toContain('twenty')
+  })
+
+  it('finds in the text and marks what it found', async () => {
+    const page = await show()
+    const find = page.get('input[type="search"]')
+    await find.setValue('djordje')
+    expect(texts(page)).toEqual(['Later Đorđe says thirty.'])
+    expect(page.get('mark').text()).toBe('Đorđe')
+    expect(page.text()).toContain('1 place')
+    await find.setValue('forty')
+    expect(page.text()).toContain('The transcript has no such text.')
+    await find.setValue('')
+    expect(texts(page)).toHaveLength(3)
+  })
+
+  it('opens at the first text of the search that it holds', async () => {
+    const page = await show({ found: ['twenty thirty', 'thirty', 'twenty'] })
+    expect((page.get('input[type="search"]').element as HTMLInputElement).value).toBe('thirty')
+    expect(texts(page)).toEqual(['Later Đorđe says thirty.'])
+  })
+
+  it('adds a file and shows it', async () => {
+    held.clear()
+    const page = await show()
+    expect(page.text()).toContain('No transcript yet.')
+    await pick(page, 'talk.en.vtt', 'WEBVTT\n\n00:01.000 --> 00:02.000\nHello')
+    expect(requests).toHaveLength(1)
+    expect(requests[0]).toMatchObject({ method: 'PUT', body: { name: 'talk.en.vtt', revision: null, cues: [{ at_ms: 1000, end_ms: 2000, text: 'Hello' }] } })
+    expect(requests[0]!.id).toMatch(/^TR-[0-9A-F]{32}$/)
+    expect(texts(page)).toEqual(['Hello'])
+    expect(document.activeElement?.textContent).toContain('Add another')
+  })
+
+  it('tells why it did not take a file, and sends nothing', async () => {
+    const page = await show()
+    await pick(page, 'talk.docx', 'x')
+    expect(page.get('[role="alert"]').text()).toContain('Choose an SRT, VTT or text file.')
+    expect(requests.map(({ method }) => method)).toEqual(['GET'])
+  })
+
+  it('replaces the shown one, and not one that somebody else changed', async () => {
+    const page = await show()
+    await press(page, 'Replace')
+    await pick(page, 'new.srt', '00:00:01,000 --> 00:00:02,000\nNew')
+    expect(requests.at(-1)).toMatchObject({ method: 'PUT', id: 'TR-A', body: { revision: 1 } })
+    expect(texts(page)).toEqual(['New'])
+    held.set('TR-A', { id: 'TR-A', name: 'theirs.srt', revision: 5, cues: [{ at_ms: 0, end_ms: null, text: 'Theirs' }] })
+    let first = true
+    refuse = () => (first ? (first = false, json({ error: 'x', code: 'TRANSCRIPT_CHANGED', transcript: { id: 'TR-A', name: 'theirs.srt', revision: 5 } }, 409)) : json(held.get('TR-A')))
+    await press(page, 'Replace')
+    await pick(page, 'mine.srt', '00:00:01,000 --> 00:00:02,000\nMine')
+    expect(page.get('[role="alert"]').text()).toContain('changed in another window')
+    expect(texts(page)).toEqual(['Theirs'])
+  })
+
+  it('deletes one, shows the next, and Undo brings it back under a new id', async () => {
+    held.set('TR-B', { id: 'TR-B', name: 'talk.en.srt', revision: 1, cues: [{ at_ms: 0, end_ms: null, text: 'English' }] })
+    const page = await show()
+    await press(page, 'Delete')
+    expect(requests.at(-2)).toMatchObject({ method: 'DELETE', id: 'TR-A', query: 'revision=1' })
+    expect(texts(page)).toEqual(['English'])
+    expect(document.activeElement?.textContent).toContain('Undo')
+    await press(page, 'Undo')
+    expect(requests.at(-1)).toMatchObject({ method: 'PUT', body: { name: 'talk.sr.srt', cues, revision: null } })
+    expect(requests.at(-1)!.id).not.toBe('TR-A')
+    expect(texts(page)).toEqual(cues.map((cue) => cue.text))
+    expect(page.findAll('option').map((one) => one.text())).toEqual(['talk.en.srt', 'talk.sr.srt'])
+  })
+
+  it('says that it could not be opened, and tries again', async () => {
+    refuse = () => { throw new TypeError('Failed to fetch') }
+    const page = await show()
+    expect(page.get('[role="alert"]').text()).toContain('could not be opened')
+    refuse = null
+    await press(page, 'Retry')
+    expect(texts(page)).toHaveLength(3)
+  })
+})

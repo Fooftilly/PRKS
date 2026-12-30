@@ -1,0 +1,276 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import {
+  deleteTranscript, newTranscriptId, readTranscript, saveTranscript, TranscriptChanged,
+  type Recording, type Transcript, type TranscriptCue, type TranscriptName,
+} from '../../api/recordings'
+import { requestFailureText } from '../../api/failure-text'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { newDomId } from '../../components/dom-id'
+import { t, type LiveText } from '../../i18n'
+import { nameMatches } from '../name-filter'
+import { clock } from '../places/place'
+import { matchParts } from '../search/result-matches'
+import { dropTranscript, putTranscript } from './recordings'
+import { cueAt, languageOf, readTranscriptFile, type TranscriptProblem } from './transcript-file'
+
+const props = defineProps<{
+  assetId: string
+  recording: Recording
+  /** Seconds. */
+  time: number
+  found?: readonly string[] | null
+}>()
+const emit = defineEmits<{ play: [time: number] }>()
+
+const PROBLEMS: Record<TranscriptProblem, LiveText> = {
+  kind: () => t('sound.transcript.wrongKind'),
+  letters: () => t('sound.transcript.badLetters'),
+  empty: () => t('sound.transcript.empty'),
+  long: () => t('sound.transcript.tooLong'),
+}
+
+const headingId = newDomId()
+const findId = newDomId()
+const root = ref<HTMLElement | null>(null)
+const list = ref<HTMLElement | null>(null)
+const picker = ref<HTMLInputElement | null>(null)
+
+const names = computed(() => props.recording.transcripts)
+const chosen = ref(names.value[0]?.id ?? '')
+const shown = computed(() => names.value.find(({ id }) => id === chosen.value) ?? names.value[0] ?? null)
+const read = shallowRef<Transcript | null>(null)
+const cues = computed(() => (read.value && read.value.id === shown.value?.id ? read.value.cues : []))
+const lang = computed(() => languageOf(shown.value?.name ?? ''))
+
+const query = ref('')
+/** Texts of the search that wait for the transcript. */
+let wanted = props.found ?? null
+const busy = ref(false)
+const problem = ref<LiveText | null>(null)
+const notRead = ref<LiveText | null>(null)
+const deleted = ref<Transcript | null>(null)
+
+// -- reading ----------------------------------------------------------------------------
+
+let reading = new AbortController()
+async function open(): Promise<void> {
+  reading.abort()
+  notRead.value = null
+  const wants = shown.value
+  if (!wants || (read.value?.id === wants.id && read.value.revision === wants.revision)) return
+  const { signal } = reading = new AbortController()
+  try {
+    const answer = await readTranscript(props.assetId, wants.id, signal)
+    if (signal.aborted) return
+    read.value = answer
+    query.value = wanted?.find((text) => answer.cues.some((cue) => nameMatches(cue.text, text))) ?? query.value
+    wanted = null
+  } catch (error) {
+    if (!signal.aborted) notRead.value = requestFailureText(error, () => t('sound.transcript.notRead'))
+  }
+}
+watch(() => `${shown.value?.id} ${shown.value?.revision}`, () => { void open() }, { immediate: true })
+onBeforeUnmount(() => reading.abort())
+
+// -- the list ---------------------------------------------------------------------------
+
+const search = computed(() => query.value.trim())
+const rows = computed(() => cues.value
+  .map((cue, at) => ({ cue, at }))
+  .filter(({ cue }) => !search.value || nameMatches(cue.text, search.value)))
+const now = computed(() => cueAt(cues.value, props.time))
+
+const rowOf = (at: number) => list.value?.querySelector<HTMLElement>(`[data-cue="${at}"]`) ?? null
+function inView(row: HTMLElement): boolean {
+  const [box, own] = [list.value!.getBoundingClientRect(), row.getBoundingClientRect()]
+  return own.bottom > box.top && own.top < box.bottom
+}
+/** Scrolls the list only, and not the page. */
+function showRow(at: number): void {
+  const row = rowOf(at)
+  if (!row) return
+  const [box, own] = [list.value!.getBoundingClientRect(), row.getBoundingClientRect()]
+  list.value!.scrollTop += own.top - box.top - (box.height - own.height) / 2
+}
+// The list follows the sound until the user scrolls the present part out of sight.
+watch(now, (at, before) => {
+  const row = rowOf(before)
+  if (before < 0 || (row && inView(row))) void nextTick(() => showRow(at))
+})
+watch([read, search], () => {
+  if (!search.value) void nextTick(() => showRow(now.value))
+}, { flush: 'post' })
+
+function play(cue: TranscriptCue): void {
+  if (cue.at_ms != null && !window.getSelection()?.toString()) emit('play', cue.at_ms / 1000)
+}
+
+// -- changes ----------------------------------------------------------------------------
+
+async function focus(selector: string): Promise<void> {
+  await nextTick()
+  root.value?.querySelector<HTMLElement>(selector)?.focus()
+}
+
+/** One change at a time. False when it was not kept, and `problem` tells why. */
+async function change(id: string, run: () => Promise<void>, failed: LiveText): Promise<boolean> {
+  busy.value = true
+  problem.value = null
+  try {
+    await run()
+    return true
+  } catch (error) {
+    if (error instanceof TranscriptChanged) {
+      if (error.now) putTranscript(props.recording, error.now)
+      else dropTranscript(props.recording, id)
+      problem.value = error.now ? () => t('sound.transcript.changed') : () => t('sound.transcript.gone')
+    } else problem.value = requestFailureText(error, failed)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function keep(id: string, name: string, added: readonly TranscriptCue[], revision: number | null): Promise<boolean> {
+  return change(id, async () => {
+    const kept = await saveTranscript(props.assetId, { id, name, cues: added, revision })
+    read.value = { ...kept, cues: [...added] }
+    putTranscript(props.recording, kept)
+    chosen.value = kept.id
+    query.value = ''
+  }, () => t('sound.transcript.notSaved'))
+}
+
+/** The transcript that the chosen file replaces. Null: it is a new one. */
+let replaced: TranscriptName | null = null
+function choose(instead: TranscriptName | null): void {
+  replaced = instead
+  picker.value?.click()
+}
+async function picked(): Promise<void> {
+  const file = picker.value?.files?.[0]
+  if (!file || busy.value) return
+  const instead = replaced
+  problem.value = null
+  const added = await readTranscriptFile(file)
+  picker.value!.value = ''
+  if (typeof added === 'string') {
+    problem.value = PROBLEMS[added]
+    return
+  }
+  deleted.value = null
+  if (await keep(instead?.id ?? newTranscriptId(), file.name.trim().slice(-255), added, instead?.revision ?? null)) {
+    void focus('[data-transcript-add]')
+  }
+}
+
+async function remove(): Promise<void> {
+  const gone = read.value
+  if (!gone || gone.id !== shown.value?.id) return
+  if (!(await change(gone.id, async () => {
+    await deleteTranscript(props.assetId, shown.value!)
+    // An old request for the deleted transcript must not reach the one that Undo makes.
+    deleted.value = { ...gone, id: newTranscriptId() }
+    dropTranscript(props.recording, gone.id)
+  }, () => t('sound.transcript.notDeleted')))) return
+  void focus('[data-transcript-undo]')
+}
+
+async function undo(): Promise<void> {
+  const { id, name, cues: said } = deleted.value!
+  if (!(await keep(id, name, said, null))) return
+  deleted.value = null
+  void focus('[data-transcript-add]')
+}
+</script>
+
+<template>
+  <section ref="root" class="sound-transcript" :aria-labelledby="headingId" data-prks-role="sound-transcript">
+    <div class="sound-transcript__head">
+      <h2 :id="headingId" class="sound-transcript__heading">{{ t('sound.transcript.title') }}</h2>
+      <select v-if="names.length > 1" class="prks-select sound-transcript__choice" :aria-label="t('sound.transcript.choose')" :value="shown?.id" @change="chosen = ($event.target as HTMLSelectElement).value">
+        <option v-for="one in names" :key="one.id" :value="one.id">{{ one.name }}</option>
+      </select>
+      <span v-else-if="shown" class="meta-row sound-transcript__name" dir="auto">{{ shown.name }}</span>
+      <PrksNameFilter v-if="cues.length" v-model="query" class="sound-transcript__find" :input-id="findId" :label="t('sound.transcript.find')" :placeholder="t('sound.transcript.find')" />
+    </div>
+    <p v-if="!names.length && !deleted" class="meta-row">{{ t('sound.transcript.none') }}</p>
+    <p v-if="notRead" class="prks-status prks-status--danger sound-transcript__line" role="alert">
+      {{ notRead() }}
+      <PrksButton size="sm" @click="open">{{ t('common.action.retry') }}</PrksButton>
+    </p>
+    <p v-else-if="shown && !cues.length" class="meta-row" role="status">{{ t('sound.transcript.loading') }}</p>
+    <p v-if="search && cues.length" class="meta-row" role="status">{{ rows.length ? t('sound.transcript.count', { count: rows.length }) : t('sound.transcript.noHit') }}</p>
+    <div v-if="rows.length" ref="list" class="sound-transcript__list" role="region" tabindex="0" :aria-label="shown?.name" :lang="lang">
+      <div v-for="{ cue, at } in rows" :key="at" :data-cue="at" class="sound-transcript__row" :class="{ 'sound-transcript__row--now': at === now }" :aria-current="at === now ? 'true' : undefined">
+        <button v-if="cue.at_ms != null" type="button" class="sound-transcript__time" :aria-label="t('sound.transcript.playFrom', { time: clock(cue.at_ms / 1000) })" @click="emit('play', cue.at_ms / 1000)">{{ clock(cue.at_ms / 1000) }}</button>
+        <p class="sound-transcript__text" :class="{ 'sound-transcript__text--plays': cue.at_ms != null }" dir="auto" @click="play(cue)">
+          <template v-for="(part, index) in search ? matchParts(cue.text, search) : [{ text: cue.text, hit: false }]" :key="index"><mark v-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
+        </p>
+      </div>
+    </div>
+    <p v-if="deleted" class="sound-transcript__line" data-prks-edit>
+      <span role="status">{{ t('sound.transcript.deleted', { name: deleted.name }) }}</span>
+      <PrksButton size="sm" variant="ghost" data-transcript-undo :busy="busy" @click="undo">{{ t('undo.action') }}</PrksButton>
+    </p>
+    <p v-if="problem" class="prks-status prks-status--danger" role="alert">{{ problem() }}</p>
+    <div class="sound-transcript__actions" data-prks-edit>
+      <PrksButton size="sm" icon="plus" data-transcript-add :busy="busy" @click="choose(null)">{{ names.length ? t('sound.transcript.addAnother') : t('sound.transcript.add') }}</PrksButton>
+      <template v-if="shown">
+        <PrksButton size="sm" variant="ghost" :disabled="busy" @click="choose(shown)">{{ t('sound.transcript.replace') }}</PrksButton>
+        <PrksButton size="sm" variant="ghost" :disabled="busy || !cues.length" @click="remove">{{ t('sound.transcript.delete') }}</PrksButton>
+      </template>
+      <span v-if="busy" class="prks-sr-only" role="status">{{ t('sound.transcript.saving') }}</span>
+      <input ref="picker" class="hidden" type="file" accept=".srt,.vtt,.txt,.md,text/plain,text/vtt" :aria-label="t('sound.transcript.add')" @change="picked">
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.sound-transcript { display: flex; flex-direction: column; gap: var(--space-sm); }
+.sound-transcript__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.sound-transcript__heading { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.sound-transcript__name { min-width: 0; overflow-wrap: anywhere; }
+.sound-transcript__choice { width: auto; max-width: 100%; }
+.sound-transcript__find { flex: 0 1 18rem; margin-inline-start: auto; }
+.sound-transcript__line, .sound-transcript__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.sound-transcript__line { font-size: var(--text-md); }
+.sound-transcript__list {
+  max-height: min(30rem, 60vh);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  font-size: var(--text-md);
+}
+.sound-transcript__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding: 0 var(--space-sm);
+  border-inline-start: 2px solid transparent;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2.5rem;
+}
+.sound-transcript__row--now { border-inline-start-color: var(--border-strong); background: var(--surface-selected); }
+.sound-transcript__time {
+  flex: none;
+  min-width: 4.5em;
+  padding: var(--space-sm) 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  cursor: pointer;
+}
+.sound-transcript__time:hover { text-decoration: underline; }
+.sound-transcript__text { flex: 1 1 auto; min-width: 0; margin: 0; padding: var(--space-sm) 0; overflow-wrap: anywhere; white-space: pre-line; }
+.sound-transcript__text--plays { cursor: pointer; }
+mark { background: var(--note-mark); color: var(--text-primary); }
+@media (any-pointer: coarse) {
+  .sound-transcript__time { min-height: 44px; }
+}
+</style>

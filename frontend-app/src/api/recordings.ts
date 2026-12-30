@@ -4,15 +4,27 @@ import type { components } from './generated/openapi'
 
 export type Recording = components['schemas']['Recording']
 export type TimeMark = components['schemas']['TimeMark']
+export type TranscriptName = components['schemas']['TranscriptName']
+export type TranscriptCue = components['schemas']['TranscriptCue']
+export type Transcript = components['schemas']['Transcript']
 
 const path = (assetId: string, tail: string) => `/api/assets/${encodeURIComponent(assetId)}/${tail}`
 
-export const newMarkId = (): string => `MK-${newRequestId().replace(/-/g, '').toUpperCase()}`
+const newId = (prefix: string) => `${prefix}-${newRequestId().replace(/-/g, '').toUpperCase()}`
+export const newMarkId = (): string => newId('MK')
+export const newTranscriptId = (): string => newId('TR')
 
 /** Another tab or member changed the mark first; `now` is what it is, or null when it is gone. */
 export class MarkChanged extends Error {
   constructor(readonly now: TimeMark | null) {
     super('The mark changed.')
+  }
+}
+
+/** The same for a transcript. */
+export class TranscriptChanged extends Error {
+  constructor(readonly now: TranscriptName | null) {
+    super('The transcript changed.')
   }
 }
 
@@ -25,6 +37,7 @@ async function change<T>(run: () => Promise<unknown>): Promise<T> {
     return await run() as T
   } catch (error) {
     if (error instanceof PrksApiError && error.code === 'MARK_CHANGED') throw new MarkChanged(error.detail as TimeMark | null)
+    if (error instanceof PrksApiError && error.code === 'TRANSCRIPT_CHANGED') throw new TranscriptChanged(error.detail as TranscriptName | null)
     throw error
   }
 }
@@ -52,4 +65,24 @@ export function saveMark(assetId: string, mark: { id: string; at_ms: number; nam
 
 export async function deleteMark(assetId: string, mark: TimeMark): Promise<void> {
   await change(() => prksApiRequest(path(assetId, `marks/${mark.id}`), { method: 'DELETE', query: { revision: String(mark.revision) }, readError: conflict }))
+}
+
+const transcriptNow = (payload: unknown) => (payload as { transcript?: TranscriptName | null } | null)?.transcript ?? null
+
+export function readTranscript(assetId: string, id: string, signal: AbortSignal): Promise<Transcript> {
+  return prksApiRequest(path(assetId, `transcripts/${encodeURIComponent(id)}`), { signal }) as Promise<Transcript>
+}
+
+/** `revision` is null for a new transcript. The same request can be sent again. */
+export function saveTranscript(
+  assetId: string, transcript: { id: string; name: string; cues: readonly TranscriptCue[]; revision: number | null },
+): Promise<TranscriptName> {
+  const { id, ...body } = transcript
+  return change(() => prksApiRequest(path(assetId, `transcripts/${id}`), { method: 'PUT', body: JSON.stringify(body), readError: transcriptNow }))
+}
+
+export async function deleteTranscript(assetId: string, { id, revision }: TranscriptName): Promise<void> {
+  await change(() => prksApiRequest(path(assetId, `transcripts/${encodeURIComponent(id)}`), {
+    method: 'DELETE', query: { revision: String(revision) }, readError: transcriptNow,
+  }))
 }

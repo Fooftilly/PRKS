@@ -10,6 +10,8 @@ defineProps<{
   surface: WorkMainSurfaceModel | null
   /** The place that a followed link names, for a video or a recording. */
   place?: SourcePlace | null
+  /** The texts that the search found in the transcript of a recording. */
+  found?: readonly string[] | null
 }>()
 </script>
 
@@ -36,5 +38,6 @@ defineProps<{
     :paper="surface.paper"
     :web-page="surface.webPage"
     :place="place"
+    :found="found"
   />
 </template>

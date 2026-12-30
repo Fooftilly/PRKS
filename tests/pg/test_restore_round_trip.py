@@ -171,7 +171,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
                      " %s::jsonb, 'pdf_text', %s, %s, 'Kept', 2 FROM prks.assets WHERE work_id = %s",
                      (passage_id, "Quoted\ntext", '[{"page_index":3,"rects":[[1,2,3,4]]},'
                       '{"page_index":4,"rects":[[1,2,3,4]]}]', annotation, corrects, first))
-        # A recording, measured, with a mark.
+        # A recording, measured, with a mark and a transcript.
         sound = b"ID3\x04" + b"\0" * 60
         talk = processing.upload(self.db, self.actor.context, self.objects, upload_key=uuid.uuid4().hex,
                                  filename="talk.mp3", body=io.BytesIO(sound), content_length=len(sound),
@@ -182,6 +182,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("INSERT INTO prks.time_marks (library_id, id, asset_id, at_ms, name, revision) "
                  "SELECT library_id, %s, id, 754000, 'The question', 2 FROM prks.assets WHERE work_id = %s",
                  ("MK-" + "1" * 32, recorded))
+        self.sql("INSERT INTO prks.transcripts (library_id, id, asset_id, name, cues, revision) "
+                 "SELECT library_id, %s, id, 'talk.sr.vtt', '[{\"at_ms\": 5, \"end_ms\": null, \"text\": \"Đorđe\"}]', 3 "
+                 "FROM prks.assets WHERE work_id = %s", ("TR-" + "1" * 32, recorded))
         # Processing: a ready item whose draft has roles and tags.
         data = b"%PDF-1.4\n% queued\n%%EOF\n"
         item = processing.upload(self.db, self.actor.context, self.objects, upload_key=uuid.uuid4().hex,

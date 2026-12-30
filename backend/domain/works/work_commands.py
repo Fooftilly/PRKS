@@ -90,7 +90,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     from backend.domain.organization import links
     from backend.domain.research import reindex
     from backend.domain.search import text as search_text
-    from backend.domain.works import lifecycle, metadata, notes, reading_places, recordings, wiki_links
+    from backend.domain.works import lifecycle, metadata, notes, reading_places, recordings, transcripts, wiki_links
 
     merged_from: list[str] = []
 
@@ -112,6 +112,8 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
         found["pdf_without_text"] = asset_id is not None and search_text.without_text(scope, asset_id)
         found["reading_place"] = None if asset_id is None else reading_places.place_of(scope, asset_id)
         found["recording"] = recordings.of_work(scope, found)
+        if found["recording"] is not None:
+            found["recording"]["transcripts"] = transcripts.names_of(scope, found["primary_asset_id"])
         refs = reindex.research_refs(scope, shown) or {"concepts": [], "arguments": [], "pending": False}
         return (found, links.tags_of(scope, links.WORK, shown), html_content,
                 annotation_store.work_annotations(scope, shown), refs,

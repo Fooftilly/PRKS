@@ -114,8 +114,8 @@ class SearchMatch(BaseModel):
     """A field that holds a word of the query."""
 
     field: Literal["journal", "tag", "subtitle", "publisher", "location", "year", "doi", "isbn", "abstract", "notes",
-                   "pdf", "copy_place"]
-    text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``notes`` and ``pdf``.")
+                   "pdf", "transcript", "copy_place"]
+    text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``notes``, ``pdf`` and ``transcript``.")
     alias: Optional[str] = Field(description="The aliases that hold a word, for a ``tag`` whose name does not hold it.")
 
 

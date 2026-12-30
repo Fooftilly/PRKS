@@ -141,7 +141,7 @@ class PdfBangTests(TextTestCase):
         for title in ("Newer", "Newest"):
             self.pdf_work(title, "ignored")
         self.run_jobs()
-        with mock.patch.object(search_commands, "PDF_TEXT_LIMIT", 1):
+        with mock.patch.object(search_commands, "FILE_TEXT_LIMIT", 1):
             for query, author in (("bat !a nagel", ""), ("bat", "nagel")):
                 with self.subTest(query=query):
                     rows = search_commands.search(self.db, self.ctx, q=query, filters=search_commands.Filters(author=author), any_mode=True)

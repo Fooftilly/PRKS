@@ -47,7 +47,7 @@ function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number
   const assetId = `AS-${++number}`
   const sound = soundOfWork({ recording: {
     url: `/api/assets/${assetId}/content?v=1`, format: 'mp3', content_type: 'audio/mpeg', byte_size: 48_234_496,
-    duration_ms: 3_012_000, bars: Array(100).fill(100), marks: [mark(), mark({ id: 'MK-B', at_ms: 1_120_000, name: 'The Danica' })], ...over,
+    duration_ms: 3_012_000, bars: Array(100).fill(100), marks: [mark(), mark({ id: 'MK-B', at_ms: 1_120_000, name: 'The Danica' })], transcripts: [], ...over,
   } })!
   return mount(WorkSoundPane, { attachTo: document.body, props: { workId: 'W-1', title: 'Interview', sound, dated: '2026-06-08', permission: '', place } })
 }

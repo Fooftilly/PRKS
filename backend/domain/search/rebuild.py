@@ -136,7 +136,7 @@ WHERE s.library_id = %(library_id)s
 
 # -- text ----------------------------------------------------------------------------------
 
-# The managed Assets after the cursor, and whether each lacks this
+# The PDFs and the sound files with a transcript after the cursor, and whether each lacks this
 # extractor's row for its current bytes.
 _ASSETS_AFTER: LiteralString = """
 SELECT a.id,
@@ -144,8 +144,9 @@ SELECT a.id,
                    WHERE t.library_id = a.library_id AND t.asset_id = a.id
                      AND """ + search_text.CURRENT_ROW + """) AS extract
 FROM prks.assets a
-WHERE a.library_id = %(library_id)s AND a.kind = 'managed_file'
-  AND a.storage_locator IS NOT NULL AND a.content_sha256 IS NOT NULL
+WHERE a.library_id = %(library_id)s AND a.storage_locator IS NOT NULL AND a.content_sha256 IS NOT NULL
+  AND (a.kind = 'managed_file' OR (a.kind = 'media_file' AND EXISTS (
+    SELECT 1 FROM prks.transcripts s WHERE s.library_id = a.library_id AND s.asset_id = a.id)))
   AND (%(after)s::text IS NULL OR a.id COLLATE "C" > %(after)s::text)
 ORDER BY a.id COLLATE "C"
 LIMIT %(batch)s

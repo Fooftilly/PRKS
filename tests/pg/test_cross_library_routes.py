@@ -371,6 +371,13 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         path={"asset_id": "@recording.asset", "mark_id": "@recording"}, body={"at_ms": 9, "name": "", "revision": 1}),
     "DELETE /api/assets/{asset_id}/marks/{mark_id}": Case(
         path={"asset_id": "@recording.asset", "mark_id": "@recording"}, query={"revision": "1"}),
+    "GET /api/assets/{asset_id}/transcripts/{transcript_id}": Case(
+        path={"asset_id": "@recording.asset", "transcript_id": "@recording.transcript"}, shows="@recording.name"),
+    "PUT /api/assets/{asset_id}/transcripts/{transcript_id}": Case(
+        path={"asset_id": "@recording.asset", "transcript_id": "@recording.transcript"},
+        body={"name": "talk.vtt", "cues": [{"at_ms": 9, "text": "Other"}], "revision": 1}),
+    "DELETE /api/assets/{asset_id}/transcripts/{transcript_id}": Case(
+        path={"asset_id": "@recording.asset", "transcript_id": "@recording.transcript"}, query={"revision": "1"}),
     "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
     # tests/pg/test_works_alike.py has the item whose bytes another Library's Work holds.
     "POST /api/works/alike": Case(body={"processing_item_id": "@item"}),
@@ -727,6 +734,12 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.asset_id": (404, "Recording not found"), "path.mark_id": (409, "MARK_CHANGED")},
     "DELETE /api/assets/{asset_id}/marks/{mark_id}": {
         "path.asset_id": (404, "Recording not found"), "path.mark_id": (200, "ok")},
+    "GET /api/assets/{asset_id}/transcripts/{transcript_id}": {
+        "path.asset_id": (404, "Transcript not found"), "path.transcript_id": (404, "Transcript not found")},
+    "PUT /api/assets/{asset_id}/transcripts/{transcript_id}": {
+        "path.asset_id": (404, "Recording not found"), "path.transcript_id": (409, "TRANSCRIPT_CHANGED")},
+    "DELETE /api/assets/{asset_id}/transcripts/{transcript_id}": {
+        "path.asset_id": (404, "Recording not found"), "path.transcript_id": (200, "ok")},
     "GET /api/backups/download": {"query.token": (404, "Backup is not available.")},
     "GET /api/bibtex/{work_id}": {"path.work_id": (200, None)},
     "GET /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},
@@ -1151,7 +1164,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
             made["id"] = self.upload_pdf(_SOUND + made["name"].encode(), "talk.mp3", "audio/mpeg")["id"]
 
     def _make_recording(self, side: str, made: dict[str, Any]) -> None:
-        """The mark of a new Work's sound file."""
+        """The mark of a new Work's sound file, which also has a transcript."""
         with self.on(side):
             work = self.create_pdf_work(made["name"], "", "talk.mp3", data=_SOUND + made["name"].encode(),
                                         content_type="audio/mpeg")["id"]
@@ -1159,6 +1172,9 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         made["id"] = generate("MK")
         self.ok(side, "PUT", f"/api/assets/{made['asset']}/marks/{made['id']}",
                 {"at_ms": 5, "name": made["name"], "revision": None})
+        made["transcript"] = generate("TR")
+        self.ok(side, "PUT", f"/api/assets/{made['asset']}/transcripts/{made['transcript']}",
+                {"name": "talk.srt", "cues": [{"at_ms": 5, "text": made["name"]}], "revision": None})
 
     def _make_cursor(self, side: str, made: dict[str, Any]) -> None:
         self.make(side, "item")

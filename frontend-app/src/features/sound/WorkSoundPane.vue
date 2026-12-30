@@ -15,6 +15,7 @@ import { play, player, RATES, seek, setRate, skip, toggle } from './player'
 import type { WorkSound } from './recordings'
 import SoundMarks from './SoundMarks.vue'
 import SoundShape from './SoundShape.vue'
+import SoundTranscript from './SoundTranscript.vue'
 import { useSoundOnScreen } from './visible'
 
 const props = defineProps<{
@@ -25,6 +26,8 @@ const props = defineProps<{
   permission: string
   /** Where a followed link starts the recording. */
   place?: SourcePlace | null
+  /** What the search found in the transcript: the first one that it holds is shown. */
+  found?: readonly string[] | null
 }>()
 
 const { assetId, recording } = props.sound
@@ -147,6 +150,7 @@ onBeforeUnmount(() => end.abort())
         </template>
       </div>
       <SoundMarks ref="marks" :asset-id="assetId" :recording="recording" :time="time" :length="length" @play="playFrom" />
+      <SoundTranscript :asset-id="assetId" :recording="recording" :time="time" :found="found" @play="playFrom" />
     </div>
   </div>
 </template>

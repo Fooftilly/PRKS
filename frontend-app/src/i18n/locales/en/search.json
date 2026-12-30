@@ -73,7 +73,8 @@
     "alias": "{{name}} (also {{alias}})",
     "abstract": "In the abstract",
     "notes": "In the Research Notes",
-    "pdf": "In the text of the PDF"
+    "pdf": "In the text of the PDF",
+    "transcript": "In the transcript"
   },
   "unsavable": "This search combination cannot be saved as a view.",
   "noMatch": {

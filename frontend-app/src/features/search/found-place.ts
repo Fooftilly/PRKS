@@ -3,10 +3,13 @@ import { serbianCyrillic, serbianLatin } from '../../serbian-script'
 import { PHRASE, textToFindIn } from './bangs'
 import type { SearchResultRow } from './types'
 
+export const FOUND_FIELDS = ['pdf', 'transcript', 'notes'] as const
+export type FoundField = (typeof FOUND_FIELDS)[number]
+
 /** Where the page of a file shows what the search found: the first of `texts` that this field holds. */
 export interface FoundPlace {
   readonly workId: string
-  readonly field: 'pdf' | 'notes'
+  readonly field: FoundField
   readonly texts: readonly string[]
 }
 
@@ -37,7 +40,7 @@ export function textsToFind(query: string): string[] {
 /** For the link of a result, as JSON. None when the title or another detail holds the words. */
 export function foundPlace(work: SearchResultRow, query: string): string | undefined {
   const matches = Array.isArray(work.matches) ? work.matches as SearchMatch[] : []
-  const field = matches.map((match) => match.field).find((name) => name === 'pdf' || name === 'notes')
+  const field = matches.map((match) => match.field).find((name): name is FoundField => (FOUND_FIELDS as readonly string[]).includes(name))
   const texts = field ? textsToFind(textToFindIn(query, field)) : []
   if (!field || !texts.length || typeof work.id !== 'string') return undefined
   return JSON.stringify({ workId: work.id, field, texts } satisfies FoundPlace)

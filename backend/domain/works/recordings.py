@@ -115,7 +115,8 @@ def _whole(value: Any, name: str, least: int, most: int) -> int:
     return value
 
 
-def _hold(scope: LibraryScope, asset_id: str) -> str:
+def hold(scope: LibraryScope, asset_id: str) -> str:
+    """Lock the Work of a sound file for a change of what belongs to the file; its id."""
     row = scope.execute(_LOCK_WORK_SQL, {"asset_id": asset_id}).fetchone()
     if row is None:
         raise NoSuchRecording
@@ -130,7 +131,7 @@ def measure(db: Database, ctx: RequestContext, asset_id: str, duration_ms: Any, 
     shape = None if bars is None else bytes(_whole(bar, "A bar", 0, 255) for bar in bars)
 
     def run(scope: LibraryScope) -> None:
-        work_id = _hold(scope, asset_id)
+        work_id = hold(scope, asset_id)
         scope.execute(_MEASURE_SQL, {"asset_id": asset_id, "duration_ms": length, "bars": shape})
         revisions.touch_works(scope, [work_id])
 
@@ -154,7 +155,7 @@ def put_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, at_
     base = None if revision is None else _whole(revision, "revision", 1, 2**53)
 
     def run(scope: LibraryScope) -> dict[str, Any]:
-        work_id = _hold(scope, asset_id)
+        work_id = hold(scope, asset_id)
         now = scope.execute(_MARK_SQL, values).fetchone()
         if now is not None and (now["at_ms"], now["name"]) == (values["at_ms"], values["name"]):
             return dict(now)
@@ -176,7 +177,7 @@ def delete_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, 
     """Delete the mark that is at ``revision``. One that is gone already changes nothing."""
 
     def run(scope: LibraryScope) -> None:
-        work_id = _hold(scope, asset_id)
+        work_id = hold(scope, asset_id)
         values = {"asset_id": asset_id, "mark_id": mark_id}
         now = scope.execute(_MARK_SQL, values).fetchone()
         if now is None:

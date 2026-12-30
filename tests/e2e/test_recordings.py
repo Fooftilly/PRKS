@@ -140,6 +140,44 @@ class RecordingTests(unittest.TestCase):
         page.evaluate("() => { prksNavigate('#/recent'); }")
         expect(page.locator(".project-card--work-card", has_text="Interview")).to_contain_text("Marija Horvat")
 
+    def test_a_transcript_is_added_followed_and_found_by_the_search(self):
+        page = self.page
+        self.add()
+        rows = [(at, f"Part {at} about the harbour.") for at in range(0, 600, 10)]
+        rows[30] = (300, "Then Đorđe counted the lighthouses.")
+        subtitles = "\n\n".join(f"{n}\n00:{at // 60:02}:{at % 60:02},000 --> 00:{at // 60:02}:{at % 60 + 9:02},000\n{text}"
+                                for n, (at, text) in enumerate(rows, 1))
+        transcript = page.get_by_role("region", name="Transcript", exact=True)
+        transcript.locator("input[type=file]").set_input_files(
+            {"name": "port.en.srt", "mimeType": "application/x-subrip", "buffer": subtitles.encode()})
+        words = transcript.get_by_role("region", name="port.en.srt")
+        words.get_by_text("Part 0 about").wait_for()
+        # The list follows the sound, and a click on what is said plays it.
+        transcript.get_by_role("button", name="Play from 0:10").click()
+        self.wait_past(10)
+        words.locator('[aria-current="true"]', has_text="Part 10 about").wait_for()
+        find = transcript.get_by_role("searchbox", name="Find in transcript…")
+        find.fill("djordje")
+        words.get_by_text("counted the lighthouses").click()
+        self.wait_past(300)
+        find.press("Escape")
+        wait_for_async(page, "() => { const box = document.querySelector('.sound-transcript__list');"
+                             " const now = box?.querySelector('[aria-current=true]')?.getBoundingClientRect();"
+                             " const own = box?.getBoundingClientRect();"
+                             " return !!now && now.top >= own.top && now.bottom <= own.bottom && box.scrollTop > 0 }")
+        self.play.click()
+        # The search finds it and opens the page at the same words.
+        wait_for_async(page, "async () => (await window.prksRequest('/api/search?any=1&q=lighthouses').then(r => r.json())).length === 1")
+        page.evaluate("() => { location.hash = '#/search?any=1&q=lighthouses' }")
+        page.get_by_text("In the transcript").wait_for()
+        page.locator(".work-card__link, .work-card a").first.click()
+        words.get_by_text("counted the lighthouses").wait_for()
+        self.assertEqual(find.input_value(), "lighthouses")
+        self.assertEqual(words.locator("[data-cue]").count(), 1)
+        transcript.get_by_role("button", name="Delete", exact=True).click()
+        transcript.get_by_role("button", name="Undo").click()
+        words.get_by_text("Part 0 about").wait_for()
+
     def test_the_sound_goes_on_while_the_user_writes_and_looks_around(self):
         from playwright.sync_api import expect
 

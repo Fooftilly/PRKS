@@ -26,7 +26,7 @@ from backend.domain.works.paper import PAPER
 if TYPE_CHECKING:
     from backend.domain.search.bangs import Clause
 
-PDF_TEXT_LIMIT = 2000
+FILE_TEXT_LIMIT = 2000
 
 
 def summaries(scope: LibraryScope, work_ids: List[str], *, with_folder: bool = True) -> List[dict]:
@@ -160,7 +160,7 @@ def _limited(scope: LibraryScope, q: str, limits: list[Clause], filters: Filters
 
 def _found(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bool,
            limited: Optional[set[str]] = None) -> List[dict]:
-    """The Works of a search. The PDF matches are cut to a number after ``limited`` and the filters, not before."""
+    """The Works of a search. The matches in files are cut to a number after ``limited`` and the filters, not before."""
     from backend.domain.search import text
 
     if not (tag or any_mode):
@@ -172,10 +172,10 @@ def _found(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bo
     if not q.strip():
         return rows
     existing = {str(row["id"]) for row in rows}
-    text_ids = text.pdf_text_work_ids(scope, q, PDF_TEXT_LIMIT if allowed is None and limited is None else None)
-    extra = [wid for wid in text_ids if wid not in existing and all(ids is None or wid in ids for ids in (allowed, limited))]
-    in_text = summaries(scope, extra[:PDF_TEXT_LIMIT])
-    return rows + [{**row, "matches": [{"field": "pdf", "text": None, "alias": None}]} for row in in_text]
+    fields = text.file_text_matches(scope, q, FILE_TEXT_LIMIT if allowed is None and limited is None else None)
+    extra = [wid for wid in fields if wid not in existing and all(ids is None or wid in ids for ids in (allowed, limited))]
+    in_text = summaries(scope, extra[:FILE_TEXT_LIMIT])
+    return rows + [{**row, "matches": [{"field": fields[row["id"]], "text": None, "alias": None}]} for row in in_text]
 
 
 def search(db: Database, ctx: RequestContext, *, q: str = "", tag: str = "", filters: Filters = Filters(),
@@ -185,7 +185,7 @@ def search(db: Database, ctx: RequestContext, *, q: str = "", tag: str = "", fil
     ``tag`` selects the Tag filter, narrowed by ``filters``. Otherwise
     ``any_mode`` ORs one term (``q``, else the author, else the publisher)
     across the keyword, author, publisher and place matches, and adds the
-    Works whose PDF text matches ``q`` (after the filters); without it, ``q``
+    Works whose PDF or transcript matches ``q`` (after the filters); without it, ``q``
     is the keyword search ANDed with the filters.
     Each row's ``matches`` names the fields that hold a word of ``q``, besides
     the title and the credits.

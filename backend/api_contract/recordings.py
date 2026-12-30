@@ -20,6 +20,30 @@ class TimeMark(BaseModel):
     revision: int = Field(..., ge=1)
 
 
+class TranscriptName(BaseModel):
+    """A transcript of a recording without its text."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str = Field(..., description="The name of the added file, which can end in a language: `talk.sr.vtt`.")
+    revision: int = Field(..., ge=1)
+
+
+class TranscriptCue(BaseModel):
+    """What is said in one part of a recording."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    at_ms: Optional[int] = Field(None, ge=0, description="Null where the added file has no time.")
+    end_ms: Optional[int] = Field(None, ge=0)
+    text: str = Field(..., min_length=1)
+
+
+class Transcript(TranscriptName):
+    cues: list[TranscriptCue] = Field(description="In the order of their times.")
+
+
 class Recording(BaseModel):
     """The sound file of a Work, and what PRKS knows of it."""
 
@@ -33,6 +57,7 @@ class Recording(BaseModel):
     bars: Optional[list[int]] = Field(
         description="The loudness of equal parts of the recording, 0 to 255 each. Null when no browser could read it.")
     marks: list[TimeMark] = Field(description="In the order of their times.")
+    transcripts: list[TranscriptName] = Field(description="The first added comes first.")
 
 
 class RecordingMeasureRequest(BaseModel):
@@ -64,3 +89,21 @@ class TimeMarkConflict(BaseModel):
     error: str
     code: Literal["MARK_CHANGED", "TOO_MANY_MARKS"]
     mark: Optional[TimeMark]
+
+
+class TranscriptRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(..., min_length=1, max_length=255)
+    cues: list[TranscriptCue] = Field(..., min_length=1, max_length=20000)
+    revision: Optional[int] = Field(None, ge=1, description="The revision to replace; null for a new transcript.")
+
+
+class TranscriptConflict(BaseModel):
+    """Not kept. After ``TRANSCRIPT_CHANGED``, ``transcript`` is what it is now, or null when it is gone."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    error: str
+    code: Literal["TRANSCRIPT_CHANGED", "TOO_MANY_TRANSCRIPTS"]
+    transcript: Optional[TranscriptName]
