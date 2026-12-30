@@ -119,6 +119,29 @@ export interface PrksAnnotationEvent {
     committed: boolean;
 }
 
+/** The comments beside the pages, in pixels from the upper left corner of the page area. */
+export interface PrksCommentPlaces {
+    places: readonly {
+        annotation: PrksAnnotation;
+        /** The first line that the annotation marks. */
+        top: number;
+        bottom: number;
+        /** Where all that the annotation marks ends. */
+        end: number;
+        right: number;
+        /** Where the line gets to the margin. No two lines lie on each other. */
+        lane: number;
+        /** The way of the line over the pages. */
+        path: string;
+        /** The dark form of the annotation's color. */
+        ink: string;
+    }[];
+    /** The selected annotation, or ''. */
+    selectedId: string;
+    /** 1-based. */
+    currentPage: number;
+}
+
 export interface PrksPdfViewerHandle {
     destroy(): void;
     /**
@@ -175,6 +198,16 @@ export interface PrksPdfViewerHandle {
     deleteAnnotation(annotationId: string): Promise<void>;
     selectAnnotation(annotationId: string): void;
     deselectAnnotation(): void;
+    /**
+     * Tells where the comments of the pages in view stand, now and in the same
+     * frame as each move of the pages. While somebody listens, thin lines lead
+     * from the marked text to the right edge.
+     */
+    onCommentPlaces(callback: (places: PrksCommentPlaces) => void): () => void;
+    /** The annotation whose comment is being written, or '': it has a place on every page and without a comment too. */
+    writeComment(id: string): void;
+    /** Moves the pages as a wheel does. */
+    scrollBy(dx: number, dy: number): void;
     onAnnotationEvent(callback: (event: PrksAnnotationEvent) => void): () => void;
     saveCopy(): Promise<ArrayBuffer>;
     /**

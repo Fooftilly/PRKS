@@ -48,7 +48,7 @@ from tests.e2e.fixtures import (
     seed_people_library,
     seed_positions_library,
 )
-from tests.e2e.harness import AppServer, PageCollector, open_app_page, require_chromium, wait_for_async
+from tests.e2e.harness import AppServer, PageCollector, open_app_page, require_chromium, wait_for_async, unlink_person
 from tests.e2e.pdf_readiness import _PDF_MARKUP_TOOLS_AVAILABLE_JS, _wait_pdf_markup_tools_settled
 from tests.e2e.postgres_identity import OWNER_LOGIN, PASSWORD, add_virtual_authenticator
 from tests.e2e.test_app import (
@@ -692,7 +692,7 @@ class OfflineFoundationTests(unittest.TestCase):
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_entity_cached(page, "work", work_a)
         _open_details_drawer_if_tiled(page)
-        page.locator("#panel-content button", has_text="Manage tags").click()
+        page.locator("#panel-content").get_by_role("button", name="Add tag", exact=True).click()
         page.wait_for_function(
             "() => { const i = document.getElementById('work-tag-search'); return i && !i.disabled; }",
             timeout=15000,
@@ -6010,15 +6010,7 @@ class OfflineArgumentCoherenceTests(unittest.TestCase):
         before = _domain_generation(page, "arguments")
         _open_work_from_home(page, WORK_A_TITLE)
         _open_details_drawer_if_tiled(page)
-        # The per-role unlink control only renders in the editable people mode.
-        page.locator("#panel-content button", has_text="Manage relationships").click()
-        unlink = page.locator(
-            '.work-linked-persons__unlink[data-role-type="Author"][data-person-id="%s"]' % person
-        )
-        unlink.wait_for(timeout=15000)
-        unlink.click()
-        page.locator("#prks-modal-confirm:not(.hidden)").wait_for(timeout=15000)
-        page.locator("#prks-modal-confirm-ok").click()
+        unlink_person(page, person, "Author")
         self._assert_arguments_invalidated(page, server, before)
 
     def _save_person_profile(self, page, person_id, field, value):
@@ -6668,8 +6660,7 @@ class OfflinePeopleMutationTests(unittest.TestCase):
             self.assertFalse(btn.is_disabled(), "creating a Person no longer needs a server")
             btn.click()
             page.locator("#person-modal:not(.hidden)").wait_for()
-            page.locator("#person-lname").fill("Offline")
-            page.locator("#person-fname").fill("Created")
+            page.locator("#person-name").fill("Created Offline")
             page.locator("#save-person-btn").click()
 
             # One durable operation, and no direct write of any kind.
@@ -7091,7 +7082,7 @@ class OfflinePeopleCoherenceTests(unittest.TestCase):
         person_a = server.ids["person_a"]
         person_b = server.ids["person_b"]
 
-        # Non-Author link, through the Manage relationships panel.
+        # Non-Author link, from the People card of Details.
         self._cache_people(page, server)
         self._cache_person_groups(page, server)
         before = _domain_generation(page, "people")
@@ -7099,7 +7090,6 @@ class OfflinePeopleCoherenceTests(unittest.TestCase):
         before_arguments = _domain_generation(page, "arguments")
         _open_work_from_home(page, WORK_A_TITLE)
         _open_details_drawer_if_tiled(page)
-        page.locator("#panel-content button", has_text="Manage relationships").click()
         page.locator(".work-link-person-btn").click()
         page.wait_for_selector("#role-modal:not(.hidden)")
         # The role segmented control is mounted when the modal opens, so pick
@@ -7150,14 +7140,7 @@ class OfflinePeopleCoherenceTests(unittest.TestCase):
         before_arguments = _domain_generation(page, "arguments")
         _open_work_from_home(page, WORK_A_TITLE)
         _open_details_drawer_if_tiled(page)
-        page.locator("#panel-content button", has_text="Manage relationships").click()
-        unlink = page.locator(
-            '.work-linked-persons__unlink[data-role-type="Author"][data-person-id="%s"]' % person_a
-        )
-        unlink.wait_for(timeout=15000)
-        unlink.click()
-        page.locator("#prks-modal-confirm:not(.hidden)").wait_for(timeout=15000)
-        page.locator("#prks-modal-confirm-ok").click()
+        unlink_person(page, person_a, "Author")
         self._assert_people_invalidated(page, server, before)
         self._assert_person_groups_invalidated(page, server, before_groups)
         page.wait_for_function(

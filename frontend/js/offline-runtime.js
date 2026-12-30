@@ -1949,7 +1949,8 @@
                         result.canonical_name || '';
                     links.push({
                         person_id: result.person_id, role_type: result.role_type,
-                        order_index: previous ? previous.order_index : null,
+                        order_index: Number.isSafeInteger(result.order_index) ? result.order_index
+                            : (previous ? previous.order_index : null),
                         canonical_name: canonical,
                         first_name: (previous || result).first_name || '',
                         last_name: (previous || result).last_name || '',
@@ -2722,8 +2723,7 @@
                     value = String(person[field] == null ? '' : person[field]);
                     ackRevision = revisions[field];
                 } else if (person && revisions) {
-                    const next = Object.assign({}, person, {
-                        [field]: value,
+                    const next = Object.assign({}, root.prksWithPersonField(person, field, value), {
                         field_revisions: Object.assign({}, revisions, { [field]: ackRevision }),
                     });
                     if (!await cachePatchedEntity('person', id, next, token, snapshot)) return false;
@@ -2734,7 +2734,7 @@
                         if (typeof root.prksIsPeopleIndexShape === 'function' &&
                             !root.prksIsPeopleIndexShape(rows)) return UNSTATED_PATCH;
                         if (!rows.some(row => row && row.id === id)) return null;
-                        return rows.map(row => (row && row.id === id ? Object.assign({}, row, { [field]: value }) : row));
+                        return rows.map(row => (row && row.id === id ? root.prksWithPersonField(row, field, value) : row));
                     })) return false;
                 /* A cached Group detail embeds WHOLE People index rows, so ANY
                  * profile field stales it -- this reconciler patches the People
@@ -2752,6 +2752,33 @@
                     markFoldersChanged();
                 }
                 return true;
+            }
+
+            /**
+             * A portrait the server stored or took away. The answer has no
+             * field revisions, and the change moved the one of `image_url`, so
+             * the detail is read again and only the list row is patched, over a
+             * list read before the change was sent.
+             * @param {{ readonly id: string, readonly image_url?: string | null, readonly portrait?: string | null }} person
+             * @param {PrksServerRead | null} [sent] prksOfflineReadMark() taken before the request
+             */
+            async function reconcilePersonPortrait(person, sent) {
+                if (!store || !await store.isAvailable()) return false;
+                const cached = await store.getList(PEOPLE_LIST_KEY).catch(function () { return null; });
+                if (cached && isRows(cached.value)) {
+                    const token = advanceDomainGeneration(DOMAIN_PEOPLE);
+                    const cutoff = sent ? sent.cacheStart : null;
+                    const before = isSafeInteger(cached.readClock) && isSafeInteger(cutoff) && cached.readClock < cutoff;
+                    const held = cached.value.find(row => row && row.id === person.id);
+                    const shown = !!held && held.image_url === person.image_url && held.portrait === person.portrait;
+                    const rows = cached.value.map(row => (row && row.id === person.id
+                        ? Object.assign({}, row, { image_url: person.image_url, portrait: person.portrait }) : row));
+                    if (held && !before && !shown) {
+                        if (!await dropUnprovenList(PEOPLE_LIST_KEY)) return false;
+                    } else if (!await cachePatchedList(PEOPLE_LIST_KEY, rows, DOMAIN_PEOPLE, token, cached)) return false;
+                }
+                markPersonGroupsChanged();
+                return dropStaleEntities([['person', person.id]]);
             }
 
             /**
@@ -4461,6 +4488,63 @@
             }
 
             /**
+             * A Tag's new name or colour. The answer names the Works and
+             * Folders whose cached copies show the old one.
+             *
+             * An alias change moves no field revision, so aliases that differ
+             * are taken only over a catalogue read before the change.
+             * @param {PrksTagAck} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcileTagField(result, op) {
+                if (!store || !await store.isAvailable()) return false;
+                const id = result.tag_id;
+                const field = result.field;
+                const tag = result.tag;
+                if ((field !== 'name' && field !== 'color') || !isRecordOf(tag, id)) return false;
+                const cached = await store.getList(TAGS_LIST_KEY).catch(function () { return null; });
+                if (cached) {
+                    const token = advanceDomainGeneration(DOMAIN_TAGS);
+                    const rows = isRows(cached.value) ? cached.value : [];
+                    const held = rows.find(row => row && row.id === id);
+                    if (field === 'name' && held && !sameTexts(held.aliases, tag.aliases) &&
+                        !reconcileCore.readBefore(readOrderOf(cached), operationOrderOf(op))) {
+                        if (!await dropUnprovenList(TAGS_LIST_KEY)) return false;
+                        return settleTagField(result);
+                    }
+                    const next = rows.map(function (row) {
+                        const revisions = row && row.field_revisions && typeof row.field_revisions === 'object'
+                            ? /** @type {Record<string, unknown>} */ (row.field_revisions) : {};
+                        if (!row || row.id !== id || superseded(result.server_revision, revisions[field])) return row;
+                        return Object.assign({}, row, { [field]: tag[field] },
+                            field === 'name' ? { aliases: tag.aliases } : {},
+                            { field_revisions: Object.assign({ name: 0, color: 0 }, revisions,
+                                { [field]: result.server_revision }) });
+                    });
+                    if (!await cachePatchedList(TAGS_LIST_KEY, next, DOMAIN_TAGS, token, cached)) return false;
+                }
+                return settleTagField(result);
+            }
+
+            /** @param {unknown} held @param {unknown} sent */
+            function sameTexts(held, sent) {
+                const left = Array.isArray(held) ? held : [];
+                const right = Array.isArray(sent) ? sent : [];
+                return left.length === right.length && left.every(text => right.includes(text));
+            }
+
+            /** @param {PrksTagAck} result */
+            async function settleTagField(result) {
+                const works = isList(result.affected_work_ids) ? result.affected_work_ids : [];
+                const folders = isList(result.affected_folder_ids) ? result.affected_folder_ids : [];
+                const dropped = await dropStaleEntities([
+                    ...entityPairs('work', works), ...entityPairs('folder', folders)]);
+                if (works.length) markWorksBrowseChanged();
+                if (folders.length) markFoldersChanged();
+                return dropped;
+            }
+
+            /**
              * A Tag the server has destroyed.
              *
              * Its relationships went with it, so every Work or Folder that carried
@@ -5934,6 +6018,7 @@
                 ADD_FOLDER_TAG: folderTag,
                 REMOVE_FOLDER_TAG: folderTag,
                 CREATE_TAG: markTagsChanged,
+                SET_TAG_FIELD: markTagsChanged,
                 DELETE_TAG: markTagsChanged,
                 MERGE_TAG: markTagsChanged,
                 CREATE_PERSON: markPeopleChanged,
@@ -6048,10 +6133,12 @@
                 reconcileDeletedArgument,
                 reconcileDeletedConcept,
                 reconcileDeletedFolder,
+                reconcilePersonPortrait,
                 reconcileDeletedPerson,
                 reconcileDeletedPersonGroup,
                 reconcileDeletedPlaylist,
                 reconcileDeletedPosition,
+                reconcileTagField,
                 reconcileDeletedTag,
                 reconcileDeletedWork,
                 reconcileFolderField,
@@ -6333,10 +6420,12 @@
         const reconcileDeletedArgument = inAckUnit(scope => scope.reconcileDeletedArgument);
         const reconcileDeletedConcept = inAckUnit(scope => scope.reconcileDeletedConcept);
         const reconcileDeletedFolder = inAckUnit(scope => scope.reconcileDeletedFolder);
+        const reconcilePersonPortrait = inAckUnit(scope => scope.reconcilePersonPortrait);
         const reconcileDeletedPerson = inAckUnit(scope => scope.reconcileDeletedPerson);
         const reconcileDeletedPersonGroup = inAckUnit(scope => scope.reconcileDeletedPersonGroup);
         const reconcileDeletedPlaylist = inAckUnit(scope => scope.reconcileDeletedPlaylist);
         const reconcileDeletedPosition = inAckUnit(scope => scope.reconcileDeletedPosition);
+        const reconcileTagField = inAckUnit(scope => scope.reconcileTagField);
         const reconcileDeletedTag = inAckUnit(scope => scope.reconcileDeletedTag);
         const reconcileDeletedWork = inAckUnit(scope => scope.reconcileDeletedWork);
         const reconcileFolderField = inAckUnit(scope => scope.reconcileFolderField);
@@ -7068,6 +7157,7 @@
             reconcileArgumentTargets,
             reconcileDeletedArgument,
             reconcileCreatedTag,
+            reconcileTagField,
             reconcileDeletedTag,
             reconcileMergedTag,
             reconcileCreatedWork,
@@ -7084,6 +7174,7 @@
             resolveMergeAttempt,
             reconcileCreatedPerson,
             reconcilePersonField,
+            reconcilePersonPortrait,
             reconcileDeletedPerson,
             /** @param {PrksMergeRepair} result */
             reconcileMergedPerson: result => { announceMerge(result); return reconcileMergedPerson(result); },
@@ -7338,6 +7429,7 @@
         prksOfflineReconcileArgumentTargets: production.reconcileArgumentTargets,
         prksOfflineReconcileDeletedArgument: production.reconcileDeletedArgument,
         prksOfflineReconcileCreatedTag: production.reconcileCreatedTag,
+        prksOfflineReconcileTagField: production.reconcileTagField,
         prksOfflineReconcileDeletedTag: production.reconcileDeletedTag,
         prksOfflineReconcileMergedTag: production.reconcileMergedTag,
         prksOfflineReconcileCreatedWork: production.reconcileCreatedWork,
@@ -7352,6 +7444,7 @@
         prksOfflineHoldMerge: production.holdMerge,
         prksOfflineReconcileCreatedPerson: production.reconcileCreatedPerson,
         prksOfflineReconcilePersonField: production.reconcilePersonField,
+        prksOfflineReconcilePersonPortrait: production.reconcilePersonPortrait,
         prksOfflineReconcileDeletedPerson: production.reconcileDeletedPerson,
         prksOfflineReconcileMergedPerson: production.reconcileMergedPerson,
         prksOfflineReconcileCreatedPersonGroup: production.reconcileCreatedPersonGroup,

@@ -720,6 +720,85 @@ class PdfDetailsTests(unittest.TestCase):
         self.assertEqual(_api(page, "GET", "/api/processing-items")["body"]["items"], [])
 
 
+class AlreadyHereTests(unittest.TestCase):
+    """PRKS says that a file is in the library already, and the merge tells the two apart (#2245, #2261)."""
+
+    PDF = _described_pdf("The tide tables", "Boris Kovac", ["Harbour records"])
+
+    def _add(self, page, name="tide.pdf"):
+        page.evaluate("() => window.openModal('work-modal')")
+        page.locator("#work-modal[data-prks-dialog-ready]").wait_for()
+        page.locator("#work-file").set_input_files({"name": name, "mimeType": "application/pdf", "buffer": self.PDF})
+
+    def _create(self, page, before=""):
+        page.locator("#save-work-btn").click()
+        page.wait_for_function("was => location.hash.startsWith('#/works/') && !location.hash.endsWith(was || '#')", arg=before)
+        return page.evaluate("() => location.hash.split('/').pop()")
+
+    def test_the_same_pdf_is_named_before_create_and_merged_after_it(self):
+        from playwright.sync_api import expect
+
+        server, page, context = _start(self, seed_queue_library)
+        self._add(page)
+        expect(page.locator("#upload-roles-list")).to_contain_text("Boris Kovac")
+        first = self._create(page)
+        self._add(page, "again.pdf")
+        same_file = page.locator('.prks-create-section--source [data-alike-match="file"]')
+        expect(same_file).to_contain_text("This PDF is already in your library: The tide tables · Boris Kovac")
+        with context.expect_page() as opened:
+            same_file.get_by_role("link").click()
+        self.assertTrue(opened.value.url.endswith("#/works/" + first), opened.value.url)
+        opened.value.close()
+        expect(page.locator("#work-title")).to_have_value("The tide tables")
+        second = self._create(page, first)
+
+        # The new file is the one that goes, until Swap.
+        page.locator(f'[data-prks-added-anyway] [data-alike-merge="{first}"]').click()
+        side = {name: page.locator(f'#work-merge-modal [data-merge-side="{name}"]') for name in ("target", "source")}
+        expect(side["target"]).to_contain_text("ID: " + first)
+        expect(side["source"]).to_contain_text("no notes · no highlights")
+        here = page.locator("#work-merge-modal dt", has=page.locator("[data-merge-here]"))
+        expect(here).to_contain_text("Remove")
+        page.locator("[data-merge-swap]").click()
+        expect(side["target"]).to_contain_text("ID: " + second)
+        expect(here).to_contain_text("Keep")
+        for decision in page.locator("#work-merge-modal fieldset[data-merge-choice]").all():
+            decision.locator('input[value="source"]').check()
+        page.locator("#work-merge-confirm-btn:not([disabled])").click()
+        page.locator("#work-merge-modal.hidden").wait_for(state="attached")
+        self.assertEqual(page.evaluate("() => location.hash"), "#/works/" + second)
+        expect(page.locator("[data-prks-added-anyway]")).to_have_count(0)
+        self.assertEqual(_api(page, "GET", "/api/works/" + first)["body"]["id"], second)
+
+    def test_a_spelling_mistake_still_names_the_file_and_offline_the_form_stays_quiet(self):
+        from playwright.sync_api import expect
+
+        _server, page, context = _start(self, seed_queue_library)
+        self._add(page)
+        expect(page.locator("#upload-roles-list")).to_contain_text("Boris Kovac")
+        self._create(page)
+        page.evaluate("h => prksNavigate(h)", "#/processing-files")
+        page.locator("[data-processing-picker]").set_input_files(
+            {"name": "other.pdf", "mimeType": "application/pdf", "buffer": _described_pdf("", "", ["Another scan"])})
+        card = page.locator("[data-processing-item-id]", has_text="other.pdf")
+        card.locator('[data-field="author_text"]').fill("KOVÁC, Boris")
+        card.locator('[data-field="title"]').fill("The tide tabels")
+        note = card.locator('[data-alike-match="similar"]')
+        expect(note).to_contain_text("Similar to a file you have: The tide tables")
+        card.locator('[data-field="title"]').fill("The tide tables, part 2")
+        expect(note).to_have_count(0)
+        context.set_offline(True)
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+        asked = []
+        page.on("request", lambda request: request.url.endswith("/api/works/alike") and asked.append(request.url))
+        card.locator('[data-field="title"]').fill("The tide tables")
+        expect(card.locator("[data-alike-match]")).to_have_count(0)
+        expect(card.locator("[data-processing-error]")).to_have_count(0)
+        context.set_offline(False)
+        expect(card.locator('[data-alike-match="same"]')).to_contain_text("The tide tables")
+        self.assertEqual(len(asked), 1)
+
+
 class WorkMergeRedirectTests(unittest.TestCase):
     def test_the_old_link_of_a_merged_work_opens_the_work_it_was_merged_into(self):
         server, page, context = _start(self, seed_library)
@@ -791,7 +870,7 @@ class WorkMergeRedirectTests(unittest.TestCase):
         imported = page.locator("[data-processing-imported] a", has_text="Imported “dup-upload”.")
         imported.wait_for()
         source = imported.get_attribute("href").rsplit("/", 1)[-1]
-        note.locator('[data-processing-merge-into="%s"]' % target).click()
+        page.locator('[data-processing-alike="%s"] [data-processing-merge-into="%s"]' % (source, target)).click()
         page.wait_for_selector("#work-merge-modal:not(.hidden)[data-prks-dialog-ready]")
         summary = page.locator('[data-prks-role="work-merge-summary"]')
         summary.wait_for()
@@ -1036,6 +1115,43 @@ class MetadataImportTests(unittest.TestCase):
         review.get_by_label("Show only new entries").check()
         self.assertEqual(review.locator("[data-citation-import-entry]").count(), 1)
         review.get_by_role("button", name="Discard").click()
+
+    def test_an_import_files_tags_and_links_all_its_entries_at_once(self):
+        server, page, _context = _start(self, seed_queue_library)
+        self.assertTrue(server.ids)
+        page.wait_for_function("() => !!window.prksLibraryEpochHeaders")
+        person = _api(page, "POST", "/api/persons", {"first_name": "Dušan", "last_name": "Marin"})["body"]["id"]
+        tag = _api(page, "POST", "/api/tags", {"name": "ports"})["body"]["id"]
+        page.evaluate("h => { prksNavigate(h); }", "#/processing-files")
+        bib = ("@article{a, title = {Ports and customs}, author = {Marin, Dusan and New, Author}, keywords = {port, customs}}\n"
+               "@book{b, title = {A town and its salt}, author = {New, Author}, keywords = {salt}}\n")
+        page.locator("[data-citation-import-picker]").set_input_files(
+            {"name": "new.bib", "mimeType": "text/plain", "buffer": bib.encode()})
+        review = page.locator("[data-citation-import-review]")
+        first = review.locator('[data-citation-import-entry="1"] [data-citation-import-gets]')
+        first.wait_for()
+        self.assertIn("Links Dušan Marin", first.inner_text())
+        self.assertIn("Author New (not in People)", first.inner_text())
+        review.locator("[data-field=target_folder_id]").click()
+        page.keyboard.type("Harbours")
+        review.locator("[data-processing-folder-create]").click()
+        known_tags = page.evaluate("() => prksOfflineDomainGeneration('tags')")
+        review.locator("[data-citation-import-run]").click()
+        folder = page.locator("[data-citation-import-folder]", has_text="Harbours")
+        folder.wait_for()
+        self.assertNotEqual(page.evaluate("() => prksOfflineDomainGeneration('tags')"), known_tags)
+        works = [page.locator("[data-citation-import-created] li a", has_text=title).get_attribute("href").rsplit("/", 1)[1]
+                 for title in ("Ports and customs", "A town and its salt")]
+        shelf = folder.get_attribute("href").rsplit("/", 1)[1]
+        first_work, second_work = (_api(page, "GET", "/api/works/%s" % work)["body"] for work in works)
+        self.assertEqual({first_work["folder_id"], second_work["folder_id"]}, {shelf})
+        self.assertIn(tag, [one["id"] for one in first_work["tags"]])
+        self.assertEqual([one["id"] for one in first_work["roles"]], [person])
+        self.assertEqual(second_work["roles"], [])
+        folder.click()
+        card = page.locator(".project-card--work-card", has_text="Ports and customs").first
+        card.wait_for()
+        self.assertIn("Dušan Marin, Author New", card.inner_text())
 
     def test_a_doi_lookup_is_reviewed_copied_and_saved(self):
         server, page, _context = _start(self, seed_library)

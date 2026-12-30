@@ -7,7 +7,8 @@
  * target's value; that answer is sent only when it is `target`.
  */
 import { joinFacts } from '../../i18n/bidi'
-import type { MergeAnswer, WorkMergePreview } from '../../api/work-merge'
+import type { MergeAnswer, WorkFacts, WorkMergePreview } from '../../api/work-merge'
+import { parseServerInstant } from '../../domain/server-time'
 import { isWorkStatus } from '../../domain/work-status'
 import { roleLabel, workStatusLabel } from '../../domain/labels'
 import { formatters, t, type PlainMessageKey } from '../../i18n'
@@ -62,8 +63,14 @@ export interface MergeWorkRow {
   year?: string | number | null
   author_text?: string | null
   linked_authors?: string | null
+  linked_people?: unknown
+  source_kind?: string | null
   doc_type?: string | null
   manifestation_count?: number | null
+  created_at?: string | null
+  file_path?: string | null
+  thumb_page?: string | number | null
+  thumb_url?: string | null
 }
 
 function fieldName(field: string): string {
@@ -123,16 +130,37 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
 }
 
 export function workAuthor(row: MergeWorkRow): string {
-  return String(row.linked_authors || row.author_text || '').trim()
+  return String(window.prksWholeAuthors?.(row) || row.linked_authors || row.author_text || '').trim()
 }
 
 /** The preview always includes the ID. The picker can omit it for distinct titles. */
-export function workDetail(row: MergeWorkRow, includeId = true): string {
+export function workDetail(row: MergeWorkRow, includeId = true, facts?: WorkFacts): string {
   const authors = workAuthor(row)
   const count = typeof row.manifestation_count === 'number' && row.manifestation_count > 1
     ? t('workMerge.versionCount', { count: row.manifestation_count }) : ''
-  return joinFacts([authors, String(row.year ?? '').trim(), String(row.doc_type || '').trim(), count, includeId ? row.id : ''])
-    || String(row.id)
+  const added = facts ? formatters().dateTime(parseServerInstant(facts.created_at)) : ''
+  return joinFacts([
+    authors, String(row.year ?? '').trim(), String(row.doc_type || '').trim(), count,
+    added ? t('workMerge.added', { date: added }) : '', facts?.folder?.title ?? '', includeId ? row.id : '',
+  ]) || String(row.id)
+}
+
+/** How much is in a file. */
+export function workContents(facts: WorkFacts): string {
+  return joinFacts([
+    facts.pages === null ? '' : t('workMerge.pages', { count: facts.pages }),
+    facts.note_words ? t('workMerge.noteWords', { count: facts.note_words }) : t('workMerge.noNotes'),
+    facts.highlights ? t('workMerge.highlights', { count: facts.highlights }) : t('workMerge.noHighlights'),
+    facts.other_marks ? t('workMerge.otherMarks', { count: facts.other_marks }) : '',
+    facts.tags ? t('workMerge.tagCount', { count: facts.tags }) : t('workMerge.noTags'),
+  ])
+}
+
+/** The file that would go holds more of the person's own work than the one that stays. */
+export function sourceHoldsMore({ source, target }: Pick<WorkMergePreview, 'source' | 'target'>): boolean {
+  const marks = (work: WorkFacts) => work.highlights + work.other_marks
+  const more = [source.note_words - target.note_words, marks(source) - marks(target)]
+  return more.every(by => by >= 0) && more.some(by => by > 0)
 }
 
 /** Each moved Version whose title or abstract would freeze, with the inherit alternative per value. */

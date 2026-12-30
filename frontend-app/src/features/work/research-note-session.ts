@@ -86,6 +86,7 @@ export function presentWorkResearchNotes(
   render(
     h(WorkResearchNotes, {
       opening,
+      tabId,
       editorRegionId,
       currentEditor: () => {
         const session = ctx.getResource?.('workNotes') as { workId: string; editor: NoteEditor } | undefined
