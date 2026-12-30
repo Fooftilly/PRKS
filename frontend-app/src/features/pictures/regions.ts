@@ -29,6 +29,10 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   const changed = () => !!edit.id && (edit.comment.trim() !== edit.wasComment || edit.color !== edit.wasColor)
   const leave = useDetailEditLeave(null, () => changed() || !!unsaved.value, () => t('pictures.region.discard'))
   watch([edit, unsaved], leave.sync)
+  watch(() => pages.map((one) => one.asset_id), (ids) => {
+    if (edit.id && !ids.includes(edit.assetId)) edit.id = ''
+    if (unsaved.value && !ids.includes(unsaved.value.assetId)) unsaved.value = null
+  })
 
   /** The server answered the last change with another state. */
   let refused = false

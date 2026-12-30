@@ -84,6 +84,7 @@
     "notRead": "PRKS could not get the text. Check the connection.",
     "notSaved": "PRKS could not save the text. It stays here. Check the connection and try again.",
     "changed": "Somebody saved another text meanwhile:",
+    "pageGone": "The page of this text is deleted. Copy the text if you need it:",
     "keepMine": "Save mine instead",
     "takeTheirs": "Take that text"
   }
