@@ -6,7 +6,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
-import { sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
+import { sayTimeTooLate, shownVideo, type TimePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { listening, youtubePlayer, type VideoPlayer } from '../places/video-player'
 import { readPlayerSites, usePlayerSites } from '../player-sites/sites'
@@ -97,7 +97,7 @@ const has = (length: number, place: TimePlace) => place.from < length && (place.
 function checkLength(length: number): void {
   if (!asked || has(length, asked)) return
   live?.seek(0)
-  sayVideoShorter(asked, length)
+  sayTimeTooLate(asked, length)
   asked = undefined
 }
 /** A link to a time is a Play for that video. */

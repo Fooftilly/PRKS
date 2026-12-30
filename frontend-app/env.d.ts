@@ -665,6 +665,7 @@ interface PrksClassicGlobals {
   /** Shows a page, from 1. False when the pane has no PDF. */
   prksShowPdfPage?: (ctx: unknown, page: number) => boolean
   prksInsertNotesMarkup?: (cm: unknown, markup: string) => void
+  prksInsertPlaceInNotes?: (el: Element, workId: string) => void
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
   prksContextFromElement?: (element: Element | null) => {
     tabId: string
@@ -1208,6 +1209,8 @@ interface PrksVendorGlobals {
   idb?: import('./src/lifecycle/editor-recovery/store').IdbApi
   /** `frontend/vendor/barcode-detector/`, loaded by `features/scan/reader.ts` where the browser has no reader of its own. */
   BarcodeDetectionAPI?: import('./src/features/scan/reader').VendoredReader
+  /** `frontend/vendor/mediabunny/`, loaded by `features/sound/shape.ts`. */
+  Mediabunny?: import('./src/features/sound/shape').SoundReader
   /** Built into some browsers, missing from the DOM types. */
   BarcodeDetector?: import('./src/features/scan/reader').DetectorClass
 }

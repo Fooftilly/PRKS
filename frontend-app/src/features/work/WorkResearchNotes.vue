@@ -323,7 +323,7 @@ onBeforeUnmount(() => {
     @focusin="focusEditor"
     @keydown.capture="findKeys"
     @click="openOutline"
-    @prks-insert-place="placeMenu?.open()"
+    @prks-insert-place="placeMenu?.open($event.detail)"
     @prks-find="openFind('field', $event.detail)"
     @focusout="schedule"
   >

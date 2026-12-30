@@ -10,6 +10,7 @@ import { workCardCreditText } from '../../components/work-card'
 import { t } from '../../i18n'
 import { editIfAsked } from '../add-by-identifier/edit-next'
 import { playerSites } from '../player-sites/sites'
+import { soundOfWork } from '../sound/recordings'
 import { describeWorkDetail } from './detail-model'
 import type { WorkMainSurfaceModel } from './main-surface'
 import { paperCopyLine } from './paper-copy'
@@ -94,6 +95,7 @@ function headerOf(work: Record<string, unknown>, inferredKind: string) {
       title: described.title,
       docType: String(work.doc_type ?? ''),
       relSummaryParts: relSummaryParts(work, described),
+      dated: String(work.published_date || work.year || ''),
       paper: paperCopyLine(work),
       webPage: safeHttpUrl(String(work.source_url ?? '').trim()),
     },
@@ -204,6 +206,7 @@ export async function mountWorkDetail(
     showHeader: described.showHeader,
     ...fields,
     video: described.kind === 'video' ? workVideoSourceFromWork(current) : null,
+    sound: described.kind === 'audio' ? soundOfWork(current) : null,
   })
   shells.set(ctx, shell)
 
@@ -211,7 +214,7 @@ export async function mountWorkDetail(
     if (!isCurrent()) return
     presentWorkResearchNotes(ctx, current)
     const workspace = contentDiv.querySelector('.work-workspace')
-    if (workspace && classic('prksWorkNotesStartCollapsed')?.(String(current.id ?? ''), playerOfPage(described.kind, fields.webPage, playerSites.value) ? 'video' : described.kind)) workspace.classList.add('work-workspace--notes-collapsed')
+    if (workspace && classic('prksWorkNotesStartCollapsed')?.(String(current.id ?? ''), described.kind === 'audio' || playerOfPage(described.kind, fields.webPage, playerSites.value) ? 'video' : described.kind)) workspace.classList.add('work-workspace--notes-collapsed')
     classic('setupWorkNotesSplitResize')?.(ctx, current.id)
     classic('setupWorkNotesCollapseToggle')?.(ctx, current.id)
     contentDiv.querySelectorAll('.prks-person-chip').forEach((el) => {

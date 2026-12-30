@@ -131,6 +131,7 @@ class PlacesInNotesTests(unittest.TestCase):
 
         self.start(1700, 950)
         self.open("video")
+        self.page.locator("[data-prks-video-play]").click()
         said = self.page.frame_locator(".work-video-pane iframe").locator("#said")
         self.write("The arrow")
         self.page.locator(".CodeMirror textarea").focus()
@@ -175,8 +176,8 @@ class PlacesInNotesTests(unittest.TestCase):
 
         preview.get_by_role("link", name="the arrow").click()
         frame = self.page.locator(".work-video-pane iframe")
-        expect(frame).to_have_attribute("src", "https://www.youtube.com/embed/e2e0000001?enablejsapi=1&origin="
-                                        + self.server.origin.replace(":", "%3A").replace("/", "%2F") + "&start=3723&autoplay=1")
+        expect(frame).to_have_attribute("src", "https://www.youtube.com/embed/e2e0000001?start=3723&autoplay=1&enablejsapi=1&origin="
+                                        + self.server.origin.replace(":", "%3A").replace("/", "%2F"))
 
         # Two files with places: the user chooses.
         self.page.locator(".prks-tile--main .work-notes-title").click()

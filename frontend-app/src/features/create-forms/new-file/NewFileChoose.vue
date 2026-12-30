@@ -9,13 +9,14 @@ import { t, type LiveText } from '../../../i18n'
 import I18nText from '../../../i18n/I18nText'
 import { siteVideo } from '../../../domain/player-sites'
 import { readTypedSource } from '../../add-source/address'
-import { fileKind } from '../../add-source/file-kind'
+import { asKnown, fileKind } from '../../add-source/file-kind'
 import { refusal } from '../../add-source/refusal'
 import { playerSites, readPlayerSites } from '../../player-sites/sites'
 import { useNewFileState } from './state'
 
 const emit = defineEmits<{
-  pdf: [file: File]
+  /** A PDF or a sound file. */
+  file: [file: File]
   /** Several files: they go to Files for Processing. */
   files: [files: File[]]
   video: [url: string]
@@ -41,6 +42,7 @@ let picks = 0
 
 const KINDS = [
   { icon: 'file-text', label: 'addSource.kind.pdf' },
+  { icon: 'music', label: 'addSource.kind.sound' },
   { icon: 'play', label: 'addSource.kind.video' },
   { icon: 'landmark', label: 'addSource.kind.archive' },
   { icon: 'scan-barcode', label: 'addSource.kind.identifier' },
@@ -86,9 +88,10 @@ async function take(files: readonly File[]): Promise<void> {
   const [file] = files
   if (!file) return
   if (files.length > 1) return emit('files', [...files])
-  const why = refusal(await fileKind(file), file.name)
+  const found = await fileKind(file)
   if (pick !== picks) return
-  if (!why) return emit('pdf', file)
+  const why = refusal(found, file.name)
+  if (!why) return emit('file', asKnown(file, found))
   state.errors.file = why()
   zone.value?.focus()
 }

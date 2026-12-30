@@ -353,7 +353,6 @@
             if (start >= size) return { status: 416 };
             end = last ? Math.min(bytePosition(last), size - 1) : size - 1;
         }
-        if (start === 0 && end === size - 1) return whole;
         return { status: 206, start: start, end: end };
     }
 

@@ -1,0 +1,190 @@
+/**
+ * The one player of recordings in this page. It belongs to no route, so the
+ * sound goes on while the user writes in a note or looks at another page.
+ */
+import { reactive, readonly } from 'vue'
+import { soundIsThere } from '../../api/recordings'
+
+export interface PlayableSound {
+  readonly workId: string
+  readonly assetId: string
+  readonly title: string
+  readonly url: string
+}
+
+export type SoundProblem = 'offline' | 'unplayable'
+
+const state = reactive({
+  sound: null as PlayableSound | null,
+  playing: false,
+  /** Seconds. */
+  time: 0,
+  length: 0,
+  rate: 1,
+  problem: null as SoundProblem | null,
+})
+export const player = readonly(state)
+
+export const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const
+const SAVE_EVERY_MS = 10_000
+
+let audio: HTMLAudioElement | null = null
+/** Where the file starts once the browser knows it. */
+let startAt = 0
+let savedAt = 0
+
+/** A reading place counts from 1, and this one counts seconds. */
+function savePlace(assetId: string, seconds: number): void {
+  savedAt = Date.now()
+  if (window.prksGetPdfRememberLastPageEnabled?.() === false) return
+  window.prksReadingPlaces?.save(assetId, { page: Math.floor(seconds) + 1 }, savedAt)
+}
+
+function keepPlace(): void {
+  if (!state.sound || state.problem) return
+  const ended = state.length > 0 && state.time >= state.length - 1
+  savePlace(state.sound.assetId, ended ? 0 : state.time)
+}
+
+function element(): HTMLAudioElement {
+  if (audio) return audio
+  audio = new Audio()
+  audio.preload = 'metadata'
+  audio.addEventListener('loadedmetadata', () => {
+    if (Number.isFinite(audio!.duration)) state.length = audio!.duration
+    if (startAt) audio!.currentTime = startAt
+    startAt = 0
+  })
+  audio.addEventListener('durationchange', () => {
+    if (Number.isFinite(audio!.duration)) state.length = audio!.duration
+  })
+  audio.addEventListener('timeupdate', () => {
+    if (startAt) return
+    state.time = audio!.currentTime
+    if (state.playing && Date.now() - savedAt >= SAVE_EVERY_MS) keepPlace()
+  })
+  audio.addEventListener('playing', () => { state.playing = true })
+  audio.addEventListener('pause', () => {
+    // The event of the file before can come after the next one started.
+    if (!audio!.paused) return
+    state.playing = false
+    keepPlace()
+  })
+  audio.addEventListener('error', () => {
+    if (!state.sound) return
+    startAt = state.time
+    state.playing = false
+    if (audio!.error?.code === MediaError.MEDIA_ERR_NETWORK) state.problem = 'offline'
+    else void findProblem(state.sound.url)
+  })
+  setMediaKeys()
+  return audio
+}
+
+/** A file that did not come at all has the same error as one that the browser cannot play. */
+async function findProblem(url: string): Promise<void> {
+  const found = await soundIsThere(url) ? 'unplayable' : 'offline'
+  if (state.sound?.url === url && audio?.error) state.problem = found
+}
+
+/** The keys for sound on a keyboard, and the controls of a phone's lock screen. */
+function setMediaKeys(): void {
+  const keys = navigator.mediaSession as MediaSession | undefined
+  if (!keys) return
+  const set = (action: MediaSessionAction, run: (details: MediaSessionActionDetails) => void) => {
+    try {
+      keys.setActionHandler(action, run)
+    } catch { /* This browser has no such key. */ }
+  }
+  set('play', () => { void resume() })
+  set('pause', pause)
+  set('seekbackward', (details) => skip(-(details.seekOffset ?? 10)))
+  set('seekforward', (details) => skip(details.seekOffset ?? 10))
+}
+
+async function resume(): Promise<void> {
+  if (!state.sound) return
+  const sound = element()
+  if (sound.error) {
+    state.problem = null
+    sound.load()
+  }
+  sound.playbackRate = state.rate
+  try {
+    await sound.play()
+  } catch { /* The error event tells why, and a pause that came first is no error. */ }
+}
+
+/** Plays `sound` from `at`, in place of the one that plays now. */
+export function play(sound: PlayableSound, at: number): void {
+  const now = state.sound
+  if (now?.assetId !== sound.assetId || now.url !== sound.url) {
+    stop()
+    Object.assign(state, { sound, time: at, length: 0, problem: null })
+    startAt = at
+    element().src = sound.url
+    if (navigator.mediaSession && typeof MediaMetadata === 'function') navigator.mediaSession.metadata = new MediaMetadata({ title: sound.title })
+  } else {
+    state.sound = sound
+    seek(at)
+  }
+  void resume()
+}
+
+export function pause(): void {
+  audio?.pause()
+}
+
+export function toggle(): void {
+  if (state.playing) pause()
+  else void resume()
+}
+
+export function seek(to: number): void {
+  if (!state.sound) return
+  const time = Math.max(0, state.length ? Math.min(to, state.length) : to)
+  state.time = time
+  const sound = element()
+  if (sound.readyState < HTMLMediaElement.HAVE_METADATA) startAt = time
+  else sound.currentTime = time
+  if (!state.playing) keepPlace()
+}
+
+export function skip(by: number): void {
+  seek(state.time + by)
+}
+
+export function setRate(rate: number): void {
+  state.rate = rate
+  if (audio) audio.playbackRate = rate
+}
+
+/** Ends the sound and lets go of the file. */
+export function stop(): void {
+  if (!state.sound) return
+  if (state.playing) keepPlace()
+  state.sound = null
+  state.playing = false
+  audio?.pause()
+  audio?.removeAttribute('src')
+  audio?.load()
+}
+
+export function registerSoundPlayer(target: Window): () => void {
+  const off = target.prksBrowserScope?.subscribe?.((event) => {
+    if (event.type === 'signed-out' || event.type === 'retired') {
+      // The place of another account is not this one's.
+      state.problem = 'offline'
+      stop()
+      state.problem = null
+    }
+  })
+  const leave = () => { if (state.playing) keepPlace() }
+  // Before the reading places send what waits (`reading-places.ts`), in the same phase.
+  target.addEventListener('pagehide', leave, true)
+  return () => {
+    off?.()
+    target.removeEventListener('pagehide', leave, true)
+    stop()
+  }
+}

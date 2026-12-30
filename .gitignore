@@ -47,6 +47,7 @@ frontend-app/debug-storybook.log
 /frontend/vendor/easymde/
 /frontend/vendor/idb/
 /frontend/vendor/barcode-detector/
+/frontend/vendor/mediabunny/
 /frontend/vendor/katex/
 /frontend/vendor/lucide/
 /frontend/vendor/prks-pdf-viewer/

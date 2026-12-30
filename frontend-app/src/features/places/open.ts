@@ -13,7 +13,7 @@ type Kind = SourcePlace['kind']
 export type TimePlace = Extract<SourcePlace, { kind: 'time' }>
 type PlaceOwner = NoteOwner & { tabId?: unknown }
 
-/** A video on a page of PRKS, for the notes beside it. */
+/** A video or a recording on a page of PRKS, for the notes beside it. */
 export interface ShownVideo {
   time(): number | null
   show(place: TimePlace): void
@@ -53,8 +53,8 @@ function notInThisFile(place: SourcePlace): void {
   sayPlaceGone(place, place.kind === 'page' ? t('places.noPdf') : t('places.noVideo'))
 }
 
-export function sayVideoShorter(place: SourcePlace, length: number): void {
-  sayPlaceGone(place, t('places.shortVideo', { length: clock(length) }))
+export function sayTimeTooLate(place: SourcePlace, length: number): void {
+  sayPlaceGone(place, t('places.shortTime', { length: clock(length) }))
 }
 
 /** For the PDF that opens in this tab: the page, from 1. */

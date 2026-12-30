@@ -316,6 +316,7 @@ FEATURES = {
         "selectors": (
             "tests.e2e.test_work_layout",
             "tests.e2e.test_work_video",
+            "tests.e2e.test_recordings",
             "tests.e2e.test_app.WorkDetailsPolishTests",
             "tests.e2e.test_app.RightPanelNavigationOwnershipTests",
             "tests.e2e.test_app.PdfPersistenceTests",

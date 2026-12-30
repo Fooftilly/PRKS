@@ -6403,7 +6403,7 @@ i.prks-icon[data-lucide="x"]::before {
     line-height: var(--line-compact);
 }
 /* No file: an outline in place of a page. */
-.work-browse-collection--cards .work-card__thumb--pdf.work-card__thumb--empty.work-card__thumb--none[data-cover-title]::after {
+.work-browse-collection--cards .work-card__thumb--pdf.work-card__thumb--empty.work-card__thumb--none:not(.work-card__thumb--sound)[data-cover-title]::after {
     background: none;
     border: 2px dashed var(--border-strong);
     color: var(--text-secondary);

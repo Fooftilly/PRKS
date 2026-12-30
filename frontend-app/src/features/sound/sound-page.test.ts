@@ -1,0 +1,226 @@
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Recording, TimeMark } from '../../api/recordings'
+import { readOnly } from '../library-role/role'
+import NowPlaying from './NowPlaying.vue'
+import { player, stop } from './player'
+import { soundOfWork } from './recordings'
+import { FakeAudio, useFakeAudio } from './test-audio'
+import WorkSoundPane from './WorkSoundPane.vue'
+
+enableAutoUnmount(afterEach)
+
+const mark = (over: Partial<TimeMark> = {}): TimeMark => ({ id: 'MK-A', at_ms: 192_000, name: 'Number of ships', revision: 1, ...over })
+const requests: { method: string; path: string; body: Record<string, unknown> }[] = []
+let answer: (method: string, path: string, body: Record<string, unknown>) => Response
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
+/** Told by the test: the size of the page's boxes. */
+let resize: (width: number) => void
+let number = 0
+
+beforeEach(() => {
+  useFakeAudio()
+  requests.length = 0
+  readOnly.value = false
+  const watched = new Set<(entries: unknown[]) => void>()
+  resize = (width) => { for (const tell of watched) tell([{ contentRect: { width } }]) }
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private readonly tell: (entries: unknown[]) => void) {}
+    observe() { watched.add(this.tell) }
+    disconnect() { watched.delete(this.tell) }
+  })
+  answer = (_method, path, body) => json({ id: path.split('/').pop(), at_ms: body.at_ms, name: body.name, revision: Number(body.revision ?? 0) + 1 })
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    const body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {}
+    const path = String(url)
+    if (path.includes('/api/assets/')) requests.push({ method: init.method ?? 'GET', path, body })
+    return path.includes('/api/assets/') ? answer(init.method ?? 'GET', path.split('?')[0]!, body) : json({})
+  })
+})
+afterEach(() => {
+  stop()
+  vi.unstubAllGlobals()
+})
+
+function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number } | null = null) {
+  const assetId = `AS-${++number}`
+  const sound = soundOfWork({ recording: {
+    url: `/api/assets/${assetId}/content?v=1`, format: 'mp3', content_type: 'audio/mpeg', byte_size: 48_234_496,
+    duration_ms: 3_012_000, bars: Array(100).fill(100), marks: [mark(), mark({ id: 'MK-B', at_ms: 1_120_000, name: 'The Danica' })], ...over,
+  } })!
+  return mount(WorkSoundPane, { attachTo: document.body, props: { workId: 'W-1', title: 'Interview', sound, dated: '2026-06-08', place } })
+}
+type Pane = ReturnType<typeof show>
+const rows = (pane: Pane) => pane.findAll('.sound-marks__row').map((row) => row.text())
+const press = async (pane: Pane, label: string) => {
+  const button = pane.findAll('button').find((one) => one.text() === label || one.attributes('aria-label') === label)
+  if (!button) throw new Error(`No button ${label}`)
+  await button.trigger('click')
+  await flushPromises()
+}
+const position = (pane: Pane) => pane.get('[role="slider"]')
+
+describe('the page of a recording', () => {
+  it('tells the date, the length and the file', () => {
+    expect(show().get('.work-sound__facts').text()).toBe('Jun 8, 2026 · 50:12 · MP3 · 46 MB')
+  })
+
+  it('moves with the keyboard, and says where it is', async () => {
+    const pane = show()
+    expect(position(pane).attributes('aria-valuetext')).toBe('0:00 of 50:12')
+    for (const [key, text] of [['PageUp', '1:00'], ['ArrowRight', '1:05'], ['ArrowLeft', '1:00'], ['End', '50:12'], ['PageDown', '49:12'], ['Home', '0:00'], ['ArrowLeft', '0:00']] as const) {
+      await position(pane).trigger('keydown', { key })
+      expect(position(pane).attributes('aria-valuetext')).toBe(`${text} of 50:12`)
+    }
+    await position(pane).trigger('keydown', { key: 'PageUp' })
+    await position(pane).trigger('keydown', { key: ' ' })
+    expect(player).toMatchObject({ playing: true, time: 60 })
+    expect(document.getElementById(position(pane).attributes('aria-describedby')!)!.textContent).toContain('The loudest part is')
+  })
+
+  it('plays from a mark, and from the time of a followed link', async () => {
+    const pane = show({}, { kind: 'time', from: 754 })
+    expect(player).toMatchObject({ playing: true, time: 754 })
+    await press(pane, 'Play from 18:40, The Danica')
+    expect(player.time).toBe(1120)
+  })
+
+  it('tells a link to a time that the recording does not have', () => {
+    const say = vi.fn()
+    vi.stubGlobal('prksAlertMessage', say)
+    show({}, { kind: 'time', from: 4000 })
+    expect(player.time).toBe(0)
+    expect(say).toHaveBeenCalledWith('The file is 50:12 long. It starts from the beginning.', '1:06:40 is not in this file')
+  })
+
+  it('keeps a mark at once, then takes its name', async () => {
+    const pane = show({ marks: [] })
+    await position(pane).trigger('keydown', { key: 'PageUp' })
+    await press(pane, 'Add mark')
+    expect(requests).toHaveLength(1)
+    expect(requests[0]).toMatchObject({ method: 'PUT', body: { at_ms: 60_000, name: '', revision: null } })
+    expect(requests[0]!.path).toMatch(/\/marks\/MK-[0-9A-F]{32}$/)
+    const name = pane.get('[data-mark-name]')
+    expect(document.activeElement).toBe(name.element)
+    await name.setValue(' The   storm ')
+    await pane.get('.sound-marks__form').trigger('submit')
+    await flushPromises()
+    expect(requests[1]!.body).toEqual({ at_ms: 60_000, name: 'The storm', revision: 1 })
+    expect(rows(pane)).toEqual(['1:00The storm'])
+    expect((document.activeElement as HTMLElement).dataset.markEdit).toBeTruthy()
+  })
+
+  it('moves a mark, and refuses a time that is none', async () => {
+    const pane = show()
+    await press(pane, 'Edit mark Number of ships, 3:12')
+    await pane.get('[data-mark-time]').setValue('55:00')
+    await pane.get('.sound-marks__form').trigger('submit')
+    expect(requests).toHaveLength(0)
+    expect(pane.get('[role="alert"]').text()).toContain('not later than 50:12')
+    await pane.get('[data-mark-time]').setValue('20:00')
+    await pane.get('.sound-marks__form').trigger('submit')
+    await flushPromises()
+    expect(rows(pane)).toEqual(['18:40The Danica', '20:00Number of ships'])
+  })
+
+  it('keeps the exact moment when only the name changes', async () => {
+    const pane = show({ marks: [mark({ at_ms: 192_640 })] })
+    await press(pane, 'Edit mark Number of ships, 3:12')
+    await pane.get('[data-mark-name]').setValue('Ships')
+    await pane.get('.sound-marks__form').trigger('submit')
+    await flushPromises()
+    expect(requests[0]!.body).toEqual({ at_ms: 192_640, name: 'Ships', revision: 1 })
+  })
+
+  it('deletes a mark, and Undo brings it back', async () => {
+    answer = (method, path, body) => method === 'DELETE' ? json({ status: 'ok' }) : json({ id: path.split('/').pop(), ...body, revision: 1 })
+    const pane = show()
+    await press(pane, 'Delete mark The Danica, 18:40')
+    expect(rows(pane)).toEqual(['3:12Number of ships', 'Deleted: The Danica, 18:40Undo'])
+    expect(document.activeElement?.textContent).toContain('Undo')
+    await press(pane, 'Undo')
+    expect(requests.at(-1)).toMatchObject({ method: 'PUT', body: { at_ms: 1_120_000, name: 'The Danica', revision: null } })
+    expect(rows(pane)).toEqual(['3:12Number of ships', '18:40The Danica'])
+  })
+
+  it('keeps the typed name when somebody else changed the mark first', async () => {
+    const pane = show()
+    await press(pane, 'Edit mark Number of ships, 3:12')
+    await pane.get('[data-mark-name]').setValue('Twenty ships')
+    answer = () => json({ error: 'Changed.', code: 'MARK_CHANGED', mark: mark({ name: 'Thirty ships', revision: 4 }) }, 409)
+    await pane.get('.sound-marks__form').trigger('submit')
+    await flushPromises()
+    expect(pane.get('[role="alert"]').text()).toContain('changed in another window')
+    expect((pane.get('[data-mark-name]').element as HTMLInputElement).value).toBe('Twenty ships')
+    answer = (_method, path, body) => json({ id: path.split('/').pop(), ...body, revision: 5 })
+    await pane.get('.sound-marks__form').trigger('submit')
+    await flushPromises()
+    expect(requests.at(-1)!.body.revision).toBe(4)
+    expect(rows(pane)[0]).toBe('3:12Twenty ships')
+  })
+
+  it('takes away a mark that is gone', async () => {
+    const pane = show()
+    answer = () => json({ error: 'Changed.', code: 'MARK_CHANGED', mark: null }, 409)
+    await press(pane, 'Delete mark The Danica, 18:40')
+    expect(rows(pane)).toEqual(['3:12Number of ships'])
+    expect(pane.get('[role="alert"]').text()).toContain('deleted in another window')
+  })
+
+  it('tries again with the same mark after a failure', async () => {
+    const pane = show({ marks: [] })
+    answer = () => { throw new TypeError('Failed to fetch') }
+    await press(pane, 'Add mark')
+    expect(pane.get('[role="alert"]').text()).toContain('not saved')
+    answer = (_method, path, body) => json({ id: path.split('/').pop(), ...body, revision: 1 })
+    await position(pane).trigger('keydown', { key: 'PageUp' })
+    await press(pane, 'Retry')
+    expect(new Set(requests.map(({ path }) => path)).size).toBe(1)
+    expect(requests.at(-1)!.body.at_ms).toBe(0)
+    expect(pane.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('shows the same marks in two panes', async () => {
+    const one = show()
+    const sound = one.props('sound')
+    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound, dated: '' } })
+    answer = () => json({ status: 'ok' })
+    await press(one, 'Delete mark The Danica, 18:40')
+    expect(two.findAll('.sound-marks__row')).toHaveLength(1)
+  })
+
+  it('reads nothing for a Reader, and asks before it reads a large file', async () => {
+    readOnly.value = true
+    expect(show({ duration_ms: null, bars: null }).text()).not.toContain('Reading the sound shape')
+    readOnly.value = false
+    const large = show({ duration_ms: null, bars: null, byte_size: 300 * 1024 * 1024 })
+    await flushPromises()
+    expect(large.text()).toContain('Draw the sound shape')
+    expect(requests).toEqual([])
+  })
+})
+
+describe('the row Now playing', () => {
+  it('comes when the page of the recording is out of sight', async () => {
+    const pane = show()
+    const row = mount(NowPlaying)
+    await press(pane, 'Play')
+    FakeAudio.last.know(3012)
+    expect(row.text()).toBe('')
+    resize(0)
+    await nextTick()
+    expect(row.get('a').attributes('href')).toBe('#/works/W-1')
+    expect(row.text()).toContain('0:00 / 50:12')
+    resize(600)
+    await nextTick()
+    expect(row.text()).toBe('')
+    pane.unmount()
+    await nextTick()
+    await row.findAll('button')[0]!.trigger('click')
+    expect(player.playing).toBe(false)
+    await row.findAll('button')[1]!.trigger('click')
+    expect(player.sound).toBe(null)
+    expect(row.text()).toBe('')
+  })
+})

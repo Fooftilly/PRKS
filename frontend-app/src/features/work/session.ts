@@ -90,7 +90,7 @@ export function presentWorkDetail(input: WorkDetailPresentInput): boolean {
   }
   const surface = input.surface
   const availability = input.availability
-  const file = surface?.kind === 'video' ? 'video' : surface?.hasFile ? 'pdf' : 'other'
+  const file = surface?.kind === 'video' || surface?.kind === 'audio' ? 'video' : surface?.hasFile ? 'pdf' : 'other'
   const place = availability === 'ready' && surface ? takePlaceOnOpen(workId, String(owner.tabId ?? ''), file) : null
   const painted = presentRouteSurface({
     owner,

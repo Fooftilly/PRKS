@@ -16,6 +16,7 @@
     "idb": "8.0.4",
     "katex": "0.19.4",
     "lucide": "1.91.0",
+    "mediabunny": "1.66.8",
     "swagger-ui-dist": "5.36.0",
     "zxing-wasm": "3.1.9"
   },

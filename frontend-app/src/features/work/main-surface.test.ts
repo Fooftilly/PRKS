@@ -56,6 +56,8 @@ function surface(ctx: WorkCtx, over: Partial<WorkMainSurfaceModel> = {}): WorkMa
     generation: ctx.generation,
     kind: 'empty',
     hasFile: false,
+    sound: null,
+    dated: '',
     paper: '',
     webPage: '',
     showHeader: true,

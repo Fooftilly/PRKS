@@ -1,0 +1,213 @@
+<script setup lang="ts">
+import { nextTick, reactive, ref } from 'vue'
+import { deleteMark, MarkChanged, newMarkId, saveMark, type Recording, type TimeMark } from '../../api/recordings'
+import { requestFailureText } from '../../api/failure-text'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
+import PrksIconButton from '../../components/PrksIconButton.vue'
+import { newDomId } from '../../components/dom-id'
+import { t, type LiveText } from '../../i18n'
+import { clock, seconds } from '../places/place'
+import { dropMark, putMark } from './recordings'
+
+const props = defineProps<{
+  assetId: string
+  recording: Recording
+  /** Seconds, for a new mark and for "Use the current time". */
+  time: number
+  length: number
+}>()
+const emit = defineEmits<{ play: [time: number] }>()
+
+const root = ref<HTMLElement | null>(null)
+const headingId = newDomId()
+const problemId = newDomId()
+const busy = ref(false)
+const problem = ref<LiveText | null>(null)
+/** A new mark that the server did not get. */
+const unsaved = ref<{ id: string; at_ms: number } | null>(null)
+const edit = reactive({ id: '', name: '', time: '', at: 0 })
+/** The mark that Undo brings back, in the place of its row. */
+const deleted = ref<TimeMark | null>(null)
+
+const nameOf = (mark: TimeMark) => mark.name || t('sound.unnamed')
+
+async function focus(selector: string): Promise<void> {
+  await nextTick()
+  root.value?.querySelector<HTMLElement>(selector)?.focus()
+}
+
+/** Runs one change at a time. False when it was not kept, and `problem` tells why. */
+async function change(id: string, run: () => Promise<void>, failed: LiveText): Promise<boolean> {
+  if (busy.value) return false
+  busy.value = true
+  problem.value = null
+  try {
+    await run()
+    return true
+  } catch (error) {
+    if (error instanceof MarkChanged) {
+      if (error.now) putMark(props.recording, error.now)
+      else dropMark(props.recording, id)
+      problem.value = () => t(error.now ? 'sound.markChanged' : 'sound.markGone')
+    } else problem.value = requestFailureText(error, failed)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function open(mark: TimeMark): void {
+  problem.value = null
+  Object.assign(edit, { id: mark.id, name: mark.name, time: clock(mark.at_ms / 1000), at: mark.at_ms })
+  void focus('[data-mark-name]')
+}
+
+/** The time as typed. The fraction of an unchanged time stays. */
+function typedTime(): number | null {
+  if (edit.time.trim() === clock(edit.at / 1000)) return edit.at
+  const time = seconds(edit.time.trim())
+  return time === null || (props.length && time > props.length) ? null : Math.round(time * 1000)
+}
+
+async function save(): Promise<boolean> {
+  const mark = props.recording.marks.find((one) => one.id === edit.id)
+  const at = typedTime()
+  if (at === null) {
+    problem.value = () => t('sound.badTime', { length: clock(props.length) })
+    void focus('[data-mark-time]')
+    return false
+  }
+  const name = edit.name.replace(/\s+/g, ' ').trim()
+  if (mark && mark.name === name && mark.at_ms === at) return true
+  return change(edit.id, async () => {
+    putMark(props.recording, await saveMark(props.assetId, { id: edit.id, at_ms: at, name, revision: mark?.revision ?? null }))
+  }, () => t('sound.markNotSaved'))
+}
+
+async function submit(): Promise<void> {
+  const id = edit.id
+  if (!(await save())) return
+  edit.id = ''
+  void focus(`[data-mark-edit="${id}"]`)
+}
+
+function cancel(): void {
+  const id = edit.id
+  edit.id = ''
+  problem.value = null
+  void focus(`[data-mark-edit="${id}"]`)
+}
+
+async function add(mark = { id: newMarkId(), at_ms: Math.round(props.time * 1000) }): Promise<void> {
+  if (edit.id && !(await save())) return
+  edit.id = ''
+  deleted.value = null
+  let kept: TimeMark | null = null
+  const done = await change(mark.id, async () => {
+    kept = await saveMark(props.assetId, { ...mark, name: '', revision: null })
+    putMark(props.recording, kept)
+  }, () => t('sound.markNotSaved'))
+  unsaved.value = done ? null : mark
+  if (kept) open(kept)
+}
+
+async function remove(mark: TimeMark): Promise<void> {
+  if (await change(mark.id, async () => {
+    await deleteMark(props.assetId, mark)
+    deleted.value = mark
+    dropMark(props.recording, mark.id)
+  }, () => t('sound.markNotDeleted'))) void focus('[data-mark-undo]')
+}
+
+async function undo(): Promise<void> {
+  const mark = deleted.value!
+  if (!(await change(mark.id, async () => {
+    putMark(props.recording, await saveMark(props.assetId, { id: mark.id, at_ms: mark.at_ms, name: mark.name, revision: null }))
+  }, () => t('sound.markNotSaved')))) return
+  deleted.value = null
+  void focus(`[data-mark-edit="${mark.id}"]`)
+}
+
+defineExpose({ add: () => add() })
+</script>
+
+<template>
+  <section ref="root" class="sound-marks" :aria-labelledby="headingId" data-prks-role="sound-marks">
+    <h2 :id="headingId" class="sound-marks__heading">{{ t('sound.marks') }}</h2>
+    <p v-if="!recording.marks.length && !deleted" class="meta-row">{{ t('sound.noMarks') }}</p>
+    <ul v-else class="sound-marks__list">
+      <li v-for="mark in recording.marks" :key="mark.id" class="sound-marks__row">
+        <form v-if="edit.id === mark.id" class="sound-marks__form" @submit.prevent="submit" @keydown.esc.stop.prevent="cancel">
+          <label class="sound-marks__field sound-marks__field--time">
+            <span>{{ t('sound.time') }}</span>
+            <input v-model="edit.time" data-mark-time autocomplete="off" inputmode="numeric" dir="ltr" :aria-describedby="problem ? problemId : undefined">
+          </label>
+          <label class="sound-marks__field">
+            <span>{{ t('sound.name') }}</span>
+            <input v-model="edit.name" data-mark-name maxlength="200" autocomplete="off" dir="auto" :aria-describedby="problem ? problemId : undefined">
+          </label>
+          <span class="sound-marks__actions">
+            <PrksButton size="sm" type="submit" variant="primary" :busy="busy">{{ t('common.action.save') }}</PrksButton>
+            <PrksButton size="sm" variant="ghost" @click="cancel">{{ t('common.action.cancel') }}</PrksButton>
+            <PrksButton size="sm" variant="ghost" @click="edit.time = clock(time)">{{ t('sound.useTime', { time: clock(time) }) }}</PrksButton>
+          </span>
+        </form>
+        <template v-else>
+          <button type="button" class="sound-marks__time" :aria-label="t('sound.playFrom', { time: clock(mark.at_ms / 1000), name: nameOf(mark) })" @click="emit('play', mark.at_ms / 1000)">{{ clock(mark.at_ms / 1000) }}</button>
+          <span class="sound-marks__name" :class="{ 'sound-marks__name--none': !mark.name }" dir="auto">{{ nameOf(mark) }}</span>
+          <PrksIconButton variant="ghost" data-prks-edit :data-mark-edit="mark.id" :label="t('sound.editMark', { name: nameOf(mark), time: clock(mark.at_ms / 1000) })" :title="t('common.action.edit')" @click="open(mark)">
+            <PrksIcon name="pencil" size="sm" />
+          </PrksIconButton>
+          <PrksIconButton variant="ghost" data-prks-edit :disabled="busy" :label="t('sound.deleteMark', { name: nameOf(mark), time: clock(mark.at_ms / 1000) })" :title="t('common.action.delete')" @click="remove(mark)">
+            <PrksIcon name="trash-2" size="sm" />
+          </PrksIconButton>
+        </template>
+      </li>
+      <li v-if="deleted" class="sound-marks__row" data-prks-edit>
+        <span class="sound-marks__name" role="status">{{ t('sound.markDeleted', { name: nameOf(deleted), time: clock(deleted.at_ms / 1000) }) }}</span>
+        <PrksButton size="sm" variant="ghost" data-mark-undo :busy="busy" @click="undo">{{ t('undo.action') }}</PrksButton>
+      </li>
+    </ul>
+    <p v-if="problem" :id="problemId" class="prks-status prks-status--danger sound-marks__problem" role="alert">
+      {{ problem() }}
+      <PrksButton v-if="unsaved" size="sm" @click="add(unsaved)">{{ t('common.action.retry') }}</PrksButton>
+    </p>
+  </section>
+</template>
+
+<style scoped>
+.sound-marks__heading { margin: 0 0 var(--space-xs); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.sound-marks__list { margin: 0; padding: 0; font-size: var(--text-md); list-style: none; }
+.sound-marks__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 40px;
+  border-bottom: 1px solid var(--border);
+}
+.sound-marks__time {
+  flex: none;
+  min-width: 4.5em;
+  padding: var(--space-sm) 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  cursor: pointer;
+}
+.sound-marks__time:hover { text-decoration: underline; }
+.sound-marks__name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.sound-marks__name--none { color: var(--text-secondary); }
+.sound-marks__form { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: flex-end; gap: var(--space-sm); padding: var(--space-sm) 0; }
+.sound-marks__field { flex: 1 1 12rem; font-size: var(--text-sm); }
+.sound-marks__field--time { flex: 0 0 6.5rem; }
+.sound-marks__actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.sound-marks__problem { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin: var(--space-sm) 0 0; }
+@media (any-pointer: coarse) {
+  .sound-marks__row, .sound-marks__time { min-height: 44px; }
+}
+</style>

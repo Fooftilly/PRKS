@@ -208,7 +208,7 @@ function onDateBlur(field: DateField): void {
 }
 
 /** The type of a file nobody chose one for. */
-const defaultDocType = (kind = state.kind.value) => (kind === 'paper' ? 'book' : 'article')
+const defaultDocType = (kind = state.kind.value) => (kind === 'paper' ? 'book' : kind === 'sound' ? 'misc' : 'article')
 
 function initDocTypeMenu(kind: SourceKind | null): void {
   const init = runtime().initPrksDocTypeMenu
@@ -239,7 +239,7 @@ function readDraft(): NewFileDraft {
   const archive = state.kind.value === 'archive' && typeof state.archive.value === 'object' ? state.archive.value : null
   return {
     kind: state.kind.value,
-    pdf: archive ? (state.keep.value === 'pdf' ? state.archivePdf.value : null) : state.kind.value === 'pdf' ? state.pdf.value : null,
+    pdf: archive ? (state.keep.value === 'pdf' ? state.archivePdf.value : null) : state.pdf.value,
     player: archive && state.keep.value === 'player' ? { url: archiveAddress(), picture: archive.picture_url } : null,
     title: fieldValue('work-title'),
     status: fieldValue('work-status') || 'Not Started',

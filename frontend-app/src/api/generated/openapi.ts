@@ -435,14 +435,38 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** A managed Asset's bytes in this Library, with Range support */
+        /** A stored Asset's bytes in this Library, with Range support */
         get: operations["getAssetContent"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
-        /** A managed Asset's bytes in this Library, with Range support (headers only) */
+        /** A stored Asset's bytes in this Library, with Range support (headers only) */
         head: operations["getAssetContentHead"];
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{asset_id}/marks/{mark_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                mark_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Make or change a named moment of a recording
+         * @description The client names the id, so a request whose answer was lost can be sent again.
+         */
+        put: operations["putTimeMark"];
+        post?: never;
+        /** Delete a named moment of a recording; deleting it again changes nothing */
+        delete: operations["deleteTimeMark"];
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -476,10 +500,32 @@ export interface paths {
         };
         get?: never;
         /**
-         * Keep the page where the signed-in user stopped in a PDF
+         * Keep where the signed-in user stopped in a PDF or a recording
          * @description Every member of the Library may keep a place, also a reader. No route shows it to another member; a backup of the Library holds it. A page can go out while its tab closes, with no time to read the session, so it names its account. ``age_ms`` counts from the moment of the request, so a client that sends a place again names the age it has then.
          */
         put: operations["saveReadingPlace"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{asset_id}/recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Keep the length and the sound shape of a recording
+         * @description A browser measures the file, because it can decode what it plays. Without ``bars``, the ones that are kept stay.
+         */
+        put: operations["measureRecording"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1912,8 +1958,8 @@ export interface paths {
         get: operations["listProcessingItems"];
         put?: never;
         /**
-         * Upload one PDF into the queue
-         * @description The body is the PDF. A used `Idempotency-Key` answers with its item without reading the body. Any answer sent before the whole body was read carries `Connection: close`. Duplicates by content are a warning only.
+         * Upload one PDF or sound file into the queue
+         * @description The body is the file. A used `Idempotency-Key` answers with its item without reading the body. Any answer sent before the whole body was read carries `Connection: close`. Duplicates by content are a warning only.
          */
         post: operations["uploadProcessingItem"];
         delete?: never;
@@ -1982,6 +2028,26 @@ export interface paths {
         options?: never;
         /** A ready item's PDF as uploaded, with Range support (headers only) */
         head: operations["getProcessingItemPdfHead"];
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processing-items/{item_id}/sound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        /** A ready item's sound file as uploaded, with Range support */
+        get: operations["getProcessingItemSound"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /** A ready item's sound file as uploaded, with Range support (headers only) */
+        head: operations["getProcessingItemSoundHead"];
         patch?: never;
         trace?: never;
     };
@@ -7538,7 +7604,7 @@ export interface components {
             /** Role Type */
             role_type: string;
             /** Source Kind */
-            source_kind: ("pdf" | "video") | null;
+            source_kind: ("pdf" | "video" | "audio") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -7787,7 +7853,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video") | null;
+            source_kind: ("pdf" | "video" | "audio") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -8100,6 +8166,11 @@ export interface components {
             imported_at: string | null;
             /** Imported Work Id */
             imported_work_id: string | null;
+            /**
+             * Media Format
+             * @description The format of a sound file; null for a PDF.
+             */
+            media_format: ("mp3" | "m4a" | "ogg" | "flac" | "wav") | null;
             /** Original Filename */
             original_filename: string;
             pdf: components["schemas"]["ProcessingItemPdf"] | null;
@@ -8896,11 +8967,11 @@ export interface components {
             /** Statement */
             statement?: string;
         };
-        /** @description Where the signed-in user stopped in one PDF. */
+        /** @description Where the signed-in user stopped in one PDF or recording. */
         ReadingPlace: {
             /**
              * Page
-             * @description The position of the page in the file, counted from 1.
+             * @description The position of the page in the file, or the second of a recording, counted from 1.
              */
             page: number;
             /**
@@ -8981,7 +9052,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video") | null;
+            source_kind: ("pdf" | "video" | "audio") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -9049,7 +9120,7 @@ export interface components {
             /** Published Date */
             published_date: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video") | null;
+            source_kind: ("pdf" | "video" | "audio") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -9062,6 +9133,54 @@ export interface components {
             title: string;
             /** Year */
             year: string | null;
+        };
+        /** @description The sound file of a Work, and what PRKS knows of it. */
+        Recording: {
+            /**
+             * Bars
+             * @description The loudness of equal parts of the recording, 0 to 255 each. Null when no browser could read it.
+             */
+            bars: number[] | null;
+            /** Byte Size */
+            byte_size: number;
+            /** Content Type */
+            content_type: string;
+            /**
+             * Duration Ms
+             * @description Null until a browser has measured the file.
+             */
+            duration_ms: number | null;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "mp3" | "m4a" | "ogg" | "flac" | "wav";
+            /**
+             * Marks
+             * @description In the order of their times.
+             */
+            marks: components["schemas"]["TimeMark"][];
+            /**
+             * Url
+             * @description Where its bytes are, with `Range` support. It changes with the bytes.
+             */
+            url: string;
+        };
+        RecordingKept: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "ok";
+        };
+        RecordingMeasureRequest: {
+            /**
+             * Bars
+             * @default null
+             */
+            bars?: number[] | null;
+            /** Duration Ms */
+            duration_ms: number;
         };
         RecoveryCodes: {
             /**
@@ -9434,7 +9553,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video") | null;
+            source_kind: ("pdf" | "video" | "audio") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -10091,6 +10210,43 @@ export interface components {
              */
             force?: boolean;
         };
+        /** @description A named moment of a recording. */
+        TimeMark: {
+            /** At Ms */
+            at_ms: number;
+            /** Id */
+            id: string;
+            /**
+             * Name
+             * @description One line; empty when the mark has only its time.
+             */
+            name: string;
+            /** Revision */
+            revision: number;
+        };
+        /** @description The mark was not kept. After ``MARK_CHANGED``, ``mark`` is what it is now, or null when it is gone. */
+        TimeMarkConflict: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "MARK_CHANGED" | "TOO_MANY_MARKS";
+            /** Error */
+            error: string;
+            mark: components["schemas"]["TimeMark"] | null;
+        };
+        TimeMarkRequest: {
+            /** At Ms */
+            at_ms: number;
+            /** Name */
+            name: string;
+            /**
+             * Revision
+             * @description The revision that the client changed; null for a new mark.
+             * @default null
+             */
+            revision?: number | null;
+        };
         /** @description An enabled verdict, in its order. */
         Verdict: {
             /**
@@ -10197,7 +10353,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video") | null;
+            source_kind: ("pdf" | "video" | "audio") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -10436,8 +10592,10 @@ export interface components {
             published_date: string | null;
             /** Publisher */
             publisher: string | null;
-            /** @description Where the signed-in user stopped in the PDF. Null when they opened no page yet, or without a managed PDF. */
+            /** @description Where the signed-in user stopped in the PDF or recording. Null when they opened no page yet, or without a stored file. */
             reading_place: components["schemas"]["ReadingPlace"] | null;
+            /** @description The sound file of the Work, or null. */
+            recording: components["schemas"]["Recording"] | null;
             /**
              * Research Note Revision
              * @description The revision of text_content, read with it.
@@ -10447,7 +10605,7 @@ export interface components {
             /** Roles */
             roles: components["schemas"]["WorkRole"][];
             /** Source Kind */
-            source_kind: ("pdf" | "video") | null;
+            source_kind: ("pdf" | "video" | "audio") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -10827,7 +10985,7 @@ export interface components {
              * @description Empty: the Work has no Asset.
              * @enum {string}
              */
-            source_kind: "pdf" | "video" | "";
+            source_kind: "pdf" | "video" | "audio" | "";
             /**
              * Source Url
              * @description Empty when unset.
@@ -10929,7 +11087,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video") | null;
+            source_kind: ("pdf" | "video" | "audio") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -11419,6 +11577,9 @@ export type ReadingPlace = components['schemas']['ReadingPlace'];
 export type ReadingPlaceSaveRequest = components['schemas']['ReadingPlaceSaveRequest'];
 export type RecentlyAddedWork = components['schemas']['RecentlyAddedWork'];
 export type RecentWork = components['schemas']['RecentWork'];
+export type Recording = components['schemas']['Recording'];
+export type RecordingKept = components['schemas']['RecordingKept'];
+export type RecordingMeasureRequest = components['schemas']['RecordingMeasureRequest'];
 export type RecoveryCodes = components['schemas']['RecoveryCodes'];
 export type RecoverySignInRequest = components['schemas']['RecoverySignInRequest'];
 export type RenamePasskeyRequest = components['schemas']['RenamePasskeyRequest'];
@@ -11483,6 +11644,9 @@ export type TagUsage = components['schemas']['TagUsage'];
 export type TargetInput = components['schemas']['TargetInput'];
 export type TextRebuildQueued = components['schemas']['TextRebuildQueued'];
 export type TextRebuildRequest = components['schemas']['TextRebuildRequest'];
+export type TimeMark = components['schemas']['TimeMark'];
+export type TimeMarkConflict = components['schemas']['TimeMarkConflict'];
+export type TimeMarkRequest = components['schemas']['TimeMarkRequest'];
 export type Verdict = components['schemas']['Verdict'];
 export type VideoDetailsRequest = components['schemas']['VideoDetailsRequest'];
 export type VideoDetailsResult = components['schemas']['VideoDetailsResult'];
@@ -13180,7 +13344,7 @@ export interface operations {
     getAssetContent: {
         parameters: {
             query?: {
-                /** @description The content version a Work's `file_path` names: the first 16 hex digits of the bytes' SHA-256. A version that no longer names the Asset's bytes is 404. */
+                /** @description The content version that the Work names: the first 16 hex digits of the bytes' SHA-256. A version that no longer names the Asset's bytes is 404. */
                 v?: string;
             };
             header?: {
@@ -13207,6 +13371,11 @@ export interface operations {
                 };
                 content: {
                     "application/pdf": string;
+                    "audio/flac": string;
+                    "audio/mp4": string;
+                    "audio/mpeg": string;
+                    "audio/ogg": string;
+                    "audio/wav": string;
                 };
             };
             /** @description The requested range. */
@@ -13224,11 +13393,16 @@ export interface operations {
                 };
                 content: {
                     "application/pdf": string;
+                    "audio/flac": string;
+                    "audio/mp4": string;
+                    "audio/mpeg": string;
+                    "audio/ogg": string;
+                    "audio/wav": string;
                 };
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description No managed Asset of this Library by that id, or `v` no longer names its bytes. */
+            /** @description No stored Asset of this Library by that id, or `v` no longer names its bytes. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -13252,7 +13426,7 @@ export interface operations {
     getAssetContentHead: {
         parameters: {
             query?: {
-                /** @description The content version a Work's `file_path` names: the first 16 hex digits of the bytes' SHA-256. A version that no longer names the Asset's bytes is 404. */
+                /** @description The content version that the Work names: the first 16 hex digits of the bytes' SHA-256. A version that no longer names the Asset's bytes is 404. */
                 v?: string;
             };
             header?: {
@@ -13308,7 +13482,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description No managed Asset of this Library by that id, or `v` no longer names its bytes. */
+            /** @description No stored Asset of this Library by that id, or `v` no longer names its bytes. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -13331,6 +13505,128 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    putTimeMark: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+                mark_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeMarkRequest"];
+            };
+        };
+        responses: {
+            /** @description The mark as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeMark"];
+                };
+            };
+            /** @description A bad id, time or name. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such sound file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Another write came first (`MARK_CHANGED`), or the recording has too many marks (`TOO_MANY_MARKS`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeMarkConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    deleteTimeMark: {
+        parameters: {
+            query: {
+                /** @description The revision that the client shows. */
+                revision: string;
+            };
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+                mark_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It is gone. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingKept"];
+                };
+            };
+            /** @description A bad revision. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such sound file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The mark was changed since that revision. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeMarkConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
     readAssetPages: {
@@ -13414,7 +13710,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description The Library has no such PDF. */
+            /** @description The Library has no such PDF or recording. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -13432,6 +13728,60 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    measureRecording: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingMeasureRequest"];
+            };
+        };
+        responses: {
+            /** @description Kept. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingKept"];
+                };
+            };
+            /** @description A number out of range. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such sound file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
@@ -17983,6 +18333,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/pdf": string;
+                "audio/flac": string;
+                "audio/mp4": string;
+                "audio/mpeg": string;
+                "audio/ogg": string;
+                "audio/wav": string;
             };
         };
         responses: {
@@ -18051,7 +18406,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description Not sent as application/pdf (unsupported_media_type), or the body does not start with %PDF- (PROCESSING_NOT_A_PDF). */
+            /** @description Not sent as application/pdf or as a sound (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND). */
             415: {
                 headers: {
                     [name: string]: unknown;
@@ -18432,6 +18787,164 @@ export interface operations {
                 content?: never;
             };
             /** @description No ready item with that id (ENTITY_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The range is outside the file. */
+            416: {
+                headers: {
+                    /** @description The file size, as `bytes *\/<size>`. */
+                    "Content-Range": string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The Library is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getProcessingItemSound: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One byte range: `bytes=<first>-[<last>]`, or `bytes=-<suffix length>` for the last bytes. */
+                Range?: string;
+            };
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole file. */
+            200: {
+                headers: {
+                    /** @description Always `bytes`. */
+                    "Accept-Ranges": "bytes";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    /** @description The bytes in this answer. */
+                    "Content-Length": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/flac": string;
+                    "audio/mp4": string;
+                    "audio/mpeg": string;
+                    "audio/ogg": string;
+                    "audio/wav": string;
+                };
+            };
+            /** @description The requested range. */
+            206: {
+                headers: {
+                    /** @description Always `bytes`. */
+                    "Accept-Ranges": "bytes";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    /** @description The bytes in this answer. */
+                    "Content-Length": number;
+                    /** @description The range sent, as `bytes <first>-<last>/<size>`. */
+                    "Content-Range": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/flac": string;
+                    "audio/mp4": string;
+                    "audio/mpeg": string;
+                    "audio/ogg": string;
+                    "audio/wav": string;
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No ready item with a sound file by that id (ENTITY_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            /** @description The range is outside the file. */
+            416: {
+                headers: {
+                    /** @description The file size, as `bytes *\/<size>`. */
+                    "Content-Range": string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getProcessingItemSoundHead: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One byte range: `bytes=<first>-[<last>]`, or `bytes=-<suffix length>` for the last bytes. */
+                Range?: string;
+            };
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole file. */
+            200: {
+                headers: {
+                    /** @description Always `bytes`. */
+                    "Accept-Ranges": "bytes";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    /** @description The bytes in this answer. */
+                    "Content-Length": number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The requested range. */
+            206: {
+                headers: {
+                    /** @description Always `bytes`. */
+                    "Accept-Ranges": "bytes";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    /** @description The bytes in this answer. */
+                    "Content-Length": number;
+                    /** @description The range sent, as `bytes <first>-<last>/<size>`. */
+                    "Content-Range": string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The session's role lacks the route's capability, or the Origin is not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No ready item with a sound file by that id (ENTITY_NOT_FOUND). */
             404: {
                 headers: {
                     [name: string]: unknown;

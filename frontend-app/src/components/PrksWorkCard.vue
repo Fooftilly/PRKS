@@ -18,6 +18,7 @@ import {
   workCardHref,
   workCardId,
   workCardIsVideoKind,
+  workCardSourceKind,
   workCardResolvedThumbPage,
   workCardStatus,
   workCardThumbUrl,
@@ -55,6 +56,7 @@ const facts = computed(() => [
 const fileSizeLabel = computed(() => workCardFileSizeLabel(props.work))
 const isVideoKind = computed(() => workCardIsVideoKind(props.work))
 const hasFile = computed(() => isVideoKind.value || workCardHasPdf(props.work))
+const isSound = computed(() => workCardSourceKind(props.work) === 'audio')
 const thumbKindClass = computed(() => (isVideoKind.value ? 'work-card__thumb--video' : 'work-card__thumb--pdf'))
 const thumbSrc = computed(() => workCardThumbUrl(props.work, options.value))
 const thumbPage = computed(() =>
@@ -159,7 +161,7 @@ function onPreviewKey(event: KeyboardEvent): void {
       <div
         v-else
         class="work-card__thumb work-card__thumb--empty"
-        :class="[thumbKindClass, { 'work-card__thumb--none': !hasFile }]"
+        :class="[thumbKindClass, { 'work-card__thumb--none': !hasFile, 'work-card__thumb--sound': isSound }]"
         :data-cover-title="title"
         :data-cover-label="hasFile ? undefined : emptyTitle"
         data-prks-thumb-state="empty"

@@ -1987,6 +1987,16 @@ function prksInsertPlace(ctx, cm) {
     cm.getWrapperElement().dispatchEvent(new CustomEvent('prks-insert-place', { bubbles: true }));
 }
 
+/** The player `el` puts the time of the file `workId` into the notes beside it. */
+window.prksInsertPlaceInNotes = function (el, workId) {
+    const ctx = window.prksContextFromElement(el);
+    prksShowWorkNotes(el.closest('.work-workspace'), true);
+    const cm = prksWorkNotesEditor(ctx)?.codemirror;
+    if (!cm || cm.getOption('readOnly') || !prksWorkNotesMutationAllowed(ctx, cm)) return;
+    cm.getWrapperElement().dispatchEvent(new CustomEvent('prks-insert-place', { bubbles: true, detail: workId }));
+    cm.focus();
+};
+
 /** The level tools are for list items and quotes only. */
 function prksBindNotesLevelTools(cm, toolbar) {
     const tools = [['.prks-indent', 1], ['.prks-outdent', -1]].map(([name, step]) => [toolbar?.querySelector(name), step]);

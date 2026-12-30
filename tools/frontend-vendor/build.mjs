@@ -227,6 +227,26 @@ function tryCopyLicense(pkgName, destDir) {
   console.log("vendored barcode-detector", version);
 }
 
+// --- mediabunny ---
+// Reads the sound shape of a recording. Loaded on demand by
+// frontend-app/src/features/sound/shape.ts.
+{
+  const version = pkg.dependencies.mediabunny;
+  const dest = join(vendorRoot, "mediabunny");
+  copyOne(join(root, "node_modules", "mediabunny", "dist", "bundles", "mediabunny.min.cjs"), join(dest, "mediabunny.min.js"));
+  tryCopyLicense("mediabunny", dest);
+  const hash = sha256(readFileSync(join(dest, "mediabunny.min.js")));
+  writeVersion(dest, [
+    version,
+    "source: https://github.com/Vanilagy/mediabunny",
+    "npm: mediabunny@" + version,
+    "asset: node_modules/mediabunny/dist/bundles/mediabunny.min.cjs",
+    "sha256: " + hash,
+    "license: MPL-2.0",
+  ]);
+  console.log("vendored mediabunny", version, hash);
+}
+
 // --- Swagger UI ---
 // Only the admin API reference page (/api/docs) loads it.
 {

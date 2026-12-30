@@ -8,7 +8,7 @@ import type { WorkMainSurfaceModel } from './main-surface'
 defineProps<{
   availability: 'ready' | 'not-found'
   surface: WorkMainSurfaceModel | null
-  /** The place that a followed link names, for a video. */
+  /** The place that a followed link names, for a video or a recording. */
   place?: SourcePlace | null
 }>()
 </script>
@@ -30,6 +30,8 @@ defineProps<{
     :kind="surface.kind"
     :has-file="surface.hasFile"
     :video="surface.video"
+    :sound="surface.sound"
+    :dated="surface.dated"
     :paper="surface.paper"
     :web-page="surface.webPage"
     :place="place"

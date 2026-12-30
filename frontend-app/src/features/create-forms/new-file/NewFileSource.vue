@@ -9,8 +9,9 @@ import { computed, nextTick, ref, watch } from 'vue'
 import PrksButton from '../../../components/PrksButton.vue'
 import PrksIcon from '../../../components/PrksIcon.vue'
 import type { Identifier } from '../../../domain/identifiers'
-import { fileKind } from '../../add-source/file-kind'
+import { asKnown, fileKind } from '../../add-source/file-kind'
 import { refusal } from '../../add-source/refusal'
+import { isSoundType, soundTitle } from '../../sound/formats'
 import { siteVideo } from '../../../domain/player-sites'
 import { playerSites, readPlayerSites } from '../../player-sites/sites'
 import { fieldValue, setFieldValue } from '../dom'
@@ -34,7 +35,7 @@ const props = defineProps<{
   onIdentifierGone: () => void
   /** A DOI or ISBN was entered as the source. */
   onIdentifier: (identifier: Identifier) => void
-  /** A PDF was chosen, or the chosen one was given up. */
+  /** A PDF or a sound file was chosen, or the chosen one was given up. */
   onPdf: (file: File | null) => void
   /** What the Internet Archive or an added video site says, or null when it is no longer the source. */
   onArchive: (fields: Record<string, string> | null) => void
@@ -165,10 +166,10 @@ let sourceChanges = 0
 function setKind(next: SourceKind | null): void {
   sourceChanges += 1
   const prev = state.kind.value
-  const untouched = next !== 'pdf' && next !== 'video' && isDialogOpen('work-modal') && !isDialogDirty('work-modal')
+  const untouched = next !== 'pdf' && next !== 'sound' && next !== 'video' && isDialogOpen('work-modal') && !isDialogDirty('work-modal')
   state.kind.value = next
   if (next !== prev) {
-    if (prev === 'pdf') clearPdf()
+    if (prev === 'pdf' || prev === 'sound') clearPdf()
     else if (prev === 'video') clearVideo()
     else if (prev === 'archive') clearArchive()
     else if (prev && next !== 'reference' && next !== 'paper') {
@@ -201,11 +202,12 @@ function goOn(kind: SourceKind): void {
   void nextTick(() => props.focusControl(initialControl()))
 }
 
-function takePdf(file: File): void {
+function takeFile(file: File): void {
+  const sound = isSoundType(file.type)
   clearPdf()
-  goOn('pdf')
+  goOn(sound ? 'sound' : 'pdf')
   state.pdf.value = file
-  fillTitle(file.name.replace(/\.pdf$/i, '').replace(/_/g, ' '))
+  fillTitle((sound ? soundTitle(file.name) : file.name.replace(/\.pdf$/i, '')).replace(/_/g, ' '))
   props.onPdf(file)
 }
 
@@ -265,16 +267,17 @@ function titleIsOpen(): boolean {
   return !title.trim() || title === ownTitle
 }
 
-/** A PDF dropped on the chosen source takes its place; a file PRKS cannot take leaves it. */
+/** A file dropped on the chosen source takes its place; a file PRKS cannot take leaves it. */
 async function onDrop(event: DragEvent): Promise<void> {
   const files = [...event.dataTransfer?.files ?? []]
   if (!files.length) return
   const drop = ++sourceChanges
-  const why = files.length === 1 ? refusal(await fileKind(files[0]!), files[0]!.name) : null
+  const found = await fileKind(files[0]!)
   if (drop !== sourceChanges) return
+  const why = files.length === 1 ? refusal(found, files[0]!.name) : null
   if (files.length > 1) props.onFiles(files)
   else if (why) void alertMessage(why(), t('common.dialogTitle.notice'))
-  else takePdf(files[0]!)
+  else takeFile(asKnown(files[0]!, found))
 }
 
 /** Editing the URL voids the last preview; it is fetched again on blur. */
@@ -381,6 +384,7 @@ function reset(): void {
 const chosen = computed(() => {
   switch (state.kind.value) {
     case 'pdf': return { icon: 'file-text', kind: t('createForms.source.pdf') }
+    case 'sound': return { icon: 'music', kind: t('addSource.chosen.sound') }
     case 'video': return { icon: 'play', kind: siteName.value ? t('addSource.chosen.video', { site: siteName.value }) : t('addSource.kind.video') }
     case 'archive': return { icon: 'landmark', kind: t('addSource.archive.from') }
     case 'paper': return { icon: 'book', kind: t('addSource.chosen.paper') }
@@ -399,7 +403,7 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
 
     <NewFileChoose
       v-show="!state.kind.value" ref="choose"
-      @pdf="takePdf" @files="props.onFiles" @video="takeVideo" @archive="takeArchive" @identifier="takeIdentifier" @entry="takeEntry" @paper="goOn('paper')"
+      @file="takeFile" @files="props.onFiles" @video="takeVideo" @archive="takeArchive" @identifier="takeIdentifier" @entry="takeEntry" @paper="goOn('paper')"
     />
 
     <div v-if="chosen" id="upload-selected-file" class="upload-selected-file" @dragover.prevent @drop.prevent="onDrop">
@@ -407,7 +411,7 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
       <span v-else class="upload-selected-file__icon" aria-hidden="true"><PrksIcon :name="chosen.icon" /></span>
       <div class="upload-selected-file__meta">
         <p v-if="!details && !archive" class="upload-selected-file__kind">{{ chosen.kind }}</p>
-        <template v-if="state.kind.value === 'pdf'">
+        <template v-if="state.pdf.value">
           <p id="upload-selected-file-name" class="upload-selected-file__name">{{ fileName }}</p>
           <p id="upload-selected-file-size" class="upload-selected-file__size">{{ fileSize }}</p>
         </template>

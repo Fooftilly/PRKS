@@ -10,8 +10,8 @@ import { ArchivePdf } from '../../../api/archive-item'
 import { PdfCreatedWithOtherDetails, pdfKeptAfter, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
 import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
-/** `reference`: a file known by its DOI or ISBN, without a PDF. `paper`: one that stands on a shelf. */
-export type SourceKind = 'pdf' | 'video' | 'archive' | 'reference' | 'paper'
+/** `sound`: a sound file of this device. `reference`: a file known by its DOI or ISBN, without a PDF. `paper`: one that stands on a shelf. */
+export type SourceKind = 'pdf' | 'sound' | 'video' | 'archive' | 'reference' | 'paper'
 
 /** Fields with an inline error under them. */
 export type NewFileField = 'file' | 'videoUrl' | 'title' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist' | 'borrowed'
@@ -40,7 +40,7 @@ export interface DraftRole extends RoleLink {
 
 export interface NewFileDraft {
   kind: SourceKind | null
-  /** The PDF to keep: a file from this device, or one the server downloads. */
+  /** The PDF or sound file to keep: a file from this device, or one the server downloads. */
   pdf: PdfOrigin | null
   /** What plays an item of the Internet Archive that is not kept as a PDF, or null. */
   player: { url: string; picture: string } | null
@@ -130,7 +130,7 @@ export function validateDraft(
   deps: Pick<NewFileSaveDeps, 'parseDate'>,
 ): Array<[NewFileField, string]> {
   const errors: Array<[NewFileField, string]> = []
-  if (!draft.kind || (draft.kind === 'pdf' && !draft.pdf)) return [['file', SOURCE_MISSING()]]
+  if (!draft.kind || ((draft.kind === 'pdf' || draft.kind === 'sound') && !draft.pdf)) return [['file', SOURCE_MISSING()]]
   if (draft.kind === 'video' && !readVideo(draft.videoUrl)) {
     errors.push(['videoUrl', BAD_VIDEO_URL()])
   }
@@ -284,7 +284,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
 
   deps.setStatus('')
 
-  const pdf = draft.kind === 'pdf' || draft.kind === 'archive' ? draft.pdf : null
+  const pdf = draft.kind === 'pdf' || draft.kind === 'sound' || draft.kind === 'archive' ? draft.pdf : null
   if (!pdf) {
     const shared = {
       status: draft.status,

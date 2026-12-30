@@ -55,8 +55,9 @@ def parse_byte_range(header: str | None, size: int) -> ByteRangeAnswer:
       outside ASCII, ``last-pos < first-pos``), or more than one range: the
       header is ignored and the whole file is sent (200). A multi-range
       request would need ``multipart/byteranges``, which is not served.
-    * One satisfiable range that is not the whole file: 206 with inclusive
-      ``start``/``end``, ``end`` clamped to the last byte.
+    * One satisfiable range: 206 with inclusive ``start``/``end``, ``end``
+      clamped to the last byte. The whole file is such a range too: a player
+      reads 200 as "no ranges here" and then cannot jump.
     * One valid range that is unsatisfiable (``first-pos >= size``, a
       zero-length suffix, any range of an empty file): 416.
     """
@@ -88,6 +89,4 @@ def parse_byte_range(header: str | None, size: int) -> ByteRangeAnswer:
         if start >= size:
             return ByteRangeAnswer(416)
         end = min(end, size - 1)
-    if start == 0 and end == size - 1:
-        return whole
     return ByteRangeAnswer(206, start, end)
