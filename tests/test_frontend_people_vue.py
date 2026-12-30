@@ -424,6 +424,7 @@ _PROFILE_SAVE_FUNCTIONS = (
     "prksPrunePersonEditPins",
     "prksWatchPersonFieldAcks",
     "prksStartPersonProfileEditPin",
+    "prksSettledPersonEditBase",
     "prksWriteDirtyPersonFields",
     "prksSavePersonGroupIds",
     "prksFinishPersonProfileSave",

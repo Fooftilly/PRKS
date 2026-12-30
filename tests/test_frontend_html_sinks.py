@@ -38,7 +38,7 @@ CONSTANT = "constant"
 # Parsed into an inert document and read as text.
 INERT = "inert"
 
-ESCAPED_COUNT = 50
+ESCAPED_COUNT = 41
 
 # Options rendered as HTML: `messageHtml` of the confirm and alert dialogs,
 # `extraHtml` of the research picker. Each line that names one is listed, in
@@ -166,19 +166,8 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend/js/work-metadata-editor.js": (
         ('if (host.innerHTML !== rows) host.innerHTML = rows;', ESCAPED),
     ),
-    "frontend/js/work-role-editor.js": (
-        ('if (host.innerHTML !== html) host.innerHTML = html;', ESCAPED),
-    ),
     "frontend/js/work-selection.js": (
-        ('bar.innerHTML =', ESCAPED),
-        ('sheet.innerHTML =', ESCAPED),
-        ("btn.innerHTML = (root.prksIcon?.('square-check', { size: 'nav' }) || '') +", ESCAPED),
-        ("parts.body.innerHTML = (rows.length > 5 ? choiceSearchField(T('bulk.findFiles')) : '') +", ESCAPED),
-        ('parts.body.innerHTML = renderCiteBody();', ESCAPED),
-        ('parts.body.innerHTML = renderStatusBody();', ESCAPED),
-        ('parts.body.innerHTML = \'<p class="meta-row">\' + esc(T(folders ? \'bulk.load.folders\' : \'bulk.load.tags\')) + \'</p>\';', ESCAPED),
-        ('parts.body.innerHTML =', ESCAPED),
-        ('parts.body.innerHTML = note +', ESCAPED),
+        ("btn.innerHTML = root.prksIcon?.('square-check', { size: 'nav' }) || '';", ESCAPED),
     ),
     "frontend/js/work-tag-editor.js": (
         ('if (list.innerHTML !== chips) list.innerHTML = chips;', ESCAPED),

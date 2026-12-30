@@ -669,16 +669,11 @@ async function tagChipBlockedOnlyWhileWaiting() {
     resetCounts();
     focus('main');
     const main = prksMountTabContext('main', document.getElementById('main-host'));
-    showWork(main, 'work-a');
+    showWork(main, 'work-a', { tags: ['t1', 't2', 't3', 't4'].map(function (id) { return { id: id, name: id, color: '' }; }) });
     ownPanel(main);
     main.ui.workDetailsMode = 'view';
-    delete global.prksVueRefreshWorkPanelRead;
-    const chips = global.renderWorkTagsChips;
-    global.renderWorkTagsChips = function () {
-        return ['t1', 't2', 't3', 't4'].map(function (id) {
-            return '<button type="button" class="work-tag-remove" data-tag-id="' + id + '">x</button>';
-        }).join('');
-    };
+    let rows = [];
+    global.prksVueRefreshWorkPanelRead = function (patch) { rows = patch.tags || rows; return true; };
     function op(tagId, status, attempts) {
         return { op_id: 'op-' + tagId, entity_type: 'work', entity_id: 'work-a', operation: 'ADD_WORK_TAG',
             payload: { tag_id: tagId }, status: status, attempt_count: attempts };
@@ -690,18 +685,15 @@ async function tagChipBlockedOnlyWhileWaiting() {
     main.getResource('workTagEditor').options = { work_id: 'work-a', assigned: [], known_absent: {} };
     await Promise.all(syncListeners.slice(before).map(function (fn) { return Promise.resolve(fn({})); }));
     await until(function () {
-        const b = document.getElementById('work-tags-list').querySelector('[data-tag-id="t4"]');
-        return !!(b && b.disabled);
+        return rows.some(function (row) { return row.id === 't4' && row.waiting; });
     }, 'chip paint');
-    function disabled(id) {
-        return document.getElementById('work-tags-list').querySelector('[data-tag-id="' + id + '"]').disabled;
-    }
+    function disabled(id) { return rows.find(function (row) { return row.id === id; }).waiting; }
     assert('a chip whose change is syncing stays enabled', disabled('t1') === false);
     assert('a chip with a never-sent draft stays enabled', disabled('t2') === false);
     assert('a chip waiting for a scheduled retry is disabled', disabled('t3') === true);
     assert('a chip in conflict is disabled', disabled('t4') === true);
     outboxRows.length = 0;
-    global.renderWorkTagsChips = chips;
+    delete global.prksVueRefreshWorkPanelRead;
     prksDestroyAllTabContexts();
 }
 
@@ -796,7 +788,7 @@ async function tagPickerBindingFollowsPanel() {
         const main = prksMountTabContext('main', document.getElementById('main-host'));
         showWork(main, 'work-a');
         ownPanel(main);
-        main.ui.workDetailsMode = 'tags';
+        main.ui.workTagPicker = true;
         panel().innerHTML = picker;
         prksMountWorkTags(main, 'work-a');
         const state = main.getResource('workTagEditor');
@@ -810,7 +802,7 @@ async function tagPickerBindingFollowsPanel() {
             'released=' + released);
         assert('releasing the picker keeps the tag resource', main.getResource('workTagEditor') === state);
 
-        main.ui.workDetailsMode = 'tags';
+        main.ui.workDetailsMode = 'view';
         panel().innerHTML = picker;
         prksMountWorkTags(main, 'work-a');
         const side = prksMountTabContext('side', document.getElementById('side-host'));

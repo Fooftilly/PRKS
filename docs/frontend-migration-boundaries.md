@@ -83,8 +83,8 @@ Every crossing in this file has one of these decisions:
   durable queue, the PDF and EasyMDE runtimes, or a shared rule like icons,
   dates or comboboxes. It is not a classic renderer kept alive for a surface
   that Vue already paints.
-- **MOVE**: the dialogs marked MOVED in the dialog inventory are done. The one
-  open MOVE is the bulk edit sheet for selected Works (#1325).
+- **MOVE**: the dialogs marked MOVED in the dialog inventory are done. No
+  MOVE is open.
 - **RETIRE**: everything under "Retired by the final audit" and in "Shell
   chrome" is gone. Rule for a future crossing: a Vue publication with no
   classic reader is dead, and it is removed rather than kept.
@@ -222,7 +222,7 @@ the globals of each family.
 | Work-card infrastructure | `work-cards.js` | Thumbnail lifetime and browse mode stay classic. `PrksWorkCard` owns card markup, the credit text and the preview (`WorkPreviewDialog`). |
 | PDF, Research Notes, private notes | `works-pdf.js`, `pdf-work-runtime.js`, `works.js`, `ui.js` | Runtime owners kept out of migration scope. The Work video player is the Vue pane `WorkVideoPane`. |
 | Research Graph, Processing, workspace tabs | `research-graph.js`, `research-graph-layout.js`, `processing-files.js`, `workspace-*.js` | Runtime owners kept out of migration scope. `workspace-tabs.js` is the live effect coordinator behind the Vue shell's detached projection. |
-| Command palette | `command-palette.js` catalog and dispatch; dialog in `src/palette/CommandPalette.vue` | One catalog, search, freshness, and allowlisted dispatch. Vue paints the dialog, input, rows, status, and hints, and sends those intents back. The Vue ribbon binds the launch control once (`data-palette-bound`) and calls `prksOpenCommandPalette`; `command-palette.js` does not add a second listener. |
+| Command palette | `command-palette.js` catalog and dispatch; dialog in `src/palette/CommandPalette.vue` | One catalog, search, freshness, and allowlisted dispatch. `src/palette/actions.ts` supplies the pages of Settings and the common actions, and runs them. Vue paints the dialog, input, rows, status, and hints, and sends those intents back. The Vue ribbon binds the launch control once (`data-palette-bound`) and calls `prksOpenCommandPalette`; `command-palette.js` does not add a second listener. |
 | Processing queue runtime hooks | `ui.js`, `app.js`, `api.js`, `works-pdf.js`; `tab-leave.js` (generated) | The Vue Processing queue (`src/features/processing-queue/`) uses the same owners as the classic Processing page: the shared unsaved-leave confirmation and the leave-probe registry, the nav badge, the offline-cache coherence marks after an import, and the PRKS PDF viewer for the preview. A second copy of any of these would split their rules. |
 | Classic summary primitives | `overview-primitives.js` | Remaining callers are classic: workspace overview, Details state strip, nav badges. Folder Library glance and Folder detail summary render the same classes from Vue. |
 | Generated typed modules | built from `frontend-app/` by `python scripts/build_frontend.py` (not in Git) | Canonical typed sources compiled for classic callers. Never hand-edited. Vue's Settings → Diagnostics recovery section (`features/editor-recovery/EditorRecoveryDiagnostics.vue`) reads `prksEditorRecovery.diagnostics()`, because the page has one recovery runtime and a second copy in the Vue bundle would be a second owner. |
@@ -308,7 +308,7 @@ Every live dialog and dialog-like surface, with its owner and its decision.
 | Research link picker (`#prks-research-picker`) | `works.js` | KEEP: it lives inside the Research Notes editor (EasyMDE) runtime, which #1033 keeps. |
 | Sign in (`sign-in.js`) | classic | KEEP: it must work before the Vue bundle and without a session. |
 | Folder hierarchy panel, workspace overview | `folder-hierarchy-nav.js`, `workspace-overview.js` | KEEP: navigation popovers in the shell, not forms. |
-| Bulk edit sheet for selected Works (`#prks-bulk-sheet`) | `work-selection.js` | DEFERRED to #1325. |
+| Bulk edit sheet for selected Works (`#prks-bulk-sheet`) | `features/work-selection` (`SelectionBar.vue`, `BulkSheet.vue`) | MOVED (#1325). `work-selection.js` keeps which files are selected, the keys and the save, and shows them with `prksShowWorkSelection`. |
 
 ## Retired by the final audit
 

@@ -185,4 +185,5 @@ def validate_move_link(op: dict[str, Any]) -> None:
 
 
 def validate_delete_link(op: dict[str, Any]) -> None:
-    _names_project_only(op)
+    """``base_revision`` is free: with one, a link that changed since stays."""
+    _names_project_only({**op, "base_revision": None})

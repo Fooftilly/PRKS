@@ -140,7 +140,9 @@ export async function addToProject(file: MenuFile): Promise<void> {
     const answer = await addWorkToProject(file, undefined, samePage())
     if (answer === 'cancelled') return
     if (typeof answer === 'object') {
-      showMessage(t(answer.held ? 'workMenu.inProject' : 'workMenu.addedToProject', { project: answer.project }))
+      const { project, steps } = answer
+      if (steps.length) showChange({ text: t('workMenu.addedToProject', { project }), target: project, steps })
+      else showMessage(t('workMenu.inProject', { project }))
       return
     }
     await window.prksAlertDialog?.({

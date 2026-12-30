@@ -7,6 +7,7 @@ import type { ProcessingItemImported } from '../../api/processing-items'
 import { readOnly } from '../library-role/role'
 import ProcessingQueueRoute from './ProcessingQueueRoute.vue'
 import { ProcessingQueue, type ProcessingQueueApi } from './queue'
+import { alikeOfAdded, forgetAlike } from '../alike/added'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -639,14 +640,22 @@ describe('Processing queue page', () => {
 
     await queue.importOne('a')
     await flushPromises()
-    const merge = note().find('[data-processing-merge-into="W-OLD"]')
+    expect(note().exists()).toBe(false)
+    const offer = () => wrapper.find('[data-processing-alike="W-NEW"]')
+    expect(offer().text()).toContain('Same file as')
+    const merge = offer().find('[data-processing-merge-into="W-OLD"]')
     expect(merge.attributes('aria-label')).toBe('Merge the imported file into Old copy')
     await merge.trigger('click')
     expect(open).toHaveBeenCalledWith({ id: 'W-NEW' }, {
-      target: { id: 'W-OLD', title: 'Old copy' },
+      target: expect.objectContaining({ id: 'W-OLD', title: 'Old copy' }),
       returnFocus: merge.element,
       opener,
     })
+    // The page of the new Work reads the same offer.
+    expect(alikeOfAdded('W-NEW').map(({ id, match }) => [id, match])).toEqual([['W-OLD', 'file']])
+    forgetAlike('W-NEW')
+    await flushPromises()
+    expect(offer().exists()).toBe(false)
     delete window.prksOpenWorkMerge
     wrapper.unmount()
   })

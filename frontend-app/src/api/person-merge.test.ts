@@ -16,6 +16,7 @@ function preview(): Record<string, unknown> {
     aliases: { added: ['I. Kant'], after: 'I. Kant' },
     fields: { filled: [], dropped: [] },
     drafts: 0,
+    portrait: 'none',
   }
 }
 

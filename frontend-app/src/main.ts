@@ -29,6 +29,7 @@ import { registerWorkMetadataEditorBridge } from './features/work/metadata-sessi
 import { registerTopLayerBridge } from './app-shell/top-layer'
 import { registerPageLeaveGuardBridge } from './lifecycle/page-leave-guard'
 import { registerWorkLists } from './components/work-lists'
+import { registerWorkSelection } from './features/work-selection/selection'
 import { registerWorkPrivateNotesBridge } from './features/work/private-note-session'
 import { watchNotesFreshness } from './features/work/notes-freshness'
 import { registerWorkResearchNotesBridge } from './features/work/research-note-session'
@@ -50,11 +51,16 @@ import { registerCitationsBridge } from './features/citations/session'
 import { registerPageStatePresenter } from './route-surface/page-state'
 import { registerPdfDownload } from './features/pdf-download/opening'
 import { registerPageLabelsBridge } from './features/page-labels/session'
+import { registerPaletteActions } from './palette/actions'
+import { registerActivity } from './features/activity/activity'
 import { registerReadingPlaces } from './features/work/reading-places'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
 setSourceMessages(englishMessages())
 installLocaleReactivity()
+
+// Settings subscribes to it when it mounts.
+registerActivity(window)
 
 const target = document.getElementById(PRKS_VUE_ROOT_ID)
 if (target) {
@@ -94,6 +100,7 @@ registerWorkMetadataEditorBridge(window)
 registerPageLeaveGuardBridge(window)
 registerTopLayerBridge(window)
 registerWorkLists(window)
+registerWorkSelection(window)
 registerWorkPrivateNotesBridge(window)
 registerWorkResearchNotesBridge(window)
 watchNotesFreshness(window)
@@ -114,4 +121,5 @@ registerCitationsBridge(window)
 registerPageLabelsBridge(window)
 registerPdfDownload(window)
 registerReadingPlaces(window)
+registerPaletteActions(window)
 registerPageStatePresenter(window)
