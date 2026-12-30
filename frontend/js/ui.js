@@ -4947,7 +4947,10 @@ async function prksSetWorkDetailsMode(mode, focusTarget) {
     // The form is Vue's and mounts after this.
     requestAnimationFrame(() => {
         if (ownerCtx.destroyed || !prksOwnerTabIsFocused(ownerCtx) || ownerCtx.ui.workDetailsMode !== next) return;
-        document.getElementById('panel-content')?.querySelector('#meta-my-summary')?.focus();
+        const section = document.getElementById('panel-content')?.querySelector('[data-prks-role="work-meta-summary"]');
+        const field = section?.querySelector('textarea');
+        // The editor moves the focus on to the field when it can take text.
+        if (field) (field.disabled ? section : field).focus();
     });
 }
 window.prksSetWorkDetailsMode = prksSetWorkDetailsMode;
