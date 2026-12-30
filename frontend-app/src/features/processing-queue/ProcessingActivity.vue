@@ -22,9 +22,14 @@ const queued = computed(() => props.state.uploads.filter(note =>
 const sending = computed(() => props.state.uploads.filter(note => note.state === 'sending'))
 const failed = computed(() => props.state.uploads.filter(note => note.state === 'failed'))
 const errors = computed(() => props.state.items.filter(item => props.state.errors[item.id]))
-/** Uploads that still wait and have the bytes of another file. */
+/** Uploads that have the bytes of another file, while one of the two waits. */
 const duplicates = computed(() => props.state.uploads.flatMap(note => {
-  if (!note.itemId || !note.duplicates || imported.value.has(note.itemId)) return []
+  if (!note.itemId || !note.duplicates) return []
+  if (imported.value.has(note.itemId)) {
+    const items = note.duplicates.items.filter(item => loaded.value.has(item.id))
+    return items.length
+      ? [{ id: note.itemId, name: note.filename, matches: { items, works: [], more_items: false, more_works: false } }] : []
+  }
   if (!loaded.value.has(note.itemId) && !props.state.nextCursor) return []
   return [{ id: note.itemId, name: note.filename, matches: note.duplicates }]
 }))

@@ -18,7 +18,7 @@ pending or conflicted value must never be written into this cache.
 server, survive reload, and reconcile on acknowledgement):
 
 - Work Tags: `ADD_WORK_TAG`, `REMOVE_WORK_TAG`
-- the Tag vocabulary: `CREATE_TAG`, `DELETE_TAG`, `MERGE_TAG`
+- the Tag vocabulary: `CREATE_TAG`, `SET_TAG_FIELD`, `DELETE_TAG`, `MERGE_TAG`
 - Work creation (video / YouTube): `CREATE_WORK`
 - Work deletion: `DELETE_WORK`
 - Work opens: `MARK_WORK_OPENED`
@@ -39,6 +39,7 @@ server, survive reload, and reconcile on acknowledgement):
 - Positions: `CREATE_POSITION`, `SET_POSITION_FIELD`, `DELETE_POSITION`
 - Arguments / Stances: `CREATE_ARGUMENT`, `SET_ARGUMENT_FIELD`,
   `SET_ARGUMENT_SOURCES`, `SET_ARGUMENT_TARGETS`, `DELETE_ARGUMENT`
+- Notes: `CREATE_NOTE`, `SET_NOTE_FIELD`, `DELETE_NOTE`
 - Research Projects: `CREATE_PROJECT`, `SET_PROJECT_FIELDS`, `DELETE_PROJECT`,
   `CREATE_PROJECT_QUESTION`, `SET_PROJECT_QUESTION_FIELDS`,
   `MOVE_PROJECT_QUESTION`, `DELETE_PROJECT_QUESTION`, `CREATE_PROJECT_LINK`,

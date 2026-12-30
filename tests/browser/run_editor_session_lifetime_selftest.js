@@ -140,7 +140,7 @@ require('../../frontend/js/i18n.js');
 (0, eval)(fs.readFileSync(path.join(rootDir, 'frontend/js/ui.js'), 'utf8'));
 
 global.renderWorkMetaTab = function () {
-    return '<div id="work-tags-list"></div>' +
+    return '<div id="work-tags-list"></div><div data-work-tag-sync></div>' +
         '<div class="work-linked-persons-by-role"></div>' +
         '<input id="work-tag-search" />' +
         '<div id="work-tag-search-results"></div>' +
@@ -192,7 +192,7 @@ function own(ctx) {
 function hosts() {
     const node = panel();
     node.innerHTML = [
-        '<div id="work-tags-list"></div>',
+        '<div id="work-tags-list"></div><div data-work-tag-sync></div>',
         '<input id="work-tag-search" />',
         '<div id="work-tag-search-results"></div>',
         '<div class="work-linked-persons-by-role"></div>',
@@ -798,7 +798,7 @@ async function anotherFamilysAckKeepsTheEditorRead() {
         hosts();
         const ctx = mountTab('foreign-' + name);
         armMetadataSession(ctx, workId);
-        if (name === 'workTagEditor') ctx.ui.workDetailsMode = 'tags';
+        if (name === 'workTagEditor') Object.assign(ctx.ui, { workTagPicker: true, workDetailsMode: 'view' });
         const previous = global[reader];
         let release = null;
         let reads = 0;
@@ -992,7 +992,7 @@ async function crossTabSettlementRefreshesOptions() {
         return { source: 'server', value: core.observe({ id: id, tags: [] }, Date.now()) };
     };
     prksSync.store.listOperations = async function () { return phase === 'before' ? [op] : []; };
-    ctx.ui.workDetailsMode = 'tags';
+    ctx.ui.workTagPicker = true;
     try {
         prksMountWorkTags(ctx, workId);
         await flush();
@@ -1077,7 +1077,7 @@ async function twoCrossTabSettlementsKeepTheRefresh() {
         return { source: 'server', value: core.observe({ id: id, tags: [alpha, beta] }, Date.now()) };
     };
     prksSync.store.listOperations = async function () { return phase === 'before' ? ops : []; };
-    ctx.ui.workDetailsMode = 'tags';
+    ctx.ui.workTagPicker = true;
     try {
         prksMountWorkTags(ctx, workId);
         await flush();
@@ -1136,7 +1136,7 @@ async function parkedCorrectiveReadRefreshesTheResumedEditor() {
         await readGate;
         return { source: 'server', value: core.observe({ id: id, tags: [] }, Date.now()) };
     };
-    ctx.ui.workDetailsMode = 'tags';
+    ctx.ui.workTagPicker = true;
     try {
         // Parked: no editor. The unproven ACK patches the Work and re-reads it.
         prksApplyWorkTagEntityAck(ctx, { work_id: workId, tag_id: 'tag-1', present: true,
@@ -1527,7 +1527,7 @@ async function main() {
     const saved = await prksSaveWorkPersonRoleDurably('work-durable', 'person-1', 'Author', 'Ada', { id: 'person-1' }, null, null);
     assertEq('current role session still reaches the durable store', saved && saved.code, 'saved');
     assertEq('role durable write happened once', roleWrites.length, 1);
-    durable.ui.workDetailsMode = 'tags';
+    durable.ui.workTagPicker = true;
     hosts();
     own(durable);
     prksMountWorkTags(durable, 'work-durable');

@@ -16,12 +16,15 @@ filter selected.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, List, Optional
+from typing import TYPE_CHECKING, Any, List, Optional
 
 from backend.db.database import Database
 from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.works.paper import PAPER
+
+if TYPE_CHECKING:
+    from backend.domain.search.bangs import Clause
 
 PDF_TEXT_LIMIT = 2000
 
@@ -122,18 +125,44 @@ def tagged_rows(scope: LibraryScope, tag_name: str) -> List[dict]:
 
 def _search(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bool) -> List[dict]:
     """The rows of one search, each with ``matches``: where the words of ``q`` are, besides title and credits."""
-    from backend.domain.search import queries
+    from backend.domain.search import bangs, queries
 
-    rows = _found(scope, q, tag, filters, any_mode)
+    limits: list[bangs.Clause] = []
     if tag:
         q = ""
+    else:
+        q, limits = (parsed := bangs.parse(q)).text, parsed.clauses
+    if limits:
+        rows = _limited(scope, q, limits, filters, any_mode)
+    else:
+        rows = _found(scope, q, tag, filters, any_mode)
     places = queries.matches(scope, q, [str(row["id"]) for row in rows])
+    # Every Work found has the words of such a clause there.
+    searched = [clause.kind for clause in limits if clause.kind in ("notes", "pdf")]
     for row in rows:
-        row.setdefault("matches", places.get(str(row["id"]), []))
+        named = row.setdefault("matches", places.get(str(row["id"]), []))
+        for field in dict.fromkeys(searched):
+            if all(match["field"] != field for match in named):
+                named.append({"field": field, "text": None, "alias": None})
     return rows
 
 
-def _found(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bool) -> List[dict]:
+def _limited(scope: LibraryScope, q: str, limits: list[Clause], filters: Filters, any_mode: bool) -> List[dict]:
+    """The Works that every bang allows and, with a text, that the text finds."""
+    from backend.domain.search import bangs, queries
+
+    allowed = bangs.work_ids(scope, limits)
+    if q:
+        return [row for row in _found(scope, q, "", filters, any_mode, allowed) if row["id"] in allowed]
+    filtered = _allowed(scope, filters)
+    if filtered is not None:
+        allowed &= filtered
+    return summaries(scope, queries.by_recency(scope, sorted(allowed)))
+
+
+def _found(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bool,
+           among: Optional[set[str]] = None) -> List[dict]:
+    """The Works of a search. The PDF matches are cut to a number after ``among`` and the filters, not before."""
     from backend.domain.search import text
 
     if not (tag or any_mode):
@@ -144,9 +173,11 @@ def _found(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bo
     rows = any_rows(scope, (q or filters.author or filters.publisher or "").strip())
     if not q.strip():
         return rows
+    if among is not None:
+        allowed = among if allowed is None else allowed & among
     existing = {str(row["id"]) for row in rows}
-    extra = [wid for wid in text.pdf_text_work_ids(scope, q, PDF_TEXT_LIMIT)
-             if wid not in existing and (allowed is None or wid in allowed)]
+    extra = [wid for wid in text.pdf_text_work_ids(scope, q, None if allowed is not None else PDF_TEXT_LIMIT)
+             if wid not in existing and (allowed is None or wid in allowed)][:PDF_TEXT_LIMIT]
     in_text = summaries(scope, extra)
     return rows + [{**row, "matches": [{"field": "pdf", "text": None, "alias": None}]} for row in in_text]
 
@@ -162,6 +193,8 @@ def search(db: Database, ctx: RequestContext, *, q: str = "", tag: str = "", fil
     is the keyword search ANDed with the filters.
     Each row's ``matches`` names the fields that hold a word of ``q``, besides
     the title and the credits.
+    ``q`` can hold bangs (:mod:`backend.domain.search.bangs`), which limit the
+    Works that its text finds, or are the search without one.
     Raises :class:`~backend.domain.search.queries.QueryRefused` for a query
     past a limit.
     """

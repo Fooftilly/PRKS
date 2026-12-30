@@ -82,7 +82,8 @@ class NoteLinkTests(ResearchIndexTestCase):
         capital = self.work("Das Kapital")
         reading = self.file_with_note("Reading", "On [[Das Kapital]].")
         for scopes, payload, pending in ((("research",), None, True), (("search",), None, False),
-                                         (rebuild.SCOPES, None, True), (rebuild.SCOPES, "research", False)):
+                                         (rebuild.SCOPES, None, True), (rebuild.SCOPES, "research", True),
+                                         (("notes",), None, True), (("search", "research"), "research", False)):
             with self.subTest(scopes=scopes, done=payload):
                 self.sql("DELETE FROM prks.jobs WHERE library_id = %s", (self.actor.library_id,))
                 library_command(self.db, self.actor.context, Capability.EDIT_LIBRARY,
@@ -155,5 +156,5 @@ class NoteLinkTests(ResearchIndexTestCase):
         self.assertEqual(self.sources("work", capital), [])
 
     def test_no_such_record_has_no_mentions(self) -> None:
-        self.assertEqual(self.answer("work", "W-none"), {"pending": False, "mentions": []})
-        self.assertEqual(self.answer("person", "P-none"), {"pending": False, "mentions": []})
+        self.assertEqual(self.answer("work", "W-none"), {"pending": False, "mentions": [], "notes": []})
+        self.assertEqual(self.answer("person", "P-none"), {"pending": False, "mentions": [], "notes": []})

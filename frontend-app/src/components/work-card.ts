@@ -72,10 +72,11 @@ export function workCreditName(work: PrksWorkCardWork): string {
   return names.map((name) => (name == null ? '' : String(name).trim())).find(Boolean) ?? ''
 }
 
-/** Linked Author(s), else author_text, else linked Editor. Never HTML. */
+/** Linked Author(s) with those only author_text has, else author_text, else linked Editor. Never HTML. */
 export function workCardCreditText(work: PrksWorkCardWork | null | undefined): string {
   if (!work) return ''
-  let name = work.linked_authors != null ? String(work.linked_authors).trim() : ''
+  let name = window.prksWholeAuthors?.(work) ?? ''
+  if (!name && work.linked_authors != null) name = String(work.linked_authors).trim()
   if (!name && work.primary_author != null) name = String(work.primary_author).trim()
   if (name) return t('components.workCard.author', { name })
   if (work.author_text != null) {

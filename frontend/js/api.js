@@ -549,7 +549,7 @@ async function fetchTags(options = {}) {
     const q = params.toString() ? '?' + params.toString() : '';
     try {
         const res = await prksRequest('/api/tags' + q, { signal: prksApiSignal(options) },
-            prksCatalogReadPolicy());
+            options.fresh ? { dedupe: false } : prksCatalogReadPolicy());
         if (options.requireAvailable) {
             if (!res.ok) throw new Error('Tag catalogue is unavailable.');
             const result = await res.json();
@@ -587,6 +587,8 @@ function prksMarkProcessingImportChanged() {
     prksMarkFoldersDomainChanged();
     prksMarkPeopleDomainChanged();
     prksMarkPersonGroupsDomainChanged();
+    // A citation import makes Tags of keywords.
+    if (typeof prksOfflineMarkTagsChanged === 'function') prksOfflineMarkTagsChanged();
     // A new Work enters the stable catalog and the top of Recently added, but
     // NOT Recent -- its last_opened_at is still NULL.
     prksMarkWorksBrowseChanged();
