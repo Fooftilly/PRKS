@@ -236,6 +236,20 @@ async function anArgumentKeepsItsSourceWhenAnUnsentCaptureGoes() {
         [row.op_id, settled.includes(row.op_id) ? Object.assign({}, row, { status: "acknowledged" }) : row])));
     assert.equal(ready([made.op_id, created.op_id]), false);
     assert.equal(ready([made.op_id, created.op_id, listed.op_id]), true);
+
+    /* The pages show the citations without the Passage now, and an edit starts from what they show. */
+    const more = { work_id: WORK, pages: "9" };
+    const own = await store.setArgumentSources(created.entity_id, [{ work_id: WORK, pages: "iii" }, more],
+        { sources: [cited], revision: 0 });
+    assert.deepEqual([own.payload.sources, own.depends_on], [[cited, more], [created.op_id, made.op_id]],
+        "an added source leaves the citation its Version");
+    const next = await store.setArgumentSources(created.entity_id, [{ work_id: WORK, pages: "iii" }],
+        { sources: [cited], revision: 0 });
+    assert.equal(next, null, "nothing else changed");
+    const other = "A-" + "8".repeat(32);
+    await store.setArgumentSources(other, [{ work_id: WORK, pages: "iii" }, more], { sources: [cited], revision: 2 });
+    const kept = await store.setArgumentSources(other, [{ work_id: WORK, pages: "iii" }], { sources: [cited, more], revision: 2 });
+    assert.deepEqual([kept.payload.sources, kept.depends_on], [[cited], [made.op_id]]);
 }
 
 async function aPassageGoesAfterTheListsThatCiteOrDropIt() {
