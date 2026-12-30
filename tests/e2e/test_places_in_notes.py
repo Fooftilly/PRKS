@@ -208,10 +208,9 @@ class PlacesInNotesTests(unittest.TestCase):
             return !!window.beside;
         }""", arg=self.server.ids["work_b"])
         self.page.evaluate("() => { prksShowPdfPage(window.beside, 9); }")
-        self.page.evaluate("""async () => {
-            window.goOn();
-            await new Promise(done => setTimeout(done, 300));
-        }""")
+        self.page.evaluate("() => { window.goOn(); }")
+        # The mode is set in the same task in which the page of the first link would be shown.
+        self.page.wait_for_function("() => window.beside.getResource('pdf').mode === 'work'")
         self.expect_page(9, ".prks-tile:not(.prks-tile--main)")
 
     def test_the_place_goes_with_a_merged_file_to_the_file_that_opens(self):
