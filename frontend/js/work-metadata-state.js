@@ -33,7 +33,8 @@
     const FIELDS = Object.freeze(['title', 'status', 'doc_type', 'thumb_page',
         'author_text', 'year', 'published_date', 'abstract', 'publisher', 'location',
         'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi', 'source_url',
-        'citation_style', 'copy_kind', 'copy_place', 'borrowed_until', 'quote_permission']);
+        'citation_style', 'my_summary', 'copy_kind', 'copy_place', 'borrowed_until',
+        'quote_permission']);
     const FIELD_SET = new Set(FIELDS);
     /* Mirrors `backend/domain/works/citation_styles.CITATION_STYLES`: the
      * styles PRKS ships. A Work's `citation_style` is one of them, '' for
@@ -87,6 +88,7 @@
         location: 'fieldLabel.work.location', edition: 'fieldLabel.work.edition',
         journal: 'fieldLabel.work.journal', volume: 'fieldLabel.work.volume', issue: 'fieldLabel.work.issue',
         pages: 'fieldLabel.work.pages', isbn: 'fieldLabel.work.isbn', doi: 'fieldLabel.work.doi',
+        my_summary: 'fieldLabel.work.mySummary',
         source_url: 'fieldLabel.work.sourceUrl', citation_style: 'fieldLabel.work.citationStyle',
         copy_kind: 'fieldLabel.work.copyKind', copy_place: 'fieldLabel.work.copyPlace',
         borrowed_until: 'fieldLabel.work.borrowedUntil', quote_permission: 'fieldLabel.work.quotePermission',
@@ -152,6 +154,7 @@
         author_text: 64 * 1024,
         title: 64 * 1024,
         source_url: 64 * 1024,
+        my_summary: 64 * 1024,
     });
     const BYTE_LIMITED_FIELDS = new Set(Object.keys(BYTE_LIMITS));
     const MAX_ABSTRACT_UTF8_BYTES = BYTE_LIMITS.abstract;

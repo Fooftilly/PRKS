@@ -16,7 +16,7 @@ const BIB = '@article{a, title={One}}\n@book{b, title={Two}, isbn={9780306406157
 function entry(number: number, title: string, extra: Record<string, unknown> = {}) {
   return {
     number, line: number, key: `k${number}`, entry_type: 'misc', fields: { title, doc_type: 'misc' },
-    skipped: [], unknown_codes: [], duplicate: null, duplicate_of_entry: null, probable: null, probable_of_entry: null, ...extra,
+    skipped: [], keyword_fields: [], tags: [], authors: [], unknown_codes: [], duplicate: null, duplicate_of_entry: null, probable: null, probable_of_entry: null, ...extra,
   }
 }
 
@@ -29,6 +29,9 @@ const PREVIEW = {
   ],
   errors: [{ number: 4, line: 4, key: 'broken', message: 'The { opened here is never closed.' }],
 }
+
+const FOLDER = { id: 'F-0', title: 'Uncategorized' }
+const NO_CHOICES = { folder_id: '', new_folder: '', keywords_as_tags: false, link_authors: false }
 
 function keyOf(init: RequestInit | undefined): string | undefined {
   return (init?.headers as Record<string, string> | undefined)?.['PRKS-Request-Key']
@@ -64,7 +67,7 @@ describe('works-import client', () => {
 describe('CitationImport', () => {
   it('labels the entire citation and shows a partial choice without counting duplicates', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => answer(200, PREVIEW)))
-    const view = mount(CitationImport)
+    const view = mount(CitationImport, { props: { folders: [] } })
     await choose(view)
     const all = view.get('[data-citation-import-all]').element as HTMLInputElement
     expect(all.checked).toBe(true)
@@ -83,7 +86,7 @@ describe('CitationImport', () => {
     const fields = { title: 'Estuaries', year: '1998', published_date: '1998-07-03', journal: 'Tides', publisher: 'Coast Press' }
     const entries = [...PREVIEW.entries, entry(5, 'Estuaries', { fields })]
     vi.stubGlobal('fetch', vi.fn(async () => answer(200, { ...PREVIEW, entries })))
-    const view = mount(CitationImport)
+    const view = mount(CitationImport, { props: { folders: [] } })
     await choose(view, 'refs.ris')
     const filter = view.get('input[type="search"]')
     for (const term of ['Coast Press', 'Tides', '1998-07-03']) {
@@ -98,7 +101,7 @@ describe('CitationImport', () => {
   it('folds case like other name filters and keeps focus after selecting only the matches', async () => {
     const entries = [...PREVIEW.entries, entry(5, 'Große Straße')]
     vi.stubGlobal('fetch', vi.fn(async () => answer(200, { ...PREVIEW, entries })))
-    const view = mount(CitationImport, { attachTo: document.body })
+    const view = mount(CitationImport, { props: { folders: [] }, attachTo: document.body })
     await choose(view)
     const filter = view.get('input[type="search"]')
     await filter.setValue('GROSSE STRASSE')
@@ -126,7 +129,7 @@ describe('CitationImport', () => {
   it('filters the preview without changing hidden choices or including duplicates', async () => {
     const entries = [...PREVIEW.entries, entry(5, 'More', { fields: { title: 'More', author_text: 'Rae Cook', year: '1998' } })]
     vi.stubGlobal('fetch', vi.fn(async () => answer(200, { ...PREVIEW, entries })))
-    const view = mount(CitationImport)
+    const view = mount(CitationImport, { props: { folders: [] } })
     await choose(view)
     const filter = view.get('input[type="search"]')
     await filter.setValue('o')
@@ -157,7 +160,7 @@ describe('CitationImport', () => {
 
     async function review() {
       vi.stubGlobal('fetch', vi.fn(async () => answer(200, { format: 'bibtex', entries, errors: [] })))
-      const view = mount(CitationImport)
+      const view = mount(CitationImport, { props: { folders: [] } })
       await choose(view)
       return view
     }
@@ -209,9 +212,9 @@ describe('CitationImport', () => {
   it('previews a file, keeps duplicates out, and imports the chosen entries', async () => {
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => url === '/api/works/import-preview'
       ? answer(200, PREVIEW)
-      : answer(200, { created: [{ number: 3, work_id: 'W-3' }] }))
+      : answer(200, { created: [{ number: 3, work_id: 'W-3' }], folder: FOLDER }))
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mount(CitationImport)
+    const wrapper = mount(CitationImport, { props: { folders: [] } })
     await choose(wrapper)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ format: 'bibtex', text: BIB })
@@ -229,11 +232,11 @@ describe('CitationImport', () => {
     await review.get('[data-citation-import-run]').trigger('click')
     await flushPromises()
     const sent = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))
-    expect(sent).toEqual({ format: 'bibtex', text: BIB, entries: [3] })
+    expect(sent).toEqual({ format: 'bibtex', text: BIB, entries: [3], ...NO_CHOICES })
     expect(keyOf(fetchMock.mock.calls[1]?.[1])).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     expect(wrapper.find('[data-citation-import-review]').exists()).toBe(false)
-    expect(wrapper.get('[data-citation-import-created] a').attributes('href')).toBe('#/works/W-3')
-    expect(wrapper.get('[data-citation-import-created]').text()).toBe('Imported Three.')
+    expect(wrapper.get('[data-citation-import-created] li a').attributes('href')).toBe('#/works/W-3')
+    expect(wrapper.get('[data-citation-import-created] p').text()).toBe('1 file added to Uncategorized')
   })
 
   it('shows a refusal, keeps the review, and marks the refused duplicates', async () => {
@@ -244,7 +247,7 @@ describe('CitationImport', () => {
         duplicates: [{ number: 1, work_id: 'W-NEW' }, { number: 5, entry: 3 }],
       }))
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mount(CitationImport)
+    const wrapper = mount(CitationImport, { props: { folders: [] } })
     await choose(wrapper, 'refs.ris')
     await wrapper.get('[data-citation-import-run]').trigger('click')
     await flushPromises()
@@ -268,7 +271,7 @@ describe('CitationImport', () => {
       ? answer(200, PLAIN)
       : answer(409, { error: 'An entry matches a Work already in this Library.', code: 'IMPORT_DUPLICATE', duplicates: refusals.shift() ?? [] }))
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mount(CitationImport)
+    const wrapper = mount(CitationImport, { props: { folders: [] } })
     await choose(wrapper)
     const box = (n: number) => wrapper.get(`[data-citation-import-entry="${n}"] input`).element as HTMLInputElement
     for (let round = 0; round < 2; round += 1) {
@@ -289,7 +292,7 @@ describe('CitationImport', () => {
   it('refuses a file that is not UTF-8 and sends no preview', async () => {
     const fetchMock = vi.fn(async () => answer(200, PREVIEW))
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mount(CitationImport)
+    const wrapper = mount(CitationImport, { props: { folders: [] } })
     // "@misc{a, title={Café}}" saved as Windows-1252: é is the single byte 0xE9.
     const bytes = new Uint8Array([...new TextEncoder().encode('@misc{a, title={Caf'), 0xe9, ...new TextEncoder().encode('}}\n')])
     await choose(wrapper, 'cafe.bib', bytes)
@@ -303,7 +306,7 @@ describe('CitationImport', () => {
     vi.stubGlobal('fetch', vi.fn(async () => answer(200, PREVIEW)))
     window.prksI18n!.setPreference('en-XA')
     try {
-      const wrapper = mount(CitationImport)
+      const wrapper = mount(CitationImport, { props: { folders: [] } })
       await choose(wrapper, 'cafe.bib', new Uint8Array([0x40, 0xe9]))
       expect(wrapper.get('[data-citation-import-error]').text()).toContain('⟦')
       window.prksI18n!.setPreference('en')
@@ -319,7 +322,7 @@ describe('CitationImport', () => {
   it('words a refusal without a PRKS explanation in its own catalog message', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) =>
       url === '/api/works/import-preview' ? answer(200, PREVIEW) : new Response('<html>Too large</html>', { status: 413 })))
-    const wrapper = mount(CitationImport)
+    const wrapper = mount(CitationImport, { props: { folders: [] } })
     await choose(wrapper)
     await wrapper.get('[data-citation-import-run]').trigger('click')
     await flushPromises()
@@ -337,12 +340,12 @@ describe('CitationImport', () => {
     const replies = [
       () => { throw new TypeError('offline') },
       () => new Response('<html>Forbidden</html>', { status: 403 }),
-      () => answer(200, { created: [{ number: 1, work_id: 'W-1' }] }),
+      () => answer(200, { created: [{ number: 1, work_id: 'W-1' }], folder: FOLDER }),
     ]
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
       url === '/api/works/import-preview' ? answer(200, PREVIEW) : replies.shift()!())
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mount(CitationImport)
+    const wrapper = mount(CitationImport, { props: { folders: [] } })
     await choose(wrapper)
     const unconfirmed = 'PRKS did not confirm the import. Try again: PRKS imports these entries only once.'
     await wrapper.get('[data-citation-import-run]').trigger('click')
@@ -356,7 +359,7 @@ describe('CitationImport', () => {
     await flushPromises()
     const keys = fetchMock.mock.calls.slice(1).map((call) => keyOf(call[1]))
     expect(new Set(keys).size).toBe(1)
-    expect(wrapper.findAll('[data-citation-import-created] li').map((li) => li.text())).toEqual(['Imported One.'])
+    expect(wrapper.findAll('[data-citation-import-created] li').map((li) => li.text())).toEqual(['One'])
     wrapper.unmount()
   })
 
@@ -366,10 +369,10 @@ describe('CitationImport', () => {
       const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
         if (url === '/api/works/import-preview') return answer(200, PREVIEW)
         if (lost) return reply()
-        return answer(200, { created: [{ number: 1, work_id: 'W-1' }, { number: 3, work_id: 'W-3' }] })
+        return answer(200, { created: [{ number: 1, work_id: 'W-1' }, { number: 3, work_id: 'W-3' }], folder: FOLDER })
       })
       vi.stubGlobal('fetch', fetchMock)
-      const wrapper = mount(CitationImport)
+      const wrapper = mount(CitationImport, { props: { folders: [] } })
       await choose(wrapper)
       await wrapper.get('[data-citation-import-run]').trigger('click')
       await flushPromises()
@@ -388,7 +391,7 @@ describe('CitationImport', () => {
       expect(retry).toEqual(first)
       expect(retry.entries).toEqual([1, 3])
       expect(wrapper.find('[data-citation-import-review]').exists()).toBe(false)
-      expect(wrapper.findAll('[data-citation-import-created] li').map((li) => li.text())).toEqual(['Imported One.', 'Imported Three.'])
+      expect(wrapper.findAll('[data-citation-import-created] li').map((li) => li.text())).toEqual(['One', 'Three'])
       wrapper.unmount()
     }
   })
@@ -397,14 +400,14 @@ describe('CitationImport', () => {
     const replies = [
       () => { throw new TypeError('offline') },
       () => answer(403, { error: 'You may not edit this Library.', code: 'forbidden' }),
-      () => answer(200, { created: [{ number: 1, work_id: 'W-1' }, { number: 3, work_id: 'W-3' }] }),
+      () => answer(200, { created: [{ number: 1, work_id: 'W-1' }, { number: 3, work_id: 'W-3' }], folder: FOLDER }),
     ]
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
       if (url === '/api/works/import-preview') return answer(200, PREVIEW)
       return replies.shift()!()
     })
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mount(CitationImport)
+    const wrapper = mount(CitationImport, { props: { folders: [] } })
     await choose(wrapper)
     for (let n = 0; n < 3; n += 1) {
       await wrapper.get('[data-citation-import-run]').trigger('click')
@@ -426,7 +429,7 @@ describe('CitationImport', () => {
       throw new TypeError('offline')
     })
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mount(CitationImport)
+    const wrapper = mount(CitationImport, { props: { folders: [] } })
     await choose(wrapper)
     await wrapper.get('[data-citation-import-run]').trigger('click')
     await flushPromises()
@@ -442,13 +445,13 @@ describe('CitationImport', () => {
     const marks = vi.fn()
     vi.stubGlobal('prksMarkProcessingImportChanged', marks)
     const replies = [
-      () => answer(200, { created: [{ number: 1, work_id: 'W-1' }] }),
+      () => answer(200, { created: [{ number: 1, work_id: 'W-1' }], folder: FOLDER }),
       () => answer(409, { error: 'Refused.', code: 'IMPORT_DUPLICATE' }),
       () => { throw new TypeError('offline') },
     ]
     for (const reply of replies) {
       vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/works/import-preview' ? answer(200, PREVIEW) : reply()))
-      const wrapper = mount(CitationImport)
+      const wrapper = mount(CitationImport, { props: { folders: [] } })
       await choose(wrapper)
       expect(marks).toHaveBeenCalledTimes(replies.indexOf(reply))
       await wrapper.get('[data-citation-import-run]').trigger('click')
@@ -471,7 +474,7 @@ describe('CitationImport', () => {
     try {
       const preview = { format: 'bibtex', entries: [entry(12, 'Twelve'), entry(13, 'Again', { duplicate_of_entry: 12 })], errors: [] }
       vi.stubGlobal('fetch', vi.fn(async () => answer(200, preview)))
-      const wrapper = mount(CitationImport)
+      const wrapper = mount(CitationImport, { props: { folders: [] } })
       await choose(wrapper)
       expect(wrapper.get('[data-citation-import-entry="13"] [data-citation-import-duplicate]').text()).toContain('12')
       wrapper.unmount()
@@ -483,7 +486,7 @@ describe('CitationImport', () => {
   it('keeps the file extensions unchanged in a translated button', async () => {
     window.prksI18n!.setPreference('en-XA')
     try {
-      const wrapper = mount(CitationImport)
+      const wrapper = mount(CitationImport, { props: { folders: [] } })
       const label = wrapper.get('[data-citation-import-choose]').text()
       expect(label).toContain('⟦')
       expect(label).toContain('.bib')
@@ -492,5 +495,100 @@ describe('CitationImport', () => {
     } finally {
       window.prksI18n!.setPreference('en')
     }
+  })
+
+  describe('what all files of an import get', () => {
+    const tag = (name: string, tag_id: string | null = null, keyword = name, similar: string | null = null) => ({ name, tag_id, keyword, similar })
+    const author = (name: string, standing: string, person: string | null = null) => ({ name, standing, person, person_id: standing === 'known' ? 'P-1' : null })
+    const SHELF = {
+      format: 'bibtex', errors: [],
+      entries: [
+        entry(1, 'Ports', {
+          skipped: ['keywords', 'month'], keyword_fields: ['keywords'], tags: [tag('Ports', 'T-1', 'port'), tag('customs')],
+          authors: [author('Ana Zec', 'known', 'Ana Zec'), author('Iva Kos', 'several'), author('M. Kovac', 'similar', 'Marija Kovač'), author('Author New', 'new')],
+        }),
+        entry(2, 'Salt', { skipped: ['keywords'], keyword_fields: ['keywords'], tags: [tag('customs'), tag('atheism', null, 'atheism', 'theism')] }),
+      ],
+    }
+    const FOLDERS = [{ value: 'F-1', label: 'Lectures and talks' }, { value: 'F-2', label: 'Coast' }]
+    const sent = (mock: ReturnType<typeof vi.fn>) => JSON.parse(String((mock.mock.calls.at(-1)?.[1] as RequestInit).body))
+    async function review(preview: unknown = SHELF, folder = FOLDER) {
+      const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => (url === '/api/works/import-preview'
+        ? answer(200, preview)
+        : answer(200, { created: [{ number: 1, work_id: 'W-1' }, { number: 2, work_id: 'W-2' }], folder })))
+      vi.stubGlobal('fetch', fetchMock)
+      const wrapper = mount(CitationImport, { props: { folders: FOLDERS, recentFolder: 'F-1' } })
+      await choose(wrapper)
+      return { wrapper, fetchMock }
+    }
+    const gets = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('[data-citation-import-gets]').map(line => line.text())
+
+    it('says it on each entry, and only what is on', async () => {
+      const { wrapper, fetchMock } = await review()
+      expect(gets(wrapper)).toEqual([
+        'Tags: Ports (for “port”), customs · Links Ana Zec · Stays text: Iva Kos (several people), M. Kovac (similar to Marija Kovač), Author New (not in People)',
+        'Tags: customs, atheism (new, similar to “theism”)',
+      ])
+      expect(wrapper.get('.citation-choices').text()).toContain('(2 new tags)')
+      const skipped = () => wrapper.findAll('.prks-citation-import__skipped').map(line => line.text())
+      expect(skipped()).toEqual(['Not imported: month'])
+      await wrapper.get('[data-citation-import-tags]').setValue(false)
+      await wrapper.get('[data-citation-import-people]').setValue(false)
+      expect(gets(wrapper)).toEqual([])
+      expect(skipped()).toEqual(['Not imported: keywords, month', 'Not imported: keywords'])
+      await wrapper.get('[data-citation-import-run]').trigger('click')
+      await flushPromises()
+      expect(sent(fetchMock)).toMatchObject(NO_CHOICES)
+    })
+
+    it('files everything in the last folder again, and links to it and to the new files', async () => {
+      const { wrapper, fetchMock } = await review(SHELF, { id: 'F-1', title: 'Lectures and talks' })
+      await wrapper.get('.processing-recent-folder').trigger('click')
+      await wrapper.get('[data-citation-import-run]').trigger('click')
+      await flushPromises()
+      expect(sent(fetchMock)).toMatchObject({ entries: [1, 2], folder_id: 'F-1', new_folder: '', keywords_as_tags: true, link_authors: true })
+      expect(wrapper.get('[data-citation-import-created] p').text()).toBe('2 files added to Lectures and talks')
+      expect(wrapper.get('[data-citation-import-folder]').attributes('href')).toBe('#/folders/F-1')
+      expect(wrapper.findAll('[data-citation-import-created] li').map(li => li.text())).toEqual(['Ports', 'Salt'])
+      expect(wrapper.emitted('filed')).toEqual([[{ id: 'F-1', title: 'Lectures and talks' }]])
+    })
+
+    it('makes a new folder only with its button, and only for a name that is free', async () => {
+      const { wrapper, fetchMock } = await review()
+      await wrapper.get('[data-field="target_folder_id"]').trigger('click')
+      const search = wrapper.get('[data-processing-folder-query]')
+      for (const taken of ['coast', 'Uncategorized', '  ']) {
+        await search.setValue(taken)
+        expect(wrapper.find('[data-processing-folder-create]').exists()).toBe(false)
+      }
+      await search.setValue('Harbours')
+      await search.trigger('keydown', { key: 'Enter' })
+      expect(wrapper.get('[data-field="target_folder_id"]').text()).toBe('Uncategorized')
+      await wrapper.get('[data-processing-folder-create]').trigger('click')
+      expect(wrapper.get('[data-field="target_folder_id"]').text()).toContain('Harbours')
+      await wrapper.get('[data-citation-import-run]').trigger('click')
+      await flushPromises()
+      expect(sent(fetchMock)).toMatchObject({ folder_id: '', new_folder: 'Harbours' })
+    })
+
+    it('does not make tags of hundreds of keywords unasked', async () => {
+      const many = Array.from({ length: 31 }, (_v, n) => tag(`word ${n}`))
+      const { wrapper } = await review({ ...SHELF, entries: [entry(1, 'Export', { tags: many, skipped: ['keywords'], keyword_fields: ['keywords'] })] })
+      expect((wrapper.get('[data-citation-import-tags]').element as HTMLInputElement).checked).toBe(false)
+      expect(wrapper.get('.citation-choices').text()).toContain('(31 new tags)')
+      expect(wrapper.find('[data-citation-import-people]').exists()).toBe(false)
+    })
+
+    it('sends the same choices again after a lost answer', async () => {
+      const { wrapper, fetchMock } = await review()
+      fetchMock.mockRejectedValueOnce(new TypeError('offline'))
+      await wrapper.get('[data-citation-import-run]').trigger('click')
+      await flushPromises()
+      const first = sent(fetchMock)
+      expect((wrapper.get('[data-citation-import-tags]').element as HTMLInputElement).disabled).toBe(true)
+      await wrapper.get('[data-citation-import-run]').trigger('click')
+      await flushPromises()
+      expect(sent(fetchMock)).toEqual(first)
+    })
   })
 })

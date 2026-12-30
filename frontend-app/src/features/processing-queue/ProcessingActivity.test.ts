@@ -127,5 +127,15 @@ describe('Processing activity', () => {
     await flushPromises()
     expect(document.activeElement?.textContent).toBe('c.pdf')
     expect(state.selected.size).toBe(0)
+
+    // The other copy still waits after this one is imported.
+    state.items = state.items.filter(item => item.id !== 'c')
+    state.imported = [{ itemId: 'c', title: 'C', workId: 'W-c' }]
+    await flushPromises()
+    expect(view.get('.activity-duplicate').text()).toContain('b.pdf')
+    expect(view.get('.activity-duplicate').text()).not.toContain('Other copy.pdf')
+    state.items = state.items.filter(item => item.id !== 'b')
+    await flushPromises()
+    expect(view.find('.activity-duplicate').exists()).toBe(false)
   })
 })

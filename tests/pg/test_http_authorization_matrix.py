@@ -108,6 +108,9 @@ ROWS: tuple[Row, ...] = (
     # The seeded file is a PDF, so an editor is told that no recording is there.
     Row("recordings", EDIT, "PUT", "/api/assets/{asset}/recording", {"duration_ms": 9}, allowed=(404,)),
     Row("recordings", EDIT, "DELETE", "/api/assets/{asset}/marks/MK-" + "0" * 32 + "?revision=1", allowed=(404,)),
+    Row("activity", READ, "GET", "/api/activity"),
+    Row("activity", READ, "PUT", "/api/activity",
+        {"user_id": "{caller}", "opened": [{"type": "work", "id": "{work}", "age_ms": 0}]}, verify="opened_kept"),
     Row("works", READ, "GET", "/api/works/{work}/note-mentions"),
     Row("persons", READ, "GET", "/api/persons/{person}/note-mentions"),
     Row("notes", READ, "GET", "/api/notes"),
@@ -125,6 +128,8 @@ ROWS: tuple[Row, ...] = (
     # A URL the Library names nowhere: the owner's answer is 404, and nothing is fetched.
     Row("remote_images", READ, "GET", "/api/remote-images?url=https%3A%2F%2Fexample.invalid%2Fx.png",
         allowed=(404,)),
+    # A JSON body, which the route refuses after admission.
+    Row("remote_images", EDIT, "PUT", "/api/note-images/0123456789abcdef0123456789abcdef", {}, allowed=(415,)),
     Row("person_groups", EDIT, "POST", "/api/person-groups", {"name": "Matrix group {unique}"}),
     Row("concepts", EDIT, "POST", "/api/concepts", {"name": "Matrix concept {unique}"}),
     Row("positions", EDIT, "POST", "/api/positions", {"name": "Matrix position {unique}"}),
@@ -177,11 +182,8 @@ ROWS: tuple[Row, ...] = (
 # admission answers, ``common`` holds shared helpers, and
 # ``health`` serves the unauthenticated probes (tests/test_health_probes.py).
 _NOT_FAMILIES = frozenset({"__init__", "setup", "session", "common", "health", "identity", "csp_reports"})
-# Families with no mutating route. A saved remote image is written only by a
-# read (``GET /api/remote-images`` fills it, as the portrait route does).
-# A reading place is a write that every member has the right to.
-_READ_ONLY = frozenset({"reading_places", "search", "remote_images", "deployment", "pdfs", "thumbnails", "research_graph",
-                        "notes"})
+# Families with no mutating route. A reading place and the own activity are writes that every member has the right to.
+_READ_ONLY = frozenset({"activity", "reading_places", "search", "deployment", "pdfs", "thumbnails", "research_graph", "notes"})
 
 
 class AuthorizationMatrixTests(HttpAuthTestCase):
@@ -296,6 +298,9 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
 
     def verify_place_kept(self, body: dict[str, Any], res: Response) -> None:
         self.assertEqual(res.body["page"], body["page"])
+
+    def verify_opened_kept(self, body: dict[str, Any], res: Response) -> None:
+        self.assertEqual([row["id"] for row in res.body["records"]], [body["opened"][0]["id"]])
 
     def verify_imported(self, body: dict[str, Any], res: Response) -> None:
         (result,) = res.body["results"]

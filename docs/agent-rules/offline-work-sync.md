@@ -13,7 +13,7 @@ This leaf contains current Work metadata/source/open/tag durable-operation rules
   which fields synchronize -- consult it rather than any count written in prose.
   It holds `status` (2H), `author_text` (2I), `year`, `published_date` (2G),
   `abstract`, `publisher`, `location`, `edition`, `journal`, `volume`, `issue`,
-  `pages`, `isbn`, `doi` and `quote_permission`.
+  `pages`, `isbn`, `doi`, `quote_permission` and `my_summary`.
   `backend/domain/works/metadata_rules.SYNCED_FIELDS` is the authority and the client
   list is pinned against it by `tests/test_frontend_work_metadata_sync.py`.
   Never accept a column name from a client.
@@ -24,6 +24,9 @@ This leaf contains current Work metadata/source/open/tag durable-operation rules
   (the Work detail carries its value and `field_revisions`) and a conflict reports bounded
   previews plus sizes rather than two megabyte values the 2 KB structured-result
   bound could not store. The eleven small scalars keep code-point limits.
+- `my_summary` holds the user's own words about the file, apart from `abstract`,
+  which holds the author's. 64 KiB, in `BYTE_LIMITED_FIELDS`, detail-only, and
+  part of `derived.work_search`. No code may fill it from another field.
 - `prksAbstractExcerpt()` is the canonical excerpt rule: first 100 Unicode CODE
   POINTS, matching SQLite's `SUBSTR`, not UTF-16 units and not graphemes.
   `tests/test_abstract_excerpt.py` pins equality against the real engine. Never

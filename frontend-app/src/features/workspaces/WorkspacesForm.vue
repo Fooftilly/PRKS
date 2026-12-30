@@ -19,7 +19,10 @@ import PrksState from '../../components/PrksState.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { focusField } from '../create-forms/keyboard'
 import { formatters } from '../../i18n'
+import WorkspacePlan from './WorkspacePlan.vue'
+import { planText } from './plan'
 import {
+  backToSavedLayout,
   browserNamedWorkspaceStore,
   cycleNamedWorkspace,
   cycleShortcutDirection,
@@ -70,6 +73,8 @@ const name = ref('')
 const nameError = ref('')
 const saving = ref(false)
 const listError = ref('')
+/** The workspace whose plan slides into place, because it was just saved. */
+const justSaved = ref('')
 
 function refresh(): void {
   items.value = store.list()
@@ -86,8 +91,7 @@ function labelOpenButton(): void {
 }
 
 function savedLabel(item: NamedWorkspaceSummary): string {
-  const tabs = t('workspaces.tabs', { count: item.tabCount })
-  return t('workspaces.savedAt', { tabs, date: formatters().dateTime(item.savedAt) })
+  return t('workspaces.savedAt', { panes: planText(item.layout), date: formatters().dateTime(item.savedAt) })
 }
 
 function open(): void {
@@ -121,6 +125,7 @@ async function saveNew(): Promise<void> {
       filter.value = ''
     }
     listError.value = ''
+    justSaved.value = result.workspace?.id ?? ''
   } finally {
     saving.value = false
   }
@@ -137,6 +142,15 @@ async function openItem(item: NamedWorkspaceSummary): Promise<void> {
   await switchToNamedWorkspace(item.id, props.switchDeps)
 }
 
+async function goBack(item: NamedWorkspaceSummary): Promise<void> {
+  closeDialog()
+  await backToSavedLayout(item.id, props.switchDeps)
+}
+
+async function setLocked(item: NamedWorkspaceSummary): Promise<void> {
+  listError.value = failed(await store.setLocked(item.id, !item.locked))
+}
+
 async function updateItem(item: NamedWorkspaceSummary): Promise<void> {
   const confirmed = await window.prksConfirmDialog?.({
     title: t('workspaces.updateConfirmTitle'),
@@ -145,7 +159,9 @@ async function updateItem(item: NamedWorkspaceSummary): Promise<void> {
     danger: false,
   })
   if (!confirmed) return
-  listError.value = failed(await store.updateWithCurrent(item.id))
+  const result = await store.updateWithCurrent(item.id)
+  listError.value = failed(result)
+  if (result.ok) justSaved.value = item.id
 }
 
 async function renameItem(item: NamedWorkspaceSummary): Promise<void> {
@@ -295,6 +311,7 @@ useDialogLifecycle({
     name.value = ''
     nameError.value = ''
     listError.value = ''
+    justSaved.value = ''
     refresh()
   },
   focusInitial: () => {
@@ -352,22 +369,45 @@ useDialogLifecycle({
           type="button"
           class="prks-list-row prks-workspaces__open"
           :aria-label="t('workspaces.open', { name: item.name })"
+          :aria-describedby="`prks-about-${item.id}`"
           :aria-current="item.active ? 'true' : undefined"
           @click="openItem(item)"
         >
-          <span class="prks-workspaces__name">{{ item.name }}</span>
-          <span class="prks-workspaces__meta">
-            <span v-if="item.active" class="prks-workspaces__current">{{ t('workspaces.openNow') }}</span>{{ savedLabel(item) }}
+          <WorkspacePlan :layout="item.layout" :enter="item.id === justSaved" />
+          <span class="prks-workspaces__text">
+            <span class="prks-workspaces__name">{{ item.name }}</span>
+            <span :id="`prks-about-${item.id}`" class="prks-workspaces__meta">
+              <span v-if="item.active" class="prks-workspaces__current">{{ t('workspaces.openNow') }}</span>{{ savedLabel(item) }}
+              <span v-if="item.locked || item.active" class="prks-workspaces__state">{{ item.locked ? t('workspaces.lockedHint') : t('workspaces.autosaveHint') }}</span>
+            </span>
           </span>
         </button>
         <div class="prks-workspaces__actions">
           <PrksButton
+            v-if="item.changed"
+            class="prks-workspaces__back"
+            icon="undo-2"
+            variant="secondary"
+            size="sm"
+            :aria-label="t('workspaces.backLabel', { name: item.name })"
+            @click="goBack(item)"
+          >{{ t('workspaces.back') }}</PrksButton>
+          <PrksButton
+            v-if="!item.active && !item.locked"
             icon="save"
             variant="ghost"
             :compact-label="t('common.action.update')"
             :aria-label="t('workspaces.updateLabel', { name: item.name })"
             :title="t('workspaces.updateTitle')"
             @click="updateItem(item)"
+          />
+          <PrksButton
+            :icon="item.locked ? 'lock' : 'lock-open'"
+            variant="ghost"
+            :compact-label="item.locked ? t('workspaces.unlock') : t('workspaces.lock')"
+            :aria-label="item.locked ? t('workspaces.unlockLabel', { name: item.name }) : t('workspaces.lockLabel', { name: item.name })"
+            :title="item.locked ? t('workspaces.unlockTitle') : t('workspaces.lockTitle')"
+            @click="setLocked(item)"
           />
           <PrksButton
             icon="pencil"
@@ -408,8 +448,11 @@ useDialogLifecycle({
       <ul class="prks-workspaces__list" :aria-label="t('workspaces.archivedList')">
         <li v-for="item in archivedItems" :key="item.id" class="prks-workspaces__row" :data-workspace-id="item.id">
           <div class="prks-workspaces__open prks-workspaces__open--static">
-            <span class="prks-workspaces__archived-name">{{ item.name }}</span>
-            <span class="prks-workspaces__meta">{{ savedLabel(item) }}</span>
+            <WorkspacePlan :layout="item.layout" />
+            <span class="prks-workspaces__text">
+              <span class="prks-workspaces__archived-name">{{ item.name }}</span>
+              <span class="prks-workspaces__meta">{{ savedLabel(item) }}</span>
+            </span>
           </div>
           <div class="prks-workspaces__actions">
             <PrksButton

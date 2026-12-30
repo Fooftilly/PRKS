@@ -98,7 +98,8 @@ class BangTests(SearchFieldsTestCase):
     def test_the_author_and_publisher_fields_limit_too(self) -> None:
         mine = self.work("A", author_text="Nagel", publisher="Oxford", year="1974")
         self.work("B", author_text="Nagel", publisher="Cambridge", year="1974")
-        rows = search_commands.search(self.db, self.ctx, q="!y 1974", filters=search_commands.Filters(author="nagel", publisher="oxford"))
+        rows = search_commands.search(self.db, self.ctx, q="!y 1974",
+                                      filters=search_commands.Filters(author="nagel", publisher="oxford"))
         self.assertEqual([row["id"] for row in rows], [mine])
 
     def test_too_many_limits_are_refused(self) -> None:
@@ -144,5 +145,6 @@ class PdfBangTests(TextTestCase):
         with mock.patch.object(search_commands, "PDF_TEXT_LIMIT", 1):
             for query, author in (("bat !a nagel", ""), ("bat", "nagel")):
                 with self.subTest(query=query):
-                    rows = search_commands.search(self.db, self.ctx, q=query, filters=search_commands.Filters(author=author), any_mode=True)
+                    rows = search_commands.search(self.db, self.ctx, q=query, any_mode=True,
+                                                  filters=search_commands.Filters(author=author))
                     self.assertEqual([row["id"] for row in rows], [wanted])

@@ -14,6 +14,8 @@
 -- - `work-tag / ["W-…","T-…"]` and `folder-tag / ["F-…","T-…"]`: one per
 --   relationship (work_tag_sync, folder_tag_sync);
 -- - `folder-field / ["F-…","field"]` and `work-folder / W-…` (folder_sync);
+-- - `tag-field / ["T-…","field"]`; a Tag id is never used again, so a delete
+--   or merge leaves this scope as it is;
 -- - `playlist-field / ["PL-…","field"]`, `playlist-order / PL-…` and
 --   `work-playlist / W-…` (playlist_sync).
 --
@@ -175,6 +177,14 @@ CREATE TABLE prks.folders (
   description   text NOT NULL DEFAULT '' CHECK (octet_length(description) <= 4000),
   private_notes text NOT NULL DEFAULT '' CHECK (octet_length(private_notes) <= 4000),
   parent_id     text CHECK (parent_id <> id),   -- NULL = a root folder
+  -- The names of backend/domain/looks.py; '' is none.
+  color         text NOT NULL DEFAULT '' CHECK (color IN (
+    '', 'violet', 'green', 'orange', 'slate', 'crimson', 'blue', 'olive', 'purple')),
+  symbol        text NOT NULL DEFAULT '' CHECK (symbol IN (
+    '', 'archive', 'atom', 'book-open', 'brain', 'calculator', 'camera', 'code', 'coins',
+    'dna', 'feather', 'flask-conical', 'globe', 'graduation-cap', 'heart', 'landmark',
+    'leaf', 'lightbulb', 'map', 'message-square', 'mic', 'microscope', 'music', 'pen-line',
+    'scale')),
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT folders_library_id_id_key UNIQUE (library_id, id),

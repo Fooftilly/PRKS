@@ -54,8 +54,16 @@
         return `<span class="tag-add-shell__icon">${prksIcon('plus')}</span>`;
     }
 
-    function prksPageHeaderIconHtml(name) {
-        return prksIcon(name, { size: 22, className: 'prks-page-header-icon' });
+    /** The icon of a folder or a Project in its own color and symbol, or `fallback`, the icon of its kind. */
+    function prksRecordIcon(record, fallback, options) {
+        const named = (value) => (/^[a-z-]+$/.test(value || '') ? value : '');
+        const icon = prksIcon(named(record && record.symbol) || fallback, options);
+        const color = named(record && record.color);
+        return color ? `<span data-prks-color="${color}" aria-hidden="true">${icon}</span>` : icon;
+    }
+
+    function prksPageHeaderIconHtml(name, record) {
+        return prksRecordIcon(record, name, { size: 22, className: 'prks-page-header-icon' });
     }
 
     /** Same Lucide keys as sidebar People role filters (app-shell catalog). */
@@ -250,6 +258,7 @@
     global.prksRefreshIcons = prksRefreshIcons;
     global.prksTagSearchIconHtml = prksTagSearchIconHtml;
     global.prksTagPlusIconHtml = prksTagPlusIconHtml;
+    global.prksRecordIcon = prksRecordIcon;
     global.prksPageHeaderIconHtml = prksPageHeaderIconHtml;
     global.prksLucideSvgDataUri = prksLucideSvgDataUri;
 

@@ -60,6 +60,8 @@
     "addToPlaylist": "Add to {{where}}",
     "removeFromPlaylist": "Remove from its playlist",
     "createTag": "Create tag \"{{name}}\"",
+    "renameTag": "Rename a tag to \"{{name}}\"",
+    "colorTag": "Change the color of a tag",
     "mergeTag": "Merge a tag into {{id}}",
     "createWork": "Create file \"{{name}}\"",
     "deleteWork": "Delete a file",
@@ -240,7 +242,7 @@
     "resolutionFailedThat": "Could not save that resolution locally. Please retry."
   },
   "tagEditor": {
-    "unavailableWork": "Tag editing not available offline for this Work yet. Connect once and open the Tags panel to prepare it.",
+    "unavailableWork": "Tag editing not available offline for this Work yet. Connect once and choose Add tag to prepare it.",
     "unavailableFolder": "Tag editing not available offline for this Folder yet. Connect once and open the Tags panel to prepare it.",
     "loading": "Loading tag choices…",
     "loadFailed": "Tag choices could not be loaded. Open this page again to retry.",

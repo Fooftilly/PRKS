@@ -18,6 +18,7 @@ export interface FolderSaveDeps {
     owner: unknown,
     stillOpening: () => boolean,
     pending: PendingAttach | null,
+    title: string,
   ) => Promise<void>
 }
 
@@ -66,7 +67,7 @@ export function createFolderSaveGate() {
         }
       }
       if (!isCurrentOpening()) return
-      await deps.afterCreate(newFolderId, owner, isCurrentOpening, pending)
+      await deps.afterCreate(newFolderId, owner, isCurrentOpening, pending, draft.title)
     } finally {
       if (inFlight === saveToken) {
         inFlight = null

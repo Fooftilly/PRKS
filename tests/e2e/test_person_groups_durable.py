@@ -855,8 +855,7 @@ class DurablePersonGroupTests(unittest.TestCase):
         group = self.create_group(page, 'Offline Circle')
         page.evaluate("() => openModal('person-modal')")
         page.wait_for_selector('#person-modal:not(.hidden)')
-        page.locator('#person-fname').fill('Grace')
-        page.locator('#person-lname').fill('Invented')
+        page.locator('#person-name').fill('Grace Invented')
         page.locator('#save-person-btn').click()
         self.wait_for_family(page, 'CREATE_PERSON')
         person = page.evaluate(

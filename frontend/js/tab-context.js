@@ -63,6 +63,7 @@
             workFolderEditing: false,
             workPlaylistEditing: false,
             workDetailsMode: 'view',
+            workTagPicker: false,
             workMetaDraft: null,
             workMetaBaseline: null,
             workMetaDraftWorkId: null,
@@ -73,7 +74,6 @@
             workResearchNoteSession: null,
             researchNotesHints: null,
             /* A Go to page of a Passage that waits for this pane's reader. */
-            passageJump: null,
         };
     }
 
@@ -92,6 +92,7 @@
         ui.workFolderEditing = false;
         ui.workPlaylistEditing = false;
         ui.workDetailsMode = 'view';
+        ui.workTagPicker = false;
         ui.workMetaDraft = null;
         ui.workMetaBaseline = null;
         ui.workMetaDraftWorkId = null;

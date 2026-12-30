@@ -32,6 +32,21 @@ describe('Work merge model', () => {
     expect(decisions[1]?.options.map((o) => o.value)).toEqual(['target', 'source', 'both'])
   })
 
+  it('asks which paper copy to keep, with its place and return date', () => {
+    const decisions = mergeDecisions(parseWorkMergePreview(previewPayload({
+      choices: ['paper'],
+      paper: {
+        source: { copy_place: 'Shelf 3', borrowed_until: '2027-01-20' },
+        target: { copy_place: 'Office', borrowed_until: '' },
+      },
+    })))
+    expect(decisions.map((d) => d.label)).toEqual(['Paper copy'])
+    expect(decisions[0]?.options.map((o) => [o.value, o.detail])).toEqual([
+      ['target', 'On paper · Office'],
+      ['source', expect.stringMatching(/^On paper · Shelf 3 · borrowed until .*2027/)],
+    ])
+  })
+
   it('offers each frozen Version value the target’s value, under the Version it belongs to', () => {
     expect(mergeVersionChoices(preview)).toEqual([{
       manifestation_id: 'MF-11111111',
@@ -163,6 +178,7 @@ describe('Work merge model', () => {
   it('names each refusal and falls back for the rest', () => {
     expect(mergeRefusalMessage('MERGE_PLAN_CHANGED')).toContain('changed since this preview')
     expect(mergeRefusalMessage('MERGE_BLOCKED')).toContain('credited differently')
+    expect(mergeRefusalMessage('MERGE_SUMMARY_TOO_LONG')).toContain('Shorten one of them')
     expect(mergeRefusalMessage('MERGE_LINK_NOTE_TOO_LONG')).toContain('Research Project link')
     expect(mergeRefusalMessage(null)).toContain('could not complete the merge')
   })

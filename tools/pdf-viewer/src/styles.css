@@ -649,6 +649,27 @@
     height: 100%;
 }
 
+/* The pages are light, also in a dark theme, so the lines are the dark form of the highlight's color. */
+.prks-pdf-comment-lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    pointer-events: none;
+    /* A line behind the letters leaves them readable. */
+    mix-blend-mode: multiply;
+}
+
+.prks-pdf-comment-lines path {
+    fill: none;
+    stroke-width: 1.5;
+}
+
+.prks-pdf-comment-lines path[data-selected] {
+    stroke-width: 2.5;
+}
+
 .prks-pdf-page {
     position: absolute;
     inset: 0;
@@ -760,6 +781,30 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow-wrap: anywhere;
+}
+
+.prks-pdf-selection-popup--notice {
+    flex-flow: row wrap;
+    align-items: center;
+    max-width: min(360px, 90vw);
+}
+
+.prks-pdf-selection-popup--notice button {
+    border: 1px solid var(--border, #e2e8f0);
+}
+
+.prks-pdf-capture-notice {
+    padding: 6px 8px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.prks-pdf-capture-notice[data-empty] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
 }
 
 /* The colors stay in a dark theme, and so does the icon on them. */

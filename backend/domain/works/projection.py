@@ -108,6 +108,7 @@ SELECT
   w.id,
   w.title AS work_title,
   w.abstract AS work_abstract,
+  w.my_summary,
   w.status,
   w.author_text,
   w.hide_pdf_link_annotations,
@@ -213,6 +214,7 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         "title": title if title is not None else row["work_title"],
         "status": row["status"],
         "abstract": abstract if abstract is not None else row["work_abstract"],
+        "my_summary": row["my_summary"],
         "author_text": row["author_text"],
         "text_content": research if research is not None else "",
         "private_notes": row["private_note"],
@@ -322,6 +324,7 @@ def work_detail(core: Mapping[str, Any]) -> dict[str, Any]:
     out = _pick(core, WORK_DETAIL_COLUMNS)
     out.update(_pick(core, PROJECTION_EXTRAS))
     out.update({
+        "my_summary": core["my_summary"],
         "roles": [role_row(credit) for credit in _credits(core)],
         "arguments": [],
         "research_refs": {"concepts": [], "arguments": []},

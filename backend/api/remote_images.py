@@ -17,24 +17,43 @@ fetched bytes uncached. A URL the Library does not name, a miss PRKS never
 fetches (not a public https URL), another sender's miss, and a fetch that
 fails are ``404``. The commands are
 ``backend.domain.objects.remote_images``.
+
+``PUT /api/note-images/{picture_id}`` saves a picture pasted into a note, under an
+id the client makes, and answers the URL that names it in the note's Markdown; the ``GET`` above serves it. Its
+bytes are decoded and written again in the restricted child, as a fetched
+image is, so no metadata of the original (a place, a device) is kept.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any, Mapping
+from typing import Any, Mapping, Optional
 
 from backend.api.common import objects
 from backend.api.persons import image_response
 from backend.runtime.log_safety import safe_log_id
-from backend.media.person_image import fetch_and_prepare
-from backend.api_contract.operation import ATTACHMENT, BINARY, IF_NONE_MATCH, Header, Operation, Param, Reply, error, ok
+from backend.media.person_image import (
+    PRKS_PORTRAIT_MAX_DIMENSION,
+    PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES,
+    PRKS_PORTRAIT_MAX_SOURCE_PIXELS,
+    PortraitImage,
+    fetch_and_prepare,
+    transcode_bounded,
+)
+from backend.api_contract.note_images import NoteImage
+from backend.api_contract.operation import (
+    ATTACHMENT, BINARY, IF_NONE_MATCH, Header, Operation, Param, Reply, body, error, ok,
+)
 from backend.web.http import Request, Response, json_response, not_modified
-from backend.web.routing import route
+from backend.web.routing import Body, Cost, Outcome, route
+from backend.web.upload_body import TimedBody, UploadTimedOut, body_refused, single_header
 
 LOGGER = logging.getLogger("prks.server")
 
 PATH = "/api/remote-images"
+PASTED_PATH = "/api/note-images/{picture_id}"
+_PASTED_TYPES = ("image/webp", "image/jpeg", "image/png")
+MAX_PASTED_BYTES = PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES
 
 
 def _prepare(url: str) -> Any:
@@ -99,7 +118,76 @@ def remote_image(req: Request) -> Response:
     return image_response(prepared.body, prepared.subtype)
 
 
+def _refused(req: Request, status: int, code: str, message: str, event: Optional[str] = None) -> Response:
+    if event is not None:
+        body_refused(req, event)
+    return json_response(req, status, {"error": message, "code": code})
+
+
+def _whole_body(req: Request, length: int) -> Optional[bytes]:
+    """The body, or None when it ends before ``length`` bytes."""
+    timed, data = TimedBody(req.body, length), bytearray()
+    while len(data) < length:
+        chunk = timed.read(length - len(data))
+        if not chunk:
+            return None
+        data.extend(chunk)
+    return bytes(data)
+
+
+def paste_image(req: Request) -> Response:
+    from backend.domain.objects import pasted_pictures, remote_images
+
+    picture_id = req.params["picture_id"]
+    if not pasted_pictures.ID.fullmatch(picture_id):
+        return _refused(req, 400, "invalid_request", "The id of a picture is 32 hexadecimal digits.")
+    media_type = (single_header(req, "Content-Type") or "").split(";", 1)[0].strip().lower()
+    if media_type not in _PASTED_TYPES:
+        return _refused(req, 415, "unsupported_media_type", "Send the picture as WebP, JPEG or PNG.",
+                        "unsupported_media_type")
+    raw_length = single_header(req, "Content-Length")
+    if req.headers.get_all("Transfer-Encoding") or raw_length is None:
+        return _refused(req, 411, "NOTE_IMAGE_LENGTH_REQUIRED", "Send the picture with Content-Length.",
+                        "length_required")
+    if not raw_length.isascii() or not raw_length.isdigit() or len(raw_length) > 19:
+        return _refused(req, 400, "invalid_request", "Invalid Content-Length.", "invalid_content_length")
+    if int(raw_length) > MAX_PASTED_BYTES:
+        return _refused(req, 413, "NOTE_IMAGE_TOO_LARGE", "The picture is too large.", "request_too_large")
+    previous_timeout = req.body.gettimeout()
+    try:
+        raw = _whole_body(req, int(raw_length))
+    except UploadTimedOut:
+        return _refused(req, 408, "NOTE_IMAGE_TIMEOUT", "The picture did not arrive in time.")
+    finally:
+        req.body.settimeout(previous_timeout)
+    if raw is None:
+        return _refused(req, 400, "NOTE_IMAGE_INCOMPLETE", "The picture did not arrive whole.")
+    encoded = transcode_bounded(raw, media_type, PRKS_PORTRAIT_MAX_DIMENSION)
+    if encoded is None:
+        return _refused(req, 422, "NOTE_IMAGE_UNREADABLE", "The picture cannot be read.")
+    database, ctx = req.actor
+    url = remote_images.save_pasted(database, ctx, objects(req), picture_id, PortraitImage(*encoded))
+    return json_response(req, 200, {"url": url})
+
+
 ROUTES = (
+    route("PUT", PASTED_PATH, paste_image, Body.STREAM, outcome=Outcome.IDEMPOTENT, cost=Cost.PICTURE,
+          contract=Operation(
+        "saveNoteImage", "Save a picture pasted into a note", "remote-images",
+        {200: ok(NoteImage, "Saved, now or by an earlier request with this id."),
+         400: error("A bad id or Content-Length (invalid_request), or a body shorter than it (NOTE_IMAGE_INCOMPLETE)."),
+         408: error("The body stalled for 30 seconds, or did not arrive within 60 seconds plus its length at "
+                    "256 KiB/s (NOTE_IMAGE_TIMEOUT)."),
+         411: error("No Content-Length (NOTE_IMAGE_LENGTH_REQUIRED)."),
+         413: error(f"Larger than {MAX_PASTED_BYTES} bytes (NOTE_IMAGE_TOO_LARGE)."),
+         415: error("Not sent as WebP, JPEG or PNG (unsupported_media_type)."),
+         422: error(f"Not a still picture of at most {PRKS_PORTRAIT_MAX_SOURCE_PIXELS} pixels and "
+                    f"{PRKS_PORTRAIT_MAX_DIMENSION} on a side (NOTE_IMAGE_UNREADABLE).")},
+        request=body(BINARY, media_type=_PASTED_TYPES[0],
+                     alternatives=tuple((kind, BINARY) for kind in _PASTED_TYPES[1:])),
+        params=(Param("Content-Length", "header", {"type": "integer", "minimum": 1}, required=True),),
+        description="The body is the picture. It is written again as WebP or JPEG without its metadata. While no "
+                    "content of the Library names the URL, the picture is kept for 30 days.")),
     route("GET", PATH, remote_image, fetches=True, contract=Operation(
         "getRemoteImage", "The Library's saved copy of a remote image it names", "remote-images",
         {200: ok(BINARY, "The image.", media_type=("image/jpeg", "image/webp"),

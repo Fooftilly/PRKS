@@ -82,6 +82,7 @@ export function showExpectedNotePlace(workId: string, tabId: string, editor: Not
   const place = notePlaces.take(workId, tabId)
   const found = foundPlaces.notes.take(workId, tabId)
   if (!place && !found) return
+  workspace.dispatchEvent(new CustomEvent('prks:work-notes-reveal'))
   if (workspace.classList.contains('work-workspace--notes-collapsed')) {
     workspace.querySelector<HTMLElement>('[data-prks-role="work-notes-collapse-btn"]')?.click()
   }

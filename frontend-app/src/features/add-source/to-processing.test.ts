@@ -16,6 +16,13 @@ it('gives files to the open page and leaves it in place', async () => {
   expect(navigate).not.toHaveBeenCalled()
 })
 
+it('opens the page in the tab that the files were dropped on', async () => {
+  const navigate = vi.fn(async () => false)
+  vi.stubGlobal('prksNavigate', navigate)
+  await sendToProcessing(files, '', 'tab-2')
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('#/processing-files', { tabId: 'tab-2' })
+})
+
 it('forgets files when the user stays on the page before', async () => {
   vi.stubGlobal('prksNavigate', vi.fn(async () => false))
   await sendToProcessing(files, '')

@@ -24,7 +24,10 @@ interface CiteprocSys {
 interface CiteprocEngine {
   setOutputFormat(format: 'html' | 'text'): void
   updateItems(ids: string[]): void
-  makeBibliography(): [{ readonly bibliography_errors: readonly { readonly itemID: string }[] }, string[]] | false
+  makeBibliography(): [{
+    readonly bibliography_errors: readonly { readonly itemID: string }[]
+    readonly entry_ids?: readonly (readonly string[])[]
+  }, string[]] | false
   rebuildProcessorState(citations: CiteprocCitation[], mode: 'html', uncited: string[]): [string, number, string][]
   readonly opt: { readonly xclass?: string }
 }
@@ -237,6 +240,21 @@ export function formatBibliography(items: readonly CslItem[], resources: Citatio
     html: entries.map((entry) => entry.html).join('\n'),
     text: entries.map((entry) => entry.text).join('\n'),
   }
+}
+
+/**
+ * The HTML of each item's own entry. A numbered style numbers the items as they
+ * come. No entry gets a dash for the author of the one before it, because the
+ * caller chooses what stands before it.
+ */
+export function entriesById(items: readonly CslItem[], resources: CitationResources): Map<string, string> {
+  const style = resources.style.replace(/\ssubsequent-author-substitute(?:-rule)?="[^"]*"/g, '')
+  const engine = new resources.csl.Engine(sysOf(items, resources), style, LOCALE)
+  engine.updateItems(items.map(({ id }) => id))
+  const made = engine.makeBibliography()
+  if (!made) return new Map()
+  const [{ entry_ids: ids = [] }, entries] = made
+  return new Map(entries.map((entry, at) => [ids[at]?.[0] ?? '', entry.trim()]))
 }
 
 /** Load what the style needs, then format. */
