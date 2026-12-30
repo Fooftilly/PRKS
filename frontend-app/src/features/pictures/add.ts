@@ -28,9 +28,9 @@ export async function addPages(workId: string, files: readonly File[], sending: 
     }
     await importPages(workId, sent)
   } catch (error) {
-    // The answer of an import that went well can get lost.
-    const first = sent[0] ? await getProcessingItem(sent[0]).catch(() => null) : null
-    if (first?.status !== 'imported') {
+    // The answer of an import that went well can get lost. Another member can also have taken one of the pictures.
+    const now = sent.length === files.length ? await Promise.all(sent.map((id) => getProcessingItem(id).catch(() => null))) : []
+    if (!now.length || !now.every((item) => item?.status === 'imported' && item.imported_work_id === workId)) {
       await Promise.all(sent.map((id) => deleteProcessingItem(id).catch(() => undefined)))
       throw error
     }

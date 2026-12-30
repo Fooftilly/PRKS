@@ -9,7 +9,8 @@ import { moved } from '../../pictures/pages'
 import PageStrip from '../../pictures/PageStrip.vue'
 import { useNewFileState } from './state'
 
-const { pictures, busy } = useNewFileState()
+const state = useNewFileState()
+const { pictures, busy } = state
 const current = ref('')
 const refused = shallowRef<LiveText | null>(null)
 
@@ -32,7 +33,11 @@ watch(pictures, (now) => {
   forget(now)
   if (!rows.value.some(({ id }) => id === current.value)) current.value = rows.value[0]?.id ?? ''
 }, { immediate: true })
-onBeforeUnmount(() => forget([]))
+let gone = false
+onBeforeUnmount(() => {
+  gone = true
+  forget([])
+})
 
 const at = computed(() => rows.value.findIndex(({ id }) => id === current.value))
 
@@ -45,7 +50,10 @@ function remove(): void {
   current.value = next?.id ?? ''
 }
 async function add(files: readonly File[]): Promise<void> {
+  const opening = state.currentOpening()
   const { pictures: more, others } = await picturesOf(files)
+  // The draft outlives this list: the window can be open for another source by now.
+  if (gone || !state.isOpening(opening)) return
   refused.value = others.length ? () => t('pictures.notPictures', { count: others.length, name: others[0]!.name }) : null
   if (!others.length) pictures.value = [...pictures.value, ...more]
 }

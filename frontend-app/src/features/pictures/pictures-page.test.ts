@@ -243,6 +243,33 @@ describe('adding pages', () => {
     expect(pane.find('[role="alert"]').exists()).toBe(false)
   })
 
+  it('takes the pages as added when only the answer of the import got lost', async () => {
+    const pane = await show(['A'])
+    answer = ({ method, path }) => {
+      if (method === 'POST' && path === '/api/processing-items') return json({ item: item('PI-1', 'deleted'), created: true, duplicates: null }, 201)
+      if (path.endsWith('/import')) throw new TypeError('Failed to fetch')
+      if (path.endsWith('/PI-1')) return json({ ...item('PI-1', 'imported'), imported_work_id: pane.props().workId })
+      return path.startsWith('/api/works/') ? json({ pictures: [page('A'), page('B')] }) : null
+    }
+    await pick(pane, [file('1.jpg')])
+    expect(order(pane)).toEqual(['A', 'B'])
+    expect(pane.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('tells the refusal when another member took the pictures first', async () => {
+    const pane = await show(['A'])
+    let sent = 0
+    answer = ({ method, path }) => {
+      if (method === 'POST' && path === '/api/processing-items') return json({ item: item(`PI-${++sent}`, 'deleted'), created: true, duplicates: null }, 201)
+      if (path.endsWith('/import')) return json({ error: 'PROCESSING_ITEM_IMPORTED', code: 'PROCESSING_ITEM_IMPORTED', message: 'Taken.' }, 409)
+      return /PI-\d$/.test(path) ? json({ ...item(path.slice(-4), 'imported'), imported_work_id: 'ANOTHER' }) : null
+    }
+    await pick(pane, [file('1.jpg'), file('2.jpg')])
+    expect(pane.get('[role="alert"]').text()).toContain('Taken.')
+    expect(asked.filter(({ method }) => method === 'DELETE')).toHaveLength(2)
+    expect(order(pane)).toEqual(['A'])
+  })
+
   it('leaves nothing behind when one of them is refused', async () => {
     const pane = await show(['A'])
     const deleted: string[] = []
