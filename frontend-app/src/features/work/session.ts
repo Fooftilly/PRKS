@@ -12,6 +12,7 @@ import {
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
 import { takeFoundInTranscript } from '../note-mentions/jump'
+import type { EditOwner } from '../detail-edit-leave'
 import { takePlaceOnOpen } from '../places/open'
 import { mountWorkDetail, refreshWorkHeader, type WorkDetailMountRequest } from './detail-lifecycle'
 import type { WorkMainSurfaceModel } from './main-surface'
@@ -98,7 +99,7 @@ export function presentWorkDetail(input: WorkDetailPresentInput): boolean {
     owner,
     host: input.host,
     route,
-    render: () => createVNode(WorkDetailRoute, { availability, surface, place, found }),
+    render: () => createVNode(WorkDetailRoute, { owner: owner as EditOwner, availability, surface, place, found }),
   })
   if (!painted) return false
   if (availability === 'ready' && typeof input.attach === 'function') input.attach()
