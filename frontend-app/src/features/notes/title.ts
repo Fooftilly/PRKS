@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, ref, type Ref } from 'vue'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
-import { onAcceptedTitle, type NoteRecord } from './records'
+import { onAcceptedTitle, unsentTitle, type NoteRecord } from './records'
 
 const PAUSE_MS = 600
 const AGAIN_MS = 500
@@ -15,11 +15,14 @@ interface Typed {
 
 /** Titles that the queue of this device does not hold yet, by Note. They outlive the page that took them. */
 const typed = new Map<string, Typed>()
-/** The newest save of this page that the queue took, by Note, with the typing that it saved. */
+/** The newest save that the queue took and this page knows, by Note, with the typing that it saved. */
 const queued = new Map<string, { readonly opId: string; readonly entry: Typed }>()
+/** The newest accepted save of each Note. The page's list of unsent changes can still hold it. */
+const accepted = new Map<string, string>()
 
 /** What was typed after a save of this page starts from that save, never from a change of another device. */
 onAcceptedTitle(({ opId, noteId, value, revision }) => {
+  accepted.set(noteId, opId)
   const own = queued.get(noteId)
   if (own?.opId !== opId) return
   queued.delete(noteId)
@@ -77,8 +80,13 @@ export function useNoteTitle(note: Ref<NoteRecord | null | undefined>, title: Re
     const held = note.value
     if (!held) return
     draft.value = value
-    const entry = typed.get(held.id) ?? inField ??
-      { value, base: { value: held.title, revision: held.title_revision }, saving: false }
+    let entry = typed.get(held.id) ?? inField
+    if (!entry) {
+      const unsent = unsentTitle(held)
+      const waits = unsent && unsent.opId !== accepted.get(held.id) ? unsent : null
+      entry = { value, base: waits?.base ?? { value: held.title, revision: held.title_revision }, saving: false }
+      if (waits) queued.set(held.id, { opId: waits.opId, entry })
+    }
     inField = entry
     entry.value = value
     clearTimeout(entry.timer)

@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/vue-query'
 import { effectScope, nextTick, ref } from 'vue'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { watchNotes, type NoteRecord } from './records'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { refreshNoteOperations, watchNotes, type NoteRecord } from './records'
 import { useNoteTitle } from './title'
 
 const save = vi.fn()
@@ -118,4 +118,53 @@ it('starts from the title in the field, not from a rename that it does not show'
   title.type('Rain')
   title.finish()
   expect(save.mock.lastCall).toEqual([title.id, 'Rain', { value: 'Renamed elsewhere', revision: 9 }])
+})
+
+describe('a title that this device still sends', () => {
+  let hear: (event: unknown) => void = () => {}
+  /** A page that opens again while its title waits, and the server has another one by now. */
+  async function reopened(server: { title: string; title_revision: number }) {
+    const title = field()
+    title.note.value = { ...title.note.value, ...server }
+    const op = { op_id: 'OP-1', operation: 'SET_NOTE_FIELD', entity_type: 'note', entity_id: title.id, status: 'pending',
+      base_revision: 4, payload: { field: 'title', value: 'Winds' } }
+    window.prksSync = { subscribe: (heard) => { hear = heard as typeof hear; return () => {} } }
+    window.prksNoteOperations = async () => [op]
+    watchNotes(new QueryClient())
+    await refreshNoteOperations()
+    return { title, op }
+  }
+  afterEach(async () => {
+    window.prksNoteOperations = async () => []
+    await refreshNoteOperations()
+    delete window.prksNoteOperations
+    delete window.prksSync
+  })
+  const change = async (title: ReturnType<typeof field>, value: string) => {
+    title.type(value)
+    title.finish()
+    await vi.advanceTimersByTimeAsync(0)
+    return save.mock.lastCall
+  }
+
+  it('keeps its own base, so that a rename of another device is not lost', async () => {
+    const { title } = await reopened({ title: 'Renamed elsewhere', title_revision: 9 })
+    expect(await change(title, 'Winds!')).toEqual([title.id, 'Winds!', { value: 'Winds', revision: 4 }])
+  })
+
+  it('can be taken back to the title of the server', async () => {
+    const { title } = await reopened({ title: 'Tides', title_revision: 4 })
+    expect(await change(title, 'Tides')).toEqual([title.id, 'Tides', { value: 'Tides', revision: 4 }])
+  })
+
+  it('is the base of the next change once the server took it', async () => {
+    const { title, op } = await reopened({ title: 'Tides', title_revision: 4 })
+    title.type('Winds!')
+    hear({ acknowledged: { server_revision: 5 }, op: { ...op, status: 'acknowledged' } })
+    title.note.value = { ...title.note.value, title: 'Winds', title_revision: 5 }
+    await vi.advanceTimersByTimeAsync(600)
+    expect(save.mock.lastCall).toEqual([title.id, 'Winds!', { value: 'Winds', revision: 5 }])
+    title.finish()
+    expect(await change(title, 'Rain')).toEqual([title.id, 'Rain', { value: 'Winds', revision: 5 }])
+  })
 })
