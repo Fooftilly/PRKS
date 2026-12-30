@@ -53,25 +53,26 @@ from backend.runtime.security_events import Event, Outcome
 
 class Capability(Enum):
     READ_LIBRARY = "read_library"
+    KEEP_OWN_STATE = "keep_own_state"  # rows of the actor alone, such as where they stopped reading
     EDIT_LIBRARY = "edit_library"
     ADMIN_LIBRARY = "admin_library"  # backup, restore, Library settings and members
     ADMIN_INSTANCE = "admin_instance"  # instance-wide administration
 
 
 LIBRARY_CAPABILITIES = frozenset(
-    {Capability.READ_LIBRARY, Capability.EDIT_LIBRARY, Capability.ADMIN_LIBRARY}
+    {Capability.READ_LIBRARY, Capability.KEEP_OWN_STATE, Capability.EDIT_LIBRARY, Capability.ADMIN_LIBRARY}
 )
 
 # What a Library mutation may require; READ_LIBRARY never authorizes a write.
-MUTATION_CAPABILITIES = frozenset({Capability.EDIT_LIBRARY, Capability.ADMIN_LIBRARY})
+MUTATION_CAPABILITIES = frozenset({Capability.KEEP_OWN_STATE, Capability.EDIT_LIBRARY, Capability.ADMIN_LIBRARY})
 
 # Role -> capabilities (§9.4). No role grants ADMIN_INSTANCE: in 0.8 only the
 # host admin CLI has it.
 ROLE_CAPABILITIES: Mapping[str, frozenset[Capability]] = MappingProxyType(
     {
         "owner": LIBRARY_CAPABILITIES,
-        "editor": frozenset({Capability.READ_LIBRARY, Capability.EDIT_LIBRARY}),
-        "reader": frozenset({Capability.READ_LIBRARY}),
+        "editor": frozenset({Capability.READ_LIBRARY, Capability.KEEP_OWN_STATE, Capability.EDIT_LIBRARY}),
+        "reader": frozenset({Capability.READ_LIBRARY, Capability.KEEP_OWN_STATE}),
     }
 )
 

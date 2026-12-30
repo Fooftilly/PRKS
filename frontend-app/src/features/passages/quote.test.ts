@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { renderNoteMarkdown } from '../../note-markdown/render'
 import { citeLabel, quoteMarkup } from './quote'
 
 const page = { page_index_start: 3, page_index_end: 3, page_label_start: '', page_label_end: '' }
@@ -18,7 +19,8 @@ describe('citeLabel', () => {
 
   it('reads the author line and then the title when the file has no linked author', () => {
     expect(citeLabel({ author_text: 'Clark, Andy; David Chalmers' }, page)).toBe('Clark & Chalmers, p. 4')
-    expect(citeLabel({ author_text: 'Andy Clark, David Chalmers' }, page)).toBe('Clark & Chalmers, p. 4')
+    expect(citeLabel({ author_text: 'Andy Clark and David Chalmers' }, page)).toBe('Clark & Chalmers, p. 4')
+    expect(citeLabel({ author_text: 'van der Waals, Johannes Diderik' }, page)).toBe('van der Waals, p. 4')
     expect(citeLabel({ author_text: 'Plato' }, page)).toBe('Plato, p. 4')
     expect(citeLabel({ title: 'Notes on method' }, page)).toBe('Notes on method, p. 4')
     expect(citeLabel({}, page)).toBe('p. 4')
@@ -26,10 +28,25 @@ describe('citeLabel', () => {
 
   it('uses the name on the title page when it is another one', () => {
     expect(citeLabel({ roles: [author('Clemens', { credit_name: 'Mark Twain' })] }, page)).toBe('Twain, p. 4')
+    expect(citeLabel({ roles: [author('Waals', { credit_name: 'van der Waals, Johannes Diderik' })] }, page)).toBe('van der Waals, p. 4')
   })
 })
 
 describe('quoteMarkup', () => {
+  it.each([
+    'Compare ==x== and a === b at https://example.org/a_b?c=1&d=2.',
+    'Write to ana.zec@example.org or see www.example.org and HTTP://EXAMPLE.ORG',
+    '=== Title ===',
+    '#1 *a* _b_ `c` ~~d~~ <b>e</b> $f$ $$g$$ [h](i) ![j](k) [^1] &amp; 3 < 4',
+  ])('shows "%s" in the note as it is', (quote) => {
+    window.prksSanitizeMarkdownPreviewHtml = (html: string) => html
+    const { body } = new DOMParser().parseFromString(renderNoteMarkdown(quoteMarkup(quote, 'pdf:a', 'A')), 'text/html')
+    delete window.prksSanitizeMarkdownPreviewHtml
+    const shown = body.querySelector('blockquote p')!
+    expect(shown.textContent).toBe(quote)
+    expect(shown.children).toHaveLength(0)
+  })
+
   it('quotes each paragraph and ends with the link', () => {
     expect(quoteMarkup('First line\nsecond line\n\nNext one.', 'passage:PS-1', 'Chalmers 1995, p. 4')).toBe([
       '> First line  ', '> second line', '>', '> Next one.', '>', '> ([[passage:PS-1|Chalmers 1995, p. 4]])',

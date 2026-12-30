@@ -22,7 +22,7 @@ beforeEach(() => {
     <div id="pane">
       <input type="search" id="hidden-filter" data-invisible>
       <input type="search" id="off-filter" disabled>
-      <input type="text" id="filter" data-prks-page-filter value="old">
+      <input type="search" id="filter" value="old">
       <textarea id="text"></textarea>
       <div class="CodeMirror"><span id="notes"></span></div>
       <div data-prks-role="pdf-viewer"><div id="pdf"></div></div>

@@ -20,7 +20,7 @@
 
     /** The value a family's payload carries, for preview and sizing. */
     function payloadValue(op) {
-        if (op.operation === 'SET_WORK_METADATA_FIELD') return op.payload.value;
+        if (op.operation === 'SET_WORK_METADATA_FIELD' || op.operation === 'SET_NOTE_FIELD') return op.payload.value;
         if (op.operation === 'SET_WORK_SOURCE') return op.payload.source && op.payload.source.url;
         if (op.operation === 'SET_WORK_RESEARCH_NOTE' || op.operation === 'SET_WORK_PRIVATE_NOTE') {
             return op.payload && op.payload.text;
@@ -60,6 +60,7 @@
     const DELETION_KEYS = {
         folder: ['sync.op.deleteFolder', 'sync.op.deleteFolderUnnamed'],
         position: ['sync.op.deletePosition', 'sync.op.deletePositionUnnamed'],
+        note: ['sync.op.deleteNote', 'sync.op.deleteNoteUnnamed'],
         passage: ['sync.op.deletePassage', 'sync.op.deletePassageUnnamed'],
         argument: ['sync.op.deleteArgument', 'sync.op.deleteArgumentUnnamed'],
         concept: ['sync.op.deleteConcept', 'sync.op.deleteConceptUnnamed'],
@@ -90,7 +91,7 @@
     const PROJECT_FIELD_KEYS = Object.freeze({
         project: Object.freeze({ title: 'projects.detail.title', purpose: 'projects.detail.purpose',
             description: 'projects.detail.description', scope: 'projects.detail.scope',
-            state: 'projects.detail.state' }),
+            state: 'projects.detail.state', color: 'fieldLabel.look.color', symbol: 'fieldLabel.look.symbol' }),
         'project-question': Object.freeze({ statement: 'projects.question.statement',
             notes: 'projects.question.notes', state: 'projects.question.state',
             resolution: 'projects.question.resolution', kind: 'projects.question.kind' }),
@@ -209,6 +210,11 @@
             return fieldValue(labels[field] || field, op.payload.value);
         }
         if (op.operation === 'DELETE_POSITION') return deletion(op, 'position');
+        if (op.operation === 'CREATE_NOTE') {
+            return op.payload.title ? t('sync.op.createNote', { name: bounded(op.payload.title) }) : t('sync.op.createNoteUnnamed');
+        }
+        if (op.operation === 'SET_NOTE_FIELD') return fieldValue(reviewLabel(op), op.payload.value);
+        if (op.operation === 'DELETE_NOTE') return deletion(op, 'note');
         if (op.operation === 'CREATE_PASSAGE') return t('sync.op.createPassage', { quote: bounded(op.payload.quote) });
         if (op.operation === 'SET_PASSAGE_FIELDS') {
             return fieldValue(t('sync.op.passageTitle'), op.payload.fields && op.payload.fields.title);
@@ -268,6 +274,10 @@
             return op.payload.playlist_id ? t('sync.op.addToPlaylist', { where }) : t('sync.op.removeFromPlaylist');
         }
         if (op.operation === 'CREATE_TAG') return t('sync.op.createTag', { name: bounded(op.payload.name) });
+        if (op.operation === 'SET_TAG_FIELD') {
+            return op.payload.field === 'name'
+                ? t('sync.op.renameTag', { name: bounded(op.payload.value) }) : t('sync.op.colorTag');
+        }
         if (op.operation === 'DELETE_TAG') return deletion(op, 'tag');
         if (op.operation === 'MERGE_TAG') return t('sync.op.mergeTag', { id: bounded(op.payload.target_tag_id) });
         if (op.operation === 'CREATE_WORK') {
@@ -435,10 +445,11 @@
             (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
             return ' ' + t('sync.refusal.targetsChanged', { revision: String(result.current_revision) });
         }
-        if ((op.operation === 'SET_WORK_RESEARCH_NOTE' || op.operation === 'SET_WORK_PRIVATE_NOTE') &&
+        const noteText = op.operation === 'SET_NOTE_FIELD' && op.payload.field === 'text';
+        if ((op.operation === 'SET_WORK_RESEARCH_NOTE' || op.operation === 'SET_WORK_PRIVATE_NOTE' || noteText) &&
             (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
-            const key = op.operation === 'SET_WORK_RESEARCH_NOTE'
-                ? 'sync.refusal.researchNotesChanged'
+            const key = op.operation === 'SET_WORK_RESEARCH_NOTE' ? 'sync.refusal.researchNotesChanged'
+                : noteText ? 'sync.refusal.noteTextChanged'
                 : 'sync.refusal.remindersChanged';
             return ' ' + t(key, {
                 revision: String(result.current_revision),
@@ -708,7 +719,9 @@
     // A preview can hide the only difference. Decisions here require two
     // complete scalar values and the server revision used by the outbox.
     function comparableField(op, result) {
-        if (!result || result.code !== 'REVISION_CONFLICT' || op.operation !== 'SET_WORK_METADATA_FIELD' ||
+        const comparable = op.operation === 'SET_WORK_METADATA_FIELD' ||
+            (op.operation === 'SET_NOTE_FIELD' && op.payload.field === 'title');
+        if (!result || result.code !== 'REVISION_CONFLICT' || !comparable ||
             !Number.isSafeInteger(result.current_revision) || result.current_revision < 0 ||
             typeof result.current_preview === 'string' || typeof result.current_value !== 'string' ||
             typeof op.payload.value !== 'string' ||
@@ -766,6 +779,7 @@
         const t = root.prksI18n.t;
         if (op.operation === 'SET_WORK_PRIVATE_NOTE') return t('sync.field.reminders');
         if (op.operation === 'SET_WORK_RESEARCH_NOTE') return t('sync.field.researchNotes');
+        if (op.operation === 'SET_NOTE_FIELD') return t(op.payload.field === 'title' ? 'sync.field.noteTitle' : 'sync.field.noteText');
         if (op.operation === 'SET_WORK_METADATA_FIELD' || op.operation === 'SET_PERSON_METADATA_FIELD') {
             const labels = op.operation === 'SET_WORK_METADATA_FIELD'
                 ? root.PRKS_SYNCED_WORK_FIELD_LABELS : root.PRKS_PERSON_FIELD_LABELS;
@@ -890,6 +904,8 @@
             const link = document.createElement('a');
             link.href = isProjectOperation(op)
                 ? '#/projects/' + encodeURIComponent(root.prksProjectIdOfOperation(op) || '')
+                : op.entity_type === 'note'
+                ? '#/notes/' + encodeURIComponent(op.entity_id)
                 : op.entity_type === 'folder'
                 ? '#/folders/' + encodeURIComponent(op.entity_id)
                 : op.entity_type === 'person'

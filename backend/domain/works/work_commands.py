@@ -21,7 +21,7 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, TypeVar
 
 from backend.db.database import Database, Isolation
 from backend.domain.identity.authorization import Capability
@@ -90,7 +90,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     from backend.domain.organization import links
     from backend.domain.research import reindex
     from backend.domain.search import text as search_text
-    from backend.domain.works import lifecycle, metadata, notes, wiki_links
+    from backend.domain.works import lifecycle, metadata, notes, reading_places, wiki_links
 
     merged_from: list[str] = []
 
@@ -110,6 +110,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
         html_content = wiki_links.render(scope, text) if text else None
         asset_id = found["primary_asset_id"]
         found["pdf_without_text"] = asset_id is not None and search_text.without_text(scope, asset_id)
+        found["reading_place"] = None if asset_id is None else reading_places.place_of(scope, asset_id)
         refs = reindex.research_refs(scope, shown) or {"concepts": [], "arguments": [], "pending": False}
         return (found, links.tags_of(scope, links.WORK, shown), html_content,
                 annotation_store.work_annotations(scope, shown), refs,
@@ -121,6 +122,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     core, tags, html_content, annotations, refs, field_revisions, note_revisions = taken
     work = projection.work_detail(core)
     work["pdf_without_text"] = core["pdf_without_text"]
+    work["reading_place"] = core["reading_place"]
     work["field_revisions"] = field_revisions
     work.update(note_revisions)
     work["tags"] = tags
@@ -219,7 +221,7 @@ def bibtex(db: Database, ctx: RequestContext, work_id: str) -> str:
 
 
 #: The formats ``POST /api/citations`` answers in.
-CITATION_FORMATS = ("csl-json", "bibtex")
+CITATION_FORMATS = ("csl-json", "bibtex", "annotated")
 
 
 _BIBTEX_KEY_RE = re.compile(r"^(@[^{]*\{)([^,\n]*)(,)")
@@ -263,12 +265,13 @@ def _unique_bibtex_keys(entries: list[str]) -> list[str]:
 def citations(db: Database, ctx: RequestContext, data: Any) -> dict:
     """``POST /api/citations``: the selected Works' citations in one format, read in one snapshot.
 
-    ``data`` is ``{"work_ids": [...], "format": "csl-json" | "bibtex"}``.
+    ``data`` is ``{"work_ids": [...], "format": "csl-json" | "bibtex" | "annotated"}``.
     The ids are validated as a bulk selection (at most
     ``PRKS_BULK_WORK_MAX``, deduplicated, in request order) before the
     database is read. ``csl-json`` answers ``items``, one CSL-JSON item per
     Work (``csl_format.format_csl``); ``bibtex`` answers ``text``, the
-    entries ``bibtex`` gives one Work each, separated by a blank line. Ids
+    entries ``bibtex`` gives one Work each, separated by a blank line;
+    ``annotated`` is ``csl-json`` with each Work's Tag names in ``tags``. Ids
     this Library has no Work for are listed in ``missing`` and left out, so
     a selection made before another tab deleted a Work still exports the
     rest. Raises ``BulkWorkError`` (400) for a malformed body.
@@ -285,18 +288,20 @@ def citations(db: Database, ctx: RequestContext, data: Any) -> dict:
         raise BulkWorkError("Unknown citation format.")
     work_ids = _normalize_bulk_ids(data.get("work_ids"), kind="work")
 
-    def read(scope: LibraryScope) -> tuple[list[tuple[str, Any]], dict[str, bool]]:
+    def read(scope: LibraryScope) -> tuple[list[tuple[str, Any]], dict[str, bool], dict[str, list[str]]]:
         found = [(work_id, None if "\x00" in work_id else citation.citation_inputs(scope, work_id))
                  for work_id in work_ids]
-        return found, (citation.bibtex_profile(scope) if fmt == "bibtex" else {})
+        return (found, citation.bibtex_profile(scope) if fmt == "bibtex" else {},
+                citation.tag_names(scope, work_ids) if fmt == "annotated" else {})
 
-    found, profile = library_query(db, ctx, read)
+    found, profile, tags = library_query(db, ctx, read)
     missing = [work_id for work_id, inputs in found if inputs is None]
     present = [(work_id, inputs) for work_id, inputs in found if inputs is not None]
-    if fmt == "csl-json":
+    if fmt != "bibtex":
         items = [format_csl(work_id, record, roles, video=record["source_kind"] == "video")
                  for work_id, (record, roles) in present]
-        return {"format": fmt, "items": items, "missing": missing}
+        out: dict[str, Any] = {"format": fmt, "items": items, "missing": missing}
+        return {**out, "tags": tags} if fmt == "annotated" else out
     entries = _unique_bibtex_keys([
         format_bibtex(record, roles, profile, video=record["source_kind"] == "video")
         for _work_id, (record, roles) in present])
@@ -462,20 +467,21 @@ def prepare_without_files(works: List[dict[str, Any]]) -> NewWorksWithoutFiles:
     return NewWorksWithoutFiles(tuple(records), generate("F"))
 
 
-def insert_without_files(scope: LibraryScope, works: NewWorksWithoutFiles) -> List[str]:
-    """Create the Works in the root "Uncategorized", in the caller's command; their ids, in order.
+def insert_without_files(scope: LibraryScope, works: NewWorksWithoutFiles, folder_id: str = "",
+                         roles: Sequence[Any] = ()) -> List[str]:
+    """Create the Works in one Folder (empty: the root "Uncategorized"), in the caller's command; their ids, in order.
 
-    Run it in a SERIALIZABLE command, so a duplicate check before it holds.
+    ``roles`` has the initial roles of each Work. :class:`FolderGone` creates nothing. Run it in a SERIALIZABLE command, so a duplicate check before it holds.
     """
     from backend.domain.works import commands
 
-    folder_id = _filing_folder(scope, Filing(), works.uncategorized_id)
+    folder_id = _filing_folder(scope, Filing(folder_id), works.uncategorized_id)
     created: List[str] = []
-    for new in works.records:
+    for new, initial_roles in zip(works.records, roles or [()] * len(works.records), strict=True):
         work_id = commands.create_work(scope, new)
         if work_id is None:  # pragma: no cover - only an ``if_absent`` create answers None
             raise RuntimeError("the Work create returned no id")
-        _file_new(scope, work_id, folder_id, ())
+        _file_new(scope, work_id, folder_id, initial_roles)
         created.append(work_id)
     return created
 
@@ -569,6 +575,7 @@ METADATA_FIELDS = frozenset({
     "private_notes", "thumb_page", "source_kind", "source_url", "source_mime", "thumb_url", "provider",
     "provider_id", "urldate", "file_path", "hide_pdf_link_annotations", "citation_style",
     "language",
+    "my_summary",
 })
 
 

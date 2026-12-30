@@ -15,7 +15,9 @@ COMMITTED Library command:
 3. switches ``storage_locator``, ``source_locator``, ``content_sha256``,
    ``ingest_sha256`` and ``byte_size`` to the new document: the upload is
    the new pristine source, kept as ``source_locator`` only when it differs
-   from the working key, as at ingest;
+   from the working key, as at ingest. A repair keeps the damaged upload as
+   the source and sets ``repaired_sha256``, so ``document_sha256`` changes
+   and a viewer of the damaged file cannot write its pages back;
 4. drops the Asset's PDF text of the old bytes and queues the extraction
    of the new (``search.text.content_changed``);
 5. records cleanup claims for the old working and source keys
@@ -58,7 +60,6 @@ markup bounds the memory or the commands used.
 
 from __future__ import annotations
 
-from backend.domain.objects.content_url import asset_content_url
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional, Union
 
@@ -66,11 +67,13 @@ from backend.domain.annotations import marked_text
 from backend.domain.annotations import store as annotation_store
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
+from backend.domain.objects.content_url import asset_content_url, is_current_version, parse_content_url
 from backend.domain.objects.ingest import IngestedPdf
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.page_labels.rules import UNREADABLE
 from backend.domain.people import roles
 from backend.domain.search import text as search_text
+from backend.pdf.pdf_materialization import DOCUMENT_REPLACED_CODE
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey
 
 NOT_FOUND = "ENTITY_NOT_FOUND"
@@ -82,6 +85,10 @@ _LOCATORS: LiteralString = """
 SELECT storage_locator, source_locator FROM prks.assets
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
 """
+_PRISTINE: LiteralString = """
+SELECT coalesce(source_locator, storage_locator) AS name, ingest_sha256 FROM prks.assets
+WHERE library_id = %(library_id)s AND id = %(asset_id)s
+"""
 _HAS_ANNOTATIONS: LiteralString = """
 SELECT EXISTS (SELECT 1 FROM prks.annotations
                WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s) AS present
@@ -90,6 +97,7 @@ _SWITCH: LiteralString = """
 UPDATE prks.assets
 SET storage_locator = %(storage_locator)s, source_locator = %(source_locator)s,
     content_sha256 = %(sha256)s, ingest_sha256 = %(ingest_sha256)s, byte_size = %(size)s,
+    repaired_sha256 = %(repaired_sha256)s,
     materialized_pdf_annotation_revision = %(materialized)s, pdf_missing_annotation_ids = '[]',
     updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
@@ -121,40 +129,73 @@ class Replaced:
     released: tuple[str, ...]  # old keys claimed for cleanup
 
 
-def check(scope: LibraryScope, work_id: str) -> Optional[str]:
-    """None when the Work has a managed PDF to replace, else ``NOT_FOUND``; reads only."""
-    target = annotation_store.read_target(scope, work_id)
-    return NOT_FOUND if target is None or target.asset_id is None else None
+def refusal(target: Optional[annotation_store.Target], shown: Optional[str]) -> Optional[str]:
+    """Why the PDF of ``target`` may not be replaced, or None.
+
+    ``shown`` is the content URL of the document the person decided about:
+    ``DOCUMENT_REPLACED_CODE`` when the Work has other bytes now.
+    """
+    if target is None or target.asset_id is None:
+        return NOT_FOUND
+    if shown is None:
+        return None
+    asset_id, version = parse_content_url(shown) or (None, None)
+    same = asset_id == target.asset_id and is_current_version(version, target.content_sha256)
+    return None if same else DOCUMENT_REPLACED_CODE
+
+
+def check(scope: LibraryScope, work_id: str, shown: Optional[str] = None) -> Optional[str]:
+    """:func:`refusal` for the Work as it is now; reads only."""
+    return refusal(annotation_store.read_target(scope, work_id), shown)
 
 
 def _keys(written: IngestedPdf) -> list[StorageKey]:
     return sorted({written.source.key, written.working.key}, key=str)
 
 
-def _refuse(scope: LibraryScope, written: IngestedPdf, code: str) -> str:
+def refuse(scope: LibraryScope, written: IngestedPdf, code: str) -> str:
+    """``code``, with the keys of the refused upload claimed for cleanup."""
     for key in _keys(written):
         lifecycle.release(scope, key)
     return code
 
 
+def pristine(scope: LibraryScope, storage: StorageBackend, work_id: str) -> Union[lifecycle.StoredObject, str]:
+    """The uploaded bytes of the Work's PDF, or a refusal code; reads only."""
+    target = annotation_store.read_target(scope, work_id)
+    if target is None or target.asset_id is None:
+        return NOT_FOUND
+    row = scope.execute(_PRISTINE, {"asset_id": target.asset_id}).fetchone()
+    if row is None:  # pragma: no cover - read in the same snapshot
+        return NOT_FOUND
+    key = StorageKey(NAMESPACE_ASSET_OBJECTS, str(row["name"]))
+    info = storage.stat(key)
+    if info is None:
+        raise lifecycle.ObjectMissing()
+    return lifecycle.StoredObject(key, info.size, str(row["ingest_sha256"]), info.version)
+
+
 def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: IngestedPdf, *,
-           keep_page_labels: bool = False,
-           new_labels: Optional[page_labels.Native] = None) -> Union[Replaced, str]:
+           shown: Optional[str] = None, keep_page_labels: bool = False,
+           new_labels: Optional[page_labels.Native] = None, repaired: bool = False) -> Union[Replaced, str]:
     """Make ``written`` the Work's PDF; a refusal code (its keys claimed) when it does not.
 
-    ``NOT_FOUND`` when the Work has no managed PDF. ``UNREADABLE`` when
+    :func:`refusal` for ``shown``. ``UNREADABLE`` when
     ``keep_page_labels`` has a mapping to keep and no ``new_labels``, the
-    page count and labels of ``written``, to keep it for.
+    page count and labels of ``written``, to keep it for. ``repaired`` says that
+    ``written`` is a repaired copy of the upload the Work has: ``new_labels``
+    is then what the Work shows, because the damaged upload cannot say it.
 
     Runs in the caller's Library command. Raises ``lifecycle.ObjectMissing``
     (the command rolls back) when a new key is gone or not the bytes written.
     """
     target = annotation_store.lock_for_rewrite(scope, work_id)
-    if target is None or target.asset_id is None:
-        return _refuse(scope, written, NOT_FOUND)
+    refused = refusal(target, shown)
+    if target is None or target.asset_id is None or refused is not None:
+        return refuse(scope, written, refused or NOT_FOUND)
     asset_id = target.asset_id
     if keep_page_labels and new_labels is None and page_labels.keeps_mapping(scope, asset_id):
-        return _refuse(scope, written, UNREADABLE)
+        return refuse(scope, written, UNREADABLE)
     for obj in sorted({written.source, written.working}, key=lambda obj: str(obj.key)):
         lifecycle.adopt(scope, storage, obj)
     old = scope.execute(_LOCATORS, {"asset_id": asset_id}).fetchone()
@@ -166,10 +207,12 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: 
     source = written.source.key.name if written.source.key != written.working.key else None
     scope.execute(_SWITCH, target.params(
         storage_locator=written.working.key.name, source_locator=source, sha256=written.working.sha256,
-        ingest_sha256=written.source.sha256, size=written.working.size, materialized=materialized))
+        ingest_sha256=written.source.sha256, size=written.working.size, materialized=materialized,
+        repaired_sha256=written.working.sha256 if repaired else None))
     search_text.content_changed(scope, asset_id, written.working.sha256)
     marked_text.queue_unread(scope, asset_id)
-    page_labels.document_replaced(scope, asset_id, kept=new_labels if keep_page_labels else None)
+    page_labels.document_replaced(scope, asset_id, kept=new_labels if keep_page_labels else None,
+                                  repaired=repaired)
     new = {written.working.key.name, written.source.key.name}
     stale = sorted({str(name) for name in (old["storage_locator"], old["source_locator"])
                     if name is not None} - new)

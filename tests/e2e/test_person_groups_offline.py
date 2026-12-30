@@ -372,6 +372,29 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         for button in page.locator('[data-prks-role="group-mutation-control"]').all():
             self.assertFalse(button.is_disabled())
 
+    def test_the_group_page_holds_its_edit_and_one_way_to_the_list(self):
+        server, page, _context = self.start()
+        edit = page.locator('#page-content [data-prks-group-edit]')
+        for width, height in ((1440, 900), (820, 1180), (390, 844)):
+            with self.subTest(width=width):
+                page.set_viewport_size({'width': width, 'height': height})
+                self.index(page)
+                page.wait_for_selector('.prks-group-library')
+                self.detail(page, server.ids['person_group'])
+                edit.wait_for()
+                parent = page.get_by_role('link', name='Parent Branch', exact=True)
+                self.assertEqual(parent.get_attribute('href'), '#/people/groups/' + server.ids['group_parent'])
+                self.assertEqual(page.locator('#main-content a[href="#/people/groups"]:visible').count(), 1)
+                self.assertFalse(page.locator('#right-panel').is_visible())
+                self.assertFalse(page.evaluate('document.documentElement.scrollWidth > innerWidth'))
+                edit.focus()
+                page.keyboard.press('Enter')
+                page.wait_for_function("() => document.activeElement?.id === 'gd-name'")
+                self.assertEqual(edit.count(), 0)
+                page.locator('[data-prks-group-edit-cancel]').focus()
+                page.keyboard.press('Enter')
+                page.wait_for_function("() => document.activeElement?.matches('[data-prks-group-edit]')")
+
     def test_group_refresh_keeps_changes_until_same_group_navigation_discards_them(self):
         server, page, _context = self.start()
         self.detail(page, server.ids['person_group'])

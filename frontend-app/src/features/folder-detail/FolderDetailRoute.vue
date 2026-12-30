@@ -8,8 +8,11 @@ import PrksWorkList from '../../components/PrksWorkList.vue'
 import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { useWorkSort } from '../../components/work-sort'
 import { formatters, t } from '../../i18n'
+import { openFolderLook } from '../looks/folder-look'
+import { lookOf } from '../looks/looks'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardId, workCardThumbOptions, workCardMatchesFilter, type PrksWorkCardWork } from '../../components/work-card'
+import { openAnnotatedBibliography } from '../annotated-bibliography/opening'
 import { nameFilterKey } from '../name-filter'
 import FolderTree from '../folder-library/FolderTree.vue'
 import { acceptFolderRows } from '../folder-library/projection'
@@ -39,12 +42,23 @@ const unavailable = computed(() => props.projection.availability === 'unavailabl
 const folder = computed(() => props.projection.folder)
 const title = computed(() => folder.value?.title ?? '')
 const description = computed(() => folder.value?.description || t('folders.detail.noDescription'))
-const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('folder') ?? '')
-const trashIcon = computed(() => window.prksIcon?.('trash', { size: 'sm' }) ?? '')
+const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('folder', folder.value?.source) ?? '')
+watch(() => folder.value?.source, (source) => {
+  if (source) window.prksWorkspaceLookRecords?.('#/folders/', [{ id: String(source.id), ...lookOf(source) }])
+}, { immediate: true })
+watch(headerIcon, () => window.prksRefreshIcons?.(rootEl.value), { flush: 'post' })
 const encodedId = computed(() => encodeURIComponent(String(folder.value?.id || '')))
 
 const subfolderCount = (count: number): string => t('folders.tree.subfolders', { count })
 const fileCount = (count: number): string => t('folders.tree.files', { count })
+
+let mounted = true
+function chooseLook(): void {
+  const shown = folder.value
+  const { generation } = props.projection
+  if (!shown) return
+  void openFolderLook(shown, () => mounted && props.projection.generation === generation && folder.value?.id === shown.id)
+}
 
 const editing = ref(false)
 const editButton = ref<InstanceType<typeof PrksButton> | null>(null)
@@ -96,7 +110,6 @@ const tabId = computed(() => {
   return id == null ? '' : String(id)
 })
 // One Folder can be open in two panes: the id names the pane too.
-const deleteReasonId = computed(() => `prks-folder-delete-reason-${tabId.value}-${encodedId.value}`)
 
 const collectionClass = computed(() => {
   void props.projection.generation
@@ -219,6 +232,10 @@ function retryTree(): void {
 function onDelete(): void {
   const id = folder.value?.id
   if (!id) return
+  if (deleteBlockedReason.value) {
+    void window.prksAlertMessage?.(deleteBlockedReason.value, t('folders.detail.delete'))
+    return
+  }
   void intents?.remove(id)
 }
 
@@ -266,6 +283,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  mounted = false
   treeSize?.disconnect()
   treeApplyAlive = false
   clearTreeApply(boundTreeHost)
@@ -351,9 +369,37 @@ watch(
             data-prks-role="folder-detail-edit"
             @click="editing = true"
           />
+          <PrksButton
+            v-if="folder"
+            size="sm"
+            icon="palette"
+            :compact-label="t('looks.title')"
+            data-prks-edit
+            data-prks-role="folder-look"
+            @click="chooseLook"
+          />
           <PrksButton size="sm" icon="folder-plus" data-prks-role="folder-detail-new-folder" @click="onNewFolder">
             {{ t('folders.detail.newSubfolder') }}
           </PrksButton>
+          <PrksButton
+            v-if="folder && works.length"
+            size="sm"
+            icon="quote"
+            :compact-label="t('citations.annotated.title')"
+            data-prks-role="folder-annotated-bibliography"
+            @click="openAnnotatedBibliography({ title, parts: [{ workIds: sorted.map((work) => workCardId(work)) }] })"
+          />
+          <PrksButton
+            v-if="folder"
+            size="sm"
+            icon="trash"
+            :compact-label="t('folders.detail.delete')"
+            variant="quiet-danger"
+            class="prks-page-action--destructive"
+            data-prks-edit
+            :data-delete-folder-id="encodedId"
+            @click="onDelete"
+          />
         </div>
         <p v-if="summaryParts.length" class="prks-page-summary">
           <template v-for="(part, index) in summaryParts" :key="part">
@@ -406,23 +452,6 @@ watch(
         <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="`${folder?.id} ${fileQuery}`" :row-key="workCardId" :suppress-thumbs="projection.offlineCached">
           <PrksWorkCard :work="work" :options="workCardThumbOptions(projection.offlineCached)" />
         </PrksWorkList>
-      </div>
-      <div class="prks-folder-detail__delete">
-        <p v-if="deleteBlockedReason" :id="deleteReasonId" class="meta-row meta-row--hint">
-          {{ deleteBlockedReason }}
-        </p>
-        <PrksButton
-          v-if="folder"
-          variant="danger"
-          :disabled="!!deleteBlockedReason"
-          :title="deleteBlockedReason || undefined"
-          :aria-describedby="deleteBlockedReason ? deleteReasonId : undefined"
-          :data-delete-folder-id="encodedId"
-          @click="onDelete"
-        >
-          <span style="display: contents" v-html="trashIcon"></span>
-          {{ t('folders.detail.delete') }}
-        </PrksButton>
       </div>
     </div>
   </div>

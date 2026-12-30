@@ -12,19 +12,29 @@
 import { useResizeObserver } from '@vueuse/core'
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { fieldValue, setFieldValue } from './dom'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { createSubmitKeyHandler } from './keyboard'
 import NewFileFolder from './new-file/NewFileFolder.vue'
+import NewFileIdentifier from './new-file/NewFileIdentifier.vue'
 import NewFilePeople from './new-file/NewFilePeople.vue'
 import NewFilePlaylist from './new-file/NewFilePlaylist.vue'
 import NewFileSource from './new-file/NewFileSource.vue'
 import NewFileTags from './new-file/NewFileTags.vue'
+import { pdfDetails } from './new-file/pdf-details'
+import MetadataLookup from '../work/MetadataLookup.vue'
+import AlikeNotice from '../alike/AlikeNotice.vue'
+import { namesIn } from '../add-by-identifier/add'
+import { takeStart } from '../add-by-identifier/start'
+import type { Identifier } from '../../domain/identifiers'
+import { rememberAlike } from '../alike/added'
+import { useAlikeCheck } from '../alike/check'
 import { defaultFolderId } from './new-file/folder'
 import { loadList, runtime } from './new-file/runtime'
 import { createWorkFromPdf, pdfUploadKeys } from '../../api/works-create'
-import { newUploadKey } from '../../api/processing-items'
+import { newUploadKey, type ProcessingItemPdf } from '../../api/processing-items'
+import type { LookupField, LookupResult } from '../../api/metadata-lookup'
 import { animationsReduced } from '../../motion'
 import { BAD_DATE, saveNewFile, type NewFileDraft, type NewFileField, type SourceKind } from './new-file/save'
 import { createNewFileState, FIELD_CONTROL_IDS, NEW_FILE_STATE } from './new-file/state'
@@ -34,6 +44,7 @@ provide(NEW_FILE_STATE, state)
 
 const root = ref<HTMLElement | null>(null)
 const source = ref<InstanceType<typeof NewFileSource> | null>(null)
+const identifier = ref<InstanceType<typeof NewFileIdentifier> | null>(null)
 const folder = ref<InstanceType<typeof NewFileFolder> | null>(null)
 const people = ref<InstanceType<typeof NewFilePeople> | null>(null)
 const tags = ref<InstanceType<typeof NewFileTags> | null>(null)
@@ -102,6 +113,35 @@ function refreshCounts(): void {
   }
   state.counts.biblio = count('work-upload-biblio-details')
   state.counts.more = count('work-upload-more-details')
+  readLookupFields()
+  lookForAlike()
+}
+
+const alike = useAlikeCheck()
+/** The chosen PDF in Files for Processing, once it is up. */
+let uploadedItem = ''
+const sameFile = computed(() => alike.works.value.filter(work => work.match === 'file'))
+const sameRecord = computed(() => alike.works.value.filter(work => work.match !== 'file'))
+/** A file with the DOI or ISBN stands under the field that holds it. */
+const sameIdentifier = computed(() => (state.kind.value === 'reference' ? sameRecord.value.filter(work => work.match === 'same') : []))
+const sameTitle = computed(() => sameRecord.value.filter(work => !sameIdentifier.value.includes(work)))
+
+function lookForAlike(): void {
+  if (state.busy.value) return
+  const video = state.kind.value === 'video'
+  const author = state.roles.value.find(role => role.role_type === 'Author')?.person_name
+  const value = (id: string) => fieldValue(id).trim()
+  alike.look({
+    title: value('work-title'),
+    author: author ?? (video ? value('work-video-channel') : ''),
+    year: value('work-year') || (/\d{4}/.exec(value(video ? 'work-video-published-date' : 'work-date'))?.[0] ?? ''),
+    doi: value('work-doi'),
+    isbn: value('work-isbn'),
+    doc_type: value('work-doc-type'),
+    volume: value('work-volume'),
+    issue: value('work-issue'),
+    processing_item_id: uploadedItem,
+  })
 }
 
 let countFrame = 0
@@ -115,7 +155,7 @@ function scheduleCounts(): void {
 
 // Tags and the playlist also change without a form event (a quick-create
 // settling): the section counts follow them.
-watch([() => state.tags.value, () => state.playlistId.value], scheduleCounts)
+watch([() => state.tags.value, () => state.playlistId.value, () => state.roles.value], scheduleCounts)
 
 /** Points at a field: the submit is over, and a control in a closed disclosure opens it first. */
 function focusControl(el: HTMLElement | null): void {
@@ -212,65 +252,211 @@ function readDraft(): NewFileDraft {
 // One upload key per opening and PDF, so Create pressed again resumes the same upload.
 const uploadKeys = pdfUploadKeys(newUploadKey)
 
+/** The fields somebody typed in since the PDF was chosen: an emptied field stays empty. */
+const typed = new Set<string>()
+
+function onType(event: Event): void {
+  if (event.target instanceof HTMLElement) typed.add(event.target.id)
+}
+
+/** The PDF fills only what is still empty; what somebody typed stays. */
+function fillFromPdf(pdf: ProcessingItemPdf): void {
+  state.pdfProblem.value = pdf.state === 'read' ? '' : pdf.state
+  if (pdf.title && !typed.has('work-title') && source.value?.titleIsOpen()) {
+    setFieldValue('work-title', pdf.title)
+    state.fromPdf.title = true
+  }
+  if (pdf.year && !typed.has('work-year') && !fieldValue('work-year').trim()) {
+    setFieldValue('work-year', pdf.year)
+    state.fromPdf.year = true
+  }
+  if (pdf.doi && !typed.has('work-doi') && !fieldValue('work-doi').trim()) {
+    setFieldValue('work-doi', pdf.doi)
+    state.fromPdf.doi = pdf.doi
+  }
+  const authors = namesIn(pdf.author_text)
+  if (authors.length && !state.roles.value.length && !fieldValue('upload-person-search').trim()) {
+    people.value?.addFound(authors)
+    state.fromPdf.people = true
+  }
+  refreshCounts()
+}
+
+const details = pdfDetails((pdf) => {
+  if (state.busy.value || state.kind.value !== 'pdf') return
+  fillFromPdf(pdf)
+}, (itemId) => {
+  uploadedItem = itemId
+  lookForAlike()
+})
+
+function onPdf(file: File | null): void {
+  details.drop()
+  uploadedItem = ''
+  if (state.fromPdf.title) setFieldValue('work-title', '')
+  if (state.fromPdf.year) setFieldValue('work-year', '')
+  if (state.fromPdf.doi) setFieldValue('work-doi', '')
+  if (state.fromPdf.people) people.value?.dropFound()
+  state.clearFromPdf()
+  typed.clear()
+  if (file) details.start(file, uploadKeys(state.currentOpening(), file))
+  lookForAlike()
+}
+
+/** The form's control for each field a lookup can answer. Authors become people. */
+const LOOKUP_CONTROLS = {
+  title: 'work-title', year: 'work-year', doc_type: 'work-doc-type', published_date: 'work-date', journal: 'work-journal',
+  publisher: 'work-publisher', location: 'work-location', volume: 'work-volume', issue: 'work-issue', pages: 'work-pages',
+  isbn: 'work-isbn', abstract: 'work-abstract',
+} as const satisfies Partial<Record<LookupField, string>>
+type FormLookupField = keyof typeof LOOKUP_CONTROLS
+const FORM_LOOKUP_FIELDS = Object.keys(LOOKUP_CONTROLS) as FormLookupField[]
+const LOOKUP_ACCEPTS: readonly LookupField[] = [...FORM_LOOKUP_FIELDS, 'author_text']
+const lookupFields = reactive<Partial<Record<LookupField, string>>>({})
+
+function readLookupFields(): void {
+  if (!state.fromPdf.doi) return
+  for (const field of FORM_LOOKUP_FIELDS) lookupFields[field] = fieldValue(LOOKUP_CONTROLS[field])
+  lookupFields.author_text = state.roles.value.filter(role => role.role_type === 'Author').map(role => role.person_name).join('; ')
+}
+watch(() => state.roles.value, readLookupFields)
+
+function writeFields(values: Partial<Record<keyof typeof FILLED_CONTROLS, string>>): void {
+  for (const field of FILLED_FIELDS) {
+    const value = values[field]
+    if (value === undefined) continue
+    if (field !== 'doc_type') setFieldValue(FILLED_CONTROLS[field], value)
+    else if (runtime().initPrksDocTypeMenu) runtime().initPrksDocTypeMenu?.('work-doc-type', { selectedValue: value, disabled: false })
+    else setFieldValue('work-doc-type', value)
+  }
+}
+
+function applyLookup(values: Partial<Record<LookupField, string>>): void {
+  writeFields(values)
+  if (values.title !== undefined) state.fromPdf.title = false
+  if (values.year !== undefined) state.fromPdf.year = false
+  if (values.author_text !== undefined) {
+    people.value?.dropFound()
+    people.value?.addFound(namesIn(values.author_text))
+    state.fromPdf.people = false
+  }
+  refreshCounts()
+}
+
+const LOOKUP_IDENTIFIERS = { doi: 'work-doi', isbn: 'work-isbn' } as const
+const FILLED_CONTROLS = { ...LOOKUP_CONTROLS, edition: 'work-edition' } as const
+const FILLED_FIELDS = Object.keys(FILLED_CONTROLS) as Array<keyof typeof FILLED_CONTROLS>
+/** What the last look-up wrote, by field. */
+let filled: Partial<Record<keyof typeof FILLED_CONTROLS, string>> = {}
+
+/** Replaces what an earlier look-up wrote and fills what is empty; what somebody typed stays. */
+function fillFromLookup(fields: Partial<LookupResult['fields']>): void {
+  const values: typeof filled = {}
+  for (const field of FILLED_FIELDS) {
+    const now = fieldValue(FILLED_CONTROLS[field]).trim()
+    const isOpen = !now || now === (filled[field] ?? (field === 'doc_type' ? 'article' : undefined))
+    if (!isOpen) continue
+    const value = fields[field] || (field === 'doc_type' ? 'article' : '')
+    if (value === now) continue
+    values[field] = value
+  }
+  filled = { ...filled, ...values }
+  writeFields(values)
+  people.value?.dropFound()
+  const authors = namesIn(fields.author_text || '')
+  // An author whose role or credit was changed is still of the look-up; a person picked by hand is not.
+  if (authors.length && state.roles.value.every((role) => role.found === false)) people.value?.addFound(authors)
+  refreshCounts()
+}
+
+/** The DOI and ISBN that came from the source field or its look-up. */
+let ownIdentifiers: Partial<Record<Identifier['kind'], string>> = {}
+
+function onIdentifier(next: Identifier | null): void {
+  fillFromLookup({})
+  for (const kind of ['doi', 'isbn'] as const) {
+    const id = LOOKUP_IDENTIFIERS[kind]
+    if (next?.kind === kind) setFieldValue(id, next.value)
+    else if (fieldValue(id) === ownIdentifiers[kind]) setFieldValue(id, '')
+  }
+  ownIdentifiers = next ? { [next.kind]: next.value } : {}
+  refreshCounts()
+}
+
+function onFound(result: LookupResult): void {
+  fillFromLookup(result.fields)
+  if (result.fields.doi && !fieldValue('work-doi').trim()) {
+    setFieldValue('work-doi', result.fields.doi)
+    ownIdentifiers.doi = result.fields.doi
+  }
+  state.errors.title = ''
+}
+
 async function onSave(): Promise<void> {
   if (state.busy.value) return
+  details.hold()
   const opening = state.currentOpening()
   const w = runtime()
-  await saveNewFile({
-    opening,
-    stillOpening: () => state.isOpening(opening),
-    inFlight: state.getInFlight,
-    setInFlight: state.setInFlight,
-    setBusy,
-    pendingPerson: () => state.pendingPerson(opening),
-    pendingQuickCreates: () => state.pendingQuickCreates(opening),
-    readDraft,
-    clearErrors: () => {
-      state.clearErrors()
-    },
-    setFieldError: (field, message) => {
-      state.errors[field] = message
-    },
-    focusField,
-    setPeopleError: (message) => {
-      state.peopleError.value = message
-    },
-    setStatus: (message) => {
-      state.status.value = message
-    },
-    isValidYoutubeUrl: (url) => source.value?.isValidYoutubeUrl(url) ?? false,
-    parseDate,
-    videoMeta: (url) => source.value?.previewVideo(url) ?? Promise.resolve(null),
-    today: () => new Date().toISOString().slice(0, 10),
-    createVideoDurably: (fields, selectedTags, newPeople) => {
-      if (typeof w.prksCreateWorkDurably !== 'function') return Promise.reject(new Error(t('createForms.newFile.createFailed')))
-      return w.prksCreateWorkDurably(fields, { tags: selectedTags, people: newPeople })
-    },
-    offlineRefused: (message) => w.prksOfflineGuardMutation?.(message) === true,
-    waitForPeople: (ids) => (typeof w.prksWaitForPeopleOnServer === 'function' ? w.prksWaitForPeopleOnServer(ids) : Promise.resolve(true)),
-    waitForTags: (ids) => (typeof w.prksWaitForTagsOnServer === 'function' ? w.prksWaitForTagsOnServer(ids) : Promise.resolve(true)),
-    uploadKeys: (file) => uploadKeys(opening, file),
-    createPdfWork: createWorkFromPdf,
-    markCreated: (changes) => {
-      if (changes.people) {
-        // The create can link people in the same request, bypassing
-        // POST /api/roles, so People and Person Groups owe a refresh.
-        w.prksMarkPersonGroupsDomainChanged?.()
-        w.prksMarkPeopleDomainChanged?.()
-      }
-      // A new Work enters the catalog and Recently added (not Recent), and
-      // every new Work is filed into a Folder.
-      w.prksMarkWorksBrowseChanged?.()
-      w.prksMarkRecentlyAddedChanged?.()
-      w.prksMarkFoldersDomainChanged?.()
-    },
-    failureText: (errText) =>
-      typeof w.prksWorkCreateFailureText === 'function' ? w.prksWorkCreateFailureText(errText) : errText,
-    closeAndOpen: (workId) => {
-      w.closeModals?.()
-      if (workId && typeof w.prksNavigate === 'function') w.prksNavigate(`#/works/${encodeURIComponent(workId)}`)
-    },
-  })
+  try {
+    await saveNewFile({
+      opening,
+      stillOpening: () => state.isOpening(opening),
+      inFlight: state.getInFlight,
+      setInFlight: state.setInFlight,
+      setBusy,
+      pendingPerson: () => state.pendingPerson(opening),
+      pendingQuickCreates: () => state.pendingQuickCreates(opening),
+      readDraft,
+      clearErrors: () => {
+        state.clearErrors()
+      },
+      setFieldError: (field, message) => {
+        state.errors[field] = message
+      },
+      focusField,
+      setPeopleError: (message) => {
+        state.peopleError.value = message
+      },
+      setStatus: (message) => {
+        state.status.value = message
+      },
+      isValidYoutubeUrl: (url) => source.value?.isValidYoutubeUrl(url) ?? false,
+      parseDate,
+      videoMeta: (url) => source.value?.previewVideo(url) ?? Promise.resolve(null),
+      today: () => new Date().toISOString().slice(0, 10),
+      createDurably: (fields, selectedTags, newPeople) => {
+        if (typeof w.prksCreateWorkDurably !== 'function') return Promise.reject(new Error(t('createForms.newFile.createFailed')))
+        return w.prksCreateWorkDurably(fields, { tags: selectedTags, people: newPeople })
+      },
+      offlineRefused: (message) => w.prksOfflineGuardMutation?.(message) === true,
+      waitForPeople: (ids) => (typeof w.prksWaitForPeopleOnServer === 'function' ? w.prksWaitForPeopleOnServer(ids) : Promise.resolve(true)),
+      waitForTags: (ids) => (typeof w.prksWaitForTagsOnServer === 'function' ? w.prksWaitForTagsOnServer(ids) : Promise.resolve(true)),
+      uploadKeys: (file) => uploadKeys(opening, file),
+      createPdfWork: createWorkFromPdf,
+      markCreated: (changes) => {
+        if (changes.people) {
+          // The create can link people in the same request, bypassing
+          // POST /api/roles, so People and Person Groups owe a refresh.
+          w.prksMarkPersonGroupsDomainChanged?.()
+          w.prksMarkPeopleDomainChanged?.()
+        }
+        // A new Work enters the catalog and Recently added (not Recent), and
+        // every new Work is filed into a Folder.
+        w.prksMarkWorksBrowseChanged?.()
+        w.prksMarkRecentlyAddedChanged?.()
+        w.prksMarkFoldersDomainChanged?.()
+      },
+      failureText: (errText) =>
+        typeof w.prksWorkCreateFailureText === 'function' ? w.prksWorkCreateFailureText(errText) : errText,
+      closeAndOpen: (workId) => {
+        rememberAlike(workId, alike.works.value)
+        w.closeModals?.()
+        if (workId && typeof w.prksNavigate === 'function') w.prksNavigate(`#/works/${encodeURIComponent(workId)}`)
+      },
+    })
+  } finally {
+    details.release()
+  }
 }
 
 const onKeydown = createSubmitKeyHandler(['work-title'], () => void onSave())
@@ -294,6 +480,7 @@ function resetFields(): void {
     'work-video-published-date',
     'work-pdf-source-url',
     'work-abstract',
+    'work-doc-type',
   ].forEach((id) => setFieldValue(id, ''))
   if (fieldValue('work-status') !== 'Not Started') {
     const notStarted = document.querySelector<HTMLElement>(
@@ -317,6 +504,9 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   state.reset()
   resetFields()
   source.value?.reset()
+  filled = {}
+  ownIdentifiers = {}
+  identifier.value?.set('')
   people.value?.reset()
   tags.value?.reset()
   playlist.value?.reset()
@@ -324,7 +514,7 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   folder.value?.applyFolder('')
   setBusy(false)
   const w = runtime()
-  const [persons, folders] = await Promise.all([loadList(w.fetchPersons), loadList(w.fetchFolders)])
+  const [persons, folders] = await Promise.all([loadList(async () => (await w.prksOfflinePeopleFetch?.())?.value ?? await w.fetchPersons?.() ?? null), loadList(w.fetchFolders)])
   if (!stillOpening()) return
   state.persons.value = persons
   state.folders.value = folders
@@ -333,10 +523,17 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   if (typeof w.prksSetPersonCatalogue === 'function') w.prksSetPersonCatalogue(persons)
   else w.allPersons = persons
   folder.value?.applyFolder(defaultFolderId(w, window.location.hash))
+  startWith(takeStart())
   syncDisclosureInert()
   state.clearErrors()
   setBusy(false)
   refreshCounts()
+}
+
+function startWith(text: string): void {
+  if (!text) return
+  source.value?.setKind('reference', false)
+  identifier.value?.set(text)
 }
 
 function focusInitial(): void {
@@ -360,6 +557,11 @@ onBeforeUnmount(() => {
 useDialogLifecycle({
   opened: (opening) => prepare(opening.isCurrent),
   focusInitial,
+  closed: () => {
+    details.drop()
+    uploadedItem = ''
+    alike.drop()
+  },
   dismissInnerLayer: closeOpenList,
 })
 </script>
@@ -370,19 +572,32 @@ useDialogLifecycle({
     class="upload-grid form-pane"
     :data-prks-create-in-flight="state.inFlight.value ?? undefined"
     @keydown="onKeydown"
-    @input="scheduleCounts"
+    @input="onType($event); scheduleCounts()"
     @change="scheduleCounts"
     @click="scheduleCounts"
   >
-    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" />
+    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')">
+      <template #file-note><AlikeNotice :works="sameFile" /></template>
+      <template #identifier>
+        <NewFileIdentifier ref="identifier" :disabled="state.busy.value" @changed="onIdentifier" @found="onFound" @known="alike.show" />
+        <AlikeNotice :works="sameIdentifier" />
+      </template>
+    </NewFileSource>
 
     <section class="prks-create-section" aria-labelledby="work-create-basic-heading">
       <h4 id="work-create-basic-heading" class="prks-create-section__title">{{ t('createForms.newFile.basic') }}</h4>
 
       <div class="prks-field">
         <label for="work-title">{{ t('createForms.newFile.title') }}</label>
-        <input id="work-title" type="text" :placeholder="t('createForms.newFile.titlePlaceholder')" autocomplete="off" aria-describedby="work-title-error">
-        <p id="work-title-error" class="folder-field-error hidden" data-prks-field-error="work-title" role="alert"></p>
+        <input id="work-title" type="text" :placeholder="t('createForms.newFile.titlePlaceholder')" autocomplete="off" aria-describedby="work-title-from-pdf work-title-error" @input="state.fromPdf.title = false; state.errors.title = ''" :aria-required="state.kind.value === 'reference' ? 'true' : undefined" :aria-invalid="state.errors.title ? 'true' : undefined">
+        <p v-if="state.fromPdf.title" id="work-title-from-pdf" class="prks-field__help" data-from-pdf="title">{{ t('common.fromPdf') }}</p>
+        <p id="work-title-error" class="folder-field-error" :class="{ hidden: !state.errors.title }" data-prks-field-error="work-title" role="alert">{{ state.errors.title }}</p>
+        <AlikeNotice :works="sameTitle" />
+      </div>
+
+      <div v-if="state.fromPdf.doi" class="prks-field" data-from-pdf="doi">
+        <p class="prks-field__help">{{ t('createForms.newFile.doiInPdf', { doi: state.fromPdf.doi }) }}</p>
+        <MetadataLookup kind="doi" :value="state.fromPdf.doi" :current="lookupFields" :accepts="LOOKUP_ACCEPTS" :disabled="state.busy.value" id-prefix="work-create" @apply="applyLookup" />
       </div>
 
       <NewFileFolder ref="folder" />
@@ -401,7 +616,8 @@ useDialogLifecycle({
         </div>
         <div class="prks-field">
           <label for="work-year">{{ t('createForms.newFile.year') }}</label>
-          <input id="work-year" type="text" placeholder="1950" autocomplete="off">
+          <input id="work-year" type="text" placeholder="1950" autocomplete="off" aria-describedby="work-year-from-pdf" @input="state.fromPdf.year = false">
+          <p v-if="state.fromPdf.year" id="work-year-from-pdf" class="prks-field__help" data-from-pdf="year">{{ t('common.fromPdf') }}</p>
         </div>
       </div>
 
@@ -421,7 +637,7 @@ useDialogLifecycle({
         </span>
       </summary>
       <div class="work-upload-meta__details-body form-pane form-pane--tight" inert>
-        <div id="work-upload-pdf-only-meta" class="prks-create-details-grid" :class="{ hidden: state.kind.value !== 'pdf' }">
+        <div id="work-upload-pdf-only-meta" class="prks-create-details-grid" :class="{ hidden: state.kind.value === 'video' }">
           <div class="form-grid-2 prks-create-grid">
             <div id="work-upload-published-date-col" class="prks-field">
               <label for="work-date">{{ t('createForms.newFile.publishedDate') }}</label>
@@ -444,7 +660,7 @@ useDialogLifecycle({
               <input id="work-edition" type="text" :placeholder="t('createForms.newFile.editionPlaceholder')" autocomplete="off" data-prks-count>
             </div>
           </div>
-          <div id="work-pdf-source-url-row" class="prks-field">
+          <div id="work-pdf-source-url-row" class="prks-field" :class="{ hidden: state.kind.value !== 'pdf' }">
             <label for="work-pdf-source-url">{{ t('createForms.newFile.sourceUrl') }}</label>
             <input id="work-pdf-source-url" type="url" :placeholder="t('createForms.newFile.sourceUrlPlaceholder')" autocomplete="off" data-prks-count aria-describedby="work-pdf-source-url-hint">
             <p id="work-pdf-source-url-hint" class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.newFile.sourceUrlHint') }}</p>
@@ -472,8 +688,8 @@ useDialogLifecycle({
             <div class="prks-field"><label for="work-isbn">{{ t('createForms.newFile.isbn') }}</label><input id="work-isbn" type="text" autocomplete="off" data-prks-count></div>
           </div>
           <div class="form-grid-2 prks-create-grid">
-            <div class="prks-field"><label for="work-doi">{{ t('createForms.newFile.doi') }}</label><input id="work-doi" type="text" autocomplete="off" data-prks-count></div>
-            <div class="prks-field"><label for="work-thumb-page">{{ t('createForms.newFile.thumbPage') }}</label><input id="work-thumb-page" type="number" min="1" step="1" inputmode="numeric" placeholder="1" autocomplete="off" data-prks-count></div>
+            <div class="prks-field"><label for="work-doi">{{ t('createForms.newFile.doi') }}</label><input id="work-doi" type="text" autocomplete="off" data-prks-count @input="state.fromPdf.doi = ''"></div>
+            <div class="prks-field" :class="{ hidden: state.kind.value !== 'pdf' }"><label for="work-thumb-page">{{ t('createForms.newFile.thumbPage') }}</label><input id="work-thumb-page" type="number" min="1" step="1" inputmode="numeric" placeholder="1" autocomplete="off" data-prks-count></div>
           </div>
         </div>
         <div id="work-upload-video-only-meta" class="prks-create-details-grid" :class="{ hidden: state.kind.value !== 'video' }">

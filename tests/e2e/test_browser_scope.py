@@ -1755,7 +1755,9 @@ _EDITING = """() => {
         const field = el.matches('input, select, textarea, [contenteditable=true]');
         const names = field ? !el.readOnly && !search.test(name) : change.test(name);
         const workspace = el.closest('.prks-workspace-tabs, .prks-workspace-tabbar');
-        if (names && !workspace) found.push(el.tagName.toLowerCase() + ' ' + (el.id || el.className) + ': ' + name);
+        // It saves a file on the device of the reader, nothing in PRKS.
+        const file = el.closest('.prks-notes-export');
+        if (names && !workspace && !file) found.push(el.tagName.toLowerCase() + ' ' + (el.id || el.className) + ': ' + name);
     }
     return found;
 }"""
@@ -1808,7 +1810,7 @@ class ReaderRoleTests(_AccountPages):
             ("#/folders/%s" % ids["folder_child"], "[data-prks-role='folder-detail-edit']"),
             ("#/people", "#prks-people-header-new"),
             ("#/people/%s" % ids["person_a"], ".person-sidebar__cta"),
-            ("#/people/groups/%s" % ids["person_group"], ".group-sidebar__primary-btn"),
+            ("#/people/groups/%s" % ids["person_group"], "[data-prks-group-edit]"),
             ("#/concepts", "#prks-concept-new"),
             ("#/concepts/%s" % ids["concept_parent"], "#prks-concept-add-parent"),
             ("#/positions", "#prks-position-new"),
@@ -1817,9 +1819,9 @@ class ReaderRoleTests(_AccountPages):
             ("#/arguments/%s" % ids["argument_a"], "#prks-arg-edit"),
             ("#/projects", "#prks-project-new"),
             ("#/tags", "[data-tag-merge]"),
-            ("#/publishers", "#publishers-page-new-name"),
-            ("#/playlists", "#prks-create-playlist-btn"),
-            ("#/playlists/%s" % ids["playlist_a"], "#prks-playlist-edit-btn"),
+            ("#/publishers", "#publishers-page-new"),
+            ("#/playlists", "#prks-playlists-header-new"),
+            ("#/playlists/%s" % ids["playlist_a"], "#prks-playlist-toggle-edit"),
             ("#/works/%s" % self.work_id, "[data-prks-action='work-details-mode']"),
         )
 
@@ -1841,6 +1843,23 @@ class ReaderRoleTests(_AccountPages):
             page.close()
         self.assertEqual(refused, [], "reading must send nothing that the server refuses")
 
+    def test_a_reader_saves_a_note_as_a_document_on_wide_and_narrow_pages(self):
+        page = self.open_as("reader", route="#/works/%s" % self.work_id)
+        toolbar = page.locator(".work-notes-pane .editor-toolbar")
+        toolbar.wait_for()
+        for width in (1440, 900):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 900})
+                tool = page.locator(".prks-notes-export")
+                if not tool.is_visible():
+                    page.locator(".prks-notes-more").click()
+                    self.assertFalse(page.locator(".work-notes-more-tools button.bold").is_visible())
+                tool.click()
+                panel = page.locator("[data-notes-export]")
+                panel.get_by_role("button", name="Save", exact=True).wait_for()
+                page.keyboard.press("Escape")
+                panel.wait_for(state="hidden")
+
     def test_a_readers_selection_and_palette_offer_no_change(self):
         page = self.open_as("reader")
         self.show(page, "#/folders/%s" % self.server.ids["folder_parent"], ".project-card--work-card")
@@ -1852,11 +1871,47 @@ class ReaderRoleTests(_AccountPages):
                 "(all) => all.filter((el) => el.checkVisibility()).map((el) => el.dataset.bulkOpen)"),
             ["review", "cite"])
         page.keyboard.press("Escape")
+        page.locator(".project-card--work-card").first.click(button="right")
+        self.assertEqual(
+            page.locator("#prks-work-menu [data-work-menu]").evaluate_all("all => all.map(el => el.dataset.workMenu)"),
+            ["open", "new-tab", "beside", "citation", "link", "select"])
+        page.keyboard.press("Escape")
+        page.locator("#prks-work-menu").wait_for(state="detached")
         page.keyboard.press("Control+k")
         page.keyboard.type("person")
         page.locator("#prks-command-palette [role='option']", has_text="People").first.wait_for()
         names = page.locator("#prks-command-palette [role='option']").all_inner_texts()
         self.assertEqual([name for name in names if re.match(r"(New|Add|Link|Import|Save)\b", name.strip())], [])
+
+    def test_a_reader_reaches_the_comments_that_make_room_above_the_column(self):
+        route = "#/works/%s" % self.work_id
+        page = self.open_as("editor", route=route)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        page.evaluate("""() => {
+            const box = (y) => ({ origin: { x: 60, y }, size: { width: 80, height: 5 } });
+            const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
+            return Promise.all(Array.from({ length: 14 }, (_, at) => viewer.createAnnotation(0, {
+                id: crypto.randomUUID(), type: 5, rect: box(60 + at * 8), color: '#E44234', contents: 'Comment ' + (at + 1) })));
+        }""")
+        wait_for_async(
+            page, "async (id) => (await (await fetch('/api/works/' + id + '/annotations-snapshot', { cache: 'no-store' })).json()).items.length === 14",
+            arg=self.work_id, message="the server never held the comments")
+        page.close()
+        page = self.open_as("reader", route=route)
+        page.get_by_role("button", name="Comments", exact=True).click()
+        page.locator(".work-comments__list > li").nth(13).wait_for()
+        page.evaluate("""() => { const { viewer } = prksGetFocusedTabContext().getResource('pdf');
+            viewer.selectAnnotation(viewer.getAnnotations().find((a) => a.comment === 'Comment 14').id); }""")
+        page.locator(".work-comment[aria-current=true]").wait_for()
+        above = """() => document.querySelector('.work-comments').getBoundingClientRect().top
+            - document.querySelector('.work-comments__list > li').getBoundingClientRect().top"""
+        hidden = page.evaluate(above)
+        self.assertGreater(hidden, 50)
+        page.locator(".work-comments").hover(position={"x": 40, "y": 300})
+        page.mouse.wheel(0, -hidden)
+        page.wait_for_function("() => (%s)() <= 1" % above)
+        self.assertTrue(page.locator(".work-comment", has_text="Comment 1").first.is_visible())
 
     def test_a_reader_reads_the_comments_beside_the_pages(self):
         route = "#/works/%s" % self.work_id
@@ -1864,12 +1919,17 @@ class ReaderRoleTests(_AccountPages):
         _wait_pdf_viewer(page)
         _wait_pdf_annotation_durable(page)
         page.evaluate("""() => prksGetFocusedTabContext().getResource('pdf').viewer.createAnnotation(0, {
-            id: crypto.randomUUID(), type: 9, pageIndex: 0, contents: 'A thought to read', color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
+            id: crypto.randomUUID(), type: 9, pageIndex: 0, contents: 'A thought to read\\n'.repeat(80), color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
             rect: { origin: { x: 72, y: 60 }, size: { width: 60, height: 14 } },
             segmentRects: [{ origin: { x: 72, y: 60 }, size: { width: 60, height: 14 } }],
         })""")
+        page.evaluate("""() => prksGetFocusedTabContext().getResource('pdf').viewer.createAnnotation(0, {
+            id: crypto.randomUUID(), type: 9, pageIndex: 0, contents: '', color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
+            rect: { origin: { x: 72, y: 160 }, size: { width: 60, height: 14 } },
+            segmentRects: [{ origin: { x: 72, y: 160 }, size: { width: 60, height: 14 } }],
+        })""")
         wait_for_async(
-            page, "async (id) => (await (await fetch('/api/works/' + id + '/annotations-snapshot', { cache: 'no-store' })).json()).items.length === 1",
+            page, "async (id) => (await (await fetch('/api/works/' + id + '/annotations-snapshot', { cache: 'no-store' })).json()).items.length === 2",
             arg=self.work_id, message="the server never held the comment")
         page.close()
         page = self.open_as("reader", route=route)
@@ -1881,6 +1941,18 @@ class ReaderRoleTests(_AccountPages):
         page.locator(".work-comment[aria-current=true]").wait_for()
         self.assertEqual(page.locator("[data-prks-role='pdf-annotation-popup']").count(), 0)
         self.assertEqual(page.evaluate(_EDITING), [])
+        # A comment longer than the column scrolls in its card, and the card stays in view.
+        self.assertTrue(card.evaluate("""(card) => {
+            card.scrollTop = 1e6;
+            const area = card.closest('.work-comments').getBoundingClientRect();
+            const box = card.getBoundingClientRect();
+            const end = card.querySelector('.work-comment__text').getBoundingClientRect().bottom;
+            return card.scrollTop > 0 && box.top >= area.top - 1 && box.bottom <= area.bottom + 1 && end <= area.bottom;
+        }"""))
+        # A mark without a comment has no card for a reader, and so no line.
+        page.evaluate("() => { const { viewer } = prksGetFocusedTabContext().getResource('pdf'); viewer.selectAnnotation(viewer.getAnnotations().find((a) => !a.comment).id); }")
+        page.locator(".work-comment[aria-current=true]").wait_for(state="detached")
+        self.assertEqual(page.locator(".prks-pdf-comment-lines path").count(), 1)
 
     def test_a_reader_looks_up_and_copies_a_selected_word(self):
         page = self.open_as("reader", route="#/works/%s" % self.work_id)

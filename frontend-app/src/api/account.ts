@@ -223,11 +223,15 @@ export async function dismissAccountNotices(shown: readonly AccountNotice[]): Pr
 
 /** The part of `prksBrowserScope` that sign-out uses. */
 export interface BrowserScopeSignOut {
-  /** The account's role in the Library; null when not known. */
-  role?: () => LibraryRole | null
   signOut?: (options?: { removeData?: boolean }) => Promise<unknown>
   authMode?: () => string | null
   trustedDevice?: () => Promise<boolean | null>
+  /** The role in the Library by the last answer of the server; null without one. */
+  role?: () => LibraryRole | null
+  /** Reads the session again: 'same' while it still belongs to the account of this page. */
+  verify?: () => Promise<string>
+  /** The Library epoch that this page bound with. */
+  pageEpoch?: () => string | null
   resolve?: () => Promise<unknown>
   /** The account whose data this page shows; null without one. */
   current?: () => unknown

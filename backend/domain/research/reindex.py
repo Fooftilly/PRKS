@@ -55,7 +55,7 @@ Argument and graph views.
 from __future__ import annotations
 
 import hashlib
-from typing import Any, LiteralString, Optional
+from typing import Any, LiteralString, Mapping, Optional, Sequence
 
 import backend.domain.research.constraints  # noqa: F401  (registers the lane's constraints)
 from backend.domain.research import rules as research_rules
@@ -94,6 +94,7 @@ JOIN prks.concept_keys k ON k.library_id = %(library_id)s AND k.key = prks.ident
 _CLEAR_SQL: tuple[LiteralString, ...] = (
     "DELETE FROM derived.concept_mentions WHERE library_id = %(library_id)s AND work_id = %(work_id)s",
     "DELETE FROM derived.argument_mentions WHERE library_id = %(library_id)s AND work_id = %(work_id)s",
+    "DELETE FROM derived.note_links WHERE library_id = %(library_id)s AND work_id = %(work_id)s",
 )
 _CLEAR_STATE_SQL: LiteralString = (
     "DELETE FROM derived.work_note_state WHERE library_id = %(library_id)s AND work_id = %(work_id)s"
@@ -112,6 +113,13 @@ _INSERT_ARGUMENTS_SQL: LiteralString = """
 INSERT INTO derived.argument_mentions (library_id, work_id, argument_id, start_offset, end_offset)
 SELECT %(library_id)s, %(work_id)s, m.id, m.start_offset, m.end_offset
 FROM unnest(%(ids)s::text[], %(starts)s::int[], %(ends)s::int[]) AS m(id, start_offset, end_offset)
+"""
+
+_INSERT_LINKS_SQL: LiteralString = """
+INSERT INTO derived.note_links (library_id, work_id, target_kind, target, start_offset, end_offset)
+SELECT %(library_id)s, %(work_id)s, m.kind, m.target, m.start_offset, m.end_offset
+FROM unnest(%(kinds)s::text[], %(targets)s::text[], %(starts)s::int[], %(ends)s::int[])
+  AS m(kind, target, start_offset, end_offset)
 """
 
 # The fence: the state is the current note's when its hash is the stored
@@ -252,6 +260,11 @@ def reindex_work(scope: LibraryScope, work_id: str) -> bool:
     arguments = [(ref.argument_id, ref.start, ref.end) for ref in markup.argument_refs]
     _replace(scope, _INSERT_CONCEPTS_SQL, work_id, concepts)
     _replace(scope, _INSERT_ARGUMENTS_SQL, work_id, arguments)
+    if markup.record_links:
+        links = markup.record_links
+        scope.execute(_INSERT_LINKS_SQL, {**params, "kinds": [link.kind for link in links],
+                                          "targets": [link.target for link in links],
+                                          "starts": [link.start for link in links], "ends": [link.end for link in links]})
     scope.execute(_STATE_SQL, {**params, "content_hash": content_hash(text)})
     return True
 
@@ -303,7 +316,11 @@ def backlinks(scope: LibraryScope, kind: str, record_id: str) -> list[dict[str, 
     belong to the note it replaced, so its snippets are empty until the job
     runs (SQLite indexes in the same request and has no such window).
     """
-    rows = scope.execute(_BACKLINK_ROWS_SQL[kind], {"record_id": record_id}).fetchall()
+    return occurrences(scope, scope.execute(_BACKLINK_ROWS_SQL[kind], {"record_id": record_id}).fetchall())
+
+
+def occurrences(scope: LibraryScope, rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Index rows (``work_id``, ``start_offset``, ``end_offset``) as :func:`backlinks` answers them, in row order."""
     if not rows:
         return []
     work_ids = list(dict.fromkeys(str(row["work_id"]) for row in rows))

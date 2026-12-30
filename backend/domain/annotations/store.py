@@ -68,7 +68,7 @@ WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s AND a.kind = 'managed
 """
 _ASSET_REVISIONS: LiteralString = """
 SELECT canonical_annotation_set_revision AS canonical, materialized_pdf_annotation_revision AS materialized,
-       pdf_missing_annotation_ids AS missing, content_sha256, ingest_sha256 AS source_sha256
+       pdf_missing_annotation_ids AS missing, content_sha256, document_sha256 AS source_sha256
 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s
 """
 _COLUMNS: LiteralString = """
@@ -154,8 +154,8 @@ def _scope_prefix(asset_id: str) -> dict[str, Any]:
 class Target:
     """The Asset a Work's annotations live on, its two set revisions and its document.
 
-    ``source_sha256`` names the document: a replacement changes it, a rewrite
-    of the working bytes (materialization, page labels) does not.
+    ``source_sha256`` names the document: a replacement or a repair changes it, a
+    rewrite of the working bytes (materialization, page labels) does not.
     """
 
     work_id: str

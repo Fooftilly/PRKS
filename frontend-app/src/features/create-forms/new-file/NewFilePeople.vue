@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { t } from '../../../i18n'
+import { joinFacts } from '../../../i18n/bidi'
 import { roleLabel } from '../../../domain/labels'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import { PEOPLE_ROLES } from '../../../domain/people-roles'
 import PrksButton from '../../../components/PrksButton.vue'
 import FilePickerOption from './FilePickerOption.vue'
-import { newPersonFor, personLabel, personOptions, type NewPerson, type PersonFields, type PersonOption } from '../person-options'
+import { newPersonFor, newPersonNamed, peopleNamed, personLabel, personOptions, type NewPerson, type PersonFields, type PersonOption } from '../person-options'
 import { useInlineCombobox } from './combobox'
 import { runtime, type PersonRow } from './runtime'
 import { useNewFileState, type UploadRole } from './state'
@@ -107,6 +108,47 @@ function choose(person: PersonFields, newPerson?: NewPerson): boolean {
   return addPicked(newPerson)
 }
 
+/**
+ * Authors a PDF or a lookup names. One known person with the name is linked,
+ * a name nobody has becomes a new person, and a name of several people is
+ * left for the user to choose.
+ */
+function addFound(names: readonly string[]): void {
+  const unclear: string[] = []
+  const found: UploadRole[] = []
+  let kept = state.roles.value
+  for (const name of names) {
+    const known = peopleNamed(persons(), name)
+    if (known.length > 1) {
+      unclear.push(name)
+      continue
+    }
+    const person = known[0] ?? newPersonNamed(name)
+    const id = String(person.id)
+    // Rows of an earlier answer that the user changed take their place among the new ones.
+    const changed = kept.filter(role => role.person_id === id && role.found === false)
+    if (changed.length) {
+      kept = kept.filter(role => !changed.includes(role))
+      found.push(...changed)
+      continue
+    }
+    if (hasRole([...kept, ...found], id, 'Author')) continue
+    const profile = personLabel(person)
+    found.push({
+      person_id: id, person_name: profile, profile_name: profile, role_type: 'Author', credit_name: '', found: true,
+      new_person: known.length ? state.roles.value.find(role => role.person_id === id)?.new_person : person as NewPerson,
+    })
+  }
+  state.roles.value = kept.concat(found)
+  state.peopleError.value = unclear.length ? t('createForms.people.severalNamed', { names: joinFacts(unclear) }) : ''
+}
+
+/** Drops the authors that stand as an earlier answer gave them. */
+function dropFound(): void {
+  if (state.creditIdx.value >= 0) closeCredit({ restoreFocus: false })
+  state.roles.value = state.roles.value.filter(role => !role.found)
+}
+
 function pick(row: PersonOption<PersonRow>): void {
   if (state.personLocked.value) return
   choose(row.person)
@@ -173,6 +215,7 @@ function changeRole(idx: number, event: Event): void {
     return
   }
   row.role_type = next
+  if (row.found) row.found = false
   state.peopleError.value = ''
 }
 
@@ -236,6 +279,7 @@ function syncCredit(): void {
   if (!row) return
   const read = runtime().prksReadRoleCreditName
   const credit = typeof read === 'function' ? read(PREFIX) : ''
+  row.found = row.found && credit === row.credit_name
   row.credit_name = credit
   row.person_name = credit || row.profile_name || row.person_name
 }
@@ -277,7 +321,7 @@ function close(): boolean {
   return combobox.close()
 }
 
-defineExpose({ reset, close })
+defineExpose({ reset, close, addFound, dropFound })
 </script>
 
 <template>
@@ -399,6 +443,7 @@ defineExpose({ reset, close })
         <div :id="`upload-role-credit-slot-${idx}`" class="prks-upload-person-row__credit-slot"></div>
       </li>
     </ul>
+    <p v-if="state.fromPdf.people && state.roles.value.some(role => role.found)" class="prks-field__help" data-from-pdf="people">{{ t('common.fromPdf') }}</p>
     <p id="upload-people-help" class="meta-row meta-row--hint meta-row--compact" :hidden="state.roles.value.length > 0">
       {{ t('createForms.people.help') }}
     </p>

@@ -2,7 +2,7 @@
  * Copy approved browser dist + licenses into frontend/vendor/.
  * Writes deterministic VERSION files (no fetched dates).
  */
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "fs";
 import { createHash } from "crypto";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
@@ -78,6 +78,32 @@ function tryCopyLicense(pkgName, destDir) {
     "license: MIT",
   ]);
   console.log("vendored easymde", version);
+}
+
+// --- KaTeX ---
+{
+  const version = pkg.dependencies.katex;
+  const dest = join(vendorRoot, "katex");
+  const dist = join(root, "node_modules", "katex", "dist");
+  const fonts = readdirSync(join(dist, "fonts")).filter((name) => name.endsWith(".woff2")).sort();
+  const css = readFileSync(join(dist, "katex.min.css"), "utf8")
+    .replace(/,url\([^)]*\.(?:woff|ttf)\) ?format\("[a-z]+"\)/g, "");
+  mkdirSync(dest, { recursive: true });
+  writeFileSync(join(dest, "katex.min.css"), css);
+  copyOne(join(dist, "katex.min.js"), join(dest, "katex.min.js"));
+  for (const name of fonts) copyOne(join(dist, "fonts", name), join(dest, "fonts", name));
+  tryCopyLicense("katex", dest);
+  writeVersion(dest, [
+    version,
+    "source: https://github.com/KaTeX/KaTeX",
+    "npm: katex@" + version,
+    "asset: node_modules/katex/dist/katex.min.js",
+    "css: node_modules/katex/dist/katex.min.css (WOFF2 fonts only)",
+    "sha256-js: " + sha256(readFileSync(join(dest, "katex.min.js"))),
+    "sha256-css: " + sha256(css),
+    "license: MIT",
+  ]);
+  console.log("vendored katex", version);
 }
 
 // --- CodeMirror 5 ---

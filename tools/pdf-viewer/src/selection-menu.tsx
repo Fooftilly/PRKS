@@ -22,6 +22,7 @@ import { useSentenceMode } from './sentence-mode';
 import { wordToLookUp } from './look-up';
 import type { PrksPdfViewerOptions } from './types';
 import type { ViewerController } from './controller';
+import type { SelectionUse } from './types';
 
 const STORES_MS = 1500;
 const CARD_GAP_PX = 8;
@@ -327,6 +328,34 @@ export function SelectionActions({
                     </MenuButton>
                 </div>
             )}
+        </MenuBar>
+    );
+}
+
+/** What the host can do with the selected text of a preview, one control each. */
+export function SelectionUses({ uses, controller }: { uses: SelectionUse[]; controller: ViewerController }) {
+    const selection = useSelection();
+    const reading = useReadingSelection();
+
+    const take = async (use: SelectionUse) => {
+        const text = (await reading.readText()).replace(/\s+/g, ' ').trim();
+        if (!text) return;
+        use.take(text);
+        selection.clear();
+    };
+
+    return (
+        <MenuBar className="prks-pdf-selection-popup" onEscape={() => selection.clear()}>
+            {uses.map((use) => (
+                <MenuButton
+                    key={use.label}
+                    title={use.label}
+                    aria-label={use.label}
+                    onActivate={() => void take(use).catch(controller.reportError)}
+                >
+                    {use.label}
+                </MenuButton>
+            ))}
         </MenuBar>
     );
 }

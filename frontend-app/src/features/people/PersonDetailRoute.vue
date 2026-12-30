@@ -11,6 +11,7 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import { revealAboveStickyActions } from '../../components/stickyActions'
 import { roleLabel } from '../../domain/labels'
 import { computed, inject, nextTick, onUpdated, ref, useId, watch } from 'vue'
+import NoteMentionsSection from '../note-mentions/NoteMentionsSection.vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -34,6 +35,12 @@ import {
 } from '../../components/work-card'
 import { peopleIntentsKey } from './intents'
 import { usePeoplePendingAction } from './pending-action'
+import { useConnected } from '../../components/use-connected'
+import { readOnly } from '../library-role/role'
+import type { StoredPortrait } from '../../api/person-portrait'
+import PersonPortraitBox from './portrait/PersonPortraitBox.vue'
+import { pastedPicture, portraitUrl, type PortraitChange } from './portrait/picture'
+import { portraitFailure } from './portrait/store'
 import { personWorkCredit, type PersonDetailProjection } from './projection'
 import type { PersonFieldDraft, PersonGroupChip, PersonWorkItem } from './types'
 
@@ -105,8 +112,28 @@ const notFound = computed(
 const displayName = computed(() => `${person.value?.firstName || ''} ${person.value?.lastName || ''}`.trim() || 'Person')
 const portraitSrc = computed(() => {
   const current = person.value
-  if (!current || props.projection.offlineCached || !current.imageUrl) return ''
-  return `/api/persons/${encodeURIComponent(current.id)}/profile-image`
+  if (!current || props.projection.offlineCached || !(current.imageUrl || current.portrait)) return ''
+  return portraitUrl(current.id, current.portrait)
+})
+const canAddPortrait = computed(() => !readOnly.value && !person.value?.imageUrl && !person.value?.portrait)
+const connected = useConnected()
+const portraitBox = ref<InstanceType<typeof PersonPortraitBox> | null>(null)
+const portraitChange = ref<PortraitChange | null>(null)
+const portraitError = ref<string | LiveText>('')
+const portraitErrorText = computed(() => (typeof portraitError.value === 'function' ? portraitError.value() : portraitError.value))
+/** What Save stored already, so the page is behind even when the rest is given up. */
+const portraitStored = ref<StoredPortrait | null>(null)
+/** The page shows a Person older than the stored one, so Cancel reads it again. */
+let behind = false
+/** The image URL that the chosen picture took the place of. */
+let replacedUrl = ''
+let focusPortrait = false
+const askedForUrl = ref(false)
+const urlShown = computed(() => askedForUrl.value || !!draft.value.image_url)
+const editedPortraitSrc = computed(() => {
+  const stored = portraitStored.value
+  if (stored) return stored.portrait && !draft.value.image_url ? portraitUrl(stored.id, stored.portrait) : ''
+  return draft.value.image_url === fieldBaseline.value.image_url ? portraitSrc.value : ''
 })
 
 function emptyFields(): PersonFieldDraft {
@@ -147,6 +174,11 @@ watch(
     intents?.invalidateEditSession()
     resetPending()
     status.value = ''
+    portraitChange.value = null
+    portraitError.value = ''
+    portraitStored.value = null
+    behind = false
+    askedForUrl.value = false
     invalidBirth.value = false
     invalidDeath.value = false
     if (!props.projection.editing || !person.value) return
@@ -180,6 +212,45 @@ watch(
     resetPending()
   },
 )
+
+// A Person has a picture or an image URL, so the later choice takes the place of the other.
+watch(portraitChange, (change) => {
+  if (!editing.value || !person.value) return
+  if (change?.kind !== 'picture') replacedUrl = ''
+  if (change) {
+    if (change.kind === 'picture') replacedUrl = draft.value.image_url || replacedUrl
+    draft.value.image_url = ''
+  }
+  // Clearing the URL is the whole removal of a portrait that came from it.
+  if (change?.kind === 'remove' && person.value.imageUrl && !portraitStored.value) portraitChange.value = null
+  else intents?.markPortrait(props.projection.personId, !!change)
+}, { flush: 'sync' })
+watch(() => draft.value.image_url, (url) => {
+  if (url) portraitChange.value = null
+})
+
+function addPortrait(): void {
+  focusPortrait = true
+  intents?.beginEdit(props.projection.personId)
+}
+watch(portraitBox, (box) => {
+  if (!box || !focusPortrait) return
+  focusPortrait = false
+  box.focus()
+}, { flush: 'post' })
+
+function onPaste(event: ClipboardEvent): void {
+  const file = pastedPicture(event)
+  if (!file) return
+  event.preventDefault()
+  portraitBox.value?.take(file)
+}
+
+async function useImageUrl(): Promise<void> {
+  askedForUrl.value = true
+  await nextTick()
+  editorEl.value?.querySelector<HTMLInputElement>('#pd-image-url')?.focus()
+}
 
 function viewIdentity(): { id: string; generation: number; editSession: number } | null {
   const id = person.value?.id
@@ -218,7 +289,10 @@ function onCancel(): void {
   const id = person.value?.id
   if (!id) return
   status.value = ''
+  const readAgain = behind
+  behind = false
   intents?.cancelEdit(id)
+  if (readAgain) void window.prksRepaintAfterUndo?.()
 }
 
 async function onSave(): Promise<void> {
@@ -251,6 +325,22 @@ async function onSave(): Promise<void> {
   const session = identity.editSession
   const generation = identity.generation
   await withBusy('save', async () => {
+    if (portraitChange.value) {
+      let stored: StoredPortrait
+      try {
+        stored = await intents.savePortrait(current.id, portraitChange.value)
+      } catch (error) {
+        if (!viewStill(identity)) return
+        behind = true
+        portraitError.value = portraitFailure(error)
+        return
+      }
+      if (!viewStill(identity)) return
+      behind = true
+      portraitChange.value = null
+      portraitStored.value = stored
+      fieldBaseline.value.image_url = baselineSnapshot.image_url = ''
+    }
     const result = await intents.saveProfile(
       current.id,
       draftSnapshot,
@@ -259,6 +349,7 @@ async function onSave(): Promise<void> {
       baselineGroups,
       session,
       generation,
+      !!portraitStored.value,
     )
     if (!viewStill(identity) || !result) return
     if (!result.ok) status.value = result.message
@@ -297,12 +388,12 @@ function onToggleWorks(): void {
   intents?.toggleWorks(person.value?.id || '')
 }
 
-async function onUnlink(workId: string, roleType: string, orderIndex: string, title: string): Promise<void> {
+async function onUnlink(workId: string, roleType: string): Promise<void> {
   const current = person.value
   const identity = viewIdentity()
   if (!current || !identity) return
   await withBusy(`unlink:${workId}:${roleType}`, async () => {
-    await intents?.removeWorkRole(current.id, workId, roleType, orderIndex, title)
+    await intents?.removeWorkRole(current.id, workId, roleType)
     if (!viewStill(identity)) return
   })
 }
@@ -371,13 +462,29 @@ useWorkCardCollection(worksHost, {
           @click="jumpToFiles"
         >{{ person.works.length }}</PrksButton>
       </div>
-      <div v-if="showForm" ref="editorEl" class="doc-meta-card person-panel-edit" :data-person-edit-id="person.id" @focusin="revealAboveStickyActions">
+      <div v-if="showForm" ref="editorEl" class="doc-meta-card person-panel-edit" :data-person-edit-id="person.id" @focusin="revealAboveStickyActions" @paste="onPaste">
         <div class="card-heading-row card-heading-row--wrap">
           <h2>{{ t('people.detail.editProfile') }}</h2>
         </div>
         <div class="form-pane person-edit-form">
           <section class="person-edit-section" aria-labelledby="person-edit-identity-heading">
             <h3 id="person-edit-identity-heading">{{ t('people.detail.identity') }}</h3>
+            <PersonPortraitBox
+              ref="portraitBox"
+              v-model="portraitChange"
+              v-model:error="portraitError"
+              input-id="pd-portrait"
+              :src="editedPortraitSrc"
+              :connected="connected"
+              :saving="actionBusy('save')"
+              @unreadable="draft.image_url = replacedUrl"
+            >
+              <PrksButton v-if="!urlShown" size="sm" variant="ghost" @click="useImageUrl">{{ t('people.portrait.useUrl') }}</PrksButton>
+            </PersonPortraitBox>
+            <PrksInlineMessage v-if="portraitErrorText" tone="error" data-prks-role="portrait-error">{{ portraitErrorText }}</PrksInlineMessage>
+            <PrksField v-show="urlShown" v-slot="{ labelledBy, describedBy }" :label="t('people.detail.portraitUrl')" for-id="pd-image-url">
+              <input id="pd-image-url" v-model="draft.image_url" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+            </PrksField>
             <div class="form-grid-2 form-grid-2--compact">
               <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.firstName')" for-id="pd-first-name">
                 <input id="pd-first-name" v-model="draft.first_name" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
@@ -441,12 +548,6 @@ useWorkCardCollection(worksHost, {
               <template #add><strong>{{ t('people.detail.groupsAdd') }}</strong></template>
             </I18nText>
           </section>
-          <section class="person-edit-section" aria-labelledby="person-edit-portrait-heading">
-            <h3 id="person-edit-portrait-heading">{{ t('people.detail.portrait') }}</h3>
-            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.portraitUrl')" for-id="pd-image-url">
-              <input id="pd-image-url" v-model="draft.image_url" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
-            </PrksField>
-          </section>
           <section class="person-edit-section" aria-labelledby="person-edit-references-heading">
             <h3 id="person-edit-references-heading">{{ t('people.detail.references') }}</h3>
             <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.wikipedia')" for-id="pd-link-wikipedia">
@@ -481,12 +582,16 @@ useWorkCardCollection(worksHost, {
       </div>
       <div class="document-view document-view--person">
         <div class="doc-content person-profile">
-          <div v-if="!showForm" class="person-profile__hero" :class="{ 'person-profile__hero--no-photo': !portraitSrc }">
+          <div v-if="!showForm" class="person-profile__hero" :class="{ 'person-profile__hero--no-photo': !portraitSrc && !canAddPortrait, 'person-profile__hero--add': canAddPortrait }">
             <div v-if="portraitSrc" class="person-profile__portrait">
               <div class="person-portrait-wrap">
                 <img class="person-portrait" :src="portraitSrc" alt="" />
               </div>
             </div>
+            <button v-else-if="canAddPortrait" type="button" class="person-portrait-add" data-prks-edit @click="addPortrait">
+              <PrksIcon name="user" size="ribbon" />
+              {{ t('people.portrait.add') }}
+            </button>
             <div class="person-profile__info">
               <div class="person-profile__summary">
                 <p v-if="person.lifespan" class="person-profile__lifespan">{{ person.lifespan }}</p>
@@ -521,6 +626,7 @@ useWorkCardCollection(worksHost, {
                   </li>
                 </ul>
               </div>
+              <NoteMentionsSection type="person" :id="person.id" :name="displayName" />
               <ProjectReferencesSection target-type="person" :target-id="person.id" />
             </div>
           </div>
@@ -607,7 +713,7 @@ useWorkCardCollection(worksHost, {
                   :busy="actionBusy(`unlink:${work.id}:${work.roleType}`)"
                   :disabled="actionBlocked(`unlink:${work.id}:${work.roleType}`)"
                   :busy-label="t('common.status.removing')"
-                  @click="onUnlink(work.id, work.roleType, work.orderIndex, workCardTitle(work))"
+                  @click="onUnlink(work.id, work.roleType)"
                 >
                   <PrksIcon name="x" size="nav" />
                 </PrksIconButton>
@@ -622,6 +728,26 @@ useWorkCardCollection(worksHost, {
 </template>
 
 <style scoped>
+.person-profile__hero--add { grid-template-columns: 104px minmax(0, 1fr); }
+.person-portrait-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  width: 104px;
+  height: 128px;
+  padding: var(--space-xs);
+  border: 1px dashed var(--border-strong);
+  border-radius: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.person-portrait-add:hover { color: var(--text-primary); background: var(--surface-muted); }
+.person-portrait-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .person-files-jump { flex-shrink: 0; }
 .person-files-controls {
   display: flex;

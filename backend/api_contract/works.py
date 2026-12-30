@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api_contract.boundary import omittable
+from backend.api_contract.reading_places import ReadingPlace
 from backend.domain.works.rules import PRKS_BULK_WORK_MAX
 
 _FORBID = ConfigDict(extra="forbid")
@@ -88,7 +89,7 @@ class RecentlyAddedWork(_WorkCard):
 
 
 class WorkSummary(_WorkCard):
-    """``GET /api/works`` and ``GET /api/search``: the whole summary row."""
+    """``GET /api/works``: the whole summary row. ``GET /api/search`` adds ``matches``."""
 
     abstract: Optional[str]
     source_mime: Optional[str]
@@ -105,6 +106,22 @@ class WorkSummary(_WorkCard):
     updated_at: str
     folder_id: Optional[str] = Field(
         default=None, description="Left out of a Tag filter's rows (``GET /api/search?tag=``).")
+
+
+class SearchMatch(BaseModel):
+    """A field that holds a word of the query."""
+
+    field: Literal["journal", "tag", "subtitle", "publisher", "location", "year", "doi", "isbn", "abstract", "summary",
+                   "notes", "pdf"]
+    text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``summary``, ``notes`` and ``pdf``.")
+    alias: Optional[str] = Field(description="The aliases that hold a word, for a ``tag`` whose name does not hold it.")
+
+
+class SearchResult(WorkSummary):
+    """``GET /api/search``: a Work summary and where the search found it."""
+
+    matches: list[SearchMatch] = Field(
+        description="The fields that hold a word of ``q``, besides the title and the credits. Empty when there is none.")
 
 
 WorkCatalog = Union[list[WorkSummary], list[WorkBrowseRow]]
@@ -136,6 +153,7 @@ class WorkRole(BaseModel):
     link_stanford_encyclopedia: Optional[str]
     link_iep: Optional[str]
     links_other: Optional[str]
+    portrait: Optional[str] = Field(description="The version of the portrait PRKS holds; null for none.")
     created_at: str
     updated_at: str
     role_type: str
@@ -177,6 +195,7 @@ class WorkByteLimitedRevisions(BaseModel):
 
     abstract: int
     author_text: int
+    my_summary: int
     source_url: int
     title: int
 
@@ -190,6 +209,7 @@ class WorkDetail(BaseModel):
     title: str
     status: str
     abstract: Optional[str]
+    my_summary: str = Field(description="The user's own words about the file; empty when none.")
     text_content: str = Field(description="The Research Note (Markdown); empty when none.")
     html_content: str = omittable("The Research Note with its wiki links resolved; left out when empty.")
     private_notes: Optional[str]
@@ -230,6 +250,8 @@ class WorkDetail(BaseModel):
     primary_asset_id: Optional[str]
     manifestation_count: int
     asset_count: int
+    reading_place: Optional[ReadingPlace] = Field(
+        description="Where the signed-in user stopped in the PDF. Null when they opened no page yet, or without a managed PDF.")
     folder_id: Optional[str]
     folder_title: Optional[str]
     playlist_id: Optional[str]
@@ -382,6 +404,7 @@ class WorkPatch(BaseModel):
     title: str = omittable()
     status: str = omittable()
     abstract: Optional[str] = omittable()
+    my_summary: Optional[str] = omittable("The user's own words about the file: at most 64 KiB.")
     text_content: str = omittable("The Research Note (Markdown).")
     private_notes: Optional[str] = omittable()
     author_text: Optional[str] = omittable()
@@ -496,6 +519,16 @@ class TextRebuildQueued(BaseModel):
 
 # -- merge ------------------------------------------------------------------------
 
+WORK_FACTS_MAX = 50
+
+
+class MergePlace(BaseModel):
+    model_config = _FORBID
+
+    id: str
+    title: str
+
+
 MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "note:research", "note:private"]
 
 
@@ -519,10 +552,69 @@ class WorkMergeRequest(BaseModel):
                     "inherit the target's value, ``source`` (the default) keeps its own.")
 
 
-class MergeWorkRef(BaseModel):
+class WorkFacts(BaseModel):
+    """What tells a Work apart from another one with the same title."""
+
     model_config = _FORBID
 
     id: str
+    created_at: str
+    folder: Optional[MergePlace]
+    pages: Optional[int] = Field(description="Pages of its PDF; null without a PDF or before PRKS has read it.")
+    note_words: int
+    highlights: int = Field(description="Text marked in its PDFs: highlights, underlines and strikeouts.")
+    other_marks: int
+    tags: int
+
+
+class WorkFactsRequest(BaseModel):
+    model_config = _IGNORE
+
+    work_ids: list[str] = Field(min_length=1, max_length=WORK_FACTS_MAX)
+
+
+class WorkFactsList(BaseModel):
+    model_config = _FORBID
+
+    works: list[WorkFacts] = Field(description="In the order asked; a Work that is not in this Library is left out.")
+
+
+class AlikeRequest(BaseModel):
+    """The form so far. An empty field is not compared."""
+
+    model_config = _IGNORE
+
+    title: str = ""
+    author: str = Field("", description="The first author.")
+    year: str = ""
+    doi: str = ""
+    isbn: str = ""
+    doc_type: str = ""
+    volume: str = ""
+    issue: str = ""
+    processing_item_id: Optional[str] = Field(None, description="The uploaded PDF, to find a Work with the same bytes.")
+
+
+class AlikeWork(BaseModel):
+    model_config = _FORBID
+
+    id: str
+    title: str
+    author: str
+    year: str
+    folder: Optional[MergePlace]
+    match: Literal["file", "same", "similar"] = Field(
+        description="``file``: the same bytes. ``same``: the same DOI or ISBN, or the same title and first author "
+                    "or year. ``similar``: a title a few letters away and the same first author or year.")
+
+
+class AlikeResult(BaseModel):
+    model_config = _FORBID
+
+    works: list[AlikeWork] = Field(description="At most three, the surest match first.")
+
+
+class MergeWorkRef(WorkFacts):
     title: str
 
 
@@ -603,13 +695,6 @@ class MergeCitations(BaseModel):
     collapsed: list[MergeCollapsedCitation]
 
 
-class MergePlace(BaseModel):
-    model_config = _FORBID
-
-    id: str
-    title: str
-
-
 class MergePlaces(BaseModel):
     model_config = _FORBID
 
@@ -682,3 +767,21 @@ class WorkMergeRefusal(BaseModel):
         default=None, description="MERGE_LINK_NOTE_TOO_LONG: the Research Project with the notes to shorten.")
     link_ids: Optional[list[str]] = Field(
         default=None, description="MERGE_LINK_NOTE_TOO_LONG: the two links whose notes would join, merged away first.")
+
+
+class PdfDetails(BaseModel):
+    """What a copy of the Work's PDF would say about it; "" or [] for a detail that it does not write."""
+
+    model_config = _FORBID
+
+    title: str
+    authors: list[str]
+    abstract: str
+    tags: list[str]
+    date: str = Field(description="A year, a year and month, or a full date.")
+    journal: str
+    volume: str
+    issue: str
+    pages: str
+    publisher: str
+    doi: str

@@ -2,11 +2,11 @@
 import PrksIcon from '../../components/PrksIcon.vue'
 
 /** The color of a highlight with the icon of its meaning. It names nothing: the name stands beside it. */
-defineProps<{ color: string; icon?: string }>()
+defineProps<{ color: string; icon?: string; ink?: string }>()
 </script>
 
 <template>
-  <span class="prks-highlight-chip" :style="{ background: color }" aria-hidden="true">
+  <span class="prks-highlight-chip" :class="{ 'prks-highlight-chip--soft': ink }" :style="{ backgroundColor: color, color: ink }" aria-hidden="true">
     <PrksIcon v-if="icon" :name="icon" size="nav" />
   </span>
 </template>
@@ -22,6 +22,10 @@ defineProps<{ color: string; icon?: string }>()
   height: 1.5rem;
   color: #0f172a;
   border: 1px solid #475569;
+}
+.prks-highlight-chip--soft {
+  background-image: linear-gradient(rgb(255 255 255 / 45%), rgb(255 255 255 / 45%));
+  border: 0;
 }
 .prks-highlight-chip > span { display: inline-flex; }
 </style>

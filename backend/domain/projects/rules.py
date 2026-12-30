@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from typing import Any, Optional
 
+from backend.domain import looks
+
 TITLE_MAX = 240
 PURPOSE_MAX = 4000
 DESCRIPTION_MAX = 100_000
@@ -38,12 +40,14 @@ TARGET_COLUMNS: dict[str, str] = {
     "argument": "argument_id",
     "question": "linked_question_id",
     "passage": "passage_id",
+    "note": "note_id",
 }
 TARGET_TYPES = tuple(TARGET_COLUMNS)
 # A Passage without a title is named by the start of its quote.
 PASSAGE_LABEL_CHARS = 80
 
-PROJECT_FIELDS = ("title", "purpose", "description", "scope", "state")
+PROJECT_CREATE_FIELDS = ("title", "purpose", "description", "scope", "state")
+PROJECT_FIELDS = (*PROJECT_CREATE_FIELDS, *looks.FIELDS)
 QUESTION_FIELDS = ("statement", "notes", "state", "resolution", "kind", "parent_question_id")
 LINK_FIELDS = ("role", "locator", "note")
 
@@ -116,6 +120,10 @@ def project_field(field: str, raw: Any) -> str:
         return long_text(raw, field="scope", max_len=SCOPE_MAX)
     if field == "state":
         return choice(raw, field="state", allowed=PROJECT_STATES)
+    if field in looks.FIELDS:
+        if not isinstance(raw, str) or not looks.is_look(field, raw):
+            raise ProjectError("invalid_" + field, f"Not a {field} of PRKS.")
+        return raw
     raise ProjectError("invalid_field", "Not a Project field.")
 
 

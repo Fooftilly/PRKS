@@ -47,6 +47,7 @@ CREATE TABLE prks.works (
   id         text PRIMARY KEY CHECK (id ~ '^W-[0-9A-F]{32}$'),
   title      text NOT NULL,                -- the canonical title the Work is filed under
   abstract   text,                         -- a Manifestation may override it
+  my_summary text NOT NULL DEFAULT '',     -- the user's own words about it, never the author's
   status     text NOT NULL DEFAULT 'Not Started'
              CHECK (status IN ('Planned', 'In Progress', 'Completed', 'Paused', 'Not Started')),
   author_text text,                        -- free-text credit (search, cards, video channel)
@@ -126,6 +127,10 @@ CREATE TABLE prks.assets (
   media_type       text,
   byte_size        bigint CHECK (byte_size >= 0),
   ingest_sha256    text CHECK (ingest_sha256 ~ '^[0-9a-f]{64}$'),
+  -- the repaired copy that is shown in place of a damaged upload, as it was written
+  repaired_sha256  text CHECK (repaired_sha256 ~ '^[0-9a-f]{64}$'),
+  -- the document whose pages the working bytes show: a rewrite keeps it, a replacement or a repair changes it
+  document_sha256  text GENERATED ALWAYS AS (coalesce(repaired_sha256, ingest_sha256)) STORED,
   content_sha256   text CHECK (content_sha256 ~ '^[0-9a-f]{64}$'),
   -- where the bytes came from; a stream has none, so it has no origin
   origin           text CHECK (origin IN ('upload', 'processing_import', 'adopted', 'web_capture')),
@@ -154,11 +159,13 @@ CREATE TABLE prks.assets (
                                AND provider IS NULL AND provider_id IS NULL AND url IS NULL
       ELSE storage_locator IS NULL AND source_locator IS NULL AND origin IS NULL
                AND byte_size IS NULL AND ingest_sha256 IS NULL AND content_sha256 IS NULL
+               AND repaired_sha256 IS NULL
                AND origin_url IS NULL AND origin_ref IS NULL
                -- a stream is its provider's video: it is named, and it can be opened
                AND coalesce(length(provider) > 0 AND length(provider_id) > 0 AND length(url) > 0,
                             false)
     END),
+  CONSTRAINT assets_repaired_source_check CHECK (repaired_sha256 IS NULL OR source_locator IS NOT NULL),
   CONSTRAINT assets_derived_from_check CHECK (derived_from_asset_id <> id),
   CONSTRAINT assets_supersedes_check CHECK (supersedes_asset_id <> id),
   CONSTRAINT assets_library_id_id_key UNIQUE (library_id, id),

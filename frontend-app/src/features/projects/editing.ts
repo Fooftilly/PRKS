@@ -22,7 +22,9 @@ import {
   refreshProjectOperations,
   type ProjectStore,
 } from './records'
-import { loadPickerCatalogs, pickerTitle, pickRecord, projectPickerItems, workPassageChoices, type PickerItem } from './picker'
+import { LINK_RECORDS_MODAL, linkRequest } from './link-records'
+import { itemKey, loadPickerCatalogs, pickerTitle, projectPickerItems, workPassageItems } from './picker'
+import { readWorkPassages } from '../passages/records'
 import { linkLabel, movedOrder } from './view'
 
 /** `null` when the write landed; otherwise what the editor shows. */
@@ -36,7 +38,7 @@ export interface ProjectEditing {
   saveQuestion(question: ProjectQuestion, fields: QuestionFields): Promise<EditOutcome>
   moveQuestion(siblings: readonly string[], questionId: string, step: -1 | 1): Promise<EditOutcome>
   deleteQuestion(question: ProjectQuestion): Promise<EditOutcome>
-  /** Opens the research picker and links the chosen record to the Project or `question`. */
+  /** Opens the window that links records to the Project or `question`. It shows its own failures. */
   linkRecord(question: ProjectQuestion | null, role: LinkRole): Promise<EditOutcome>
   /** `link` is the copy the editor opened on: its revision is the base. `fields` are the changed ones. */
   saveLink(link: ProjectLink, fields: LinkFields): Promise<EditOutcome>
@@ -293,8 +295,9 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
   }
 
   return {
-    saveProject(fields, baseRevision) {
-      const projectId = current().id
+    async saveProject(fields, baseRevision) {
+      const project: ProjectDetail | null = current()
+      if (!project) return { kind: 'error', message: t('projects.detail.notFound') }
       return save(`project:${projectId}`, (store) =>
         store.saveProjectRecord('project', projectId, projectId, { ...fields }, baseRevision),
       )
@@ -384,6 +387,7 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
 
     async linkRecord(question, role) {
       const projectId = current().id
+      const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
       // A read during an await may find the Project or the question gone.
       const stillThere = (): ProjectDetail | null => {
         const project: ProjectDetail | null = current()
@@ -393,36 +397,36 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       const catalogs = await loadPickerCatalogs()
       const project = stillThere()
       if (!project) return null
-      const items = projectPickerItems(catalogs, project, question ? question.id : null)
-      for (const item of items) {
-        if (item.pickType === 'work') item.kind = t('projects.link.wholeWork')
-      }
-      const picked = await pickRecord(pickerTitle(role), items, workPassageChoices<PickerItem>({
-        action: t('projects.linkPassage'),
-        context: question?.statement,
-        shown: () => !!stillThere(),
-        picked: (_work, passage) => passage,
-      }))
-      const shown = picked && stillThere()
-      if (!picked || !shown) return null
-      // The Project keeps one link per question, role and record.
       const questionId = question ? question.id : null
-      const held = shown.links.some(
-        (link) =>
-          link.question_id === questionId &&
-          link.role === role &&
-          link.locator === '' &&
-          link.target.type === picked.pickType &&
-          link.target.id === picked.id,
-      )
-      if (held) return null
-      return run((store) =>
-        store.createProjectLink(
-          projectId,
-          { target: { type: picked.pickType, id: picked.id }, question_id: question ? question.id : null, role },
-          picked.passage ? { label: picked.label, passage: picked.passage } : { label: picked.label },
-        ),
-      )
+      linkRequest.value = {
+        title: pickerTitle(role),
+        context: question?.statement ?? '',
+        items: projectPickerItems(catalogs, project, questionId),
+        // The Project keeps one link per question, role and record.
+        linked: () => new Set((stillThere()?.links ?? [])
+          .filter((link) => link.question_id === questionId && link.role === role && link.locator === '')
+          .map(({ target }) => itemKey({ pickType: target.type, id: target.id }))),
+        async passages(work) {
+          const passages = await readWorkPassages(work.id)
+          if (!passages.queueRead || (passages.unread && !passages.rows.length)) throw new Error('Passages unavailable')
+          // A pending capture can be linked even when its server list is unavailable.
+          return { items: workPassageItems(work.label, passages.rows), unread: passages.unread }
+        },
+        async link({ id, pickType, label, passage }) {
+          if (!stillThere()) return t('projects.error.save')
+          const outcome = await run((store) =>
+            store.createProjectLink(
+              projectId,
+              { target: { type: pickType, id }, question_id: questionId, role },
+              passage ? { label, passage } : { label },
+            ),
+          )
+          const reason = outcome?.message ?? null
+          return typeof reason === 'function' ? reason() : reason
+        },
+      }
+      window.openModal?.(LINK_RECORDS_MODAL, { returnFocus: opener })
+      return null
     },
 
     saveLink(link, fields) {

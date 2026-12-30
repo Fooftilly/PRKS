@@ -66,7 +66,7 @@ describe('projectWorkPanelRead', () => {
       tags: [{ id: 't1', name: 'Logic', color: '#fff' }],
       sourceKind: 'pdf',
       publishedDisplay: '',
-      docType: { value: 'article', label: 'Article', color: '#3b82f6', border: '#1d4ed8' },
+      docType: { value: 'article', label: 'Article' },
       statusIcon: 'play',
     })
 
@@ -176,7 +176,7 @@ describe('projectWorkPanelRead', () => {
       },
       tags: [],
       sourceKind: 'pdf',
-      docType: { value: 'article', label: 'Article', color: '#3b82f6', border: '#1d4ed8' },
+      docType: { value: 'article', label: 'Article' },
       statusIcon: 'circle',
     })
     const next = refreshWorkPanelDisplay(current, {
@@ -190,12 +190,12 @@ describe('projectWorkPanelRead', () => {
         language: 'sr',
         roles: [{ id: 'person-server', role_type: 'Author', first_name: 'Ada', last_name: 'Lovelace' }],
       },
-      docType: { value: 'book', label: 'Book', color: '#a855f7', border: '#6d28d9' },
+      docType: { value: 'book', label: 'Book' },
       statusIcon: 'check',
     })
     expect(next.display.people[0]?.displayName).toBe('Pending Person')
     expect(next.display.peopleCount).toBe(1)
-    expect(next.display.docType).toEqual({ value: 'book', label: 'Book', color: '#a855f7', border: '#6d28d9' })
+    expect(next.display.docType).toEqual({ value: 'book', label: 'Book' })
     expect(next.display.status).toBe('Completed')
     expect(next.display.statusIcon).toBe('check')
     expect(next.display.sourceUrl).toBe('https://example.test/new')
@@ -223,7 +223,7 @@ describe('projectWorkPanelRead', () => {
       effectiveWork: { id: 'w1', status: 'Planned', doc_type: 'article' },
       tags: [],
       sourceKind: 'pdf',
-      docType: { value: 'article', label: 'Article', color: '#3b82f6', border: '#1d4ed8' },
+      docType: { value: 'article', label: 'Article' },
       statusIcon: 'circle',
     })
     const next = refreshWorkPanelDisplay(current, {

@@ -4,7 +4,8 @@ A Work's search row is derived from its displayed title (the primary
 Manifestation's override, else the Work's), its free-text author credit, the
 names and aliases of the people credited on it (Work-scoped roles and those
 of its primary Manifestation, the credits SQLite searches), its displayed
-abstract and its Research Note. The Private Note is not searched, as on
+abstract, the user's summary, its bibliographic details, its Tags with their
+aliases and its Research Note. The Private Note is not searched, as on
 SQLite.
 
 Commands that change any of those inputs, ``rebuild-derived`` and the repair
@@ -35,7 +36,7 @@ indexed text and query tokens use PostgreSQL's one Unicode implementation.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
@@ -71,8 +72,23 @@ FOR UPDATE
 _SOURCE: LiteralString = """
   SELECT w.id,
          coalesce(m.title, w.title) AS title,
+         prks.work_details(m.subtitle, m.journal, m.publisher, m.location, m.year, m.isbn, m.doi, (
+           SELECT string_agg(label, E'\\n' ORDER BY label COLLATE "C")
+           FROM (
+             SELECT t.name AS label
+             FROM prks.work_tags wt
+             JOIN prks.tags t ON t.library_id = wt.library_id AND t.id = wt.tag_id
+             WHERE wt.library_id = w.library_id AND wt.work_id = w.id
+             UNION
+             SELECT a.alias
+             FROM prks.work_tags wt
+             JOIN prks.tag_aliases a ON a.library_id = wt.library_id AND a.tag_id = wt.tag_id
+             WHERE wt.library_id = w.library_id AND wt.work_id = w.id
+           ) labels
+         )) AS details,
          coalesce(w.author_text, '') AS author_text,
          coalesce(m.abstract, w.abstract, '') AS abstract,
+         w.my_summary,
          coalesce(n.body, '') AS notes,
          coalesce((
            SELECT string_agg(name, E'\\n' ORDER BY name COLLATE "C")
@@ -99,10 +115,12 @@ _SOURCE: LiteralString = """
 _RECOMPUTE: LiteralString = "WITH src AS (" + _SOURCE + """  AND w.id = ANY(%(locked)s::text[])
 )
 UPDATE derived.work_search s
-SET doc = prks.work_search_doc(src.title, src.people, src.author_text, src.abstract, src.notes),
+SET doc = prks.work_search_doc(src.title, src.people, src.author_text, src.details, src.abstract, src.my_summary, src.notes),
     title_norm = prks.search_spellings(src.title),
     people_norm = prks.search_spellings(src.people),
-    text_norm = prks.work_search_text(src.title, src.author_text, src.abstract, src.notes),
+    details_norm = prks.search_spellings(src.details),
+    text_norm = prks.work_search_text(src.title, src.author_text, src.details, src.abstract, src.my_summary, src.notes),
+    phrases = prks.work_search_phrases(src.title, src.people, src.author_text, src.details, src.abstract, src.my_summary, src.notes),
     updated_at = now()
 FROM src
 WHERE s.library_id = %(library_id)s AND s.work_id = src.id
@@ -113,10 +131,15 @@ SELECT s.work_id
 FROM derived.work_search s
 JOIN src ON src.id = s.work_id
 WHERE s.library_id = %(library_id)s
-  AND (s.doc IS DISTINCT FROM prks.work_search_doc(src.title, src.people, src.author_text, src.abstract, src.notes)
+  AND (s.doc IS DISTINCT FROM
+         prks.work_search_doc(src.title, src.people, src.author_text, src.details, src.abstract, src.my_summary, src.notes)
        OR s.title_norm IS DISTINCT FROM prks.search_spellings(src.title)
        OR s.people_norm IS DISTINCT FROM prks.search_spellings(src.people)
-       OR s.text_norm IS DISTINCT FROM prks.work_search_text(src.title, src.author_text, src.abstract, src.notes))
+       OR s.details_norm IS DISTINCT FROM prks.search_spellings(src.details)
+       OR s.text_norm IS DISTINCT FROM
+         prks.work_search_text(src.title, src.author_text, src.details, src.abstract, src.my_summary, src.notes)
+       OR s.phrases IS DISTINCT FROM
+         prks.work_search_phrases(src.title, src.people, src.author_text, src.details, src.abstract, src.my_summary, src.notes))
 ORDER BY s.work_id COLLATE "C"
 """
 
@@ -163,21 +186,42 @@ def refresh_person_works(scope: LibraryScope, person_id: str) -> list[str]:
     return refresh_work_search(scope, [str(row["work_id"]) for row in rows])
 
 
+_TAG_WORKS: LiteralString = (
+    "SELECT work_id FROM prks.work_tags WHERE library_id = %(library_id)s AND tag_id = %(tag_id)s"
+)
+
+
+def refresh_tag_works(scope: LibraryScope, tag_id: str) -> list[str]:
+    """Refresh every Work with the Tag, after its aliases changed.
+
+    The caller holds the Tag row against a new link, as
+    :func:`refresh_person_works` needs its Person held.
+    """
+    rows = scope.execute(_TAG_WORKS, {"tag_id": tag_id}).fetchall()
+    return refresh_work_search(scope, [str(row["work_id"]) for row in rows])
+
+
 # A Work created in this transaction: its row from the values it inserted,
 # with no read. Nothing else can name the Work's row before this COMMIT (a
-# refresh skips a Work it cannot see), and a create has no people yet (its
-# initial roles refresh the row), no Version title, and only the notes given.
+# refresh skips a Work it cannot see), and a create has no people and no Tags
+# yet (its initial roles and each Tag refresh the row), no Version title, no summary, and
+# only the notes given.
 _INSERT_CREATED: LiteralString = """
-INSERT INTO derived.work_search (library_id, work_id, doc, title_norm, people_norm, text_norm)
-VALUES (%(library_id)s, %(work_id)s,
-        prks.work_search_doc(%(title)s, '', %(author_text)s, %(abstract)s, %(notes)s),
-        prks.search_spellings(%(title)s), '',
-        prks.work_search_text(%(title)s, %(author_text)s, %(abstract)s, %(notes)s))
+INSERT INTO derived.work_search (library_id, work_id, doc, title_norm, people_norm, details_norm, text_norm, phrases)
+SELECT %(library_id)s, %(work_id)s,
+       prks.work_search_doc(%(title)s, '', %(author_text)s, details, %(abstract)s, '', %(notes)s),
+       prks.search_spellings(%(title)s), '', prks.search_spellings(details),
+       prks.work_search_text(%(title)s, %(author_text)s, details, %(abstract)s, '', %(notes)s),
+       prks.work_search_phrases(%(title)s, '', %(author_text)s, details, %(abstract)s, '', %(notes)s)
+FROM prks.work_details(NULL, %(journal)s, %(publisher)s, %(location)s, %(year)s, %(isbn)s, %(doi)s, NULL) AS details
 """
+# The bibliographic fields prks.work_details reads.
+DETAIL_FIELDS = ("journal", "publisher", "location", "year", "isbn", "doi")
 
 
 def insert_created_work(scope: LibraryScope, work_id: str, *, title: str, author_text: Optional[str],
-                        abstract: Optional[str], research_note: Optional[str]) -> None:
+                        abstract: Optional[str], research_note: Optional[str],
+                        bibliographic: Mapping[str, Optional[str]]) -> None:
     """Write the row of a Work created in the caller's transaction.
 
     ``create_work`` runs SERIALIZABLE, and the refresh's reads (the row's
@@ -185,8 +229,9 @@ def insert_created_work(scope: LibraryScope, work_id: str, *, title: str, author
     concurrent creates conflict on shared index pages; a create needs none
     of them, so it computes the row from what it inserted.
     """
-    scope.execute(_INSERT_CREATED, {"work_id": work_id, "title": title, "author_text": author_text or "",
-                                    "abstract": abstract or "", "notes": research_note or ""})
+    scope.execute(_INSERT_CREATED, {
+        "work_id": work_id, "title": title, "author_text": author_text or "", "abstract": abstract or "",
+        "notes": research_note or "", **{name: bibliographic.get(name) for name in DETAIL_FIELDS}})
 
 
 _DELETE_ROW: LiteralString = (

@@ -256,7 +256,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual({case.operation for case in CASES if case.refused is None},
                          {"CREATE_PLAYLIST", "DELETE_PLAYLIST", "CREATE_PERSON", "DELETE_PERSON_GROUP",
                           "CREATE_POSITION", "DELETE_PASSAGE", "CREATE_PROJECT", "DELETE_PROJECT",
-                          "DELETE_PROJECT_QUESTION", "DELETE_PROJECT_LINK"})
+                          "DELETE_PROJECT_QUESTION", "DELETE_PROJECT_LINK", "CREATE_NOTE", "DELETE_NOTE"})
         self.assertEqual(set(REFUSALS), {case.operation for case in CASES if case.refused is not None})
 
     def test_every_retry_constraint_has_a_race(self) -> None:

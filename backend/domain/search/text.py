@@ -42,17 +42,18 @@ whose child process dies is ``failed`` too (logged as
 not retried forever. An extractor that is not installed fails the job, which the
 queue retries, so a missing dependency never records an outcome.
 
-**The document.** ``doc`` is ``strip(to_tsvector(...))`` of the folded
-text: prefix matching needs the lexemes only, and dropping positions keeps
+**The document.** ``doc`` (``prks.asset_search_doc``) is ``strip(to_tsvector(...))`` of the folded
+text and of the words its lines break: prefix matching needs the lexemes only, and dropping positions keeps
 a long PDF under the ``tsvector`` size limit. A text whose lexemes still
 exceed the limit is halved until they fit and is marked ``truncated``.
+``phrases`` holds the words in their order, for the phrases of a query.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import Any, LiteralString, Optional
+from typing import Any, LiteralString, NamedTuple, Optional
 
 from backend.db.errors import DatabaseError
 from backend.domain.identity.authorization import Capability
@@ -76,7 +77,14 @@ MAX_CHARS = 2_000_000
 MAX_HALVINGS = 8
 _TOO_LONG = "54000"  # program_limit_exceeded
 
-Extractor = Callable[[str], tuple[str, bool]]
+
+class Extracted(NamedTuple):
+    text: str
+    truncated: bool
+    pages: Optional[int]
+
+
+Extractor = Callable[[str], Extracted]
 
 
 # -- the commands' side ----------------------------------------------------------------
@@ -137,33 +145,34 @@ FOR SHARE
 """
 _UPSERT: LiteralString = """
 INSERT INTO derived.asset_text AS t
-  (library_id, asset_id, content_sha256, extractor_version, status, truncated, text, doc)
-VALUES (%(library_id)s, %(asset_id)s, %(sha256)s, %(version)s, %(status)s, %(truncated)s, %(text)s,
-        strip(to_tsvector('prks.prks_search'::regconfig, prks.search_words(%(text)s))))
+  (library_id, asset_id, content_sha256, extractor_version, status, truncated, page_count, text, doc, phrases)
+VALUES (%(library_id)s, %(asset_id)s, %(sha256)s, %(version)s, %(status)s, %(truncated)s, %(pages)s, %(text)s,
+        prks.asset_search_doc(%(text)s), prks.asset_search_phrases(%(text)s))
 ON CONFLICT (asset_id, content_sha256) DO UPDATE
 SET extractor_version = EXCLUDED.extractor_version, status = EXCLUDED.status,
-    truncated = EXCLUDED.truncated, text = EXCLUDED.text, doc = EXCLUDED.doc, updated_at = now()
+    truncated = EXCLUDED.truncated, page_count = EXCLUDED.page_count, text = EXCLUDED.text, doc = EXCLUDED.doc,
+    phrases = EXCLUDED.phrases, updated_at = now()
 WHERE t.library_id = %(library_id)s
 """
 
 
 def write_text(scope: LibraryScope, asset_id: str, sha256: str, status: str, text: str,
-               truncated: bool) -> bool:
+               truncated: bool, pages: Optional[int]) -> bool:
     """Store one extraction outcome for ``sha256``; False (nothing written) when the bytes moved on."""
     row = scope.execute(_LOCK_ASSET, {"asset_id": asset_id}).fetchone()
     if row is None or row["content_sha256"] != sha256:
         return False
     scope.execute(_UPSERT, {"asset_id": asset_id, "sha256": sha256, "version": EXTRACTOR_VERSION,
-                            "status": status, "truncated": truncated, "text": text})
+                            "status": status, "truncated": truncated, "pages": pages, "text": text})
     return True
 
 
-def extract_pdf(path: str) -> tuple[str, bool]:
-    """``(text, truncated)`` of the PDF at ``path`` (``backend.pdf.pdf_text.extract_pdf_bounded``)."""
+def extract_pdf(path: str) -> Extracted:
+    """What the text index stores of the PDF at ``path`` (``backend.pdf.pdf_text.extract_pdf_bounded``)."""
     from backend.pdf.pdf_text import extract_pdf_bounded as extract
 
     found = extract(path, MAX_CHARS)
-    return ("" if found.empty else found.text), found.truncated
+    return Extracted("" if found.empty else found.text, found.truncated, found.pages)
 
 
 def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
@@ -182,11 +191,11 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
     key = StorageKey(NAMESPACE_ASSET_OBJECTS, str(asset["storage_locator"]))
     try:
         with readable_path(storage, key) as path:
-            text, truncated = extractor(path)
+            text, truncated, pages = extractor(path)
         status = "indexed" if text.strip() else "empty"
     except PDFTextExtractionError as exc:
         LOGGER.info("text_extract_failed reason=%s", exc.reason)
-        text, truncated, status = "", False, "failed"
+        text, truncated, pages, status = "", False, None, "failed"
     if status != "indexed":
         # An empty prefix of a longer document keeps its truncated flag.
         text, truncated = "", truncated and status == "empty"
@@ -196,7 +205,7 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
             written = run.library_command(
                 Capability.EDIT_LIBRARY,
                 lambda scope, text=text, truncated=truncated: write_text(
-                    scope, asset_id, sha256, status, text, truncated))
+                    scope, asset_id, sha256, status, text, truncated, pages))
         except DatabaseError as exc:
             if exc.sqlstate != _TOO_LONG or not text:
                 raise
@@ -251,7 +260,7 @@ def without_text(scope: LibraryScope, asset_id: str) -> bool:
 
 # The Works whose primary managed PDF's current bytes, read by this
 # extractor version, hold every token as a prefix (``/api/search``'s any
-# mode, through ``search_commands``).
+# mode, through ``search_commands``), and every phrase.
 # ``doc`` keeps no positions, so a rank could not tell matches apart: they
 # come most recently updated first.
 _PDF_TEXT_SQL: LiteralString = """
@@ -259,6 +268,9 @@ WITH q AS (
   SELECT to_tsquery('prks.prks_search'::regconfig,
                     string_agg(prks.tsquery_word(t), ' & ' ORDER BY i)) AS query
   FROM unnest(%(tokens)s::text[]) WITH ORDINALITY AS u(t, i)
+),
+phrase AS MATERIALIZED (
+  SELECT prks.phrase_patterns(p) AS patterns FROM unnest(%(phrases)s::text[]) AS p
 )
 SELECT w.id AS work_id
 FROM q, prks.works w
@@ -271,18 +283,19 @@ JOIN derived.asset_text t
 WHERE w.library_id = %(library_id)s AND a.kind = 'managed_file' AND t.status = 'indexed'
   AND (t.extractor_version = %(version)s OR (t.extractor_version = 1 AND %(version)s = 2))
   AND t.doc @@ q.query
+  AND NOT EXISTS (SELECT 1 FROM phrase WHERE NOT (t.phrases LIKE ANY (phrase.patterns)))
 ORDER BY w.updated_at DESC, w.id COLLATE "C"
 LIMIT %(limit)s
 """
 
 
-def pdf_text_work_ids(scope: LibraryScope, text: str, limit: int = 2000) -> list[str]:
-    """Works whose PDF text matches the free-text query (every token as a prefix)."""
-    from backend.domain.search.queries import split_query
+def pdf_text_work_ids(scope: LibraryScope, text: str, limit: Optional[int] = 2000) -> list[str]:
+    """Works whose PDF text matches the free-text query (every token as a prefix, every phrase)."""
+    from backend.domain.search.queries import parse_query
 
-    tokens = split_query(text)
-    if not tokens:
+    query = parse_query(text)
+    if not query.tokens:
         return []
-    rows = scope.execute(_PDF_TEXT_SQL, {"tokens": tokens, "version": EXTRACTOR_VERSION,
-                                         "limit": max(1, int(limit))})
+    rows = scope.execute(_PDF_TEXT_SQL, {"tokens": query.tokens, "phrases": query.phrases, "version": EXTRACTOR_VERSION,
+                                         "limit": None if limit is None else max(1, limit)})
     return [str(row["work_id"]) for row in rows]

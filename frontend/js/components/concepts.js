@@ -22,13 +22,9 @@
     function md(text) {
         const raw = String(text || '');
         if (!raw.trim()) return '<p class="meta-row">' + esc(T('concepts.detail.noDefinition')) + '</p>';
-        if (typeof EasyMDE === 'function' && typeof root.prksSanitizeMarkdownPreviewHtml === 'function') {
-            try {
-                // An EasyMDE instance would mount a visible editor beside <body>.
-                const text = typeof root.prksLinkPdfPlaces === 'function' ? root.prksLinkPdfPlaces(raw) : raw;
-                const html = EasyMDE.prototype.markdown.call({ options: {} }, text);
-                if (typeof html === 'string') return root.prksSanitizeMarkdownPreviewHtml(html);
-            } catch (_e) {}
+        if (typeof root.prksRenderNoteMarkdown === 'function') {
+            const text = typeof root.prksLinkPdfPlaces === 'function' ? root.prksLinkPdfPlaces(raw) : raw;
+            return root.prksRenderNoteMarkdown(text);
         }
         return '<p>' + esc(raw) + '</p>';
     }

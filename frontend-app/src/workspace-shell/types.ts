@@ -14,6 +14,8 @@ export interface ProjectionTab {
   readonly route: string
   readonly title: string
   readonly icon: string
+  /** The own color of the folder or Research Project the tab shows. */
+  readonly color?: string
   readonly history?: readonly string[]
   readonly historyIndex?: number
 }
