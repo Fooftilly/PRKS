@@ -3887,6 +3887,12 @@
           "type": "jsonb"
         },
         {
+          "default": "'[]'::jsonb",
+          "name": "refused",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
           "name": "changed_at",
           "not_null": true,
           "type": "timestamp with time zone"
@@ -3901,6 +3907,8 @@
         "pin_lists_pins_check": "CHECK (jsonb_typeof(pins) = 'array'::text)",
         "pin_lists_pins_not_null": "NOT NULL pins",
         "pin_lists_pkey": "PRIMARY KEY (library_id, user_id)",
+        "pin_lists_refused_check": "CHECK (jsonb_typeof(refused) = 'array'::text)",
+        "pin_lists_refused_not_null": "NOT NULL refused",
         "pin_lists_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
         "pin_lists_user_id_not_null": "NOT NULL user_id"
       },

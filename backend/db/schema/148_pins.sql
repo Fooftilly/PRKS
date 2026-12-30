@@ -10,6 +10,8 @@ CREATE TABLE prks.pin_lists (
   pins       jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(pins) = 'array'),
   -- The keys of the changes it took, the newest last. A change that comes twice counts once.
   applied    jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(applied) = 'array'),
+  -- Those of the keys whose place a full list did not take.
+  refused    jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(refused) = 'array'),
   -- Orders the lists that a device gets.
   changed_at timestamptz NOT NULL,
   PRIMARY KEY (library_id, user_id)

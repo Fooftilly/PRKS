@@ -64,9 +64,9 @@ ON CONFLICT (library_id, user_id) DO UPDATE
    SET changed_at = GREATEST(clock_timestamp(), held.changed_at + interval '1 microsecond')
 """
 _APPLIED_SQL: LiteralString = (
-    "SELECT applied FROM prks.pin_lists WHERE library_id = %(library_id)s AND user_id = %(user_id)s")
+    "SELECT applied, refused FROM prks.pin_lists WHERE library_id = %(library_id)s AND user_id = %(user_id)s")
 _SAVE_SQL: LiteralString = (
-    "UPDATE prks.pin_lists SET pins = %(pins)s, applied = %(applied)s"
+    "UPDATE prks.pin_lists SET pins = %(pins)s, applied = %(applied)s, refused = %(refused)s"
     " WHERE library_id = %(library_id)s AND user_id = %(user_id)s")
 _FOLLOW_SQL: LiteralString = """
 UPDATE prks.pin_lists held
@@ -178,7 +178,8 @@ def listed(db: Database, ctx: RequestContext) -> dict[str, Any]:
 def update(db: Database, ctx: RequestContext, user_id: Any, changes: Any) -> dict[str, Any]:
     """Apply the ``changes`` that are new, in their order; the list as it is then.
 
-    A record that is gone is left out. ``full`` names the places that a full list did not take.
+    A record that is gone is left out. ``full`` names the places that a full list did not take,
+    also for a change that comes again because its answer was lost.
     """
     if not isinstance(changes, list) or len(changes) > PINS_MAX:
         raise PinRefused(f"changes must be a list of at most {PINS_MAX} entries.")
@@ -196,19 +197,27 @@ def update(db: Database, ctx: RequestContext, user_id: Any, changes: Any) -> dic
         scope.execute(_HOLD_SQL, mine)
         held = scope.execute(_APPLIED_SQL, mine).fetchone()
         done: list[str] = held["applied"] if held else []
+        refused: list[str] = held["refused"] if held else []
         before: list[Pin] = [(row["type"], row["id"]) for row in _listed(scope)["pins"]]
         pins = before
         added: list[Pin] = []
+        again: list[Pin] = []
+        by_key: dict[str, Pin] = {}
         for change in changes:
-            if _key(change) in done:
-                continue
-            done.append(_key(change))
+            key = _key(change)
             change = _followed(change, stays)
+            if key in done:
+                if key in refused:
+                    again.append(_pin(change, "changes"))
+                continue
+            done.append(key)
+            by_key[key] = _pin(change, "changes")
             pins = _applied(pins, change)
             added = [pin for pin in [*added, _pin(change, "changes")] if pin in pins and pin not in before]
 
         def save() -> dict[str, Any]:
-            scope.execute(_SAVE_SQL, {**mine, "pins": _stored(pins), "applied": Jsonb(done[-_KEYS_KEPT:])})
+            scope.execute(_SAVE_SQL, {**mine, "pins": _stored(pins), "applied": Jsonb(done[-_KEYS_KEPT:]),
+                                      "refused": Jsonb([key for key in done[-_KEYS_KEPT:] if key in refused])})
             return _listed(scope)
 
         now = save()
@@ -218,7 +227,10 @@ def update(db: Database, ctx: RequestContext, user_id: Any, changes: Any) -> dic
         full = new[len(new) - max(len(kept) - PINS_MAX, 0):]
         if kept != pins or full:
             pins = [pin for pin in kept if pin not in full]
+            refused = [*refused, *(key for key, pin in by_key.items() if pin in full)]
             now = save()
+        listed_now = {(row["type"], row["id"]) for row in now["pins"]}
+        full = list(dict.fromkeys([*full, *(pin for pin in again if pin not in listed_now)]))
         return {**now, "full": [{"type": kind, "id": record_id} for kind, record_id in full]}
 
     return library_command(db, ctx, Capability.KEEP_OWN_STATE, run)

@@ -197,6 +197,18 @@ class PinTests(ServerApiTestCase):
         finally:
             pins.PINS_MAX = held
 
+    def test_a_refused_place_is_told_again_when_its_answer_was_lost(self) -> None:
+        self.pin("folder", self.folder)
+        change = {"key": "late", "type": "work", "id": self.work, "pinned": True}
+        with mock.patch.object(pins, "PINS_MAX", 1):
+            first = self.ok(self.put(change))
+            self.assertEqual(first["full"], [{"type": "work", "id": self.work}])
+            again = self.ok(self.put(change))
+            self.assertEqual((again["pins"], again["full"]), (first["pins"], first["full"]))
+            self.ok(self.put({"type": "folder", "id": self.folder, "pinned": False}))
+            self.pin("work", self.work)
+            self.assertEqual(self.ok(self.put(change))["full"], [])
+
     def test_a_change_that_comes_twice_counts_once(self) -> None:
         self.pin("folder", self.folder)
         move = {"key": "move", "type": "work", "id": self.work, "pinned": True, "before": {"type": "folder", "id": self.folder}}
