@@ -143,6 +143,54 @@ describe('the transcript of a recording', () => {
     expect(page.findAll('option').map((one) => one.text())).toEqual(['talk.en.srt', 'talk.sr.srt'])
   })
 
+  it('opens the transcript that has the words of the search', async () => {
+    held.set('TR-B', { id: 'TR-B', name: 'talk.en.srt', revision: 1, cues: [{ at_ms: 0, end_ms: null, text: 'Many brigantines' }] })
+    const page = await show({ found: ['brigantines'] })
+    expect(texts(page)).toEqual(['Many brigantines'])
+    expect((page.get('select').element as HTMLSelectElement).value).toBe('TR-B')
+    expect((page.get('input[type="search"], .sound-transcript__find input').element as HTMLInputElement).value).toBe('brigantines')
+    expect(texts(await show({ found: ['no such words'] }))).toHaveLength(3)
+  })
+
+  it('offers no change while it shows the words of an older revision', async () => {
+    const page = await show()
+    let answer: () => void = () => {}
+    const fetched = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+      await new Promise<void>((done) => { answer = done })
+      return fetched(url, init)
+    })
+    held.set('TR-A', { id: 'TR-A', name: 'theirs.srt', revision: 2, cues: [{ at_ms: 0, end_ms: null, text: 'Theirs' }] })
+    page.props('recording').transcripts = [{ id: 'TR-A', name: 'theirs.srt', revision: 2 }]
+    await flushPromises()
+    const button = (label: string) => page.findAll('button').find((one) => one.text() === label)!
+    expect([button('Delete').attributes('disabled'), button('Replace').attributes('disabled'), texts(page)]).toEqual(['', '', []])
+    answer()
+    await flushPromises()
+    vi.stubGlobal('fetch', fetched)
+    await press(page, 'Delete')
+    expect(requests.at(-1)).toMatchObject({ method: 'DELETE', query: 'revision=2' })
+    await press(page, 'Undo')
+    expect(texts(page)).toEqual(['Theirs'])
+  })
+
+  it('sends the same request again after a lost answer, also when the file is chosen again', async () => {
+    held.clear()
+    const page = await show()
+    const file = '00:00:01,000 --> 00:00:02,000\nNew'
+    refuse = () => { throw new TypeError('Failed to fetch') }
+    await pick(page, 'new.srt', file)
+    await press(page, 'Retry')
+    await pick(page, 'new.srt', file)
+    refuse = null
+    await press(page, 'Retry')
+    expect(new Set(requests.map(({ id }) => id)).size).toBe(1)
+    expect(requests).toHaveLength(4)
+    expect([texts(page), page.find('[role="alert"]').exists()]).toEqual([['New'], false])
+    await pick(page, 'new.srt', file)
+    expect(new Set(requests.map(({ id }) => id)).size).toBe(2)
+  })
+
   it('says that it could not be opened, and tries again', async () => {
     refuse = () => { throw new TypeError('Failed to fetch') }
     const page = await show()

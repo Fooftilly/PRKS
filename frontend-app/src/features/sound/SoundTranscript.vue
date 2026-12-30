@@ -41,7 +41,9 @@ const names = computed(() => props.recording.transcripts)
 const chosen = ref(names.value[0]?.id ?? '')
 const shown = computed(() => names.value.find(({ id }) => id === chosen.value) ?? names.value[0] ?? null)
 const read = shallowRef<Transcript | null>(null)
-const cues = computed(() => (read.value && read.value.id === shown.value?.id ? read.value.cues : []))
+/** Another pane can change the transcript: words and revision must belong together. */
+const isRead = (one: TranscriptName | null) => !!one && read.value?.id === one.id && read.value.revision === one.revision
+const cues = computed(() => (isRead(shown.value) ? read.value!.cues : []))
 const lang = computed(() => languageOf(shown.value?.name ?? ''))
 
 const query = ref('')
@@ -51,6 +53,8 @@ const busy = ref(false)
 const problem = ref<LiveText | null>(null)
 const notRead = ref<LiveText | null>(null)
 const deleted = ref<Transcript | null>(null)
+/** The file that the server did not confirm. It may have it: only the same request is safe to send again. */
+const unsaved = shallowRef<{ id: string; name: string; cues: readonly TranscriptCue[]; revision: number | null } | null>(null)
 
 // -- reading ----------------------------------------------------------------------------
 
@@ -59,20 +63,40 @@ async function open(): Promise<void> {
   reading.abort()
   notRead.value = null
   const wants = shown.value
-  if (!wants || (read.value?.id === wants.id && read.value.revision === wants.revision)) return
+  if (!wants || isRead(wants)) return
   const { signal } = reading = new AbortController()
+  const wordsIn = (one: Transcript) => wanted?.find((words) => one.cues.some((cue) => nameMatches(cue.text, words)))
   try {
-    const answer = await readTranscript(props.assetId, wants.id, signal)
+    let answer = await readTranscript(props.assetId, wants.id, signal)
+    let words = wordsIn(answer)
+    // The search does not tell which transcript has its words.
+    const others = wanted && words === undefined ? names.value.filter(({ id }) => id !== wants.id) : []
+    for (const { id } of others) {
+      const other = await readTranscript(props.assetId, id, signal).catch(() => null)
+      if (signal.aborted) return
+      words = other ? wordsIn(other) : undefined
+      if (other && words !== undefined) {
+        answer = other
+        break
+      }
+    }
     if (signal.aborted) return
-    read.value = answer
-    query.value = wanted?.find((text) => answer.cues.some((cue) => nameMatches(cue.text, text))) ?? query.value
     wanted = null
+    read.value = answer
+    query.value = words ?? query.value
+    putTranscript(props.recording, { id: answer.id, name: answer.name, revision: answer.revision })
+    chosen.value = answer.id
   } catch (error) {
     if (!signal.aborted) notRead.value = requestFailureText(error, () => t('sound.transcript.notRead'))
   }
 }
 watch(() => `${shown.value?.id} ${shown.value?.revision}`, () => { void open() }, { immediate: true })
 onBeforeUnmount(() => reading.abort())
+
+function choice(id: string): void {
+  wanted = null
+  chosen.value = id
+}
 
 // -- the list ---------------------------------------------------------------------------
 
@@ -114,15 +138,19 @@ async function focus(selector: string): Promise<void> {
   root.value?.querySelector<HTMLElement>(selector)?.focus()
 }
 
+/** The server answered the last change with another state. */
+let refused = false
 /** One change at a time. False when it was not kept, and `problem` tells why. */
 async function change(id: string, run: () => Promise<void>, failed: LiveText): Promise<boolean> {
   busy.value = true
   problem.value = null
+  refused = false
   try {
     await run()
     return true
   } catch (error) {
     if (error instanceof TranscriptChanged) {
+      refused = true
       if (error.now) putTranscript(props.recording, error.now)
       else dropTranscript(props.recording, id)
       problem.value = error.now ? () => t('sound.transcript.changed') : () => t('sound.transcript.gone')
@@ -161,16 +189,25 @@ async function picked(): Promise<void> {
     return
   }
   deleted.value = null
-  if (await keep(instead?.id ?? newTranscriptId(), file.name.trim().slice(-255), added, instead?.revision ?? null)) {
-    void focus('[data-transcript-add]')
-  }
+  const name = file.name.trim().slice(-255)
+  const before = unsaved.value
+  const same = before?.name === name && JSON.stringify(before.cues) === JSON.stringify(added)
+    && before.revision === (instead?.revision ?? null) && (!instead || before.id === instead.id)
+  await send(same ? before : { id: instead?.id ?? newTranscriptId(), name, cues: added, revision: instead?.revision ?? null })
+}
+
+async function send(one: NonNullable<typeof unsaved.value>): Promise<void> {
+  unsaved.value = one
+  const kept = await keep(one.id, one.name, one.cues, one.revision)
+  if (kept || refused) unsaved.value = null
+  if (kept) void focus('[data-transcript-add]')
 }
 
 async function remove(): Promise<void> {
   const gone = read.value
-  if (!gone || gone.id !== shown.value?.id) return
+  if (!gone || !isRead(shown.value)) return
   if (!(await change(gone.id, async () => {
-    await deleteTranscript(props.assetId, shown.value!)
+    await deleteTranscript(props.assetId, gone)
     // An old request for the deleted transcript must not reach the one that Undo makes.
     deleted.value = { ...gone, id: newTranscriptId() }
     dropTranscript(props.recording, gone.id)
@@ -190,7 +227,7 @@ async function undo(): Promise<void> {
   <section ref="root" class="sound-transcript" :aria-labelledby="headingId" data-prks-role="sound-transcript">
     <div class="sound-transcript__head">
       <h2 :id="headingId" class="sound-transcript__heading">{{ t('sound.transcript.title') }}</h2>
-      <select v-if="names.length > 1" class="prks-select sound-transcript__choice" :aria-label="t('sound.transcript.choose')" :value="shown?.id" @change="chosen = ($event.target as HTMLSelectElement).value">
+      <select v-if="names.length > 1" class="prks-select sound-transcript__choice" :aria-label="t('sound.transcript.choose')" :value="shown?.id" @change="choice(($event.target as HTMLSelectElement).value)">
         <option v-for="one in names" :key="one.id" :value="one.id">{{ one.name }}</option>
       </select>
       <span v-else-if="shown" class="meta-row sound-transcript__name" dir="auto">{{ shown.name }}</span>
@@ -215,11 +252,14 @@ async function undo(): Promise<void> {
       <span role="status">{{ t('sound.transcript.deleted', { name: deleted.name }) }}</span>
       <PrksButton size="sm" variant="ghost" data-transcript-undo :busy="busy" @click="undo">{{ t('undo.action') }}</PrksButton>
     </p>
-    <p v-if="problem" class="prks-status prks-status--danger" role="alert">{{ problem() }}</p>
+    <p v-if="problem" class="prks-status prks-status--danger sound-transcript__line" role="alert">
+      {{ problem() }}
+      <PrksButton v-if="unsaved && !busy" size="sm" @click="send(unsaved)">{{ t('common.action.retry') }}</PrksButton>
+    </p>
     <div class="sound-transcript__actions" data-prks-edit>
       <PrksButton size="sm" icon="plus" data-transcript-add :busy="busy" @click="choose(null)">{{ names.length ? t('sound.transcript.addAnother') : t('sound.transcript.add') }}</PrksButton>
       <template v-if="shown">
-        <PrksButton size="sm" variant="ghost" :disabled="busy" @click="choose(shown)">{{ t('sound.transcript.replace') }}</PrksButton>
+        <PrksButton size="sm" variant="ghost" :disabled="busy || !cues.length" @click="choose(shown)">{{ t('sound.transcript.replace') }}</PrksButton>
         <PrksButton size="sm" variant="ghost" :disabled="busy || !cues.length" @click="remove">{{ t('sound.transcript.delete') }}</PrksButton>
       </template>
       <span v-if="busy" class="prks-sr-only" role="status">{{ t('sound.transcript.saving') }}</span>

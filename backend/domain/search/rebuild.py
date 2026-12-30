@@ -136,17 +136,19 @@ WHERE s.library_id = %(library_id)s
 
 # -- text ----------------------------------------------------------------------------------
 
-# The PDFs and the sound files with a transcript after the cursor, and whether each lacks this
-# extractor's row for its current bytes.
+# The PDFs and the sound files after the cursor, and whether each is read again: a PDF that lacks this
+# extractor's row for its current bytes, and every sound file with a transcript or a row, because the
+# bytes do not tell that a transcript changed.
 _ASSETS_AFTER: LiteralString = """
 SELECT a.id,
-       NOT EXISTS (SELECT 1 FROM derived.asset_text t
+       a.kind = 'media_file' OR NOT EXISTS (SELECT 1 FROM derived.asset_text t
                    WHERE t.library_id = a.library_id AND t.asset_id = a.id
                      AND """ + search_text.CURRENT_ROW + """) AS extract
 FROM prks.assets a
 WHERE a.library_id = %(library_id)s AND a.storage_locator IS NOT NULL AND a.content_sha256 IS NOT NULL
-  AND (a.kind = 'managed_file' OR (a.kind = 'media_file' AND EXISTS (
-    SELECT 1 FROM prks.transcripts s WHERE s.library_id = a.library_id AND s.asset_id = a.id)))
+  AND (a.kind = 'managed_file' OR (a.kind = 'media_file' AND (
+    EXISTS (SELECT 1 FROM prks.transcripts s WHERE s.library_id = a.library_id AND s.asset_id = a.id)
+    OR EXISTS (SELECT 1 FROM derived.asset_text s WHERE s.library_id = a.library_id AND s.asset_id = a.id))))
   AND (%(after)s::text IS NULL OR a.id COLLATE "C" > %(after)s::text)
 ORDER BY a.id COLLATE "C"
 LIMIT %(batch)s
