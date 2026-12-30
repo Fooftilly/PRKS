@@ -4880,6 +4880,16 @@
           "type": "text"
         },
         {
+          "name": "copy_kind",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "copy_place",
+          "not_null": true,
+          "type": "text"
+        },
+        {
           "name": "results",
           "not_null": true,
           "type": "integer"
@@ -4890,7 +4900,7 @@
           "type": "timestamp with time zone"
         },
         {
-          "generated": "md5(((((((((mode || '\n'::text) || q) || '\n'::text) || tag) || '\n'::text) || author) || '\n'::text) || publisher))",
+          "generated": "md5(((((((((((((mode || '\n'::text) || q) || '\n'::text) || tag) || '\n'::text) || author) || '\n'::text) || publisher) || '\n'::text) || copy_kind) || '\n'::text) || copy_place))",
           "name": "search_md5",
           "not_null": true,
           "type": "text"
@@ -4898,6 +4908,8 @@
       ],
       "constraints": {
         "recent_searches_author_not_null": "NOT NULL author",
+        "recent_searches_copy_kind_not_null": "NOT NULL copy_kind",
+        "recent_searches_copy_place_not_null": "NOT NULL copy_place",
         "recent_searches_library_id_not_null": "NOT NULL library_id",
         "recent_searches_member_fkey": "FOREIGN KEY (library_id, user_id) REFERENCES prks.library_memberships(library_id, user_id) ON DELETE CASCADE",
         "recent_searches_mode_check": "CHECK (mode = ANY (ARRAY['all'::text, 'advanced'::text, 'tag'::text]))",
