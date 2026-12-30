@@ -1869,6 +1869,12 @@ class ReaderRoleTests(_AccountPages):
                 "(all) => all.filter((el) => el.checkVisibility()).map((el) => el.dataset.bulkOpen)"),
             ["review", "cite"])
         page.keyboard.press("Escape")
+        page.locator(".project-card--work-card").first.click(button="right")
+        self.assertEqual(
+            page.locator("#prks-work-menu [data-work-menu]").evaluate_all("all => all.map(el => el.dataset.workMenu)"),
+            ["open", "new-tab", "beside", "citation", "link", "select"])
+        page.keyboard.press("Escape")
+        page.locator("#prks-work-menu").wait_for(state="detached")
         page.keyboard.press("Control+k")
         page.keyboard.type("person")
         page.locator("#prks-command-palette [role='option']", has_text="People").first.wait_for()

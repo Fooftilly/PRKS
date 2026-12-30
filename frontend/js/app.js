@@ -568,18 +568,20 @@ const PRKS_UNDO_ROUTES = [
     'tags', 'progress', 'search', 'people', 'people-role', 'people-groups', 'person-group-detail', 'person',
 ];
 
-/** Open pages show what an undo restored. A page with an open form keeps it. */
-function prksRepaintAfterUndo() {
+/** Open pages show what an undo restored or a list changed. A page with an open form keeps it. */
+async function prksRepaintAfterUndo() {
     if (typeof prksForEachLiveTabContext !== 'function') return;
+    const shown = [];
     prksForEachLiveTabContext(function (ctx) {
         const route = ctx.lastResolvedRoute;
         if (!route || !route.canonicalHash || PRKS_UNDO_ROUTES.indexOf(route.name) === -1) return;
         const editing = Object.keys(ctx.ui || {}).filter(key => key.endsWith('Editing') && ctx.ui[key] === true);
-        if (route.name === 'playlist-detail') void prksReloadPlaylistDetail(ctx, route.params.playlistId);
+        if (route.name === 'playlist-detail') shown.push(prksReloadPlaylistDetail(ctx, route.params.playlistId));
         else if (editing.some(key => key !== 'personGroupMembersEditing') || window.prksTabHasUnsavedEdit?.(String(ctx.tabId))) return;
-        else if (route.name === 'person-group-detail') void prksRerenderPersonGroupDetail(ctx, route.params.groupId);
-        else void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
+        else if (route.name === 'person-group-detail') shown.push(prksRerenderPersonGroupDetail(ctx, route.params.groupId));
+        else shown.push(prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true }));
     });
+    await Promise.allSettled(shown);
 }
 window.prksRepaintAfterUndo = prksRepaintAfterUndo;
 
@@ -2451,7 +2453,8 @@ function prksEffectiveWorkSummaryRows(rows) {
 }
 
 function prksEffectiveBrowseRows(rows, projection) {
-    const withRoles = prksEffectiveWorkRows(rows);
+    const withRoles = prksEffectiveWorkRows(Array.isArray(rows)
+        ? rows.filter(row => !window.prksIsLivePendingWorkDeletion?.(row && row.id)) : rows);
     return withRoles && typeof prksEffectiveProjectionRows === 'function'
         ? prksEffectiveProjectionRows(withRoles, projection)
         : withRoles;
@@ -3079,7 +3082,7 @@ async function prksEffectiveSearchResults(query, tag, options, signal, stale) {
     if (stale()) return none;
     await prksHydratePendingWorkMetadata();
     if (stale()) return none;
-    const linked = prksEffectiveWorkRows(results);
+    const linked = prksEffectiveWorkRows(results.filter(row => !window.prksIsLivePendingWorkDeletion?.(row.id)));
     return {
         rows: typeof prksEffectiveWorksSync === 'function' ? prksEffectiveWorksSync(linked) : linked,
         folders,

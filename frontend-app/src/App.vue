@@ -14,12 +14,14 @@
     <PersonMergeDialog />
     <AnnotatedBibliographyDialog />
     <PageLabelsDialog />
+    <PdfDownloadDialog />
     <LinkRecordsDialog />
     <ShortcutsDialog />
     <HeldChangesDialog />
   </ModalHost>
   <WorkspaceShell />
   <AppChrome />
+  <WorkMenu />
   <ChangeMessage />
   <LinkCard />
 </template>
@@ -38,9 +40,11 @@ import WorkPreviewDialog from './components/WorkPreviewDialog.vue'
 import WorkMergeDialog from './features/work-merge/WorkMergeDialog.vue'
 import PersonMergeDialog from './features/person-merge/PersonMergeDialog.vue'
 import AnnotatedBibliographyDialog from './features/annotated-bibliography/AnnotatedBibliographyDialog.vue'
+import PdfDownloadDialog from './features/pdf-download/PdfDownloadDialog.vue'
 import LinkRecordsDialog from './features/projects/LinkRecordsDialog.vue'
 import PageLabelsDialog from './features/page-labels/PageLabelsDialog.vue'
 import ChangeMessage from './features/undo/ChangeMessage.vue'
+import WorkMenu from './features/work-menu/WorkMenu.vue'
 import LinkCard from './features/link-card/LinkCard.vue'
 import HeldChangesDialog from './features/library-role/HeldChangesDialog.vue'
 import ShortcutsDialog from './features/shortcuts/ShortcutsDialog.vue'

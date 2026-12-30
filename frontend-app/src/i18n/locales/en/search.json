@@ -25,7 +25,7 @@
   "result_one": "result",
   "result_other": "results",
   "tooLong": "This search is too long. Use at most 500 characters.",
-  "tooComplex": "This search has too many parts. Use at most 100 words, and at most 50 parts in one word.",
+  "tooComplex": "This search has too many parts. Use at most 100 words, 12 limits with “!”, and 50 parts in one word.",
   "failed": "The search did not complete.",
   "noResults": "No results found matching your query.",
   "noTaggedFiles": "No files have this tag.",
@@ -70,5 +70,36 @@
     "message": "Check the spelling, or search all fields.",
     "messageAll": "Check the spelling.",
     "all": "Search all fields"
+  },
+  "bang": {
+    "list": "Search in one place",
+    "keys": "Tab completes · Several can be combined",
+    "label": {
+      "author": "Author",
+      "year": "Year",
+      "journal": "Journal",
+      "tag": "Tag",
+      "notes": "Research Notes",
+      "pdf": "Text of the PDF",
+      "status": "Status",
+      "type": "Document type"
+    },
+    "about": {
+      "author": "Author or another person, for example !a nagel",
+      "year": "Year or span, for example !y 1970-1980",
+      "journal": "Journal or book title, for example !j mind",
+      "tag": "Tag, for example !t qualia",
+      "notes": "Only the Research Notes",
+      "pdf": "Only the text of PDFs",
+      "status": "Progress, for example !s planned",
+      "type": "Document type, for example !type book"
+    },
+    "hint": {
+      "unknown": "There is no limit “{{bang}}”. It is searched as text.",
+      "noWords": "“{{bang}}” limits nothing without words after it.",
+      "year": "“{{value}}” is not a year or a span such as 1970-1980.",
+      "status": "No status has the name “{{value}}”.",
+      "type": "No document type has the name “{{value}}”."
+    }
   }
 }

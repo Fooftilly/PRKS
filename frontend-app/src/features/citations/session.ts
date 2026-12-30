@@ -7,7 +7,7 @@
  */
 import { t } from '../../i18n'
 import { openAnnotatedBibliography } from '../annotated-bibliography/opening'
-import { showNotice } from '../undo/undo'
+import { showMessage } from '../undo/undo'
 import { settleBibtexProfile } from './bibtex-profile'
 import { copyCitation, type CopiedCitation } from './copy'
 import { exportCitations, incompleteCitations, type CitationExportKind, type CitationExportResult, type IncompleteCitation } from './export'
@@ -40,7 +40,7 @@ export function citationsBridge(): CitationsBridge {
     openAnnotated: (workIds) => openAnnotatedBibliography({ parts: [{ workIds: [...workIds] }] }),
     async copyWork(work, kind) {
       const refused = await copyCitation(work.id, work.citation_style ?? '', kind)
-      showNotice(refused || t(kind === 'bibtex' ? 'citations.bibtexCopied' : 'citations.copied'))
+      showMessage(refused || t(kind === 'bibtex' ? 'citations.bibtexCopied' : 'citations.copied'))
     },
     settleBibtexProfile,
   }

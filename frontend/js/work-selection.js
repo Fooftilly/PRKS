@@ -23,6 +23,8 @@
         anchor: '',
         rangeClick: false,
         submitting: false,
+        /* The one file a sheet is open for, without Select mode. */
+        file: null,
         sheetKind: null,
         catalogueReady: false,
         catalogueLoadId: 0,
@@ -78,7 +80,7 @@
     }
 
     function selectedIds() {
-        return Array.from(state.ids);
+        return state.file ? [state.file.id] : Array.from(state.ids);
     }
 
     function isCardVisible(el) {
@@ -410,6 +412,12 @@
     }
 
     function dismissSheet() {
+        const file = state.file;
+        if (file) {
+            closeSheet();
+            file.returnFocus();
+            return;
+        }
         const opener = document.querySelector(
             '#prks-bulk-toolbar [data-bulk-open="' + cssEscape(state.sheetKind) + '"]'
         );
@@ -431,10 +439,13 @@
                 body.textContent = '';
             }
         }
+        const file = state.file;
+        state.file = null;
         state.sheetKind = null;
         state.catalogueReady = false;
         state.catalogueLoadId += 1;
         state.submitting = false;
+        if (file?.saved) file.changed();
     }
 
     function exitSelection(opts) {
@@ -588,7 +599,7 @@
     }
 
     function onKeydownCapture(e) {
-        if (!state.active || higherModalOpen()) return;
+        if ((!state.active && !state.file) || higherModalOpen()) return;
         if (state.sheetKind && e.key === 'Tab') {
             const sheet = document.getElementById('prks-bulk-sheet');
             if (!sheet) return;
@@ -618,7 +629,7 @@
             exitSelection();
             return;
         }
-        if (state.submitting) return;
+        if (state.submitting || state.file) return;
         if (e.shiftKey && !state.sheetKind && extendByKey(e)) {
             e.preventDefault();
             e.stopPropagation();
@@ -763,14 +774,25 @@
         return active ? String(active.getAttribute('data-tag-op') || 'add') : 'add';
     }
 
+    /** The tags of the one file that the marks in the sheet add or remove. */
+    function changedTags() {
+        const held = state.file?.held;
+        if (!held) return [];
+        const chosen = new Set(selectedTagIds());
+        return Array.from(state.tagsById.values())
+            .filter(tag => held.has(String(tag.id)) !== chosen.has(String(tag.id)))
+            .map(tag => ({ tag, present: chosen.has(String(tag.id)) }));
+    }
+
     function canApplySheet() {
-        if (state.ids.size === 0 || searchRefreshPending()) return false;
+        if (selectedIds().length === 0 || searchRefreshPending()) return false;
         if (state.sheetKind === 'review') return true;
         if (state.sheetKind === 'status') return !!selectedStatus();
         if (state.sheetKind === 'folder') {
             return state.catalogueReady && selectedFolderId() !== undefined;
         }
         if (state.sheetKind === 'tags') {
+            if (state.file) return state.catalogueReady && changedTags().length > 0;
             return state.catalogueReady && selectedTagIds().length > 0 && !!selectedTagOp();
         }
         return false;
@@ -779,7 +801,7 @@
     function updateSheetConfirm() {
         const parts = sheetParts();
         if (!parts.confirm) return;
-        const n = state.ids.size;
+        const n = selectedIds().length;
         let text = '';
         if (state.sheetKind === 'status') {
             const st = selectedStatus();
@@ -797,6 +819,10 @@
             const tags = selectedTagIds();
             const op = selectedTagOp();
             if (!state.catalogueReady) text = T('bulk.confirm.tagsUnavailable');
+            else if (state.file) {
+                const changed = changedTags().length;
+                text = changed ? T('bulk.confirm.fileTags', { count: changed }) : T('bulk.confirm.chooseFileTags');
+            }
             else if (!tags.length) text = T('bulk.confirm.chooseTags');
             else {
                 const params = { tags: T('bulk.tagCount', { count: tags.length }), files: filesText(n) };
@@ -1007,12 +1033,13 @@
         return (rows.length ? choiceSearch(true) : '') + '<div class="prks-bulk-choice-list">' + html + '</div>';
     }
 
-    function renderTagsBody(tags) {
+    /** `held`: the tags of the one file, marked from the start. */
+    function renderTagsBody(tags, held) {
         const list = Array.isArray(tags) ? tags.slice() : [];
         list.sort((a, b) =>
             root.prksCompareNames(a.name, b.name)
         );
-        let html =
+        let html = held ? '' :
             '<div class="prks-segmented prks-segmented--normal prks-bulk-tag-op" role="group" aria-label="' + esc(T('bulk.tagOperation')) + '">' +
             '<button type="button" class="prks-segmented__btn prks-segmented__btn--active" data-tag-op="add" aria-pressed="true">' + esc(T('bulk.addTags')) + '</button>' +
             '<button type="button" class="prks-segmented__btn" data-tag-op="remove" aria-pressed="false">' + esc(T('bulk.removeTags')) + '</button>' +
@@ -1024,8 +1051,8 @@
         list.forEach((t) => {
             html +=
                 '<label class="prks-bulk-choice"><input type="checkbox" name="prks-bulk-tag" value="' +
-                esc(t.id) +
-                '"><span><span class="prks-bulk-tag-label">' + esc(t.name || T('bulk.tag')) + '</span>' +
+                esc(t.id) + '"' + (held?.has(String(t.id)) ? ' checked' : '') +
+                '><span><span class="prks-bulk-tag-label">' + esc(t.name || T('bulk.tag')) + '</span>' +
                 '<span class="prks-bulk-choice-detail" data-tag-alias></span></span></label>';
         });
         html += '</div>';
@@ -1198,8 +1225,9 @@
 
     async function openSheet(kind) {
         if (searchRefreshPending()) return;
-        if (!state.active) return;
-        if (state.ids.size === 0) return;
+        if (!state.active && !state.file) return;
+        if (selectedIds().length === 0) return;
+        const file = state.file;
         const parts = sheetParts();
         if (!parts.body) return;
         const loadId = ++state.catalogueLoadId;
@@ -1241,6 +1269,7 @@
                 if (!result || !Array.isArray(result.rows)) {
                     throw new Error('Catalogue reader returned no valid rows.');
                 }
+                if (file && !folders) file.held = await file.readTags();
             } catch (_e) {
                 if (state.sheetKind !== kind || state.catalogueLoadId !== loadId) return;
                 state.catalogueReady = false;
@@ -1259,7 +1288,7 @@
                 ? '<p class="meta-row">' + esc(T(folders ? 'bulk.load.cachedFolders' : 'bulk.load.cachedTags')) + '</p>'
                 : '';
             parts.body.innerHTML = note +
-                (folders ? renderFolderBody(result.rows) : renderTagsBody(result.rows));
+                (folders ? renderFolderBody(result.rows) : renderTagsBody(result.rows, file?.held));
             bindChoiceSearch(parts, folders, result.rows);
         }
         if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(parts.sheet);
@@ -1441,8 +1470,44 @@
         }
     }
 
+    /** Opens the Folder or Tags sheet for one file. `file` saves the choice, also offline. */
+    function openFileSheet(file, kind) {
+        if (state.active || state.submitting) return;
+        closeSheet();
+        state.file = file;
+        void openSheet(kind);
+    }
+
+    async function submitFile(file) {
+        const folders = state.sheetKind === 'folder';
+        setSubmitting(true);
+        setSheetError('');
+        try {
+            if (folders) await file.move(selectedFolderId() || '', selectedFolderName());
+            else await file.saveTags(changedTags(), (tag, present) => {
+                if (present) file.held.add(String(tag.id));
+                else file.held.delete(String(tag.id));
+                // A later tag can fail, and the lists show what is saved once the sheet closes.
+                file.saved = true;
+            });
+        } catch (err) {
+            if (state.file !== file) {
+                if (file.saved) file.changed();
+                return;
+            }
+            setSubmitting(false);
+            setSheetError((err && err.message) || T('bulk.updateFailed'));
+            updateSheetConfirm();
+            return;
+        }
+        file.saved = true;
+        if (state.file === file) dismissSheet();
+        else file.changed();
+    }
+
     async function submitSheet() {
         if (state.submitting || !canApplySheet()) return;
+        if (state.file) return submitFile(state.file);
         if (state.sheetKind === 'review') {
             // Only subtract. A route refresh can prune IDs while the dialog is open.
             reviewExclusions().forEach(input => state.ids.delete(input.value));
@@ -1463,6 +1528,7 @@
             typeof root.prksParseRoute === 'function' ? root.prksParseRoute(nextHash || '') : { canonicalHash: nextHash };
         if ((prev.canonicalHash || '') !== (next.canonicalHash || '')) {
             if (state.active || state.ids.size) exitSelection();
+            else if (state.file) closeSheet();
         }
     }
 
@@ -1562,6 +1628,7 @@
         prksWorkSelectionClear: clearSelected,
         prksWorkSelectionDecorate: decorateAll,
         prksWorkSelectionOpenSheet: openSheet,
+        prksWorkSelectionOpenFileSheet: openFileSheet,
         prksWorkSelectionSubmit: submitSheet,
         prksWorkSelectionSubmitPayload: runBulkPayload,
         prksWorkSelectionInit: init,
