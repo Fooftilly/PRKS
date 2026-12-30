@@ -535,7 +535,7 @@ describe('Tags route bridge', () => {
     presentTags({ owner: owner(), host: el, tags: [{ ...ALPHA, color: '#123456' }, BETA], generation: 2 })
     el.querySelector<HTMLButtonElement>('[data-tag-alias-edit="t1"]')!.click()
     await nextTick()
-    const radios = [...el.querySelectorAll<HTMLInputElement>('.tag-colors input')]
+    const radios = [...el.querySelectorAll<HTMLInputElement>('.prks-tiles input')]
     expect(radios).toHaveLength(9)
     expect(radios.map((radio) => radio.checked).indexOf(true)).toBe(0)
     expect(radios[0]!.getAttribute('aria-label')).toBe('Current color')
@@ -556,10 +556,10 @@ describe('Tags route bridge', () => {
     el.querySelector<HTMLButtonElement>('[data-tag-alias-edit="t1"]')!.click()
     await nextTick()
     for (const color of ['#3d8f6e', '#c65d26', '#2f82a8']) {
-      el.querySelector<HTMLInputElement>(`.tag-colors input[value="${color}"]`)!.dispatchEvent(new Event('change', { bubbles: true }))
+      el.querySelector<HTMLInputElement>(`.prks-tiles input[value="${color}"]`)!.dispatchEvent(new Event('change', { bubbles: true }))
       await nextTick()
     }
-    expect(el.querySelector<HTMLInputElement>('.tag-colors input:checked')?.value).toBe('#2f82a8')
+    expect(el.querySelector<HTMLInputElement>('.prks-tiles input:checked')?.value).toBe('#2f82a8')
     answers.shift()!()
     await flush()
     answers.shift()!()

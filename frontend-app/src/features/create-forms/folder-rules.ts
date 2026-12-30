@@ -2,6 +2,8 @@ export interface FolderTitleRow {
   id?: string
   title?: string | null
   parent_id?: string | null
+  color?: string
+  symbol?: string
 }
 
 export function folderTitleNormKey(value: string): string {

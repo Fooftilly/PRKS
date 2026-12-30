@@ -317,7 +317,8 @@
     }
 
     /* The editable columns on a Folder, in the server's vocabulary. */
-    const FOLDER_FIELDS = Object.freeze(['title', 'description', 'private_notes', 'parent_id']);
+    const FOLDER_CREATE_FIELDS = Object.freeze(['title', 'description', 'private_notes', 'parent_id']);
+    const FOLDER_FIELDS = Object.freeze([...FOLDER_CREATE_FIELDS, 'color', 'symbol']);
 
     /** Every unsynchronized operation that names one folder, whatever it does to
      * it -- including the Works filed into it, which a deletion has to know
@@ -344,7 +345,7 @@
         const src = isPlainObject(input) ? input : {};
         /** @type {Record<string, string>} */
         const payload = {};
-        FOLDER_FIELDS.forEach(function (name) {
+        FOLDER_CREATE_FIELDS.forEach(function (name) {
             const value = src[name];
             payload[name] = value == null ? '' : String(value).trim();
         });
@@ -5552,7 +5553,7 @@
         /** @type {Readonly<Record<string, Readonly<Record<string, 'line' | 'text' | readonly string[]>>>>} */
         const PROJECT_RECORD_FIELDS = Object.freeze({
             project: Object.freeze({ title: 'line', purpose: 'text', description: 'text', scope: 'text',
-                state: PROJECT_STATES }),
+                state: PROJECT_STATES, color: 'line', symbol: 'line' }),
             'project-question': Object.freeze({ statement: 'line', notes: 'text', state: QUESTION_STATES,
                 resolution: 'text', kind: QUESTION_KINDS }),
             'project-link': Object.freeze({ role: LINK_ROLES, locator: 'line', note: 'text' }),
@@ -6904,6 +6905,24 @@
         }
 
         /**
+         * A page shows a citation without its Passage as soon as the deletion waits. The queued
+         * list names that Passage until then: only the server can give the pages their Version.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {readonly PrksArgumentSourceRow[]} desired
+         * @param {unknown} before the list that `desired` replaces
+         * @returns {PrksArgumentSourceRow[]}
+         */
+        function withQuotesBeingDeleted(rows, desired, before) {
+            const old = (Array.isArray(before) ? before : []).map(argumentSourceRow);
+            const place = (/** @type {PrksArgumentSourceRow} */ row) => row.work_id + '\n' + row.pages;
+            const plain = new Set(old.filter(row => !row.passage_id).map(place));
+            const going = new Map(old.filter(row => row.passage_id && !plain.has(place(row)) &&
+                operationsNamingPassage(rows, row.passage_id).some(op => op.operation === 'DELETE_PASSAGE'))
+                .map(row => [place(row), row]));
+            return desired.map(row => (!row.passage_id && going.get(place(row))) || row);
+        }
+
+        /**
          * Replace the whole citation list.
          *
          * ORDERED, unlike a Concept's parents: the same Works in a different
@@ -6944,6 +6963,13 @@
                         r.entity_type === 'argument' && r.entity_id === argumentId &&
                         r.status !== STATUS_ACKNOWLEDGED);
                     assertExpectedArgumentRow(existing, expected, 'sources');
+                    desired = withQuotesBeingDeleted(rows, desired,
+                        existing ? existing.payload.sources : createOp ? createOp.payload.sources : observed.sources);
+                    for (const row of desired) {
+                        const capture = row.passage_id && rows.find(op => op.operation === 'CREATE_PASSAGE' &&
+                            op.entity_id === row.passage_id && op.status !== STATUS_ACKNOWLEDGED);
+                        if (capture && waitFor.indexOf(capture.op_id) === -1) waitFor.push(capture.op_id);
+                    }
                     /* A Passage that leaves the list can be deleted next, or is
                      * already: its deletion changes the list on the server too,
                      * so it waits for this row (`deleteReadyToSend`). */

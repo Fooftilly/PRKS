@@ -273,7 +273,7 @@ describe('The window of Select mode', () => {
 
 describe('Add to…', () => {
   const project = (id: string, title: string, updated: string, state = 'active') => ({
-    id, title, purpose: '', state, revision: 0, question_count: 0, open_question_count: 0, open_problem_count: 0, link_count: 0,
+    id, title, purpose: '', state, color: '', symbol: '', revision: 0, question_count: 0, open_question_count: 0, open_problem_count: 0, link_count: 0,
     created_at: NOW, updated_at: updated,
   })
   let queue: ReturnType<typeof fakeQueue>
