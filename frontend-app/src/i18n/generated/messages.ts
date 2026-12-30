@@ -1985,6 +1985,8 @@ export interface MessageParams {
   'processing.card.useAsTitle': never
   'processing.card.viewerMissing': never
   'processing.citation.aWork': never
+  'processing.citation.addTo': never
+  'processing.citation.added': { files: string | number; folder: string | number }
   'processing.citation.choose': { bib: string | number; ris: string | number }
   'processing.citation.chooseAll': never
   'processing.citation.counts': { fresh: string | number; known: string | number; probable: string | number }
@@ -1995,15 +1997,22 @@ export interface MessageParams {
   'processing.citation.failureEntry': { line: string | number; message: string | number; number: string | number }
   'processing.citation.failureEntryKey': { key: string | number; line: string | number; message: string | number; number: string | number }
   'processing.citation.failureLine': { line: string | number; message: string | number }
+  'processing.citation.files': { count: number }
   'processing.citation.find': never
+  'processing.citation.findOrName': never
   'processing.citation.help': never
   'processing.citation.hidden': { count: number }
   'processing.citation.import': { count: number }
-  'processing.citation.imported': { work: string | number }
   'processing.citation.importing': never
+  'processing.citation.keywordsAsTags': never
+  'processing.citation.linkAuthors': never
+  'processing.citation.links': { names: string | number }
   'processing.citation.needsConnection': never
+  'processing.citation.newFolder': never
+  'processing.citation.newTags': { count: number }
   'processing.citation.noEntries': { file: string | number }
   'processing.citation.notImported': { fields: string | number }
+  'processing.citation.notInPeople': { name: string | number }
   'processing.citation.notUtf8': { file: string | number }
   'processing.citation.nowInLibrary': { work: string | number }
   'processing.citation.only': never
@@ -2016,9 +2025,16 @@ export interface MessageParams {
   'processing.citation.retry': never
   'processing.citation.sameAsEntry': { number: string | number }
   'processing.citation.sameIdentifierWork': never
+  'processing.citation.several': { name: string | number }
   'processing.citation.shown': never
+  'processing.citation.similar': { name: string | number; person: string | number }
+  'processing.citation.staysText': { names: string | number }
   'processing.citation.summary': { count: number; file: string | number }
   'processing.citation.summaryFailed': { count: number; failed: string | number; file: string | number }
+  'processing.citation.tagFor': { keyword: string | number; name: string | number }
+  'processing.citation.tagNew': { name: string | number; similar: string | number }
+  'processing.citation.tags': { tags: string | number }
+  'processing.citation.theseFiles': never
   'processing.citation.title': never
   'processing.citation.unconfirmed': never
   'processing.citation.unknownCodes': { codes: string | number }
