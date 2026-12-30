@@ -66,6 +66,13 @@ it('queues a single file on Files for Processing', async () => {
   expect(openModal).not.toHaveBeenCalled()
 })
 
+it('opens Files for Processing in the pane that the files were dropped on', async () => {
+  stop()
+  await send('drop', [PDF, PDF])
+  expect(window.prksNavigate).toHaveBeenCalledExactlyOnceWith('#/processing-files', { tabId: 'T1' })
+  stop = receiveForProcessing(take)
+})
+
 it('hides when the files leave the window', async () => {
   await send('dragover', [PDF])
   expect(said()).toHaveLength(2)
