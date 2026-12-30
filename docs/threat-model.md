@@ -65,7 +65,7 @@ flowchart LR
   subgraph Host["Server host"]
     WEB["serve: Uvicorn + dispatch\n(admission, routes)"]
     WRK["worker: job runner"]
-    CHILD["restricted children (TB10):\nMuPDF text, page labels, thumbnails,\nPillow images, qpdf"]
+    CHILD["restricted children (TB10):\nMuPDF text, page labels, thumbnails, repair,\nPillow images, qpdf"]
     ADM["admin / migrate CLI"]
     FWD["admin-events (optional):\nreads the security log read-only"]
     ROOT[("data root:\nmanaged PDFs, derived caches,\nbackups, logs")]
@@ -322,6 +322,7 @@ updates this table.
 | BibTeX and RIS import | Editor | Field limits (#370) | Parser | `backend/domain/works/` |
 | PDF text extraction | Worker | 300 s wall time, 2 M characters, 2 GiB address space | MuPDF | Restricted child (TB10) |
 | PDF native page labels | Worker and web | 30 s, 2 GiB address space | MuPDF | Restricted child (TB10); output in its scratch |
+| Repair of a damaged PDF (`POST /api/works/{id}/pdf/repair`) | Editor | 120 s, 2 GiB address space | MuPDF | Restricted child (TB10); output in its scratch; the uploaded file stays |
 | PDF linearization | Worker | `QPDF_TIMEOUT_SECONDS`, 2 GiB address space | qpdf | Restricted child (TB10), fixed argv; qpdf is the only program it may run |
 | PDF thumbnail render | Web, on a cache miss | Scale clamp, 20 s, 2 GiB address space, 16 MiB image | MuPDF, Pillow | Restricted child (TB10); the web process only reads the image |
 | Remote image | Editor (fill), reader (uncached) | 8 MiB, 25 Mpx, 12 000 px edge, 20 s | Content type and Pillow format allowlist | Fetched by the web process; decoded and re-encoded to WebP or JPEG in a restricted child (TB10) |

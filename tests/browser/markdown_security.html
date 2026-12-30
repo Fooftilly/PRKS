@@ -255,6 +255,7 @@
 
         var classSpan = asDom(sanitize('<span class="wiki-link-unresolved" title="Unresolved link">[[Missing]]</span>'));
         assert('keeps wiki-link-unresolved on span', classSpan.querySelector('span.wiki-link-unresolved'));
+        assert('a link that leads nowhere takes the focus as a button', !!classSpan.querySelector('span[role="button"][tabindex="0"]'));
         assert('keeps unresolved title', classSpan.querySelector('span[title="Unresolved link"]'));
 
         var pictures = asDom(sanitize('<img src="/a.png" alt="A &quot;map&quot;" role="link"><a href="#/works/1"><img src="/b.png"></a>')).querySelectorAll('img');
@@ -268,6 +269,7 @@
             '<p class="wiki-link-pdf-ann">no</p>'
         ));
         assert('unresolved class not kept on a', !classWrong.querySelector('a.wiki-link-unresolved'));
+        assert('no other span is a button', !asDom(sanitize('<span role="button" tabindex="0">x</span>')).querySelector('[role], [tabindex]'));
         assert('internal class not kept on span', !classWrong.querySelector('span.wiki-link-internal'));
         assert('pdf-ann class not kept on p', !classWrong.querySelector('p.wiki-link-pdf-ann'));
 

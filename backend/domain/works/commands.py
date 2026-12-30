@@ -24,7 +24,7 @@ from __future__ import annotations
 from backend.domain.objects.content_url import asset_content_url
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import LiteralString, Optional
+from typing import Any, LiteralString, Optional
 
 from backend.domain.organization import folder_rules
 from backend.domain.organization import playlist_rules
@@ -191,7 +191,8 @@ def create_work(scope: LibraryScope, new: NewWork, *, if_absent: bool = False,
             scope.execute(_INSERT_NOTE, {"work_id": new.work_id, "kind": kind, "body": body})
             pasted_pictures.keep_named(scope, body)
     search_refresh.insert_created_work(scope, new.work_id, title=new.title, author_text=new.author_text,
-                                       abstract=new.abstract, research_note=new.research_note)
+                                       abstract=new.abstract, research_note=new.research_note,
+                                       bibliographic=new.bibliographic)
     return new.work_id
 
 
@@ -227,6 +228,48 @@ def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: New
     scope.execute(_INSERT_ASSET, values)
     if isinstance(source, ManagedFile):
         search_text.content_changed(scope, str(ids["asset_id"]), source.sha256)
+
+
+# -- the first file --------------------------------------------------------------
+
+WORK_NOT_FOUND = "ENTITY_NOT_FOUND"
+WORK_HAS_FILE = "WORK_HAS_FILE"
+
+_SET_PRIMARY_ASSET: LiteralString = """
+UPDATE prks.manifestations SET primary_asset_id = %(asset_id)s, updated_at = now()
+WHERE library_id = %(library_id)s AND id = %(manifestation_id)s
+"""
+
+
+def refuse_file(row: Optional[dict[str, Any]]) -> Optional[str]:
+    """Why the Work of a ``metadata.target`` row cannot take a first file, or None."""
+    if row is None:
+        return WORK_NOT_FOUND
+    return None if row["asset_id"] is None else WORK_HAS_FILE
+
+
+def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile,
+             objects: StorageBackend) -> Optional[str]:
+    """Give a Work without a file or stream its PDF; a refusal code when it changed nothing.
+
+    ``WORK_NOT_FOUND`` when the Work is gone, ``WORK_HAS_FILE`` when it has a
+    source already: a file that another session added is never replaced here.
+    The caller claims the keys it stored for a refused file. The Work's other
+    rows stay, and its source revision advances (``source_rules``).
+    """
+    row = metadata.target(scope, work_id, for_update=True)
+    refused = refuse_file(row)
+    if row is None or refused is not None:
+        return refused
+    ids: dict[str, Optional[str]] = {"work_id": work_id, "manifestation_id": str(row["manifestation_id"]),
+                                     "asset_id": asset_id}
+    _insert_asset(scope, ids, NewAsset(source=file), objects)
+    scope.execute(_SET_PRIMARY_ASSET, ids)
+    key = source_rules.scope_key(work_id)
+    revisions.lock(scope, source_rules.SCOPE_TYPE, key)
+    revisions.advance(scope, source_rules.SCOPE_TYPE, key)
+    revisions.touch_works(scope, [work_id])
+    return None
 
 
 # -- open events ----------------------------------------------------------------

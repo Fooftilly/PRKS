@@ -43,7 +43,7 @@ reviews:
   path_instructions:
     - path: "frontend/**"
       instructions: |
-        Review user-visible changes against DESIGN.md.
+        Review user-visible changes against DESIGN.md and docs/ui/.
         Check interaction consistency, accessibility, keyboard behavior,
         responsive behavior, modal lifecycle, workspace/tab semantics, and
         regressions in existing UI workflows. Do not invent new product
@@ -51,7 +51,7 @@ reviews:
 
     - path: "frontend-app/**"
       instructions: |
-        Follow frontend-app/AGENTS.md and DESIGN.md. Treat the Vue/legacy bridge
+        Follow frontend-app/AGENTS.md, DESIGN.md and docs/ui/. Treat the Vue/legacy bridge
         as transitional under #230/#303: preserve current ownership/lifecycle
         contracts, but do not require bridge implementation details as the
         permanent architecture. Flag duplicate route/workspace/state owners,
@@ -129,7 +129,7 @@ reviews:
         mode: warning
         instructions: |
           For PRs with user-visible frontend changes, pass only if the changed
-          interaction remains consistent with DESIGN.md and does not silently
+          interaction remains consistent with DESIGN.md and docs/ui/ and does not silently
           introduce a conflicting interaction model. For PRs without
           user-visible frontend changes, pass.
 
@@ -169,6 +169,7 @@ knowledge_base:
       - "CLAUDE.md"
       - "README.md"
       - "DESIGN.md"
+      - "docs/ui/*.md"
       - "SECURITY.md"
       - "docs/secure-coding.md"
       - "docs/local-first-sync.md"

@@ -52,8 +52,8 @@ describe('work metadata editor session', () => {
     main.ui.workMetaDraft.title = 'Only Work A Draft'
     await nextTick()
     const title = document.getElementById('meta-title')
-    expect(title).toBeInstanceOf(HTMLInputElement)
-    expect((title as HTMLInputElement).value).toBe('Only Work A Draft')
+    expect(title).toBeInstanceOf(HTMLTextAreaElement)
+    expect((title as HTMLTextAreaElement).value).toBe('Only Work A Draft')
 
     const panel = document.getElementById('panel-content') as HTMLElement
     panel.dataset.prksOwnerTabId = 'side'
@@ -68,7 +68,7 @@ describe('work metadata editor session', () => {
       fields: { title: { disabled: true, title: 'stale' } },
       conflicts: [],
     }])).toBe(false)
-    expect((document.getElementById('meta-title') as HTMLInputElement).value).toBe('Beta')
+    expect((document.getElementById('meta-title') as HTMLTextAreaElement).value).toBe('Beta')
     expect(main.ui.workMetaDraft.title).toBe('Only Work A Draft')
   })
 
@@ -159,7 +159,7 @@ describe('work metadata editor session', () => {
     const main = owner('main', 'A', 'Alpha')
     expect(presentWorkMetadataEditor(main, 'pdf')).toBe(true)
     await nextTick()
-    const title = document.getElementById('meta-title') as HTMLInputElement
+    const title = document.getElementById('meta-title') as HTMLTextAreaElement
     title.value = 'Typed title'
     title.dispatchEvent(new Event('input', { bubbles: true }))
     expect(main.ui.workMetaDraft.title).toBe('Typed title')
@@ -184,7 +184,7 @@ describe('work metadata editor session', () => {
     const main = owner('main', 'A', 'Alpha')
     expect(presentWorkMetadataEditor(main, 'pdf')).toBe(true)
     syncedChrome('A')
-    const title = document.getElementById('meta-title') as HTMLInputElement
+    const title = document.getElementById('meta-title') as HTMLTextAreaElement
     title.value = 'Typed title'
     title.dispatchEvent(new Event('input', { bubbles: true }))
     await nextTick()

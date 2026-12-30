@@ -6,6 +6,8 @@ export function columns(space: string, from = 0): number {
 }
 
 const MARK = /^(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/
+/** The text of a footnote. */
+const DEFINITION = /^\[\^[^\]\s]+\]:/
 const FENCE = /^(`{3,}(?!`))[^`]*$|^(~{3,})/
 /** Makes a heading of the paragraph above it. */
 const UNDERLINE = /^(?:=+|-+)[ \t]*$/
@@ -82,8 +84,8 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
   const continued: boolean[] = new Array(last + 1).fill(false)
   const quotes: number[] = new Array(last + 1).fill(0)
   const starts: number[] = new Array(last + 1).fill(0)
-  /** What is open around the line, from the outside in: a quote, or a list item with the width before its text. */
-  const open: ('quote' | number)[] = []
+  /** What is open around the line, from the outside in: a quote, a footnote, or a list item with the width before its text. */
+  const open: ('quote' | 'footnote' | number)[] = []
   let fence = ''
   let raw = ''
   let html = false
@@ -103,6 +105,9 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
     for (const box of open) {
       if (box === 'quote') {
         if (!rest.skipQuote()) break
+      } else if (box === 'footnote') {
+        if (rest.text && rest.space < 2) break
+        rest.skipSpace(Math.min(rest.space, 4))
       } else if (rest.text) {
         if (rest.space < box) break
         rest.skipSpace(box)
@@ -117,6 +122,13 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
     while (rest.space < 4 && !isRule(rest.text)) {
       if (rest.skipQuote()) {
         open.push('quote')
+        continue
+      }
+      const definition = rest.space ? null : DEFINITION.exec(rest.text)
+      if (definition) {
+        rest.skipSign(definition[0])
+        rest.skipSpace(rest.space)
+        open.push('footnote')
         continue
       }
       const mark = MARK.exec(rest.text)?.[0]
@@ -160,6 +172,8 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
       continue
     }
     bare = false
+    // A paragraph goes on without its indent in a list or a quote, but not in a footnote.
+    if (open.includes('footnote', depth)) paragraph = false
     const inParagraph: boolean = paragraph && depth === open.length
     if (inParagraph && rest.space < 4 && UNDERLINE.test(rest.text)) {
       continued[at] = true
@@ -195,5 +209,5 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
 
 /** Whether the text can only go on with a paragraph above it, wherever it starts. */
 function goesOn(text: string): boolean {
-  return !!text && !/^(?:>|<[a-z!/?])/i.test(text) && !HEADING.test(text) && !FENCE.test(text) && !isRule(text) && !MARK.test(text)
+  return !!text && !/^(?:>|<[a-z!/?])/i.test(text) && !HEADING.test(text) && !FENCE.test(text) && !isRule(text) && !MARK.test(text) && !DEFINITION.test(text)
 }

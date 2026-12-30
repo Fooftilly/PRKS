@@ -45,7 +45,7 @@
     },
     {
       "id": "ui-design-contract",
-      "rule": "User-visible frontend changes must conform to DESIGN.md. Flag concrete conflicts with the documented component, selection, focus, accessibility, density, navigation, workspace, or interaction model; do not invent generic design preferences beyond that contract.",
+      "rule": "User-visible frontend changes must conform to DESIGN.md and docs/ui/. Flag concrete conflicts with the documented component, selection, focus, accessibility, density, navigation, workspace, or interaction model; do not invent generic design preferences beyond that contract.",
       "scope": [
         "frontend/**",
         "frontend-app/**"
