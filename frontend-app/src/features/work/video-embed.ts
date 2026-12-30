@@ -32,7 +32,7 @@ export interface WorkVideoSource {
 
 /** A player and what is said about it. */
 export interface WorkPlayer {
-  /** What `allowPlayer` knows the site by. */
+  /** What `allowPlayer` knows the site by. For an added site, another host of its player is another choice. */
   readonly site: string
   readonly name: string
   readonly host: string
@@ -87,12 +87,12 @@ function safeLink(raw: string): string {
   return parsed.href
 }
 
-/** The player of a video on a site that the Library's Owner added, or null. */
+/** The player of a video on a site that the Library's Owner added, or null. It is named by the host that sees the visit. */
 export function addedPlayer(address: string, sites: PlayerSites | null): WorkPlayer | null {
   const found = sites && siteVideo(address, sites.added)
   if (!found) return null
   const { site, video } = found
-  return { site: site.id, name: site.host, host: site.host, key: `${site.id} ${video}`, src: (autoplay) => siteFrame(found, autoplay) }
+  return { site: `${site.id} ${site.playerHost}`, name: site.playerHost, host: site.playerHost, key: `${site.id} ${site.playerHost} ${video}`, src: (autoplay) => siteFrame(found, autoplay) }
 }
 
 /** A file without a PDF plays when its address is a video of a site that the Owner added. */

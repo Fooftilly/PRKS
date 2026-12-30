@@ -314,37 +314,42 @@ class VisitTests(unittest.TestCase):
             server = LocalServer(self, _answer("200 OK"))
             # One private address among public ones is enough: the browser or a second lookup could take it.
             with self.subTest(ip=ip), _reaching(server, {"site.example": [PUBLIC, ip]}), self.assertRaises(outbound.NotPublic):
-                outbound.visit(_service(), "https://site.example/")
+                outbound.visit(_service(), "https://site.example/", types=("application/json",))
             self.assertEqual(server.requests, [])
 
     def test_the_owners_network_is_for_the_named_host_and_never_this_machine(self) -> None:
         for ip in (PRIVATE, TAILNET, "fd00::1"):
             with self.subTest(ip=ip), _reaching(LocalServer(self, _answer("200 OK", b"{}")), {"site.example": [ip]}):
-                self.assertEqual(outbound.visit(_service(), "https://site.example/", own_network="site.example").body, b"{}")
+                self.assertEqual(outbound.visit(_service(), "https://site.example/", types=("application/json",), own_network="site.example").body, b"{}")
         for host, ip in (("other.example", PRIVATE), ("site.example", "127.0.0.1"), ("site.example", "169.254.169.254")):
             with self.subTest(host=host, ip=ip), _reaching(LocalServer(self), {host: [ip]}), \
                     self.assertRaises(outbound.NotPublic):
-                outbound.visit(_service(), f"https://{host}/", own_network="site.example")
+                outbound.visit(_service(), f"https://{host}/", types=("application/json",), own_network="site.example")
 
     def test_each_redirect_is_checked_again(self) -> None:
         names = {"site.example": [PUBLIC], "www.site.example": [PUBLIC], "inside.example": [PRIVATE]}
         server = LocalServer(self, _answer("302 Found", b"", "Location: https://www.site.example/v/1"),
                              _answer("200 OK", b"{}", "X-Frame-Options: DENY"))
         with _reaching(server, names):
-            answer = outbound.visit(_service(), "https://site.example/v")
+            answer = outbound.visit(_service(), "https://site.example/v", types=("application/json",))
         self.assertEqual((answer.url, answer.status, answer.headers["X-Frame-Options"]),
                          ("https://www.site.example/v/1", 200, "DENY"))
         for location, error in (("https://inside.example/", outbound.NotPublic), ("http://site.example/", OSError),
                                 ("https://site.example/loop", OSError)):
             server = LocalServer(self, *[_answer("302 Found", b"", f"Location: {location}")] * 4)
             with self.subTest(location=location), _reaching(server, names), self.assertRaises(error):
-                outbound.visit(_service(), "https://site.example/")
+                outbound.visit(_service(), "https://site.example/", types=("application/json",))
 
     def test_an_error_page_and_the_start_of_a_long_page_are_answers(self) -> None:
         with _reaching(LocalServer(self, _answer("404 Not Found", b"no")), {"site.example": [PUBLIC]}):
-            self.assertEqual(outbound.visit(_service(), "https://site.example/").status, 404)
+            self.assertEqual(outbound.visit(_service(), "https://site.example/", types=("application/json",)).status, 404)
         with _reaching(LocalServer(self, _answer("200 OK", b"x" * 5000)), {"site.example": [PUBLIC]}):
-            self.assertEqual(len(outbound.visit(_service(), "https://site.example/").body), 1024)
+            self.assertEqual(len(outbound.visit(_service(), "https://site.example/", types=("application/json",)).body), 1024)
+
+    def test_a_body_of_another_type_is_not_read(self) -> None:
+        with _reaching(LocalServer(self, _answer("200 OK", b"{}")), {"site.example": [PUBLIC]}):
+            answer = outbound.visit(_service(), "https://site.example/", types=("text/html",))
+        self.assertEqual((answer.status, answer.body), (200, b""))
 
 
 class DeadlineTests(unittest.TestCase):

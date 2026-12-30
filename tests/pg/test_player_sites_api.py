@@ -10,6 +10,7 @@ from backend.domain.works import player_sites
 from backend.domain.works.player_sites import Learned, SiteRefused
 from backend.runtime import outbound, security_events
 from backend.runtime.security_events import Event
+from tests.pg.facade_context import provision_actor
 from tests.pg.http_fixtures import NOT_PAGE_OR_USER_FETCHES
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
@@ -134,7 +135,7 @@ class PlayerSiteRouteTests(ServerApiTestCase):
         self.assertNotIn(HOST, str(record.call_args_list))
 
     def test_the_title_of_a_video_is_asked_only_of_an_allowed_site(self) -> None:
-        def visit(_service: Any, url: str, *, own_network: str = "") -> outbound.Visit:
+        def visit(_service: Any, url: str, *, types: Any, own_network: str = "") -> outbound.Visit:
             head = '<link type="application/json+oembed" href="/oembed">'
             told = '{"title": "Clocks", "author_name": "Ada", "duration": 61}'
             return outbound.Visit(url, 200, mock.Mock(), (told if url.endswith("/oembed") else head).encode())
@@ -147,6 +148,10 @@ class PlayerSiteRouteTests(ServerApiTestCase):
             answer = self.ok(self.send("POST", "/api/works/video-details", {"url": PAGE}))
             self.assertEqual((answer["title"], answer["author"], answer["seconds"]), ("Clocks", "Ada", 61))
             self.assertEqual({call.kwargs["own_network"] for call in asked.call_args_list}, {HOST})
+            asked.reset_mock()
+            for other in ("/", "/about", "/w/abc/edit", "/api/v1/config"):
+                self.refused(self.send("POST", "/api/works/video-details", {"url": f"https://{HOST}{other}"}), 400)
+            asked.assert_not_called()
             # The Owner's word was for this host, and another spelling can be another server.
             asked.reset_mock()
             self.ok(self.send("POST", "/api/works/video-details", {"url": PAGE.replace("//", "//www.")}))
@@ -155,3 +160,15 @@ class PlayerSiteRouteTests(ServerApiTestCase):
             asked.reset_mock()
             self.refused(self.send("POST", "/api/works/video-details", {"url": PAGE}), 400)
             asked.assert_not_called()
+
+    def test_the_sites_of_another_library_are_neither_used_nor_changed(self) -> None:
+        other = provision_actor(self.db, name="Other").context
+        player_sites.added(self.db, other, OWN)
+        player_sites.switched(self.db, other, "ted", False)
+        theirs = player_sites.listed(self.db, other)
+        with mock.patch.object(outbound, "visit", side_effect=AssertionError("asked a site")):
+            self.refused(self.send("POST", "/api/works/video-details", {"url": PAGE}), 400)
+        self.allow(replace(TUBE, player_form="https://cdn.example.org/e/{id}", player="https://cdn.example.org/e/abc"))
+        for enabled in (True, False, True):
+            self.ok(self.send("PATCH", "/api/player-sites/ted", {"enabled": enabled}))
+        self.assertEqual(player_sites.listed(self.db, other), theirs)

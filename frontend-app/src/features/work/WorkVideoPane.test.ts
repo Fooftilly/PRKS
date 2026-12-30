@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { takePlayerSites } from '../player-sites/sites'
@@ -154,9 +154,28 @@ describe('WorkVideoPane and the sites of the Library', () => {
     const sites = await import('../player-sites/sites')
     const pane = mount(Pane, { props: { source: { provider: 'youtube', providerId: 'abcdefghijk', sourceUrl: '' } } })
     expect(pane.find('iframe').exists()).toBe(false)
+    allowed.allowPlayer('youtube', false)
+    await nextTick()
+    await pane.get('[data-prks-video-play]').trigger('click')
+    await flushPromises()
+    expect(pane.find('iframe').exists()).toBe(false)
+    expect(pane.get('[role="status"]').text()).toContain('Your notes still work')
     sites.takePlayerSites({ off: [], added: [] })
     await nextTick()
     expect(pane.find('iframe').exists()).toBe(true)
+  })
+
+  it('names the host that sends the player, and asks again when another one does', async () => {
+    const source = { provider: '', providerId: '', sourceUrl: 'https://tube.example.org/w/abc' }
+    takePlayerSites({ off: [], added: [{ ...tube, playerHost: 'cdn.example.net' }] })
+    const pane = mount(WorkVideoPane, { props: { source } })
+    expect(pane.get('[data-prks-video-play]').text()).toBe('Play from cdn.example.net')
+    await pane.get('input[type="checkbox"]').setValue(true)
+    expect(pane.find('iframe').exists()).toBe(true)
+    takePlayerSites({ off: [], added: [{ ...tube, playerHost: 'other.example.net' }] })
+    expect(mount(WorkVideoPane, { props: { source } }).find('iframe').exists()).toBe(false)
+    await nextTick()
+    expect(pane.find('iframe').exists()).toBe(false)
   })
 
   it('loads every player at once when the device is set to that, and has no box for one site', async () => {

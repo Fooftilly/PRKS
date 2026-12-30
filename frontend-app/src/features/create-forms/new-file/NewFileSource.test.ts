@@ -12,7 +12,7 @@ function setup() {
   document.body.innerHTML = '<div id="work-modal"></div>'
   const wrapper = mount(NewFileSource, {
     attachTo: '#work-modal',
-    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onArchive: vi.fn(), onIdentifierGone: vi.fn(), onIdentifier: vi.fn(), onFiles: vi.fn() },
+    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onArchive: vi.fn(), lookUps: vi.fn(() => 0), onIdentifierGone: vi.fn(), onIdentifier: vi.fn(), onFiles: vi.fn() },
     global: { provide: { [NEW_FILE_STATE]: state } },
   })
   unmount = () => wrapper.unmount()
@@ -123,6 +123,22 @@ describe('an address of a site that the Owner added', () => {
     expect(onArchive).toHaveBeenLastCalledWith({ doc_type: 'online', title: 'Clocks', author_text: 'Ada' })
     await wrapper.get('#upload-pdf-change-btn').trigger('click')
     expect(onArchive).toHaveBeenLastCalledWith(null)
+  })
+
+  it('leaves what a DOI gave when the site answers after it', async () => {
+    let answer: (response: Response) => void = () => {}
+    const known = answers([site])
+    vi.stubGlobal('fetch', (url: string) => String(url).includes('player-sites') ? known(url) : new Promise<Response>((resolve) => { answer = resolve }))
+    const { wrapper } = setup()
+    await wrapper.get('#work-source-address').setValue('https://tube.example.org/w/abc')
+    await wrapper.get('[data-look-up-source]').trigger('click')
+    await flushPromises()
+    const onArchive = wrapper.props('onArchive') as unknown as ReturnType<typeof vi.fn>
+    expect(onArchive).toHaveBeenCalledTimes(1)
+    ;(wrapper.props('lookUps') as unknown as ReturnType<typeof vi.fn>).mockReturnValue(1)
+    answer(await known('details'))
+    await flushPromises()
+    expect(onArchive).toHaveBeenCalledTimes(1)
   })
 
   it.each([['another page of the site', 'https://tube.example.org/about', [site]], ['a site that is switched off', 'https://tube.example.org/w/abc', [{ ...site, enabled: false }]]] as const)(

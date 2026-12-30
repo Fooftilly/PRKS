@@ -938,7 +938,7 @@ _ACCOUNTS_SQL = (
     "   FROM prks.sessions s WHERE s.user_id = u.id AND s.library_id = %(library)s)) AS v"
     " FROM prks.users u JOIN prks.library_memberships m ON m.user_id = u.id AND m.library_id = %(library)s) a"
 )
-_WORLD_KINDS = ("video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "member")
+_WORLD_KINDS = ("playersite", "video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "member")
 
 
 # Kinds one POST makes: the route and the body for a name.

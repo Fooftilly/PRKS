@@ -1,0 +1,12 @@
+[
+  ["https://m.example/w/abc", "/w/{id}", "abc"],
+  ["https://www.m.example/w/abc/?start=9#x", "/w/{id}", "abc"],
+  ["https://m.example/media/Any+title/1_ab", "/media/*/{id}", "1_ab"],
+  ["https://m.example/view?t=2&m=Xy-9", "/view?m={id}", "Xy-9"],
+  ["https://m.example/about", "/w/{id}", ""],
+  ["https://m.example/w/abc/more", "/w/{id}", ""],
+  ["https://m.example/other/title/1_ab", "/media/*/{id}", ""],
+  ["https://m.example/view", "/view?m={id}", ""],
+  ["https://m.example/view?m=a%2Fb", "/view?m={id}", ""],
+  ["https://m.example/w/a%22b", "/w/{id}", ""]
+]

@@ -5,14 +5,16 @@ from __future__ import annotations
 import json
 import unittest
 from email.message import Message
+from pathlib import Path
 from typing import Optional
 from unittest import mock
 
 from backend.domain.works import player_sites
-from backend.domain.works.player_sites import SiteRefused, frame_page, learn, learn_forms, player_address
+from backend.domain.works.player_sites import SiteRefused, frame_page, learn, learn_forms, player_address, video_at
 from backend.runtime import outbound
 
 PRKS = "https://prks.example.org"
+ADDRESSES = json.loads((Path(__file__).parent / "fixtures" / "player_site_addresses.json").read_text(encoding="utf-8"))
 SHORT = "9kVMkL2hUmJvE7xYcT4bNq"
 
 
@@ -30,7 +32,7 @@ class Web:
         self.answers = {one.url: one for one in answers}
         self.asked: list[tuple[str, str]] = []
 
-    def __call__(self, _service: outbound.Service, url: str, *, own_network: str = "") -> outbound.Visit:
+    def __call__(self, _service: outbound.Service, url: str, *, types: tuple[str, ...], own_network: str = "") -> outbound.Visit:
         self.asked.append((url, own_network))
         if url not in self.answers:
             raise OSError("no answer")
@@ -87,12 +89,14 @@ class LearnTests(unittest.TestCase):
     def test_a_site_that_forbids_frames_is_named(self) -> None:
         for headers in ({"X-Frame-Options": "SAMEORIGIN"}, {"X-Frame-Options": "deny"},
                         {"Content-Security-Policy": "default-src 'self'; frame-ancestors 'self' https://uni.example"},
+                        {"Content-Security-Policy": "frame-ancestors https://uni.example:*"},
                         {"Content-Security-Policy": "frame-ancestors 'none'"}):
             with self.subTest(headers=headers):
                 self.refused(self.peertube(headers), f"https://tube.example.org/w/{SHORT}", "PLAYER_SITE_FORBIDS")
         for headers in ({"Content-Security-Policy": "frame-ancestors *", "X-Frame-Options": "DENY"},
                         {"Content-Security-Policy": "frame-ancestors https:"},
                         {"Content-Security-Policy": "frame-ancestors https://*.example.org"},
+                        {"Content-Security-Policy": "frame-ancestors https://prks.example.org:*"},
                         {"Content-Security-Policy": "frame-ancestors prks.example.org"}):
             with self.subTest(headers=headers):
                 self.ask(self.peertube(headers), f"https://tube.example.org/w/{SHORT}")
@@ -131,6 +135,13 @@ class FormTests(unittest.TestCase):
             # A shared word such as "videos" names no video, and part of a longer name is not the name.
             ("https://m.example/videos/abc", "https://m.example/videos/embed/xyz", None),
             ("https://m.example/v/12", "https://m.example/embed/123", None),
+            # An option that both addresses have is not the video and not of the other videos.
+            ("https://m.example/watch/abc?lang=english", "https://m.example/embed/abc?lang=english&x=1",
+             ("/watch/{id}", "https://m.example/embed/{id}?x=1")),
+            ("https://m.example/watch?v=ab1&list=PL12345", "https://m.example/embed/ab1?list=PL12345",
+             ("/watch?v={id}", "https://m.example/embed/{id}")),
+            # Two names are shared, and nothing says which one is the video.
+            ("https://m.example/v/12/clock-talk", "https://m.example/embed/12/clock-talk", None),
         ):
             with self.subTest(page=page):
                 self.assertEqual(learn_forms(page, player), forms)
@@ -143,6 +154,13 @@ class FormTests(unittest.TestCase):
                 self.assertIsNone(player_address(form, name))
         self.assertEqual(player_address("https://t.example/videos/embed/{id}", "ab", autoplay=True),
                          "https://t.example/videos/embed/ab?autoplay=1")
+
+
+class VideoAddressTests(unittest.TestCase):
+    def test_the_server_reads_an_address_as_the_page_does(self) -> None:
+        for address, form, video in ADDRESSES:
+            with self.subTest(address=address, form=form):
+                self.assertEqual(video_at(address, form), video)
 
 
 class FrameTests(unittest.TestCase):

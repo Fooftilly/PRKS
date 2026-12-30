@@ -27,7 +27,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import deque
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Container, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -398,7 +398,7 @@ def site_url(url: str) -> str:
 
 @dataclass(frozen=True)
 class Visit:
-    """An answer of a site: its status, its headers, and at most the first ``max_answer_bytes`` of its body."""
+    """An answer of a site: its status, its headers, and at most the first ``max_answer_bytes`` of a body of the wanted type."""
 
     url: str
     status: int
@@ -406,12 +406,12 @@ class Visit:
     body: bytes
 
 
-def visit(service: Service, url: str, *, own_network: str = "") -> Visit:
+def visit(service: Service, url: str, *, types: Container[str], own_network: str = "") -> Visit:
     """GET an address a person named, on whatever public host it is.
 
     Every connection goes to an address that was checked as public, past any
-    proxy of the environment. Only the host ``own_network`` may be in a private network. Follows at most three
-    redirects, each checked again. Raises ``ValueError`` for an address that is not one of a site
+    proxy of the environment. Only the host ``own_network`` may be in a private network. The body is read only
+    when its content type is one of ``types``, else it is empty. Follows at most three redirects, each checked again. Raises ``ValueError`` for an address that is not one of a site
     (:func:`site_host`), :class:`NotPublic`, :class:`Busy`, or ``OSError`` for no answer.
     """
     url = site_url(url)
@@ -432,7 +432,8 @@ def visit(service: Service, url: str, *, own_network: str = "") -> Visit:
                 with answer:
                     location = answer.headers.get("Location") or ""
                     if answer.status not in (301, 302, 303, 307, 308) or not location:
-                        return Visit(url, answer.status, answer.headers, answer.read(service.max_answer_bytes))
+                        wanted = answer.headers.get_content_type() in types
+                        return Visit(url, answer.status, answer.headers, answer.read(service.max_answer_bytes) if wanted else b"")
             except urllib.error.URLError as error:
                 if isinstance(error.reason, NotPublic):
                     raise error.reason from None

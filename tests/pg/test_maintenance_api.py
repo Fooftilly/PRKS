@@ -102,6 +102,16 @@ class MaintenanceApiTests(unittest.TestCase):
                     sql.Identifier(table), sql.Identifier(title)), (f"{prefix}-{uuid.uuid4().hex.upper()}", ctx.library_id, moment))
                 changed = library_overview(self.db, ctx)["library"]["changed_at"]
                 self.assertTrue(changed.startswith(moment), (table, changed))
+            sites = ("INSERT INTO prks.player_sites (library_id, id, page_host, page_form, player_form, updated_at)"
+                     " VALUES (%s, 'site-' || md5(%s), 'm.example', '/{id}', 'https://m.example/e/{id}', %s)")
+            off = "INSERT INTO prks.player_sites_off (library_id, provider, updated_at) VALUES (%s, 'ted', %s)"
+            conn.execute(sites, (other.library_id, other.library_id, "2026-12-30"))
+            conn.execute(off, (other.library_id, "2026-12-30"))
+            self.assertEqual(library_overview(self.db, ctx)["library"]["changed_at"], changed)
+            conn.execute(sites, (ctx.library_id, ctx.library_id, "2026-12-29"))
+            self.assertTrue(library_overview(self.db, ctx)["library"]["changed_at"].startswith("2026-12-29"))
+            conn.execute(off, (ctx.library_id, "2026-12-31"))
+            self.assertTrue(library_overview(self.db, ctx)["library"]["changed_at"].startswith("2026-12-31"))
 
     def test_a_staged_token_is_bound_to_the_user_who_uploaded_it(self) -> None:
         token = "a" * 32

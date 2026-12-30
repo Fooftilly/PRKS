@@ -30,7 +30,7 @@ function keep(): void {
 
 /** Whether every player loads without Play on this device. */
 export const everyPlayerAllowed = (): boolean => allowed.value.includes(EVERY)
-/** `site` is a `provider`, or the id of an added site. */
+/** `site` is the `site` of a `WorkPlayer`. */
 export const playerAllowed = (site: string): boolean => everyPlayerAllowed() || allowed.value.includes(site)
 
 export function allowPlayer(site: string, on: boolean): void {

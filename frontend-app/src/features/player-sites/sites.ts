@@ -32,13 +32,19 @@ export function readChangedPlayerSites(): Promise<void> {
   return readPlayerSites()
 }
 
-/** The sites, read again when a file opens and when the person comes back: another tab or person can change them. */
+const READ_AGAIN_MS = 60_000
+
+/** The sites, read again when a file opens, when the person comes back and each minute: another tab or person can change them. */
 export function usePlayerSites(wanted: () => boolean = () => true): typeof playerSites {
   const read = () => {
     if (wanted()) void readPlayerSites().catch(() => {})
   }
   watch(wanted, read, { immediate: true })
   window.addEventListener('focus', read)
-  onScopeDispose(() => window.removeEventListener('focus', read))
+  const timer = setInterval(() => { if (!document.hidden) read() }, READ_AGAIN_MS)
+  onScopeDispose(() => {
+    window.removeEventListener('focus', read)
+    clearInterval(timer)
+  })
   return playerSites
 }

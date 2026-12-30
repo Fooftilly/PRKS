@@ -406,7 +406,10 @@ function onArchive(fields: Record<string, string> | null): void {
 /** The DOI and ISBN that came from the source field or its look-up. */
 let ownIdentifiers: Partial<Record<Identifier['kind'], string>> = {}
 
+let lookUps = 0
+
 function onIdentifier(next: Identifier | null): void {
+  lookUps += 1
   fillFromLookup({})
   for (const kind of ['doi', 'isbn'] as const) {
     const id = LOOKUP_IDENTIFIERS[kind]
@@ -436,6 +439,7 @@ async function onFiles(files: File[]): Promise<void> {
 }
 
 function onFound(result: LookupResult): void {
+  lookUps += 1
   fillFromLookup(result.fields)
   if (result.fields.doi && !fieldValue('work-doi').trim()) {
     setFieldValue('work-doi', result.fields.doi)
@@ -635,7 +639,7 @@ useDialogLifecycle({
     @change="scheduleCounts"
     @click="scheduleCounts"
   >
-    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')" :on-identifier="onSourceIdentifier" :on-archive="onArchive" :on-files="onFiles">
+    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')" :on-identifier="onSourceIdentifier" :on-archive="onArchive" :look-ups="() => lookUps" :on-files="onFiles">
       <template #file-note><AlikeNotice :works="sameFile" /></template>
       <template #identifier>
         <NewFileIdentifier ref="identifier" :book="state.kind.value === 'paper'" :disabled="state.busy.value" @changed="onIdentifier" @found="onFound" @known="alike.show" />

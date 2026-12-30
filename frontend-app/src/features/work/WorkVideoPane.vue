@@ -6,7 +6,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
-import { usePlayerSites } from '../player-sites/sites'
+import { readPlayerSites, usePlayerSites } from '../player-sites/sites'
 import { acknowledgedOperation } from '../arguments/work-arguments'
 import { allowPlayer, everyPlayerAllowed, playerAllowed } from './allowed-players'
 import {
@@ -36,13 +36,19 @@ const key = computed(() => player.value?.key ?? '')
 /** The video a person asked for here; another one waits for its own Play. */
 const askedFor = ref('')
 const autoplayFor = ref('')
-// Without the list of the Library's sites, a site that is switched off must not load by itself.
-const allowed = computed(() => !!player.value && !!sites.value && playerAllowed(player.value.site))
+const allowed = computed(() => !!player.value && playerAllowed(player.value.site))
+// Without the list of the Library's sites, a site that is switched off must not load.
 const playerSrc = computed(() =>
-  player.value && (allowed.value || askedFor.value === key.value) ? player.value.src(autoplayFor.value === key.value) : '',
+  player.value && sites.value && (allowed.value || askedFor.value === key.value) ? player.value.src(autoplayFor.value === key.value) : '',
 )
 function play(): void {
   askedFor.value = autoplayFor.value = key.value
+  needSites()
+}
+const sitesMissing = ref(false)
+function needSites(): void {
+  sitesMissing.value = false
+  if (!sites.value) void readPlayerSites().catch(() => { sitesMissing.value = true })
 }
 function setAlways(event: Event): void {
   if (!player.value) return
@@ -62,8 +68,9 @@ const loadedFor = ref('')
 // Clearing the permission, here, in another pane or in another tab, keeps a player that is there.
 watch(allowed, (now) => { if (!now && loadedFor.value === key.value) askedFor.value = key.value })
 watch([connected, playerSrc], ([now, src]) => { if (now && src) loadedFor.value = key.value }, { immediate: true })
-const offline = computed(() => !connected.value && loadedFor.value !== key.value)
+const offline = computed(() => (sitesMissing.value && !sites.value) || (!connected.value && loadedFor.value !== key.value))
 function retry(): void {
+  needSites()
   loadedFor.value = key.value
 }
 const noticeId = newDomId()

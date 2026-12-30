@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import cast, LiteralString, Optional
-from urllib.parse import parse_qsl, urljoin, urlsplit
+from urllib.parse import parse_qsl, SplitResult, urljoin, urlsplit
 
 from backend.db.database import Database
 from backend.domain.identity.authorization import Capability
@@ -45,6 +45,8 @@ MAX_SITES = 50
 #: Pages, oEmbed answers and players of a site the Owner named, so no host list.
 PAGES = outbound.Service("Player sites", timeout_seconds=6, max_answer_bytes=1024 * 1024, concurrency=4,
                          accept="text/html, application/json;q=0.9, */*;q=0.1", user_agent="PRKS/1.0 (player lookup)")
+_HTML = ("text/html", "application/xhtml+xml")
+_JSON = ("application/json", "application/json+oembed", "text/json")
 
 _ID = r"(?!\.{1,2}\Z)[A-Za-z0-9_.~-]{1,200}"
 _VIDEO_ID_RE = re.compile(_ID)
@@ -108,9 +110,9 @@ def _names(text: str) -> _Names:
     return names
 
 
-def _visit(url: str, own_network: str) -> outbound.Visit:
+def _visit(url: str, own_network: str, types: tuple[str, ...]) -> outbound.Visit:
     try:
-        return outbound.visit(PAGES, url, own_network=own_network)
+        return outbound.visit(PAGES, url, types=types, own_network=own_network)
     except outbound.NotPublic:
         raise SiteRefused("PLAYER_SITE_PRIVATE") from None
     except OSError as error:
@@ -123,7 +125,8 @@ def _oembed(page: outbound.Visit, names: _Names, own_network: str) -> dict[str, 
     if not names.oembed:
         return {}
     try:
-        data = json.loads(_visit(urljoin(page.url, names.oembed), own_network).body.decode("utf-8", errors="replace"))
+        answer = _visit(urljoin(page.url, names.oembed), own_network, _JSON)
+        data = json.loads(answer.body.decode("utf-8", errors="replace"))
     except (SiteRefused, ValueError, RecursionError):
         return {}
     return cast("dict[str, object]", data) if isinstance(data, dict) else {}
@@ -162,6 +165,8 @@ def _source_matches(source: str, site: str, origin: str) -> bool:
         return True
     if source.startswith("'") or source.endswith(":"):
         return False
+    any_port = source.endswith(":*")
+    source = source.removesuffix(":*")
     try:
         named = urlsplit(source if "://" in source else f"{urlsplit(site).scheme}://{source}")
         port, our_port = named.port, ours.port
@@ -171,7 +176,7 @@ def _source_matches(source: str, site: str, origin: str) -> bool:
     host, our_host = named.hostname or "", ours.hostname or ""
     return (named.scheme == ours.scheme or (named.scheme == "http" and ours.scheme == "https")) \
         and (our_host.endswith(host[1:]) if host.startswith("*.") else our_host == host) \
-        and (named.netloc.endswith(":*") or (port or default.get(ours.scheme)) == (our_port or default.get(ours.scheme)))
+        and (any_port or (port or default.get(ours.scheme)) == (our_port or default.get(ours.scheme)))
 
 
 # --- forms -------------------------------------------------------------------------------
@@ -180,17 +185,26 @@ def _source_matches(source: str, site: str, origin: str) -> bool:
 def learn_forms(page: str, player: str) -> Optional[tuple[str, str]]:
     """The forms of a page's address and its player's, or None when they share no name of the video."""
     at, frame = urlsplit(page), urlsplit(player)
+    # An option that went from the page to the player, such as a language, is of this address and not of the site.
+    given = parse_qsl(at.query)
+    rest = "&".join(part for part in frame.query.split("&") if not any(pair in given for pair in parse_qsl(part)))
+    return _forms(at, [], frame) if rest == frame.query else \
+        _forms(at, parse_qsl(frame.query), frame._replace(query=rest)) or _forms(at, [], frame)
+
+
+def _forms(at: SplitResult, options: list[tuple[str, str]], frame: SplitResult) -> Optional[tuple[str, str]]:
+    player = frame.geturl()
     if _PEERTUBE_PLAYER.fullmatch(frame.path) and _PEERTUBE_PAGE.fullmatch(at.path.rstrip("/")):
         return _PEERTUBE_FORMS[0], f"https://{frame.hostname}/videos/embed/{{id}}"
     segments = [part for part in at.path.split("/") if part]
-    query = parse_qsl(at.query)
+    query = [pair for pair in parse_qsl(at.query) if pair not in options]
     in_frame = {part for part in frame.path.split("/") if part} | {value for _name, value in parse_qsl(frame.query)}
     named = [part for index, part in enumerate(segments) if index == len(segments) - 1 or any(map(str.isdigit, part))]
     shared = [part for part in [value for _name, value in query] + named
               if part in in_frame and _VIDEO_ID_RE.fullmatch(part)]
-    if not shared:
+    if len(set(shared)) != 1:
         return None
-    video = max(shared, key=len)
+    video = shared[0]
     name = next((name for name, value in query if value == video), None)
     if name is not None:
         if not re.fullmatch(r"[A-Za-z0-9_.~-]{1,100}", name):
@@ -214,6 +228,25 @@ def player_address(player_form: str, video: str, *, autoplay: bool = False) -> O
     return address + "?autoplay=1" if autoplay and _is_peertube(player_form) else address
 
 
+def video_at(url: str, page_form: str) -> str:
+    """The video ``url`` names by a form of its site, or ''. The same rule as ``frontend-app/src/domain/player-sites.ts``."""
+    at = urlsplit(url)
+    path, _mark, option = page_form.partition("?")
+    parts, wanted = ([part for part in one.split("/") if part] for one in (at.path, path))
+    if len(parts) != len(wanted) or any(want not in ("{id}", "*", part) for want, part in zip(wanted, parts)):
+        return ""
+    if option:
+        name = option.partition("=")[0]
+        video = next((value for given, value in parse_qsl(at.query) if given == name), "")
+    else:
+        video = parts[wanted.index("{id}")]
+    return video if _VIDEO_ID_RE.fullmatch(video) else ""
+
+
+def _page_forms(page_form: str, player_form: str) -> tuple[str, ...]:
+    return _PEERTUBE_FORMS if _is_peertube(player_form) else (page_form,)
+
+
 def _is_peertube(player_form: str) -> bool:
     return urlsplit(player_form).path == "/videos/embed/{id}"
 
@@ -228,7 +261,7 @@ def learn(url: str, *, own_network: bool, origin: str) -> Learned:
     if any(host in site.hosts for site in SITES.values()):
         raise SiteRefused("PLAYER_SITE_KNOWN")
     private = host if own_network else ""
-    page = _visit(address, private)
+    page = _visit(address, private, _HTML)
     if page.status != 200:
         raise SiteRefused("PLAYER_SITE_UNREACHABLE")
     names = _names(page.body.decode("utf-8", errors="replace"))
@@ -242,7 +275,7 @@ def learn(url: str, *, own_network: bool, origin: str) -> Learned:
     if forms is None:
         raise SiteRefused("PLAYER_SITE_NO_PLAYER")
     try:
-        if not frame_allowed(_visit(player, private), origin):
+        if not frame_allowed(_visit(player, private, ()), origin):
             raise SiteRefused("PLAYER_SITE_FORBIDS")
     except SiteRefused as refused:
         # A player that does not answer PRKS can still answer a browser: the test shows it.
@@ -294,8 +327,8 @@ _GET_SQL: LiteralString = """
 SELECT player_form FROM prks.player_sites WHERE library_id = %(library_id)s AND id = %(id)s AND enabled
 """
 _BY_HOST_SQL: LiteralString = """
-SELECT bool_or(own_host = %(host)s) AS own_network FROM prks.player_sites
-WHERE library_id = %(library_id)s AND page_host = %(page_host)s AND enabled HAVING count(*) > 0
+SELECT page_form, player_form, own_host FROM prks.player_sites
+WHERE library_id = %(library_id)s AND page_host = %(page_host)s AND enabled
 """
 # Serializes additions to one Library, so two at once cannot pass the limit together.
 _LOCK_SQL: LiteralString = """
@@ -334,7 +367,7 @@ def listed(db: Database, ctx: RequestContext) -> dict[str, object]:
         return {"off": [provider for provider in off if provider in SITES], "added": [{
             "id": str(row["id"]), "host": str(row["page_host"]),
             "player_host": str(urlsplit(str(row["player_form"])).hostname),
-            "page_forms": list(_PEERTUBE_FORMS) if _is_peertube(str(row["player_form"])) else [str(row["page_form"])],
+            "page_forms": list(_page_forms(str(row["page_form"]), str(row["player_form"]))),
             "peertube": _is_peertube(str(row["player_form"])),
             "own_network": bool(row["own_host"]), "enabled": bool(row["enabled"]),
         } for row in scope.execute(_LIST_SQL).fetchall()]}
@@ -398,19 +431,21 @@ def frame(db: Database, ctx: RequestContext, site_id: str, video: str, *, autopl
 
 
 def details(db: Database, ctx: RequestContext, url: str) -> Optional[VideoDetails]:
-    """What an allowed site says about its page ``url``; :class:`SiteRefused` when the site is not allowed."""
+    """What an allowed site says about the video at ``url``; :class:`SiteRefused` for any other address."""
     try:
         address = outbound.site_url(url.strip())
         host = outbound.site_host(address)
     except ValueError:
         raise SiteRefused("VIDEO_URL_INVALID") from None
-    row = library_query(db, ctx, lambda scope: scope.execute(
-        _BY_HOST_SQL, {"page_host": host.removeprefix("www."), "host": host}).fetchone())
-    if row is None:
+    rows = library_query(db, ctx, lambda scope: scope.execute(
+        _BY_HOST_SQL, {"page_host": host.removeprefix("www.")}).fetchall())
+    named = [row for row in rows if any(video_at(address, form)
+                                        for form in _page_forms(str(row["page_form"]), str(row["player_form"])))]
+    if not named:
         raise SiteRefused("VIDEO_URL_INVALID")
-    own_network = host if row["own_network"] else ""
+    own_network = host if any(str(row["own_host"]) == host for row in named) else ""
     try:
-        page = _visit(address, own_network)
+        page = _visit(address, own_network, _HTML)
     except SiteRefused:
         return None
     if page.status != 200:

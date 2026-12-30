@@ -38,6 +38,8 @@ const props = defineProps<{
   onPdf: (file: File | null) => void
   /** What the Internet Archive or an added video site says, or null when it is no longer the source. */
   onArchive: (fields: Record<string, string> | null) => void
+  /** Counts what was looked up by DOI or ISBN, so that an older answer of a site is dropped. */
+  lookUps: () => number
   /** Several files were given. */
   onFiles: (files: File[]) => void
 }>()
@@ -237,7 +239,8 @@ function takeEntry(url: string): void {
 /** The address can be a video of a site that the Owner added: PRKS then asks the site for its title. */
 async function askAddedSite(url: string): Promise<void> {
   const opening = state.currentOpening()
-  const still = () => state.isOpening(opening) && ownAddress === url && state.kind.value === 'reference'
+  const lookUps = props.lookUps()
+  const still = () => state.isOpening(opening) && props.lookUps() === lookUps && ownAddress === url && state.kind.value === 'reference'
   try {
     await readPlayerSites()
     const found = siteVideo(url, playerSites.value?.added ?? [])
