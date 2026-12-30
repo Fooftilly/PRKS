@@ -118,6 +118,22 @@ describe('New File form', () => {
     expect(document.activeElement?.id).toBe('work-date')
   })
 
+  it('keeps a choice without a file when a slow file is read after it', async () => {
+    open()
+    await flushPromises()
+    const file = new File(['%PDF-1.4'], 'slow.pdf', { type: 'application/pdf' })
+    let read = (_head: ArrayBuffer): void => {}
+    vi.spyOn(file, 'slice').mockReturnValue({
+      arrayBuffer: () => new Promise<ArrayBuffer>(resolve => { read = resolve }),
+    } as unknown as Blob)
+    Object.defineProperty(byId('work-file'), 'files', { value: [file], configurable: true })
+    byId('work-file').dispatchEvent(new Event('change'))
+    await press('[data-new-entry]')
+    read(new TextEncoder().encode('%PDF-1.4').buffer)
+    await flushPromises()
+    expect(byId<HTMLInputElement>('work-source-kind').value).toBe('reference')
+  })
+
   it('closes an open list before the dialog', async () => {
     open()
     await flushPromises()
