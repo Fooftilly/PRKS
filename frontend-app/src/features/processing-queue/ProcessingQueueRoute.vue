@@ -15,6 +15,7 @@ import { useLibraryEmpty } from '../../components/use-library-empty'
 import type { ProcessingItem } from '../../api/processing-items'
 import type { ProcessingQueue, ProcessingQueueOption } from './queue'
 import type { MergeOpener } from '../work-merge/model'
+import { receiveForProcessing } from '../add-source/to-processing'
 import CitationImport from './CitationImport.vue'
 import ProcessingQueueFinder from './ProcessingQueueFinder.vue'
 import ProcessingQueueCard from './ProcessingQueueCard.vue'
@@ -31,8 +32,6 @@ const props = defineProps<{
 
 const state = props.queue.state
 const picker = ref<HTMLInputElement | null>(null)
-const dragging = ref(false)
-let dragDepth = 0
 
 // Keep every card mounted when changing files so local edits and lookups survive.
 const currentId = ref('')
@@ -150,6 +149,7 @@ const allSelected = computed(() => selectable.value.length
 let mounted = true
 onBeforeUnmount(() => {
   mounted = false
+  stopReceiving()
   props.queue.close()
 })
 
@@ -206,26 +206,6 @@ function picked(event: Event): void {
   if (files.length) void props.queue.upload(files)
 }
 
-function dragEnter(event: DragEvent): void {
-  if (!event.dataTransfer?.types.includes('Files')) return
-  event.preventDefault()
-  dragDepth += 1
-  dragging.value = true
-}
-
-function dragLeave(): void {
-  dragDepth = Math.max(0, dragDepth - 1)
-  if (!dragDepth) dragging.value = false
-}
-
-function dropped(event: DragEvent): void {
-  event.preventDefault()
-  dragDepth = 0
-  dragging.value = false
-  const files = event.dataTransfer?.files ? Array.from(event.dataTransfer.files) : []
-  if (files.length && !readOnly.value) void props.queue.upload(files)
-}
-
 function mergeInto(sourceId: string, target: { id: string, title: string }, event: MouseEvent): void {
   window.prksOpenWorkMerge?.({ id: sourceId }, {
     target,
@@ -238,8 +218,12 @@ function selectAll(on: boolean): void {
   for (const item of selectable.value) props.queue.toggle(item.id, on)
 }
 
+let stopReceiving = () => {}
 onMounted(() => {
   void props.queue.load()
+  stopReceiving = receiveForProcessing(({ files, folderId }) => {
+    if (!readOnly.value) void props.queue.upload(files, folderId)
+  })
 })
 </script>
 
@@ -249,15 +233,7 @@ onMounted(() => {
     <PrksState kind="empty" data-prks-role="processing-read-only" :heading="t('libraryRole.reader')" :message="t('libraryRole.noImport')" />
   </div>
   <div v-else ref="page" class="prks-processing-page" :class="{ 'prks-processing-page--beside': beside && active && !finder }" data-prks-processing-queue>
-    <div
-      class="prks-processing-drop"
-      :class="{ 'prks-processing-drop--active': dragging }"
-      data-processing-drop
-      @dragenter="dragEnter"
-      @dragover.prevent
-      @dragleave="dragLeave"
-      @drop="dropped"
-    >
+    <div class="prks-processing-drop">
       <PrksListHeader ref="heading" class="prks-processing-head" :link="PROCESSING_LINK">
         <template v-if="state.items.length" #count><PrksScopeLine :total="state.items.length" /></template>
         <template #actions>
@@ -269,13 +245,12 @@ onMounted(() => {
         ref="picker"
         class="hidden"
         type="file"
-        accept="application/pdf,.pdf"
         multiple
         data-processing-picker
         :aria-label="t('processing.queue.pickerLabel')"
         @change="picked"
       >
-      <p v-if="!state.items.length || dragging" class="meta-row" data-prks-edit>
+      <p v-if="!state.items.length" class="meta-row" data-prks-edit>
         {{ t('processing.queue.drop') }}
       </p>
     </div>
@@ -487,11 +462,6 @@ onMounted(() => {
   border-bottom: 1px solid var(--border);
 }
 .prks-processing-drop p { margin: var(--space-sm) 0 0; }
-.prks-processing-drop--active {
-  outline: 1px dashed var(--accent-strong);
-  outline-offset: -1px;
-  background: var(--surface-selected);
-}
 .prks-processing-batch label {
   display: inline-flex;
   align-items: center;

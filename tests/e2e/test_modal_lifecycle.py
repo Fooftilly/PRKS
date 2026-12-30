@@ -7,7 +7,7 @@ import unittest
 from urllib.parse import urlparse
 
 from tests.e2e.fixtures import PERSON_DISPLAY, WORK_A_TITLE, seed_library, seed_person_profile_draft_library
-from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.harness import AppServer, choose_entry, open_app_page, require_chromium, wait_for_async
 from tests.e2e.test_app import _open_details_drawer_if_tiled, _open_work_from_home
 
 
@@ -82,6 +82,7 @@ class ModalLifecycleTests(unittest.TestCase):
         page = self._start()
         page.locator('#prks-ribbon-new-file').click()
         _wait_baseline(page, 'work-modal')
+        choose_entry(page)
         trigger = page.locator('#work-doc-type-trigger')
         page.get_by_role('button', name='Document type Article', exact=True).wait_for()
         trigger.press('ArrowDown')
@@ -139,6 +140,7 @@ class ModalLifecycleTests(unittest.TestCase):
                     && ae && ae.id === 'upload-drop-zone');
             }"""
         )
+        choose_entry(page)
         page.locator("#work-doc-type-trigger").click()
         page.locator("#work-modal .prks-doc-type-menu__panel:not(.hidden)").wait_for()
         page.keyboard.press("Escape")
@@ -479,6 +481,7 @@ class ModalLifecycleTests(unittest.TestCase):
 
         page.locator("#prks-ribbon-new-file").click()
         _wait_baseline(page, "work-modal")
+        choose_entry(page)
         page.locator("#work-title").fill("Draft file")
         page.keyboard.press("Escape")
         page.locator("#prks-modal-unsaved-confirm:not(.hidden)").wait_for()
@@ -795,6 +798,8 @@ class ModalLifecycleTests(unittest.TestCase):
                 page.evaluate("id => openModal(id)", modal)
                 _wait_baseline(page, modal)
                 self.assertFalse(self._warns_before_leave(page), "an untouched dialog asked")
+                if modal == "work-modal":
+                    choose_entry(page)
                 page.locator(field).fill("Typed, not saved")
                 with page.expect_event("dialog", timeout=10000) as prompt:
                     page.close(run_before_unload=True)
@@ -878,6 +883,7 @@ class ModalLifecycleTests(unittest.TestCase):
 
         page.evaluate("() => { openModal('work-modal'); }")
         _wait_baseline(page, "work-modal")
+        choose_entry(page)
         page.fill("#work-title", "A typed title")
         self._back(page)
         page.locator("#prks-modal-unsaved-confirm-cancel").wait_for()

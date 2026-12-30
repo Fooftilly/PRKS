@@ -21,6 +21,7 @@
   <AppChrome />
   <ChangeMessage />
   <LinkCard />
+  <DropFiles />
 </template>
 
 <script setup lang="ts">
@@ -39,6 +40,7 @@ import PersonMergeDialog from './features/person-merge/PersonMergeDialog.vue'
 import LinkRecordsDialog from './features/projects/LinkRecordsDialog.vue'
 import PageLabelsDialog from './features/page-labels/PageLabelsDialog.vue'
 import ChangeMessage from './features/undo/ChangeMessage.vue'
+import DropFiles from './features/drop-files/DropFiles.vue'
 import LinkCard from './features/link-card/LinkCard.vue'
 import HeldChangesDialog from './features/library-role/HeldChangesDialog.vue'
 import ShortcutsDialog from './features/shortcuts/ShortcutsDialog.vue'

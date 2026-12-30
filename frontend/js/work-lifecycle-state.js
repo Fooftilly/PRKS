@@ -182,7 +182,7 @@
             thumb_url: p.thumb_url || '',
             thumb_page: null,
             source_kind: p.source ? 'video' : '',
-            source_url: url,
+            source_url: url || p.source_url || '',
             provider: p.source ? provider : '',
             provider_id: providerId,
             folder_id: folderId,

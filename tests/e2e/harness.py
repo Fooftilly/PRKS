@@ -1905,3 +1905,16 @@ def _read_file(path: str) -> str:
             return handle.read()
     except OSError:
         return ""
+
+
+def choose_video(page, url: str) -> None:
+    """The first step of New File: a YouTube address. Opens the fields of a video."""
+    page.locator("#work-source-address").fill(url)
+    page.locator("[data-look-up-source]").click()
+    page.locator("#work-video-url").wait_for(state="visible")
+
+
+def choose_entry(page) -> None:
+    """The first step of New File: a file without a PDF, video or number."""
+    page.locator("[data-new-entry]").click()
+    page.locator("#work-title").wait_for(state="visible")

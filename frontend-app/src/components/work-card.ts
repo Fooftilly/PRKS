@@ -10,6 +10,7 @@ export interface PrksWorkCardWork {
   title?: unknown
   status?: unknown
   file_path?: unknown
+  source_url?: unknown
   thumb_url?: unknown
   thumb_page?: unknown
   doc_type?: unknown
@@ -22,7 +23,6 @@ export interface PrksWorkCardWork {
   primary_author?: unknown
   primary_editor?: unknown
   source_kind?: unknown
-  source_url?: unknown
   provider?: unknown
   provider_id?: unknown
   created_at?: unknown
@@ -131,7 +131,7 @@ export function workCardHasPdf(work: PrksWorkCardWork | null | undefined): boole
 
 /**
  * Infer pdf vs video for the thumb slot. Matches `prksInferWorkSourceKind`:
- * explicit source_kind wins; otherwise a file_path is pdf and a source_url is video.
+ * explicit source_kind wins; otherwise a file_path is pdf. A source_url alone is only a link.
  */
 export function workCardSourceKind(work: PrksWorkCardWork | null | undefined): string {
   const infer = window.prksInferWorkSourceKind
@@ -142,7 +142,6 @@ export function workCardSourceKind(work: PrksWorkCardWork | null | undefined): s
   if (sk === 'pdf') return 'pdf'
   const fp = String(work.file_path || '').trim()
   if (fp) return 'pdf'
-  if (String(work.source_url || '').trim()) return 'video'
   return sk
 }
 

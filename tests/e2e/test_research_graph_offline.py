@@ -840,9 +840,9 @@ class ResearchGraphOfflineTests(unittest.TestCase):
         for author in (False, True):
             page.locator('#prks-ribbon-new-file').click()
             page.wait_for_selector('#work-modal:not(.hidden):not([inert])')
-            page.fill('#work-title', 'Graph unreferenced work ' + str(author))
             page.set_input_files('#work-file', str(MINIMAL_PDF))
             page.locator('#upload-selected-file-name').wait_for(state='visible')
+            page.fill('#work-title', 'Graph unreferenced work ' + str(author))
             if author:
                 # Picked through the People combobox like a user; the first
                 # free role on a new file is Author.

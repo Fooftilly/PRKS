@@ -10,15 +10,20 @@ reads the base it measures the edit against, and offline that read has to let a
 doomed request fail before the cache answers.
 """
 import os
+import tempfile
 import unittest
+from pathlib import Path
+
+import psycopg
 
 from backend.storage.config import StorageConfig
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import WORK_A_TITLE, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
-from tests.e2e.fixtures import open_library
+from tests.e2e.fixtures import MINIMAL_PDF, open_library
 from tests.acting_context import current_context
+from tests.narrowing import require
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -446,6 +451,85 @@ class DurableFolderTests(unittest.TestCase):
         self.reconnect(page, context)
         self.settled(page)
         self.assertNotIn('Offline Mistake', self.folders_in_db(server))
+
+
+class DropFilesTests(unittest.TestCase):
+    """#2228: files from the computer are dropped on a library page."""
+
+    def start(self, role=None):
+        self.server = AppServer(seed_fn=seed)
+        self.addCleanup(self.server.stop_later); self.server.start()
+        if role:
+            with psycopg.connect(require(self.server.library).fixture_conninfo) as conn:
+                conn.execute('UPDATE prks.library_memberships SET role = %s', (role,))
+        page, context, collector = open_app_page(_BROWSER, self.server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup)
+        self.files = Path(folder.name)
+        for name in ('One.pdf', 'Two.pdf'):
+            (self.files / name).write_bytes(MINIMAL_PDF.read_bytes() + f'\n% {name}\n'.encode())
+        self.cdp = context.new_cdp_session(page)
+        page.evaluate("id => prksNavigate('#/folders/' + id)", self.server.ids['folder'])
+        page.locator('.prks-folder-detail__main').wait_for()
+        self.url = page.url
+        return page, context
+
+    def drag(self, kind, *names):
+        self.cdp.send('Input.dispatchDragEvent', {'type': kind, 'x': 700, 'y': 400, 'data': {
+            'items': [], 'files': [str(self.files / name) for name in names], 'dragOperationsMask': 1}})
+
+    def over(self, page, *names):
+        self.drag('dragEnter', *names)
+        self.drag('dragOver', *names)
+
+    def test_one_pdf_opens_new_file_with_the_folder(self):
+        page, _context = self.start()
+        self.over(page, 'One.pdf')
+        sign = page.locator('[data-drop-files]')
+        sign.filter(has_text='Drop to add 1 PDF').filter(has_text='Durable Folder').wait_for()
+        self.drag('drop', 'One.pdf')
+        page.locator('#upload-selected-file-name', has_text='One.pdf').wait_for()
+        sign.wait_for(state='detached')
+        page.wait_for_function("() => document.getElementById('work-folder-search').value === 'Durable Folder'")
+        page.locator('#save-work-btn').click()
+        page.wait_for_function("() => location.hash.startsWith('#/works/')")
+        work_id = page.evaluate("() => location.hash.split('/')[2].split('?')[0]")
+        wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
+        self.assertEqual(
+            page.evaluate("async id => (await (await prksRequest('/api/works/' + id)).json()).folder_id", work_id),
+            self.server.ids['folder'])
+
+    def test_several_pdfs_wait_in_files_for_processing_with_the_folder(self):
+        page, _context = self.start()
+        self.over(page, 'One.pdf', 'Two.pdf')
+        page.locator('[data-drop-files]', has_text='Files for Processing').wait_for()
+        self.drag('drop', 'One.pdf', 'Two.pdf')
+        page.wait_for_function("() => location.hash.startsWith('#/processing')")
+        wait_for_async(page, """async folder => {
+            const answer = await (await prksRequest('/api/processing-items')).json();
+            const rows = await Promise.all(answer.items.map(
+                async row => (await prksRequest('/api/processing-items/' + row.id)).json()));
+            return rows.length === 2 && rows.every(row => row.draft.target_folder_id === folder);
+        }""", self.server.ids['folder'])
+
+    def test_a_drop_without_a_connection_or_right_adds_nothing_and_stays_in_prks(self):
+        for role in (None, 'reader'):
+            with self.subTest(role=role):
+                page, context = self.start(role)
+                if role is None:
+                    context.set_offline(True)
+                    page.evaluate('() => prksOfflineNoteRequestFailure()')
+                    page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+                self.over(page, 'One.pdf')
+                if role is None:
+                    page.locator('[data-drop-files]', has_text='PRKS has no connection').wait_for()
+                else:
+                    self.assertEqual(page.locator('[data-drop-files]').count(), 0)
+                self.drag('drop', 'One.pdf')
+                page.locator('[data-drop-files]').wait_for(state='detached')
+                self.assertTrue(page.locator('#work-modal').is_hidden())
+                self.assertEqual(page.url, self.url)
 
 
 if __name__ == '__main__':

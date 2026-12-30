@@ -276,7 +276,8 @@ class CreateWorkTests(SyncTestCase):
         work_id = "W-" + uuid.uuid4().hex.upper()
         given = {"publisher": " Harbour Press ", "location": "Split", "edition": "2", "journal": "Coast", "volume": "7",
                  "issue": "3", "pages": "1-9", "isbn": "9780199279463", "doi": "10.1000/tide",
-                 "copy_kind": "paper", "copy_place": "Home, shelf 3", "borrowed_until": "2027-01-20"}
+                 "copy_kind": "paper", "copy_place": "Home, shelf 3", "borrowed_until": "2027-01-20",
+                 "source_url": " https://example.org/coast "}
         payload = create_payload(source=None, doc_type="book", thumb_url="", **given)
         self.assertEqual(self.send(self.envelope("CREATE_WORK", work_id, payload))[1]["changed"], True)
         work = require(work_commands.detail(self.db, self.ctx, work_id))
@@ -314,6 +315,7 @@ class CreateWorkTests(SyncTestCase):
             self.envelope("CREATE_WORK", work_id, create_payload(isbn="9780199279463")),
             self.envelope("CREATE_WORK", work_id, create_payload(source=None, thumb_page="1")),
             self.envelope("CREATE_WORK", work_id, create_payload(source=None, doi="1" * 501)),
+            self.envelope("CREATE_WORK", work_id, create_payload(source=None, source_url="u" * (64 * 1024 + 1))),
             self.envelope("CREATE_WORK", work_id, create_payload(source=None, copy_kind="stone")),
             self.envelope("CREATE_WORK", work_id, create_payload(source=None, borrowed_until="tomorrow")),
             self.envelope("CREATE_WORK", work_id, create_payload(), 0),

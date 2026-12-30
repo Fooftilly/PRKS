@@ -19,7 +19,7 @@ from xml.etree import ElementTree
 
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import PERSON_DISPLAY, PERSON_LAST, WORK_A_TITLE, WORK_B_TITLE, seed_library
-from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.harness import AppServer, choose_video, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
 from tests.narrowing import require
 
@@ -2076,9 +2076,7 @@ class WorkDeleteRecoveryCleanupTests(_RecoveryPage, unittest.TestCase):
         self.offline(page, context)
         page.locator('#prks-ribbon-new-file').click()
         page.wait_for_selector('#work-modal:not(.hidden):not([inert])')
-        page.locator('.prks-kind-toggle__btn[data-kind="video"]').click()
-        page.wait_for_selector('#work-video-url-row:not(.hidden)')
-        page.locator('#work-video-url').fill('https://www.youtube.com/watch?v=e2e0000533')
+        choose_video(page, 'https://www.youtube.com/watch?v=e2e0000533')
         page.locator('#work-title').fill('Never synced')
         page.locator('#save-work-btn').click()
         # The page starts on the seeded Work; wait for the new one.

@@ -221,15 +221,11 @@ NEW_WORK_SOURCE_KINDS = ("pdf", "video")
 
 def effective_source_kind(source_kind: Optional[str], source_url: Optional[str],
                           file_path: Optional[str]) -> str:
-    """What a Work IS, by the same rule the runtime uses.
+    """What a create request asks for: its kind, else a file is a PDF and a URL a video.
 
-    Mirrors `prksInferWorkSourceKind()` in frontend/js/api.js. An explicit kind
-    wins; otherwise a file makes it a PDF and a URL makes it a video. Creation
-    has to classify a row the same way the product later reads it, or the two
-    disagree about the same row -- which is how a Work with no kind, no file
-    and a YouTube URL came to be shown as a Video, offered the Video source
-    editor, and then refused by `SET_WORK_SOURCE` as
-    UNSUPPORTED_SOURCE_TRANSITION because its stored `source_kind` was NULL.
+    Creation stores the answer, because `prksInferWorkSourceKind()` in
+    frontend/js/api.js reads a stored row with a URL and no kind as an entry
+    with a link.
     """
     kind = (source_kind or "").strip().lower()
     if kind in ("video", "pdf"):

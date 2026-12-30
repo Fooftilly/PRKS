@@ -7024,9 +7024,9 @@ class OfflinePeopleCoherenceTests(unittest.TestCase):
         test itself."""
         page.locator("#prks-ribbon-new-file").click()
         page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
-        page.fill("#work-title", title)
         page.set_input_files("#work-file", str(MINIMAL_PDF))
         page.locator("#upload-selected-file-name").wait_for(state="visible")
+        page.fill("#work-title", title)
         if role is not None:
             # Picked through the People combobox like a user: choosing a
             # Person adds them with the first free role, then the row's own

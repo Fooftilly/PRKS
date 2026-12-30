@@ -51,7 +51,7 @@ export interface RoleLink {
 
 export const PUBLICATION_FIELDS = ['publisher', 'location', 'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi'] as const
 /** What `CREATE_WORK` takes only for a file without a PDF or video. */
-type ReferenceField = (typeof PUBLICATION_FIELDS)[number] | 'copy_kind' | 'copy_place' | 'borrowed_until'
+type ReferenceField = (typeof PUBLICATION_FIELDS)[number] | 'source_url' | 'copy_kind' | 'copy_place' | 'borrowed_until'
 
 export interface DurableWorkFields extends Partial<Record<ReferenceField, string>> {
   title: string

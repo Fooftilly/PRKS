@@ -12,6 +12,7 @@ import { editIfAsked } from '../add-by-identifier/edit-next'
 import { describeWorkDetail } from './detail-model'
 import type { WorkMainSurfaceModel } from './main-surface'
 import { paperCopyLine } from './paper-copy'
+import { safeHttpUrl } from './panel-read'
 import {
   failWorkResearchNotes,
   presentWorkResearchNotes,
@@ -93,6 +94,7 @@ function headerOf(work: Record<string, unknown>, inferredKind: string) {
       docType: String(work.doc_type ?? ''),
       relSummaryParts: relSummaryParts(work, described),
       paper: paperCopyLine(work),
+      webPage: safeHttpUrl(String(work.source_url ?? '').trim()),
     },
   }
 }

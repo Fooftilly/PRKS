@@ -1,3 +1,4 @@
+import { sendToProcessing } from '../add-source/to-processing'
 import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -114,16 +115,14 @@ describe('Processing queue page', () => {
     }
   })
 
-  it('uploads dropped files', async () => {
+  it('uploads the files that wait for the page', async () => {
     const upload = vi.fn(async () => ({ item: processingItemRow({ id: 'item-2', original_filename: 'drop.pdf' }), created: true,
       duplicates: { items: [], works: [], more_items: false, more_works: false } }))
+    const file = new File(['%PDF-'], 'drop.pdf', { type: 'application/pdf' })
+    sendToProcessing([file], '')
     const el = host()
     presentProcessingQueue({ owner: {}, host: el, folders: [], docTypes: [], api: api({ upload }) })
-    await flush()
-    const file = new File(['%PDF'], 'drop.pdf', { type: 'application/pdf' })
-    const drop = new Event('drop', { bubbles: true, cancelable: true }) as DragEvent
-    Object.defineProperty(drop, 'dataTransfer', { value: { files: [file], types: ['Files'] } })
-    el.querySelector('[data-processing-drop]')!.dispatchEvent(drop)
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled())
     await flush()
     expect(upload).toHaveBeenCalledWith(file, expect.any(String), expect.any(Function))
     expect(el.querySelector('[data-processing-item-id="item-2"]')).not.toBeNull()

@@ -92,7 +92,7 @@ function drop(): void {
 }
 
 onBeforeUnmount(() => request?.abort())
-defineExpose({ set, close, drop })
+defineExpose({ set, lookUp, close, drop })
 </script>
 
 <template>

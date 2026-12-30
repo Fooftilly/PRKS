@@ -27,7 +27,7 @@ import unittest
 from urllib.parse import urlparse
 
 from tests.e2e.fixtures import MINIMAL_PDF, PERSON_DISPLAY, WORK_A_TITLE, WORK_B_TITLE
-from tests.e2e.harness import require_chromium, wait_for_async
+from tests.e2e.harness import choose_video, require_chromium, wait_for_async
 from tests.e2e.test_app import (
     _click_graph_node,
     _click_workspace_menu,
@@ -763,9 +763,9 @@ class LibraryCreationTourTest(_UXTour):
             tour.step("Create a new PDF Work")
             page.locator("#prks-ribbon-new-file").click()
             page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
-            page.fill("#work-title", "UX Tour Created PDF Work")
             page.set_input_files("#work-file", str(MINIMAL_PDF))
             page.locator("#upload-selected-file-name").wait_for(state="visible")
+            page.fill("#work-title", "UX Tour Created PDF Work")
             tour.checkpoint(page, "new-pdf-modal")
             page.locator("#save-work-btn").click()
             page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
@@ -779,10 +779,8 @@ class LibraryCreationTourTest(_UXTour):
             page.wait_for_function("() => location.hash === '#/folders'")
             page.locator("#prks-ribbon-new-file").click()
             page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
-            page.locator(".prks-kind-toggle__btn[data-kind='video']").click()
-            page.locator("#work-video-url").wait_for(state="visible")
+            choose_video(page, "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
             page.fill("#work-title", "UX Tour Created YouTube Work")
-            page.fill("#work-video-url", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
             tour.checkpoint(page, "new-youtube-modal")
             page.locator("#save-work-btn").click()
             page.wait_for_function("() => location.hash.indexOf('#/works/') === 0", timeout=15000)

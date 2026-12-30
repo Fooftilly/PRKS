@@ -114,7 +114,7 @@ describe('Processing queue', () => {
       upload: vi.fn(async () => ({ item: item('a'), created: true, duplicates: NO_DUPLICATES })),
       remove: vi.fn(async () => item('a', { status: 'deleted' })),
     }))
-    await queue.upload([new File(['%PDF'], 'a.pdf'), new File(['notes'], 'notes.txt')])
+    await queue.upload([new File(['%PDF-'], 'a.pdf'), new File(['notes'], 'notes.txt')])
     expect(queue.state.uploads).toHaveLength(2)
     await queue.remove('a')
     expect(queue.state.uploads.map(note => note.filename)).toEqual(['notes.txt'])
@@ -128,16 +128,16 @@ describe('Processing queue', () => {
     })
     const queue = new ProcessingQueue(fakeApi({ upload }))
     await queue.upload([
-      new File(['%PDF'], 'one.pdf', { type: 'application/pdf' }),
-      new File(['x'], 'notes.txt', { type: 'text/plain' }),
-      new File(['%PDF'], 'again.pdf'),
+      new File(['%PDF-'], 'one.pdf', { type: 'application/pdf' }),
+      new File(['Some notes'], 'notes.txt', { type: 'text/plain' }),
+      new File(['%PDF-'], 'again.pdf'),
     ])
     expect(upload).toHaveBeenCalledTimes(2)
     expect(queue.state.uploads.map(note => note.alreadyQueued)).toEqual([false, undefined, true])
     expect(new Set(keys).size).toBe(2)
     expect(queue.state.uploads.map((one) => [one.filename, one.state, one.message()])).toEqual([
       ['one.pdf', 'done', 'Added to the queue.'],
-      ['notes.txt', 'failed', 'Only PDF files can be uploaded.'],
+      ['notes.txt', 'failed', 'This is a text. PRKS cannot open it yet. Save it as a PDF and add that.'],
       ['again.pdf', 'done', 'Already in the queue.'],
     ])
     expect(queue.state.items.map((one) => one.id)).toEqual(['one.pdf', 'again.pdf'])
@@ -147,7 +147,7 @@ describe('Processing queue', () => {
     } finally {
       window.prksI18n!.setPreference('en')
     }
-    expect(queue.state.uploads[1]?.message()).toBe('Only PDF files can be uploaded.')
+    expect(queue.state.uploads[1]?.message()).toBe('This is a text. PRKS cannot open it yet. Save it as a PDF and add that.')
   })
 
   it('shows progress while a file goes up, and no item for a failed upload', async () => {
@@ -163,9 +163,8 @@ describe('Processing queue', () => {
         })
       }) as ProcessingQueueApi['upload'],
     }))
-    const running = queue.upload([new File(['%PDF'], 'good.pdf', { type: 'application/pdf' }), new File(['x'], 'bad.pdf', { type: 'application/pdf' })])
-    await Promise.resolve()
-    expect(seen).toEqual([25])
+    const running = queue.upload([new File(['%PDF-'], 'good.pdf', { type: 'application/pdf' }), new File(['%PDF-'], 'bad.pdf', { type: 'application/pdf' })])
+    await vi.waitFor(() => expect(seen).toEqual([25]))
     expect(queue.state.uploads[0].state).toBe('sending')
     expect(queue.state.items).toEqual([])
     release!()
@@ -180,9 +179,29 @@ describe('Processing queue', () => {
   it('names an upload\'s duplicates and the item it became', async () => {
     const duplicates = { items: [], works: [{ id: 'W-1', title: 'Old' }], more_items: false, more_works: false }
     const queue = new ProcessingQueue(fakeApi({ upload: vi.fn(async () => ({ item: item('a'), created: true, duplicates })) }))
-    await queue.upload([new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })])
+    await queue.upload([new File(['%PDF-'], 'a.pdf', { type: 'application/pdf' })])
     expect(queue.state.uploads[0].duplicates).toEqual(duplicates)
     expect(queue.state.uploads[0].itemId).toBe('a')
+  })
+
+  it('starts a new draft with the Folder the files were dropped on', async () => {
+    const current = item('a', { revision: 2, draft: { title: 'From the PDF' } as never })
+    const update = vi.fn()
+      .mockRejectedValueOnce(refusal(409, 'Changed', current))
+      .mockResolvedValueOnce(item('a', { revision: 3 }))
+      .mockRejectedValueOnce(new TypeError('PRKS API request failed.'))
+    const queue = new ProcessingQueue(fakeApi({
+      update,
+      upload: vi.fn(async (file: File) => ({ item: item(file.name.slice(0, -4)), created: file.name !== 'old.pdf', duplicates: NO_DUPLICATES })),
+    }))
+    await queue.upload(['a.pdf', 'old.pdf', 'c.pdf'].map(name => new File(['%PDF-'], name)), 'F-1')
+    expect(update.mock.calls).toEqual([
+      ['a', 1, { target_folder_id: 'F-1' }], ['a', 2, { target_folder_id: 'F-1' }], ['c', 1, { target_folder_id: 'F-1' }],
+    ])
+    expect(queue.state.items.map(one => [one.id, one.revision])).toEqual([['a', 3], ['old', 1], ['c', 1]])
+    expect(queue.state.uploads.map(one => one.message())).toEqual([
+      'Added to the queue.', 'Already in the queue.', 'The PDF is in the queue, but PRKS could not fill in the folder. Choose it below.',
+    ])
   })
 
   it('saves at the painted revision and repaints a stale item as it now is', async () => {
@@ -383,10 +402,10 @@ describe('Processing queue', () => {
           })
         }) as ProcessingQueueApi['upload'],
       }))
-      const first = queue.upload([new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })])
+      const first = queue.upload([new File(['%PDF-'], 'a.pdf', { type: 'application/pdf' })])
       await Promise.resolve()
-      const second = queue.upload([new File(['%PDF'], 'b.pdf', { type: 'application/pdf' })])
-      await Promise.resolve()
+      const second = queue.upload([new File(['%PDF-'], 'b.pdf', { type: 'application/pdf' })])
+      await vi.waitFor(() => expect([...pending.keys()]).toEqual(['a.pdf', 'b.pdf']))
       pending.get('a.pdf')!()
       await first
       expect(queue.state.uploads.map((one) => [one.filename, one.state])).toEqual([
@@ -457,7 +476,7 @@ describe('queue reachability', () => {
     }))
     await queue.load()
     await queue.load()
-    await queue.upload([new File(['%PDF'], 'x.pdf', { type: 'application/pdf' })])
+    await queue.upload([new File(['%PDF-'], 'x.pdf', { type: 'application/pdf' })])
     await queue.save('a', { title: 'T' })
     queue.toggle('b', true)
     await queue.importSelected()

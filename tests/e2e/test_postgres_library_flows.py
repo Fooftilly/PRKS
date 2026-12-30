@@ -706,7 +706,7 @@ class PdfDetailsTests(unittest.TestCase):
             const res = await fetch('/api/processing-items');
             return (await res.json()).items.length === 0;
         }""")
-        title.fill("")
+        expect(title).to_have_value("")
         choose("scan_2.pdf", "The tide tables", "Boris Kovac")
         expect(title).to_have_value("The tide tables")
         expect(page.locator("#work-title-from-pdf")).to_have_text("Taken from the PDF. Check it.")
@@ -1127,9 +1127,8 @@ class AddByIdentifierTests(unittest.TestCase):
         _server, page, context = _start(self, seed_library)
         asked = self._lookups(page)
         page.evaluate("() => { openModal('work-modal'); }")
-        page.locator("#work-modal [data-kind=reference]").click()
-        page.locator("#work-identifier").fill("0-19-511789-1")
-        page.locator("#work-identifier").press("Enter")
+        page.locator("#work-source-address").fill("0-19-511789-1")
+        page.locator("#work-source-address").press("Enter")
         page.locator("[data-identifier-found]").wait_for()
         self.assertEqual(asked, [{"kind": "isbn", "value": "9780195117899"}])
         self.assertEqual(page.locator("#work-title").input_value(), "What the harbour remembers")

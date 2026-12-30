@@ -21,6 +21,7 @@ const props = defineProps<{
   video: WorkVideoSource | null
   /** Says that the file is on paper, and where. */
   paper: string
+  webPage: string
 }>()
 const original = computed(() => (props.kind === 'video' && props.video ? youtubePage(props.video) : ''))
 
@@ -53,7 +54,7 @@ function showProblem(event: Event): void {
           </div>
           <WorkVideoPane v-else-if="kind === 'video'" :source="video" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
-            <WorkPdfEmpty :work-id="workId" :paper="paper" />
+            <WorkPdfEmpty :work-id="workId" :paper="paper" :web-page="webPage" />
           </div>
           <div
             class="work-split-handle"

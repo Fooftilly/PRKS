@@ -28,5 +28,6 @@ defineProps<{
     :has-file="surface.hasFile"
     :video="surface.video"
     :paper="surface.paper"
+    :web-page="surface.webPage"
   />
 </template>

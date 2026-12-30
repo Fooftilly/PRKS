@@ -111,7 +111,7 @@ describe('the panel of a file', () => {
   })
 
   it('moves a video to another folder or playlist from its own cards', async () => {
-    await open({ file_path: null, source_url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa' })
+    await open({ file_path: null, source_kind: 'video', source_url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa' })
     for (const kind of ['folder', 'playlist']) {
       expect(panel().querySelector(`#prks-work-${kind}-search`)).toBeNull()
       await vi.waitFor(() => {
@@ -156,7 +156,7 @@ it('the panel of a file has a place for each part that Vue writes, and its own b
   try {
     await credit()
     await open({
-      file_path: null, source_url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', publisher: 'Fen Press',
+      file_path: null, source_kind: 'video', source_url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', publisher: 'Fen Press',
       folder_id: 'F1', folder_title: 'Surveys', playlist_id: 'L1', playlist_title: 'Course',
       tags: [{ id: 'T1', name: 'Marsh', color: '#abc', aliases: [] }],
     })
