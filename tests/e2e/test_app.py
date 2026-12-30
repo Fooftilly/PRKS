@@ -553,7 +553,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
                 };
             }"""
         )
-        self.assertEqual(grid["rows"], 15)
+        self.assertEqual(grid["rows"], 16)
         for part in ("icons", "labels", "heights", "chevrons"):
             self.assertEqual(len(grid[part]), 1, grid)
         self.assertLessEqual(grid["overflow"], 0, grid)
@@ -576,7 +576,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.locator(".prks-quick-nav--compact").wait_for()
         self.assertEqual(page.evaluate(surface, ".prks-quick-nav"), sidebar)
         for size, names in (
-            ({"width": 820, "height": 1180}, ["Recent", "Files for Processing", "Projects", "Graph", "Folders", "People", "Tags", "Saved Views"]),
+            ({"width": 820, "height": 1180}, ["Recent", "Files for Processing", "Projects", "Graph", "Folders", "Notes", "People", "Tags", "Saved Views"]),
             ({"width": 390, "height": 844}, ["Library", "Projects"]),
         ):
             page.set_viewport_size(size)
@@ -19523,9 +19523,10 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.wait_for_selector("#prks-create-menu:not([hidden])")
         labels = [t.strip() for t in page.locator("#prks-create-menu [role='menuitem']").all_text_contents()]
         self.assertEqual(labels, [
-            "New File", "Book on paper", "New Folder", "New Playlist", "New Person", "New Group", "New Project", "New Concept",
+            "New File", "Book on paper", "New Note", "New Folder", "New Playlist", "New Person", "New Group", "New Project", "New Concept",
             "New Position", "New Argument", "Import PDFs or citations",
         ])
+        page.keyboard.press("ArrowDown")
         page.keyboard.press("ArrowDown")
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
@@ -20794,16 +20795,14 @@ class WorkCreateWorkflowTests(_BrowserE2E):
     def test_the_first_step_works_with_the_keyboard(self):
         """#2365: the files, then the field, then a file without a source."""
         server, page, _collector = self._start_app()
+        # `expect_file_chooser` alone does not wait until the browser reports choosers, so a fast one is lost.
+        page.on("filechooser", lambda _chooser: None)
         self._stub_youtube(page)
         self._open_new_file_ready(page)
         focused = "() => document.activeElement.id"
         self.assertEqual(page.evaluate(focused), "upload-drop-zone")
-        page.evaluate("""() => document.getElementById('work-file').addEventListener('click', event => {
-            event.preventDefault();
-            window.askedForFiles = true;
-        })""")
-        page.keyboard.press("Enter")
-        page.wait_for_function("() => window.askedForFiles === true")
+        with page.expect_file_chooser():
+            page.keyboard.press("Enter")
         page.keyboard.press("Tab")
         self.assertEqual(page.evaluate(focused), "work-source-address")
         page.keyboard.type("not a source")

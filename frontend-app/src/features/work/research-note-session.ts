@@ -62,7 +62,7 @@ export function presentWorkResearchNotes(
   if (!(anchor instanceof HTMLElement)) return false
   const workId = String(work && work.id != null ? work.id : '')
   if (!workId) return false
-  const live = ctx.getEntity ? ctx.getEntity('work') : null
+  const live = ctx.getEntity?.('work') || ctx.getEntity?.('note')
   if (!live || String(live.id || '') !== workId) return false
   const tabId = String(ctx.tabId || '')
   const previous = mountedByTab.get(tabId)
@@ -88,6 +88,7 @@ export function presentWorkResearchNotes(
       opening,
       tabId,
       editorRegionId,
+      freeNote: !ctx.getEntity?.('work'),
       currentEditor: () => {
         const session = ctx.getResource?.('workNotes') as { workId: string; editor: NoteEditor } | undefined
         return !ctx.destroyed && session?.workId === workId ? session.editor : null
