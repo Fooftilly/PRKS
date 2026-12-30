@@ -115,3 +115,41 @@ describe('WorkVideoPane of the Internet Archive', () => {
     expect(pane.find('img').exists()).toBe(true)
   })
 })
+
+describe('the permission of a site', () => {
+  const stored = (sites: string[]) => {
+    localStorage.setItem('prks.ui.allowedPlayers', JSON.stringify(sites))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'prks.ui.allowedPlayers' }))
+  }
+  const pane = (provider: string, id: string) => mount(WorkVideoPane, { props: { source: { provider, providerId: id, sourceUrl: '' } } })
+
+  it('cleared in another tab keeps the players that are there and stops the next one', async () => {
+    stored(['youtube', 'vimeo'])
+    const first = pane('youtube', 'one')
+    const second = pane('youtube', 'two')
+    stored(['vimeo'])
+    await nextTick()
+    expect([first, second].map((one) => one.find('iframe').exists())).toEqual([true, true])
+    await second.setProps({ source: { provider: 'youtube', providerId: 'three', sourceUrl: '' } })
+    expect(second.find('iframe').exists()).toBe(false)
+    allowPlayer('ted', true)
+    expect(JSON.parse(localStorage.getItem('prks.ui.allowedPlayers')!)).toEqual(['vimeo', 'ted'])
+  })
+
+  it('is still asked for after Try again without a connection', async () => {
+    stored([])
+    state = 'offline'
+    const one = pane('vimeo', '12')
+    await one.findAll('button').find((button) => button.text() === 'Try again')!.trigger('click')
+    expect(one.find('iframe').exists()).toBe(false)
+    expect(one.text()).toContain('Nothing is loaded from Vimeo until you press Play.')
+  })
+
+  it('describes each Play with its own site', () => {
+    stored([])
+    const app = [pane('vimeo', '12'), pane('ted', 'clocks')]
+    const ids = app.map((one) => one.get('[data-prks-video-play]').attributes('aria-describedby'))
+    expect(new Set(ids).size).toBe(2)
+    app.forEach((one, index) => expect(one.get(`[id="${ids[index]}"]`).text()).toContain(['Vimeo', 'TED'][index]))
+  })
+})

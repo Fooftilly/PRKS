@@ -132,6 +132,23 @@ describe('New File source', () => {
     expect(state.getLastPreviewUrl()).toBe('https://youtube.com/watch?v=second')
   })
 
+  it('drops the title and channel of the last video when the address names another one', async () => {
+    let answer = new Response(JSON.stringify({ ...said('Clocks'), author: 'Ada' }))
+    vi.stubGlobal('fetch', async () => answer)
+    const { wrapper } = setup()
+    document.body.insertAdjacentHTML('beforeend', '<input id="work-title"><input id="work-video-channel">')
+    const value = (id: string) => (document.getElementById(id) as HTMLInputElement).value
+    const url = wrapper.get('#work-video-url')
+    await url.setValue('https://vimeo.com/12')
+    await url.trigger('blur')
+    await flushPromises()
+    expect([value('work-title'), value('work-video-channel')]).toEqual(['Clocks', 'Ada'])
+    answer = new Response('{}', { status: 502 })
+    ;(document.getElementById('work-title') as HTMLInputElement).value = 'My own title'
+    await url.setValue('https://vimeo.com/13')
+    expect([value('work-title'), value('work-video-channel')]).toEqual(['My own title', ''])
+  })
+
   it('shows what the site says about a video, and says so when it says nothing', async () => {
     const asked: unknown[] = []
     let answer = new Response(JSON.stringify({ ...said('Clocks'), author: 'Ada', seconds: 2460, picture: 'data:image/webp;base64,AA==' }))
