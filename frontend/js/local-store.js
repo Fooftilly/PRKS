@@ -3449,9 +3449,11 @@
          * @param {Readonly<Record<string, unknown>> | null} [localContext]
          * @param {unknown} [newPerson] the fields of a Person to create with the link, under `id`
          * @param {string | null} [after] the operation that must be accepted first, while it is unsettled
+         * @param {boolean} [afterIsUndo] a refused undo leaves the queue like an accepted one: without a waiting
+         *     `after`, refuse with `prior_unknown`
          * @returns {Promise<PrksStoredOperation | null>}
          */
-        function saveWorkPersonRole(workId, link, observed, localContext, newPerson, after) {
+        function saveWorkPersonRole(workId, link, observed, localContext, newPerson, after, afterIsUndo) {
             const valid = link && typeof link === 'object' &&
                 isNonBlankString(link.person_id) && isNonBlankString(link.role_type) &&
                 (link.state === null || typeof link.state === 'string');
@@ -3487,6 +3489,10 @@
                         'This link has ' + rows.length + ' unsynchronized changes; ' +
                         'let them finish or resolve them before editing it again.');
                 }
+                const first = allRows.find(row => row.op_id === after && row.status !== STATUS_ACKNOWLEDGED);
+                if (after && afterIsUndo && !first) {
+                    throw localStoreError('prior_unknown', 'The change this one waits for has left the queue.');
+                }
                 const existing = rows[0];
                 if (existing) {
                     if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
@@ -3506,7 +3512,6 @@
                         })));
                     }
                 };
-                const first = allRows.find(row => row.op_id === after && row.status !== STATUS_ACKNOWLEDGED);
                 if (desired === observed.state) {
                     await follow(first ? [first.op_id] : []);
                     setResult(null);

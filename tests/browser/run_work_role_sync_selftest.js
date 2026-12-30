@@ -469,6 +469,13 @@ async function creationDependency() {
     assert.deepEqual(existing.depends_on, [],
         'an ordinary link carries no dependency to wait on');
 
+    /* A refused undo leaves the queue as an accepted one does, so only a waiting one can be trusted. */
+    const removal = afterIsUndo => store.saveWorkPersonRole('W-1',
+        { person_id: 'P-' + '7'.repeat(32), role_type: 'Editor', state: null }, { state: '', revision: 3 },
+        null, undefined, 'op-that-left', afterIsUndo);
+    await assert.rejects(() => removal(true), error => error.prksLocalStoreCode === 'prior_unknown');
+    assert.deepEqual((await removal(false)).depends_on, []);
+
     /* An ACKNOWLEDGED creation is no longer a prerequisite: the server holds
      * that Person, so a later link stands on its own. Keeping the dependency
      * would pin a retired row in the store forever. */

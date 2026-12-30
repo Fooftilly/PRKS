@@ -56,6 +56,8 @@ const MAX_ANSWERS = 1000
 /** The queued operations of the last undo, and how many of its records stay as they are. */
 let sent = new Set<string>()
 let kept = 0
+/** Those that the server refused. They leave the queue as an accepted one does. */
+const refused = new Set<string>()
 
 function show(text: string, options: { target?: string; undoable?: boolean; note?: string } = {}): void {
   state.shown += 1
@@ -115,7 +117,7 @@ export function canUndo(): boolean {
 /** The queue moved on since it was read: a change is being sent, or another tab replaced it. */
 function queueMoved(error: unknown): boolean {
   const code = (error as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode
-  return code === 'scope_busy' || code === 'superseded'
+  return code === 'scope_busy' || code === 'superseded' || code === 'prior_unknown'
 }
 
 /** The queue holds the same change of this scope as `operations`, or none as there. */
@@ -204,6 +206,8 @@ async function undoStep(
   let operations = first
   let gone = 0
   for (;;) {
+    // The refusal counts for both parts of the change.
+    if (step.prior && refused.has(step.prior)) return 'done'
     const base = await baseOf(step, operations)
     if (base === 'kept' || base === 'unavailable') return base
     if (base === 'wait' && !operations.some((op) => op.op_id === step.op)) {
@@ -219,7 +223,7 @@ async function undoStep(
           await writeBack({ ...step, before: base.value }, base, { holds })
           return 'kept'
         }
-        const written = await writeBack(step, made === null ? base : { ...base, revision: made },
+        const written = await writeBack(step.prior && answers.has(step.prior) ? { ...step, prior: undefined } : step, made === null ? base : { ...base, revision: made },
           { holds, order: placeIn(step), ordinary: neverSent(step, base) })
         for (const row of Array.isArray(written) ? written : [written]) {
           const id = (row as { op_id?: unknown } | null | undefined)?.op_id
@@ -283,6 +287,7 @@ export async function undoLast(): Promise<void> {
   last = null
   running = change
   if (!change.rest) {
+    refused.clear()
     sent = new Set()
     kept = 0
   }
@@ -358,8 +363,10 @@ function onSyncEvent(event: unknown): void {
   }
   // A file that was there already has the place that another device gave it.
   if (heard?.acknowledged?.changed === true && heard.op?.operation === 'SET_WORK_PLAYLIST') void restoreOrder(heard.op)
-  const refused = heard?.undoRefused
-  if (!refused || !sent.delete(String(refused.op_id))) return
+  if (!heard?.undoRefused) return
+  const op = String(heard.undoRefused.op_id)
+  refused.add(op)
+  if (!sent.delete(op)) return
   kept += 1
   void window.prksRepaintAfterUndo?.()
   if (!state.busy && !last && finished) showResult(finished)
@@ -375,6 +382,7 @@ export function registerUndo(target: Window): () => void {
     finished = null
     sent = new Set()
     answers.clear()
+    refused.clear()
     newer = null
     problem = ''
     state.text = ''

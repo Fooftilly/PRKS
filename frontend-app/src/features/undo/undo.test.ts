@@ -145,6 +145,22 @@ describe('another role', () => {
     expect(writes).toEqual([['Editor', '', null], ['Translator', null, 'undo-Editor']])
   })
 
+  it.each([
+    ['refused', { undoRefused: { op_id: 'undo-Editor' } }, [], '1 item was changed somewhere else'],
+    ['accepted', { acknowledged: { server_revision: 4, changed: true }, op: { op_id: 'undo-Editor', payload: {} } }, [['Translator', null, null]], 'Undone'],
+  ] as const)('takes the new link away only when the old one was not refused: %s', async (_name, answer, after, said) => {
+    const waits = save
+    save = async (link) => {
+      if (link.role_type !== 'Translator' || writes.at(-1)?.[2] === null) return waits(link)
+      setTimeout(() => emit(answer))
+      throw Object.assign(new Error('gone'), { prksLocalStoreCode: 'prior_unknown' })
+    }
+    showChange(change)
+    await undoLast()
+    expect(writes).toEqual([['Editor', '', null], ['Translator', null, 'undo-Editor'], ...after])
+    expect(message.text).toContain(said)
+  })
+
   it('names the place that the old link had', async () => {
     const { store } = target.prksSync as { store: Record<string, unknown> }
     const save = vi.fn(async (..._args: unknown[]) => ({ op_id: 'undo' }))

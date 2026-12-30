@@ -141,7 +141,7 @@ const FAMILIES: Readonly<Record<ChangeKind, Family>> = {
     },
     write: async (step, observed) => window.prksSync?.store?.saveWorkPersonRole?.(
       step.id, { person_id: step.part, role_type: step.role, state: step.before, order_index: step.place },
-      { state: observed.value, revision: observed.revision }, step.context ?? null, undefined, step.prior ?? null),
+      { state: observed.value, revision: observed.revision }, step.context ?? null, undefined, step.prior ?? null, !!step.prior),
   },
   member: {
     queued(op, scope) {
