@@ -1,5 +1,6 @@
 import { joinFacts } from '../../i18n/bidi'
 import { workCardYearPlain, type PrksWorkCardWork } from '../../components/work-card'
+import { creators } from '../../domain/people-roles'
 import { t } from '../../i18n'
 import { drawNoteMath } from '../../note-markdown/math'
 import { projectWorkPanelRead } from '../work/panel-read'
@@ -16,7 +17,7 @@ const workDisplay = (work: PrksWorkCardWork) => projectWorkPanelRead({
 /** `David Chalmers, 1995 · Journal of Consciousness Studies 2(3), 200–219` */
 export function printedSourceLine(record: PrksWorkCardWork): string {
   const work = workDisplay(record)
-  const authors = work.people.filter((person) => person.roleType === 'Author').map((person) => person.displayName)
+  const authors = creators(work.people, (person) => person.roleType).map((person) => person.displayName)
   const issue = [work.volume.trim(), work.issue.trim() && `(${work.issue.trim()})`].join('')
   const container = joinFacts([work.journal.trim() || work.publisher.trim(), issue], ' ')
   return joinFacts([

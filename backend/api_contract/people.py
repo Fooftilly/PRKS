@@ -122,6 +122,7 @@ class PersonWork(WorkSummary):
     citation_style: str
     copy_place: str
     borrowed_until: str
+    quote_permission: str
     canonical_annotation_set_revision: int
     materialized_pdf_annotation_revision: int
     role_type: str

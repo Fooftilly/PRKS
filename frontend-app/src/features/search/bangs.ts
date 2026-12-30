@@ -141,7 +141,8 @@ const TYPES: Readonly<Record<string, readonly string[]>> = {
   incollection: ['incollection', 'in collection'], inproceedings: ['inproceedings', 'in proceedings', 'conference paper'],
   proceedings: ['proceedings'], manual: ['manual'], mastersthesis: ['mastersthesis', "master's thesis", 'masters thesis', 'thesis'],
   phdthesis: ['phdthesis', 'phd thesis', 'thesis', 'dissertation'], techreport: ['techreport', 'technical report', 'report'],
-  unpublished: ['unpublished'], misc: ['misc'], online: ['online'], video: ['video'], sound: ['sound', 'recording', 'audio'],
+  unpublished: ['unpublished'], misc: ['misc'], online: ['online'], audio: ['audio', 'recording'], interview: ['interview'],
+  video: ['video'], sound: ['sound', 'recording', 'audio'],
 }
 
 /** The statuses or types that `value` names, as the server reads it. */

@@ -72,7 +72,7 @@ class StoredSoundTests(RecordingTests):
     def test_the_queue_plays_a_sound_and_shows_no_page_of_it(self) -> None:
         item = self.upload_pdf(SOUND, "two.mp3", "audio/mpeg")
         self.run_jobs()
-        self.assertEqual((item["media_format"], item["pdf"], item["draft"]["doc_type"]), ("mp3", None, "misc"))
+        self.assertEqual((item["media_format"], item["pdf"], item["draft"]["doc_type"]), ("mp3", None, "audio"))
         path = f"/api/processing-items/{item['id']}"
         heard = self.get(path + "/sound", headers=[("Range", "bytes=0-2")])
         self.assertEqual((heard.status, heard.raw, heard.header("Content-Type")), (206, b"ID3", ["audio/mpeg"]))

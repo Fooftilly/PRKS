@@ -199,7 +199,7 @@ def register(scope: LibraryScope, storage: StorageBackend, obj: StoredObject, *,
             raise RuntimeError("the upload key's item vanished")
         return found
     scope.execute(_INSERT_DRAFT_SQL, {
-        "item_id": item_id, "folder_id": held_folder, "doc_type": "article" if media_format is None else "misc"})
+        "item_id": item_id, "folder_id": held_folder, "doc_type": "article" if media_format is None else "audio"})
     if media_format is None:
         facts.enqueue(scope, item_id)
     created = items.item(scope, item_id)

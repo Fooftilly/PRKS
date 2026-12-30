@@ -21,7 +21,8 @@
     "citationStyle": "Citation style",
     "copyKind": "On paper",
     "copyPlace": "Place of the paper copy",
-    "borrowedUntil": "Borrowed until"
+    "borrowedUntil": "Borrowed until",
+    "quotePermission": "May I quote this?"
   },
   "folder": {
     "title": "Folder name",

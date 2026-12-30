@@ -185,6 +185,10 @@ Print a page with your browser's Print. Paper gets only the content: a file prin
 
 PRKS takes sound files as sources: MP3, M4A, Ogg, FLAC and WAV. Drop one on **New File**, on a folder or on **Files for Processing**. The page of a recording has its sound shape, the marks and the player. Click the shape to jump there, or use the arrow keys (5 seconds) and Page Up and Page Down (1 minute). **Add mark** names a moment. **Insert time** puts a link to the moment into the notes, and a click on such a link plays the recording from there. The sound goes on while you write or look at another page: then a line at the top of the page has Pause and the way back to the file. The first person who opens a recording draws its shape in their browser. A file over 200 MB waits for **Draw the sound shape**.
 
+**Cite an interview.** In **Edit metadata**, choose the document type **Interview** and fill in the date and the place of the recording. Link the people with the roles **Interviewee** and **Interviewer**. When no Author is linked, PRKS cites the file under the person interviewed, and the cards show that name. APA and Chicago keep an unpublished interview out of the bibliography: PRKS then shows and copies the citation for the text. In BibTeX the entry is `@misc` with `type = {Interview}`, because BibLaTeX has no type of its own for interviews.
+
+**May I quote this?** takes a short answer in your own words, such as "Only without the name". It stands above the player and in Details. PRKS does not write it into a citation or a BibTeX entry.
+
 ## Processing queue
 
 Use **Upload files** (the up arrow on a phone) or drop PDFs and sound files anywhere on the page. Choose a filename to review it. The eye opens or closes the preview. The disk saves your draft and the trash button removes the queued file. Moving between drafts keeps your edits. **Save draft** leaves a file in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. Select one or more files to show **Import selected**. Save each edited draft before importing a batch.

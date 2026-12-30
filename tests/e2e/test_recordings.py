@@ -12,6 +12,7 @@ import wave
 from tests.e2e.fixtures import seed_playlists_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
+from backend.domain.people import person_commands, role_commands
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -112,6 +113,32 @@ class RecordingTests(unittest.TestCase):
         page.get_by_role("button", name="Delete mark The storm, 2:30").click()
         page.get_by_role("button", name="Undo").click()
         expect(page.get_by_role("button", name="Edit mark The storm, 2:30")).to_be_focused()
+
+    def test_an_interview_is_cited_and_says_what_may_be_quoted(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        work = self.add()
+        library = library_for(self.server)
+        for role, first, last in (("Interviewee", "Marija", "Horvat"), ("Interviewer", "Jana", "Novak")):
+            person = library.run(person_commands.create, {"first_name": first, "last_name": last})
+            library.run(role_commands.add, person, work, role)
+        page.reload()
+        page.locator("[data-prks-role='work-header-doc-type']", has_text="Recording").wait_for()
+        page.locator("#panel-content").get_by_role("button", name="Edit metadata", exact=True).click()
+        page.locator("#meta-doc-type-trigger").click()
+        page.locator('#panel-content .prks-doc-type-menu__option[data-value="interview"]').click()
+        page.locator("#meta-date").fill("03/05/2024")
+        page.locator("#meta-location").fill("Rijeka")
+        page.locator("#meta-quote-permission").fill("Only without the name")
+        page.locator("#save-work-metadata-btn").click()
+        expect(page.locator("[data-sound-permission]")).to_have_text("May I quote this? Only without the name")
+        page.locator("#panel-content").get_by_role("button", name="Close", exact=True).click()
+        page.locator("details:has([data-prks-role='work-citation']) > summary").click()
+        expect(page.locator('[data-prks-role="work-citation-text"]')).to_have_text(
+            "(M. Horvat, personal communication, May 3, 2024)")
+        page.evaluate("() => { prksNavigate('#/recent'); }")
+        expect(page.locator(".project-card--work-card", has_text="Interview")).to_contain_text("Marija Horvat")
 
     def test_the_sound_goes_on_while_the_user_writes_and_looks_around(self):
         from playwright.sync_api import expect

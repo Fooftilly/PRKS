@@ -49,7 +49,7 @@ function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number
     url: `/api/assets/${assetId}/content?v=1`, format: 'mp3', content_type: 'audio/mpeg', byte_size: 48_234_496,
     duration_ms: 3_012_000, bars: Array(100).fill(100), marks: [mark(), mark({ id: 'MK-B', at_ms: 1_120_000, name: 'The Danica' })], ...over,
   } })!
-  return mount(WorkSoundPane, { attachTo: document.body, props: { workId: 'W-1', title: 'Interview', sound, dated: '2026-06-08', place } })
+  return mount(WorkSoundPane, { attachTo: document.body, props: { workId: 'W-1', title: 'Interview', sound, dated: '2026-06-08', permission: '', place } })
 }
 type Pane = ReturnType<typeof show>
 const rows = (pane: Pane) => pane.findAll('.sound-marks__row').map((row) => row.text())
@@ -181,10 +181,17 @@ describe('the page of a recording', () => {
     expect(pane.find('[role="alert"]').exists()).toBe(false)
   })
 
+  it('shows what the people in it allow, and nothing when nobody wrote it', async () => {
+    const pane = show()
+    expect(pane.find('[data-sound-permission]').exists()).toBe(false)
+    await pane.setProps({ permission: 'Only without the name' })
+    expect(pane.get('[data-sound-permission]').text()).toBe('May I quote this? Only without the name')
+  })
+
   it('shows the same marks in two panes', async () => {
     const one = show()
     const sound = one.props('sound')
-    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound, dated: '' } })
+    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound, dated: '', permission: '' } })
     answer = () => json({ status: 'ok' })
     await press(one, 'Delete mark The Danica, 18:40')
     expect(two.findAll('.sound-marks__row')).toHaveLength(1)

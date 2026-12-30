@@ -58,6 +58,7 @@ CslItem = with_config(ConfigDict(extra="forbid"))(TypedDict(
         "author": NotRequired[list[CslName]],
         "editor": NotRequired[list[CslName]],
         "translator": NotRequired[list[CslName]],
+        "interviewer": NotRequired[list[CslName]],
         "issued": NotRequired[CslDate],
         "accessed": NotRequired[CslDate],
         "genre": NotRequired[str],

@@ -1,4 +1,5 @@
 import { workCardCreditText } from '../../components/work-card'
+import { creators } from '../../domain/people-roles'
 import { formatters, t, type LiveText } from '../../i18n'
 import type {
   PeopleIndexAvailability,
@@ -175,16 +176,16 @@ function worksFrom(record: Record<string, unknown>): PersonWorkItem[] {
 /** The credit line of a file card on this person's page: it names other people only. */
 export function personWorkCredit(work: PersonWorkItem, personId: string): string {
   const own = work.people.filter((credit) => credit.personId === personId)
-  const others = (role: string) => work.people
-    .filter((credit) => credit.role === role && credit.personId !== personId && credit.name)
-    .map((credit) => credit.name)
-  if (own.some((credit) => credit.role === 'Author')) {
-    const names = others('Author')
+  const others = (credits: typeof work.people) => credits
+    .filter((credit) => credit.personId !== personId && credit.name).map((credit) => credit.name)
+  const cited = creators(work.people, (credit) => credit.role)
+  if (cited.some((credit) => credit.personId === personId)) {
+    const names = others(cited)
     return names.length ? t('people.detail.coauthors', { names: formatters().list(names) }) : ''
   }
   // Without an author the card names its first editor.
   if (!work.linkedAuthors && !work.authorText && own.some((credit) => credit.role === 'Editor')) {
-    return workCardCreditText({ primary_editor: others('Editor')[0] })
+    return workCardCreditText({ primary_editor: others(work.people.filter((credit) => credit.role === 'Editor'))[0] })
   }
   return workCardCreditText({
     linked_authors: work.linkedAuthors,

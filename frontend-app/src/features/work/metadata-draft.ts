@@ -31,6 +31,7 @@ export const WORK_META_FIELDS = [
   'copy_kind',
   'copy_place',
   'borrowed_until',
+  'quote_permission',
 ] as const
 
 export type WorkMetaField = (typeof WORK_META_FIELDS)[number]
@@ -58,6 +59,7 @@ const PDF_BIB_FIELDS: readonly WorkMetaField[] = [
   'copy_kind',
   'copy_place',
   'borrowed_until',
+  'quote_permission',
 ]
 
 export function blankWorkMetaDraft(): WorkMetaDraft {

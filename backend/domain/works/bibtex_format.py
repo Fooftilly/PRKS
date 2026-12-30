@@ -17,6 +17,7 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional
 
+from backend.domain.people import role_rules
 from backend.domain.works.identifiers import DOI_RE, doi_name
 from backend.domain.works.rules import normalize_doc_type
 
@@ -246,6 +247,12 @@ def _paper_copy(work: dict) -> str:
                                        f"borrowed until {until}" if until else "") if part)
 
 
+def _natural_name(name: str) -> str:
+    """``Family, Given`` as it reads in a sentence."""
+    family, comma, given = name.partition(",")
+    return f"{given.strip()} {family.strip()}" if comma else name
+
+
 def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
                   *, video: bool) -> str:
     """One BibLaTeX entry from a citation record, its credits and the export profile.
@@ -264,12 +271,14 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
     PostgreSQL with no ``source_kind`` at all, so neither may make a Work
     a video here (#690).
     """
-    linked_authors = _biblatex_names_for_role(roles, "Author")
+    creators = role_rules.creators(roles)
+    linked_authors = [name for name in map(_biblatex_role_name, creators) if name]
     editors = _biblatex_names_for_role(roles, "Editor")
     translators = _biblatex_names_for_role(roles, "Translator")
     introductions = _biblatex_names_for_role(roles, "Introduction")
     forewords = _biblatex_names_for_role(roles, "Foreword")
     afterwords = _biblatex_names_for_role(roles, "Afterword")
+    interviewers = _biblatex_names_for_role(roles, "Interviewer")
 
     # The visible Work credit line falls back to Author (text) when no
     # linked Author exists. Preserve that credit in copied citations too.
@@ -289,8 +298,7 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
     # The key follows the first credit the author field shows: an Author
     # row that renders no name is skipped there, so it is skipped here,
     # and with none left both fall back to Author (text).
-    first_author_person = next(
-        (p for p in roles if p["role_type"] == "Author" and _biblatex_role_name(p)), None)
+    first_author_person = next((p for p in creators if _biblatex_role_name(p)), None)
     if first_author_person:
         first_author_last = _biblatex_cite_key_part_from_person(first_author_person) or "Unknown"
     elif text_authors:
@@ -314,6 +322,11 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
             else "misc"
         )
 
+    # BibLaTeX has no entry type and no name field for an interview.
+    interview = entry_type == "interview"
+    if interview:
+        entry_type = "misc"
+
     esc = _bibtex_text
 
     def number(value: Any) -> str:
@@ -330,6 +343,11 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
 
     bibtex = f"@{entry_type}{{{cite_key},\n"
     bibtex += f"  title = {{{esc(work['title'])}}},\n"
+    if interview:
+        bibtex += "  type = {Interview},\n"
+    if interviewers and _export("interviewer"):
+        people = " and ".join(_natural_name(name) for name in interviewers)
+        bibtex += f"  titleaddon = {{{esc('Interview by ' + people)}}},\n"
     if author_names and _export("author"):
         if corporate_credit:
             author_value = "{" + esc(text_credit) + "}"  # BibLaTeX corporate name

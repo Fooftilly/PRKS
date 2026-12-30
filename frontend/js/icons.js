@@ -67,6 +67,8 @@
         Introduction: 'bookMarked',
         Foreword: 'bookOpen',
         Afterword: 'book',
+        Interviewee: 'mic',
+        Interviewer: 'messagesSquare',
         Mentioned: 'user',
     };
 

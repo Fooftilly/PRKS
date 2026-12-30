@@ -57,6 +57,8 @@ CREATE TABLE prks.works (
   copy_kind      text NOT NULL DEFAULT '' CHECK (copy_kind IN ('', 'paper')),
   copy_place     text NOT NULL DEFAULT '' CHECK (char_length(copy_place) <= 200),
   borrowed_until text NOT NULL DEFAULT '' CHECK (borrowed_until ~ '^(\d{4}-\d{2}-\d{2})?$'),
+  -- "May I quote this?": what the people recorded allow, in the user's words.
+  quote_permission text NOT NULL DEFAULT '' CHECK (char_length(quote_permission) <= 300),
   last_opened_at timestamptz,              -- a max-register (MARK_WORK_OPENED)
   primary_manifestation_id  text NOT NULL, -- deferred FK below
   citation_manifestation_id text,          -- NULL = cite the primary; deferred FK below

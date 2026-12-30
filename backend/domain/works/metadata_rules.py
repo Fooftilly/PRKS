@@ -126,7 +126,7 @@ WORK_STATUS_SET = frozenset(WORK_STATUSES)
 DOC_TYPES = (
     "article", "book", "booklet", "inbook", "incollection", "inproceedings",
     "proceedings", "manual", "mastersthesis", "phdthesis", "techreport",
-    "unpublished", "misc", "online",
+    "unpublished", "misc", "online", "audio", "interview",
 )
 DOC_TYPE_SET = frozenset(DOC_TYPES)
 DEFAULT_DOC_TYPE = "misc"
@@ -190,6 +190,7 @@ SYNCED_FIELDS = {
     "copy_place": paper.MAX_PLACE,
     # Validated by its codec, like `thumb_page`.
     "borrowed_until": None,
+    "quote_permission": 300,
 }
 
 

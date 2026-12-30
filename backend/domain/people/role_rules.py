@@ -39,13 +39,13 @@ SCOPE_TYPE = "work-person-role"
 # The role vocabulary, shared with the client.
 #
 # `POST /api/roles` accepted any non-empty string, while the link picker has
-# only ever offered these eight. A durable operation cannot be that loose: an
+# only ever offered these. A durable operation cannot be that loose: an
 # envelope is replayed exactly, so a typo'd role would be stored forever and
 # would match no filter, no icon and no BibTeX mapping. Formalized here rather
 # than normalized -- silently turning an unknown role into "Author" would
 # assert a relationship the user never described.
 ROLE_TYPES = ("Author", "Editor", "Reviewer", "Mentioned", "Translator",
-              "Introduction", "Foreword", "Afterword")
+              "Introduction", "Foreword", "Afterword", "Interviewee", "Interviewer")
 ROLE_TYPE_SET = frozenset(ROLE_TYPES)
 
 # People-navigation / Processing / bibliographic picker subset. `Mentioned` is
@@ -61,6 +61,13 @@ PEOPLE_ROLE_TYPE_SET = frozenset(PEOPLE_ROLE_TYPES)
 # and small enough that a terminal result carrying two of them still fits the
 # client's 2 KiB durable bound without truncation.
 MAX_CREDIT_NAME_BYTES = 500
+
+
+def creators(credits):
+    """Whom a Work is cited under: its Authors, else the people interviewed."""
+    rows = list(credits)
+    return ([row for row in rows if row["role_type"] == "Author"]
+            or [row for row in rows if row["role_type"] == "Interviewee"])
 
 
 def scope_key(work_id, person_id, role_type):

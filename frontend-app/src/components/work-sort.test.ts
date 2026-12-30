@@ -32,6 +32,13 @@ describe('the order of a file list', () => {
     expect(sortWorks(works, sort).map((work) => work.id)).toEqual(ids)
   })
 
+  it('orders an interview without an author by the person interviewed', async () => {
+    const { sortWorks } = await modules()
+    const talk = { id: 'W4', title: 'Talk', linked_people: [
+      { role_type: 'Interviewer', first_name: 'Ivo', last_name: 'Zec' }, { role_type: 'Interviewee', first_name: 'Eva', last_name: 'Dvorak' }] }
+    expect(sortWorks([...works, talk], { field: 'author', descending: false }).map((work) => work.id)).toEqual(['W2', 'W3', 'W4', 'W1'])
+  })
+
   it('puts files of the same moment in the order of the server: by id alone', async () => {
     const { sortWorks } = await modules()
     const same = [{ id: 'W2', title: 'A', created_at: '2026-01-01' }, { id: 'W1', title: 'B', created_at: '2026-01-01' }]

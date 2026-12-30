@@ -117,6 +117,13 @@ describe('the credit line of a file on a person page', () => {
     expect(credit([by('P1', 'Editor', 'Ada Lovelace'), by('P1', 'Author', 'Ada Lovelace')])).toBe('')
   })
 
+  it('takes the people interviewed for the authors when there is no author', () => {
+    const horvat = by('P1', 'Interviewee', 'Marija Horvat')
+    expect(credit([horvat, by('P2', 'Interviewer', 'Jana Novak')])).toBe('')
+    expect(credit([horvat, by('P2', 'Interviewee', 'Ivo Horvat')])).toBe('with Ivo Horvat')
+    expect(credit([horvat, babbage], { linked_authors: 'Babbage, Jr., Charles' })).toBe('Author: Babbage, Jr., Charles')
+  })
+
   it('keeps the author line when the person has another role', () => {
     expect(credit([by('P1', 'Translator', 'Ada Lovelace'), babbage], { linked_authors: 'Babbage, Jr., Charles' })).toBe('Author: Babbage, Jr., Charles')
     expect(credit([by('P1', 'Editor', 'Ada Lovelace')], { author_text: 'Luigi Menabrea' })).toBe('Author: Luigi Menabrea')

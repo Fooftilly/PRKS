@@ -11,7 +11,7 @@ column; here a field belongs to the row that owns it:
 
 - the Work: ``title``, ``status``, ``abstract``, ``author_text``,
   ``hide_pdf_link_annotations``, ``citation_style``, ``copy_kind``, ``copy_place``,
-  ``borrowed_until``;
+  ``borrowed_until``, ``quote_permission``;
 - the primary Manifestation: the bibliographic fields, ``urldate`` and
   ``source_url`` (a PDF's provenance, its citation URL);
 - the primary Asset: ``thumb_page``, ``thumb_url`` and ``source_mime``.
@@ -42,7 +42,7 @@ SCOPE_TYPE = "work-field"
 
 _WORK_COLUMNS: tuple[LiteralString, ...] = (
     "title", "status", "abstract", "author_text", "hide_pdf_link_annotations", "citation_style",
-    "copy_kind", "copy_place", "borrowed_until",
+    "copy_kind", "copy_place", "borrowed_until", "quote_permission",
 )
 _MANIFESTATION_COLUMNS: tuple[LiteralString, ...] = (
     "doc_type", "year", "published_date", "edition", "publisher", "location", "journal",
@@ -82,7 +82,7 @@ _SET_ASSET: dict[str, LiteralString] = {
 
 _TARGET_SQL: LiteralString = """
 SELECT w.id, w.title, w.status, w.abstract, w.author_text, w.hide_pdf_link_annotations,
-       w.citation_style, w.copy_kind, w.copy_place, w.borrowed_until, m.id AS manifestation_id, m.doc_type, m.year, m.published_date, m.edition, m.publisher,
+       w.citation_style, w.copy_kind, w.copy_place, w.borrowed_until, w.quote_permission, m.id AS manifestation_id, m.doc_type, m.year, m.published_date, m.edition, m.publisher,
        m.location, m.journal, m.volume, m.issue, m.pages, m.isbn, m.doi, m.urldate, m.url,
        a.id AS asset_id, a.kind AS asset_kind, a.url AS stream_url, a.provider, a.provider_id,
        a.thumb_page, a.thumb_url, a.media_type

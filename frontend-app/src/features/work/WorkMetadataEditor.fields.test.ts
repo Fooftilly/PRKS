@@ -13,7 +13,7 @@ function group(fields: readonly string[], disabled: string): WorkMetadataGroupCh
   }
 }
 
-const onPaper = () => ({ ...blankWorkMetaDraft(), copy_kind: 'paper' })
+const onPaper = () => ({ ...blankWorkMetaDraft(), copy_kind: 'paper', quote_permission: 'Yes' })
 
 vi.mock('../../api/copy-places', () => ({ readCopyPlaces: async () => [] }))
 
@@ -48,6 +48,28 @@ describe('WorkMetadataEditor field inputs', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+
+  it('asks of a recording what a recording has, and keeps a filled field in view', async () => {
+    const chrome: WorkMetadataChrome = { fieldError: null, groups: { bib: group(['quote_permission'], '') } }
+    const draft = { ...blankWorkMetaDraft(), doc_type: 'audio' }
+    const wrapper = mount(WorkMetadataEditor, { props: { workId: 'W-1', sourceKind: 'audio', draft, chrome } })
+    const has = (id: string) => wrapper.find(`#${id}`).exists()
+    expect(wrapper.get('label[for="meta-date"]').text()).toBe('Date of the recording')
+    expect(wrapper.get('label[for="meta-location"]').text()).toBe('Place of the recording')
+    expect(wrapper.get('.work-publication').attributes('open')).toBeDefined()
+    expect(['meta-edition', 'meta-pages', 'meta-isbn', 'meta-thumb-page', 'meta-copy-kind'].filter(has)).toEqual([])
+    await wrapper.get('#meta-quote-permission').setValue('Ask first')
+    expect(wrapper.emitted('updateField')).toEqual([['quote_permission', 'Ask first']])
+    await wrapper.setProps({ draft: { ...draft, isbn: '9780199279463' } })
+    expect(has('meta-isbn')).toBe(true)
+    wrapper.unmount()
+
+    const pdf = mount(WorkMetadataEditor, { props: { workId: 'W-1', sourceKind: 'pdf', draft: { ...draft, doc_type: 'book' }, chrome } })
+    expect(pdf.find('#meta-quote-permission').exists()).toBe(false)
+    await pdf.setProps({ draft: { ...draft, doc_type: 'interview' } })
+    expect(pdf.find('#meta-quote-permission').exists()).toBe(true)
+    pdf.unmount()
   })
 
   it('jumps between decisions in panel order and pairs each value with the right operation', async () => {

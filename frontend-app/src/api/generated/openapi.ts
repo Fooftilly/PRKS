@@ -4462,6 +4462,8 @@ export interface components {
             editor: boolean;
             /** Foreword */
             foreword: boolean;
+            /** Interviewer */
+            interviewer: boolean;
             /** Introduction */
             introduction: boolean;
             /** Isbn */
@@ -4503,6 +4505,8 @@ export interface components {
             editor?: boolean;
             /** Foreword */
             foreword?: boolean;
+            /** Interviewer */
+            interviewer?: boolean;
             /** Introduction */
             introduction?: boolean;
             /** Isbn */
@@ -4982,6 +4986,8 @@ export interface components {
             genre?: string;
             /** Id */
             id: string;
+            /** Interviewer */
+            interviewer?: components["schemas"]["CslName"][];
             /** Isbn */
             ISBN?: string;
             /** Issue */
@@ -7601,6 +7607,8 @@ export interface components {
             published_date: string | null;
             /** Publisher */
             publisher: string | null;
+            /** Quote Permission */
+            quote_permission: string;
             /** Role Type */
             role_type: string;
             /** Source Kind */
@@ -9780,9 +9788,9 @@ export interface components {
             order_index: number;
             /**
              * Role Type
-             * @constant
+             * @enum {string}
              */
-            role_type: "Author";
+            role_type: "Author" | "Interviewee";
         };
         /** @description A citation; every entry names ``manifestation_id`` (a Version or null), or none does. */
         SourceInput: {
@@ -10592,6 +10600,11 @@ export interface components {
             published_date: string | null;
             /** Publisher */
             publisher: string | null;
+            /**
+             * Quote Permission
+             * @description What the people recorded allow; empty when not said.
+             */
+            quote_permission: string;
             /** @description Where the signed-in user stopped in the PDF or recording. Null when they opened no page yet, or without a stored file. */
             reading_place: components["schemas"]["ReadingPlace"] | null;
             /** @description The sound file of the Work, or null. */
@@ -10706,7 +10719,7 @@ export interface components {
              * Choices
              * @description The decisions the merge needs an answer for.
              */
-            choices: ("folder" | "playlist" | "status" | "author_text" | "note:research" | "note:private")[];
+            choices: ("folder" | "playlist" | "status" | "author_text" | "quote_permission" | "note:research" | "note:private")[];
             citations: components["schemas"]["MergeCitations"];
             /** Declined Duplicates */
             declined_duplicates: number;
@@ -10720,6 +10733,7 @@ export interface components {
             /** Plan Token */
             plan_token: string;
             playlist: components["schemas"]["MergePlaces"];
+            quote_permission: components["schemas"]["MergeSides"];
             roles: components["schemas"]["MergeRoles"];
             source: components["schemas"]["MergeWorkRef"];
             status: components["schemas"]["MergeSides"];
@@ -10785,6 +10799,7 @@ export interface components {
             pages: components["schemas"]["MetadataFieldValue"];
             published_date: components["schemas"]["MetadataFieldValue"];
             publisher: components["schemas"]["MetadataFieldValue"];
+            quote_permission: components["schemas"]["MetadataFieldValue"];
             status: components["schemas"]["MetadataFieldValue"];
             thumb_page: components["schemas"]["MetadataFieldValue"];
             volume: components["schemas"]["MetadataFieldValue"];
@@ -10880,6 +10895,11 @@ export interface components {
             published_date?: string | null;
             /** Publisher */
             publisher?: string | null;
+            /**
+             * Quote Permission
+             * @description What the people recorded allow: at most 300 characters.
+             */
+            quote_permission?: string;
             /** Source Mime */
             source_mime?: string | null;
             /**

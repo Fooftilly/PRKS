@@ -17,6 +17,7 @@ PRKS_BIBTEX_EXPORT_FIELD_IDS: Tuple[str, ...] = (
     "introduction",
     "foreword",
     "afterword",
+    "interviewer",
     "year",
     "publisher",
     "location",

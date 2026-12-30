@@ -22,6 +22,8 @@ const PEOPLE_SHORTCUT_LABEL: Record<PeopleRole, PlainMessageKey> = {
   Introduction: 'shell.nav.roleShortcut.introduction',
   Foreword: 'shell.nav.roleShortcut.foreword',
   Afterword: 'shell.nav.roleShortcut.afterword',
+  Interviewee: 'shell.nav.roleShortcut.interviewee',
+  Interviewer: 'shell.nav.roleShortcut.interviewer',
 }
 
 export const RECENT_LINK: NavLinkItem = { href: '#/recent', labelKey: 'shell.nav.recent', icon: 'clock' }

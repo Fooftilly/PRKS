@@ -40,6 +40,7 @@ describe('Work-card helpers', () => {
     // A linked Author, then the typed author, then a linked Editor.
     const credits = { linked_authors: 'Linked', author_text: 'Typed', primary_editor: 'Editor' }
     expect(workCardCreditText(credits)).toBe('Author: Linked')
+    expect(workCardCreditText({ ...credits, doc_type: 'interview' })).toBe('Linked')
     expect(workCardCreditText({ ...credits, linked_authors: '' })).toBe('Author: Typed')
     expect(workCardCreditText({ ...credits, linked_authors: '', author_text: '' })).toBe('Editor: Editor')
     expect(workCardYearPlain(work)).toBe('1972')

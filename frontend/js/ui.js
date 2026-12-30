@@ -4665,6 +4665,7 @@ function prksWorkMetaDraftFromWork(rawWork) {
         copy_kind: work.copy_kind || '', copy_place: work.copy_place || '',
         borrowed_until: (typeof prksWorkFieldToDisplay === 'function'
             ? prksWorkFieldToDisplay('borrowed_until', work.borrowed_until) : work.borrowed_until) || '',
+        quote_permission: work.quote_permission || '',
     };
 }
 
@@ -4792,6 +4793,7 @@ function prksCaptureWorkMetaDraft(ownerCtx) {
         pages: 'meta-pages', isbn: 'meta-isbn', doi: 'meta-doi', source_url: 'meta-source-url',
         abstract: 'meta-abstract', thumb_page: 'meta-thumb-page', author_text: 'meta-author-text',
         copy_place: 'meta-copy-place', borrowed_until: 'meta-borrowed-until',
+        quote_permission: 'meta-quote-permission',
     };
     Object.keys(fields).forEach((key) => {
         const el = panel.querySelector('#' + fields[key]);

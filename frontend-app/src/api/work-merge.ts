@@ -91,6 +91,7 @@ export interface WorkMergePreview {
   notes: Record<string, Record<MergeSide, MergeNoteSide>>
   status: Record<MergeSide, string>
   author_text: Record<MergeSide, string>
+  quote_permission: Record<MergeSide, string>
   declined_duplicates: number
   imported_items: number
 }
@@ -269,6 +270,7 @@ export function parseWorkMergePreview(payload: unknown): WorkMergePreview {
     })])),
     status: sides(body.status, (entry) => text(entry, PREVIEW_ERROR)),
     author_text: sides(body.author_text, (entry) => text(entry, PREVIEW_ERROR)),
+    quote_permission: sides(body.quote_permission, (entry) => text(entry, PREVIEW_ERROR)),
     declined_duplicates: count(body.declined_duplicates, PREVIEW_ERROR),
     imported_items: count(body.imported_items, PREVIEW_ERROR),
   }

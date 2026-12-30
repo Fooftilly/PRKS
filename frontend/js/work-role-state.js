@@ -19,7 +19,8 @@
     /* Mirrors `backend/domain/people/role_rules.ROLE_TYPES`. Pinned by
      * tests/test_frontend_sync_records.py. */
     const ROLE_TYPES = Object.freeze(['Author', 'Editor', 'Reviewer', 'Mentioned',
-        'Translator', 'Introduction', 'Foreword', 'Afterword']);
+        'Translator', 'Introduction', 'Foreword', 'Afterword',
+        'Interviewee', 'Interviewer']);
     const ROLE_TYPE_SET = new Set(ROLE_TYPES);
     const MAX_CREDIT_NAME_BYTES = 500;
     const OPERATIONS = Object.freeze(['ADD_WORK_PERSON_ROLE', 'REMOVE_WORK_PERSON_ROLE',
@@ -170,8 +171,9 @@
      * comma-joined form cannot be edited safely in any case.
      */
     function flattenedCredit(links) {
-        const authors = links.filter(l => l && l.role_type === 'Author');
-        const editors = links.filter(l => l && l.role_type === 'Editor');
+        const inRole = role => links.filter(l => l && l.role_type === role);
+        const authors = inRole('Author').length ? inRole('Author') : inRole('Interviewee');
+        const editors = inRole('Editor');
         const name = l => String(l.display_name || '').trim();
         return {
             linked_authors: authors.map(name).filter(Boolean).join(', '),

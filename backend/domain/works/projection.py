@@ -52,6 +52,7 @@ from __future__ import annotations
 from typing import Any, LiteralString, Mapping, Optional
 
 from backend.domain.objects.content_url import asset_content_url
+from backend.domain.people import role_rules
 
 # The key lists of the Work JSON the clients read (SQLite's representation).
 WORK_SUMMARY_COLUMNS: tuple[str, ...] = (
@@ -80,7 +81,7 @@ WORK_DETAIL_COLUMNS: tuple[str, ...] = (
     "source_kind", "source_url", "source_mime", "thumb_url", "provider", "provider_id",
     "urldate", "thumb_page", "author_text", "year", "publisher", "location", "edition",
     "journal", "volume", "issue", "pages", "isbn", "doi", "doc_type", "private_notes",
-    "hide_pdf_link_annotations", "citation_style", "copy_kind", "copy_place", "borrowed_until",
+    "hide_pdf_link_annotations", "citation_style", "copy_kind", "copy_place", "borrowed_until", "quote_permission",
     "canonical_annotation_set_revision",
     "materialized_pdf_annotation_revision", "last_opened_at", "created_at", "updated_at",
     "primary_manifestation_id",
@@ -110,7 +111,7 @@ SELECT
   w.status,
   w.author_text,
   w.hide_pdf_link_annotations,
-  w.citation_style, w.copy_kind, w.copy_place, w.borrowed_until,
+  w.citation_style, w.copy_kind, w.copy_place, w.borrowed_until, w.quote_permission,
   to_char(w.last_opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.MS') AS last_opened_at,
   to_char(w.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
   to_char(w.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at,
@@ -235,6 +236,7 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         "copy_kind": row["copy_kind"],
         "copy_place": row["copy_place"],
         "borrowed_until": row["borrowed_until"],
+        "quote_permission": row["quote_permission"],
         "last_opened_at": row["last_opened_at"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
@@ -284,7 +286,7 @@ def _credits(core: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 def _person_extras(core: Mapping[str, Any]) -> dict[str, Any]:
     """The summary's people columns, from ``credits(primary M)`` in role order."""
     credits = _credits(core)
-    authors = [display_name(c) for c in credits if c["role_type"] == "Author"]
+    authors = [display_name(c) for c in role_rules.creators(credits)]
     editors = [display_name(c) for c in credits if c["role_type"] == "Editor"]
     return {
         "primary_author": authors[0] if authors else None,

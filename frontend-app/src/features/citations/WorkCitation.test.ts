@@ -41,6 +41,34 @@ afterEach(() => {
 })
 
 describe('WorkCitation', () => {
+  it('says when the style cites the work only in the text', async () => {
+    formatCitations.mockResolvedValueOnce({ html: '', text: '', entries: [
+      { html: '(Horvat)', text: '(Horvat)', runs: [{ text: '(Horvat)', italic: false }], inText: true } as never,
+    ] })
+    const wrapper = mount(WorkCitation, { props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
+    await flushPromises()
+    expect(wrapper.get('[data-prks-role="work-citation-in-text"]').text()).toContain('only in the text')
+    await wrapper.setProps({ revision: 'r2' })
+    await flushPromises()
+    expect(wrapper.find('[data-prks-role="work-citation-in-text"]').exists()).toBe(false)
+  })
+
+  it('cites again when PRKS has saved an edit that was still on its way', async () => {
+    let tell: (event: unknown) => void = () => {}
+    const stop = vi.fn()
+    vi.stubGlobal('prksSync', { subscribe: (listener: typeof tell) => { tell = listener; return stop } })
+    const wrapper = mount(WorkCitation, { props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
+    await flushPromises()
+    tell({ acknowledged: {}, operation: 'ADD_FOLDER_ITEM' })
+    await flushPromises()
+    expect(formatCitations).toHaveBeenCalledTimes(1)
+    tell({ relayed: { acknowledged: {}, operation: 'SET_WORK_METADATA_FIELD' } })
+    await flushPromises()
+    expect(formatCitations).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+    expect(stop).toHaveBeenCalled()
+  })
+
   it('offers a direct retry instead of copying a stale citation after a failed refresh', async () => {
     const wrapper = mount(WorkCitation, { attachTo: document.body, props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
     await flushPromises()

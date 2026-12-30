@@ -36,6 +36,7 @@ export function previewPayload(overrides: Record<string, unknown> = {}): Record<
     },
     status: { source: 'Not Started', target: 'Not Started' },
     author_text: { source: '', target: '' },
+    quote_permission: { source: '', target: '' },
     declined_duplicates: 0,
     imported_items: 0,
     ...overrides,

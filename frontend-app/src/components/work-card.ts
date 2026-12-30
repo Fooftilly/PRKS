@@ -72,12 +72,15 @@ export function workCreditName(work: PrksWorkCardWork): string {
   return names.map((name) => (name == null ? '' : String(name).trim())).find(Boolean) ?? ''
 }
 
-/** Linked Author(s), else author_text, else linked Editor. Never HTML. */
+/**
+ * Linked Author(s), else author_text, else linked Editor. Never HTML.
+ * An interview shows the bare name: a row does not say if it is the Author's or the Interviewee's.
+ */
 export function workCardCreditText(work: PrksWorkCardWork | null | undefined): string {
   if (!work) return ''
   let name = work.linked_authors != null ? String(work.linked_authors).trim() : ''
   if (!name && work.primary_author != null) name = String(work.primary_author).trim()
-  if (name) return t('components.workCard.author', { name })
+  if (name) return work.doc_type === 'interview' ? name : t('components.workCard.author', { name })
   if (work.author_text != null) {
     const at = String(work.author_text).trim()
     if (at) return t('components.workCard.author', { name: at })

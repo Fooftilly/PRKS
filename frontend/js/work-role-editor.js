@@ -220,6 +220,7 @@
         const panel = panelOf();
         if (!panel) return;
 
+        // The list of the view mode belongs to Vue, whose removal fails when somebody else replaced the rows.
         const host = panel.querySelector('.work-linked-persons-by-role');
         const effective = root.prksEffectiveWorkDetailRoles(ctx.getEntity('work'));
         /* View mode publishes through the owned read. Tags and other modes
@@ -228,7 +229,7 @@
         const refreshed = !state.editable && owns(ctx, state) &&
             typeof root.prksRefreshOwnedWorkPanelRead === 'function' &&
             root.prksRefreshOwnedWorkPanelRead(ctx, ctx.getEntity('work')) === true;
-        if (!refreshed && host && typeof root.buildWorkLinkedPersonsHtml === 'function') {
+        if (!refreshed && host && host.getAttribute('data-prks-role') !== 'work-people-read' && typeof root.buildWorkLinkedPersonsHtml === 'function') {
             const html = root.buildWorkLinkedPersonsHtml(effective, { editable: state.editable });
             if (host.innerHTML !== html) host.innerHTML = html;
         }

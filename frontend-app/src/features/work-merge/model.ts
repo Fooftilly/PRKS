@@ -107,6 +107,9 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
     if (name === 'author_text') {
       return { name, label: t('workMerge.label.authorText'), options: sides(preview.author_text.source, preview.author_text.target) }
     }
+    if (name === 'quote_permission') {
+      return { name, label: t('fieldLabel.work.quotePermission'), options: sides(preview.quote_permission.source, preview.quote_permission.target) }
+    }
     const kind = name.startsWith('note:') ? name.slice(5) : name
     const note = preview.notes[kind]
     // The server counts code points, so the excerpt is measured the same way.

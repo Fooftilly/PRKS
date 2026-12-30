@@ -22,6 +22,7 @@ const props = defineProps<{
   title: string
   sound: WorkSound
   dated: string
+  permission: string
   /** Where a followed link starts the recording. */
   place?: SourcePlace | null
 }>()
@@ -112,6 +113,9 @@ onBeforeUnmount(() => end.abort())
   <div ref="pane" class="work-pdf-pane work-video-pane work-sound-pane">
     <div class="work-sound">
       <p class="work-sound__facts"><PrksIcon name="music" size="nav" /><span>{{ facts }}</span></p>
+      <p v-if="permission" class="work-sound__permission" data-sound-permission>
+        <PrksIcon name="quote" size="nav" /><span><strong>{{ t('fieldLabel.work.quotePermission') }}</strong> {{ permission }}</span>
+      </p>
       <SoundShape :bars="recording.bars" :length="length" :time="time" :marks="recording.marks" @seek="go" @toggle="playOrPause" />
       <p v-if="reading" class="meta-row" role="status">{{ t('sound.reading') }}</p>
       <p v-else-if="!recording.bars && !readOnly" class="meta-row work-sound__draw" data-prks-edit>
@@ -160,6 +164,8 @@ onBeforeUnmount(() => end.abort())
 }
 .work-sound p { margin: 0; }
 .work-sound__facts { display: flex; align-items: center; gap: var(--space-sm); color: var(--text-secondary); font-size: var(--text-sm); }
+.work-sound__permission { display: flex; align-items: flex-start; gap: var(--space-sm); overflow-wrap: anywhere; }
+.work-sound__permission strong { font-weight: var(--weight-semibold); }
 .work-sound__controls, .work-sound__edit { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
 .work-sound__edit { margin-inline-start: auto; }
 .work-sound__play { min-width: 64px; }

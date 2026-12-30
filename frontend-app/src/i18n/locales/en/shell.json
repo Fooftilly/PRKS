@@ -46,7 +46,9 @@
       "translator": "Translators",
       "introduction": "Introduction writers",
       "foreword": "Foreword writers",
-      "afterword": "Afterword writers"
+      "afterword": "Afterword writers",
+      "interviewee": "Interviewees",
+      "interviewer": "Interviewers"
     }
   },
   "account": {

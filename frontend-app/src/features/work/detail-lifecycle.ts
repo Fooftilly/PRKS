@@ -96,6 +96,7 @@ function headerOf(work: Record<string, unknown>, inferredKind: string) {
       docType: String(work.doc_type ?? ''),
       relSummaryParts: relSummaryParts(work, described),
       dated: String(work.published_date || work.year || ''),
+      permission: String(work.quote_permission || ''),
       paper: paperCopyLine(work),
       webPage: safeHttpUrl(String(work.source_url ?? '').trim()),
     },

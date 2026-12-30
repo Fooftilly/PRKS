@@ -24,7 +24,7 @@ interface CiteprocSys {
 interface CiteprocEngine {
   setOutputFormat(format: 'html' | 'text'): void
   updateItems(ids: string[]): void
-  makeBibliography(): [unknown, string[]] | false
+  makeBibliography(): [{ readonly bibliography_errors: readonly { readonly itemID: string }[] }, string[]] | false
   rebuildProcessorState(citations: CiteprocCitation[], mode: 'html', uncited: string[]): [string, number, string][]
   readonly opt: { readonly xclass?: string }
 }
@@ -50,6 +50,8 @@ export interface CitationEntry {
   readonly html: string
   readonly text: string
   readonly runs: readonly CitationRun[]
+  /** The style gives the work no bibliography entry, so this is its citation in the text. */
+  readonly inText?: boolean
 }
 
 export interface FormattedBibliography {
@@ -206,20 +208,30 @@ export function formatBibliography(items: readonly CslItem[], resources: Citatio
   if (!items.length) return { entries: [], html: '', text: '' }
   const sys = sysOf(items, resources)
   const ids = items.map((item) => item.id)
+  const unlisted = new Set<string>()
   const render = (format: 'html' | 'text'): string[] => {
     const engine = new resources.csl.Engine(sys, resources.style, LOCALE)
     engine.setOutputFormat(format)
     engine.updateItems(ids)
     const result = engine.makeBibliography()
+    if (result) for (const { itemID } of result[0].bibliography_errors) unlisted.add(itemID)
     return result ? result[1] : []
   }
   const html = render('html')
   const text = render('text')
-  const entries = html.map((entry, index) => ({
+  const entries: CitationEntry[] = html.map((entry, index) => ({
     html: entry.trim(),
     text: (text[index] ?? '').trim(),
     runs: entryRuns(entry),
   }))
+  // APA and Chicago list an unpublished interview nowhere but in the text.
+  for (const item of items) {
+    if (!unlisted.has(item.id)) continue
+    const cited = citationsInText([item], resources)
+    const [citation] = cited.format([{ id: item.id, note: cited.inNotes ? 1 : 0 }], []).citations
+    const runs = entryRuns(citation)
+    entries.push({ html: citation, text: runs.map((run) => run.text).join(''), runs, inText: true })
+  }
   return {
     entries,
     html: entries.map((entry) => entry.html).join('\n'),

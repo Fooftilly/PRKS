@@ -232,6 +232,15 @@ class CitationTests(ResearchTestCase):
         self.assertEqual([author["id"] for author in require(argument_commands.detail(self.db, self.ctx, a))["sources"][0]["authors"]],
                          [ada])
 
+    def test_a_citation_credits_the_people_interviewed_only_without_an_author(self) -> None:
+        work = works_fixtures.add_work(self.db, self.ctx, self.storage, "W")
+        ada, bea, cid = (people_fixtures.add_person(self.db, self.ctx, *name) for name in (("Ada", "A"), ("Bea", "B"), ("Cid", "C")))
+        a = self.argument("A", sources=[source(work)])
+        for person, role, credited in ((bea, "Interviewer", []), (ada, "Interviewee", [ada]), (cid, "Author", [cid])):
+            role_commands.add(self.db, self.ctx, person, work, role)
+            sources = require(argument_commands.detail(self.db, self.ctx, a))["sources"]
+            self.assertEqual([author["id"] for author in sources[0]["authors"]], credited, role)
+
     def test_a_pinpoint_pins_the_only_version_and_a_bare_entry_cites_the_work(self) -> None:
         work = works_fixtures.add_work(self.db, self.ctx, self.storage, "W")
         a = self.argument("A", sources=[source(work, "12")])
