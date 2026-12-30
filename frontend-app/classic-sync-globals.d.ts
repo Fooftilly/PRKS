@@ -26,6 +26,7 @@ declare var prksSharedResponseStart: ((response: unknown) => unknown) | undefine
 declare var prksIsRecentIndexShape: ((value: unknown) => value is PrksRow[]) | undefined
 declare var prksMergeCreatedPerson: ((rows: unknown, ack: PrksPersonAck) => PrksRow[] | null) | undefined
 declare var prksIsPeopleIndexShape: ((value: unknown) => value is PrksRow[]) | undefined
+declare var prksWithPersonField: (person: PrksRow, field: string, value: string) => PrksRow
 declare var prksIsPersonShape: ((value: unknown, personId: string) => boolean) | undefined
 declare var prksPersonFieldRevisions: ((person: unknown) => Record<string, number> | null) | undefined
 declare var prksApplyPlaylistOrder: ((items: unknown, workIds: readonly unknown[]) => PrksRow[]) | undefined
@@ -61,6 +62,13 @@ declare var PRKS_PROJECT_INDEX_KIND: string | undefined
 declare var PRKS_PROJECT_INDEX_ID: string | undefined
 declare var prksProjectReferenceChanges: readonly string[] | undefined
 declare var prksProjectGraphChanges: readonly string[] | undefined
+/** `note-state.js`. */
+declare var prksNoteFromOperation: ((op: unknown) => PrksRow | null) | undefined
+declare var prksNoteSummary: (note: PrksRow) => PrksRow
+declare var prksSortNotes: (rows: readonly PrksRow[]) => PrksRow[]
+declare var prksNoteChange:
+  ((op: unknown) => { field: 'title' | 'text'; value: string; row: { title?: string; excerpt?: string; updated_at: string } } | null)
+  | undefined
 declare var prksChangesProjectLinkTargets: ((op: object) => boolean) | undefined
 declare var prksChangesProjectGraphTargets: ((op: object) => boolean) | undefined
 declare var prksChangesLinkedProjectQuestions: ((op: object) => boolean) | undefined

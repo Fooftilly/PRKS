@@ -474,7 +474,7 @@ export class ProcessingQueue {
     if (!done) return
     this.depart({ id, before: this.after(id), count: 1, title: done.title, workId: done.workId })
     this.drop(id)
-    this.state.imported = [...this.state.imported, this.importedAs(id, done.title, done.workId)]
+    this.state.imported = [...this.state.imported, this.importedAs(id, done.title, done.workId, this.state.imported)]
     this.count()
   }
 
@@ -483,11 +483,22 @@ export class ProcessingQueue {
     this.alike.set(id, works)
   }
 
-  private importedAs(itemId: string, title: string, workId: string): ProcessingImported {
+  /** The files with the same bytes that waited beside this one and were imported before it. */
+  private sameImported(itemId: string, imported: readonly ProcessingImported[]): AlikeWork[] {
+    const same = new Set(this.state.uploads.flatMap(({ itemId: id, duplicates }) => {
+      const others = duplicates?.items.map(item => item.id) ?? []
+      if (id === itemId) return others
+      return id && others.includes(itemId) ? [id] : []
+    }))
+    return imported.filter(done => same.has(done.itemId))
+      .map((done): AlikeWork => ({ id: done.workId, title: done.title, author: '', year: '', folder: null, match: 'file' }))
+  }
+
+  private importedAs(itemId: string, title: string, workId: string, imported: readonly ProcessingImported[]): ProcessingImported {
     // A card that was never open has not looked, but its upload named the files with the same bytes.
     const same = this.state.uploads.filter(note => note.itemId === itemId).flatMap(note => note.duplicates?.works ?? [])
       .map(({ id, title }): AlikeWork => ({ id, title, author: '', year: '', folder: null, match: 'file' }))
-    rememberAlike(workId, [...new Map([...same, ...this.alike.get(itemId) ?? []].map(work => [work.id, work])).values()])
+    rememberAlike(workId, [...new Map([...same, ...this.sameImported(itemId, imported), ...this.alike.get(itemId) ?? []].map(work => [work.id, work])).values()])
     this.alike.delete(itemId)
     return { itemId, title, workId }
   }
@@ -555,7 +566,7 @@ export class ProcessingQueue {
     for (const result of results) {
       if (result.ok && result.work_id) {
         this.drop(result.item_id)
-        imported.push(this.importedAs(result.item_id, result.title ?? '', result.work_id))
+        imported.push(this.importedAs(result.item_id, result.title ?? '', result.work_id, [...this.state.imported, ...imported]))
         continue
       }
       if (result.item) this.place(result.item)

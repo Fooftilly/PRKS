@@ -38,9 +38,9 @@ function mulberry32(seed) {
     };
 }
 
-function layout(title, tabId) {
+function layout(title, tabId, route) {
     const tab = tabId || 'tab-1';
-    return { tabs: [{ id: tab, route: '#/people', title: title }], mainTabId: tab, secondaryTree: null, mode: 'stacked', mainSplitRatio: 0.58 };
+    return { tabs: [{ id: tab, route: route || '#/people', title: title }], mainTabId: tab, secondaryTree: null, mode: 'stacked', mainSplitRatio: 0.58 };
 }
 
 function parse(row) {
@@ -53,6 +53,7 @@ function parse(row) {
     }
 }
 
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const titleOf = (record) => record.workspace.tabs[0].title;
 
 /** Lets every microtask of every page run. */
@@ -77,6 +78,8 @@ async function runSequence(seed, steps) {
     /* Pages that wrote layouts into each workspace: autosaved changes and explicit saves. */
     const writers = new Map();
     const deleted = new Set();
+    /* Locked at some time: such a workspace drops the changes made while it was locked. */
+    const everLocked = new Set();
     const damaged = new Map();
     let titles = 0;
     let events = 0;
@@ -122,10 +125,16 @@ async function runSequence(seed, steps) {
             if (aArch > bArch) check('only Archive raises the archive count', aArch === bArch + 1 && ar.archived && !br.archived);
             if (ar.archived && !br.archived) check('Archive raises the archive count by one', aArch === bArch + 1, bArch + ' -> ' + aArch);
             check('the save time never goes back', ar.savedAt >= br.savedAt, br.savedAt + ' -> ' + ar.savedAt);
+            if (ar.locked) {
+                everLocked.add(id);
+                check('a locked workspace has one layout', !ar.start, id);
+            }
             const sameWriter = a.writer.page === b.writer.page && a.writer.seq === b.writer.seq;
             const sameLayout = JSON.stringify(ar.workspace) === JSON.stringify(br.workspace);
             if (br.archived && !ar.archived) check('Restore changes only the archive flag', sameWriter && sameLayout && a.rev === b.rev && aArch === bArch);
+            if (br.locked && ar.locked) check('a locked workspace keeps its layout', sameWriter && sameLayout, id);
             if (sameWriter) {
+                if (!!ar.locked === !!br.locked) check('a write keeping the writer keeps the starting layout', same(ar.start, br.start), id);
                 check('a write keeping the writer keeps the layout', sameLayout, id);
                 check('a write keeping the writer keeps the revision', a.rev === b.rev);
                 return;
@@ -156,10 +165,19 @@ async function runSequence(seed, steps) {
             check('a layout write is the next revision', a.rev === base.rev + 1, b.rev + ' -> ' + a.rev);
             const c = changeApplies(id, a.writer, base, bArch);
             if (c) check('a change writes its own layout', titleOf(ar) === c.title, titleOf(ar) + ' != ' + c.title);
-            else check('Save and Update never unarchive', !ar.archived && aArch === bArch);
+            if (c && base === b && !ar.locked) {
+                const owed = o && o.writer.page === a.writer.page && o.writer.seq === a.writer.seq ? o.start : c.start;
+                const start = owed || br.start || br.workspace;
+                check('a change keeps the layout of the last opening', model.samePanes(ar.start || ar.workspace, start), id);
+            }
+            if (!c) check('Save and Update never unarchive', !ar.archived && aArch === bArch);
         });
         after.obligations.forEach(function (o, id) {
             if (o === before.obligations.get(id)) return;
+            const c = changes.get(o.writer.page + ':' + o.writer.seq);
+            const earlier = before.obligations.get(id);
+            const start = (c && c.start) || (earlier && earlier.archives === o.archives && earlier.start);
+            check('an obligation keeps the layout of the last opening', same(o.start, start || undefined), id);
             check('an obligation is stored only for a damaged record', after.records.has(id) && !parse(after.records.get(id)), id);
         });
     };
@@ -231,7 +249,7 @@ async function runSequence(seed, steps) {
 
     function edit(p) {
         titles += 1;
-        p.ctx.live = layout('t' + titles, 'tab-' + (1 + (titles % 3)));
+        p.ctx.live = layout('t' + titles, 'tab-' + (1 + (titles % 3)), pick(['#/people', '#/recent', '#/tags']));
         p.ctx.prksScheduleWorkspacePersistence(p.ctx.live);
         return track(p, 'flush', p.ctx.prksFlushWorkspacePersistence());
     }
@@ -297,6 +315,14 @@ async function runSequence(seed, steps) {
         restore: (p) => {
             const id = pick(ids());
             return id && dialog(p, 'restore', () => p.ctx.prksSetNamedWorkspaceArchived(id, false));
+        },
+        lock: (p) => {
+            const id = pick(ids());
+            return id && dialog(p, 'lock', () => p.ctx.prksSetNamedWorkspaceLocked(id, true));
+        },
+        unlock: (p) => {
+            const id = pick(ids());
+            return id && dialog(p, 'unlock', () => p.ctx.prksSetNamedWorkspaceLocked(id, false));
         },
         delete: (p) => {
             const id = pick(ids());
@@ -374,7 +400,7 @@ async function runSequence(seed, steps) {
         } else if (roll < 0.78) {
             const p = pick(alive());
             if (p) {
-                const name = pick(['edit', 'edit', 'edit', 'save', 'update', 'rename', 'duplicate', 'archive', 'archive', 'restore', 'delete', 'open', 'open', 'unlink']);
+                const name = pick(['edit', 'edit', 'edit', 'save', 'update', 'rename', 'duplicate', 'archive', 'archive', 'restore', 'lock', 'unlock', 'unlock', 'delete', 'open', 'open', 'unlink']);
                 what = name + ' ' + p.name;
                 OPS[name](p);
             }
@@ -485,7 +511,7 @@ async function runSequence(seed, steps) {
     for (const p of pages) {
         p.last.forEach(function (c, id) {
             const r = parse(db.stores.records.get(id));
-            if (!r || r.archived || (r.archives || 0) !== c.archives || !soleWriter(id, p)) return;
+            if (!r || r.archived || (r.archives || 0) !== c.archives || everLocked.has(id) || !soleWriter(id, p)) return;
             if (p.alive && p.ctx.prksActiveNamedWorkspaceId() !== id) return;
             if (!p.alive && (!c.staged || p.cutOff)) return;
             check('the last change of a sole writer is kept', titleOf(r) === c.title, id + ' ' + p.name + ' ' + titleOf(r) + ' != ' + c.title + ' seq ' + c.seq + ' ' + (c.outcomes || []).join(','));
@@ -506,6 +532,10 @@ async function runSequence(seed, steps) {
             const r = parse(db.stores.records.get(id));
             if (!r || r.archived) {
                 check('a change to an archived or deleted workspace ends the link', p.ctx.prksActiveNamedWorkspaceId() === null, p.name + ' ' + id);
+                break;
+            }
+            if (r.locked) {
+                check('a locked workspace stays open and takes no change', p.ctx.prksActiveNamedWorkspaceId() === id && titleOf(r) !== p.ctx.live.tabs[0].title, p.name);
                 break;
             }
             if (attempt === 0 && c && c.outcomes && c.outcomes[c.outcomes.length - 1] === 'stale') continue;

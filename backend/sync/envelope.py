@@ -133,10 +133,9 @@ def request_hash(op: Mapping[str, object]) -> str:
 # Registration is explicit and lives here so the set of operations PRKS
 # accepts is readable in one place.
 
-# The Tag VOCABULARY, as opposed to the Work-Tag relationship below. Two
-# shapes only: PRKS has no rename and no colour editor, so a field family would
-# be inventing product semantics rather than moving existing ones off the wire.
+# The Tag VOCABULARY, as opposed to the Work-Tag relationship below.
 register("CREATE_TAG", entity_type="tag")
+register("SET_TAG_FIELD", entity_type="tag")
 register("DELETE_TAG", entity_type="tag")
 register("MERGE_TAG", entity_type="tag")
 register("ADD_WORK_TAG")
@@ -210,6 +209,10 @@ register("DELETE_CONCEPT", entity_type="concept")
 register("CREATE_POSITION", entity_type="position")
 register("SET_POSITION_FIELD", entity_type="position")
 register("DELETE_POSITION", entity_type="position")
+# Notes: a title and a text, two independent fields.
+register("CREATE_NOTE", entity_type="note")
+register("SET_NOTE_FIELD", entity_type="note")
+register("DELETE_NOTE", entity_type="note")
 # Arguments and Stances. Construction carries the argument's INITIAL sources and
 # targets because `create_argument` applies them in one transaction: "Create
 # response" and "Create from Work" both produce an already-connected record, and

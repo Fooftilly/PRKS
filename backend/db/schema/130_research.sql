@@ -292,13 +292,13 @@ CREATE TABLE derived.argument_mentions (
 );
 CREATE INDEX argument_mentions_argument ON derived.argument_mentions (library_id, argument_id);
 
--- The `[[…]]` links of a Research Note to Works and Persons, as written: an id
+-- The `[[…]]` links of a Research Note to Works, Persons and Notes, as written: an id
 -- of its kind, or a lower-case name. What a name opens depends on every title
 -- and Person name of the Library, so the reader resolves it, not the index.
 CREATE TABLE derived.note_links (
   library_id   text    NOT NULL,
   work_id      text    NOT NULL,
-  target_kind  text    NOT NULL CHECK (target_kind IN ('work', 'person', 'name')),
+  target_kind  text    NOT NULL CHECK (target_kind IN ('work', 'person', 'note', 'name')),
   target       text    NOT NULL CHECK (target <> ''),
   start_offset integer NOT NULL,
   end_offset   integer NOT NULL,

@@ -101,7 +101,7 @@ Video changes apply separately. Use the arrows to move a video, the pencil to re
 
 ## Saved workspaces
 
-Open **Workspaces** from the tab strip. Enter a name and press **Enter** or use the save icon beside the field. Select a saved name to reopen its tabs and panes. The highlighted row shows the current workspace.
+Open **Workspaces** from the tab strip. Enter a name and press **Enter** or use the save icon beside the field. Select a saved name to reopen its tabs and panes. The highlighted row shows the current workspace. Its changes are saved while it is open; **Back to the saved layout** undoes them, and **Lock** keeps a workspace as it is.
 
 The icons beside each name update the saved layout, rename it, duplicate it, archive it or delete it. On a phone they sit below the name in the same order. Expand **Archived** to restore a workspace.
 
@@ -109,7 +109,24 @@ The icons beside each name update the saved layout, rename it, duplicate it, arc
 
 Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**.
 
+Before you type, **Continue** shows the files and Projects that you opened last, with the page where you stopped. Press Ctrl+K and Enter to go back to the last file. **Last searches** repeats a search; **Clear** removes them on all your devices. Other members see neither. To keep no searches, turn off **Settings > General > Keep my last searches**. A backup does not hold these two lists.
+
 Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one. On the Search page, **All fields** also finds a journal or book title, place, year, DOI, ISBN and tag with its aliases, and each result names the field that matched. Put words in quotation marks to find only this phrase, for example “fundamental theory”. A file that was found by its PDF text or its Research Notes opens at the first match, with the words already in Find. **Next** and **Previous** go through the matches, and **Back to page** takes you to the page you had read to.
+
+Type `!` to search in one place only. A list opens; choose with the arrow keys and press Tab. A limit applies to the words after it, up to the next one, and several can be combined, on the Search page too:
+
+| Limit | Searches in | Example |
+| --- | --- | --- |
+| `!a` `!author` | Author and other people | `!a nagel` |
+| `!y` `!year` | Year or span | `!y 1970-1980` |
+| `!j` `!journal` | Journal or book title | `!j mind` |
+| `!t` `!tag` | Tag and its aliases | `!t qualia` |
+| `!n` `!notes` | Research Notes | `!n explanatory gap` |
+| `!pdf` | Text of the PDF | `!pdf "what it is like"` |
+| `!s` `!status` | Progress | `!s planned` |
+| `!type` | Document type, or `video` | `!type book` |
+
+Text before the first limit is a normal search: `consciousness !a dennett !y 1991`. A file must match every limit. Two years, two statuses or two types are alternatives: `!s planned !s paused` finds both.
 
 It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view. The highlighted result also offers **Split** on wide screens or **New tab** on narrow ones when eligible.
 
@@ -158,7 +175,7 @@ Print a page with your browser's Print. Paper gets only the content: a file prin
 
 Use **Upload PDFs** (the up arrow on a phone) or drop PDFs on the **Files for Processing** header. Choose a filename to review it. The eye opens or closes the PDF preview. The disk saves your draft and the trash button removes the queued file. Moving between drafts keeps your edits. **Save draft** leaves a PDF in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. Select one or more files to show **Import selected**. Save each edited draft before importing a batch.
 
-The Processing Files surface is for files that still need to be imported/organized. It also imports a BibTeX (`.bib`) or RIS (`.ris`) file saved as UTF-8 text. **Import .bib or .ris** shows every entry first, with any entry PRKS cannot read and any entry that matches a Work by DOI or ISBN. An entry with the same title, year and first author as a Work, or as an earlier entry, is marked as probably known and starts unticked; tick it to import it anyway. LaTeX letters, accents, dashes and quotation marks become normal text, and an entry with LaTeX code PRKS does not know names that code. You choose the entries, and **Import** creates them as Works without a PDF, in Uncategorized. Nothing is created if any chosen entry is refused. If PRKS does not confirm an import, for example because the connection dropped, use **Try the import again**: PRKS creates each entry only once. It is operational UI rather than a normal research document surface, so not every workspace behavior necessarily applies to it.
+The Processing Files surface is for files that still need to be imported/organized. It also imports a BibTeX (`.bib`) or RIS (`.ris`) file saved as UTF-8 text. **Import .bib or .ris** shows every entry first, with any entry PRKS cannot read and any entry that matches a Work by DOI or ISBN. An entry with the same title, year and first author as a Work, or as an earlier entry, is marked as probably known and starts unticked; tick it to import it anyway. LaTeX letters, accents, dashes and quotation marks become normal text, and an entry with LaTeX code PRKS does not know names that code. You choose the entries, and **Import** creates them as Works without a PDF. **Add to** puts them all in one folder, an existing or a new one; without a choice they go to Uncategorized. **Keywords become tags** adds the keywords of each entry as tags and reuses the tags you have. **Link known authors** links authors who are already in People; it never creates a person, and an author PRKS is not sure about stays text. Each entry says what it gets. Nothing is created if any chosen entry is refused. If PRKS does not confirm an import, for example because the connection dropped, use **Try the import again**: PRKS creates each entry only once. It is operational UI rather than a normal research document surface, so not every workspace behavior necessarily applies to it.
 
 ## Offline expectations
 
@@ -233,6 +250,6 @@ Use it to:
 - search the library
 - navigate to sections/progress views
 - create files/folders/people/groups
-- open Settings and common actions
+- open any page of Settings, change the theme, download a backup, import citations or sign out. Other words find them too, for example `dark`, `password` or `export`
 
 People, Progress, and Research sidebar shortcuts are collapsible. Active child routes stay visible without overwriting the collapsed preference.

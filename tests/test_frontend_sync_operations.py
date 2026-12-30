@@ -57,13 +57,16 @@ def domain_words(source: str) -> set[str]:
     return {word for word in re.findall(r"[A-Z_]{4,}|prksOfflineReconcile", code) if word in named | {"prksOfflineReconcile"}}
 
 
+_WITHOUT_OPERATION = {"tags": "/aliases", "persons": "/portrait"}
+
+
 def direct_writes(source: str) -> list[str]:
     """The HTTP writes that change a record which only a sync operation may change."""
     writes = re.findall(
         r"""/api/([a-z-]+)((?:(?!/api/).){0,300}?)\bmethod: *['"](POST|PUT|PATCH|DELETE)['"]""", source, re.S)
-    # A Tag alias has no operation: no cached page shows it.
+    # A Tag alias has no operation: no cached page shows it. A portrait has none: an operation carries no file.
     return [f"{method} /api/{records}" for records, rest, method in writes
-            if (records in SYNCED_RECORDS and not (records == "tags" and "/aliases" in rest.split(",")[0]))
+            if (records in SYNCED_RECORDS and _WITHOUT_OPERATION.get(records, "\0") not in rest.split(",")[0])
             or (records, method) == ("works", "PATCH")]
 
 

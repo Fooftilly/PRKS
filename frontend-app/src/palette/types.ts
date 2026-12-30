@@ -1,3 +1,10 @@
+/** What the keys do with a row. */
+export interface PaletteRowHints {
+  enter: 'open' | 'choose' | ''
+  newTab: boolean
+  split: boolean
+}
+
 /** One painted command-palette row. Execution fields stay in the engine. */
 export interface PaletteRowView {
   index: number
@@ -11,6 +18,13 @@ export interface PaletteRowView {
   action?: string
   /** The action adds something, so a plus stands before it. */
   actionAdds?: boolean
+  /** Shown at the end of the row, as a page and a day. */
+  detail?: string
+  /** Listed with the reason in `subtitle`, and it does nothing. */
+  unavailable?: boolean
+  /** Its heading has the button that clears the last searches. */
+  clears?: boolean
+  hints?: PaletteRowHints
   icon: string
   section: string
   /** Section heading rendered before this row, or empty when the section continues. */
@@ -39,7 +53,10 @@ export interface PaletteView {
   status: string
   /** The rows show the status already. */
   statusQuiet?: boolean
-  hints: string
+  /** The number of results of a typed query, for screen readers. */
+  count?: string
+  /** What else the keys do while a limit such as `!a` is typed. */
+  hints?: string
   orientation?: string
   showHints: boolean
   revision: number

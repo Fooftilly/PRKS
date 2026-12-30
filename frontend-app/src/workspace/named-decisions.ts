@@ -14,7 +14,14 @@ export interface Writer {
 /** A stored record as a decision sees it. `archives` counts how often it was archived. */
 export type StoredState =
   | { readonly kind: 'missing' | 'damaged' }
-  | { readonly kind: 'live' | 'archived'; readonly archives: number; readonly writer: Writer; readonly rev: number }
+  | {
+      readonly kind: 'live' | 'archived'
+      readonly archives: number
+      readonly writer: Writer
+      readonly rev: number
+      /** It takes no change of an open layout. */
+      readonly locked?: boolean
+    }
 
 /** A change a page owes a workspace: made at archive count `archives` over revision `base`. */
 export interface Change {
@@ -37,16 +44,17 @@ export function changeApplies(state: { readonly writer: Writer; readonly rev: nu
 
 /** Whether the change a damaged record could not take (`owed`, null when unusable) now applies to the record. */
 export function obligationApplies(state: StoredState, owed: Change | null): boolean {
-  return state.kind === 'live' && owed !== null && owed.archives === state.archives && changeApplies(state, owed.writer, owed.base)
+  return state.kind === 'live' && !state.locked && owed !== null && owed.archives === state.archives && changeApplies(state, owed.writer, owed.base)
 }
 
 /**
  * Change `change` to a live, archived or missing record. It applies while the
  * record is unarchived, of the change's archive count, and nobody else saved
- * since revision `base`.
+ * since revision `base`. A locked record keeps its layout, and the change is over.
  */
 export function decideChange(state: StoredState, change: Change): ChangeDecision {
   if (state.kind !== 'live' || state.archives !== change.archives) return { outcome: 'ended' }
+  if (state.locked) return { outcome: 'saved', rev: state.rev, write: false }
   if (!changeApplies(state, change.writer, change.base)) {
     return state.writer.page === change.writer.page ? { outcome: 'saved', rev: state.rev, write: false } : { outcome: 'stale', rev: state.rev }
   }
