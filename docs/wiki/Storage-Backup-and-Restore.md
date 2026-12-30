@@ -12,6 +12,8 @@ Canonical data is the Library in the PostgreSQL database plus the managed resear
 
 For the full path/environment-variable reference, see [Configuration and Operations](Configuration-and-Operations.md).
 
+**Settings → Storage** shows the Library owner how much space PDFs, sound files, pictures and previews use, and the ten largest files with links to them.
+
 ## Backup and restore
 
 Use **Settings → Backup → Download backup**. That is the supported way to preserve a PRKS library. The file is named after the Library and your local time, such as `PRKS Library 2026-12-26 2048.prks-backup`, and restore accepts any file name. The page shows when the last backup was made and by whom. A backup counts from the moment it is made: PRKS cannot see whether your browser saved the file.

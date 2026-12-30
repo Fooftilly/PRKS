@@ -1,6 +1,9 @@
-import { getProcessingItem, type ProcessingItemPdf } from '../../../api/processing-items'
+import { PrksApiError } from '../../../api/http'
+import { getProcessingItem, processingErrorMessage, type ProcessingItemPdf } from '../../../api/processing-items'
 import { dropPdfUpload, startPdfUpload, type PdfUploadKeys } from '../../../api/works-create'
 import { isSoundType } from '../../sound/formats'
+
+const NO_ROOM: readonly string[] = ['STORAGE_FULL', 'PROCESSING_UPLOAD_TOO_LARGE']
 
 /** How long to wait before each question whether the server has read the PDF. */
 const READ_DELAYS_MS = [300, 700, 1000, 2000, 4000, 8000, 15000]
@@ -9,8 +12,11 @@ const READ_DELAYS_MS = [300, 700, 1000, 2000, 4000, 8000, 15000]
  * What the chosen PDF says about itself. The PDF goes up as soon as it is
  * chosen, because the server reads it; Create then uses the same upload.
  * This is a help only: a failure is silent, and Create tells it if it stays.
+ * Only a file that the server has no room for is told at once.
  */
-export function pdfDetails(found: (pdf: ProcessingItemPdf) => void, uploaded: (itemId: string) => void) {
+export function pdfDetails(
+  found: (pdf: ProcessingItemPdf) => void, uploaded: (itemId: string) => void, noRoom: (why: string) => void = () => {},
+) {
   let current: { keys: PdfUploadKeys; stop: AbortController } | null = null
   let held = false
   let waiting: ProcessingItemPdf | null = null
@@ -34,7 +40,9 @@ export function pdfDetails(found: (pdf: ProcessingItemPdf) => void, uploaded: (i
       const stop = new AbortController()
       waiting = null
       current = { keys, stop }
-      void startPdfUpload(file, keys)
+      void startPdfUpload(file, keys, (error) => {
+        if (!stop.signal.aborted && error instanceof PrksApiError && NO_ROOM.includes(error.code ?? '')) noRoom(processingErrorMessage(error, error.message))
+      })
         .then((id) => {
           if (!id || stop.signal.aborted) return undefined
           uploaded(id)

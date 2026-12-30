@@ -1,0 +1,141 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { uploadInParts, uploadName, type PartsWatch } from './file-uploads'
+import { PrksApiError, prksApiRequest } from './http'
+
+vi.mock('./http', async (original) => ({ ...await original<typeof import('./http')>(), prksApiRequest: vi.fn() }))
+
+const PART = 4
+const DONE = { item: { id: 'PI-1' }, created: true }
+
+/** A server that keeps parts. `fail` answers a request in place of it, once each. */
+function server({ free = 1000, held = 0, limit = 1000 } = {}) {
+  const at = { received: held, finished: false, sent: [] as string[] }
+  const fail: ((method: string, path: string) => Error | null)[] = []
+  vi.mocked(prksApiRequest).mockImplementation(async (path, options = {}) => {
+    const method = options.method ?? 'GET'
+    options.signal?.throwIfAborted()
+    const error = fail[0]?.(method, path)
+    if (error) {
+      fail.shift()
+      throw error
+    }
+    if (path === '/api/storage-space') return { free_bytes: free, total_bytes: 10_000, part_bytes: PART, limits: { pdf: limit, sound: limit, picture: limit } }
+    if (path.endsWith('/finish')) {
+      const size = JSON.parse(String(options.body)).size as number
+      if (!at.finished && at.received !== size) throw new PrksApiError('gone', 409, 'UPLOAD_NOT_THERE')
+      Object.assign(at, { finished: true, received: 0 })
+      at.sent.push('finish')
+      return DONE
+    }
+    if (method === 'DELETE') at.received = 0
+    if (method === 'PUT') {
+      expect(options.query?.offset).toBe(String(at.received))
+      at.received += (options.body as Blob).size
+      at.sent.push(options.query!.offset!)
+    }
+    return { received: at.received, busy: false }
+  })
+  return { at, fail }
+}
+
+function start(file: File, signal = new AbortController().signal) {
+  const watch: PartsWatch = { room: vi.fn(), sent: vi.fn(), waiting: vi.fn() }
+  return { watch, done: uploadInParts(file, { key: 'k', signal, watch, readError: () => null }) }
+}
+
+const FILE = new File(['0123456789'], 'Tide.wav', { type: 'audio/wav', lastModified: 1 })
+
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('Uploads in parts', () => {
+  it('sends the parts in order and then finishes', async () => {
+    const { at } = server()
+    const { watch, done } = start(FILE)
+    await expect(done).resolves.toBe(DONE)
+    expect(at.sent).toEqual(['0', '4', '8', 'finish'])
+    expect(watch.sent).toHaveBeenLastCalledWith(10)
+  })
+
+  it('goes on after the bytes that an earlier attempt left', async () => {
+    const { at } = server({ held: 8 })
+    await start(FILE).done
+    expect(at.sent).toEqual(['8', 'finish'])
+  })
+
+  it('waits for a lost connection, asks what arrived, and goes on', async () => {
+    const { at, fail } = server()
+    fail.push((method) => method === 'PUT' && at.received === 4 ? new TypeError('Failed to fetch') : null)
+    const { watch, done } = start(FILE)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(vi.mocked(watch.waiting).mock.lastCall).toEqual([true])
+    window.dispatchEvent(new Event('online'))
+    await expect(done).resolves.toBe(DONE)
+    expect(at.sent).toEqual(['0', '4', '8', 'finish'])
+    expect(vi.mocked(watch.waiting).mock.lastCall).toEqual([false])
+  })
+
+  it('does not send the file again when only the answer of the finish got lost', async () => {
+    const { at, fail } = server({ held: 10 })
+    fail.push((_method, path) => {
+      if (!path.endsWith('/finish')) return null
+      Object.assign(at, { finished: true, received: 0 })
+      return new PrksApiError('Bad gateway', 502)
+    })
+    const { done } = start(FILE)
+    await vi.advanceTimersByTimeAsync(5000)
+    await expect(done).resolves.toBe(DONE)
+    expect(at.sent).toEqual(['finish'])
+  })
+
+  it.each([
+    [{ free: 9 }, 'STORAGE_FULL', 507],
+    [{ limit: 9 }, 'PROCESSING_UPLOAD_TOO_LARGE', 413],
+  ])('refuses a file that does not fit before a byte goes up (%o)', async (room, code, status) => {
+    const { at } = server(room)
+    await expect(start(FILE).done).rejects.toMatchObject({ code, status, local: false })
+    expect(at.sent).toEqual([])
+  })
+
+  it('tells a full disk in the middle at once', async () => {
+    const { fail } = server()
+    fail.push((method) => method === 'PUT' ? new PrksApiError('The disk is full.', 507, 'STORAGE_FULL') : null)
+    await expect(start(FILE).done).rejects.toMatchObject({ code: 'STORAGE_FULL' })
+  })
+
+  it('gives up when the server stays away', async () => {
+    server()
+    vi.mocked(prksApiRequest).mockImplementation(async (path) => {
+      if (path === '/api/storage-space') return { free_bytes: 100, total_bytes: 100, part_bytes: 4, limits: { pdf: 99, sound: 99, picture: 99 } }
+      throw new TypeError('Failed to fetch')
+    })
+    const failed = expect(start(FILE).done).rejects.toBeInstanceOf(TypeError)
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    await failed
+  })
+
+  it('stops, and removes what went up', async () => {
+    const { at } = server()
+    const stop = new AbortController()
+    const { watch, done } = start(FILE, stop.signal)
+    vi.mocked(watch.sent).mockImplementation((bytes) => {
+      if (bytes === 4) stop.abort()
+    })
+    await expect(done).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(at.received).toBe(0)
+  })
+
+  it('names the same file the same way, and another one differently', async () => {
+    vi.useRealTimers()
+    const copy = new File(['0123456789'], 'Tide.wav', { type: 'audio/wav', lastModified: 1 })
+    const other = new File(['0123456780'], 'Tide.wav', { type: 'audio/wav', lastModified: 1 })
+    expect(await uploadName(copy)).toBe(await uploadName(FILE))
+    expect(await uploadName(other)).not.toBe(await uploadName(FILE))
+    expect(await uploadName(FILE)).toMatch(/^[A-Za-z0-9._:-]{1,128}$/)
+  })
+})

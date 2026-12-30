@@ -7,8 +7,9 @@
  * online-only. What a refusal means for the form stays with the New File
  * submit coordinator.
  */
+import { stopLarge } from '../features/add-source/large-uploads'
 import { ArchivePdf } from './archive-item'
-import { PrksApiError, noteFinalPrksTransportFailure } from './http'
+import { PrksApiError, isAbortError, noteFinalPrksTransportFailure } from './http'
 import {
   deleteProcessingItem,
   fillProcessingItem,
@@ -68,6 +69,8 @@ export interface PdfEarlyUpload {
   item: Promise<string | null>
   /** Create relies on the upload: from then on only the queue may remove it. */
   used: boolean
+  /** Somebody stopped it. */
+  stopped: boolean
 }
 
 interface UploadRecord {
@@ -165,9 +168,14 @@ async function ours(item: ProcessingItem, keys: PdfUploadKeys, wanted: Wanted): 
 }
 
 /** Send the PDF before Create, under the key Create will use. Resolves to the queue item's id. */
-export function startPdfUpload(file: File, keys: PdfUploadKeys): Promise<string | null> {
-  const item = uploadProcessingItem(file, keys.current()).then(({ item: sent }) => sent.id, () => null)
-  keys.setEarly({ item, used: false })
+export function startPdfUpload(file: File, keys: PdfUploadKeys, refused: (error: unknown) => void = () => {}): Promise<string | null> {
+  const item = uploadProcessingItem(file, keys.current()).then(({ item: sent }) => sent.id, (error: unknown) => {
+    refused(error)
+    if (isAbortError(error)) early.stopped = true
+    return null
+  })
+  const early: PdfEarlyUpload = { item, used: false, stopped: false }
+  keys.setEarly(early)
   return item
 }
 
@@ -178,10 +186,12 @@ const UNTOUCHED = 0
  * Take back an early upload no Create used, unless somebody edited it in the
  * queue. The upload ends first: a server that has the whole PDF keeps it even
  * when the browser no longer waits for the answer, and only the answer names it.
+ * A large file that still goes up is stopped.
  */
 export async function dropPdfUpload(keys: PdfUploadKeys): Promise<void> {
   const early = keys.early()
   if (!early || early.used) return
+  stopLarge(keys.current())
   const id = await early.item
   if (id) await deleteProcessingItem(id, UNTOUCHED).catch(() => undefined)
 }
@@ -192,7 +202,9 @@ async function sentEarly(keys: PdfUploadKeys): Promise<ProcessingItem | null> {
   if (!early) return null
   const first = !early.used
   early.used = true
+  const stoppedBefore = early.stopped
   const id = await early.item
+  if (early.stopped && !stoppedBefore) throw new DOMException('The upload was stopped.', 'AbortError')
   if (!id) return null
   const item = await getProcessingItem(id)
   if (first && item.status === 'ready' && item.revision !== UNTOUCHED) {

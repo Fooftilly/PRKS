@@ -9,7 +9,7 @@ vi.mock('../../api/http', async (importOriginal) => ({
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import type { ProcessingItem } from '../../api/processing-items'
 import { alikeOfAdded, forgetAlike } from '../alike/added'
-import { PROCESSING_IMPORT_BATCH_LIMIT, ProcessingQueue, repaintDraft, titleFromFilename, type ProcessingQueueApi } from './queue'
+import { arrived, PROCESSING_IMPORT_BATCH_LIMIT, ProcessingQueue, repaintDraft, titleFromFilename, type ProcessingQueueApi } from './queue'
 
 const NO_DUPLICATES = { items: [], works: [], more_items: false, more_works: false }
 
@@ -96,6 +96,32 @@ describe('Processing queue', () => {
     await waiting
     expect(list).toHaveBeenCalledTimes(3)
     expect(queue.state.items.map((one) => one.id)).toEqual(['b'])
+  })
+
+  it('can be read while a large file goes up, and tells an open page when its own is closed', async () => {
+    let finish!: () => void
+    const large = new File(['%PDF-'], 'atlas.pdf', { type: 'application/pdf' })
+    Object.defineProperty(large, 'size', { value: 17 * 1024 ** 2 })
+    const upload = vi.fn(() => new Promise<never>((resolve) => {
+      finish = () => resolve({ item: item('new'), created: true, duplicates: { items: [], works: [], more_items: false, more_works: false } } as never)
+    }))
+    const queue = new ProcessingQueue(fakeApi({ upload, list: vi.fn(async () => ({ items: [item('a')], nextCursor: null })) }))
+    const sent = queue.upload([large])
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled())
+    await queue.load()
+    expect(queue.state.items.map((one) => one.id)).toEqual(['a'])
+    const before = arrived.value
+    queue.close()
+    finish()
+    await sent
+    expect(arrived.value).toBe(before + 1)
+  })
+
+  it('forgets an upload that somebody stopped', async () => {
+    const queue = new ProcessingQueue(fakeApi({ upload: vi.fn(() => Promise.reject(new DOMException('stopped', 'AbortError'))) }))
+    await queue.upload([new File(['%PDF-'], 'a.pdf', { type: 'application/pdf' })])
+    expect(queue.state.uploads).toEqual([])
+    expect(queue.state.uploading).toBe(0)
   })
 
   it('splits a large selection into requests within the server batch limit', async () => {

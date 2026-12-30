@@ -23,6 +23,8 @@ import {
   type NewFileDraft,
   type NewFileSaveDeps,
 } from './save'
+import { PrksApiError } from '../../../api/http'
+import { message } from '../../undo/undo'
 import { ArchivePdf } from '../../../api/archive-item'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 
@@ -541,6 +543,31 @@ describe('saveNewFile', () => {
     await run
     expect(r.opened).toEqual([])
     expect(r.status).toEqual([''])
+  })
+
+  it('tells the end of a large file whose form was closed', async () => {
+    const large = new File(['%PDF'], 'atlas.pdf', { type: 'application/pdf' })
+    Object.defineProperty(large, 'size', { value: 17 * 1024 ** 2 })
+    const closed = (createPdfWork: NewFileSaveDeps['createPdfWork']) => {
+      let open = true
+      return recorder({
+        readDraft: () => draft({ pdf: large, title: 'Atlas' }),
+        stillOpening: () => open,
+        createPdfWork: (...sent) => {
+          open = false
+          return createPdfWork(...sent)
+        },
+      })
+    }
+    const done = closed(() => Promise.resolve('W-9'))
+    await saveNewFile(done.deps)
+    expect(done.opened).toEqual([])
+    expect(message).toMatchObject({ text: 'File Atlas created', open: { href: '#/works/W-9' } })
+
+    await saveNewFile(closed(() => Promise.reject(new PrksApiError('The disk is full.', 507, 'STORAGE_FULL', { message: 'The disk is full.', item: null }))).deps)
+    expect(message.text).toBe('atlas.pdf was not created: The disk is full.')
+    await saveNewFile(closed(() => Promise.reject(new TypeError('Failed to fetch'))).deps)
+    expect(message.text).toBe('The server did not answer for atlas.pdf. Look in Files for Processing.')
   })
 
   it('ignores a second press while this opening is creating', async () => {

@@ -1196,6 +1196,9 @@ Files for Processing is a managed upload queue, specified in `docs/postgresql-ar
 - The browser uploads each PDF as a streamed request. The bytes go through
   `put_new` into a fresh `asset-objects` key, durable before the item is
   created. Nothing is linearized at upload.
+- A large file comes in parts, which `append_partial` keeps in one
+  `.prks-write-part-*.tmp` file; `put_partial` turns the complete one into a
+  key. The sweep of write temporaries removes one that nobody continues.
 - A `processing_items` row references the key. The object lifecycle counts
   that reference exactly like an Asset locator: adoption, cleanup, the
   orphan sweep, Library isolation and the backup inventory.

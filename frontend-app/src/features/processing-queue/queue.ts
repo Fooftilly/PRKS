@@ -13,7 +13,7 @@
  * answer (read-after-write).
  */
 import { NO_TEXT, t, type LiveText } from '../../i18n'
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import type { Look } from '../looks/looks'
 import {
   deleteProcessingItem,
@@ -34,7 +34,8 @@ import {
   type ProcessingItemPage,
   type ProcessingItemUploaded,
 } from '../../api/processing-items'
-import { noteFinalPrksTransportFailure } from '../../api/http'
+import { LARGE_FILE_BYTES } from '../../api/file-uploads'
+import { isAbortError, noteFinalPrksTransportFailure } from '../../api/http'
 import type { AlikeWork } from '../../api/works-alike'
 import { asKnown, fileKind } from '../add-source/file-kind'
 import { refusal as fileRefusal } from '../add-source/refusal'
@@ -173,6 +174,9 @@ export function titleFromFilename(filename: string): string {
   const stem = /[^.]/.test(filename.slice(0, Math.max(dot, 0))) ? filename.slice(0, dot) : filename
   return stem.trim()
 }
+
+/** Counts the uploads that ended after their page was closed: a page that is open now reads the queue again. */
+export const arrived = ref(0)
 
 export class ProcessingQueue {
   readonly state: ProcessingQueueState
@@ -403,9 +407,13 @@ export class ProcessingQueue {
           Object.assign(note(), { state: 'failed', message: refused })
           continue
         }
-        const uploaded = await this.write(() => this.api.upload(asKnown(file, known), newUploadKey(), (sent, total) => {
+        const send = () => this.api.upload(asKnown(file, known), newUploadKey(), (sent, total) => {
           note().percent = total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 0
-        }, folderId))
+        }, folderId)
+        // A large file takes long, and the queue can be read meanwhile.
+        const uploaded = await (file.size > LARGE_FILE_BYTES ? send() : this.write(send))
+        this.epoch += 1
+        if (this.closed) arrived.value += 1
         this.place(uploaded.item)
         const filed = !uploaded.created || !folderId || uploaded.item.draft?.target_folder_id === folderId
         this.watchFacts()
@@ -420,6 +428,10 @@ export class ProcessingQueue {
           duplicates: hasDup ? dup : null,
         })
       } catch (error) {
+        if (isAbortError(error)) {
+          this.state.uploads = this.state.uploads.filter((one) => one !== own)
+          continue
+        }
         noteFinalPrksTransportFailure(error)
         Object.assign(note(), { state: 'failed', message: errorText(error, UPLOAD_FAILURE) })
       } finally {

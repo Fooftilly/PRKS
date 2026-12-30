@@ -5,6 +5,8 @@ import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { formatters, t } from '../../i18n'
 import { alikeOfAdded, forgetAlike } from '../alike/added'
+import LargeUploadRow from '../add-source/LargeUploadRow.vue'
+import { largeUploads } from '../add-source/large-uploads'
 import type { ProcessingQueueState } from './queue'
 
 const props = defineProps<{ state: ProcessingQueueState }>()
@@ -19,7 +21,11 @@ const loaded = computed(() => new Set(props.state.items.map(item => item.id)))
 const imported = computed(() => new Set(props.state.imported.map(done => done.itemId)))
 const queued = computed(() => props.state.uploads.filter(note =>
   note.batch === props.state.uploadBatch && note.itemId && loaded.value.has(note.itemId)))
-const sending = computed(() => props.state.uploads.filter(note => note.state === 'sending'))
+/** A large file tells its own progress, also when another page sends it. */
+const sending = computed(() => {
+  const large = largeUploads.map(({ file }) => file.name)
+  return props.state.uploads.filter(note => note.state === 'sending' && !large.includes(note.filename))
+})
 const failed = computed(() => props.state.uploads.filter(note => note.state === 'failed'))
 const errors = computed(() => props.state.items.filter(item => props.state.errors[item.id]))
 /** Uploads that have the bytes of another file, while one of the two waits. */
@@ -43,7 +49,7 @@ const newestImports = computed(() => [...props.state.imported].reverse())
 // One mounted status summarizes the activity. Lists created with their rows,
 // and each progress tick, would be missed or announced too often.
 const summary = computed(() => formatters().list([
-  sending.value.length ? t('common.status.uploading') : '',
+  sending.value.length || largeUploads.length ? t('common.status.uploading') : '',
   queued.value.length ? t('processing.queue.queuedFiles', { count: queued.value.length }) : '',
   attention.value ? t('processing.queue.needsAttention', { count: attention.value }) : '',
   newestImports.value.length === 1 ? t('processing.queue.imported', { work: newestImports.value[0]!.title }) : '',
@@ -89,6 +95,9 @@ function toggle(group: 'imported' | 'queued'): void {
   <div ref="root" class="processing-activity" tabindex="-1">
     <p class="prks-sr-only" role="status" data-processing-activity-status>{{ summary }}</p>
     <div data-processing-uploads>
+      <ul v-if="largeUploads.length">
+        <li v-for="upload in largeUploads" :key="upload.key" data-processing-upload-state="sending"><LargeUploadRow :upload="upload" /></li>
+      </ul>
       <ul v-if="sending.length">
         <li v-for="(note, index) in sending" :key="index" data-processing-upload-state="sending" class="activity-line">
           <strong>{{ note.filename }}</strong>

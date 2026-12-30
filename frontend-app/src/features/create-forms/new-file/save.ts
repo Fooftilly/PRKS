@@ -3,7 +3,9 @@ import { formatByteSize } from './byte-size'
 import { PUBLICATION_FIELDS, type DurableWorkFields, type RoleLink } from './runtime'
 import type { NewPerson } from '../person-options'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
-import { PrksApiError } from '../../../api/http'
+import { LARGE_FILE_BYTES } from '../../../api/file-uploads'
+import { showCreated, showMessage } from '../../undo/undo'
+import { isAbortError, PrksApiError } from '../../../api/http'
 import { readVideo } from '../../../domain/video-sites'
 import type { VideoDetailsResult } from '../../../api/video-details'
 import { ArchivePdf } from '../../../api/archive-item'
@@ -394,6 +396,8 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
 
   if (pdf instanceof ArchivePdf) deps.setStatus(t('addSource.archive.getting', { size: formatByteSize(pdf.size) }))
   const pictures = draft.kind === 'pictures' ? [pdf as File, ...draft.furtherPages] : []
+  /** The form can be closed while a large file goes up, and a message tells the end. */
+  const takesLong = pdf.size > LARGE_FILE_BYTES
   let sent = 0
   let workId: string
   try {
@@ -411,11 +415,18 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
       if (stillOpening()) deps.setStatus(PDF_CREATED_WITH_OTHER_DETAILS())
       return
     }
+    if (isAbortError(error)) {
+      if (stillOpening()) deps.setStatus(t('addSource.large.stopped'))
+      return
+    }
     const refused = error instanceof PrksApiError && !error.local &&
-      ((error.status >= 400 && error.status < 500) || ['MALWARE_SCAN_INCOMPLETE', 'ARCHIVE_UNAVAILABLE'].includes(error.code ?? ''))
+      ((error.status >= 400 && error.status < 500) || ['MALWARE_SCAN_INCOMPLETE', 'ARCHIVE_UNAVAILABLE', 'STORAGE_FULL'].includes(error.code ?? ''))
     // An unconfirmed import may have committed the Work.
     if (!refused) deps.markCreated({ people: credited.length > 0 })
-    if (!stillOpening()) return
+    if (!stillOpening()) {
+      if (takesLong) showMessage(refused ? t('addSource.large.notCreated', { file: pdf.name, reason: refusalReason(error) }) : t('addSource.large.unknown', { file: pdf.name }))
+      return
+    }
     // Each step repeats safely under this opening's upload key, so Create
     // pressed again finishes the same Work: a refusal says why, anything
     // else asks for that press.
@@ -437,6 +448,9 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     return
   }
   deps.markCreated({ people: credited.length > 0 })
-  if (!stillOpening()) return
-  deps.closeAndOpen(workId)
+  if (stillOpening()) deps.closeAndOpen(workId)
+  else if (takesLong) {
+    const title = draft.title.trim() || pdf.name
+    showCreated(t('addSource.large.created', { target: title }), title, { label: t('addSource.large.open'), href: `#/works/${encodeURIComponent(workId)}` })
+  }
 }

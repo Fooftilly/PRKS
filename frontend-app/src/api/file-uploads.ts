@@ -1,0 +1,187 @@
+/**
+ * Uploads in parts (`/api/file-uploads`, #2364): a large file goes up part by
+ * part, so a lost connection costs one part. The name of an upload comes from
+ * the file, so the same file, chosen again later, goes on where it stopped.
+ */
+import { formatByteSize } from '../features/create-forms/new-file/byte-size'
+import { isPictureType } from '../features/pictures/formats'
+import { isSoundType } from '../features/sound/formats'
+import { t } from '../i18n'
+import { PrksApiError, prksApiRequest } from './http'
+import type { components } from './generated/openapi'
+
+type Schemas = components['schemas']
+export type StorageSpace = Schemas['StorageSpace']
+
+/** A file larger than this goes up in parts. */
+export const LARGE_FILE_BYTES = 16 * 1024 * 1024
+
+export interface PartsWatch {
+  /** The server was asked: how much room it has for new files. */
+  room: (space: StorageSpace) => void
+  sent: (bytes: number) => void
+  /** The connection is lost, and the upload waits for it. */
+  waiting: (waits: boolean) => void
+}
+
+function invalid(): PrksApiError {
+  return new PrksApiError(t('common.unreadableAnswer'), 200, 'invalid_response')
+}
+
+function numbers<K extends string>(value: unknown, ...keys: K[]): Record<K, number> {
+  const record = (value ?? {}) as Record<string, unknown>
+  if (keys.some((key) => !Number.isSafeInteger(record[key]) || (record[key] as number) < 0)) throw invalid()
+  return record as Record<K, number>
+}
+
+export async function storageSpace(signal?: AbortSignal): Promise<StorageSpace> {
+  const answer = await prksApiRequest('/api/storage-space', { signal }) as Record<string, unknown> | null
+  return {
+    ...numbers(answer, 'free_bytes', 'total_bytes', 'part_bytes'),
+    limits: numbers(answer?.limits, 'pdf', 'sound', 'picture'),
+  }
+}
+
+function refuse(message: string, status: number, code: string): never {
+  throw new PrksApiError(message, status, code, { message, item: null })
+}
+
+/** Refuses a file that the server cannot take, before a byte of it goes up. */
+function checkRoom({ size, type }: File, space: StorageSpace): void {
+  const kind = isSoundType(type) ? 'sound' : isPictureType(type) ? 'picture' : 'pdf'
+  const limit = space.limits[kind]
+  if (size > limit) refuse(t('addSource.large.tooLarge', { size: formatByteSize(size), limit: formatByteSize(limit) }), 413, 'PROCESSING_UPLOAD_TOO_LARGE')
+  if (size > space.free_bytes) refuse(t('addSource.large.noRoom', { size: formatByteSize(size), free: formatByteSize(space.free_bytes) }), 507, 'STORAGE_FULL')
+}
+
+/** What tells one file from another: its name, size and date, and its first and last bytes. Not a secret. */
+export async function uploadName(file: File): Promise<string> {
+  const edge = 64 * 1024
+  const ends = await new Blob([file.slice(0, edge), file.slice(Math.max(edge, file.size - edge))]).arrayBuffer()
+  const bytes = [...new TextEncoder().encode(`${file.name}\0${file.type}\0${file.lastModified}\0`), ...new Uint8Array(ends)]
+  let one = 0xdeadbeef
+  let two = 0x41c6ce57
+  for (const byte of bytes) {
+    one = Math.imul(one ^ byte, 2654435761)
+    two = Math.imul(two ^ byte, 1597334677)
+  }
+  one = Math.imul(one ^ (one >>> 16), 2246822507) ^ Math.imul(two ^ (two >>> 13), 3266489909)
+  two = Math.imul(two ^ (two >>> 16), 2246822507) ^ Math.imul(one ^ (one >>> 13), 3266489909)
+  return `${file.size}-${(two >>> 0).toString(16).padStart(8, '0')}${(one >>> 0).toString(16).padStart(8, '0')}`
+}
+
+/** Whether to ask again later: the connection or the server went away, or another request holds the upload. */
+function passes(error: unknown): boolean {
+  if (error instanceof TypeError) return true
+  if (!(error instanceof PrksApiError)) return false
+  return error.code === 'UPLOAD_NOT_THERE' || [408, 429, 502, 504].includes(error.status)
+    || (error.status === 503 && !/^(MALWARE|PROCESSING_PICTURE)/.test(error.code ?? ''))
+}
+
+const WAITS_MS = [1000, 2000, 5000, 10_000, 20_000]
+/** How long an upload waits for the server without any progress. */
+const PATIENCE_MS = 15 * 60_000
+
+/** Waits between two attempts, longer each time, until something arrives. A connection that is back ends the wait. */
+function patience() {
+  let attempts = 0
+  let waited = 0
+  return {
+    moved(): void {
+      attempts = waited = 0
+    },
+    async wait(error: unknown, signal: AbortSignal): Promise<void> {
+      if (waited >= PATIENCE_MS) throw error
+      const delay = WAITS_MS[Math.min(attempts, WAITS_MS.length - 1)]!
+      attempts += 1
+      waited += delay
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer)
+          window.removeEventListener('online', done)
+          signal.removeEventListener('abort', done)
+          resolve()
+        }
+        const timer = setTimeout(done, delay)
+        window.addEventListener('online', done)
+        signal.addEventListener('abort', done)
+      })
+    },
+  }
+}
+
+/**
+ * Sends `file` in parts and answers what `POST /api/processing-items` would.
+ * `signal` stops it and removes what went up, until the server makes the item.
+ */
+export async function uploadInParts(
+  file: File, options: { key: string; folderId?: string; signal: AbortSignal; watch: PartsWatch; readError: (payload: unknown) => unknown },
+): Promise<unknown> {
+  const { signal, watch, readError } = options
+  const space = await storageSpace(signal)
+  watch.room(space)
+  checkRoom(file, space)
+  const path = `/api/file-uploads/${await uploadName(file)}`
+  const calm = patience()
+  /** The bytes that the server has, or null when it has to be asked. */
+  let at: number | null = null
+  let startedAgain = false
+  /** A finish was sent and its answer got lost. */
+  let lost = false
+  for (;;) {
+    try {
+      signal.throwIfAborted()
+      if (at === null) {
+        const state: Record<string, unknown> | null = await prksApiRequest(path, { signal }) as Record<string, unknown> | null
+        const { received } = numbers(state, 'received')
+        if (state?.busy === true) {
+          await calm.wait(new PrksApiError(t('processing.queue.uploadFailed'), 409, 'UPLOAD_NOT_THERE'), signal)
+          continue
+        }
+        at = Math.min(received, file.size)
+        // The key of the finish tells whether the item was made, which takes the parts away.
+        if (lost && at < file.size) at = file.size
+        lost = false
+        watch.sent(at)
+      }
+      if (at < file.size) {
+        const from: number = at
+        const answer = await prksApiRequest(path, {
+          method: 'PUT',
+          body: file.slice(from, from + space.part_bytes, 'application/octet-stream'),
+          query: { offset: String(from), size: String(file.size), type: file.type },
+          signal,
+          readError,
+          onUploadProgress: (sent, total) => watch.sent(from + Math.min(sent, total)),
+        })
+        at = numbers(answer, 'received').received
+        watch.sent(at)
+        watch.waiting(false)
+        calm.moved()
+        continue
+      }
+      return await prksApiRequest(`${path}/finish`, {
+        method: 'POST',
+        body: JSON.stringify({ size: file.size, media_type: file.type, filename: file.name }),
+        headers: { 'Idempotency-Key': options.key, ...(options.folderId ? { 'PRKS-Folder-Id': options.folderId } : {}) },
+        readError,
+      })
+    } catch (error) {
+      if (signal.aborted) {
+        void prksApiRequest(path, { method: 'DELETE' }).catch(() => undefined)
+        throw signal.reason
+      }
+      if (!passes(error)) throw error
+      const elsewhere = error instanceof PrksApiError && error.code === 'UPLOAD_NOT_THERE'
+      if (at === file.size) {
+        // The sweep of old parts can take a complete file once, and it goes up again.
+        if (elsewhere && startedAgain) throw error
+        startedAgain ||= elsewhere
+        lost = !elsewhere
+      }
+      at = null
+      watch.waiting(!elsewhere)
+      await calm.wait(error, signal)
+    }
+  }
+}

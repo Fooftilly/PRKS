@@ -299,7 +299,8 @@ Everything below was read from master 02845f1, before the request layer
   - PDF bytes with RFC 9110 Range (`backend.web.byte_range.parse_byte_range`, 206 and 416);
   - backup download.
 - **Streaming request bodies:**
-  - Processing upload (`POST /api/processing-items`, up to 2 GiB);
+  - Processing upload (`POST /api/processing-items`, up to 2 GiB by default);
+  - one part of a large upload (`PUT /api/file-uploads/{upload_id}`, up to 4 MiB);
   - `POST /api/processing-items/from-archive`, which answers when the server has
     the whole PDF from the Internet Archive. After a proxy timeout the same
     `Idempotency-Key` finds the finished item;

@@ -2635,6 +2635,29 @@ the `processing-items` operations of `docs/api/openapi.json`.
    so the warning stays bounded however often the bytes repeat. A duplicate
    is never merged, refused or discarded, and filenames may repeat freely.
 
+**Upload in parts** (`/api/file-uploads/{upload_id}`, `backend/api/file_uploads.py`):
+a client sends a file over 16 MiB in parts of at most 4 MiB, so a lost
+connection costs one part.
+
+- `GET /api/storage-space` names the free space without the server's reserve
+  (1 GiB, or 1% of a smaller disk), the part size and the limit for each kind.
+- The client names the upload. The server keeps the parts in one partial write
+  in the `asset-objects` namespace, whose name is a digest of the Library, the
+  account and that name. So an account reaches only its own uploads. There is
+  no row: `GET` answers the size of that file.
+- `PUT` with `offset` adds one part. It checks the size and the room before it
+  reads the body, and the first bytes with the first part. Another offset than
+  the stored size, or a partial write that another request holds, is
+  `409 UPLOAD_NOT_THERE`, and the client asks for the size again.
+- `POST …/finish` runs steps 2 to 5 above with the partial write in place of the
+  body. A used `Idempotency-Key` answers first, so a lost answer does not send
+  the file again.
+- `DELETE` removes the parts. The sweep of write temporaries removes those
+  that nobody touched for 24 hours.
+
+A full disk is `507 STORAGE_FULL`, from the check, from a write (`ENOSPC`,
+`EDQUOT`) or from PostgreSQL (`53100`). No item exists then.
+
 A response sent before the whole body was read (an idempotent hit, an
 authentication, maintenance, size or type refusal) carries
 `Connection: close` and the server closes the connection, so unread bytes

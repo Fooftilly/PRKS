@@ -94,6 +94,22 @@ export interface MessageParams {
   'addSource.kind.pictures': never
   'addSource.kind.sound': never
   'addSource.kind.video': never
+  'addSource.large.closeForm': never
+  'addSource.large.created': { target: string | number }
+  'addSource.large.freeAfter': { free: string | number }
+  'addSource.large.left': { time: string | number }
+  'addSource.large.low': { free: string | number }
+  'addSource.large.noRoom': { free: string | number; size: string | number }
+  'addSource.large.notCreated': { file: string | number; reason: string | number }
+  'addSource.large.open': never
+  'addSource.large.sent': { sent: string | number; size: string | number }
+  'addSource.large.soon': never
+  'addSource.large.stop': never
+  'addSource.large.stopFile': { file: string | number }
+  'addSource.large.stopped': never
+  'addSource.large.tooLarge': { limit: string | number; size: string | number }
+  'addSource.large.unknown': { file: string | number }
+  'addSource.large.waiting': never
   'addSource.leave.confirm': never
   'addSource.leave.message': never
   'addSource.leave.title': never
@@ -3529,6 +3545,16 @@ export interface MessageParams {
   'settings.storage.source.host': never
   'settings.storage.title': never
   'settings.storage.tryAgain': never
+  'settings.storage.use.failed': never
+  'settings.storage.use.files': { count: number }
+  'settings.storage.use.heading': never
+  'settings.storage.use.largest': never
+  'settings.storage.use.other': never
+  'settings.storage.use.pdf': never
+  'settings.storage.use.picture': never
+  'settings.storage.use.sound': never
+  'settings.storage.use.total': never
+  'settings.storage.use.waits': never
   'setup.accountLead': never
   'setup.accountTitle': never
   'setup.backupNote': never

@@ -38,12 +38,18 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** `fetchMock` gets the reads of the status; the space by kind has its own tests. */
+function stubStatus(fetchMock: (...asked: unknown[]) => unknown): void {
+  vi.stubGlobal('fetch', async (...asked: unknown[]) => (
+    asked[0] === '/api/storage-use' ? new Response('{"kinds":[],"largest":[]}', { status: 200 }) : await fetchMock(...asked) as Response))
+}
+
 function answer(status: number, body: unknown): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json' },
   }))
-  vi.stubGlobal('fetch', fetchMock)
+  stubStatus(fetchMock)
   return fetchMock
 }
 
@@ -159,7 +165,7 @@ describe('SettingsStorage', () => {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     }))
-    vi.stubGlobal('fetch', fetchMock)
+    stubStatus(fetchMock)
     activateSettingsCategory('storage')
     const wrapper = mountPanel()
     await flushPromises()
@@ -176,7 +182,7 @@ describe('SettingsStorage', () => {
       status,
       headers: { 'Content-Type': 'application/json' },
     }))
-    vi.stubGlobal('fetch', fetchMock)
+    stubStatus(fetchMock)
     activateSettingsCategory('storage')
     const wrapper = mountPanel()
     await flushPromises()
@@ -199,5 +205,39 @@ describe('SettingsStorage', () => {
     expect(formatStorageBytes(512)).toBe('512 B')
     expect(formatStorageBytes(1536)).toBe('1.5 KB')
     expect(formatStorageBytes(250 * 1024 ** 3)).toBe('250 GB')
+  })
+})
+
+describe('Space by kind of file', () => {
+  const use = {
+    kinds: [{ kind: 'pdf', files: 1, bytes: 2 * 1024 ** 2 }, { kind: 'sound', files: 2, bytes: 3 * 1024 ** 3 }],
+    largest: [
+      { work_id: 'W-1', title: 'Interview', kind: 'sound', bytes: 2 * 1024 ** 3 },
+      { work_id: null, title: 'waiting.wav', kind: 'sound', bytes: 1024 ** 3 },
+    ],
+  }
+
+  async function open(answerOfUse: () => Response) {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      url === '/api/storage-use' ? answerOfUse() : new Response(JSON.stringify(BODY), { status: 200 })))
+    openSettingsToLastCategory()
+    activateSettingsCategory('storage')
+    const panel = mountPanel()
+    await flushPromises()
+    await flushPromises()
+    return panel
+  }
+
+  it('shows each kind, the sum, and links to the largest files', async () => {
+    const panel = await open(() => new Response(JSON.stringify(use), { status: 200 }))
+    expect(panel.get('[data-prks-storage-kind="sound"]').text()).toMatch(/Sound\s*2 files\s*3.0 GB/)
+    expect(panel.get('[data-prks-storage-kind="total"]').text()).toContain('3.0 GB')
+    expect(panel.findAll('#prks-storage-largest a').map((link) => link.attributes('href'))).toEqual(['#/works/W-1', '#/processing-files'])
+  })
+
+  it('keeps the other facts when the space cannot be read', async () => {
+    const panel = await open(() => new Response('{}', { status: 500 }))
+    expect(panel.text()).toContain('The space by kind of file could not be read.')
+    expect(panel.find('#prks-storage-locations').exists()).toBe(true)
   })
 })

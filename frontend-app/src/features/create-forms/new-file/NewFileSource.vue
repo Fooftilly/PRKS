@@ -466,6 +466,7 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
       </div>
       <PrksButton id="upload-pdf-change-btn" size="sm" :title="t('addSource.changeTitle')" :disabled="state.busy.value" @click="giveUp">{{ t('addSource.change') }}</PrksButton>
     </div>
+    <slot name="upload" />
     <NewFilePictures v-if="state.kind.value === 'pictures'" />
     <NewFileArchive v-if="state.kind.value === 'archive'" @again="askArchive" @recording="archive && fillFromArchive(archive)" />
     <template v-if="state.kind.value === 'pdf'">

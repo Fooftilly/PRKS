@@ -89,8 +89,25 @@ describe('an upload that begins when the PDF is chosen', () => {
     expect(asked.filter(one => one === 'POST /api/processing-items')).toHaveLength(3)
 
     const failed = keysFor()
-    failed.setEarly({ item: Promise.resolve(null), used: false })
+    failed.setEarly({ item: Promise.resolve(null), used: false, stopped: false })
     await expect(createWorkFromPdf(FILE, failed, DRAFT)).resolves.toBe('W')
+  })
+
+  it('ends a Create that waits when somebody stops it, and goes up again with the next one', async () => {
+    const asked = server()
+    const keys = keysFor()
+    let stop: () => void = () => {}
+    const answering = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      stop = () => { reject(new DOMException('stopped', 'AbortError')) }
+    })).mockImplementation(answering)
+    void startPdfUpload(FILE, keys)
+    const create = expect(createWorkFromPdf(FILE, keys, DRAFT)).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.waitFor(() => { expect(fetch).toHaveBeenCalled() })
+    stop()
+    await create
+    expect(asked).toEqual([])
+    await expect(createWorkFromPdf(FILE, keys, DRAFT)).resolves.toBe('W')
   })
 
   it('waits for the answer before it leaves the queue', async () => {

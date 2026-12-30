@@ -92,5 +92,23 @@
     "unavailable": "The Internet Archive did not send the PDF. Press Create File to try again.",
     "notFree": "The Internet Archive does not offer this PDF for download. Choose something else to keep."
   },
-  "playsHere": "Videos of {{site}} play in PRKS."
+  "playsHere": "Videos of {{site}} play in PRKS.",
+  "large": {
+    "sent": "{{sent}} of {{size}}",
+    "left": "about {{time}} left",
+    "soon": "less than a minute left",
+    "freeAfter": "the server then has {{free}} free",
+    "low": "After this upload, the server has only {{free}} free.",
+    "waiting": "The server does not answer. The upload goes on when it does.",
+    "stop": "Stop",
+    "stopFile": "Stop the upload of {{file}}",
+    "tooLarge": "This file has {{size}}, and the server takes files of its kind up to {{limit}}. Nothing was sent.",
+    "noRoom": "This file has {{size}}, but the server has only {{free}} free. Nothing was sent.",
+    "stopped": "The upload was stopped. No file was created.",
+    "closeForm": "You can close this window and go on with your work. The file is created when the upload is complete.",
+    "created": "File {{target}} created",
+    "open": "Open file",
+    "notCreated": "{{file}} was not created: {{reason}}",
+    "unknown": "The server did not answer for {{file}}. Look in Files for Processing."
+  }
 }

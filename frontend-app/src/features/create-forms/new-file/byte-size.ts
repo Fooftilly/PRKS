@@ -5,7 +5,9 @@ export function formatByteSize(n: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return ''
   const digits = (value: number) => ({ maximumFractionDigits: value >= 10 ? 0 : 1 })
   if (bytes < 1024) return fileSizeText(Math.round(bytes), 'B')
-  if (bytes < 1024 * 1024) return fileSizeText(bytes / 1024, 'KB', digits(bytes / 1024))
-  const mb = bytes / (1024 * 1024)
-  return fileSizeText(mb, 'MB', digits(mb))
+  const units = ['KB', 'MB', 'GB', 'TB'] as const
+  let at = 0
+  let size = bytes / 1024
+  for (; size >= 1024 && at < units.length - 1; at += 1) size /= 1024
+  return fileSizeText(size, units[at]!, digits(size))
 }

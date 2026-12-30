@@ -46,6 +46,7 @@ export const prksQueryKeys = {
   storageStatus: {
     all: () => ['storage-status'] as const,
     status: () => ['storage-status', 'status'] as const,
+    use: () => ['storage-status', 'use'] as const,
   },
   projects: {
     all: () => ['projects'] as const,
