@@ -1,4 +1,4 @@
-import { plain, type Block, type ExportDocument, type Inline, type Marks, type Picture } from './model'
+import { plain, titleOf, type Block, type ExportDocument, type Inline, type Marks, type Picture } from './model'
 import { escapeXml, tag, XML } from './xml'
 import { zip } from './zip'
 
@@ -153,7 +153,8 @@ class Writer {
           return this.paragraph('', place, place.style, { 'fo:border-bottom': '0.5pt solid #808080' })
         default:
           return this.paragraph(this.inlines(block.inlines), place,
-            block.role === 'title' ? 'Title' : block.role === 'bibliography' ? 'Bibliography_20_1' : place.style)
+            block.role === 'title' ? 'Title' : block.role === 'bibliography' ? 'Bibliography_20_1'
+              : block.role === 'annotation' ? 'Annotation' : place.style)
       }
     }).join('')
   }
@@ -190,6 +191,7 @@ const STYLES = XML + tag('office:document-styles', NAMES, FONTS + tag('office:st
   paragraphStyle('Quotations', 'Quotations', { 'fo:margin-left': '1cm', 'fo:margin-bottom': '0.28cm' }, ITALIC) +
   paragraphStyle('Preformatted_20_Text', 'Preformatted Text', { 'fo:background-color': '#f2f2f2', 'fo:margin-bottom': '0.28cm' }, { 'style:font-name': 'Mono', ...points(10) }) +
   paragraphStyle('Bibliography_20_1', 'Bibliography 1', { 'fo:margin-left': '1cm', 'fo:text-indent': '-1cm', 'fo:margin-bottom': '0.21cm' }) +
+  paragraphStyle('Annotation', 'Annotation', { 'fo:margin-left': '1cm', 'fo:margin-bottom': '0.21cm' }) +
   paragraphStyle('Table_20_Contents', 'Table Contents', {}) +
   paragraphStyle('Table_20_Heading', 'Table Heading', {}, BOLD) +
   paragraphStyle('Footnote', 'Footnote', { 'fo:margin-bottom': '0.07cm' }, points(10)) +
@@ -205,7 +207,7 @@ const STYLES = XML + tag('office:document-styles', NAMES, FONTS + tag('office:st
 /** A text document of LibreOffice (OpenDocument 1.3). It holds no time and no name of a user. */
 export function writeOdt(source: ExportDocument): Uint8Array<ArrayBuffer> {
   const writer = new Writer(source)
-  const body = writer.blocks([{ kind: 'paragraph', role: 'title', inlines: [{ kind: 'text', text: source.title, marks: {} }] }, ...source.blocks],
+  const body = writer.blocks([...titleOf(source), ...source.blocks],
     { style: 'Text_20_body', indent: 0 })
   const media = [...writer.media]
   const file = (path: string, type: string) => tag('manifest:file-entry', { 'manifest:full-path': path, 'manifest:media-type': type })

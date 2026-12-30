@@ -28,6 +28,7 @@ function copyTab(tab: WorkspaceTab): WorkspaceTab {
     route: tab.route,
     title: tab.title,
     icon: tab.icon,
+    ...(tab.color ? { color: tab.color } : {}),
     history: tab.history.slice(),
     historyIndex: tab.historyIndex,
   }

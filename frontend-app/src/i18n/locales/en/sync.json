@@ -11,6 +11,8 @@
   "field": {
     "videoSource": "Video source",
     "researchNotes": "Research notes",
+    "noteTitle": "Title of a note",
+    "noteText": "Text of a note",
     "reminders": "Reminders"
   },
   "count": {
@@ -36,6 +38,8 @@
     "fileIn": "File in {{where}}",
     "removeFromFolder": "Remove from its folder",
     "createPosition": "Create position \"{{name}}\"",
+    "createNote": "Create note \"{{name}}\"",
+    "createNoteUnnamed": "Create a note without a title",
     "createPassage": "Save passage \"{{quote}}\"",
     "passageTitle": "Passage title",
     "createArgument": "Create argument \"{{name}}\" with {{sources}} and {{targets}}",
@@ -56,6 +60,8 @@
     "addToPlaylist": "Add to {{where}}",
     "removeFromPlaylist": "Remove from its playlist",
     "createTag": "Create tag \"{{name}}\"",
+    "renameTag": "Rename a tag to \"{{name}}\"",
+    "colorTag": "Change the color of a tag",
     "mergeTag": "Merge a tag into {{id}}",
     "createWork": "Create file \"{{name}}\"",
     "deleteWork": "Delete a file",
@@ -71,6 +77,8 @@
     "deleteFolderUnnamed": "Delete a folder",
     "deletePosition": "Delete position \"{{name}}\"",
     "deletePositionUnnamed": "Delete a position",
+    "deleteNote": "Delete note \"{{name}}\"",
+    "deleteNoteUnnamed": "Delete a note",
     "deletePassage": "Delete passage \"{{name}}\"",
     "deletePassageUnnamed": "Delete a passage",
     "deleteArgument": "Delete argument or stance \"{{name}}\"",
@@ -167,6 +175,7 @@
     "sourcesChanged": "Its ordered source list changed somewhere else; server revision is {{revision}}.",
     "targetsChanged": "Its ordered Position-and-Argument target list changed somewhere else; server revision is {{revision}}.",
     "researchNotesChanged": "Research notes changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
+    "noteTextChanged": "The note changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
     "remindersChanged": "Reminders changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
     "relationshipPresent": "The server already has this relationship.",
     "relationshipAbsent": "The server does not have this relationship.",
@@ -233,7 +242,7 @@
     "resolutionFailedThat": "Could not save that resolution locally. Please retry."
   },
   "tagEditor": {
-    "unavailableWork": "Tag editing not available offline for this Work yet. Connect once and open the Tags panel to prepare it.",
+    "unavailableWork": "Tag editing not available offline for this Work yet. Connect once and choose Add tag to prepare it.",
     "unavailableFolder": "Tag editing not available offline for this Folder yet. Connect once and open the Tags panel to prepare it.",
     "loading": "Loading tag choices…",
     "loadFailed": "Tag choices could not be loaded. Open this page again to retry.",

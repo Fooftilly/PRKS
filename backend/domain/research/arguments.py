@@ -75,6 +75,7 @@ import backend.domain.research.constraints  # noqa: F401  (registers the lane's 
 from backend.domain.research import argument_rules as rules
 from backend.domain.research import rules as research_rules
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.objects import pasted_pictures
 from backend.domain import field_revisions
 from backend.domain.works import revisions
 from backend.domain.research.research_markup import ARGUMENT_ID_RE, parse_research_markup
@@ -316,6 +317,9 @@ WHERE library_id = %(library_id)s AND target_argument_id = %(argument_id)s LIMIT
 _RESEARCH_NOTES_SQL: LiteralString = """
 SELECT body FROM prks.work_notes
 WHERE library_id = %(library_id)s AND kind = 'research' AND strpos(body, '[[argument:') > 0
+  AND strpos(body, %(argument_id)s) > 0
+UNION ALL SELECT body FROM prks.notes
+WHERE library_id = %(library_id)s AND strpos(body, '[[argument:') > 0
   AND strpos(body, %(argument_id)s) > 0
 """
 
@@ -687,6 +691,7 @@ def insert(scope: LibraryScope, argument_id: str, name: Any, kind: Any, main_tex
     except ResearchError:
         scope.execute(_DELETE_SQL, {"argument_id": argument_id})
         raise
+    pasted_pictures.keep_named(scope, values["main_text"])
     return True
 
 
@@ -725,6 +730,7 @@ def set_field(scope: LibraryScope, argument_id: str, field: str, value: Any) -> 
         return False, _revision(scope, FIELD_SCOPE_TYPE, scope_id)
     revisions.lock(scope, FIELD_SCOPE_TYPE, scope_id)
     scope.execute(_SET_SQL[field], {"argument_id": argument_id, "value": desired})
+    pasted_pictures.keep_named(scope, desired)
     return True, revisions.advance(scope, FIELD_SCOPE_TYPE, scope_id)
 
 
@@ -894,7 +900,7 @@ def share_referenced(scope: LibraryScope, text: str) -> None:
 
 
 def _naming_notes(scope: LibraryScope, argument_id: str) -> int:
-    """How many Research Notes name the Argument, read from the notes themselves, never the derived mentions."""
+    """How many Research Notes and Notes name the Argument, read from the notes themselves, never the derived mentions."""
     return sum(any(ref.argument_id == argument_id for ref in parse_research_markup(str(note["body"])).argument_refs)
                for note in scope.execute(_RESEARCH_NOTES_SQL, {"argument_id": argument_id}))
 
@@ -910,7 +916,7 @@ def usage(scope: LibraryScope, argument_id: str) -> Optional[dict[str, int]]:
 def delete(scope: LibraryScope, argument_id: str) -> tuple[bool, Optional[str]]:
     """``delete_argument_on_conn``: remove the Argument, or refuse; ``(deleted, refusal_code)``.
 
-    An Argument a Research Note names is ``ARGUMENT_IN_USE``, one another
+    An Argument a Research Note or a Note names is ``ARGUMENT_IN_USE``, one another
     Argument answers ``ARGUMENT_TARGETED``. Otherwise every scope it owns
     advances once, and the Argument goes with its own lists.
     """

@@ -425,6 +425,8 @@ class AppShellAndNavigationTests(_BrowserE2E):
         listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt").replace("⌃", "Ctrl") for keys in listed]
         for sign, name in (("→", "Right"), ("←", "Left"), ("↓", "Down"), ("↑", "Up")):
             listed = [keys.replace(sign, name) for keys in listed]
+        # The browser owns the paste.
+        listed = [keys for keys in listed if not keys.endswith("-V")]
         # Find and Replace belong to the pane.
         listed = [keys for keys in listed if keys not in ("Ctrl-F", "Ctrl-H", "Cmd-F", "Cmd-Alt-F")]
         self.assertEqual(sorted(listed), sorted(bound))
@@ -741,7 +743,7 @@ class PersonGraphFocusTests(_BrowserE2E):
         page.wait_for_function("() => location.hash === '#/people'")
         page.locator(".prks-people-library .prks-list-header .prks-btn", has_text="New Person").click()
         page.locator("#person-modal:not(.hidden)").wait_for()
-        self.assertTrue(page.locator("#person-modal #person-lname").count() >= 1)
+        self.assertTrue(page.locator("#person-modal #person-name").count() >= 1)
 
     def test_person_view_in_graph_includes_people_and_focus(self):
         server, page, _collector = self._start_app()
@@ -967,7 +969,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
         }"""))
         page.locator(".prks-tile--secondary #prks-people-header-new").click()
         page.wait_for_selector("#person-modal:not(.hidden)", timeout=10000)
-        page.fill("#person-lname", "Secondary Created")
+        page.fill("#person-name", "Secondary Created")
         page.click("#save-person-btn")
         page.wait_for_function(
             """(tabId) => {
@@ -1120,6 +1122,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
             "#pd-link-iep": "https://example.com/a-iep",
             "#pd-links-other": "[A](https://example.com/a)",
         }
+        page.get_by_role("button", name="Use image URL…").click()
         for selector, value in values.items():
             page.locator(selector).fill(value)
         page.locator("#pd-group-chips .pd-group-chip", has_text="Group Alpha").locator(
@@ -4409,7 +4412,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
     def test_work_tags_enter_prefers_exact_name(self):
         _server, page, _collector = self._start_app(seed_fn=self._seed_similar_tags)
         _open_work_from_home(page, WORK_A_TITLE)
-        page.locator("#panel-content").get_by_role("button", name="Manage tags", exact=True).click()
+        page.locator("#panel-content").get_by_role("button", name="Add tag", exact=True).click()
         search = page.locator("#work-tag-search")
         search.fill("STRASSE")
         first = page.locator("#work-tag-search-results .result-item").first
@@ -4427,12 +4430,13 @@ class WorkDetailsPolishTests(_BrowserE2E):
         search.press("Enter")
         page.locator("#work-tags-list .work-tag-chip__link", has_text=re.compile("^Marsh$")).wait_for()
 
-    def test_manage_tags_add_remove_existing_tag_stays_active_until_done(self):
+    def test_the_tag_field_stays_open_until_add_tag_closes_it(self):
         _server, page, _collector = self._start_app(seed_fn=seed_ux_tour_library)
         _open_work_from_home(page, WORK_A_TITLE)
 
         gamma = TAG_NAMES[2]
-        page.locator("#panel-content button", has_text="Manage tags").click()
+        add = page.locator("#panel-content").get_by_role("button", name="Add tag", exact=True)
+        add.click()
         page.locator("#work-tag-search").wait_for()
         self.assertEqual(
             page.locator("#work-tags-list .work-tag-chip", has_text=gamma).count(),
@@ -4450,54 +4454,28 @@ class WorkDetailsPolishTests(_BrowserE2E):
         gamma_chip = page.locator("#work-tags-list .work-tag-chip").filter(has_text=gamma)
         gamma_chip.wait_for()
         page.locator("#work-tag-search").wait_for()
-        done = page.locator("#panel-content").get_by_role("button", name="Done", exact=True)
-        done.wait_for()
 
         gamma_chip.locator(".work-tag-remove").click()
         gamma_chip.wait_for(state="detached")
         page.locator("#work-tag-search").wait_for()
-        done = page.locator("#panel-content").get_by_role("button", name="Done", exact=True)
-        done.wait_for()
-        done.click()
+        add.click()
+        page.locator("#work-tag-search").wait_for(state="hidden")
 
-        self.assertEqual(page.locator("#work-tag-search").count(), 0)
-        page.locator("#panel-content button", has_text="Manage tags").wait_for()
-
-    def test_section_shortcuts_focus_the_control_they_open_and_done_returns(self):
+    def test_the_opened_tag_field_takes_the_focus_when_its_tags_are_read(self):
         _server, page, _collector = self._start_app()
         _open_work_from_home(page, WORK_A_TITLE)
-        panel = page.locator("#panel-content")
-        panel.locator(".card-title", has_text=WORK_A_TITLE).wait_for()
-        focused = "sel => { const el = document.activeElement; return !!el && el.matches(sel); }"
-
-        people = panel.get_by_role("button", name="Manage relationships", exact=True)
-        people.click()
-        page.wait_for_function(focused, arg="#panel-content .work-link-person-btn:enabled")
-        panel.get_by_role("button", name="Done", exact=True).click()
-        page.wait_for_function(focused, arg='#panel-content [data-work-focus="people"]')
-
-        tags = panel.get_by_role("button", name="Manage tags", exact=True)
-        tags.click()
-        page.wait_for_function(focused, arg="#work-tag-search:enabled")
-        panel.get_by_role("button", name="Done", exact=True).click()
-        page.wait_for_function(focused, arg='#panel-content [data-work-focus="tags"]')
-
-    def test_a_section_waits_for_its_control_through_a_repaint_of_the_details(self):
-        _server, page, _collector = self._start_app()
-        _open_work_from_home(page, WORK_A_TITLE)
-        people = page.locator("#panel-content").get_by_role("button", name="Manage relationships", exact=True)
-        people.wait_for()
+        add = page.locator("#panel-content").get_by_role("button", name="Add tag", exact=True)
+        add.wait_for()
         held = []
-        page.route("**/people-state", held.append)
-        people.click()
-        page.wait_for_function("() => document.activeElement.matches('#panel-content .doc-meta-card')")
+        page.route("**/tag-options", held.append)
+        add.click()
+        page.locator("#work-tag-search:disabled").wait_for()
         page.evaluate("() => { updatePanelContent('details'); }")
-        page.wait_for_function("() => document.activeElement.matches('#panel-content .doc-meta-card')")
-        page.locator("#panel-content .work-link-person-btn:disabled").wait_for()
-        page.unroute("**/people-state")
+        page.locator("#work-tag-search:disabled").wait_for()
+        page.unroute("**/tag-options")
         for route in held:
             route.continue_()
-        page.wait_for_function("() => document.activeElement.matches('#panel-content .work-link-person-btn:enabled')")
+        page.wait_for_function("() => document.activeElement.matches('#work-tag-search:enabled')")
 
     def test_metadata_draft_isolated_to_its_work_context(self):
         server, page, _collector = self._start_app()
@@ -4520,18 +4498,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
         self.assertEqual(page.locator(".right-panel-work-actions").count(), 0)
         self.assertGreaterEqual(page.locator("#panel-content", has_text="Status").count(), 1)
         self.assertGreaterEqual(page.locator("#panel-content", has_text="Document type").count(), 1)
-        self.assertEqual(page.locator(".work-linked-persons__unlink").count(), 0)
-
-        page.locator("#panel-content button", has_text="Manage relationships").click()
         page.locator("#panel-content .work-link-person-btn", has_text="Link person").wait_for()
-        page.locator("#panel-content .work-linked-persons__unlink").wait_for()
-        page.locator("#panel-content button", has_text="Done").first.click()
-        self.assertEqual(page.locator(".work-linked-persons__unlink").count(), 0)
-
-        page.locator("#panel-content button", has_text="Manage tags").click()
-        page.locator("#work-tag-search").wait_for()
-        page.locator("#panel-content button", has_text="Done").last.click()
-        self.assertEqual(page.locator("#work-tag-search").count(), 0)
 
         page.locator("#panel-content button", has_text="Edit metadata").click()
         page.locator("#meta-title").fill("Unsaved Work Title")
@@ -4725,7 +4692,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
 
 class ResearchNotesLayoutTests(_BrowserE2E):
     def _open_notes(self):
-        _server, page, _collector = self._start_app()
+        _server, page, self.collector = self._start_app()
         page.set_viewport_size({"width": 1800, "height": 900})
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
@@ -4772,6 +4739,127 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         field.fill("tide")
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.replaceRange('!', { line: 1, ch: 0 })")
         page.wait_for_selector("[data-notes-find]", state="detached")
+
+    def test_a_paste_keeps_the_format_and_one_undo_takes_it_back(self):
+        page = self._open_notes()
+        value = "() => document.querySelector('.CodeMirror').CodeMirror.getValue()"
+        page.evaluate("""() => {
+            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            cm.setValue('See this page');
+            cm.focus();
+            cm.setSelection({ line: 0, ch: 9 }, { line: 0, ch: 13 });
+        }""")
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        copy = """async ({ text, html }) => {
+            const type = (kind, value) => ({ [kind]: new Blob([value], { type: kind }) });
+            await navigator.clipboard.write([new ClipboardItem({
+                ...type('text/plain', text), ...(html ? type('text/html', html) : {}),
+            })]);
+        }"""
+        page.evaluate(copy, {"text": "https://example.org/tides", "html": ""})
+        page.keyboard.press("Control+v")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('tides')")
+        self.assertEqual(page.evaluate(value), "See this [page](https://example.org/tides)")
+
+        html = "<h2>Tide</h2><p>A <b>bold</b> <a href='https://example.org/'>link</a></p><ul><li>one</li><li>two</li></ul>"
+        page.evaluate(copy, {"text": "Tide\n\nA bold link\n\none\ntwo", "html": html})
+        page.keyboard.press("Control+v")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('two')")
+        self.assertEqual(
+            page.evaluate(value),
+            "See this [page](https://example.org/tides)\n\n## Tide\n\nA **bold** [link](https://example.org/)\n\n- one\n- two",
+        )
+        page.keyboard.press("Control+z")
+        self.assertEqual(page.evaluate(value), "See this [page](https://example.org/tides)")
+
+        page.keyboard.press("Control+Shift+V")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('two')")
+        self.assertTrue(page.evaluate(value).endswith("Tide\n\nA bold link\n\none\ntwo"))
+
+        page.evaluate(copy, {"text": "bold", "html": "<b>bold</b>"})
+        for note, line, ch, pasted in (
+            ("a ``code``", 0, 6, "a ``cobold" + "de``"),
+            ("a\n\n    code", 2, 8, "a\n\n    codebold"),
+            ("```\n\n```", 1, 0, "```\nbold\n```"),
+            ("a `code` b", 0, 8, "a `code`**bold** b"),
+        ):
+            page.evaluate("""([note, line, ch]) => {
+                const cm = document.querySelector('.CodeMirror').CodeMirror;
+                cm.setValue(note);
+                cm.setCursor(line, ch);
+            }""", [note, line, ch])
+            page.keyboard.press("Control+v")
+            page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('bold')")
+            self.assertEqual(page.evaluate(value), pasted)
+
+    def test_a_pasted_picture_is_saved_shown_and_opened_large(self):
+        from playwright.sync_api import expect
+
+        page = self._open_notes()
+        value = "() => document.querySelector('.CodeMirror').CodeMirror.getValue()"
+        page.evaluate("""() => {
+            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            cm.setValue('Before after');
+            cm.focus();
+            cm.setCursor(0, 7);
+        }""")
+        paste = """async ({ width, height, type, name }) => {
+            const canvas = new OffscreenCanvas(width, height);
+            const pen = canvas.getContext('2d');
+            pen.fillStyle = 'white';
+            pen.fillRect(0, 0, width, height);
+            pen.fillStyle = 'black';
+            pen.fillText('synthetic', 5, 20);
+            const drawn = await canvas.convertToBlob({ type: 'image/png' });
+            const clipboardData = new DataTransfer();
+            clipboardData.items.add(new File([type === 'image/png' ? drawn : 'x'], name, { type }));
+            document.querySelector('.CodeMirror textarea').dispatchEvent(
+                new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        }"""
+        page.evaluate(paste, {"width": 5000, "height": 5000, "type": "image/png", "name": "image.png"})
+        page.wait_for_selector(".notes-picture-wait")
+        page.keyboard.type("typed ")
+        page.wait_for_selector(".notes-picture-wait", state="detached")
+        self.assertRegex(page.evaluate(value), r"^Before !\[\]\(https://pasted\.prks\.invalid/[0-9a-f]{32}\)typed after$")
+        message = page.locator(".notes-picture-message")
+        expect(message).to_contain_text("Made smaller: 5000 × 5000 → 4096 × 4096")
+        with_picture = page.evaluate(value)
+        page.keyboard.press("Control+z")
+        self.assertEqual(page.evaluate(value), "Before typed after")
+        page.keyboard.press("Control+Shift+z")
+        self.assertEqual(page.evaluate(value), with_picture)
+
+        page.evaluate(paste, {"width": 9, "height": 9, "type": "image/heic", "name": "IMG_1.heic"})
+        expect(message).to_contain_text("This picture is in HEIC format. Save it as JPEG and paste it again.")
+        page.context.set_offline(True)
+        page.evaluate(paste, {"width": 9, "height": 9, "type": "image/png", "name": "image.png"})
+        expect(message).to_contain_text("PRKS needs a connection to save a picture.")
+        page.context.set_offline(False)
+        # Requests that failed while the browser was offline are this test's own.
+        self.collector.console_errors[:] = [
+            e for e in self.collector.console_errors if "ERR_INTERNET_DISCONNECTED" not in e]
+        self.collector.failed_requests.clear()
+        self.assertEqual(page.evaluate(value), with_picture)
+        message.get_by_role("button", name="Close").click()
+        message.wait_for(state="detached")
+
+        page.locator(".editor-toolbar .preview").click()
+        picture = page.locator(".editor-preview-active").get_by_role("button", name="Show the picture large")
+        page.wait_for_function("() => document.querySelector('.editor-preview-active img')?.naturalWidth === 4096")
+        picture.focus()
+        page.keyboard.press("Enter")
+        large = page.locator(".work-preview--picture img")
+        large.wait_for()
+        expect(page.locator(".work-preview--picture")).to_be_focused()
+        page.get_by_role("button", name="Full size").click()
+        self.assertEqual(large.evaluate("img => img.clientWidth"), 4096)
+        self.assertGreater(large.evaluate(
+            "img => { const box = img.closest('.modal-body'); box.scrollLeft = 900; return box.scrollLeft; }"), 800)
+        page.get_by_role("button", name="Fit to width").click()
+        self.assertLess(large.evaluate("img => img.clientWidth"), 1800)
+        page.keyboard.press("Escape")
+        large.wait_for(state="detached")
+        expect(picture).to_be_focused()
 
     def test_find_keys_belong_to_the_notes_and_replace_changes_what_is_typed(self):
         page = self._open_notes()
@@ -5018,7 +5106,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertFalse(page.locator(".work-notes-more-tools").is_visible())
 
         more.focus()
-        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '660px'; }")
+        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '720px'; }")
         page.wait_for_selector(".editor-toolbar > .heading")
         self.assertTrue(more.is_hidden())
         # The tools stay one Tab stop, and focus does not fall to the page.
@@ -5652,6 +5740,43 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         toggle.tap()
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
         self.assertTrue(toggle.evaluate(centre_hits))
+
+
+def _seed_many_people(storage_root: str) -> dict:
+    from tests import people_fixtures
+    from tests.e2e import fixtures
+    from tests.acting_context import current_context
+    ids = seed_library(storage_root)
+    db = fixtures.open_library(fixtures.StorageConfig.for_testing(storage_root))
+    names = [("Bernard J.", "Baars"), ("Mira", "Čolić"), ("Plato", ""), *(("Ana", f"Moore {n}") for n in range(50))]
+    for first, last in names:
+        people_fixtures.add_person(db.database, current_context(), first, last)
+    return ids
+
+
+class PeopleLettersTests(_BrowserE2E):
+    def test_a_letter_brings_the_keyboard_to_its_people(self):
+        _server, page, _collector = self._start_app(seed_fn=_seed_many_people)
+        page.evaluate("() => window.prksNavigate('#/people')")
+        letters = page.get_by_role("toolbar", name="Jump to a letter")
+        letters.wait_for()
+        page.get_by_role("link", name="Bernard J. Baars", exact=True).wait_for()
+        self.assertTrue(letters.get_by_role("button", name="Q", exact=True).is_disabled())
+        letters.get_by_role("button", name="P", exact=True).focus()
+        page.keyboard.press("Enter")
+        gap = page.evaluate('''() => document.activeElement.getBoundingClientRect().top
+            - document.querySelector('[data-prks-people-list-host]').getBoundingClientRect().top''')
+        self.assertEqual(page.evaluate("() => document.activeElement.textContent"), "P")
+        self.assertTrue(page.evaluate(
+            "() => document.querySelector('[data-prks-people-list-host]').scrollTop > 0"))
+        page.keyboard.press("Tab")
+        self.assertEqual(page.evaluate(
+            "() => document.activeElement.closest('[data-person-id]')?.querySelector('.prks-sr-only').textContent"),
+            "Plato")
+        self.assertGreaterEqual(gap, 0)
+        page.locator("#prks-people-library-search").fill("Bernard")
+        page.wait_for_function('''() => [...document.querySelectorAll('[role="toolbar"] [data-key]')]
+            .map(button => button.dataset.key).join() === 'B' ''')
 
 
 class PeopleSearchEmptyRoleTests(_BrowserE2E):
@@ -13996,7 +14121,6 @@ class WorkspaceTilingTests(_BrowserE2E):
         )
 
         _open_details_drawer_if_tiled(page)
-        page.locator("#panel-content button", has_text="Manage relationships").click()
         page.locator("#panel-content .work-link-person-btn", has_text="Link person").click()
         page.wait_for_selector("#role-modal:not(.hidden)")
         page.wait_for_function(
@@ -14058,7 +14182,7 @@ class WorkspaceTilingTests(_BrowserE2E):
         self.assertIn(WORK_B_TITLE, after["html"])
         self.assertNotIn(WORK_A_TITLE, after["html"])
         self.assertGreater(
-            page.locator("#panel-content button", has_text="Manage relationships").count(), 0
+            page.locator("#panel-content .work-link-person-btn").count(), 0
         )
 
         page.evaluate("id => window.prksWorkspaceFocusTab(id)", arg=ids["mainTabId"])
@@ -14070,11 +14194,6 @@ class WorkspaceTilingTests(_BrowserE2E):
             "id => document.getElementById('panel-content').dataset.prksOwnerTabId === id",
             arg=ids["mainTabId"],
         )
-        # The relationship editor was opened on Main before the delayed
-        # link, and it can remain expanded when focus returns. Requiring its
-        # collapsed "Manage relationships" opener here is incorrect; that
-        # button is absent while the editor is already open. Assert the
-        # actual refreshed role within Main's owned panel instead.
         editor_role = page.locator("#panel-content .work-linked-persons__role", has_text="Editor")
         editor_role.wait_for()
         self.assertIn(PERSON_DISPLAY, editor_role.inner_text())
@@ -21014,10 +21133,8 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         before = page.evaluate(count)
         page.evaluate("() => { window.openModal('person-modal'); }")
         page.locator("#person-modal:not(.hidden)").wait_for()
-        page.fill("#person-fname", last)
-        page.fill("#person-lname", first)
-        page.click("#save-person-btn")
-        page.locator("#prks-modal-confirm-ok", has_text=PERSON_DISPLAY).click()
+        page.fill("#person-name", last + " " + first)
+        page.locator(".person-matches__row", has_text=PERSON_DISPLAY).get_by_role("button").click()
         page.wait_for_url("**/#/people/" + server.ids["person"])
         page.locator(".prks-tile--main .prks-page-title", has_text=PERSON_DISPLAY).wait_for()
         self.assertTrue(page.locator("#person-modal").is_hidden())
@@ -21238,12 +21355,15 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
         self.assertEqual(response.status, 200)
         self.assertEqual(response.headers.get("cache-control"), "no-store")
         self.assertEqual(info.value.status, 200)
-        page.locator("#prks-api-docs h3.opblock-tag", has_text="annotations").wait_for()
+        # The page draws only the sections in view.
+        page.locator("#prks-api-docs h3.opblock-tag").first.wait_for()
         self.assertEqual(page.title(), "PRKS API reference")
         # Try it out is offered on reads only: a mutation needs the Library epoch header.
         read = page.locator("#prks-api-docs .opblock-get").first
         read.locator(".opblock-summary").click()
         read.locator(".try-out__btn").wait_for()
+        # The page renders only the operations near the view, and an open one pushes the next out of it.
+        read.locator(".opblock-summary").click()
         write = page.locator("#prks-api-docs .opblock-post").first
         write.locator(".opblock-summary").click()
         write.locator(".opblock-section-header").first.wait_for()

@@ -626,6 +626,12 @@ async ({ arg, timeoutMs, pollMs }) => {
 """
 
 
+def unlink_person(page, person_id, role):
+    """Unlink a Person from the open file with the menu of the chip in Details."""
+    page.locator('.work-linked-persons__menu[data-person-id="%s"][data-role-type="%s"]' % (person_id, role)).click()
+    page.locator('[data-person-action="unlink"]').click()
+
+
 def wait_for_async(page, expression, arg=None, timeout: float = 15000, message: str = ""):
     """Wait until an ASYNCHRONOUS page predicate resolves to a truthy value.
 

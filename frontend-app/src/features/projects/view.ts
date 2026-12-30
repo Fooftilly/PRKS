@@ -2,6 +2,7 @@ import { projectHref } from '../../routing/route-model'
 import { keyHas, nameFilterKey, nameMatches, nameRank } from '../name-filter'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t } from '../../i18n'
+import type { BibliographyPart } from '../annotated-bibliography/opening'
 import { pageReference } from '../passages/model'
 import type {
   LinkRole,
@@ -49,6 +50,7 @@ const TARGET_TYPE_LABEL = {
   argument: 'projects.target.argument',
   question: 'projects.target.question',
   passage: 'projects.target.passage',
+  note: 'projects.target.note',
 } as const satisfies Record<LinkTargetType, string>
 
 export function projectStateLabel(state: ProjectState): string {
@@ -85,6 +87,7 @@ const TARGET_ROUTES: Record<Exclude<LinkTargetType, 'question' | 'passage'>, str
   concept: 'concepts',
   position: 'positions',
   argument: 'arguments',
+  note: 'notes',
 }
 
 /** The name a link's target shows. */
@@ -201,7 +204,7 @@ export function questionForest(project: Pick<ProjectDetail, 'questions' | 'links
 
 /** Project-level links, grouped by target type in a fixed order. */
 export function projectLinkGroups(links: readonly ProjectLink[]): { type: LinkTargetType; links: ProjectLink[] }[] {
-  const order: LinkTargetType[] = ['work', 'person', 'concept', 'position', 'argument', 'passage', 'question']
+  const order: LinkTargetType[] = ['work', 'person', 'concept', 'position', 'argument', 'passage', 'note', 'question']
   return order
     .map((type) => ({ type, links: links.filter((link) => !link.question_id && link.target.type === type) }))
     .filter((group) => group.links.length > 0)
@@ -316,4 +319,17 @@ export function projectEditorDomId(kind: string): string {
 /** The id of a field's "saved in another place" note while it shows. */
 export function elsewhereNoteId(forId: string, value: unknown): string | undefined {
   return value === undefined ? undefined : `${forId}-elsewhere`
+}
+
+/** The files that a Project cites: its own first, then those of each question under its text. */
+export function projectBibliographyParts(project: Pick<ProjectDetail, 'questions' | 'links'>): BibliographyPart[] {
+  const works = (links: readonly ProjectLink[]) => links.flatMap(({ target }) => (target.type === 'work' ? [target.id] : []))
+  const under = (nodes: readonly QuestionNode[], level: number): BibliographyPart[] => nodes.flatMap(({ question, links, children }) => {
+    const workIds = works(links)
+    const below = under(children, level + 1)
+    return workIds.length || below.length ? [{ heading: question.statement, level, workIds }, ...below] : []
+  })
+  const { questions, openProblems } = questionForest(project)
+  const own = works(project.links.filter(({ question_id: question }) => !question))
+  return [...(own.length ? [{ workIds: own }] : []), ...under([...questions, ...openProblems], 1)]
 }

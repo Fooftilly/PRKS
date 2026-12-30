@@ -82,10 +82,7 @@ _MEMBER_IDS_SQL: LiteralString = """
 SELECT p.id FROM prks.persons p
 JOIN prks.person_group_members m ON m.library_id = p.library_id AND m.person_id = p.id
 WHERE p.library_id = %(library_id)s AND m.group_id = %(group_id)s
-ORDER BY p.last_name COLLATE prks.name_order,
-         p.first_name COLLATE prks.name_order,
-         p.id COLLATE "C"
-"""
+ORDER BY """ + persons.NAME_ORDER + "\n"
 
 
 def _chips(scope: LibraryScope, person_ids: Optional[list[str]]) -> dict[str, list[dict[str, Any]]]:

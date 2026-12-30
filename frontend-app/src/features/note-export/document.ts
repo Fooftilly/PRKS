@@ -44,7 +44,7 @@ export function buildDocument(
     } else {
       const inFootnote = style.inNotes && !place.inNote
       const at = citations.push({
-        id: target.work, ...(target.page ? { page: target.page } : {}), note: style.inNotes || place.inNote ? place.note : 0,
+        id: target.work, ...(target.page ? { page: target.page } : target.time ? { time: target.time } : {}), note: style.inNotes || place.inNote ? place.note : 0,
       }) - 1
       if (style.inNotes && place.inNote) inSentence.add(at)
       const citation: Inline = { kind: 'reference', at, marks: inFootnote ? {} : inline.marks }

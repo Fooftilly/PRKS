@@ -306,7 +306,7 @@ export async function deletePassage(row: PassageRow, workId: string): Promise<vo
 
 /** Shows the Passage's first page in the pane that owns the Work. False when that pane does not show the Passage's document. */
 export function showPage(ownerTabId: string, ownerGeneration: number, workId: string, row: PassageRow): boolean {
-  const source = { source_sha256: row.source_sha256, base_document_version: row.base_document_version }
+  const source = window.prksPassageJumpSource?.(row) ?? {}
   return window.prksShowWorkPdfPage?.(ownerTabId, ownerGeneration, workId, row.asset_id, row.page_index_start, source) === true
 }
 

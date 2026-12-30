@@ -13,6 +13,8 @@ export interface WorkPanelTag {
   readonly id: string
   readonly name: string
   readonly color: string
+  /** A change of this tag waits for a new try or an answer, so another one cannot start. */
+  readonly waiting: boolean
 }
 
 export interface WorkPanelPerson {
@@ -63,6 +65,8 @@ export interface WorkPanelDisplay {
   readonly isbn: string
   readonly doi: string
   readonly abstract: string
+  /** The user's own words, never the author's. */
+  readonly mySummary: string
   readonly authorText: string
   readonly thumbPage: string
   readonly sourceUrl: string
@@ -127,6 +131,7 @@ export const WORK_PANEL_EDITOR_FIELDS = [
   'copy_kind',
   'copy_place',
   'borrowed_until',
+  'my_summary',
 ] as const
 
 const BIB_FIELDS = [
@@ -236,7 +241,7 @@ function tagsFrom(rows: readonly unknown[] | null | undefined): WorkPanelTag[] {
     const name = text(tag.name).trim()
     const id = text(tag.id).trim()
     if (!id && !name) continue
-    tags.push(Object.freeze({ id, name, color: safeTagColorCss(text(tag.color)) }))
+    tags.push(Object.freeze({ id, name, color: safeTagColorCss(text(tag.color)), waiting: tag.waiting === true }))
   }
   return tags
 }
@@ -312,6 +317,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     isbn,
     doi,
     abstract,
+    mySummary: text(effective?.my_summary).trim(),
     authorText,
     thumbPage,
     sourceUrl,
@@ -417,6 +423,7 @@ function displayRecord(current: WorkPanelReadModel): Record<string, unknown> {
     copy_kind: display.onPaper ? 'paper' : '',
     copy_place: display.paperPlace,
     borrowed_until: window.prksParsePublishedDateInput?.(display.borrowedUntil) ?? '',
+    my_summary: display.mySummary,
     roles: current.display.people.map(personToRole),
   }
 }

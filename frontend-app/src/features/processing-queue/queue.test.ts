@@ -8,6 +8,7 @@ vi.mock('../../api/http', async (importOriginal) => ({
 }))
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import type { ProcessingItem } from '../../api/processing-items'
+import { alikeOfAdded, forgetAlike } from '../alike/added'
 import { PROCESSING_IMPORT_BATCH_LIMIT, ProcessingQueue, repaintDraft, titleFromFilename, type ProcessingQueueApi } from './queue'
 
 const NO_DUPLICATES = { items: [], works: [], more_items: false, more_works: false }
@@ -197,6 +198,32 @@ describe('Processing queue', () => {
     expect(queue.state.uploads.map(one => one.message())).toEqual([
       'Added to the queue.', 'Already in the queue.', 'The PDF is in the queue, but PRKS could not fill in the folder. Choose it below.',
     ])
+  })
+
+  it.each([['first', ['a', 'b']], ['second', ['b', 'a']]])('offers the merge of two equal uploads when the %s is imported first', async (_name, order) => {
+    const queue = new ProcessingQueue(fakeApi({
+      list: vi.fn(async () => ({ items: [item('a'), item('b')], nextCursor: null })),
+      upload: vi.fn(async (file: File) => file.name === 'b.pdf'
+        ? { item: item('b'), created: true, duplicates: { ...NO_DUPLICATES, items: [{ id: 'a', original_filename: 'a.pdf' }] } }
+        : { item: item('a'), created: true, duplicates: NO_DUPLICATES }),
+      importOne: vi.fn(async (id: string) => ({ itemId: id, workId: `W-${id}`, title: id, created: true })),
+      importMany: vi.fn(async (ids: readonly string[]) => ids.map(id => ({ item_id: id, ok: true, work_id: `W-${id}`, title: id, code: null, created: true, item: null, message: null }))),
+    }))
+    await queue.upload(['a.pdf', 'b.pdf'].map(name => new File(['%PDF'], name, { type: 'application/pdf' })))
+    await queue.load()
+    for (const id of order) await queue.importOne(id)
+    const [before, last] = order.map(id => `W-${id}`) as [string, string]
+    expect(alikeOfAdded(last)).toEqual([{ id: before, title: before.slice(2), author: '', year: '', folder: null, match: 'file' }])
+    expect(alikeOfAdded(before)).toEqual([])
+    forgetAlike(last)
+
+    queue.state.imported = []
+    await queue.load()
+    for (const id of order) queue.toggle(id, true)
+    await queue.importSelected()
+    expect([...alikeOfAdded('W-a'), ...alikeOfAdded('W-b')]).toHaveLength(1)
+    forgetAlike('W-a')
+    forgetAlike('W-b')
   })
 
   it('saves at the painted revision and repaints a stale item as it now is', async () => {

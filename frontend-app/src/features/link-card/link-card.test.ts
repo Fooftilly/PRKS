@@ -2,6 +2,7 @@ import '../../../../frontend/js/research-links.js'
 import '../../../../frontend/js/i18n.js'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { takePageOnOpen } from '../places/open'
 import LinkCard from './LinkCard.vue'
 import { plainLine } from './plain'
 import { linkCardContent, linkTarget } from './records'
@@ -170,6 +171,17 @@ describe('the card', () => {
       await pass(0)
       card()!.querySelectorAll('button')[at]!.click()
       expect(window.prksNavigate).toHaveBeenLastCalledWith('#/works/W-1', { target, tabId: 'tab-2' })
+    }
+  })
+
+  it('opens a file at the place that the link names', async () => {
+    const from = link('<a class="wiki-link-internal" href="#/works/W-1" data-prks-place="page=7">page 7</a>')
+    for (const at of [0, 1]) {
+      key(from, ' ')
+      await pass(0)
+      card()!.querySelectorAll('button')[at]!.click()
+      vi.mocked(window.prksNavigate!).mock.lastCall![1]!.onTab?.('tab-3')
+      expect(takePageOnOpen('W-1', at ? 'tab-3' : 'tab-2')).toBe(7)
     }
   })
 

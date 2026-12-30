@@ -11,12 +11,8 @@
   },
   "roles": {
     "none": "No persons linked.",
-    "thisFile": "this file",
-    "thisRole": "this role",
-    "unlinkMessage": "Remove the link to {{file}} ({{role}})?",
-    "missing": "Missing link data.",
-    "unlinkTitle": "Remove link?",
-    "removeFailedTitle": "Could not remove",
-    "removeFailed": "Could not remove link."
+    "unlinkFailedTitle": "Could not unlink",
+    "unlinkFailed": "The person is still linked. Try again.",
+    "changeFailed": "Could not change the role. Try again."
   }
 }

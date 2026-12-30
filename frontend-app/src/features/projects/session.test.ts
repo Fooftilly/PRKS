@@ -7,6 +7,7 @@ import { mount } from '@vue/test-utils'
 import { assessProjectDraftLeave } from './leave'
 import ProjectReferencesSection from './ProjectReferencesSection.vue'
 import { projectEditing } from './editing'
+import { lookRequest } from '../looks/look-request'
 import { LINK_RECORDS_MODAL, linkRequest } from './link-records'
 import type { ProjectIntents } from './intents'
 import {
@@ -916,7 +917,7 @@ describe('Research Projects session', () => {
   it('does not know the count while a waiting question deletion names a Project held only in the list', async () => {
     const queue = fakeQueue()
     prksQueryClient().setQueryData(prksQueryKeys.projects.list(), [{
-      id: 'RP-1', title: 'Late style', purpose: '', state: 'active', revision: 0, question_count: 2,
+      id: 'RP-1', title: 'Late style', purpose: '', state: 'active', color: '', symbol: '', revision: 0, question_count: 2,
       open_question_count: 1, open_problem_count: 1, link_count: 0, created_at: NOW, updated_at: NOW,
     }])
     await queue.store.createProjectLink('RP-1', { target: { type: 'passage', id: 'PS-1' }, question_id: 'RQ-3' }, { label: 'quote' })
@@ -929,7 +930,7 @@ describe('Research Projects session', () => {
   it('does not know the count while a waiting question deletion may hold a stored link of a Project held only in the list', async () => {
     const queue = fakeQueue()
     prksQueryClient().setQueryData(prksQueryKeys.projects.list(), [{
-      id: 'RP-1', title: 'Late style', purpose: '', state: 'active', revision: 0, question_count: 2,
+      id: 'RP-1', title: 'Late style', purpose: '', state: 'active', color: '', symbol: '', revision: 0, question_count: 2,
       open_question_count: 1, open_problem_count: 1, link_count: 1, created_at: NOW, updated_at: NOW,
     }])
     const reference = (questionId: string | null) => ({
@@ -948,7 +949,7 @@ describe('Research Projects session', () => {
   it('keeps the count when a link on the Project itself counts it whatever a question deletion removes', async () => {
     const queue = fakeQueue()
     prksQueryClient().setQueryData(prksQueryKeys.projects.list(), [{
-      id: 'RP-1', title: 'Late style', purpose: '', state: 'active', revision: 0, question_count: 2,
+      id: 'RP-1', title: 'Late style', purpose: '', state: 'active', color: '', symbol: '', revision: 0, question_count: 2,
       open_question_count: 1, open_problem_count: 1, link_count: 1, created_at: NOW, updated_at: NOW,
     }])
     window.prksOfflineReadEntity = vi.fn(async () => ({ value: [{
@@ -1086,7 +1087,7 @@ describe('Research Projects session', () => {
       'GET /api/projects': () => ({
         status: 200,
         body: [{
-          id: 'RP-1', title: 'Late style', purpose: '', state: 'paused', revision: 0, question_count: 3,
+          id: 'RP-1', title: 'Late style', purpose: '', state: 'paused', color: '', symbol: '', revision: 0, question_count: 3,
           open_question_count: 2, open_problem_count: 0, link_count: 1, created_at: NOW, updated_at: NOW,
         }],
       }),
@@ -1388,6 +1389,15 @@ describe('Research Projects session', () => {
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Read later')
   })
 
+  it('saves only the part of the look that the user changed', async () => {
+    const { queue, el } = await openDetail(() => detail(4))
+    el.querySelector<HTMLButtonElement>('[data-prks-role="project-look"]')!.click()
+    const request = lookRequest.value!
+    onTestFinished(() => { lookRequest.value = null })
+    await expect(request.save({ color: 'blue', symbol: '' }, false)).resolves.toEqual({ reason: null })
+    expect(queue.rows.map((row) => row.payload.fields)).toEqual([{ color: 'blue' }])
+  })
+
   it('names no change for the operations a session finds in its queue', async () => {
     const queue = fakeQueue()
     const rename = (store: unknown, title: string) => (store as {
@@ -1448,6 +1458,20 @@ describe('Research Projects session', () => {
     await flush()
     expect(heard).not.toHaveBeenCalled()
     stop()
+  })
+
+  it('gives each read of a Project its look, also when the title stays', async () => {
+    let served = detail(4)
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
+    fakeQueue()
+    const looked = vi.fn()
+    vi.stubGlobal('prksWorkspaceLookRecords', looked)
+    presentProjectDetail({ owner: owner('project-detail'), host: host(), projectId: 'RP-1', generation: 1 })
+    await flush()
+    served = { ...detail(5), color: 'green', symbol: 'globe' }
+    await refreshProjects()
+    await flush()
+    expect(looked).toHaveBeenLastCalledWith('#/projects/', [expect.objectContaining({ id: 'RP-1', color: 'green', symbol: 'globe' })])
   })
 
   it('gives each read of a Project its title, also the title it gave before a failed read', async () => {
@@ -1520,7 +1544,7 @@ describe('Research Projects session', () => {
 
   it('reports a Project list when the waiting changes of this device cannot be read', async () => {
     const served = {
-      id: 'RP-1', title: 'Served', purpose: '', state: 'active', revision: 1, question_count: 0,
+      id: 'RP-1', title: 'Served', purpose: '', state: 'active', color: '', symbol: '', revision: 1, question_count: 0,
       open_question_count: 0, open_problem_count: 0, link_count: 0, created_at: NOW, updated_at: NOW,
     }
     fakeServer({ 'GET /api/projects': () => ({ status: 200, body: [served] }) })
@@ -1584,7 +1608,7 @@ describe('Research Projects session', () => {
       source: 'cache',
       value: [
         {
-          id: 'RP-1', title: 'Kept on this device', purpose: '', state: 'active', revision: 1, question_count: 0,
+          id: 'RP-1', title: 'Kept on this device', purpose: '', state: 'active', color: '', symbol: '', revision: 1, question_count: 0,
           open_question_count: 0, open_problem_count: 0, link_count: 0, created_at: NOW, updated_at: NOW,
         },
       ],

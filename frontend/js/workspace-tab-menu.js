@@ -480,6 +480,7 @@
             ic.className = 'prks-workspace-menu__icon';
             ic.setAttribute('aria-hidden', 'true');
             ic.innerHTML = iconHtml(row.tab.icon || 'file-text');
+            if (row.tab.color) ic.dataset.prksColor = row.tab.color;
             const label = d.createElement('span');
             label.className = 'prks-workspace-menu__label';
             label.textContent = row.tab.title || T('palette.untitledPage');

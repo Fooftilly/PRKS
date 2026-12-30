@@ -311,7 +311,7 @@ async function openEditor(store, personId, record) {
         shown[name] = String(record[name] == null ? '' : record[name]);
     });
     const read = await globalThis.prksPinPersonProfileEditBase(
-        personId, shown, await store.listOperations());
+        personId, shown, await store.listOperations(), record.portrait);
     return { personId, shown, pinned: read && read.pinned, awaiting: read ? read.awaiting : {} };
 }
 
@@ -664,6 +664,17 @@ async function aFieldChangedBeforeThePinIsUnknown() {
 }
 
 /* ---- an unknown field never reaches the queue ---- */
+/* PRKS fetches the copy of an image URL when a page first shows it: that is no edit. */
+async function onlyAnUploadedPortraitCountsAsAnotherPicture() {
+    const store = newStore();
+    const cached = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', image_url: 'https://example.com/a.png' };
+    stubCaches(Object.assign({}, cached, { portrait: 'a1' }), { image_url: 4 });
+    assert.equal((await openEditor(store, 'P-1', cached)).pinned.image_url.revision, 4);
+    const uploaded = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', image_url: '', portrait: 'a1' };
+    stubCaches(Object.assign({}, uploaded, { portrait: 'b2' }), { image_url: 4 });
+    assert.equal((await openEditor(store, 'P-1', uploaded)).pinned.image_url, null);
+}
+
 async function onlyProfileFieldsAreWritable() {
     const store = newStore();
     for (const field of ['id', 'created_at', 'groups', '']) {
@@ -825,6 +836,7 @@ async function main() {
     await aRevertThatLosesItsSessionKeepsTheQueuedEdit();
     await anotherTabsUnsentEditIsNeverReplaced();
     await aFieldChangedBeforeThePinIsUnknown();
+    await onlyAnUploadedPortraitCountsAsAnotherPicture();
     await anOlderSessionCannotCommitAFieldDuringTheRead();
     await anOlderSessionCannotCommitAHalfAppliedFieldReplacement();
     await aCommittedFieldWriteStillNotifiesAfterTheEditorMovesOn();

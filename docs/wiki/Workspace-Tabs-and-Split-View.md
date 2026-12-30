@@ -93,11 +93,13 @@ Open the **Saved workspaces** button beside the workspace tabs, or choose **Save
 
 - **Save workspace** stores the open layout under the name you type. Names must be unique (ignoring case).
 - Choose a workspace's name to open it. It replaces every open tab; tabs with unsaved changes ask first, and **Keep editing** leaves your current layout as it was.
-- **Update** replaces a saved workspace with the layout open now, after you confirm.
+- The small plan beside a name shows its panes, and the words tell what they hold.
+- **Update** replaces another saved workspace with the layout open now, after you confirm.
+- **Lock** keeps a workspace as it is: it opens the same way every time, and what you change while it is open is not saved. Use it for a layout that you start from again and again. **Unlock** saves changes again.
 - **Rename**, **Duplicate** and **Delete** manage the list. Deleting a saved workspace leaves your open tabs alone.
 - **Archive** moves a workspace to the collapsed **Archived** list. It keeps its layout, but it is not offered in the palette or by the switch shortcut. **Restore** puts it back.
 
-The workspace you saved or opened last is the open workspace. The dialog marks it **Open now**, and the Saved workspaces button names it. Changes to tabs and panes save into it automatically, so you do not need **Update**. To start a new workspace from the open layout, save it under a new name; the new one becomes the open workspace. Deleting or archiving the open workspace stops the automatic saves, and your tabs stay open.
+The workspace you saved or opened last is the open workspace. The dialog marks it **Open now**, and the Saved workspaces button names it. Changes to tabs and panes save into it automatically, so it has no **Update**. If you opened something else for a moment, choose **Back to the saved layout**: it returns to the tabs and panes that the workspace had when you last opened or named it. To start a new workspace from the open layout, save it under a new name; the new one becomes the open workspace. Deleting or archiving the open workspace stops the automatic saves, and your tabs stay open.
 
 Press **Ctrl+Alt+]** (**⌘⌥]** on a Mac) to open the next saved workspace and **Ctrl+Alt+[** (**⌘⌥[**) to open the previous one. On a keyboard without brackets, use the two keys to the right of P. The list of keyboard shortcuts shows their signs where the browser knows them. The order is the dialog's name order, and it wraps. The palette has the same **Next saved workspace** and **Previous saved workspace** commands. The shortcut does nothing while you type in a field or a dialog is open.
 
