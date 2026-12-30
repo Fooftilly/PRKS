@@ -3,7 +3,8 @@
 ``GET /api/search``: ``?q=`` keyword search, ``?tag=`` the Tag filter,
 ``?author=`` and ``?publisher=`` filters, and ``?any=1`` to OR one term
 across them and add the Works whose PDF text matches ``q``. The answer is a
-JSON array of Work summaries (``200``, no ETag), as before PG-C3.
+JSON array of Work summaries (``200``, no ETag), each with ``matches``: the
+fields other than title and credits that hold a word of ``q``.
 
 A ``q`` past a limit of ``queries.split_query`` is ``400`` with
 ``QUERY_TOO_LONG`` or ``QUERY_TOO_COMPLEX``.
@@ -20,7 +21,7 @@ current row).
 from __future__ import annotations
 
 from backend.api_contract.operation import Operation, Param, body, error, ok
-from backend.api_contract.works import TextRebuildQueued, TextRebuildRequest, WorkSummary
+from backend.api_contract.works import SearchResult, TextRebuildQueued, TextRebuildRequest
 from backend.web.http import Request, Response, json_response
 from backend.web.routing import Cost, Outcome, route
 
@@ -60,11 +61,15 @@ def _filter(name: str, description: str) -> Param:
 ROUTES = (
     route("GET", PATH, search, cost=Cost.SEARCH, contract=Operation(
         "searchWorks", "Search the Works by keywords, Tag, author or publisher", "works",
-        {200: ok(list[WorkSummary], "The matching Work summaries (no ETag)."),
+        {200: ok(list[SearchResult], "The matching Work summaries (no ETag)."),
          400: error("The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a "
-                    "word of more than 50 parts (QUERY_TOO_COMPLEX).")},
+                    "word of more than 50 parts, or more than 12 bangs (QUERY_TOO_COMPLEX).")},
         params=(_filter("q", "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and "
-                             "50 parts split at punctuation in one word."), _filter("tag", "A Tag name."),
+                             "50 parts split at punctuation in one word. Words in quotation marks (``\"…\"``, "
+                             "``“…”``, ``„…“``, ``«…»``) are found only as this phrase. A bang limits the "
+                             "search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, "
+                             "``!j`` journal, ``!t`` tag, ``!n`` notes, ``!pdf`` text of the PDF, ``!s`` status, "
+                             "``!type`` document type."), _filter("tag", "A Tag name."),
                 _filter("author", "An author name."), _filter("publisher", "A publisher name."),
                 Param("any", schema={"type": "string"},
                       description="``1``, ``true`` or ``yes``: OR one term across the filters and add "

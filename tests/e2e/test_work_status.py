@@ -15,7 +15,7 @@ PANEL = '#panel-content '
 STATUS = PANEL + '.work-status-shortcut'
 ROW = PANEL + '.work-status-control__row'
 NAME = PANEL + '.work-status-control__name'
-BOXES = """() => ['.card-title', '.work-status-shortcut', '.doc-type-badge'].map(one => {
+BOXES = """() => ['.card-title', '.work-status-shortcut', '.prks-doc-type'].map(one => {
     const box = document.querySelector('#panel-content ' + one).getBoundingClientRect();
     return [box.left, box.top, box.right, box.bottom].map(Math.round);
 })"""

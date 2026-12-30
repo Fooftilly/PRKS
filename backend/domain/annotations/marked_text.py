@@ -6,7 +6,7 @@ marks made in the viewer, made offline, adopted from another program and
 restored from a backup all get it the same way. The text is content, not a
 derived value: a replaced PDF cannot give it again.
 
-``marked_sha256`` names the document (the Asset's ``ingest_sha256``) the text
+``marked_sha256`` names the document (the Asset's ``document_sha256``) the text
 was read from:
 
 - NULL: not read yet at this place. A create leaves it so, and a change of the
@@ -59,7 +59,7 @@ Reader = Callable[[str, Sequence[Mark]], list[Optional[str]]]
 
 UNREAD: LiteralString = """
 n.page_index IS NOT NULL AND prks.marked_rects(n.type, n.geometry) IS NOT NULL
-AND (n.marked_sha256 IS NULL OR (n.marked_text = '' AND n.marked_sha256 IS DISTINCT FROM a.ingest_sha256))
+AND (n.marked_sha256 IS NULL OR (n.marked_text = '' AND n.marked_sha256 IS DISTINCT FROM a.document_sha256))
 """
 _FAILED_AGAIN: LiteralString = """
 UPDATE prks.annotations SET marked_sha256 = NULL, marked_failed = false
@@ -69,17 +69,17 @@ _HAS_UNREAD: LiteralString = """
 SELECT 1
 FROM prks.assets a JOIN prks.annotations n ON n.library_id = a.library_id AND n.asset_id = a.id
 WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'managed_file'
-  AND a.ingest_sha256 IS NOT NULL AND """ + UNREAD + " LIMIT 1"
+  AND a.document_sha256 IS NOT NULL AND """ + UNREAD + " LIMIT 1"
 _UNREAD_ROWS: LiteralString = """
-SELECT n.id, n.page_index, prks.marked_rects(n.type, n.geometry) AS segments, a.storage_locator, a.ingest_sha256
+SELECT n.id, n.page_index, prks.marked_rects(n.type, n.geometry) AS segments, a.storage_locator, a.document_sha256
 FROM prks.assets a JOIN prks.annotations n ON n.library_id = a.library_id AND n.asset_id = a.id
 WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'managed_file'
-  AND a.ingest_sha256 IS NOT NULL AND a.storage_locator IS NOT NULL AND """ + UNREAD + """
+  AND a.document_sha256 IS NOT NULL AND a.storage_locator IS NOT NULL AND """ + UNREAD + """
 ORDER BY n.page_index, n.id COLLATE "C"
 LIMIT %(batch)s
 """
 _LOCK_ASSET: LiteralString = """
-SELECT ingest_sha256 FROM prks.assets
+SELECT document_sha256 FROM prks.assets
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
 FOR SHARE
 """
@@ -108,7 +108,7 @@ def read_marks(path: str, marks: Sequence[Mark]) -> list[Optional[str]]:
 def _write(scope: LibraryScope, asset_id: str, sha256: str, rows: list[dict[str, Any]]) -> int:
     # Two jobs can read one mark: a failure must not replace the text that the other found.
     asset = scope.execute(_LOCK_ASSET, {"asset_id": asset_id}).fetchone()
-    if asset is None or asset["ingest_sha256"] != sha256:
+    if asset is None or asset["document_sha256"] != sha256:
         return 0
     written = scope.execute(_WRITE, {"asset_id": asset_id, "sha256": sha256, "read": json.dumps(rows)}).rowcount
     search_words.refresh(scope, [asset_id])
@@ -135,7 +135,7 @@ def read_asset(run: JobRun, storage: StorageBackend, asset_id: str, reader: Read
         rows = run.library_command(Capability.EDIT_LIBRARY, unread)
         if not rows:
             return
-        sha256, locator = str(rows[0]["ingest_sha256"]), str(rows[0]["storage_locator"])
+        sha256, locator = str(rows[0]["document_sha256"]), str(rows[0]["storage_locator"])
         marks: list[Mark] = [(int(row["page_index"]), boxes_of(row["segments"]) or []) for row in rows]
         texts: list[Optional[str]]
         try:

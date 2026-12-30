@@ -6,12 +6,15 @@
  * the editor base. #291 measures saves against `editor`. #294 reads
  * `display` people, tags, folder, and playlist.
  */
+import { languageName } from './languages'
 import { t } from '../../i18n'
 
 export interface WorkPanelTag {
   readonly id: string
   readonly name: string
   readonly color: string
+  /** A change of this tag waits for a new try or an answer, so another one cannot start. */
+  readonly waiting: boolean
 }
 
 export interface WorkPanelPerson {
@@ -30,8 +33,6 @@ export interface WorkPanelLink {
 export interface WorkPanelDocType {
   readonly value: string
   readonly label: string
-  readonly color: string
-  readonly border: string
 }
 
 /** Acknowledged Work plus source and placement. Not the pending overlay. */
@@ -64,12 +65,15 @@ export interface WorkPanelDisplay {
   readonly isbn: string
   readonly doi: string
   readonly abstract: string
+  /** The user's own words, never the author's. */
+  readonly mySummary: string
   readonly authorText: string
   readonly thumbPage: string
   readonly sourceUrl: string
   readonly sourceUrlHref: string
   /** The Work's own citation style id, or '' for the Library's default. */
   readonly citationStyle: string
+  readonly language: string
   readonly showOriginalUrl: boolean
   readonly hasBibliographicText: boolean
   readonly people: readonly WorkPanelPerson[]
@@ -122,6 +126,8 @@ export const WORK_PANEL_EDITOR_FIELDS = [
   'thumb_page',
   'author_text',
   'citation_style',
+  'language',
+  'my_summary',
 ] as const
 
 const BIB_FIELDS = [
@@ -231,7 +237,7 @@ function tagsFrom(rows: readonly unknown[] | null | undefined): WorkPanelTag[] {
     const name = text(tag.name).trim()
     const id = text(tag.id).trim()
     if (!id && !name) continue
-    tags.push(Object.freeze({ id, name, color: safeTagColorCss(text(tag.color)) }))
+    tags.push(Object.freeze({ id, name, color: safeTagColorCss(text(tag.color)), waiting: tag.waiting === true }))
   }
   return tags
 }
@@ -242,8 +248,6 @@ function docTypeOf(input: WorkPanelReadInput, raw: string): WorkPanelDocType {
   return Object.freeze({
     value,
     label: text(supplied?.label || value),
-    color: text(supplied?.color),
-    border: text(supplied?.border),
   })
 }
 
@@ -268,6 +272,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
   const isbn = text(effective?.isbn)
   const doi = text(effective?.doi)
   const authorText = text(effective?.author_text).trim()
+  const language = text(effective?.language)
   const thumbPage = text(effective?.thumb_page).trim()
   const showOriginalUrl = sourceKind === 'pdf' && !!sourceUrl
   const showPublishedDate = !year
@@ -287,6 +292,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     abstract ||
     authorText ||
     thumbPage ||
+    language ||
     sourceUrl
   )
   const status = text(effective?.status).trim() || 'Not Started' // i18n-exempt: stored status value
@@ -307,11 +313,13 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     isbn,
     doi,
     abstract,
+    mySummary: text(effective?.my_summary).trim(),
     authorText,
     thumbPage,
     sourceUrl,
     sourceUrlHref: safeHttpUrl(sourceUrl),
     citationStyle: text(effective?.citation_style).trim(),
+    language,
     showOriginalUrl,
     hasBibliographicText,
     people: Object.freeze(people),
@@ -365,6 +373,7 @@ export function workPanelBibFields(display: WorkPanelDisplay): readonly { field:
     const value = text(display[field]).trim()
     if (value) rows.push(Object.freeze({ field, label: labels[field], value }))
   }
+  if (display.language) rows.push(Object.freeze({ field: 'language', label: t('work.meta.language'), value: languageName(display.language) }))
   // Listed for every source kind. The PDF card still renders the same value as the link.
   const sourceUrl = text(display.sourceUrl).trim()
   if (sourceUrl) rows.push(Object.freeze({ field: 'source_url', label: t('work.panel.sourceUrl'), value: sourceUrl }))
@@ -402,6 +411,8 @@ function displayRecord(current: WorkPanelReadModel): Record<string, unknown> {
     thumb_page: display.thumbPage,
     source_url: display.sourceUrl,
     citation_style: display.citationStyle,
+    language: display.language,
+    my_summary: display.mySummary,
     roles: current.display.people.map(personToRole),
   }
 }

@@ -34,7 +34,7 @@ import psycopg
 from psycopg import sql
 
 from backend.db.database import Database, Isolation
-from backend.domain.annotations import search_words
+from backend.domain.annotations import marked_text, search_words
 from backend.domain.identity.authorization import AccessRefused, Capability, record_privilege_refusal
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
@@ -43,6 +43,7 @@ from backend.domain.maintenance.archive import Archive, ArchiveRefused, check_sc
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.restore import RestoreFailed
 from backend.domain.maintenance.staging import stage, stage_objects, staging_schema
+from backend.domain.notes import index
 from backend.domain.organization import folder_rules, links, playlist_rules
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.people import group_rules, roles
@@ -151,6 +152,8 @@ _USED_IMAGE: LiteralString = """
 WHERE t.library_id = %(library_id)s AND (
    EXISTS (SELECT 1 FROM {s}.work_notes n
                WHERE n.library_id = t.library_id AND n.work_id = ANY (%(added)s) AND strpos(n.body, t.source_url) > 0)
+   OR EXISTS (SELECT 1 FROM {s}.notes n
+               WHERE n.library_id = t.library_id AND n.id = ANY (%(added)s) AND strpos(n.body, t.source_url) > 0)
    OR EXISTS (SELECT 1 FROM {s}.assets a
                WHERE a.library_id = t.library_id AND a.work_id = ANY (%(added)s)
                  AND split_part(a.thumb_url, '#', 1) = t.source_url)
@@ -250,6 +253,7 @@ _ROWS: tuple[_Copy, ...] = (
     """, {"target_argument_id": "p.other"}, link=True),
     _own("prks.annotations", "work", "work_id"),
     _Copy("prks.asset_page_labels", _WORK_ASSET, _fresh_pair("revision", "materialized_revision")),
+    _Copy("prks.reading_places", _WORK_ASSET, {}),
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),
     _own("prks.research_questions", "project", "project_id", _NEXT_REVISION),
     _own("prks.passages", "work", "work_id", _NEXT_REVISION),
@@ -264,6 +268,7 @@ _ROWS: tuple[_Copy, ...] = (
             WHERE o.library_id = t.library_id AND o.argument_id = a.other)
           + row_number() OVER (PARTITION BY a.other ORDER BY t.order_index) END
     """}, link=True),
+    _own("prks.notes", "note"),
     _Copy("prks.research_project_links", """
         JOIN _entry r ON r.kind = 'project' AND r.id = t.project_id
         LEFT JOIN _entry w ON w.kind = 'work' AND w.id = t.work_id
@@ -271,12 +276,14 @@ _ROWS: tuple[_Copy, ...] = (
         LEFT JOIN _entry c ON c.kind = 'concept' AND c.id = t.concept_id
         LEFT JOIN _entry o ON o.kind = 'position' AND o.id = t.position_id
         LEFT JOIN _entry a ON a.kind = 'argument' AND a.id = t.argument_id
+        LEFT JOIN _entry n ON n.kind = 'note' AND n.id = t.note_id
         LEFT JOIN {s}.passages sp ON sp.library_id = t.library_id AND sp.id = t.passage_id
         LEFT JOIN _entry pw ON pw.kind = 'work' AND pw.id = sp.work_id
         LEFT JOIN {s}.research_questions sq ON sq.library_id = t.library_id AND sq.id = t.linked_question_id
         LEFT JOIN _entry qr ON qr.kind = 'project' AND qr.id = sq.project_id
-        WHERE (r.added OR w.added OR p.added OR c.added OR o.added OR a.added OR pw.added OR qr.added)
-          AND num_nonnulls(w.other, p.other, c.other, o.other, a.other, t.passage_id, t.linked_question_id) = 1
+        WHERE (r.added OR w.added OR p.added OR c.added OR o.added OR a.added OR n.added OR pw.added OR qr.added)
+          AND num_nonnulls(w.other, p.other, c.other, o.other, a.other, n.other, t.passage_id,
+                           t.linked_question_id) = 1
           AND (t.question_id IS NULL OR EXISTS (
             SELECT 1 FROM prks.research_questions q
              WHERE q.library_id = t.library_id AND q.project_id = t.project_id AND q.id = t.question_id))
@@ -285,7 +292,7 @@ _ROWS: tuple[_Copy, ...] = (
           AND (t.passage_id IS NULL OR EXISTS (
             SELECT 1 FROM prks.passages q WHERE q.library_id = t.library_id AND q.id = t.passage_id))
     """, {"work_id": "w.other", "person_id": "p.other", "concept_id": "c.other", "position_id": "o.other",
-          "argument_id": "a.other", **_NEXT_REVISION}, link=True),
+          "argument_id": "a.other", "note_id": "n.other", **_NEXT_REVISION}, link=True),
     _Copy("prks.remote_images", _USED_IMAGE, {}, link=True),
 )
 
@@ -439,17 +446,19 @@ class _Rows:
         revisions.advance_many(self._scope, changed)
 
     def derive(self, plan: missing.Plan) -> None:
-        """Search rows now; note links, PDF text and page labels by their jobs."""
+        """Search rows and notes now; the links of Research Notes, PDF text, text of highlights and page labels by their jobs."""
         search_refresh.refresh_work_search(
             self._scope, [str(row["work_id"]) for row in self._scope.execute(_SEARCH_ROWS).fetchall()])
         for work_id in sorted(plan.added[missing.WORK]):
             reindex.enqueue(self._scope, work_id)
+        index.refresh(self._scope, sorted(plan.added[missing.NOTE]))
         concepts.reindex_notes_naming_returned(self._scope, sorted(plan.added[missing.CONCEPT]))
         added = self._scope.execute(_ADDED_ASSETS).fetchall()
         search_words.refresh(self._scope, [str(asset["id"]) for asset in added])
         for asset in added:
             if asset["kind"] == "managed_file":
                 search_text.content_changed(self._scope, str(asset["id"]), asset["content_sha256"])
+                marked_text.queue_unread(self._scope, str(asset["id"]))
             if asset["labels_wait"]:
                 page_labels.enqueue(self._scope, str(asset["id"]))
 

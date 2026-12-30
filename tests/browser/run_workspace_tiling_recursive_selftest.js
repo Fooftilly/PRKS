@@ -90,11 +90,11 @@ function matchesSimpleSelector(node, sel) {
     const cleaned = s.replace(/^:scope\s*>\s*/, '');
     const classMatch = cleaned.match(/\.([\w-]+)/);
     if (classMatch && node.__classes.indexOf(classMatch[1]) === -1) return false;
-    const attrMatch = cleaned.match(/\[([\w-]+)(?:="([^"]*)")?\]/);
+    const attrMatch = cleaned.match(/\[([\w-]+)(?:(\^?)="([^"]*)")?\]/);
     if (attrMatch) {
         const val = node.getAttribute(attrMatch[1]);
-        if (attrMatch[2] !== undefined) {
-            if (val !== attrMatch[2]) return false;
+        if (attrMatch[3] !== undefined) {
+            if (attrMatch[2] ? !String(val ?? '').startsWith(attrMatch[3]) : val !== attrMatch[3]) return false;
         } else if (val === null) {
             return false;
         }

@@ -12,6 +12,7 @@ import type {
   ProjectReference,
   ProjectSummary,
 } from './generated/openapi'
+import { LOOK_COLORS, LOOK_SYMBOLS, type LookColor, type LookSymbol } from './looks'
 
 export type { LinkTarget, ProjectDetail, ProjectLink, ProjectQuestion, ProjectReference, ProjectSummary }
 
@@ -19,7 +20,7 @@ export const PROJECT_STATES = ['active', 'paused', 'completed', 'archived'] as c
 export const QUESTION_KINDS = ['question', 'open_problem'] as const
 export const QUESTION_STATES = ['open', 'partly_answered', 'resolved', 'deferred'] as const
 export const LINK_ROLES = ['related', 'supports', 'contrary', 'answer'] as const
-export const LINK_TARGET_TYPES = ['work', 'person', 'concept', 'position', 'argument', 'question', 'passage'] as const
+export const LINK_TARGET_TYPES = ['work', 'person', 'concept', 'position', 'argument', 'question', 'passage', 'note'] as const
 
 export type ProjectState = (typeof PROJECT_STATES)[number]
 export type QuestionKind = (typeof QUESTION_KINDS)[number]
@@ -28,6 +29,8 @@ export type LinkRole = (typeof LINK_ROLES)[number]
 export type LinkTargetType = (typeof LINK_TARGET_TYPES)[number]
 
 export interface ProjectFields {
+  color?: LookColor | ''
+  symbol?: LookSymbol | ''
   title?: string
   purpose?: string
   description?: string
@@ -106,6 +109,8 @@ export function parseProjectSummary(payload: unknown): ProjectSummary {
     title: text(r.title),
     purpose: text(r.purpose),
     state: oneOf(r.state, PROJECT_STATES),
+    color: oneOf(r.color, ['', ...LOOK_COLORS]),
+    symbol: oneOf(r.symbol, ['', ...LOOK_SYMBOLS]),
     revision: count(r.revision),
     question_count: count(r.question_count),
     open_question_count: count(r.open_question_count),
@@ -193,6 +198,8 @@ export function parseProjectDetail(payload: unknown): ProjectDetail {
     description: text(r.description),
     scope: text(r.scope),
     state: oneOf(r.state, PROJECT_STATES),
+    color: oneOf(r.color, ['', ...LOOK_COLORS]),
+    symbol: oneOf(r.symbol, ['', ...LOOK_SYMBOLS]),
     revision: count(r.revision),
     created_at: text(r.created_at),
     updated_at: text(r.updated_at),

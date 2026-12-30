@@ -11,7 +11,7 @@ import { nextTick } from 'vue'
  */
 export function createSubmitKeyHandler(
   primaryFieldIds: readonly string[],
-  submit: () => void,
+  submit: (event: KeyboardEvent) => void,
 ): (event: KeyboardEvent) => void {
   const primary = new Set(primaryFieldIds)
   return (event: KeyboardEvent) => {
@@ -23,7 +23,7 @@ export function createSubmitKeyHandler(
       if (!(target instanceof HTMLInputElement) || !primary.has(target.id)) return
     }
     event.preventDefault()
-    submit()
+    submit(event)
   }
 }
 

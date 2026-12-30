@@ -115,7 +115,7 @@ class SessionSharesTests(unittest.TestCase):
         for cost in (Cost.FETCH, Cost.RENDER):
             with self.subTest(cost=cost):
                 self.assertEqual([running(cost, n) for n in threads], [2, 2, 2, 4, 4, 6, 6, 6])
-        for cost in (Cost.SEARCH, Cost.LOOKUP):
+        for cost in (Cost.SEARCH, Cost.LOOKUP, Cost.PICTURE):
             with self.subTest(cost=cost):
                 self.assertEqual([running(cost, n) for n in threads], [2] * len(threads))
 
@@ -129,10 +129,17 @@ class RouteCostTests(unittest.TestCase):
             ("GET", "/api/search"): Cost.SEARCH,
             ("GET", "/api/highlights"): Cost.SEARCH,
             ("GET", "/api/dictionaries/word"): Cost.SEARCH,
+            ("POST", "/api/works/alike"): Cost.SEARCH,
+            ("GET", "/api/notes"): Cost.SEARCH,
             ("GET", "/api/works/{work_id}/thumbnail"): Cost.RENDER,
             ("GET", "/api/works/{work_id}/page-labels"): Cost.RENDER,
+            ("GET", "/api/processing-items/{item_id}/thumbnail"): Cost.RENDER,
             ("PUT", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("POST", "/api/works/{work_id}/pdf"): Cost.RENDER,
+            ("PUT", "/api/note-images/{picture_id}"): Cost.PICTURE,
+            ("PUT", "/api/persons/{person_id}/portrait"): Cost.RENDER,
+            ("GET", "/api/works/{work_id}/pdf-copy"): Cost.RENDER,
+            ("POST", "/api/works/{work_id}/pdf/repair"): Cost.RENDER,
             ("GET", "/api/remote-images"): Cost.FETCH,
             ("GET", "/api/persons/{person_id}/profile-image"): Cost.FETCH,
             ("POST", "/api/works/lookup"): Cost.LOOKUP,
@@ -142,23 +149,30 @@ class RouteCostTests(unittest.TestCase):
 # Calls that can start a restricted child, by file and calling function.
 # A request that starts one holds its thread while it waits for a child slot.
 _CHILD_CALLS = frozenset({
-    "render_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
+    "render_bounded", "transcode_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
     "is_pdf_linearized", "read_native", "read_upload", "of_asset", "extract_pdf", "extract_pdf_bounded",
     "marked_texts_bounded",
+    "repair_to",
 })
-_CHILD_MODULES = frozenset({"pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text", "pdf_linearize",
-                            "pdf_marked_text"})
+_CHILD_MODULES = frozenset({"pdf_details", "pdf_facts", "pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text",
+                            "pdf_linearize", "pdf_repair", "pdf_marked_text"})
 REVIEWED_CHILD_CALLS = {
     # Requests whose route declares a cost (ROUTES_THAT_START_A_CHILD).
     ("backend/api/persons.py", "_uncached"): "request",
     ("backend/api/persons.py", "profile_image"): "request",
+    ("backend/api/persons.py", "prepare"): "request",
+    ("backend/api/persons.py", "upload_portrait"): "request",
     ("backend/api/remote_images.py", "_prepare"): "request",
+    ("backend/api/remote_images.py", "paste_image"): "request",
+    ("backend/api/thumbnails.py", "first_page"): "request",
     ("backend/api/thumbnails.py", "thumbnail"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_annotation_names"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_page_labels"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_store_pdf"): "request",
+    ("backend/domain/annotations/annotation_commands.py", "repair_pdf"): "request",
     ("backend/domain/objects/ingest.py", "_linearized"): "request",
     ("backend/domain/page_labels/commands.py", "_native"): "request",
+    ("backend/domain/works/pdf_copy.py", "write_copy"): "request",
     # Label reads go through materialize._read, which remembers a failure, and
     # a success is stored with the Asset, so these start a child once per file.
     ("backend/domain/page_labels/materialize.py", "_read_object"): "remembered",
@@ -170,16 +184,21 @@ REVIEWED_CHILD_CALLS = {
     # Background jobs.
     ("backend/domain/page_labels/materialize.py", "_labeled"): "job",
     ("backend/domain/page_labels/materialize.py", "_one_pass"): "job",
+    ("backend/domain/processing/facts.py", "run"): "job",
     ("backend/domain/search/text.py", "extract_pdf"): "job",
     ("backend/domain/annotations/marked_text.py", "read_marks"): "job",
 }
 ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/works/{work_id}/thumbnail"),
+    ("PUT", "/api/note-images/{picture_id}"),
+    ("GET", "/api/processing-items/{item_id}/thumbnail"),
     ("GET", "/api/remote-images"),
     ("GET", "/api/persons/{person_id}/profile-image"),
     ("GET", "/api/works/{work_id}/page-labels"),
     ("PUT", "/api/works/{work_id}/page-labels"),
     ("POST", "/api/works/{work_id}/pdf"),
+    ("PUT", "/api/persons/{person_id}/portrait"),
+    ("GET", "/api/works/{work_id}/pdf-copy"),
 )
 
 
@@ -207,7 +226,7 @@ def child_calls() -> set[tuple[str, str]]:
                 name = target.attr if isinstance(target, ast.Attribute) else aliases.get(getattr(target, "id", ""),
                                                                                          getattr(target, "id", ""))
                 module = target.value.id if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) else ""
-                if name in _CHILD_CALLS or (module == "pdf_page_labels" and name in ("read", "write")):
+                if name in _CHILD_CALLS or (module in ("pdf_details", "pdf_facts", "pdf_page_labels") and name in ("read", "write")):
                     found.add((path.relative_to(root).as_posix(), function.name))
     return found
 

@@ -4,7 +4,10 @@ import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import NoteExport from '../note-export/NoteExport.vue'
+import type { NoteSource } from '../note-export/source'
 import NotesLookMenu from './NotesLookMenu.vue'
+import NotesPlaceMenu from './NotesPlaceMenu.vue'
 import NotesOpening from './NotesOpening.vue'
 import WorkPdfComments from './WorkPdfComments.vue'
 import { commentMargin, setWorkNotesView, workNotesView } from './comment-margin'
@@ -16,10 +19,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch,
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
 import { notesLook } from './notes-look'
+import { pasteIntoNote } from './note-paste'
+import { pastePictures, picturesIn, type PictureEditor, type PictureMessage } from './picture-paste'
 import { useNotesViewport } from './notes-viewport'
 
 const props = defineProps<{
   currentEditor: () => NoteEditor | null
+  noteForDocument: () => NoteSource | null
   opening: NotesOpeningState
   editorRegionId: string
   tabId?: string
@@ -43,8 +49,92 @@ function toggleFind(event: MouseEvent) {
   // A finger or pen opens on the outline, so no keyboard covers it. A mouse on a touch laptop types.
   browseFirst.value = event.detail > 0 && (findPointer === 'touch' || findPointer === 'pen')
   findPointer = ''
+  findStart.value = 'field'
+  findTexts.value = []
   finding.value = finding.value ? null : props.currentEditor()
 }
+// Ctrl/Cmd+Shift+V pastes plain text. Not every browser hides the formatted text then.
+let plainPaste = false
+function pasteKey(event: KeyboardEvent) {
+  plainPaste = event.type === 'keydown' && event.shiftKey && (event.ctrlKey || event.metaKey) && window.prksShortcutLetter?.(event) === 'v'
+}
+function paste(event: ClipboardEvent) {
+  const plain = plainPaste
+  plainPaste = false
+  const cm = event.target instanceof Element
+    ? event.target.closest<HTMLElement & { CodeMirror?: PictureEditor }>('.CodeMirror')?.CodeMirror : undefined
+  if (plain || !cm) return
+  const pictures = cm.isReadOnly() ? [] : picturesIn(event.clipboardData)
+  if (!pictures.length && !pasteIntoNote(cm, event.clipboardData)) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (pictures.length) void addPictures(cm, pictures)
+}
+const pictureMessage = shallowRef<PictureMessage | null>(null)
+let gone = false
+async function addPictures(cm: PictureEditor, files: File[]) {
+  pictureMessage.value = null
+  const message = await pastePictures(cm, files, () => (props.currentEditor()?.codemirror as unknown) === cm)
+  if (!gone) pictureMessage.value = message
+  else if (message) void window.prksAlertMessage?.(message.text, t('work.surface.researchNotes'))
+}
+const findStart = ref<'field' | 'outline' | 'text'>('field')
+/** What the search found, when the file was opened from its results. */
+const findTexts = shallowRef<readonly string[]>([])
+
+async function openFind(start: 'field' | 'outline' | 'text', texts: readonly string[] = []): Promise<boolean> {
+  const editor = props.opening.phase === 'ready' ? props.currentEditor() : null
+  if (!editor) return false
+  if (finding.value) {
+    finding.value = null
+    await nextTick()
+  }
+  findStart.value = start
+  findTexts.value = texts
+  browseFirst.value = false
+  finding.value = editor
+  await nextTick()
+  return true
+}
+
+const onMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
+
+/** Ctrl/Cmd+F finds in the notes, a second one leaves the key to the browser. Beside the comments it finds in the PDF. Ctrl+H (⌥⌘F on a Mac) replaces. */
+async function findKeys(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.repeat || event.shiftKey || !(onMac ? event.metaKey : event.ctrlKey)) return
+  const letter = window.prksShortcutLetter?.(event)
+  if (comments.value) {
+    if (letter !== 'f' || event.altKey) return
+    event.preventDefault()
+    event.stopPropagation()
+    margin.viewer?.openSearch()
+    return
+  }
+  if (collapsed() || props.opening.phase !== 'ready') return
+  const inFind = event.target instanceof Element && !!event.target.closest('[data-notes-find]')
+  if (letter === 'f' && !event.altKey) {
+    if (inFind && findStart.value !== 'outline') return
+    event.preventDefault()
+    event.stopPropagation()
+    await openFind('text')
+  } else if (onMac ? letter === 'f' && event.altKey : letter === 'h' && !event.altKey) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (!inFind || findStart.value === 'outline') await openFind('text')
+    await findView.value?.toggleReplace()
+  }
+}
+
+function paneKey(event: KeyboardEvent) {
+  pasteKey(event)
+  void findKeys(event)
+}
+
+function openOutline(event: MouseEvent) {
+  if (event.target instanceof Element && event.target.closest('.prks-notes-outline')) void openFind('outline')
+}
+
+const collapsed = () => !!pane.value?.closest('.work-workspace--notes-collapsed')
 const findLabel = computed(() => finding.value ? t('work.notes.closeFind') : t('work.notes.find'))
 
 const hasPdf = ref(false)
@@ -130,6 +220,7 @@ watch(writing, () => {
   if (caretShown && !caretInView(cm)) cm.scrollIntoView(null)
   placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
 }, { flush: 'post' })
+const placeMenu = ref<InstanceType<typeof NotesPlaceMenu> | null>(null)
 const findView = ref<InstanceType<typeof WorkNotesFind> | null>(null)
 function fitEditor() {
   const cm = notesCodeMirror()
@@ -253,10 +344,6 @@ function revealPdf(event: Event): void {
   writing.value = false
   ;(event as CustomEvent<{ shown: Promise<void> | null }>).detail.shown = nextTick()
 }
-function revealNotes(): void {
-  // A collapsed column shows no comments, but it opens again on them.
-  if (hasPdf.value && workNotesView.value === 'comments') setWorkNotesView('notes')
-}
 const workspace = shallowRef<HTMLElement | null>(null)
 
 /* A quote that found no cursor stands at the end of the note until the next change of the text. */
@@ -280,12 +367,20 @@ function readSide(): void {
 }
 useMutationObserver(workspace, readSide, { attributes: true, attributeFilter: ['class'] })
 const margin = commentMargin(props.tabId ?? '')
-const mayShowComments = computed(() => hasPdf.value && beside.value && !writing.value && !!margin.viewer)
-const comments = computed(() => mayShowComments.value && workNotesView.value === 'comments')
+const besidePdf = computed(() => hasPdf.value && beside.value && !writing.value)
+const mayShowComments = computed(() => besidePdf.value && !!margin.viewer)
+// A jump into the note of this file shows the notes here. The choice for other files stays.
+const showNotes = ref(false)
+const comments = computed(() => mayShowComments.value && workNotesView.value === 'comments' && !showNotes.value)
 const onThisPage = computed(() => margin.comments.filter(({ comment, page }) => comment && page === margin.currentPage).length)
+function revealNotes(): void {
+  showNotes.value = true
+}
 function switchView(): void {
   finding.value = null
-  setWorkNotesView(comments.value ? 'notes' : 'comments')
+  const next = comments.value ? 'notes' : 'comments'
+  showNotes.value = false
+  setWorkNotesView(next)
 }
 // The editor could not measure its lines while it was hidden.
 watch(comments, (shown) => {
@@ -303,6 +398,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  gone = true
   workspace.value?.removeEventListener('prks:work-pdf-reveal', revealPdf)
   workspace.value?.removeEventListener('prks:work-notes-reveal', revealNotes)
   workspace.value?.removeEventListener('prks:work-notes-at-end', tellAtEnd)
@@ -320,6 +416,11 @@ onBeforeUnmount(() => {
     :data-notes-width="notesLook.width"
     :style="frame ? { '--notes-top': frame.top + 'px', '--notes-height': frame.height + 'px' } : undefined"
     @focusin="focusEditor"
+    @keydown.capture="paneKey"
+    @paste.capture="paste"
+    @click="openOutline"
+    @prks-insert-place="placeMenu?.open()"
+    @prks-find="openFind('field', $event.detail)"
     @focusout="schedule"
   >
     <div class="work-notes-pane-header">
@@ -332,9 +433,10 @@ onBeforeUnmount(() => {
       </h2>
       <div class="work-notes-pane-header-actions">
         <PrksButton
-          v-if="mayShowComments"
+          v-if="besidePdf"
           variant="ghost"
           size="sm"
+          :disabled="!mayShowComments"
           data-prks-role="work-notes-view"
           @click="switchView"
         >{{ comments ? t('work.comments.toNotes') : t('work.comments.title') }}</PrksButton>
@@ -406,8 +508,14 @@ onBeforeUnmount(() => {
     <PrksInlineMessage v-if="atEnd && !comments" status class="work-notes-at-end" data-prks-role="notes-at-end">
       {{ t('highlights.panel.atEnd') }}
     </PrksInlineMessage>
-    <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :browse-first="browseFirst" @close="finding = null" />
-    <WorkPdfComments v-if="comments" :margin="margin" />
+    <div v-if="pictureMessage" class="notes-picture-message">
+      <PrksInlineMessage :tone="pictureMessage.tone" status>{{ pictureMessage.text }}</PrksInlineMessage>
+      <PrksIconButton variant="ghost" :label="t('common.action.close')" @click="pictureMessage = null">
+        <PrksIcon name="x" size="nav" />
+      </PrksIconButton>
+    </div>
+    <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :start="findStart" :browse-first="browseFirst" :texts="findTexts" @close="finding = null" />
+    <WorkPdfComments v-if="comments" :margin="margin" :tab-id="tabId ?? ''" />
     <div v-show="!comments" ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" />
       <textarea
@@ -421,6 +529,8 @@ onBeforeUnmount(() => {
       ></textarea>
     </div>
     <NotesLookMenu v-show="!comments" />
+    <NotesPlaceMenu ref="placeMenu" :current-editor="currentEditor" />
+    <NoteExport v-show="!comments" :source="noteForDocument" />
   </div>
 </template>
 
@@ -450,17 +560,46 @@ onBeforeUnmount(() => {
 .work-workspace--notes-collapsed [data-notes-find-open],
 .work-workspace--notes-collapsed [data-notes-find] { display: none; }
 .work-notes-pane-header button:focus-visible { outline-offset: -2px; }
+.work-notes-pane-header { container: notes-header / inline-size; }
+/* No room for a word beside the title. */
+@container notes-header (max-width: 340px) {
+  .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button[data-prks-role="work-notes-view"] {
+    grid-area: 2 / 1 / auto / -1;
+    justify-self: end;
+  }
+}
 .document-view--work .work-notes-pane:has([data-note-outline]) .work-notes-editor-wrap { display: none; }
 .document-view--work .work-notes-pane:has([data-notes-find]) :deep(.editor-toolbar) { display: none; }
-.document-view--work .work-notes-pane :deep(.CodeMirror .notes-find-hit) {
+.document-view--work .work-notes-pane :deep(:is(.CodeMirror, .editor-preview) .notes-find-hit) {
   color: var(--text-primary);
   background: var(--surface-selected);
   font-weight: var(--weight-semibold);
+}
+.notes-picture-message {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding-inline: var(--space-md) var(--space-sm);
+  border-bottom: 1px solid var(--border);
+}
+.work-workspace--notes-collapsed .notes-picture-message { display: none; }
+.document-view--work .work-notes-pane :deep(.notes-picture-wait) {
+  padding: 0 var(--space-xs);
+  color: var(--text-secondary);
+  background: var(--surface-selected);
+  font-size: var(--text-sm);
 }
 @media (max-width: 900px), (any-pointer: coarse) {
   .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button {
     width: 44px;
     height: 44px;
+  }
+  /* The larger buttons leave no room for a word beside the title. */
+  .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button[data-prks-role="work-notes-view"] {
+    grid-area: 2 / 1 / auto / -1;
+    justify-self: end;
+    width: auto;
   }
 }
 </style>

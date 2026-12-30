@@ -338,7 +338,7 @@ def _dependencies_satisfied(scope: LibraryScope, ctx: RequestContext, op: dict[s
 # Registration is explicit: the families the server accepts are readable in
 # one place.
 from backend.sync.handlers import (  # noqa: E402
-    argument, concept, folder, passage, pdf_annotation, person, person_group, playlist, position, project, tag,
+    argument, concept, folder, note, passage, pdf_annotation, person, person_group, playlist, position, project, tag,
     tag_link,
     work_lifecycle, work_metadata, work_notes, work_open, work_role, work_source,
 )
@@ -363,6 +363,7 @@ register("ADD_PERSON_GROUP_MEMBER", person_group.ADD_MEMBER_HANDLER)
 register("REMOVE_PERSON_GROUP_MEMBER", person_group.REMOVE_MEMBER_HANDLER)
 register("DELETE_PERSON_GROUP", person_group.DELETE_HANDLER)
 register("CREATE_TAG", tag.CREATE_HANDLER)
+register("SET_TAG_FIELD", tag.FIELD_HANDLER)
 register("DELETE_TAG", tag.DELETE_HANDLER)
 register("MERGE_TAG", tag.MERGE_HANDLER)
 register("ADD_WORK_TAG", tag_link.ADD_WORK_HANDLER)
@@ -386,6 +387,9 @@ register("DELETE_CONCEPT", concept.DELETE_HANDLER)
 register("CREATE_POSITION", position.CREATE_HANDLER)
 register("SET_POSITION_FIELD", position.FIELD_HANDLER)
 register("DELETE_POSITION", position.DELETE_HANDLER)
+register("CREATE_NOTE", note.CREATE_HANDLER)
+register("SET_NOTE_FIELD", note.FIELD_HANDLER)
+register("DELETE_NOTE", note.DELETE_HANDLER)
 register("CREATE_ARGUMENT", argument.CREATE_HANDLER)
 register("SET_ARGUMENT_FIELD", argument.FIELD_HANDLER)
 register("SET_ARGUMENT_SOURCES", argument.SOURCES_HANDLER)

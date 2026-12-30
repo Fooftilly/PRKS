@@ -60,6 +60,7 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
         page.evaluate("() => prksNavigate('#/publishers')")
         main = ".prks-tile--main [data-prks-publishers-page]"
         page.wait_for_selector(f"{main} #publishers-page-cloud", timeout=15000)
+        page.click(f"{main} #publishers-page-new")
         page.fill(f"{main} #publishers-page-new-name", "E2E Round Trip Press")
         page.click(f"{main} #publishers-page-add-btn")
         row = page.locator(f"{main} .publishers-page__list-item", has_text="E2E Round Trip Press")
@@ -170,6 +171,7 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
         page.evaluate("() => prksNavigate('#/publishers')")
         main = ".prks-tile--main [data-prks-publishers-page]"
         page.wait_for_selector(f"{main} #publishers-page-cloud", timeout=15000)
+        page.click(f"{main} #publishers-page-new")
         page.fill(f"{main} #publishers-page-new-name", "Synthetic Press")
         page.click(f"{main} #publishers-page-add-btn")
         row = page.locator(f"{main} .publishers-page__list-item", has_text="Synthetic Press")

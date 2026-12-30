@@ -38,8 +38,9 @@
  * empty, and every cached record read after the last remote change of its
  * scope MUST equal the server or be gone.
  *
- * PRKS_QUEUE_SEED and PRKS_QUEUE_RUNS choose the sequences. A failing
- * sequence is shrunk and printed; it then belongs in REGRESSIONS.
+ * PRKS_QUEUE_SEED and PRKS_QUEUE_RUNS choose the sequences: a pull request
+ * runs the same ones every time, and hypothesis-nightly.yml runs new ones. A
+ * failing sequence is shrunk and printed; it then belongs in REGRESSIONS.
  */
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
@@ -76,7 +77,7 @@ loadFrontendFunctions('js/api.js',
         'prksFolderSaveMessage', 'prksFileWorkInFolder', 'createFolder', 'deleteFolderCanonical',
         'prksConceptSaveMessage', 'prksConceptBaseUnavailable', 'updateConcept', 'putConceptAliases']);
 loadFrontendFunctions('js/components/playlists.js',
-    ['prksPlaylistSaveMessage', 'prksPlaylistBaseUnavailable', 'prksSetWorkPlaylist', 'createPlaylist',
+    ['prksPlaylistSaveMessage', 'prksPlaylistBaseUnavailable', 'prksSetWorkPlaylist', 'prksMoveWorkToPlaylist', 'createPlaylist',
         'deletePlaylistCanonical']);
 
 const WORK = 'W-1';
@@ -85,7 +86,47 @@ const TAGS = ['T-1', 'T-2'];
 const TEXT_FIELDS = ['title', 'description'];
 const VALUES = { title: ['Alpha', 'Beta', 'Gamma'], description: ['', 'One', 'Two'] };
 const FAULTS = ['none', 'none', 'none', 'lost', 'duplicate', 'unavailable', 'unavailable_coded', 'unsatisfied',
-    'refused', 'offline', 'reload', 'owner_gone', 'cache_fails', 'cache_kind_fails'];
+    'refused', 'offline', 'reload', 'owner_gone', 'cache_fails', 'cache_kind_fails', 'final', 'final'];
+/* The final answers a `final` drain gives: no retry of the same envelope ever
+ * applies. They are the refusals the operation's handler declares on the
+ * server, which tests/test_frontend_sync_queue_generated.py compares, without
+ * the revision answers the double decides by itself. */
+const TAG_REFUSALS = ['TAG_DELETED', 'TAG_MERGED', 'ENTITY_NOT_FOUND'];
+const FINAL_REFUSALS = {
+    ADD_WORK_TAG: TAG_REFUSALS, REMOVE_WORK_TAG: TAG_REFUSALS,
+    ADD_FOLDER_TAG: TAG_REFUSALS, REMOVE_FOLDER_TAG: TAG_REFUSALS,
+    SET_FOLDER_FIELD: ['TITLE_TAKEN', 'ENTITY_NOT_FOUND'],
+    SET_PLAYLIST_FIELD: ['ENTITY_NOT_FOUND'],
+    SET_PERSON_GROUP_FIELD: ['NAME_TAKEN', 'ENTITY_NOT_FOUND'],
+    SET_POSITION_FIELD: ['ENTITY_NOT_FOUND'],
+    SET_ARGUMENT_FIELD: ['ENTITY_NOT_FOUND'],
+    SET_CONCEPT_FIELD: ['ENTITY_NOT_FOUND'],
+    SET_CONCEPT_IDENTITY: ['CONCEPT_EXISTS', 'ALIAS_CONFLICT', 'ENTITY_NOT_FOUND'],
+    SET_WORK_FOLDER: ['FOLDER_NOT_FOUND', 'ENTITY_NOT_FOUND'],
+    SET_WORK_PLAYLIST: ['PLAYLIST_NOT_FOUND', 'ENTITY_NOT_FOUND'],
+    REORDER_PLAYLIST_ITEMS: ['ENTITY_NOT_FOUND'],
+    CREATE_FOLDER: ['TITLE_TAKEN'],
+    DELETE_FOLDER: ['FOLDER_NOT_EMPTY', 'FOLDER_HAS_SUBFOLDERS'],
+    CREATE_PLAYLIST: [], DELETE_PLAYLIST: [],
+};
+/* The field of an answer that names the record its operation is about. */
+const ANSWER_ID = { work: 'work_id', folder: 'folder_id', playlist: 'playlist_id', 'person-group': 'group_id',
+    position: 'position_id', argument: 'argument_id', concept: 'concept_id' };
+/** The answers that refuse `op` for good. Only a name can be taken. Every
+ * operation can meet `INVALID_JSON`, the body check in front of the ledger
+ * (backend/web/dispatch.py). */
+function finalCodes(op) {
+    const named = !op.payload.field || ['title', 'name'].includes(op.payload.field);
+    return FINAL_REFUSALS[op.operation].filter(code => named || !code.endsWith('_TAKEN')).concat(['INVALID_JSON']);
+}
+/** The final answer `code` to `op`. */
+function finalRefusal(op, code) {
+    if (code === 'INVALID_JSON') return [400, { error: 'invalid_json', code: 'invalid_request' }];
+    const body = { [ANSWER_ID[op.entity_type]]: op.entity_id, code };
+    for (const key of ['field', 'tag_id']) if (op.payload[key] !== undefined) body[key] = op.payload[key];
+    if (code === 'TAG_MERGED') body.target_tag_id = 'T-9';
+    return [code.endsWith('NOT_FOUND') ? 404 : 409, body];
+}
 /* The cache records one `cache_kind_fails` drain fails, one at a time: every
  * other write commits, so a reconciler that ignores this one write retires
  * its row while the record keeps the older value (#1509). */
@@ -518,6 +559,14 @@ function createServer() {
         return [status, body];
     }
 
+    /** Refuse `op`, which the ledger does not hold, for good. The ledger keeps
+     * the refusal, unless the body check answered before it. */
+    function refuse(op, [status, body]) {
+        received.push(op.op_id);
+        if (body.code !== 'invalid_request') ledger.set(op.op_id, { digest: JSON.stringify(op), status, body, op });
+        return [status, body];
+    }
+
     /** Another device changes one scope. */
     function remoteEdit(scope, choose) {
         if (scope === IDENTITY_SCOPE) {
@@ -583,7 +632,7 @@ function createServer() {
         folders, playlists, folderTitle, playlistTitle, workFolder, memberships, orders,
         argument: texts.argument.held, argumentHistory: texts.argument.history,
         concept: texts.concept.held, conceptHistory: texts.concept.history, identity, identityHistory,
-        ledger, received, applied, reused, serve, remoteEdit };
+        ledger, received, applied, reused, serve, refuse, remoteEdit };
 }
 
 /* ---- the device: one durable queue, one cache, replaceable owners ---- */
@@ -654,7 +703,7 @@ async function createDevice(server) {
         server, store, cache, factory, delivered, reconcilers,
         online: true, fault: 'none', hung: false,
         created: new Set(), cancelled: new Set(), owed: new Map(), remoteSinceRead: new Set(),
-        sent: new Map(), drifted: [], unavailable: new Set(),
+        sent: new Map(), drifted: [], unavailable: new Set(), refused: new Map(), refusal: null,
         runtime: null, tabs: {}, groupTabs: {}, conceptTabs: {}, aliasTabs: {}, pinSource: 'cache', remoteTouched: new Set(),
         createdFolders: [], createdPlaylists: [],
         advance(ms) { clock += ms; },
@@ -690,6 +739,17 @@ async function createDevice(server) {
             case 'unsatisfied':
                 return respond(server.ledger.has(op.op_id) ? server.serve(op) : [400, { code: 'UNSATISFIED_DEPENDENCY' }]);
             case 'refused': return respond([403, { code: 'FORBIDDEN' }]);
+            // About half of the operations are refused for good, or each one that `code` can answer.
+            case 'final': {
+                const { choose, code } = device.refusal;
+                const codes = finalCodes(op);
+                if (server.ledger.has(op.op_id) || (code ? !codes.includes(code) : choose() >= 0.5)) {
+                    return respond(server.serve(op));
+                }
+                const answer = server.refuse(op, finalRefusal(op, code || codes[Math.floor(choose() * codes.length)]));
+                device.refused.set(op.op_id, server.received.length);
+                return respond(answer);
+            }
             case 'reload': server.serve(op); device.hung = true; return new Promise(() => {});
             case 'owner_gone': device.hung = true; return new Promise(() => {});
             default: return respond(server.serve(op));
@@ -781,7 +841,7 @@ async function read(device, part) {
         await cache.putEntity('folder-tag-options', FOLDER, options('folder', 'folder_id', FOLDER));
         await cache.putEntity('folder-state', FOLDER, { folder_id: FOLDER, fields: {
             title: { revision: field('title').revision }, description: { revision: field('description').revision },
-            private_notes: { revision: 0 }, parent_id: { revision: 0 } } });
+            private_notes: { revision: 0 }, parent_id: { revision: 0 }, color: { revision: 0 }, symbol: { revision: 0 } } });
         await cache.putEntity('playlist-state', PLAYLIST, { playlist_id: PLAYLIST, fields: {
             title: { revision: server.playlist.get('title').revision },
             description: { revision: server.playlist.get('description').revision },
@@ -789,7 +849,8 @@ async function read(device, part) {
         /* The revisions of the Folders and Playlists this device created and the server holds. */
         for (const id of device.createdFolders.filter(created => server.folders.has(created))) {
             await cache.putEntity('folder-state', id, { folder_id: id, fields: { title: { revision: 0 },
-                description: { revision: 0 }, private_notes: { revision: 0 }, parent_id: { revision: 0 } } });
+                description: { revision: 0 }, private_notes: { revision: 0 }, parent_id: { revision: 0 },
+                color: { revision: 0 }, symbol: { revision: 0 } } });
         }
         for (const id of device.createdPlaylists.filter(created => server.orders.has(created))) {
             await cache.putEntity('playlist-state', id, { playlist_id: id, fields: { title: { revision: 0 },
@@ -823,7 +884,15 @@ async function read(device, part) {
     device.advance(5);
 }
 
-const unsettled = op => op && op.status !== 'acknowledged';
+/* An edit the server refused by a naming rule: no page shows its value, and
+ * the next edit of its scope replaces it (local-store.js EDIT_REFUSALS). */
+const NAMING_REFUSALS = {
+    SET_CONCEPT_IDENTITY: ['CONCEPT_EXISTS', 'AMBIGUOUS_CONCEPT', 'ALIAS_CONFLICT'],
+    SET_PERSON_GROUP_FIELD: ['NAME_TAKEN'],
+};
+const replaceable = op => op.status === 'conflict' && !!op.server_result &&
+    (NAMING_REFUSALS[op.operation] || []).includes(op.server_result.code);
+const unsettled = op => op && op.status !== 'acknowledged' && !replaceable(op);
 /* The membership families, and construction and deletion, which are one
  * intent per record. */
 const RECORD_SCOPES = {
@@ -933,13 +1002,19 @@ async function openGroup(device, tab, online) {
     }
 }
 
+/* A withdrawn row is never sent. One the server refused for good was sent
+ * already, and `refused` watches that it is not sent again. */
+function withdraw(device, opId) {
+    if (!device.refused.has(opId)) device.cancelled.add(opId);
+}
+
 /* The queue's newest intent of `scope` after a write: a new op_id is owed,
  * and a row of the old one that left the queue unsent was cancelled. */
 async function trackOwed(device, scope) {
     const rows = await device.store.listOperations();
     const previous = device.owed.get(scope);
     const own = rows.find(op => unsettled(op) && scopeOf(op) === scope);
-    if (previous && !rows.some(op => op.op_id === previous.opId)) device.cancelled.add(previous.opId);
+    if (previous && !rows.some(op => op.op_id === previous.opId)) withdraw(device, previous.opId);
     if (own) {
         if (!previous || own.op_id !== previous.opId) device.created.add(own.op_id);
         device.owed.set(scope, { opId: own.op_id, value: intentOf(own) });
@@ -957,7 +1032,7 @@ function assertNoUnseenEditReplaced(device, editor, session, name, shownValue, r
     const pinned = session.pin[name];
     const bases = pinned ? pinnedBases(device, pinned) : [];
     for (const op of rows) {
-        if (after.some(row => row.op_id === op.op_id) || session.seen.includes(op.op_id)) continue;
+        if (after.some(row => row.op_id === op.op_id) || session.seen.includes(op.op_id) || replaceable(op)) continue;
         if (editor.canonical(name, op.payload.value) !== shownValue || !bases.includes(op.base_revision)) {
             throw new Error('a ' + editor.label + ' save replaced an unsent edit its form never showed');
         }
@@ -1352,7 +1427,8 @@ async function createRecord(device, what) {
     return trackOwed(device, 'create:' + seen.outcome);
 }
 
-/* A delete cancels only never-sent rows that name its record, leaves every
+/* A delete cancels only rows that name its record and changed nothing on the
+ * server: never-sent ones and refused ones. It leaves every
  * other row as it was, and queues the deletion behind what was sent. */
 async function deleteRecord(device, what, choose) {
     const folder = what === 'folder';
@@ -1365,33 +1441,32 @@ async function deleteRecord(device, what, choose) {
     if (seen.error) throw seen.refusal || seen.error;
     const after = await device.store.listOperations();
     const key = folder ? 'folder_id' : 'playlist_id';
+    const naming = op => op.entity_id === id || (op.payload && op.payload[key] === id);
+    const unsent = op => op.status === 'pending' && !op.attempt_count;
     for (const op of rows) {
         const now = after.find(row => row.op_id === op.op_id);
         if (now) {
             if (JSON.stringify(now) !== JSON.stringify(op)) throw new Error('a ' + what + ' delete rewrote ' + op.operation);
             continue;
         }
-        const names = op.entity_id === id || (op.payload && op.payload[key] === id);
-        if (!names || op.status !== 'pending' || op.attempt_count) {
+        if (!naming(op) || !(unsent(op) || op.status === 'conflict')) {
             throw new Error('a ' + what + ' delete cancelled ' + op.operation + ' of ' + op.entity_id);
         }
-        device.cancelled.add(op.op_id);
+        if (unsent(op)) device.cancelled.add(op.op_id);
         const owed = device.owed.get(scopeOf(op));
         if (owed && owed.opId === op.op_id) device.owed.delete(scopeOf(op));
     }
-    /* A record created here that the server never saw is deleted by
+    /* A record created here that the server never held is deleted by
      * cancelling everything that names it: nothing of it may be sent. */
-    const naming = op => op.entity_id === id || (op.payload && op.payload[key] === id);
-    const unsent = op => op.status === 'pending' && !op.attempt_count;
     const mine = rows.filter(naming);
-    const neverSent = mine.some(op => op.operation === (folder ? 'CREATE_FOLDER' : 'CREATE_PLAYLIST')) &&
-        mine.every(unsent);
-    if (neverSent && after.some(naming)) {
-        throw new Error('a ' + what + ' delete of a never-sent create left ' + after.find(naming).operation + ' queued');
+    const neverHeld = mine.some(op => op.operation === (folder ? 'CREATE_FOLDER' : 'CREATE_PLAYLIST')) &&
+        mine.every(op => unsent(op) || op.status === 'conflict');
+    if (neverHeld && after.some(naming)) {
+        throw new Error('a ' + what + ' delete of a create the server never applied left ' + after.find(naming).operation + ' queued');
     }
     /* Any other record may exist on the server: its delete MUST be queued. */
     const deletion = folder ? 'DELETE_FOLDER' : 'DELETE_PLAYLIST';
-    if (!neverSent && !after.some(op => op.operation === deletion && op.entity_id === id)) {
+    if (!neverHeld && !after.some(op => op.operation === deletion && op.entity_id === id)) {
         throw new Error('a ' + what + ' delete of a record the server may hold queued no ' + deletion);
     }
     return trackOwed(device, 'delete:' + id);
@@ -1709,7 +1784,7 @@ async function edit(device, scope, choose) {
     if (!outcome) return 'no base';
     const { desired, written } = outcome;
     const previous = device.owed.get(scope);
-    if (previous && (!written || written.op_id !== previous.opId)) device.cancelled.add(previous.opId);
+    if (previous && (!written || written.op_id !== previous.opId)) withdraw(device, previous.opId);
     if (written) {
         device.created.add(written.op_id);
         device.owed.set(scope, { opId: written.op_id, value: desired });
@@ -1751,17 +1826,32 @@ async function failedCommitEdit(device, scope, choose) {
     return outcome;
 }
 
-async function drain(device, fault, cacheKind) {
+/* A final refusal ends its operation: it becomes the user's to resolve and is
+ * never retried. It holds up only what waits on it. Every other row was sent,
+ * unless a cache write failed: that ends the drain and marks its row. */
+function assertRefusalsSettled(device, rows) {
+    const waiting = rows.filter(op => op.status === 'pending' || op.status === 'syncing');
+    const retried = waiting.find(op => device.refused.has(op.op_id));
+    if (retried) throw new Error('a final refusal left ' + retried.operation + ' ' + retried.status);
+    if (waiting.some(op => op.last_error)) return;
+    const held = waiting.find(op => !(op.depends_on || []).some(id => rows.some(row => row.op_id === id &&
+        row.status !== 'acknowledged')));
+    if (held) throw new Error('a final refusal held up ' + held.operation);
+}
+
+async function drain(device, step, choose) {
+    const { fault } = step;
     device.advance(10 * 60 * 1000);
     device.fault = fault;
     device.online = fault !== 'offline';
     device.hung = false;
     device.unavailable.clear();
+    device.refusal = fault === 'final' ? { choose, code: step.code } : null;
     // Every cache write of the drain aborts at commit.
     const cacheStores = ['entities', 'lists'].map(name =>
         device.factory.__databases.get('prks-offline-v2:test')._stores.get(name));
     cacheStores.forEach(st => { st.failCommit = fault === 'cache_fails'; });
-    device.failingKind = fault === 'cache_kind_fails' ? cacheKind : null;
+    device.failingKind = fault === 'cache_kind_fails' ? step.cache : null;
     const runtime = device.runtime;
     let finished = false;
     const run = runtime.wake().then(() => { finished = true; });
@@ -1787,6 +1877,7 @@ async function drain(device, fault, cacheKind) {
             throw new Error('a 5xx answer settled ' + op.operation + ' as ' + op.status);
         }
     }
+    if (fault === 'final') assertRefusalsSettled(device, await device.store.listOperations());
     device.fault = 'none';
     device.online = true;
     return 'drained';
@@ -1869,12 +1960,12 @@ async function checkEditBasesMoved(device, before, queued) {
 }
 
 /** A drain, then the edit bases checked against the writes it retired. */
-async function drainStep(device, step) {
+async function drainStep(device, step, choose) {
     const before = await editBasesOf(device);
     const orderBase = await device.cache.getEntity('playlist-order-base', PLAYLIST);
     const rows = await device.store.listOperations();
     const queued = rows.filter(editorOf);
-    const outcome = await drain(device, step.fault, step.cache);
+    const outcome = await drain(device, step, choose);
     if (outcome === 'drained') {
         await checkEditBasesMoved(device, before, queued);
         await checkOrderBaseMoved(device, orderBase, rows);
@@ -1919,13 +2010,16 @@ async function checkSafety(device, live) {
         if (!device.created.has(id)) throw new Error('the server received an op_id no edit queued: ' + id);
         if (device.cancelled.has(id)) throw new Error('a cancelled op_id was sent: ' + id);
     }
+    for (const [id, deliveries] of device.refused) {
+        if (server.received.indexOf(id, deliveries) !== -1) throw new Error('an op_id was sent again after its final refusal: ' + id);
+    }
     // The ledger keeps one effect per op_id only while every delivery of it carries the same envelope.
     const drifted = server.reused.concat(device.drifted);
     if (drifted.length) throw new Error('an op_id was resent with another envelope: ' + drifted[0]);
     const rows = await device.store.listOperations();
     for (const [scope, owed] of device.owed) {
         const holders = rows.filter(op => unsettled(op) && scopeOf(op) === scope);
-        const own = holders.find(op => op.op_id === owed.opId);
+        const own = rows.find(op => op.op_id === owed.opId && op.status !== 'acknowledged');
         if (holders.some(op => op.op_id !== owed.opId)) {
             throw new Error('another row replaced the newest intent of ' + scope);
         }
@@ -2239,7 +2333,8 @@ function generate(seed, length) {
         else if (roll < 0.66) steps.push({ kind: 'cn_save', tab: pick(TABS), choice: random() });
         else if (roll < 0.80) {
             const fault = pick(FAULTS);
-            steps.push(fault === 'cache_kind_fails' ? { kind: 'drain', fault, cache: pick(CACHE_KINDS) } : { kind: 'drain', fault });
+            steps.push(fault === 'cache_kind_fails' ? { kind: 'drain', fault, cache: pick(CACHE_KINDS) }
+                : fault === 'final' ? { kind: 'drain', fault, choice: random() } : { kind: 'drain', fault });
         }
         else if (roll < 0.85) steps.push({ kind: 'read', part: pick(['all', 'all', 'detail', 'projection']) });
         else if (roll < 0.90) steps.push({ kind: 'remote', scope: pick(SCOPES), choice: random() });
@@ -2325,6 +2420,9 @@ async function checkPins(device, step, outcome) {
     if (step.kind === 'drain' && step.clean && rows.some(op => op.status === 'conflict')) {
         throw new Error('a drain of this device\'s own edits ended in a conflict');
     }
+    if (step.settled && rows.some(op => op.status !== 'conflict')) {
+        throw new Error(step.kind + ' left a row ' + rows.find(op => op.status !== 'conflict').status + ', not in conflict');
+    }
     if (step.kind === 'drain' && step.conflict && !rows.some(op => op.status === 'conflict')) {
         throw new Error('a drain of an edit from a superseded base ended without a conflict');
     }
@@ -2366,6 +2464,9 @@ async function fails(steps) {
     return (await attempt(steps)).error || null;
 }
 
+/* An id numbers the edits made before it, so it changes as steps are removed. */
+const withoutIds = message => message.replace(/[0-9a-f]{8}-?(?:[0-9a-f]{4}-?){3}[0-9a-f]{12}/g, '#');
+
 /** Remove steps while the sequence still fails the same way, then report the smallest. */
 async function shrink(steps, message) {
     let current = steps;
@@ -2375,7 +2476,7 @@ async function shrink(steps, message) {
         for (let i = 1; i < current.length; i += 1) {
             const candidate = current.slice(0, i).concat(current.slice(i + 1));
             const error = await fails(candidate);
-            if (error && error.message === message) { current = candidate; changed = true; break; }
+            if (error && withoutIds(error.message) === withoutIds(message)) { current = candidate; changed = true; break; }
         }
     }
     return current;
@@ -3240,6 +3341,20 @@ const REGRESSIONS = {
         { kind: 'drain', fault: 'unavailable' },
         { kind: 'drain', fault: 'none' },
     ],
+    // A refused Folder creation ends the filing that waits on it.
+    refused_create_ends_dependents: [
+        { kind: 'read' },
+        { kind: 'create', what: 'folder' },
+        { kind: 'edit', scope: 'wf:W-1', choice: 0.9, expect: 'queued', queued: 2 },
+        { kind: 'drain', fault: 'final', code: 'TITLE_TAKEN', queued: 2, settled: true },
+    ],
+    // Deleting a Folder whose creation the server refused drops the creation; nothing is sent.
+    delete_refused_create: [
+        { kind: 'read' },
+        { kind: 'create', what: 'folder' },
+        { kind: 'drain', fault: 'final', code: 'TITLE_TAKEN', queued: 1, settled: true },
+        { kind: 'delete', what: 'folder', choice: 0, queued: 0 },
+    ],
     // A 503 whose body carries a protocol code settled as a terminal refusal (#1465).
     unavailable_with_protocol_code: [
         { kind: 'read' },
@@ -3249,12 +3364,55 @@ const REGRESSIONS = {
     ],
 };
 
+/* One short sequence for each operation and each final refusal it can get. The
+ * row MUST end in a conflict and stay one, also after the next drain, and the
+ * next edit of the same scope MUST replace a naming refusal and wait for any other. */
+const byScope = scope => ({ kind: 'edit', scope });
+const EDITS = {
+    ADD_WORK_TAG: byScope('work:T-1'), REMOVE_WORK_TAG: byScope('work:T-1'),
+    ADD_FOLDER_TAG: byScope('folder:T-1'), REMOVE_FOLDER_TAG: byScope('folder:T-1'),
+    SET_FOLDER_FIELD: byScope(fieldScope('title')), SET_PLAYLIST_FIELD: byScope(playlistScope('title')),
+    SET_PERSON_GROUP_FIELD: byScope(groupScope('name')), SET_POSITION_FIELD: { kind: 'ps_save', field: 'name', online: true },
+    SET_ARGUMENT_FIELD: { kind: 'as_save', field: 'name', online: true },
+    SET_CONCEPT_FIELD: byScope(conceptScope('description')), SET_CONCEPT_IDENTITY: byScope(IDENTITY_SCOPE),
+    SET_WORK_FOLDER: byScope(WORK_FOLDER), SET_WORK_PLAYLIST: byScope(WORK_PLAYLIST), REORDER_PLAYLIST_ITEMS: { kind: 'po_save', online: true },
+};
+/* What an offline edit needs first: the edit base an online editor read. */
+const EDIT_BASE = { SET_PLAYLIST_FIELD: { kind: 'pl_open', tab: 'A', online: true },
+    SET_PERSON_GROUP_FIELD: { kind: 'pg_open', tab: 'A', online: true } };
+function refusalCase(operation, code) {
+    const refused = [{ kind: 'drain', fault: 'final', code, queued: 1, settled: true },
+        { kind: 'drain', fault: 'none', queued: 1, settled: true }];
+    const applied = [{ kind: 'drain', fault: 'none', queued: 0 }, { kind: 'read' }];
+    const steps = [{ kind: 'read' }].concat(EDIT_BASE[operation] || []);
+    if (EDITS[operation]) {
+        const edit = Object.assign({ choice: 0.3, expect: 'queued', queued: 1 }, EDITS[operation]);
+        const again = Object.assign({}, edit, { expect: (NAMING_REFUSALS[operation] || []).includes(code) ? 'queued' : 'busy' });
+        return steps.concat(operation.startsWith('REMOVE_') ? [edit, ...applied] : [], edit, refused, again);
+    }
+    const what = operation.endsWith('FOLDER') ? 'folder' : 'playlist';
+    const deleted = operation.startsWith('DELETE_') ? [...applied, { kind: 'delete', what, choice: 0 }] : [];
+    return steps.concat({ kind: 'create', what }, deleted, refused);
+}
+function refusalCases() {
+    return Object.fromEntries(Object.keys(FINAL_REFUSALS).flatMap(operation => {
+        const field = EDITS[operation] && (EDITS[operation].field || (EDITS[operation].scope || '').split(':')[1]);
+        return finalCodes({ operation, payload: { field } })
+            .map(code => [operation + ' ' + code, refusalCase(operation, code)]);
+    }));
+}
+
 async function main() {
+    if (process.argv[2] === '--final-refusals') {
+        console.log(JSON.stringify(FINAL_REFUSALS));
+        process.exit(0);
+    }
     const seed = Number(process.env.PRKS_QUEUE_SEED || 1465);
     const runs = Number(process.env.PRKS_QUEUE_RUNS || 300);
     let sent = 0;
     let applied = 0;
-    for (const [name, steps] of Object.entries(REGRESSIONS)) {
+    const refusals = refusalCases();
+    for (const [name, steps] of Object.entries(refusals).concat(Object.entries(REGRESSIONS))) {
         const error = await fails(steps);
         if (error) throw new Error('regression ' + name + ': ' + error.message);
     }
@@ -3264,6 +3422,7 @@ async function main() {
         if (error) {
             const smallest = await shrink(steps, error.message);
             console.error('FAIL seed ' + (seed + i) + ': ' + error.message);
+            console.error('Replay with PRKS_QUEUE_SEED=' + (seed + i) + ' PRKS_QUEUE_RUNS=1');
             console.error('Shrunk sequence:\n' + JSON.stringify(smallest, null, 1));
             try { await runSteps(smallest); } catch (shrunk) { console.error('Shrunk failure: ' + shrunk.message); }
             process.exit(1);
@@ -3272,7 +3431,7 @@ async function main() {
         applied += result.applied;
     }
     console.log('All ' + runs + ' generated sync queue sequences passed (' + sent + ' deliveries, ' +
-        applied + ' operations applied, ' + Object.keys(REGRESSIONS).length + ' regressions)');
+        applied + ' operations applied, ' + Object.keys(REGRESSIONS).length + ' regressions, ' + Object.keys(refusals).length + ' refusals)');
     process.exit(0);
 }
 

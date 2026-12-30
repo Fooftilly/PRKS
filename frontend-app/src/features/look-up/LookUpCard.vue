@@ -6,13 +6,13 @@ import { PrksApiError } from '../../api/http'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import { useConnected } from '../../components/use-connected'
-import { t } from '../../i18n'
+import { i18nRuntime, t } from '../../i18n'
 import { hashFromDefinition } from '../search/codec'
 import { openSettingsTo } from '../settings/navigation'
 import { conceptNamed } from './concept'
 import { kindName } from './labels'
 
-const props = defineProps<{ word: string; tabId: string }>()
+const props = defineProps<{ word: string; tabId: string; workId: string }>()
 const emit = defineEmits<{ close: [] }>()
 
 /** More than one meaning of a word is common; the first two kinds nearly always answer the question. */
@@ -46,7 +46,7 @@ async function read(): Promise<void> {
   concept.value = undefined
   all.value = false
   try {
-    const answer = await lookUpWord(asked.value, mine.signal)
+    const answer = await lookUpWord(asked.value, { work: props.workId, app: i18nRuntime().locale }, mine.signal)
     if (request !== mine) return
     found.value = answer
     void conceptNamed([title.value, asked.value]).then((known) => {

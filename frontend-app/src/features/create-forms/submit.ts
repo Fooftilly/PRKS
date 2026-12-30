@@ -21,7 +21,8 @@ interface PersonWindow {
   prksCreatePersonDurably?: (payload: PersonPayload) => Promise<CreatedEntity | null>
   closeModals?: () => void
   prksTakePersonIndexCreateTabId?: () => string
-  prksNavigate?: (hash: string, options?: { tabId?: string }) => void
+  prksNavigate?: (hash: string, options?: { tabId?: string; target?: string; activate?: boolean }) => void
+  prksRepaintAfterUndo?: () => void
 }
 
 function personWindow(): PersonWindow {
@@ -36,19 +37,28 @@ export async function createPersonDurably(payload: PersonPayload): Promise<Creat
   return w.prksCreatePersonDurably(payload)
 }
 
-/** Close and navigate only while the Save's modal opening is still current. */
+/**
+ * Closes the dialog, then opens the Person, only while the Save's modal
+ * opening is still current. An open file keeps its tab.
+ */
 export async function finishPersonCreate(
   created: CreatedEntity | null,
   stillOpening: () => boolean,
+  { open = true, fileOpen = false }: { open?: boolean; fileOpen?: boolean } = {},
 ): Promise<void> {
   if (!stillOpening()) return
   const w = personWindow()
   w.closeModals?.()
   if (!stillOpening()) return
   const createTabId = typeof w.prksTakePersonIndexCreateTabId === 'function' ? w.prksTakePersonIndexCreateTabId() : ''
+  if (!open) {
+    w.prksRepaintAfterUndo?.()
+    return
+  }
   if (created && created.entity_id && typeof w.prksNavigate === 'function') {
     const hash = `#/people/${encodeURIComponent(created.entity_id)}`
     if (createTabId) void w.prksNavigate(hash, { tabId: createTabId })
+    else if (fileOpen) void w.prksNavigate(hash, { target: 'new-tab', activate: true })
     else void w.prksNavigate(hash)
   }
 }

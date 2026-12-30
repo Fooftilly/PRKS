@@ -6,3 +6,4 @@
  * No Vue mount, Pinia, or Vue Router.
  */
 export { definitionFromRoute, hashFromDefinition, optionsFromDefinition, summaryText } from './codec'
+export { bangChoices, bangHints, completeBang, parseBangs } from './bangs'

@@ -36,7 +36,7 @@ from backend.domain.people import group_commands
 from backend.domain.people import publisher_commands
 from backend.domain.people import role_commands
 from tests.request_keys import test_key
-from tests import people_fixtures
+from tests import notes_fixtures, people_fixtures
 from backend.domain.research import argument_commands
 from backend.domain.research import concept_commands
 from backend.domain.research import note_commands
@@ -143,12 +143,18 @@ class EveryTableRoundTripTests(RestoreTestCase):
         project_commands.add_link(lib.database, current_context(), project,
                                   {"target": {"type": "work", "id": first}, "question_id": parent_id,
                                    "role": "answer", "locator": "p. 2"})
+        # Notes: one that names a Concept and an Argument, in the Project.
+        note = notes_fixtures.add_note(self.db, self.ctx, "Compare", f"[[concept:Engines]] [[argument:{base}]]")
+        project_commands.add_link(lib.database, current_context(), project, {"target": {"type": "note", "id": note}})
         self.sql("INSERT INTO prks.asset_page_labels (library_id, asset_id, native_sha256, page_count, "
                  "native_ranges, custom_ranges, revision) "
                  "SELECT library_id, id, ingest_sha256, 12, %s::jsonb, %s::jsonb, 3 FROM prks.assets "
                  "WHERE work_id = %s",
                  ('[{"page_index":0,"style":"roman_lower","prefix":"","first_number":1}]',
                   '[{"page_index":4,"style":"decimal","prefix":"A-","first_number":7}]', first))
+        self.sql("INSERT INTO prks.reading_places (library_id, asset_id, user_id, page, read_at) "
+                 "SELECT library_id, id, %s, 12, '2026-05-01 10:00:00.123456+00' FROM prks.assets WHERE work_id = %s",
+                 (self.actor.user_id, first))
         # Passages: one made from the annotation, and its correction.
         for passage_id, corrects, annotation in (("PS-" + "1" * 32, None, HIGHLIGHT["id"]),
                                                  ("PS-" + "2" * 32, "PS-" + "1" * 32, None)):
@@ -170,7 +176,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
         processing.edit(self.db, self.actor.context, item["id"], 0, {
             "title": "Queued", "roles": [{"person_id": ada, "role_type": "Author"}], "tags": [{"id": tag}]})
         self.ledger_row(self.actor, first)
-        return {"first": first, "second": second, "tag": tag, "ada": ada, "project": project}
+        return {"first": first, "second": second, "tag": tag, "ada": ada, "project": project, "note": note}
 
     def columns(self, table: str) -> list[str]:
         schema, name = table.split(".")

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installCoordinator, removeCoordinator, type Send } from './coordinator.fixtures'
 import type { WorkMergePreview as GeneratedPreview, WorkMerged as GeneratedMerged } from './generated/openapi'
-import { previewPayload } from './work-merge.fixtures'
+import { factsPayload, previewPayload } from './work-merge.fixtures'
 import {
   mergeRefusal, mergeWork, parseWorkMergePreview, previewWorkMerge, type WorkMerged, type WorkMergePreview,
 } from './work-merge'
@@ -24,7 +24,7 @@ describe('Work merge client', () => {
 
   it('parses a preview', () => {
     const preview = parseWorkMergePreview(previewPayload())
-    expect(preview.target).toEqual({ id: 'W-BBBBBBBB', title: 'Ethics' })
+    expect(preview.target).toEqual({ ...factsPayload('W-BBBBBBBB'), title: 'Ethics' })
     expect(preview.versions.frozen[0]?.choice).toBe('version:MF-11111111:title')
     expect(preview.folder.target?.title).toBe('Thesis')
     expect(preview.playlist.source).toBeNull()

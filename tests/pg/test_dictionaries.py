@@ -9,8 +9,11 @@ from contextlib import contextmanager
 from typing import Any, Callable, Optional
 from unittest import mock
 
+import psycopg
+
 from backend.domain.dictionaries import library, load
 from backend.domain.identity.authorization import AccessRefused
+from backend.domain.works import work_commands
 from backend.jobs import queue
 from backend.jobs.handlers import REGISTRY
 from backend.jobs.runner import Outcome, run_job
@@ -103,8 +106,8 @@ class DictionaryTestCase(MutationTestCase):
             library.added(self.db, self.ctx, language)
         self.run_jobs()
 
-    def look_up(self, text: str, ctx: Any = None) -> dict[str, Any]:
-        return library.looked_up(self.db, ctx or self.ctx, text)
+    def look_up(self, text: str, ctx: Any = None, *, work: str = "", app: str = "") -> dict[str, Any]:
+        return library.looked_up(self.db, ctx or self.ctx, text, work_id=work, app_language=app)
 
     def words(self, text: str) -> list[tuple[str, str]]:
         return [(found["word"], found["kind"]) for found in self.look_up(text)["entries"]]
@@ -116,6 +119,8 @@ class DictionaryTestCase(MutationTestCase):
 class LookUpTests(DictionaryTestCase):
     def setUp(self) -> None:
         super().setUp()
+        self.serve("en", [*ENGLISH, entry("most", "adv", "In the greatest degree.")])
+        self.serve("sh", [*SERBO_CROATIAN, entry("most", "noun", "bridge", code="sh")])
         self.install("en", "sh")
 
     def test_a_word_is_found_by_its_forms_in_both_scripts_and_without_accents(self) -> None:
@@ -132,11 +137,32 @@ class LookUpTests(DictionaryTestCase):
         self.assertEqual(self.words("kuca")[0], ("kuca", "noun"))
 
     def test_an_english_word_has_the_words_that_mean_it(self) -> None:
-        noun, verb = self.look_up("cause")["entries"]
+        noun, verb = self.look_up("cause", app="sr")["entries"]
         self.assertEqual((noun["sound"], noun["senses"]), ("/kɔːz/", ["The source of an event."]))
         self.assertEqual(noun["translations"], ["uzrok", "povod"])
         self.assertEqual(verb["translations"], [])
-        self.assertEqual(self.look_up("causal")["entries"][0]["translations"], ["uzročan"])
+        self.assertEqual(self.look_up("causal", app="sr")["entries"][0]["translations"], ["uzročan"])
+        for app in ("", "en", "de"):
+            self.assertEqual([entry["translations"] for entry in self.look_up("cause", app=app)["entries"]], [[], []], app)
+
+    def test_the_language_of_the_file_comes_first_then_the_spelling_then_the_language_of_the_app(self) -> None:
+        def first(text: str, ctx: Any = None, *, work: str = "", app: str = "") -> str:
+            return self.look_up(text, ctx, work=work, app=app)["entries"][0]["language"]
+
+        work = works_fixtures.add_work(self.db, self.ctx, self.storage, "On most")
+        self.assertEqual((first("most", app="en"), first("most", app="hr")), ("en", "sh"))
+        self.assertEqual(first("môst", app="en"), "en")
+        for language, expected in (("bs", "sh"), ("en", "en"), ("de", "en")):
+            work_commands.update_metadata(self.db, self.ctx, work, {"language": language})
+            self.assertEqual(first("most", app="en", work=work), expected, language)
+        work_commands.update_metadata(self.db, self.ctx, work, {"language": "sr"})
+        with psycopg.connect(self.harness.fixture_conninfo(self.database_name)) as conn:
+            conn.execute("ALTER TABLE prks.works DISABLE ROW LEVEL SECURITY")
+            conn.execute("ALTER TABLE prks.manifestations DISABLE ROW LEVEL SECURITY")
+        other = self.other_actor().context
+        for language in ("en", "sh"):
+            library.added(self.db, other, language)
+        self.assertEqual(first("most", app="en", work=work, ctx=other), "en")
 
     def test_without_an_entry_the_nearest_words_are_named(self) -> None:
         found = self.look_up("uzročnog")

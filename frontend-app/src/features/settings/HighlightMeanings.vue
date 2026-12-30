@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '../../i18n'
-import { newDomId } from '../../components/dom-id'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -28,7 +27,8 @@ const props = defineProps<{ owns: boolean }>()
 const SAVE_DELAY_MS = 450
 const colors = Object.keys(HIGHLIGHT_COLORS) as HighlightColor[]
 const icons = Object.keys(HIGHLIGHT_ICONS) as HighlightIcon[]
-const id = newDomId()
+// The Settings search finds a section by an id of this form.
+const id = 'prks-settings-highlights'
 
 const rows = ref<HighlightMeaning[]>([])
 const state = ref<'idle' | 'saving' | 'saved' | 'failed'>('idle')

@@ -6,7 +6,7 @@ import { lookUps } from './cards'
 <template>
   <template v-for="each in lookUps" :key="each.id">
     <Teleport :to="each.element">
-      <LookUpCard :word="each.word" :tab-id="each.tabId" @close="each.close" />
+      <LookUpCard :word="each.word" :tab-id="each.tabId" :work-id="each.workId" @close="each.close" />
     </Teleport>
   </template>
 </template>

@@ -79,7 +79,7 @@ WORK_DETAIL_COLUMNS: tuple[str, ...] = (
     "source_kind", "source_url", "source_mime", "thumb_url", "provider", "provider_id",
     "urldate", "thumb_page", "author_text", "year", "publisher", "location", "edition",
     "journal", "volume", "issue", "pages", "isbn", "doi", "doc_type", "private_notes",
-    "hide_pdf_link_annotations", "citation_style", "canonical_annotation_set_revision",
+    "hide_pdf_link_annotations", "citation_style", "language", "canonical_annotation_set_revision",
     "materialized_pdf_annotation_revision", "last_opened_at", "created_at", "updated_at",
     "primary_manifestation_id",
 )
@@ -105,6 +105,7 @@ SELECT
   w.id,
   w.title AS work_title,
   w.abstract AS work_abstract,
+  w.my_summary,
   w.status,
   w.author_text,
   w.hide_pdf_link_annotations,
@@ -116,7 +117,7 @@ SELECT
   m.title AS manifestation_title,
   m.abstract AS manifestation_abstract,
   m.doc_type, m.year, m.published_date, m.edition, m.publisher, m.location, m.journal,
-  m.volume, m.issue, m.pages, m.isbn, m.doi, m.urldate,
+  m.volume, m.issue, m.pages, m.isbn, m.doi, m.urldate, m.language,
   m.url AS manifestation_url,
   m.primary_asset_id,
   a.kind AS asset_kind,
@@ -208,6 +209,7 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         "title": title if title is not None else row["work_title"],
         "status": row["status"],
         "abstract": abstract if abstract is not None else row["work_abstract"],
+        "my_summary": row["my_summary"],
         "author_text": row["author_text"],
         "text_content": research if research is not None else "",
         "private_notes": row["private_note"],
@@ -228,6 +230,7 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         ),
         "hide_pdf_link_annotations": 1 if row["hide_pdf_link_annotations"] else 0,
         "citation_style": row["citation_style"],
+        "language": row["language"] or "",
         "last_opened_at": row["last_opened_at"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
@@ -309,6 +312,7 @@ def work_detail(core: Mapping[str, Any]) -> dict[str, Any]:
     out = _pick(core, WORK_DETAIL_COLUMNS)
     out.update(_pick(core, PROJECTION_EXTRAS))
     out.update({
+        "my_summary": core["my_summary"],
         "roles": [role_row(credit) for credit in _credits(core)],
         "arguments": [],
         "research_refs": {"concepts": [], "arguments": []},

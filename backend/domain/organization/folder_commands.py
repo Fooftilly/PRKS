@@ -140,7 +140,7 @@ def update(db: Database, ctx: RequestContext, folder_id: str, fields: dict[str, 
             folders.lock_hierarchy(scope)  # before any Folder row (the lock order)
         if not folders.lock(scope, folder_id, key="title" in updates or "parent_id" in updates):
             raise ValueError("Folder not found.")
-        for field in ("title", "parent_id", "description", "private_notes"):
+        for field in ("title", "parent_id", "description", "private_notes", "color", "symbol"):
             if field in updates:
                 value = updates[field]
                 folders.set_field(scope, folder_id, field, "" if value is None else value)

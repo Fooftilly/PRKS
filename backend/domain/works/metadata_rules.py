@@ -38,6 +38,7 @@ Nothing in this module imports the database layer; the handler is handed the
 import json
 from typing import Any
 from backend.domain.works.citation_styles import WORK_CITATION_STYLE_VALUES
+from backend.domain.works.languages import WORK_LANGUAGE_VALUES
 
 
 # Field -> maximum accepted length. The bound is the only validation this layer
@@ -76,6 +77,9 @@ MAX_TITLE_UTF8_BYTES = 64 * 1024
 # layer refuses first.
 MAX_SOURCE_URL_UTF8_BYTES = 64 * 1024
 
+# The user's own words about a file. Meant for a few sentences; the bound is the author text's.
+MAX_SUMMARY_UTF8_BYTES = 64 * 1024
+
 # Fields measured in UTF-8 BYTES rather than code points, and their limits.
 # A byte bound is a STORAGE and TRANSPORT concern -- how much a durable
 # operation, a cached projection and every read of them may cost -- so it is
@@ -93,6 +97,7 @@ BYTE_LIMITS = {
     "author_text": MAX_AUTHOR_TEXT_UTF8_BYTES,
     "title": MAX_TITLE_UTF8_BYTES,
     "source_url": MAX_SOURCE_URL_UTF8_BYTES,
+    "my_summary": MAX_SUMMARY_UTF8_BYTES,
 }
 
 # The canonical Work statuses. This lives HERE, in the field-synchronization
@@ -148,6 +153,7 @@ FIELD_ALLOWLISTS = {
     # A Work's own citation style; the empty string means the Library's default.
     # An imported style's id is checked by shape only (citation_styles).
     "citation_style": WORK_CITATION_STYLE_VALUES,
+    "language": WORK_LANGUAGE_VALUES,
 }
 
 # A field's entry is its size limit -- in UTF-8 BYTES for a field listed in
@@ -171,6 +177,7 @@ SYNCED_FIELDS = {
     "thumb_page": None,
     "author_text": MAX_AUTHOR_TEXT_UTF8_BYTES,
     "abstract": MAX_ABSTRACT_UTF8_BYTES,
+    "my_summary": MAX_SUMMARY_UTF8_BYTES,
     "year": 50,
     "published_date": 40,
     "edition": 200,
@@ -184,6 +191,7 @@ SYNCED_FIELDS = {
     "location": 500,
     # Validated by allowlist (FIELD_ALLOWLISTS), like `status`.
     "citation_style": None,
+    "language": None,
 }
 
 

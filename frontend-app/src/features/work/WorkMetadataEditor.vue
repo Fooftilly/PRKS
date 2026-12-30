@@ -2,13 +2,14 @@
 import { revealAboveStickyActions } from '../../components/stickyActions'
 import { t } from '../../i18n'
 import { workStatusLabel } from '../../domain/labels'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { isWorkStatus, WORK_STATUSES } from '../../domain/work-status'
 import { LOOKUP_FIELDS, type LookupField } from '../../api/metadata-lookup'
 import MetadataLookup from './MetadataLookup.vue'
+import { languageChoices } from './languages'
 import CitationStyleChoices from '../citations/CitationStyleChoices.vue'
 import { loadImportedStyles } from '../citations/styles'
 import { workMetaGroupFields, type WorkMetaDraft, type WorkMetaField } from './metadata-draft'
@@ -52,6 +53,13 @@ watch(() => fieldOff('status'), (off) => {
   }
 }, { flush: 'post' })
 
+/** "Write a summary" focuses this section while the fields load. */
+const summarySection = ref<HTMLElement | null>(null)
+watch(() => fieldOff('my_summary'), (off) => {
+  const section = summarySection.value
+  if (!off && section && document.activeElement === section) section.querySelector('textarea')?.focus()
+}, { flush: 'post' })
+
 function fieldTitle(field: WorkMetaField): string {
   return groupForField(field)?.fields[field]?.title || ''
 }
@@ -71,6 +79,7 @@ function errorText(field: string): string {
   return invalid(field) ? props.chrome.fieldError?.message || '' : ''
 }
 
+const languages = computed(languageChoices)
 const publicationFields = ['location', 'edition', 'journal', 'volume', 'issue', 'pages'] as const
 const publicationConflict = computed(() => conflicts('bib').some((c) => (publicationFields as readonly string[]).includes(c.field)))
 const publicationFilled = computed(() => publicationFields.filter((field) => props.draft[field]).length)
@@ -146,6 +155,32 @@ function onInput(field: WorkMetaField, event: Event): void {
   if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return
   setField(field, target.value)
 }
+
+const titleField = ref<HTMLTextAreaElement | null>(null)
+
+/** The field grows over several lines, but a title is one line of text. */
+function onTitleInput(event: Event): void {
+  const field = event.target as HTMLTextAreaElement
+  if (/[\r\n]/.test(field.value)) {
+    const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ')
+    const caret = oneLine(field.value.slice(0, field.selectionStart)).length
+    field.value = oneLine(field.value)
+    field.setSelectionRange(caret, caret)
+  }
+  setField('title', field.value)
+}
+
+function onTitleEnter(event: KeyboardEvent): void {
+  // While a word is composed, Enter confirms its characters.
+  if (!event.isComposing) event.preventDefault()
+}
+
+function fitTitle(): void {
+  if (titleField.value) window.prksAutosizeTextarea?.(titleField.value)
+}
+watch(() => props.draft.title, () => void nextTick(fitTitle))
+let titleWidth = 0
+let titleSize: ResizeObserver | undefined
 
 function chooseStatus(value: string): void {
   if (fieldOff('status')) return
@@ -244,10 +279,20 @@ onMounted(() => {
     setField('doc_type', hidden.value)
   })
   docMenuReady.value = true
+  if (titleField.value && typeof ResizeObserver === 'function') {
+    titleSize = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width === titleWidth) return
+      titleWidth = entry.contentRect.width
+      fitTitle()
+    })
+    titleSize.observe(titleField.value)
+  }
   const panel = document.getElementById('panel-content')
   if (panel && typeof window.prksBindAutosizeTextareas === 'function') window.prksBindAutosizeTextareas(panel)
   if (typeof window.prksRefreshIcons === 'function') window.prksRefreshIcons(panel)
 })
+
+onBeforeUnmount(() => titleSize?.disconnect())
 
 watch(docTypeDisabled, () => {
   syncDocTypeMenu()
@@ -271,12 +316,15 @@ watch(() => props.draft.doc_type, () => {
     <section class="work-meta-editor__section" data-prks-role="work-identity-editor">
       <h4>{{ t('work.meta.identity') }}</h4>
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.title')" for-id="meta-title" :error="errorText('title')">
-      <input
+      <textarea
         id="meta-title"
-        type="text"
+        ref="titleField"
+        class="work-meta-editor__title"
+        rows="1"
         data-prks-work-field="title"
         :value="draft.title"
-        @input="onInput('title', $event)"
+        @input="onTitleInput"
+        @keydown.enter.exact="onTitleEnter"
         :disabled="fieldOff('title')"
         :title="fieldTitle('title')"
         :aria-invalid="invalid('title') ? 'true' : undefined"
@@ -284,7 +332,7 @@ watch(() => props.draft.doc_type, () => {
         :aria-describedby="describedBy"
         @focus="onFocus('title')"
         @blur="onBlur('title')"
-      >
+      ></textarea>
       </PrksField>
 
       <label id="meta-doc-type-label" for="meta-doc-type-trigger">{{ t('work.meta.docType') }}</label>
@@ -319,10 +367,7 @@ watch(() => props.draft.doc_type, () => {
     </section>
 
     <section ref="statusSection" class="work-meta-editor__section" data-prks-role="work-status-editor" tabindex="-1">
-      <div class="work-meta-editor__progress">
-        <h4>{{ t('work.meta.progress') }}</h4>
-        <span v-if="isWorkStatus(draft.status)">{{ workStatusLabel(draft.status) }}</span>
-      </div>
+      <h4>{{ t('work.meta.progress') }}</h4>
       <div class="prks-work-upload-status-field">
         <div class="prks-segmented-wrap prks-segmented-wrap--status-row">
           <input id="meta-status" type="hidden" data-prks-work-field="status" :value="draft.status">
@@ -429,6 +474,7 @@ watch(() => props.draft.doc_type, () => {
       </PrksField>
       <template v-if="!isVideo">
 
+      <div class="work-meta-editor__row">
       <div class="form-grid-2 form-grid-2--compact">
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.year')" for-id="meta-year">
           <input id="meta-year" type="text" data-prks-work-field="year" :value="draft.year" @input="onInput('year', $event)" :disabled="fieldOff('year')" :title="fieldTitle('year')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('year')" @blur="onBlur('year')">
@@ -457,12 +503,21 @@ watch(() => props.draft.doc_type, () => {
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.publisher')" for-id="meta-publisher">
       <input id="meta-publisher" type="text" data-prks-work-field="publisher" :value="draft.publisher" @input="onInput('publisher', $event)" :disabled="fieldOff('publisher')" :title="fieldTitle('publisher')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('publisher')" @blur="onBlur('publisher')">
       </PrksField>
+      </div>
+
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.language')" for-id="meta-language" :help="t('work.meta.languageHelp')">
+      <select id="meta-language" data-prks-work-field="language" :value="draft.language" @change="setField('language', ($event.target as HTMLSelectElement).value)" :disabled="fieldOff('language')" :title="fieldTitle('language')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('language')" @blur="onBlur('language')">
+        <option value="">{{ t('work.meta.languageUnset') }}</option>
+        <option v-for="each in languages" :key="each.code" :value="each.code">{{ each.name }}</option>
+      </select>
+      </PrksField>
 
       <details class="work-publication" :open="publicationOpen" @toggle="publicationOpen = ($event.target as HTMLDetailsElement).open">
         <summary>
           {{ t('work.meta.publication') }}
           <span v-if="publicationFilled" class="meta-row">{{ t('common.countSet', { count: publicationFilled }) }}</span>
         </summary>
+        <div class="work-meta-editor__row">
         <PrksField
           v-slot="{ labelledBy, describedBy }"
           :label="t('work.meta.location')"
@@ -475,34 +530,41 @@ watch(() => props.draft.doc_type, () => {
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.edition')" for-id="meta-edition">
         <input id="meta-edition" type="text" data-prks-work-field="edition" :placeholder="t('work.meta.editionPlaceholder')" autocomplete="off" :value="draft.edition" @input="onInput('edition', $event)" :disabled="fieldOff('edition')" :title="fieldTitle('edition')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('edition')" @blur="onBlur('edition')">
         </PrksField>
+        </div>
 
+        <div class="work-meta-editor__row">
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.journal')" for-id="meta-journal">
         <input id="meta-journal" type="text" data-prks-work-field="journal" :value="draft.journal" @input="onInput('journal', $event)" :disabled="fieldOff('journal')" :title="fieldTitle('journal')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('journal')" @blur="onBlur('journal')">
         </PrksField>
 
-        <div class="form-grid-2 form-grid-2--compact">
+        <div class="work-meta-editor__issue">
           <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.volume')" for-id="meta-volume">
             <input id="meta-volume" type="text" data-prks-work-field="volume" :value="draft.volume" @input="onInput('volume', $event)" :disabled="fieldOff('volume')" :title="fieldTitle('volume')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('volume')" @blur="onBlur('volume')">
           </PrksField>
           <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.issue')" for-id="meta-issue">
             <input id="meta-issue" type="text" data-prks-work-field="issue" :value="draft.issue" @input="onInput('issue', $event)" :disabled="fieldOff('issue')" :title="fieldTitle('issue')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('issue')" @blur="onBlur('issue')">
           </PrksField>
-        </div>
-
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.pages')" for-id="meta-pages">
           <input id="meta-pages" type="text" data-prks-work-field="pages" :value="draft.pages" @input="onInput('pages', $event)" :disabled="fieldOff('pages')" :title="fieldTitle('pages')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('pages')" @blur="onBlur('pages')">
         </PrksField>
+        </div>
+        </div>
       </details>
 
+      <div class="work-meta-editor__row">
+      <div class="work-meta-editor__lookup">
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.isbn')" for-id="meta-isbn">
         <input id="meta-isbn" type="text" data-prks-work-field="isbn" :value="draft.isbn" @input="onInput('isbn', $event)" :disabled="fieldOff('isbn')" :title="fieldTitle('isbn')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('isbn')" @blur="onBlur('isbn')">
       </PrksField>
       <MetadataLookup kind="isbn" :value="draft.isbn" :current="lookupCurrent" :accepts="lookupAccepts" :disabled="fieldOff('isbn')" id-prefix="meta" @apply="applyLookup" />
-
+      </div>
+      <div class="work-meta-editor__lookup">
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.doi')" for-id="meta-doi">
       <input id="meta-doi" type="text" data-prks-work-field="doi" :value="draft.doi" @input="onInput('doi', $event)" :disabled="fieldOff('doi')" :title="fieldTitle('doi')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('doi')" @blur="onBlur('doi')">
       </PrksField>
       <MetadataLookup kind="doi" :value="draft.doi" :current="lookupCurrent" :accepts="lookupAccepts" :disabled="fieldOff('doi')" id-prefix="meta" @apply="applyLookup" />
+      </div>
+      </div>
 
       <PrksField
         v-slot="{ labelledBy, describedBy }"
@@ -571,6 +633,24 @@ watch(() => props.draft.doc_type, () => {
       >
       </PrksField>
       </template>
+
+      <div ref="summarySection" tabindex="-1" data-prks-role="work-meta-summary">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.mySummary')" for-id="meta-my-summary" :help="t('work.meta.mySummaryHelp')">
+      <textarea
+        id="meta-my-summary"
+        class="textarea-md"
+        data-prks-work-field="my_summary"
+        :value="draft.my_summary"
+        @input="onInput('my_summary', $event)"
+        :disabled="fieldOff('my_summary')"
+        :title="fieldTitle('my_summary')"
+        :aria-labelledby="labelledBy"
+        :aria-describedby="describedBy"
+        @focus="onFocus('my_summary')"
+        @blur="onBlur('my_summary')"
+      ></textarea>
+      </PrksField>
+      </div>
 
       <div class="prks-field">
         <span class="prks-field__label">{{ t('work.meta.citationStyle') }}</span>

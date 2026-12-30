@@ -38,7 +38,7 @@ CONSTANT = "constant"
 # Parsed into an inert document and read as text.
 INERT = "inert"
 
-ESCAPED_COUNT = 54
+ESCAPED_COUNT = 39
 
 # Options rendered as HTML: `messageHtml` of the confirm and alert dialogs,
 # `extraHtml` of the research picker. Each line that names one is listed, in
@@ -94,7 +94,7 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('contentDiv.innerHTML =', ESCAPED),
     ),
     "frontend/js/components/folders.js": (
-        ("row.innerHTML = prksIcon(item.id === hidden.value ? 'check' : 'folder');", ICON),
+        ("row.innerHTML = item.id === hidden.value ? prksIcon('check') : prksRecordIcon(item, 'folder');", ICON),
         ('card.outerHTML = renderFolderAttachControlsHtml(work, ctx);', ESCAPED),
         ("row.innerHTML = prksIcon('plus');", ICON),
     ),
@@ -117,12 +117,10 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('overlay.innerHTML =', ESCAPED),
         ('list.innerHTML = html;', ESCAPED),
         ("first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));", ICON),
-        ('btn.innerHTML = btn.dataset.copyBibtexOriginal;', RESTORE),
-        ('if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
+        ('const html = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
+        ('preview.innerHTML = html;', SANITIZED),
         ('const easyMDE = new EasyMDE({', SANITIZED),
-        ('previewRender: (plainText) => {', SANITIZED),
-        ('btn.innerHTML =', ESCAPED),
-        ('btn.innerHTML =', ESCAPED),
+        ('previewRender: (plainText, preview) => {', SANITIZED),
     ),
     "frontend/js/doc-types.js": (
         ('b.innerHTML =', ESCAPED),
@@ -150,14 +148,10 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('aliasesWrap.innerHTML = `<span class="prks-role-credit-picker__aliases-label">${escapeHtml(prksI18n.t(\'createForms.roleLink.aliasesLabel\'))}</span><div class="prks-role-credit-picker__alias-chips">${aliases', ESCAPED),
         ('panel.innerHTML = prksWorkRightPanelStackHtml(work, mode, ctx);', ESCAPED),
         ('panel.innerHTML = prksWorkRightPanelStackHtml(_cw, mode, focusedCtx);', ESCAPED),
-        ('panel.innerHTML = renderPlaylistSummarySidebarHtml(_cpl, editing);', ESCAPED),
         ('panel.innerHTML = prksFolderRightPanelStackHtml(_cf);', ESCAPED),
         ('panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t(\'panel.folderAbove\'))}</p>`;', ESCAPED),
         ('panel.innerHTML = \'<div class="right-panel-stack">\' + topHtml + \'</div>\';', ESCAPED),
         ('panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t(\'panel.useDetails\'))}</p>`;', ESCAPED),
-        ('panel.innerHTML = \'<div class="right-panel-stack">\' + topHtml + \'</div>\';', ESCAPED),
-        ('panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t(\'panel.useDetails\'))}</p>`;', ESCAPED),
-        ('panel.innerHTML = renderPlaylistSummarySidebarHtml(pl, editing);', ESCAPED),
         ('panel.innerHTML = renderRouteContextSidebar(mode);', ESCAPED),
         ('panel.innerHTML = prksWorkRightPanelStackHtml(_cw, ownerCtx.ui.workDetailsMode, ownerCtx);', ESCAPED),
         ('panel.innerHTML = prksFolderRightPanelStackHtml(folder);', ESCAPED),
@@ -169,19 +163,8 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend/js/work-metadata-editor.js": (
         ('if (host.innerHTML !== rows) host.innerHTML = rows;', ESCAPED),
     ),
-    "frontend/js/work-role-editor.js": (
-        ('if (host.innerHTML !== html) host.innerHTML = html;', ESCAPED),
-    ),
     "frontend/js/work-selection.js": (
-        ('bar.innerHTML =', ESCAPED),
-        ('sheet.innerHTML =', ESCAPED),
-        ("btn.innerHTML = (root.prksIcon?.('square-check', { size: 'nav' }) || '') +", ESCAPED),
-        ("parts.body.innerHTML = (rows.length > 5 ? choiceSearchField(T('bulk.findFiles')) : '') +", ESCAPED),
-        ('parts.body.innerHTML = renderCiteBody();', ESCAPED),
-        ('parts.body.innerHTML = renderStatusBody();', ESCAPED),
-        ('parts.body.innerHTML = \'<p class="meta-row">\' + esc(T(folders ? \'bulk.load.folders\' : \'bulk.load.tags\')) + \'</p>\';', ESCAPED),
-        ('parts.body.innerHTML =', ESCAPED),
-        ('parts.body.innerHTML = note +', ESCAPED),
+        ("btn.innerHTML = root.prksIcon?.('square-check', { size: 'nav' }) || '';", ESCAPED),
     ),
     "frontend/js/work-tag-editor.js": (
         ('if (list.innerHTML !== chips) list.innerHTML = chips;', ESCAPED),
@@ -202,10 +185,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/components/PrksResearchRow.vue": (
         ('v-html="iconHtml"', ICON),
     ),
-    "frontend-app/src/components/PrksWorkCard.vue": (
-        ('v-html="statusIconHtml"', ICON),
-        ('v-html="typeBadgeHtml"', ICON),
-    ),
     "frontend-app/src/features/arguments/ArgumentDetailRoute.vue": (
         ('v-html="mainTextHtml"', SANITIZED),
     ),
@@ -225,7 +204,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ("host.innerHTML = window.prksWorkBrowseModeToggleHtml?.('prks-work-browse-mode-folder-files') ?? ''", ICON),
         ('v-html="headerIcon"', ICON),
         ('v-html="searchIcon"', ICON),
-        ('v-html="trashIcon"', ICON),
     ),
     "frontend-app/src/features/person-groups/PersonGroupDetailRoute.vue": (
         ('v-html="parentHint"', ICON),
@@ -235,6 +213,12 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "frontend-app/src/features/print/page-print.ts": (
         ('if (html) notes.innerHTML = html', SANITIZED),
+    ),
+    "frontend-app/src/features/note-export/read-html.ts": (
+        ("return new DOMParser().parseFromString(html, 'text/html').body", INERT),
+    ),
+    "frontend-app/src/note-markdown/render.ts": (
+        ("const { body } = new DOMParser().parseFromString(clean, 'text/html')", SANITIZED),
     ),
     "frontend-app/src/features/projects/ProjectDetailRoute.vue": (
         ('v-html="headerIcon"', ICON),
@@ -250,21 +234,27 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('v-html="legendIcon(\'telescope\')"', ICON),
     ),
     "frontend-app/src/features/saved-views/SavedViewsIndexRoute.vue": (
-        ('v-html="headerIcon"', ICON),
         ('v-html="openIcon"', ICON),
     ),
-    "frontend-app/src/features/types/TypeDetailRoute.vue": (
-        ('v-html="badgeHtml"', ICON),
-    ),
     "frontend-app/src/features/types/TypesIndexRoute.vue": (
-        ("el.innerHTML = row ? badgeMarkup(row) : ''", ICON),
         ('v-html="chevron"', ICON),
-    ),
-    "frontend-app/src/features/work/WorkMainSurface.vue": (
-        ('v-html="docTypeHtml"', ICON),
     ),
     "frontend-app/src/features/work/WorkMetadataEditor.vue": (
         ('v-html="statusIcon(label)"', ICON),
+    ),
+    "frontend-app/src/features/work/clipboard-markdown.ts": (
+        ("const { body } = new DOMParser().parseFromString(html, 'text/html')", INERT),
+    ),
+    # The preview is already sanitized. Find only counts its headings.
+    "frontend-app/src/features/work/WorkNotesFind.vue": (
+        (
+            """const count = props.editor.options?.previewRender?.(above).split('<ol class="note-footnotes"')[0]"""
+            ".match(/<h[1-6][\\s>]/g)?.length ?? 0",
+            SANITIZED,
+        ),
+    ),
+    "frontend-app/src/features/work/note-find.ts": (
+        ("options?: { previewRender?(text: string): string }", SANITIZED),
     ),
     "frontend-app/src/modal/ModalHost.vue": (
         ('v-html="messageHtml"', CONSTANT),
@@ -272,9 +262,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/palette/CommandPalette.vue": (
         ('v-html="iconHtml(\'search\')"', ICON),
         ('v-html="iconHtml(row.icon)"', ICON),
-    ),
-    "frontend-app/src/research-index/useResearchIndexList.ts": (
-        ('host.innerHTML =', ICON),
     ),
     "frontend-app/src/workspace-dnd/adapter.ts": (
         ("icon.innerHTML = win.prksIcon(iconFor(snap, tabId), { size: 'sm' })", ICON),
@@ -285,7 +272,7 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/components/PrksIcon.vue": (
         ('node.innerHTML = html', ICON),
     ),
-    "frontend-app/src/components/PrksWorkBrowseHeader.vue": (
+    "frontend-app/src/components/PrksWorkBrowseControls.vue": (
         ("host.innerHTML = window.prksWorkBrowseModeToggleHtml?.(props.modeId) ?? ''", ICON),
     ),
     "frontend-app/src/features/folder-detail/FolderDetailNav.vue": (
@@ -293,8 +280,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "frontend-app/src/features/folder-library/FolderLibraryRoute.vue": (
         ('host.innerHTML =', ICON),
-        ('if (filesSearchIcon.value) filesSearchIcon.value.innerHTML = html', ICON),
-        ('if (folderSearchIcon.value) folderSearchIcon.value.innerHTML = html', ICON),
     ),
     "frontend-app/src/features/people/PersonDetailRoute.vue": (
         ("host.innerHTML = window.prksWorkBrowseModeToggleHtml?.('prks-person-mode-' + modeId) ?? ''", ICON),

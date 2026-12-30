@@ -1,5 +1,6 @@
 import { sliceText } from '@embedpdf/engine-core';
 import { createCapabilityToken, definePlugin } from '@embedpdf/react/runtime';
+import { textRows, type TextRow } from './comment-lines';
 import { charRangesUnder } from './passage-selection';
 import { readingText, textBlocks, type CharRange, type PageChars } from './reading-text';
 import { sentencesOf, type Sentence } from './sentences';
@@ -19,10 +20,12 @@ export interface PrksTextCapability {
     readTextUnder(pageIndex: number, rects: readonly unknown[]): Promise<string>;
     pageHasText(pageIndex: number): Promise<boolean>;
     readSentences(pageIndex: number): Promise<PageSentences>;
+    /** The rows of the page's upright text, column by column. */
+    readRows(pageIndex: number): Promise<TextRow[]>;
 }
 
 export const PrksTextToken = createCapabilityToken<PrksTextCapability>('prks-text', {
-    promises: { readRanges: true, readTextUnder: true, pageHasText: true, readSentences: true },
+    promises: { readRanges: true, readTextUnder: true, pageHasText: true, readRows: true, readSentences: true },
 });
 
 /**
@@ -81,6 +84,10 @@ export const prksTextPlugin = definePlugin({
             async pageHasText(pageIndex) {
                 const info = ctx.getPage(pageIndex);
                 return !!info && !!(await ctx.doc.page(info.ref).text.get()).text.trim();
+            },
+            async readRows(pageIndex) {
+                const info = ctx.getPage(pageIndex);
+                return info ? textRows((await ctx.doc.page(info.ref).text.layout()).runs) : [];
             },
         } };
     },

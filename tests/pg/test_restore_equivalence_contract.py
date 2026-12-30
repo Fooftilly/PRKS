@@ -37,12 +37,13 @@ from backend.domain.maintenance.backup import BackupResult
 from backend.domain.maintenance.restore import RestoreResult
 from backend.domain.objects import jobs as object_jobs
 from backend.domain.page_labels import materialize as page_label_jobs
+from backend.domain.research import note_links
 from backend.domain.search import rebuild, search_commands
 from backend.domain.works import work_commands
 from backend.jobs.handlers import HandlerRegistry
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 from backend.version import PRKS_VERSION as VERSION
-from tests import acting_context, interaction_evidence
+from tests import acting_context, interaction_evidence, notes_fixtures
 from tests.pg.facade_context import Actor, provision_actor
 from tests.pg.test_work_delete_contract import Connected
 from tests.pg.test_work_pdf_replace_contract import OLD_TEXT, ReplaceContractTestCase
@@ -104,6 +105,7 @@ class RestoreEquivalenceTestCase(ReplaceContractTestCase):
         answers["search.text"] = search_commands.search(self.db, self.ctx, q=_TEXT_TERM, any_mode=True)
         for work in (connected.work, scene.bystander):
             answers[f"works.detail:{work}"] = work_commands.detail(self.db, self.ctx, work)
+            answers[f"works.notes:{work}"] = note_links.note_mentions(self.db, self.ctx, "work", work)["notes"]
         return answers
 
     def rows_naming(self, library_id: str) -> dict[str, Counter[str]]:
@@ -130,6 +132,7 @@ class RestoreEquivalenceTestCase(ReplaceContractTestCase):
     def backed_up(self) -> Backed:
         connected = self.connected()
         self.world().passage()
+        notes_fixtures.add_note(self.db, self.ctx, "Compare", f"On [[work:{connected.work}]].")
         self.run_jobs()
         self.assert_consistent("before the backup", settled=True)
         content, derived, reads = self.content(), self.derived_rows(), self.reads(connected)

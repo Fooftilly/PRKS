@@ -3,10 +3,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import '../../../../frontend/js/research-links.js'
 import CreateFormsHost from './CreateFormsHost.vue'
-import { beginOpening, dismissDialogInnerLayer, hideDialogs, resetDialogsForTest, showDialog } from '../../modal/dialogs'
+import { beginOpening, dialogsClosed, dismissDialogInnerLayer, hideDialogs, resetDialogsForTest, showDialog } from '../../modal/dialogs'
 import { saveNewFile } from './new-file/save'
+import { deleteProcessingItem, getProcessingItem, uploadProcessingItem, type ProcessingItemPdf } from '../../api/processing-items'
+import { processingItemRow } from '../../api/processing-items.fixtures'
+import { PrksApiError } from '../../api/http'
+import { startNewFileWith } from '../add-by-identifier/start'
+import { lookupMetadata } from '../../api/metadata-lookup'
+import { findAlikeWorks } from '../../api/works-alike'
+import { alikeOfAdded } from '../alike/added'
 
 vi.mock('./new-file/save', { spy: true })
+vi.mock('../../api/processing-items', { spy: true })
+vi.mock('../../api/metadata-lookup', { spy: true })
+vi.mock('../../api/works-alike', { spy: true })
 
 const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T
 
@@ -18,6 +28,10 @@ function open(): void {
 let unmount: () => void
 
 beforeEach(() => {
+  vi.mocked(uploadProcessingItem).mockReset().mockRejectedValue(new TypeError('offline'))
+  vi.mocked(getProcessingItem).mockReset()
+  vi.mocked(deleteProcessingItem).mockReset().mockResolvedValue(processingItemRow())
+  vi.mocked(findAlikeWorks).mockReset().mockResolvedValue([])
   vi.stubGlobal('fetchPersons', async () => [])
   vi.stubGlobal('fetchFolders', async () => [{ id: 'coast', title: 'Coast' }])
   const wrapper = mount(CreateFormsHost, { attachTo: document.body })
@@ -193,5 +207,355 @@ describe('New File form', () => {
     expect(called.splice(0).sort()).toEqual(cards)
     markCreated({ people: true })
     expect(called.sort()).toEqual([...cards, 'prksMarkPeopleDomainChanged', 'prksMarkPersonGroupsDomainChanged'].sort())
+  })
+})
+
+describe('New File reads the chosen PDF', () => {
+  const PDF: ProcessingItemPdf = {
+    state: 'read', page_count: 9, title: 'Harbour records', author_text: 'Ana Marin; Boris Kovac; Jo Smith', year: '1998',
+    doi: '10.1000/tide', first_line: '', has_text: true,
+  }
+
+  function pick(name = 'scan_01.pdf') {
+    const file = new File(['%PDF-1.4'], name, { type: 'application/pdf' })
+    Object.defineProperty(byId('work-file'), 'files', { value: [file], configurable: true })
+    byId('work-file').dispatchEvent(new Event('change'))
+    return vi.waitFor(() => expect(byId('upload-selected-file-name').textContent).toBe(name))
+  }
+
+  function type(id: string, value: string) {
+    byId(id).value = value
+    byId(id).dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  /** The server has the PDF at once and reads it when asked the second time. */
+  function serve(pdf: ProcessingItemPdf | null = PDF) {
+    vi.mocked(uploadProcessingItem).mockResolvedValue({
+      item: processingItemRow({ id: 'I' }), created: true, duplicates: { items: [], works: [], more_items: false, more_works: false },
+    })
+    vi.mocked(getProcessingItem).mockResolvedValueOnce(processingItemRow({ id: 'I' })).mockResolvedValue(processingItemRow({ id: 'I', pdf }))
+  }
+
+  const people = () => Array.from(document.querySelectorAll('#upload-roles-list li'), row => [
+    row.querySelector('.prks-upload-person-row__profile')?.textContent, !!row.querySelector('.prks-badge'),
+  ])
+  const hints = () => Array.from(document.querySelectorAll('[data-from-pdf]'), el => el.getAttribute('data-from-pdf'))
+
+  beforeEach(() => {
+    let n = 0
+    vi.stubGlobal('prksGenerateEntityId', () => `P-NEW${++n}`)
+    vi.stubGlobal('fetchPersons', async () => [
+      { id: 'P-1', first_name: 'Ana', last_name: 'Marín' },
+      { id: 'P-2', first_name: 'Jo', last_name: 'Smith' }, { id: 'P-3', first_name: 'J.', last_name: 'Smith', aliases: 'Jo Smith' },
+    ])
+  })
+
+  it('fills the empty fields, links the people it knows and says that the values need a look', async () => {
+    serve()
+    open()
+    await flushPromises()
+    await pick()
+    expect(byId('work-title').value).toBe('scan 01')
+    await vi.waitFor(() => expect(byId('work-title').value).toBe('Harbour records'), { timeout: 3000 })
+    expect([byId('work-year').value, byId('work-doi').value]).toEqual(['1998', '10.1000/tide'])
+    await nextTick()
+    expect(people()).toEqual([['Ana Marín', false], ['Boris Kovac', true]])
+    expect(byId('upload-people-error').textContent).toBe('More than one person has this name: Jo Smith. Choose the right one.')
+    expect(hints()).toEqual(['title', 'doi', 'year', 'people'])
+    type('work-title', 'Mine')
+    await nextTick()
+    expect(hints()).toEqual(['doi', 'year', 'people'])
+  })
+
+  it('never replaces what somebody typed', async () => {
+    serve()
+    open()
+    await flushPromises()
+    await pick()
+    type('work-title', 'Mine')
+    type('work-year', '2001')
+    type('upload-person-search', 'Bo')
+    await vi.waitFor(() => expect(byId('work-doi').value).toBe('10.1000/tide'), { timeout: 3000 })
+    await nextTick()
+    expect([byId('work-title').value, byId('work-year').value, people()]).toEqual(['Mine', '2001', []])
+    expect(hints()).toEqual(['doi'])
+  })
+
+  it('leaves a field empty that somebody emptied while the PDF was read', async () => {
+    serve()
+    open()
+    await flushPromises()
+    await pick()
+    for (const id of ['work-title', 'work-year']) {
+      type(id, 'x')
+      type(id, '')
+    }
+    await vi.waitFor(() => expect(byId('work-doi').value).toBe('10.1000/tide'), { timeout: 3000 })
+    expect([byId('work-title').value, byId('work-year').value]).toEqual(['', ''])
+  })
+
+  it('says why a protected PDF gives nothing, until another file is chosen', async () => {
+    serve({ ...PDF, state: 'protected', title: '', author_text: '', year: '', doi: '' })
+    open()
+    await flushPromises()
+    await pick()
+    const said = () => document.querySelector('#upload-source-pdf [role="status"]')?.textContent?.trim()
+    await vi.waitFor(() => expect(said()).toBe('This PDF asks for a password, so PRKS cannot read its title. You can still create the file.'), { timeout: 3000 })
+    byId('upload-pdf-change-btn').click()
+    await nextTick()
+    expect(said()).toBe('')
+  })
+
+  it('still fills the fields after Create was refused', async () => {
+    serve()
+    open()
+    await flushPromises()
+    await pick()
+    byId('work-folder-search').value = 'No such folder'
+    byId('work-folder-search').dispatchEvent(new Event('input', { bubbles: true }))
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(byId('work-year').value).toBe('')
+    await vi.waitFor(() => expect(byId('work-year').value).toBe('1998'), { timeout: 3000 })
+  })
+
+  it('takes everything back with the PDF: the fields, and the upload', async () => {
+    serve()
+    open()
+    await flushPromises()
+    await pick()
+    await vi.waitFor(() => expect(byId('work-year').value).toBe('1998'), { timeout: 3000 })
+    type('work-year', '2002')
+    byId('upload-pdf-change-btn').click()
+    await flushPromises()
+    expect([byId('work-title').value, byId('work-year').value, byId('work-doi').value, people()]).toEqual(['', '2002', '', []])
+    expect(deleteProcessingItem).toHaveBeenCalledExactlyOnceWith('I', 0)
+  })
+
+  it('takes the upload back when the dialog closes without Create, and stops asking', async () => {
+    serve(null)
+    open()
+    await flushPromises()
+    await pick()
+    await vi.waitFor(() => expect(getProcessingItem).toHaveBeenCalled(), { timeout: 3000 })
+    hideDialogs()
+    dialogsClosed()
+    await flushPromises()
+    const asked = vi.mocked(getProcessingItem).mock.calls.length
+    expect(deleteProcessingItem).toHaveBeenCalledExactlyOnceWith('I', 0)
+    await new Promise(resolve => { setTimeout(resolve, 1200) })
+    expect(getProcessingItem).toHaveBeenCalledTimes(asked)
+  })
+
+  it('names the file the library has already, and lets Create go on', async () => {
+    const known = { id: 'W-1', title: 'Harbour records', author: 'Ana Marín', year: '1998', folder: null }
+    const asked = vi.mocked(findAlikeWorks).mockImplementation(async probe => probe.processing_item_id
+      ? [{ ...known, match: 'file' as const }, ...(probe.title ? [{ ...known, id: 'W-2', match: 'similar' as const }] : [])] : [])
+    serve()
+    open()
+    await flushPromises()
+    await pick()
+    await vi.waitFor(() => expect(document.querySelectorAll('#work-modal [data-alike-match]')).toHaveLength(2), { timeout: 3000 })
+    expect(asked.mock.calls.at(-1)![0]).toMatchObject({ processing_item_id: 'I', title: 'scan 01' })
+    const source = document.querySelector('.prks-create-section--source')!
+    expect(source.querySelector('[data-alike-match]')?.getAttribute('data-alike-match')).toBe('file')
+    expect(byId('work-title').closest('.prks-field')?.querySelector('[data-alike-match]')?.getAttribute('data-alike-match')).toBe('similar')
+    vi.mocked(saveNewFile).mockImplementationOnce(async (deps) => { deps.closeAndOpen('W-NEW') })
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(alikeOfAdded('W-NEW').map(work => work.id)).toEqual(['W-1', 'W-2'])
+    hideDialogs()
+    dialogsClosed()
+    await flushPromises()
+
+    open()
+    await flushPromises()
+    type('work-title', 'Something else')
+    type('work-year', '2001')
+    await vi.waitFor(() => expect(asked.mock.calls.at(-1)![0]).toMatchObject({ title: 'Something else', year: '2001' }), { timeout: 3000 })
+    expect(asked.mock.calls.at(-1)![0]).not.toHaveProperty('processing_item_id')
+    hideDialogs()
+    dialogsClosed()
+    await flushPromises()
+  })
+
+  it('looks the DOI up only when asked, and copies what was chosen', async () => {
+    serve()
+    vi.mocked(lookupMetadata).mockResolvedValue({
+      kind: 'doi', value: '10.1000/tide', service: { name: 'Crossref', host: 'api.crossref.org' },
+      fields: { title: 'Harbour records, vol. 2', author_text: 'Reed, Tom', year: '1998', journal: 'Coast', doc_type: 'article' },
+    } as never)
+    open()
+    await flushPromises()
+    await pick()
+    await vi.waitFor(() => expect(hints()).toContain('doi'), { timeout: 3000 })
+    expect(lookupMetadata).not.toHaveBeenCalled()
+    document.querySelector<HTMLElement>('#work-modal [data-metadata-lookup-run="doi"]')!.click()
+    await flushPromises()
+    const row = (field: string) => document.querySelector<HTMLInputElement>(`[data-metadata-lookup-field="${field}"] input`)
+    expect([row('journal')?.checked, row('title')?.checked, row('author_text')?.checked]).toEqual([true, false, false])
+    row('author_text')!.click()
+    await nextTick()
+    document.querySelector<HTMLElement>('#work-modal [data-metadata-lookup-apply]')!.click()
+    await flushPromises()
+    expect([byId('work-title').value, byId('work-journal').value, people()]).toEqual(['Harbour records', 'Coast', [['Tom Reed', true]]])
+  })
+})
+
+
+describe('New File by DOI or ISBN', () => {
+  const FOUND = {
+    kind: 'doi', value: '10.1000/tide', service: { name: 'Crossref', host: 'api.crossref.org' },
+    fields: {
+      title: 'Harbour records', author_text: 'Marin, Ana; Kovac, Boris', year: '1998', journal: 'Coast', volume: '83', issue: '4',
+      pages: '435', doc_type: 'inproceedings', doi: '10.1000/tide',
+    },
+  }
+  const field = (id: string, value: string) => {
+    byId(id).value = value
+    byId(id).dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const lookUp = async () => {
+    await nextTick()
+    document.querySelector<HTMLElement>('[data-identifier-look-up]')!.click()
+    await flushPromises()
+  }
+  const card = () => document.querySelector('[data-identifier-found]')?.textContent
+  const failure = () => document.querySelector('[data-identifier-failure]')?.textContent
+  const authors = () => Array.from(document.querySelectorAll('#upload-roles-list .prks-upload-person-row__profile'), el => el.textContent)
+
+  beforeEach(async () => {
+    let n = 0
+    vi.stubGlobal('prksGenerateEntityId', () => `P-NEW${++n}`)
+    vi.stubGlobal('fetchPersons', async () => [{ id: 'P-1', first_name: 'Ana', last_name: 'Marín' }])
+    vi.mocked(lookupMetadata).mockReset().mockResolvedValue(FOUND as never)
+    open()
+    await flushPromises()
+    document.querySelector<HTMLElement>('[data-kind="reference"]')!.click()
+    await nextTick()
+  })
+
+  afterEach(async () => {
+    hideDialogs()
+    dialogsClosed()
+    await flushPromises()
+  })
+
+  it('asks only when told, fills the form and creates the file without a PDF', async () => {
+    const create = vi.fn(async (_fields: unknown, _options: unknown) => ({ create: { entity_id: 'W-1' } }))
+    vi.stubGlobal('prksCreateWorkDurably', create)
+    vi.stubGlobal('prksNavigate', vi.fn())
+    field('work-identifier', 'https://doi.org/10.1000/tide')
+    field('work-journal', 'Mine')
+    await flushPromises()
+    expect(lookupMetadata).not.toHaveBeenCalled()
+    await lookUp()
+    expect(lookupMetadata).toHaveBeenCalledExactlyOnceWith('doi', '10.1000/tide', expect.anything())
+    expect(card()).toContain('Ana Marin, Boris Kovac · 1998 · Coast 83 (4), 435')
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(create.mock.calls[0][0]).toMatchObject({
+      title: 'Harbour records', year: '1998', journal: 'Mine', volume: '83', doi: '10.1000/tide', doc_type: 'inproceedings', source: null,
+      roles: [{ person_id: 'P-1' }, { person_id: 'P-NEW1' }],
+    })
+    expect(create.mock.calls[0][1]).toMatchObject({ people: [{ id: 'P-NEW1', first_name: 'Boris', last_name: 'Kovac' }] })
+  })
+
+  it('takes the answer back when another number is typed, and keeps what somebody typed', async () => {
+    field('work-identifier', '10.1000/tide')
+    await lookUp()
+    field('work-title', 'My title')
+    field('work-identifier', '0195117891')
+    await nextTick()
+    expect([card(), byId('work-title').value, byId('work-year').value, byId('work-doi').value, byId('work-isbn').value, authors()])
+      .toEqual([undefined, 'My title', '', '', '9780195117899', []])
+  })
+
+  it('looks up again without losing the authors beside one that was changed', async () => {
+    field('work-identifier', '10.1000/tide')
+    await lookUp()
+    expect(authors()).toHaveLength(2)
+    const before = authors()
+    const role = document.querySelector<HTMLSelectElement>('[data-upload-role-select="1"]')!
+    role.value = 'Editor'
+    role.dispatchEvent(new Event('change', { bubbles: true }))
+    await nextTick()
+    await lookUp()
+    expect(authors()).toEqual(before)
+    expect(Array.from(document.querySelectorAll<HTMLSelectElement>('[data-upload-role-select]'), el => el.value)).toEqual(['Author', 'Editor'])
+  })
+
+  it('starts the next file without the type that a look-up found', async () => {
+    field('work-identifier', '10.1000/tide')
+    await lookUp()
+    expect(byId('work-doc-type').value).toBe('inproceedings')
+    hideDialogs()
+    dialogsClosed()
+    await flushPromises()
+    open()
+    await flushPromises()
+    expect(byId('work-doc-type').value).toBe('article')
+  })
+
+  it('keeps a document type and an ISBN that somebody chose', async () => {
+    field('work-isbn', '9780306406157')
+    field('work-identifier', '10.1000/tide')
+    await lookUp()
+    expect([byId('work-isbn').value, byId('work-doc-type').value]).toEqual(['9780306406157', 'inproceedings'])
+    byId('work-doc-type').value = 'article'
+    await lookUp()
+    expect(byId('work-doc-type').value).toBe('article')
+  })
+
+  it('names the file the library has already and sends no request', async () => {
+    vi.mocked(findAlikeWorks).mockResolvedValue([{ id: 'W-9', title: 'Harbour records', author: 'Marin', year: '1998', folder: null, match: 'same' }])
+    field('work-identifier', '10.1000/tide')
+    await lookUp()
+    expect(lookupMetadata).not.toHaveBeenCalled()
+    expect(document.querySelector('#upload-source-pdf ~ div [data-prks-alike] a')?.getAttribute('href')).toBe('#/works/W-9')
+  })
+
+  it.each([
+    [new PrksApiError('no', 404, 'LOOKUP_NOT_FOUND'), 'Crossref does not know this DOI.'],
+    [new PrksApiError('no', 502, 'LOOKUP_UNAVAILABLE'), 'Crossref does not answer now.'],
+    [new TypeError('offline'), 'PRKS has no connection'],
+  ])('says why nothing came: %s', async (error, message) => {
+    vi.mocked(lookupMetadata).mockRejectedValue(error)
+    field('work-identifier', '10.1000/tide')
+    await lookUp()
+    expect(failure()).toContain(message)
+    expect(byId('work-doi').value).toBe('10.1000/tide')
+  })
+
+  it('ignores an answer for a number that is no longer typed', async () => {
+    let answer: (value: never) => void = () => {}
+    vi.mocked(lookupMetadata).mockReturnValue(new Promise(resolve => { answer = resolve }))
+    field('work-identifier', '10.1000/tide')
+    await lookUp()
+    field('work-identifier', '10.1000/other')
+    answer(FOUND as never)
+    await flushPromises()
+    expect([card(), byId('work-title').value]).toEqual([undefined, ''])
+  })
+
+  it('says that the text is no DOI or ISBN, and asks for a title', async () => {
+    field('work-identifier', '978-0-19-511789-1')
+    byId('work-identifier').dispatchEvent(new Event('blur'))
+    await nextTick()
+    expect(byId('work-identifier-error').textContent).toContain('not a DOI or an ISBN')
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(byId('work-title-error').textContent).toBe('Enter a title.')
+    expect(document.activeElement?.id).toBe('work-title')
+  })
+
+  it('starts with the number that Search or jump hands over', async () => {
+    startNewFileWith('10.1000/tide')
+    open()
+    await flushPromises()
+    expect([byId('work-identifier').value, byId('work-source-kind').value, byId('work-doi').value]).toEqual(['10.1000/tide', 'reference', '10.1000/tide'])
+    open()
+    await flushPromises()
+    expect([byId('work-identifier').value, byId('work-source-kind').value]).toEqual(['', 'pdf'])
   })
 })

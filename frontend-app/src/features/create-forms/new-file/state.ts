@@ -9,6 +9,8 @@ export interface UploadRole extends RoleLink {
   profile_name: string
   /** Set while the person exists in this form only. */
   new_person?: NewPerson
+  /** Set while the row stands as the PDF or a lookup gave it. */
+  found?: boolean
 }
 
 export interface UploadTag {
@@ -19,6 +21,7 @@ export interface UploadTag {
 export const FIELD_CONTROL_IDS: Record<NewFileField, string> = {
   file: 'upload-drop-zone',
   videoUrl: 'work-video-url',
+  title: 'work-title',
   folder: 'work-folder-search',
   people: 'upload-person-search',
   date: 'work-date',
@@ -48,6 +51,7 @@ export function createNewFileState() {
   const errors = reactive<Record<NewFileField, string>>({
     file: '',
     videoUrl: '',
+    title: '',
     folder: '',
     people: '',
     date: '',
@@ -67,6 +71,11 @@ export function createNewFileState() {
   const personLocked = ref(false)
   /** The opening whose Create is running, if any (reflected for the E2E harness). */
   const inFlight = ref<string | null>(null)
+
+  /** Fields that hold what the PDF says, until somebody edits them. */
+  const fromPdf = reactive({ title: false, year: false, people: false, doi: '' })
+  /** Why the chosen PDF says nothing. */
+  const pdfProblem = ref<'protected' | 'unreadable' | ''>('')
 
   let videoMeta: VideoMeta | null = null
   let lastPreviewUrl = ''
@@ -129,8 +138,14 @@ export function createNewFileState() {
     status.value = ''
   }
 
+  function clearFromPdf(): void {
+    Object.assign(fromPdf, { title: false, year: false, people: false, doi: '' })
+    pdfProblem.value = ''
+  }
+
   /** A new opening: nothing from the last one survives. */
   function reset(): void {
+    clearFromPdf()
     kind.value = 'pdf'
     pdf.value = null
     roles.value = []
@@ -170,6 +185,9 @@ export function createNewFileState() {
     counts,
     creditIdx,
     personLocked,
+    fromPdf,
+    pdfProblem,
+    clearFromPdf,
     currentOpening,
     isOpening,
     trackQuickCreate,

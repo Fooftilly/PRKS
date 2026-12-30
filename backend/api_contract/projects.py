@@ -12,13 +12,14 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api_contract.boundary import omittable
+from backend.api_contract.looks import LookColor, LookSymbol
 from backend.api_contract.passages import AssetState, SourceState
 
 ProjectState = Literal["active", "paused", "completed", "archived"]
 QuestionKind = Literal["question", "open_problem"]
 QuestionState = Literal["open", "partly_answered", "resolved", "deferred"]
 LinkRole = Literal["related", "supports", "contrary", "answer"]
-TargetType = Literal["work", "person", "concept", "position", "argument", "question", "passage"]
+TargetType = Literal["work", "person", "concept", "position", "argument", "question", "passage", "note"]
 
 _REVISION = "Advanced by every change of this record's own fields; an edit sends it back as `base_revision`."
 
@@ -32,6 +33,8 @@ class ProjectSummary(BaseModel):
     title: str
     purpose: str
     state: ProjectState
+    color: LookColor
+    symbol: LookSymbol
     revision: int = Field(..., ge=0, description=_REVISION)
     question_count: int = Field(..., ge=0, description="Questions, open problems left out.")
     open_question_count: int = Field(..., ge=0, description="Questions (not open problems) that are open or partly answered.")
@@ -122,6 +125,8 @@ class ProjectDetail(BaseModel):
     description: str
     scope: str
     state: ProjectState
+    color: LookColor
+    symbol: LookSymbol
     revision: int = Field(..., ge=0, description=_REVISION)
     created_at: str
     updated_at: str
@@ -208,6 +213,8 @@ class ProjectUpdateRequest(BaseModel):
     description: str = omittable()
     scope: str = omittable()
     state: str = omittable()
+    color: str = omittable("A name of the palette; empty: none (domain-checked).")
+    symbol: str = omittable("A name of the symbols; empty: none (domain-checked).")
 
 
 class QuestionCreateRequest(BaseModel):
@@ -257,7 +264,7 @@ class QuestionOrderRequest(BaseModel):
 class LinkTargetInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    type: str = Field(..., description="`work`, `person`, `concept`, `position`, `argument`, `question` or `passage`.")
+    type: str = Field(..., description="`work`, `person`, `concept`, `position`, `argument`, `question`, `passage` or `note`.")
     id: str
 
 

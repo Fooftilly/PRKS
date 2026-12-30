@@ -21,7 +21,7 @@ from typing import Annotated, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field, with_config
 from typing_extensions import NotRequired, TypedDict
 
-CitationFormat = Literal["csl-json", "bibtex"]
+CitationFormat = Literal["csl-json", "bibtex", "annotated"]
 
 
 class CitationsRequest(BaseModel):
@@ -72,6 +72,7 @@ CslItem = with_config(ConfigDict(extra="forbid"))(TypedDict(
         "DOI": NotRequired[str],
         "URL": NotRequired[str],
         "abstract": NotRequired[str],
+        "annote": NotRequired[str],
     },
 ))
 
@@ -96,7 +97,18 @@ class CitationsBibtex(BaseModel):
     missing: list[str]
 
 
-CitationsResult = Annotated[Union[CitationsCslJson, CitationsBibtex], Field(discriminator="format")]
+class CitationsAnnotated(BaseModel):
+    """``format: annotated``: the CSL-JSON items, and the Tags of each Work that has any."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["annotated"]
+    items: list[CslItem]
+    tags: dict[str, list[str]] = Field(description="Tag names by Work id.")
+    missing: list[str]
+
+
+CitationsResult = Annotated[Union[CitationsCslJson, CitationsBibtex, CitationsAnnotated], Field(discriminator="format")]
 
 
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { joinFacts } from '../../i18n/bidi'
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, ref, useId, watch } from 'vue'
@@ -10,20 +11,33 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { PrksApiError, serverExplanation } from '../../api/http'
 import { requestFailureText } from '../../api/failure-text'
 import { newRequestId } from '../../api/request-id'
+import ProcessingFolderPicker from './ProcessingFolderPicker.vue'
+import { newTagCount, peopleLine, tagLine } from './import-choices'
+import type { ProcessingQueueOption } from './queue'
 import {
   importFormat,
   importWorks,
   previewImport,
+  type ImportChoices,
   type ImportConflict,
   type ImportEntry,
   type ImportFormat,
   type ImportPreview,
+  type ImportResult,
 } from '../../api/works-import'
 
 /**
  * A BibTeX or RIS file read as new Works with no PDF. Choosing a file only
  * previews it; the chosen entries are created by Import, all or none.
  */
+const props = defineProps<{ folders: ProcessingQueueOption[]; recentFolder?: string }>()
+const emit = defineEmits<{ filed: [folder: ImportResult['folder']] }>()
+
+/** An import from a reference manager often has hundreds of keywords that nobody chose. */
+const MOST_NEW_TAGS = 30
+/** A longer list of new files starts closed. */
+const SHOWN_FILES = 5
+
 interface Loaded {
   filename: string
   format: ImportFormat
@@ -37,11 +51,40 @@ const chosen = ref<Set<number>>(new Set())
 const busy = ref<'' | 'reading' | 'importing'>('')
 const error = ref<string | LiveText>('')
 const errorText = computed(() => (typeof error.value === 'function' ? error.value() : error.value))
-const created = ref<{ workId: string; title: string }[]>([])
+const created = ref<{ folder: ImportResult['folder']; files: { workId: string; title: string }[] } | null>(null)
+/** Where the files go: a folder, the name of a new one, or neither for Uncategorized. */
+const folderId = ref('')
+const newFolder = ref('')
+const asTags = ref(false)
+const linked = ref(false)
 /** Entries any import from this review refused as duplicates; they stay unchosen until a file is read again. */
 const conflicts = ref<Map<number, ImportConflict>>(new Map())
 /** An import PRKS did not answer. Retried with its key, it creates nothing twice, so the file and choice stay fixed until Discard. */
-const unconfirmed = ref<{ key: string; numbers: number[] } | null>(null)
+const unconfirmed = ref<{ key: string; numbers: number[]; choices: ImportChoices } | null>(null)
+const fixed = computed(() => busy.value !== '' || unconfirmed.value !== null)
+
+const open = computed(() => (loaded.value?.preview.entries ?? []).filter(entry => !blocked(entry)))
+const hasTags = computed(() => open.value.some(entry => entry.tags.length))
+const hasPeople = computed(() => open.value.some(entry => entry.authors.some(author => author.standing !== 'new')))
+const newTags = computed(() => newTagCount(open.value))
+
+function chooseFolder(id: string): void {
+  folderId.value = id
+  newFolder.value = ''
+}
+
+function nameFolder(title: string): void {
+  folderId.value = ''
+  newFolder.value = title
+}
+
+function notImported(entry: ImportEntry): string {
+  return entry.skipped.filter(field => !asTags.value || !entry.keyword_fields.includes(field)).join(', ')
+}
+
+function gets(entry: ImportEntry): string {
+  return joinFacts([asTags.value ? tagLine(entry) : '', linked.value ? peopleLine(entry) : ''])
+}
 
 const summary = computed(() => {
   const file = loaded.value
@@ -160,7 +203,7 @@ async function picked(event: Event): Promise<void> {
   if (!file) return
   busy.value = 'reading'
   error.value = ''
-  created.value = []
+  created.value = null
   close()
   try {
     const text = await readUtf8(file)
@@ -171,6 +214,8 @@ async function picked(event: Event): Promise<void> {
     const format = importFormat(file.name)
     const preview = await previewImport(format, text)
     loaded.value = { filename: file.name, format, text, preview }
+    asTags.value = hasTags.value && newTags.value <= MOST_NEW_TAGS
+    linked.value = hasPeople.value
     chosen.value = new Set(preview.entries.filter((entry) => standing(entry) === 'fresh').map((entry) => entry.number))
     if (!preview.entries.length && !preview.errors.length) error.value = () => t('processing.citation.noEntries', { file: file.name })
   } catch (caught) {
@@ -200,20 +245,26 @@ function chooseAll(on: boolean): void {
 async function runImport(): Promise<void> {
   const file = loaded.value
   if (!file || !chosen.value.size) return
-  const attempt = unconfirmed.value ?? { key: newRequestId(), numbers: [...chosen.value].sort((a, b) => a - b) }
+  const attempt = unconfirmed.value ?? { key: newRequestId(), numbers: [...chosen.value].sort((a, b) => a - b), choices: {
+    folder_id: folderId.value, new_folder: newFolder.value, keywords_as_tags: asTags.value, link_authors: linked.value,
+  } }
   busy.value = 'importing'
   error.value = ''
   try {
-    const result = await importWorks(file.format, file.text, attempt.numbers, attempt.key)
+    const result = await importWorks(file.format, file.text, attempt.numbers, attempt.choices, attempt.key)
     const titles = new Map(file.preview.entries.map((entry) => [entry.number, entry.fields.title]))
-    created.value = result.created.map((one) => ({ workId: one.work_id, title: titles.get(one.number) ?? '' }))
+    created.value = {
+      folder: result.folder,
+      files: result.created.map((one) => ({ workId: one.work_id, title: titles.get(one.number) ?? '' })),
+    }
+    emit('filed', result.folder)
     close()
   } catch (caught) {
     const explained = serverExplanation(caught)
     // A retry refused without a PRKS explanation may have been stopped before PRKS looked up its key.
     if (refused(caught) && (explained || attempt !== unconfirmed.value)) {
       // A refused retry proves the first request failed only when the refusal came after the key lookup.
-      if (attempt !== unconfirmed.value || caught.code === 'IMPORT_DUPLICATE') unconfirmed.value = null
+      if (attempt !== unconfirmed.value || caught.code === 'IMPORT_DUPLICATE' || caught.code === 'IMPORT_FOLDER') unconfirmed.value = null
       error.value = explained || (() => t('processing.citation.refused'))
       if (caught.code === 'IMPORT_DUPLICATE' && Array.isArray(caught.detail)) {
         markConflicts(caught.detail as ImportConflict[])
@@ -236,6 +287,7 @@ function close(): void {
   chosen.value = new Set()
   conflicts.value = new Map()
   unconfirmed.value = null
+  chooseFolder('')
 }
 
 function failureText(failure: ImportPreview['errors'][number]): string {
@@ -249,8 +301,7 @@ function failureText(failure: ImportPreview['errors'][number]): string {
 
 function byline(entry: ImportEntry): string {
   const fields = entry.fields
-  return [fields.author_text, fields.year || fields.published_date, fields.journal || fields.publisher]
-    .filter((part) => part && part.trim()).join(' · ')
+  return joinFacts([fields.author_text, fields.year || fields.published_date, fields.journal || fields.publisher])
 }
 </script>
 
@@ -279,11 +330,20 @@ function byline(entry: ImportEntry): string {
     </div>
     <p v-if="loaded" class="meta-row">{{ t('processing.citation.help') }}</p>
     <PrksInlineMessage v-if="errorText" tone="error" status data-citation-import-error>{{ errorText }}</PrksInlineMessage>
-    <ul v-if="created.length" class="prks-citation-import__created" data-citation-import-created aria-live="polite">
-      <I18nText v-for="work in created" :key="work.workId" tag="li" class="meta-row" keypath="processing.citation.imported">
-        <template #work><a :href="`#/works/${encodeURIComponent(work.workId)}`">{{ work.title || t('processing.citation.aWork') }}</a></template>
+    <div v-if="created" class="prks-citation-import__created" data-citation-import-created>
+      <I18nText tag="p" class="meta-row" role="status" keypath="processing.citation.added">
+        <template #files>{{ t('processing.citation.files', { count: created.files.length }) }}</template>
+        <template #folder><a :href="`#/folders/${encodeURIComponent(created.folder.id)}`" data-citation-import-folder>{{ created.folder.title }}</a></template>
       </I18nText>
-    </ul>
+      <details :open="created.files.length <= SHOWN_FILES">
+        <summary>{{ t('processing.citation.theseFiles') }}</summary>
+        <ul>
+          <li v-for="work in created.files" :key="work.workId">
+            <a :href="`#/works/${encodeURIComponent(work.workId)}`">{{ work.title || t('processing.citation.aWork') }}</a>
+          </li>
+        </ul>
+      </details>
+    </div>
     <div
       v-if="loaded"
       class="prks-citation-import__review"
@@ -301,6 +361,22 @@ function byline(entry: ImportEntry): string {
           {{ failureText(failure) }}
         </li>
       </ul>
+      <div v-if="open.length" class="citation-choices">
+        <ProcessingFolderPicker
+          id="prks-citation-import-folder" :folders="props.folders" :value="folderId" :recent="props.recentFolder" :title="newFolder"
+          :label="t('processing.citation.addTo')" :none="t('createForms.newFile.uncategorized')" creatable :disabled="fixed"
+          data-citation-import-target @choose="chooseFolder" @create="nameFolder"
+        />
+        <label v-if="hasTags" class="prks-citation-import__all">
+          <input v-model="asTags" type="checkbox" :disabled="fixed" data-citation-import-tags>
+          <span>{{ t('processing.citation.keywordsAsTags') }}
+            <span v-if="newTags" class="meta-row">{{ t('processing.citation.newTags', { count: newTags }) }}</span></span>
+        </label>
+        <label v-if="hasPeople" class="prks-citation-import__all">
+          <input v-model="linked" type="checkbox" :disabled="fixed" data-citation-import-people>
+          {{ t('processing.citation.linkAuthors') }}
+        </label>
+      </div>
       <div v-if="loaded.preview.entries.length >= 3" class="citation-find">
         <PrksNameFilter
           v-model="search"
@@ -316,7 +392,7 @@ function byline(entry: ImportEntry): string {
             v-if="hiddenCount && (fresh.length || selectedHere)"
             size="sm" variant="secondary"
             data-citation-only
-            :disabled="busy !== '' || unconfirmed !== null"
+            :disabled="fixed"
             @click="chooseOnlyMatches"
           >{{ t('processing.citation.only') }}</PrksButton>
         </div>
@@ -330,7 +406,7 @@ function byline(entry: ImportEntry): string {
           type="checkbox"
           :checked="freshChosen === fresh.length"
           :indeterminate="freshChosen > 0 && freshChosen < fresh.length"
-          :disabled="busy !== '' || unconfirmed !== null"
+          :disabled="fixed"
           data-citation-import-all
           @change="chooseAll(($event.target as HTMLInputElement).checked)"
         >
@@ -347,12 +423,12 @@ function byline(entry: ImportEntry): string {
             <input
               type="checkbox"
               :checked="chosen.has(entry.number)"
-              :disabled="blocked(entry) || busy !== '' || unconfirmed !== null"
+              :disabled="blocked(entry) || fixed"
               @change="toggle(entry.number, ($event.target as HTMLInputElement).checked)"
             >
             <span>
               <span class="prks-citation-import__name">{{ entry.fields.title }}</span>
-              <span class="meta-row">{{ [entry.key, entry.entry_type, byline(entry)].filter(Boolean).join(' · ') }}</span>
+              <span class="meta-row">{{ joinFacts([entry.key, entry.entry_type, byline(entry)]) }}</span>
             </span>
           </label>
           <I18nText v-if="entry.duplicate" class="meta-row" data-citation-import-duplicate keypath="processing.citation.duplicate">
@@ -377,8 +453,9 @@ function byline(entry: ImportEntry): string {
           <span v-if="entry.unknown_codes.length" class="meta-row" data-citation-import-codes>
             {{ t('processing.citation.unknownCodes', { codes: entry.unknown_codes.join(', ') }) }}
           </span>
-          <span v-if="entry.skipped.length" class="meta-row prks-citation-import__skipped">
-            {{ t('processing.citation.notImported', { fields: entry.skipped.join(', ') }) }}
+          <span v-if="!blocked(entry) && gets(entry)" class="meta-row" data-citation-import-gets>{{ gets(entry) }}</span>
+          <span v-if="notImported(entry)" class="meta-row prks-citation-import__skipped">
+            {{ t('processing.citation.notImported', { fields: notImported(entry) }) }}
           </span>
         </li>
       </ul>
@@ -519,9 +596,49 @@ function byline(entry: ImportEntry): string {
   height: auto;
 }
 
+.citation-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  margin-block: var(--space-sm);
+}
+
+.citation-choices .meta-row { display: inline; margin: 0; }
+
+.citation-choices :deep(.folder-picker) {
+  flex: 0 1 26rem;
+  min-width: 0;
+  margin-inline-end: var(--space-lg);
+}
+
+@media (min-width: 901px) {
+  .citation-choices :deep(.prks-field) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space-sm);
+  }
+  .citation-choices :deep(.prks-field__label) { margin: 0; }
+}
+
+.prks-citation-import__created .meta-row { margin: 0; }
+
+.prks-citation-import__created summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+}
+
+.prks-citation-import__created ul {
+  max-height: clamp(10rem, 46dvh, 34rem);
+  overflow-y: auto;
+  padding-inline-start: var(--space-lg);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .prks-citation-import__errors,
-.prks-citation-import__entries,
-.prks-citation-import__created {
+.prks-citation-import__entries {
   list-style: none;
   margin: 0 0 var(--space-sm);
   padding: 0;

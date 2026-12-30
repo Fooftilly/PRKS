@@ -10,11 +10,14 @@ and a backup carries the copy through a restore. The domain rules are in
 
 from __future__ import annotations
 
+import http.client
+import json
 import shutil
 import tempfile
 import threading
 import time
 from io import BytesIO
+from typing import Any, Sequence
 from unittest import mock
 from urllib.parse import quote
 
@@ -244,3 +247,69 @@ class RemoteImageRouteTests(ServerApiTestCase):
         with mock.patch(_FETCH, side_effect=AssertionError("must use the restored copy")):
             served = self.image(THUMB)
         self.assertEqual((served.status, served.raw), (200, self.picture.body))
+
+
+class PastedImageRouteTests(ServerApiTestCase):
+    PATH = "/api/note-images/" + "a1" * 16
+
+    def put(self, body: Any, path: str = PATH, kind: str = "image/png",
+            headers: Sequence[tuple[str, str]] = ()) -> Any:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        try:
+            conn.putrequest("PUT", path, skip_host=True, skip_accept_encoding=True)
+            sent = {"Host": f"127.0.0.1:{self.port}", "Origin": self.origin, "Content-Type": kind,
+                    "Cookie": f"prks_session={self.cookies['prks_session']}",
+                    "PRKS-Library-Epoch": str(self.library_epoch()), "Content-Length": str(len(body)), **dict(headers)}
+            for name, value in sent.items():
+                conn.putheader(name, value)
+            conn.endheaders(body or None)
+            res = conn.getresponse()
+            return res.status, json.loads(res.read())
+        finally:
+            conn.close()
+
+    def rows(self) -> int:
+        return len(self.sql("SELECT 1 FROM prks.remote_images"))
+
+    def test_a_pasted_picture_is_served_from_its_url_without_metadata(self) -> None:
+        from PIL import Image
+
+        photo = Image.new("RGB", (64, 32), (10, 20, 30))
+        exif = photo.getexif()
+        exif[0x0110] = "A camera"
+        raw = BytesIO()
+        photo.save(raw, "JPEG", exif=exif)
+        status, answer = self.put(raw.getvalue(), kind="image/jpeg")
+        self.assertEqual((status, answer), (200, {"url": "https://pasted.prks.invalid/" + "a1" * 16}))
+        with mock.patch(_FETCH, side_effect=AssertionError("must not fetch")):
+            served = self.call("GET", "/api/remote-images?url=" + quote(answer["url"], safe=""), cookies=self.cookies)
+            unknown = self.call("GET", "/api/remote-images?url=" + quote(answer["url"][:-2] + "00", safe=""),
+                                cookies=self.cookies)
+        self.assertEqual((served.status, unknown.status), (200, 404))
+        with Image.open(BytesIO(served.raw)) as shown:
+            self.assertEqual((shown.size, dict(shown.getexif())), ((64, 32), {}))
+        # The same id again, as after a lost answer.
+        self.assertEqual(self.put(raw.getvalue(), kind="image/jpeg"), (200, answer))
+        self.assertEqual(self.rows(), 1)
+
+    def test_a_picture_keeps_its_size_up_to_the_limit(self) -> None:
+        from PIL import Image
+
+        raw = BytesIO()
+        Image.new("L", (1400, 11_900), 255).save(raw, "PNG")
+        status, answer = self.put(raw.getvalue())
+        self.assertEqual(status, 200)
+        served = self.call("GET", "/api/remote-images?url=" + quote(answer["url"], safe=""), cookies=self.cookies)
+        with Image.open(BytesIO(served.raw)) as shown:
+            self.assertEqual(shown.size, (1400, 11_900))
+
+    def test_what_is_not_a_picture_is_refused_and_nothing_is_saved(self) -> None:
+        for refusal, status, code in (
+            (self.put(b"not a picture"), 422, "NOTE_IMAGE_UNREADABLE"),
+            (self.put(b"<svg xmlns='http://www.w3.org/2000/svg'/>", kind="image/svg+xml"), 415, "unsupported_media_type"),
+            (self.put(b"", headers=[("Content-Length", str(8 * 1024 * 1024 + 1))]), 413, "NOTE_IMAGE_TOO_LARGE"),
+            (self.put(png(), path="/api/note-images/A1"), 400, "invalid_request"),
+        ):
+            with self.subTest(code=code):
+                self.assertEqual((refusal[0], refusal[1].get("code")), (status, code), refusal)
+        self.assertEqual(self.rows(), 0)

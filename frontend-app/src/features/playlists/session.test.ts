@@ -267,6 +267,19 @@ describe('Playlists route surface', () => {
     expect(toggle).toHaveBeenCalledWith(pane)
   })
 
+  it.each([
+    ['https://example.test/list', 'https://example.test/list'],
+    ['javascript:alert(1)', null],
+    ['data:text/html,hello', null],
+  ])('shows the original address %s on the page, as a link only when it is a web address', (url, href) => {
+    const pane = owner('main')
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, original_url: url }, editing: false, generation: 1 })
+    const row = el.querySelector('[data-prks-role="playlist-original-url"]')!
+    expect(row.textContent).toContain(url)
+    expect(row.querySelector('a')?.getAttribute('href') ?? null).toBe(href)
+  })
+
   it('renders ready, empty, and unavailable indexes independently', () => {
     window.prksOpenNewPlaylistModalFromPlaylistsPage = vi.fn()
     const main = owner('main')

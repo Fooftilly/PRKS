@@ -33,7 +33,7 @@
     const FIELDS = Object.freeze(['title', 'status', 'doc_type', 'thumb_page',
         'author_text', 'year', 'published_date', 'abstract', 'publisher', 'location',
         'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi', 'source_url',
-        'citation_style']);
+        'citation_style', 'language', 'my_summary']);
     const FIELD_SET = new Set(FIELDS);
     /* Mirrors `backend/domain/works/citation_styles.CITATION_STYLES`: the
      * styles PRKS ships. A Work's `citation_style` is one of them, '' for
@@ -44,6 +44,11 @@
         'chicago-notes-bibliography', 'modern-language-association',
         'harvard-cite-them-right', 'ieee', 'nlm-citation-sequence']);
     const IMPORTED_STYLE_ID = /^custom-[0-9a-f]{32}$/;
+    /* Mirrors `backend/domain/works/languages.LANGUAGES`. */
+    const WORK_LANGUAGES = Object.freeze([
+        'ar', 'bg', 'bs', 'ca', 'cs', 'cu', 'da', 'de', 'el', 'en', 'es', 'et', 'fa', 'fi',
+        'fr', 'grc', 'he', 'hi', 'hr', 'hu', 'it', 'ja', 'ko', 'la', 'lt', 'lv', 'mk', 'nl',
+        'no', 'pl', 'pt', 'ro', 'ru', 'sa', 'sk', 'sl', 'sq', 'sr', 'sv', 'tr', 'uk', 'zh']);
     /* Mirrors `metadata_rules.WORK_STATUSES`. Status is the first
      * synchronized field validated by an ALLOWLIST rather than a length: a
      * value outside it is not "too long", it is not a status at all. */
@@ -75,6 +80,7 @@
         } },
         citation_style: { has: value => value === '' || CITATION_STYLE_IDS.includes(value)
             || (typeof value === 'string' && IMPORTED_STYLE_ID.test(value)) },
+        language: { has: value => value === '' || WORK_LANGUAGES.includes(value) },
     });
     const LABELS = Object.freeze({
         title: 'fieldLabel.work.title', status: 'fieldLabel.work.status', doc_type: 'fieldLabel.work.docType',
@@ -84,7 +90,9 @@
         location: 'fieldLabel.work.location', edition: 'fieldLabel.work.edition',
         journal: 'fieldLabel.work.journal', volume: 'fieldLabel.work.volume', issue: 'fieldLabel.work.issue',
         pages: 'fieldLabel.work.pages', isbn: 'fieldLabel.work.isbn', doi: 'fieldLabel.work.doi',
+        my_summary: 'fieldLabel.work.mySummary',
         source_url: 'fieldLabel.work.sourceUrl', citation_style: 'fieldLabel.work.citationStyle',
+        language: 'fieldLabel.work.language',
     });
     /* Field names in the reader's language, read when shown. */
     const LABEL_TEXT = Object.freeze(Object.defineProperties({}, Object.fromEntries(Object.keys(LABELS).map(
@@ -146,6 +154,7 @@
         author_text: 64 * 1024,
         title: 64 * 1024,
         source_url: 64 * 1024,
+        my_summary: 64 * 1024,
     });
     const BYTE_LIMITED_FIELDS = new Set(Object.keys(BYTE_LIMITS));
     const MAX_ABSTRACT_UTF8_BYTES = BYTE_LIMITS.abstract;
@@ -953,6 +962,7 @@
         prksCommitDurableWorkMetaBaseline: commitDurableWorkMetaBaseline,
         PRKS_SYNCED_WORK_FIELDS: FIELDS,
         PRKS_CITATION_STYLE_IDS: CITATION_STYLE_IDS,
+        PRKS_WORK_LANGUAGES: WORK_LANGUAGES,
         PRKS_ABSTRACT_EXCERPT_CODE_POINTS: EXCERPT_CODE_POINTS,
         prksAbstractExcerpt: abstractExcerpt,
         PRKS_SYNCED_WORK_FIELD_PROJECTIONS: FIELD_PROJECTIONS,

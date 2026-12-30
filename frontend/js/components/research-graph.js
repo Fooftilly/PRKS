@@ -331,7 +331,14 @@
             const n = nodes[i];
             if (root.prksNameMatches(n.label || '', query)) out.push(n);
         }
-        return root.prksSpelledFirst(out, query, function (n) { return n.label || ''; });
+        const rank = function (n) {
+            const label = root.prksNameFilterKey(n.label || '');
+            return root.prksKeyIs(label, q) ? 0 : root.prksKeyStarts(label, q) ? 1 : 2;
+        };
+        return root.prksSpelledFirst(out, query, function (n) { return n.label || ''; })
+            .map(function (node) { return { node: node, rank: rank(node) }; })
+            .sort(function (a, b) { return a.rank - b.rank; })
+            .map(function (row) { return row.node; });
     }
 
     function nodeById(data, id) {
@@ -1481,6 +1488,13 @@
                     );
                 })
                 .join('');
+            const active = box.querySelector && box.querySelector('.is-active');
+            if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
+        }
+
+        function closeFind() {
+            findOpen = false;
+            renderFindResults();
         }
 
         function runFind(query) {
@@ -1493,6 +1507,9 @@
         }
 
         function chooseFindHit(id, refocusFind) {
+            closeFind();
+            // The pick removes the result button that held focus.
+            if (refocusFind) focusRole('graph-find');
             const vis = visibleGraph(snapshot, filters);
             const allowed = vis.nodes.some(function (n) {
                 return n.id === id;
@@ -1504,10 +1521,6 @@
             }
             statusMessage = '';
             renderStatusMessage();
-            findOpen = false;
-            renderFindResults();
-            // The pick removes the result button that held focus.
-            if (refocusFind) focusRole('graph-find');
             selectNode(id);
         }
 
@@ -1678,11 +1691,17 @@
             liveDom = host && host.querySelector ? host.querySelector('.research-graph') : null;
             if (!liveDom) return;
             syncLayoutButton();
-            listen(root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)'), 'change', function () {
+            const repaint = function () {
                 if (!liveCy) return;
                 liveCy.style(cytoscapeStyle());
                 applySelectionContext(liveCy);
-            });
+            };
+            listen(root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)'), 'change', repaint);
+            if (typeof MutationObserver === 'function') {
+                const theme = new MutationObserver(repaint);
+                theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+                unbinders.push(function () { theme.disconnect(); });
+            }
             listen(liveDom, 'click', function (ev) {
                 const t = ev.target;
                 if (!t || !t.closest) return;
@@ -1780,6 +1799,14 @@
                         findInput.value = '';
                         runFind('');
                     }
+                });
+            }
+            const findBox = queryRole('graph-find-box');
+            if (findBox) {
+                // A press keeps the focus in the field, so the list is still there for the click.
+                listen(queryRole('graph-find-results'), 'mousedown', function (ev) { ev.preventDefault(); });
+                listen(findBox, 'focusout', function (ev) {
+                    if (findOpen && !findBox.contains(ev.relatedTarget)) closeFind();
                 });
             }
             const filterRoot = liveDom.querySelectorAll ? liveDom : host;

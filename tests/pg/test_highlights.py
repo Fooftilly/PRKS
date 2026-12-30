@@ -138,6 +138,20 @@ class MarkedTextTests(HighlightTestCase):
         self.assertEqual(self.reads, [1])
         self.assertEqual(self.texts(work_id), {kept["id"]: ("old 3", "earlier"), empty["id"]: ("", "read")})
 
+    def test_a_repaired_file_is_read_again(self) -> None:
+        work_id, asset_id = self.book()
+        item = mark()
+        self.save(work_id, item)
+        self.fails = PDFTextExtractionError("extraction_failed")
+        self.run_marks()
+        self.assertEqual(self.texts(work_id)[item["id"]][0], "")
+        self.fails = None
+        self.sql("UPDATE prks.assets SET source_locator = 'pristine.pdf', repaired_sha256 = %s WHERE id = %s",
+                 ("b" * 64, asset_id))
+        library_command(self.db, self.ctx, Capability.EDIT_LIBRARY, lambda scope: marked_text.queue_unread(scope, asset_id))
+        self.run_marks()
+        self.assertEqual(self.texts(work_id), {item["id"]: ("page 3", "read")})
+
     def test_a_replacement_during_the_read_wins(self) -> None:
         work_id = self.add(pdf(7, text="old"))
         item = mark()

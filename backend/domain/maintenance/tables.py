@@ -13,7 +13,8 @@ nor miss backups silently):
   The sync ledger, the revisions and the cleanup claims travel with the data
   they describe (§7.3, §11.2).
 - :data:`BACKUP_EXCLUDED_TABLES`: access, identity and operational rows that
-  belong to the target instance. A backup never exports them and a restore
+  belong to the target instance, and what each member did last, which only
+  that member may read. A backup never exports them and a restore
   never deletes, replaces or writes them (``restore_runs``,
   ``restore_run_objects`` and ``backup_runs`` are written only by the runs'
   own commands).
@@ -99,12 +100,16 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.annotations",
     # Page labels (145_page_labels.sql).
     "prks.asset_page_labels",
+    # Reading places (147_reading_places.sql).
+    "prks.reading_places",
     # Research Projects (180_research_projects.sql).
     "prks.research_projects",
     "prks.research_questions",
     # Passages (190_passages.sql), and the rows that name one (195_passage_evidence.sql).
     "prks.passages",
     "prks.argument_sources",
+    # Notes (210_notes.sql).
+    "prks.notes",
     "prks.research_project_links",
     # Processing queue (160_processing.sql, §11.5): ordinary content rows.
     "prks.processing_items",
@@ -124,12 +129,15 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
 # Never exported, never touched by a restore (§11.4, "Not exported").
 BACKUP_EXCLUDED_TABLES: frozenset[str] = frozenset({
     "prks.library_memberships",
+    "prks.recent_activity",
+    "prks.recent_records",
+    "prks.recent_searches",
     "prks.sessions",
     "prks.jobs",
     "prks.backup_runs",
     "prks.restore_runs",
     "prks.restore_run_objects",
-    # Public data that its owner downloads again (210_dictionaries.sql).
+    # Public data that its owner downloads again (220_dictionaries.sql).
     "prks.library_dictionaries",
 })
 
@@ -138,10 +146,12 @@ BACKUP_DERIVED_TABLES: frozenset[str] = frozenset({
     "derived.work_note_state",
     "derived.concept_mentions",
     "derived.argument_mentions",
+    "derived.note_links",
     "derived.work_search",
     "derived.asset_text",
     "derived.annotation_search",
     "derived.passage_search",
+    "derived.free_notes",
 })
 
 # Identity parents a content row may refer to. Users and devices travel as

@@ -6,7 +6,7 @@ import unittest
 
 from tests.e2e import test_app as app
 from tests.e2e.fixtures import WORK_B_TITLE, _reading_document, seed_dictionary_library
-from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.pdf_readiness import _wait_pdf_text_at, _wait_pdf_viewer
 
 
@@ -80,9 +80,12 @@ class LookUpTests(unittest.TestCase):
         card = self.ask(page, "harbour")
         self.focus_is(page, ".prks-look-up")
         card.get_by_text("A place where ships lie safely.").wait_for()
-        for text in ("/ˈhɑːbə/ · noun", "luka, pristanište", "To give shelter to.", "Wiktionary, stored in PRKS"):
+        for text in ("/ˈhɑːbə/ · noun", "To give shelter to.", "Wiktionary, stored in PRKS"):
             self.assertIn(text, card.inner_text())
+        self.assertNotIn("luka", card.inner_text())
         self.assertEqual(card.get_by_text("Of a harbour.").count(), 0)
+        card.get_by_text("To give shelter to.").click(click_count=3)
+        self.assertEqual(page.evaluate("getSelection().toString().trim()"), "To give shelter to.")
         card.get_by_role("button", name="1 more entry").click()
         card.get_by_text("Of a harbour.").wait_for()
 
@@ -103,6 +106,32 @@ class LookUpTests(unittest.TestCase):
         card.wait_for(state="detached")
         self.ask(page, "harbour").get_by_role("link", name="Concept: harbour").click()
         page.wait_for_url("**/#/concepts/**")
+
+    def test_the_language_of_the_file_decides_which_dictionary_comes_first(self):
+        page = self.open()
+        senses = ["A group of ships.", "The same letters in another language."]
+
+        def shown():
+            card = self.ask(page, "fleet")
+            card.get_by_text(senses[0]).wait_for()
+            text = card.inner_text()
+            card.get_by_role("button", name="Close").click()
+            card.wait_for(state="detached")
+            return sorted(senses, key=text.index)
+
+        self.assertEqual(shown(), senses)
+        page.locator("#panel-content button", has_text="Edit metadata").click()
+        page.locator("#meta-language").select_option(label="Croatian")
+        page.locator("#save-work-metadata-btn").click()
+        page.locator("#panel-content").get_by_text("Croatian", exact=True).wait_for(state="attached")
+        wait_for_async(page, """async (id) => {
+            await prksSync.wake();
+            return (await (await fetch('/api/works/' + id)).json()).language === 'hr';
+        }""", arg=self.server.ids["work_b"])
+        page.reload()
+        _wait_pdf_viewer(page)
+        app._wait_pdf_annotation_durable(page)
+        self.assertEqual(shown(), senses[::-1])
 
     def test_the_keyboard_looks_up_the_last_word_and_a_missing_word_offers_the_nearest(self):
         page = self.open()

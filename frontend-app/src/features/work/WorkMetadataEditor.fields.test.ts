@@ -30,13 +30,12 @@ describe('WorkMetadataEditor field inputs', () => {
     try {
       const radios = wrapper.findAll('[role="radio"]')
       expect(radios.map(r => r.attributes('tabindex'))).toEqual(['-1', '-1', '0', '-1', '-1'])
-      expect(wrapper.get('.work-meta-editor__progress span').text()).toBe(radios[2].attributes('aria-label'))
+      expect(radios.map(r => r.text())).toEqual(radios.map(r => r.attributes('aria-label')))
       await radios[2].trigger('keydown', { key: 'ArrowRight' })
       expect(document.activeElement).toBe(radios[3].element)
       expect(wrapper.emitted('updateField')).toEqual([['status', 'Completed']])
       await wrapper.setProps({ draft: { ...draft, status: 'Completed' } })
       expect(radios[3].attributes('tabindex')).toBe('0')
-      expect(wrapper.get('.work-meta-editor__progress span').text()).toBe(radios[3].attributes('aria-label'))
       await radios[3].trigger('keydown', { key: 'Home' })
       await radios[0].trigger('keydown', { key: 'ArrowLeft' })
       expect(document.activeElement).toBe(radios[4].element)
@@ -44,6 +43,22 @@ describe('WorkMetadataEditor field inputs', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+
+  it('offers the languages by name', async () => {
+    vi.stubGlobal('PRKS_WORK_LANGUAGES', ['de', 'sr', 'grc'])
+    const wrapper = mount(WorkMetadataEditor, {
+      props: {
+        workId: 'W-1', sourceKind: 'pdf', draft: { ...blankWorkMetaDraft(), language: 'de' },
+        chrome: { fieldError: null, groups: { identity: group([], ''), status: group([], ''), bib: group(['language'], '') } },
+      },
+    })
+    const select = wrapper.get<HTMLSelectElement>('#meta-language')
+    expect(select.element.value).toBe('de')
+    expect(select.findAll('option').map((option) => option.text())).toEqual(['Not set', 'Ancient Greek', 'German', 'Serbian'])
+    await select.setValue('sr')
+    expect(wrapper.emitted('updateField')).toEqual([['language', 'sr']])
+    vi.unstubAllGlobals()
   })
 
   it('jumps between decisions in panel order and pairs each value with the right operation', async () => {
@@ -149,6 +164,20 @@ describe('WorkMetadataEditor field inputs', () => {
     })
     expect(details.attributes('open')).toBeDefined()
     expect(details.get('#meta-journal').element).toBe(journal)
+    wrapper.unmount()
+  })
+
+  it('takes no line break in the title, but lets Enter confirm composed text', () => {
+    const wrapper = mount(WorkMetadataEditor, {
+      props: { workId: 'W-1', sourceKind: 'pdf', draft: blankWorkMetaDraft(), chrome: { groups: {}, fieldError: null } },
+    })
+    const enter = (isComposing: boolean) => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', isComposing, bubbles: true, cancelable: true })
+      wrapper.get('#meta-title').element.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(enter(false)).toBe(true)
+    expect(enter(true)).toBe(false)
     wrapper.unmount()
   })
 

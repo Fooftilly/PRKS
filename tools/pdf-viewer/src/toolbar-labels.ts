@@ -32,6 +32,7 @@ export const TOOLBAR_LABELS = {
         end: 'End',
         blank: 'This page has no text to select.',
     },
+    download: 'Download PDF',
     onePage: 'One page',
     twoPages: 'Two pages',
     twoPagesCover: 'Two pages with a cover',

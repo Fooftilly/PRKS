@@ -223,12 +223,41 @@ async function anArgumentKeepsItsSourceWhenAnUnsentCaptureGoes() {
     const listed = await store.setArgumentSources(known, [{ work_id: WORK, pages: "iii" }, cited],
         { sources: [], revision: 3 });
     assert.deepEqual(listed.depends_on, [made.op_id]);
-    assert.equal(await store.deletePassage(made.entity_id, { work_id: WORK, label: "x" }), null);
+    const removal = await store.deletePassage(made.entity_id, { work_id: WORK, label: "x" });
+    assert.deepEqual(removal.depends_on, [made.op_id]);
     const rows = await store.listOperations();
-    assert.deepEqual(rows.map(row => [row.operation, row.payload.sources, row.depends_on]), [
-        ["CREATE_ARGUMENT", [{ work_id: WORK, pages: "iii" }], []],
-        ["SET_ARGUMENT_SOURCES", [{ work_id: WORK, pages: "iii" }], []],
-    ], "each citation keeps its Work and pages, once, and waits for nothing");
+    assert.deepEqual(rows.map(row => [row.operation, row.payload.sources]), [
+        ["CREATE_PASSAGE", undefined],
+        ["CREATE_ARGUMENT", [cited]],
+        ["SET_ARGUMENT_SOURCES", [{ work_id: WORK, pages: "iii" }, cited]],
+        ["DELETE_PASSAGE", undefined],
+    ], "only the server knows the Version of a citation, so it gets the lists before the deletion");
+    const ready = settled => globalThis.prksPassageDeleteSyncHandler.readyToSend(removal, new Map(rows.map(row =>
+        [row.op_id, settled.includes(row.op_id) ? Object.assign({}, row, { status: "acknowledged" }) : row])));
+    assert.equal(ready([made.op_id, created.op_id]), false);
+    assert.equal(ready([made.op_id, created.op_id, listed.op_id]), true);
+
+    /* The pages show the citations without the Passage now, and an edit starts from what they show. */
+    const more = { work_id: WORK, pages: "9" };
+    const own = await store.setArgumentSources(created.entity_id, [{ work_id: WORK, pages: "iii" }, more],
+        { sources: [cited], revision: 0 });
+    assert.deepEqual([own.payload.sources, own.depends_on], [[cited, more], [created.op_id, made.op_id]],
+        "an added source leaves the citation its Version");
+    const next = await store.setArgumentSources(created.entity_id, [{ work_id: WORK, pages: "iii" }],
+        { sources: [cited], revision: 0 });
+    assert.equal(next, null, "nothing else changed");
+    const other = "A-" + "8".repeat(32);
+    await store.setArgumentSources(other, [{ work_id: WORK, pages: "iii" }, more], { sources: [cited], revision: 2 });
+    const kept = await store.setArgumentSources(other, [{ work_id: WORK, pages: "iii" }], { sources: [cited, more], revision: 2 });
+    assert.deepEqual([kept.payload.sources, kept.depends_on], [[cited], [made.op_id]]);
+
+    const pair = [await store.createPassage(capture()), await store.createPassage(capture())];
+    const [one, twin] = pair.map(row => ({ work_id: WORK, pages: "iii", passage_id: row.entity_id }));
+    const both = "A-" + "9".repeat(32);
+    await store.setArgumentSources(both, [one, twin], { sources: [], revision: 1 });
+    for (const row of pair) await store.deletePassage(row.entity_id, { work_id: WORK, label: "y" });
+    const two = await store.setArgumentSources(both, [{ work_id: WORK, pages: "iii" }, more], { sources: [], revision: 1 });
+    assert.deepEqual(two.payload.sources, [one, twin, more], "the quotes can be of two Versions");
 }
 
 async function aPassageGoesAfterTheListsThatCiteOrDropIt() {

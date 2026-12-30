@@ -1939,6 +1939,10 @@ async function pageRowsCarryEveryPendingEdit() {
         'a search result shows the edit that the server does not have yet');
     assert.deepEqual([found.rows[0].linked_authors, found.rows[0].last_opened_at], ['Ada Lovelace', '2026-12-27T10:00:00Z'],
         'and its credits and its last open, which the list can be sorted by');
+    globalThis.prksIsLivePendingWorkDeletion = id => id === 'W-1';
+    assert.deepEqual((await globalThis.prksEffectiveSearchResults('old', '', { mode: 'all' }, null, () => false)).rows, [],
+        'a file whose deletion waits is no result');
+    delete globalThis.prksIsLivePendingWorkDeletion;
     searchError = { status: 503, message: 'Request failed (503)' };
     assert.deepEqual(await globalThis.prksEffectiveSearchResults('old', '', { mode: 'all' }, null, () => false),
         { rows: [], folders: [], error: searchError }, 'a failed search is not an empty one');

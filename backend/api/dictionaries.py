@@ -46,7 +46,8 @@ def look_up(req: Request) -> Response:
     from backend.domain.dictionaries import library as dictionaries
 
     try:
-        found = dictionaries.looked_up(*req.actor, req.query_value("text"))
+        found = dictionaries.looked_up(
+            *req.actor, req.query_value("text"), work_id=req.query_value("work"), app_language=req.query_value("app"))
     except dictionaries.DictionaryRefused as refused:
         return json_response(req, 400, {"error": str(refused)})
     return json_response(req, 200, found)
@@ -63,7 +64,9 @@ ROUTES = (
         "lookUpWord", "Look up a word", _TAG,
         {200: ok(LookedUpWord, "Its entries, the nearest words when it has none, and the number of Files with it."),
          400: error("The text is no word or short phrase.")},
-        params=(Param("text", description="The selected text, in any inflected form, in Latin or Cyrillic."),),
+        params=(Param("text", description="The selected text, in any inflected form, in Latin or Cyrillic."),
+                Param("work", description="The File it stands in: the dictionary of its language is read first."),
+                Param("app", description="The language of the app, as a BCP 47 tag: read next.")),
         description="Reads the database of this server only.")),
     route("PUT", "/api/dictionaries/{language}", add, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "addDictionary", "Download a dictionary", _TAG,

@@ -5,10 +5,10 @@
 from the request. The captured page labels are what the Asset shows when
 the server captures. No statement here changes a Passage's Asset.
 
-**Replaced files.** A PDF replacement (``objects.replace``) puts another
+**Replaced files.** A PDF replacement or repair (``objects.replace``) puts another
 document into the same Asset. A Passage keeps what it captured and reads
 ``source_state`` ``replaced``: its hash is no longer the Asset's
-``ingest_sha256``, so its pages and geometry describe bytes the Asset no
+``document_sha256``, so its pages and geometry describe bytes the Asset no
 longer holds.
 
 **Locks.** A create locks the Asset's Work ``FOR NO KEY UPDATE`` (the order
@@ -58,7 +58,7 @@ FOR NO KEY UPDATE OF w
 """
 _ASSET_EXISTS_SQL: LiteralString = "SELECT 1 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s"
 _ASSET_SQL: LiteralString = """
-SELECT id, work_id, kind, state, ingest_sha256
+SELECT id, work_id, kind, state, document_sha256
 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s FOR NO KEY UPDATE
 """
 _COUNT_SQL: LiteralString = (
@@ -84,7 +84,7 @@ RETURNING id
 """
 _COLUMNS: LiteralString = """
 SELECT p.id, p.work_id, a.manifestation_id, p.asset_id, a.state AS asset_state, p.source_sha256,
-       CASE WHEN p.source_sha256 IS NOT DISTINCT FROM a.ingest_sha256 THEN 'current' ELSE 'replaced' END
+       CASE WHEN p.source_sha256 IS NOT DISTINCT FROM a.document_sha256 THEN 'current' ELSE 'replaced' END
          AS source_state,
        p.page_index_start, p.page_index_end, p.page_label_start, p.page_label_end,
        p.quote, p.prefix, p.suffix, p.geometry, p.capture_method, p.capture_detail,
@@ -246,7 +246,7 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
         raise refuse(TOO_MANY)
     made = scope.execute(_INSERT_SQL, {
         "passage_id": passage_id, "asset_id": asset_id, "work_id": asset["work_id"],
-        "source_sha256": asset["ingest_sha256"], "page_index_start": first, "page_index_end": last,
+        "source_sha256": asset["document_sha256"], "page_index_start": first, "page_index_end": last,
         "page_label_start": label(first), "page_label_end": label(last),
         "quote": quote, "prefix": prefix, "suffix": suffix, "geometry": Jsonb(geometry),
         "capture_method": method, "capture_detail": Jsonb(detail), "annotation_id": annotation,

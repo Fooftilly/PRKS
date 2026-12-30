@@ -6,9 +6,13 @@ nothing about the reading leaves the server, and the word is never logged.
 
 **A lookup** compares :func:`prks.search_norm` keys, so "Uzročnog", "узрочног"
 and "uzrocnog" are one word. An entry matches by its word or by an inflected
-form. Entries spelled exactly as asked come first. A row that is only a form
+form. The language of the file comes first, then entries spelled exactly as
+asked, then the language of the app. A row that is only a form
 ("existeth") leads to its word. When nothing matches, the nearest words are
 those that share the longest beginning.
+
+Definitions are in English, the language of the source. An English word also
+shows its translations when the app itself is in Serbo-Croatian.
 """
 
 from __future__ import annotations
@@ -16,7 +20,7 @@ from __future__ import annotations
 import re
 import unicodedata
 import uuid
-from typing import Any, LiteralString
+from typing import Any, LiteralString, Optional
 
 from backend.db.database import Database
 from backend.db.library_isolation import InstanceScope
@@ -72,7 +76,8 @@ _MATCHES: LiteralString = "SELECT " + _COLUMNS + """,
        (e.word = %(word)s) AS same, (e.head = prks.search_norm(%(word)s)) AS own
   FROM prks.dictionary_entries e """ + _READABLE + """
  WHERE e.keys @> ARRAY[prks.search_norm(%(word)s)]
- ORDER BY same DESC, own DESC, e.position
+ ORDER BY (e.language IS NOT DISTINCT FROM %(file)s) DESC, same DESC, own DESC,
+          (e.language IS NOT DISTINCT FROM %(app)s) DESC, e.position
  LIMIT 40
 """
 _LEMMAS: LiteralString = "SELECT " + _COLUMNS + """
@@ -93,6 +98,11 @@ SELECT DISTINCT ON (length(e.head), e.head) e.language, e.word FROM prks.diction
  WHERE e.head >= %(from)s AND e.head < %(to)s AND cardinality(e.senses) > 0
  ORDER BY length(e.head), e.head, e.position
  LIMIT 20
+"""
+_FILE_LANGUAGE: LiteralString = """
+SELECT m.language FROM prks.works w
+  JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
+ WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s
 """
 _READY: LiteralString = """
 SELECT d.language FROM prks.library_dictionaries u JOIN prks.dictionaries d ON d.language = u.language
@@ -187,8 +197,14 @@ def _in_script_of(word: str, rows: list[Any]) -> list[Any]:
     return [row for row in rows if row in fitting or row["language"] not in kept]
 
 
-def _look_up(scope: LibraryScope, word: str) -> dict[str, Any]:
-    rows = _in_script_of(word, scope.execute(_MATCHES, {"word": word}).fetchall())
+def _file_dictionary(scope: LibraryScope, work_id: str) -> Optional[str]:
+    row = scope.execute(_FILE_LANGUAGE, {"work_id": work_id}).fetchone() if work_id else None
+    return sources.dictionary_of(row["language"]) if row and row["language"] else None
+
+
+def _look_up(scope: LibraryScope, word: str, work_id: str, app: Optional[str]) -> dict[str, Any]:
+    file = _file_dictionary(scope, work_id)
+    rows = _in_script_of(word, scope.execute(_MATCHES, {"word": word, "file": file, "app": app}).fetchall())
     found: dict[tuple[str, int], dict[str, Any]] = {}
     for row in rows:
         if row["senses"]:
@@ -196,17 +212,18 @@ def _look_up(scope: LibraryScope, word: str) -> dict[str, Any]:
             continue
         for lemma in scope.execute(_LEMMAS, {"language": row["language"], "words": row["lemmas"]}).fetchall():
             found.setdefault((lemma["language"], lemma["position"]), lemma)
-    entries = [_entry(scope, row) for row in list(found.values())[:MAX_ENTRIES]]
+    entries = [_entry(scope, row, app) for row in list(found.values())[:MAX_ENTRIES]]
     return {
-        "word": word, "entries": entries, "nearest": [] if entries else _nearest(scope, word),
+        "word": word, "entries": entries, "nearest": [] if entries else _nearest(scope, word, file or app),
         "dictionaries": [row["language"] for row in scope.execute(_READY).fetchall()],
         "files": search_commands.files_with(scope, word),
     }
 
 
-def _entry(scope: LibraryScope, row: Any) -> dict[str, Any]:
-    translations = list(row["translations"])
-    if row["language"] == "en":
+def _entry(scope: LibraryScope, row: Any, app: Optional[str]) -> dict[str, Any]:
+    translations: list[str] = []
+    if row["language"] == "en" and app == "sh":
+        translations = list(row["translations"])
         more = scope.execute(_TRANSLATED, {"word": row["word"], "kind": row["kind"]}).fetchall()
         known = {word.casefold() for word in translations}
         for other in more:
@@ -217,7 +234,7 @@ def _entry(scope: LibraryScope, row: Any) -> dict[str, Any]:
             "senses": row["senses"], "translations": translations[:MAX_TRANSLATIONS]}
 
 
-def _nearest(scope: LibraryScope, word: str) -> list[dict[str, Any]]:
+def _nearest(scope: LibraryScope, word: str, first: Optional[str]) -> list[dict[str, Any]]:
     answer = scope.execute_unscoped(_NORM, (word,)).fetchone()
     key = str(answer["key"]) if answer else ""
     for length in range(len(key), max(MIN_BEGINNING, len(key) * 2 // 3) - 1, -1):
@@ -225,6 +242,7 @@ def _nearest(scope: LibraryScope, word: str) -> list[dict[str, Any]]:
         rows = _in_script_of(word, scope.execute(
             _NEAREST, {"from": start, "to": start[:-1] + chr(ord(start[-1]) + 1)}).fetchall()) if start else []
         if rows:
+            rows.sort(key=lambda row: row["language"] != first)
             return [{"language": row["language"], "word": row["word"]} for row in rows[:MAX_NEAREST]]
     return []
 
@@ -246,6 +264,7 @@ def removed(db: Database, ctx: RequestContext, language: str) -> list[dict[str, 
     return library_command(db, ctx, Capability.ADMIN_LIBRARY, lambda scope: _remove(scope, language))
 
 
-def looked_up(db: Database, ctx: RequestContext, text: str) -> dict[str, Any]:
+def looked_up(db: Database, ctx: RequestContext, text: str, *, work_id: str = "", app_language: str = "") -> dict[str, Any]:
     word = clean_word(text)
-    return library_query(db, ctx, lambda scope: _look_up(scope, word))
+    app = sources.dictionary_of(app_language)
+    return library_query(db, ctx, lambda scope: _look_up(scope, word, work_id, app))
