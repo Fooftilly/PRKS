@@ -5,6 +5,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksStatusBadge from '../../components/PrksStatusBadge.vue'
 import { newDomId } from '../../components/dom-id'
 import { t } from '../../i18n'
+import { expectPlaceInFile, followPlaceLink, placeOfLink } from '../places/open'
 import { watchLinks, type OpenedLink } from './opener'
 import { linkCardContent, linkTarget, similarRecords, type LinkCardContent, type SimilarRecord } from './records'
 
@@ -139,9 +140,16 @@ function close(): void {
 }
 
 function go(href: string, beside: boolean): void {
-  const tabId = opened.value && window.prksContextFromElement?.(opened.value.link)?.tabId
+  const link = opened.value?.link
+  const tabId = link && window.prksContextFromElement?.(link)?.tabId
   close()
-  window.prksNavigate?.(href, { target: beside ? 'tile' : 'current', ...(tabId ? { tabId } : {}) })
+  const own = link?.getAttribute('href') === href && placeOfLink(link)
+  if (own && followPlaceLink(link, tabId) === 'shown') return
+  if (own && !beside) expectPlaceInFile(link, tabId)
+  window.prksNavigate?.(href, {
+    target: beside ? 'tile' : 'current', ...(tabId ? { tabId } : {}),
+    ...(own && beside ? { onTab: (tab: string) => { expectPlaceInFile(link, tab, true) } } : {}),
+  })
 }
 
 let stop: (() => void) | undefined

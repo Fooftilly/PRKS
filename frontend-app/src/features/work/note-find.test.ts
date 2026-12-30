@@ -16,7 +16,7 @@ function note(text = 'Tide at noon, low tide at dusk.', preview = false) {
     posFromIndex: (ch: number) => ({ line: 0, ch }),
     charCoords: () => ({ top: 240, bottom: 260 }),
     markText: vi.fn(() => ({ clear })),
-    getSelection: () => '', replaceRange: vi.fn(),
+    getSelection: () => '', getRange: () => '', replaceRange: vi.fn(),
     scrollTo: vi.fn(), scrollIntoView: vi.fn(), setCursor: vi.fn(), focus: vi.fn(), refresh: vi.fn(),
     on: (_: string, handler: () => void) => { change = handler },
     off: vi.fn(),

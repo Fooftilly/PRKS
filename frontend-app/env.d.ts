@@ -47,6 +47,8 @@ interface PrksNavigateOptions {
   target?: string
   /** With `target: 'new-tab'`: the new tab comes to the front. */
   activate?: boolean
+  /** With `target: 'tile'`: the tab that shows the page, before it loads. */
+  onTab?: (tabId: string) => void
 }
 
 /**
@@ -186,7 +188,8 @@ interface PrksClassicGlobals {
   /** `workspace-persistence.js`: the id of every named workspace of this page's scope; null when unreadable. */
   prksSavedWorkspaceIds?: () => Promise<string[] | null>
   prksWorkspaceNotice?: (message: string) => void
-  prksWorkspaceNavigate?: (hash: string, options: { target: 'new-tab' | 'tile'; activate?: boolean; title?: string }) => Promise<unknown>
+  /** Open tabs of these records take their color and symbol. */
+  prksWorkspaceLookRecords?: (prefix: '#/folders/' | '#/projects/', rows: readonly { id: string; color?: string; symbol?: string }[]) => void
   /** `ui.js`: whether any feature modal is open. */
   prksAnyModalOpen?: () => boolean
   /** Sanitized `/api/client-errors` reporter from `api.js` (deduped there). */
@@ -398,12 +401,13 @@ interface PrksClassicGlobals {
     container: HTMLElement,
     options?: { preserveFolderWorkspace?: boolean },
   ) => void
+  prksCollectFolderDescendantIds?: (folderId: string, rows: readonly { id?: string; parent_id?: string | null }[]) => Set<string>
   prksMountFolderHierarchyNav?: (ctx: unknown, folder: unknown, container: ParentNode | null) => void
   /** `shown` is what the editor opened on; another value by now throws `changed_elsewhere` with `field` and `current`. */
   patchFolder?: (
     folderId: string,
-    updates: { title?: string; description?: string },
-    options: { shown: { title?: string; description?: string } },
+    updates: { title?: string; description?: string; color?: string; symbol?: string },
+    options: { shown: { title?: string; description?: string; color?: string; symbol?: string } },
   ) => Promise<void>
   prksShowFolderEdit?: (folderId: string, title?: string) => Promise<void>
   prksDeleteFolderFromDetail?: (folderId: string, still?: () => boolean) => Promise<void>
@@ -539,6 +543,7 @@ interface PrksClassicGlobals {
   /** The URL when a Work thumbnail may load from it, else ''. */
   prksSafeWorkThumbSrc?: (raw: string) => string
   prksWorkSelectionIsActive?: () => boolean
+  prksWorkspacePaneFits?: () => boolean
   prksWorkSelectionGetIds?: () => string[]
   prksWorkspaceSplitFits?: () => boolean
   prksWorkspaceNavigate?: (hash: string, options: { target: 'new-tab' | 'tile'; activate?: boolean; title?: string; onTab?: (tabId: string) => void }) => Promise<unknown>
@@ -705,7 +710,7 @@ interface PrksClassicGlobals {
   prksResearchMarkdownHtml?: (text: string) => string
   prksSanitizeMarkdownPreviewHtml?: (html: string) => string
   prksEscapeHtml?: (value: unknown) => string
-  prksPageHeaderIconHtml?: (name: string) => string
+  prksPageHeaderIconHtml?: (name: string, record?: { color?: unknown; symbol?: unknown } | null) => string
   prksIcon?: (
     name: string,
     options?: { size?: string | number; className?: string },
@@ -723,6 +728,11 @@ interface PrksClassicGlobals {
   ) => Promise<{ record: Record<string, unknown> | null; gone: boolean }>
   /** False where the window is too narrow for two panes (`workspace-tabs.js`). */
   prksWorkspaceSplitFits?: () => boolean
+  /** The page that the PDF of this pane shows, and its printed number; null without a PDF. */
+  prksPdfPageNow?: (ctx: unknown) => { page: number; label: string } | null
+  /** Shows a page, from 1. False when the pane has no PDF. */
+  prksShowPdfPage?: (ctx: unknown, page: number) => boolean
+  prksInsertNotesMarkup?: (cm: unknown, markup: string) => void
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
   prksContextFromElement?: (element: Element | null) => {
     tabId: string
@@ -1147,6 +1157,12 @@ interface PrksVueGlobals {
   /** The links of the notes, or what they open, changed: what was read before is out of date. */
   prksNoteMentionsChanged?: () => void
   prksExpectPlaceOfLink?: (link: HTMLElement, tabId?: string | null, waits?: boolean) => void
+  /** What a link in a note says about a place, for the preview (`features/places`). */
+  prksPlaceInLink?: (fragment: string) => { fragment: string; kind: 'page' | 'time'; label: string; page?: number; time?: string } | null
+  prksFollowPlaceLink?: typeof import('./src/features/places/open').followPlaceLink
+  prksMovePlaceToMergedFile?: typeof import('./src/features/places/open').movePlaceToMergedFile
+  prksTakePageOnOpen?: typeof import('./src/features/places/open').takePageOnOpen
+  prksSayPdfShorter?: (page: number, count: number) => void
   prksTakeFoundInPdf?: (workId: string, tabId: string) => readonly string[] | null
   prksShowExpectedNotePlace?: (workId: string, tabId: string, editor: import('./src/features/work/note-find').NoteEditor, workspace: Element) => void
   /** Says what the user just changed and offers Undo. */

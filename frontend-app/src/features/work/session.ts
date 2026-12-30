@@ -11,6 +11,7 @@ import {
   resetRouteSurfaceForTests,
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
+import { takePlaceOnOpen } from '../places/open'
 import { mountWorkDetail, refreshWorkHeader, type WorkDetailMountRequest } from './detail-lifecycle'
 import type { WorkMainSurfaceModel } from './main-surface'
 import type { WorkDetailRouteInstance } from './route'
@@ -89,11 +90,13 @@ export function presentWorkDetail(input: WorkDetailPresentInput): boolean {
   }
   const surface = input.surface
   const availability = input.availability
+  const file = surface?.kind === 'video' ? 'video' : surface?.hasFile ? 'pdf' : 'other'
+  const place = availability === 'ready' && surface ? takePlaceOnOpen(workId, String(owner.tabId ?? ''), file) : null
   const painted = presentRouteSurface({
     owner,
     host: input.host,
     route,
-    render: () => createVNode(WorkDetailRoute, { availability, surface }),
+    render: () => createVNode(WorkDetailRoute, { availability, surface, place }),
   })
   if (!painted) return false
   if (availability === 'ready' && typeof input.attach === 'function') input.attach()

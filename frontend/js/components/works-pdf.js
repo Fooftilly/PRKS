@@ -2888,6 +2888,30 @@ window.prksShowWorkPdfPage = function (tabId, generation, workId, assetId, pageI
     return prksShowPassagePageIn(ctx, runtime, assetId, pageIndex, source);
 };
 
+window.prksPdfPageNow = function (ctx) {
+    const runtime = ctx && typeof ctx.getResource === 'function' ? ctx.getResource('pdf') : null;
+    if (!runtime || runtime._destroyed || !runtime.viewer) return null;
+    const page = runtime.viewer.getCurrentPage();
+    return { page, label: prksPdfPageLabelText(runtime.pageLabels, page) };
+};
+
+/** Shows a page, from 1, now or once the PDF is there. False without a PDF. */
+window.prksShowPdfPage = function (ctx, page) {
+    const runtime = ctx && typeof ctx.getResource === 'function' ? ctx.getResource('pdf') : null;
+    if (!runtime || runtime._destroyed) return false;
+    if (!runtime.viewer) {
+        runtime.pageOnOpen = page;
+        return true;
+    }
+    // The viewer can be here before its first page is shown: the newest link wins.
+    runtime.pageOnOpen = null;
+    const count = runtime.viewer.getPageCount();
+    void prksRevealWorkPdf(ctx);
+    runtime.viewer.goToPage(page > count ? 1 : page, { jump: true });
+    if (page > count) window.prksSayPdfShorter?.(page, count);
+    return true;
+};
+
 function prksShowPassagePageIn(ctx, runtime, assetId, pageIndex, source) {
     const viewer = runtime.viewer;
     const shown = runtime.passageSource;
@@ -3253,9 +3277,13 @@ export function initPdfViewerForWork(ctx, work) {
         }
         const found = window.prksTakeFoundInPdf?.(String(work.id), String(ctx.tabId));
         if (found && runtime.findOnOpen(found)) lastPage.holdUntilMoved(targetNode);
+        runtime.pageOnOpen = window.prksTakePageOnOpen?.(String(work.id), String(ctx.tabId)) ?? null;
         prksWatchAnnotationDrawerPane(ctx, runtime, _pdfGen);
         prksLayoutAnnotationDrawer(ctx);
-        void prksMountPdfViewer(ctx, work, runtime, targetNode, lastPage.initialPage, 'preview').catch((err) => {
+        void prksMountPdfViewer(ctx, work, runtime, targetNode, lastPage.initialPage, 'preview').then((viewer) => {
+            if (viewer && runtime.pageOnOpen) window.prksShowPdfPage(ctx, runtime.pageOnOpen);
+            runtime.pageOnOpen = null;
+        }).catch((err) => {
             if (runtime._destroyed) return;
             console.error('Failed to load PDF viewer', err);
             if (!runtime.viewer) {

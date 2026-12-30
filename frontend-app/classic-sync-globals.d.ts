@@ -84,6 +84,7 @@ declare var prksCanonicalArgumentFieldValue: ((field: string, value: string) => 
 declare var prksCanonicalPlaylistFieldValue: ((field: string, value: string) => string) | undefined
 declare var prksCanonicalPersonGroupFieldValue: ((field: string, value: string) => string) | undefined
 declare var prksIsSupportedFolderField: ((field: unknown) => field is string) | undefined
+declare var PRKS_FOLDER_SUMMARY_FIELDS: readonly string[] | undefined
 declare var prksIsSupportedPositionField: ((field: unknown) => field is string) | undefined
 declare var prksIsSupportedArgumentField: ((field: unknown) => field is string) | undefined
 declare var prksIsSupportedConceptField: ((field: unknown) => field is string) | undefined
