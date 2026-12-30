@@ -72,6 +72,8 @@ _STATIC_API_PATHS = frozenset(
         "/api/works/import-preview",
         "/api/works/import",
         "/api/works/lookup",
+        "/api/works/alike",
+        "/api/works/facts",
         "/api/citations",
         "/api/citation-styles",
         "/api/works/reindex-pdf-text",

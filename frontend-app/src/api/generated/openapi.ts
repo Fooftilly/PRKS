@@ -3136,6 +3136,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/alike": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Works that look like the one being added
+         * @description Needs the right to edit.
+         */
+        post: operations["findAlikeWorks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/bulk": {
         parameters: {
             query?: never;
@@ -3147,6 +3167,26 @@ export interface paths {
         put?: never;
         /** One action on many Works, all or nothing */
         post: operations["bulkUpdateWorks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What tells Works with the same title apart
+         * @description Needs the right to edit, as the merge that shows them does.
+         */
+        post: operations["readWorkFacts"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3459,6 +3499,80 @@ export interface components {
              * @description The annotations the viewer read from the PDF bytes.
              */
             viewer_annotations: unknown[];
+        };
+        /** @description The form so far. An empty field is not compared. */
+        AlikeRequest: {
+            /**
+             * Author
+             * @description The first author.
+             * @default
+             */
+            author?: string;
+            /**
+             * Doc Type
+             * @default
+             */
+            doc_type?: string;
+            /**
+             * Doi
+             * @default
+             */
+            doi?: string;
+            /**
+             * Isbn
+             * @default
+             */
+            isbn?: string;
+            /**
+             * Issue
+             * @default
+             */
+            issue?: string;
+            /**
+             * Processing Item Id
+             * @description The uploaded PDF, to find a Work with the same bytes.
+             * @default null
+             */
+            processing_item_id?: string | null;
+            /**
+             * Title
+             * @default
+             */
+            title?: string;
+            /**
+             * Volume
+             * @default
+             */
+            volume?: string;
+            /**
+             * Year
+             * @default
+             */
+            year?: string;
+        };
+        AlikeResult: {
+            /**
+             * Works
+             * @description At most three, the surest match first.
+             */
+            works: components["schemas"]["AlikeWork"][];
+        };
+        AlikeWork: {
+            /** Author */
+            author: string;
+            folder: components["schemas"]["MergePlace"] | null;
+            /** Id */
+            id: string;
+            /**
+             * Match
+             * @description ``file``: the same bytes. ``same``: the same DOI or ISBN, or the same title and first author or year. ``similar``: a title a few letters away and the same first author or year.
+             * @enum {string}
+             */
+            match: "file" | "same" | "similar";
+            /** Title */
+            title: string;
+            /** Year */
+            year: string;
         };
         /** @description ``GET /api/works/{id}/annotations``: the list as one JSON text (``[]`` for a missing Work). */
         AnnotationList: {
@@ -5917,8 +6031,27 @@ export interface components {
             version_credits: number;
         };
         MergeWorkRef: {
+            /** Created At */
+            created_at: string;
+            folder: components["schemas"]["MergePlace"] | null;
+            /**
+             * Highlights
+             * @description Text marked in its PDFs: highlights, underlines and strikeouts.
+             */
+            highlights: number;
             /** Id */
             id: string;
+            /** Note Words */
+            note_words: number;
+            /** Other Marks */
+            other_marks: number;
+            /**
+             * Pages
+             * @description Pages of its PDF; null without a PDF or before PRKS has read it.
+             */
+            pages: number | null;
+            /** Tags */
+            tags: number;
             /** Title */
             title: string;
         };
@@ -9939,6 +10072,41 @@ export interface components {
             /** Year */
             year: string | null;
         };
+        /** @description What tells a Work apart from another one with the same title. */
+        WorkFacts: {
+            /** Created At */
+            created_at: string;
+            folder: components["schemas"]["MergePlace"] | null;
+            /**
+             * Highlights
+             * @description Text marked in its PDFs: highlights, underlines and strikeouts.
+             */
+            highlights: number;
+            /** Id */
+            id: string;
+            /** Note Words */
+            note_words: number;
+            /** Other Marks */
+            other_marks: number;
+            /**
+             * Pages
+             * @description Pages of its PDF; null without a PDF or before PRKS has read it.
+             */
+            pages: number | null;
+            /** Tags */
+            tags: number;
+        };
+        WorkFactsList: {
+            /**
+             * Works
+             * @description In the order asked; a Work that is not in this Library is left out.
+             */
+            works: components["schemas"]["WorkFacts"][];
+        };
+        WorkFactsRequest: {
+            /** Work Ids */
+            work_ids: string[];
+        };
         /** @description ``GET /api/works/{id}/folder-state``. */
         WorkFolderState: {
             /**
@@ -10506,6 +10674,9 @@ export type AccountSessions = components['schemas']['AccountSessions'];
 export type AddPasskeyRequest = components['schemas']['AddPasskeyRequest'];
 export type Adopted = components['schemas']['Adopted'];
 export type AdoptRequest = components['schemas']['AdoptRequest'];
+export type AlikeRequest = components['schemas']['AlikeRequest'];
+export type AlikeResult = components['schemas']['AlikeResult'];
+export type AlikeWork = components['schemas']['AlikeWork'];
 export type AnnotationList = components['schemas']['AnnotationList'];
 export type AnnotationLocation = components['schemas']['AnnotationLocation'];
 export type AnnotationLocations = components['schemas']['AnnotationLocations'];
@@ -10880,6 +11051,9 @@ export type WorkByteLimitedRevisions = components['schemas']['WorkByteLimitedRev
 export type WorkCreated = components['schemas']['WorkCreated'];
 export type WorkCreateRequest = components['schemas']['WorkCreateRequest'];
 export type WorkDetail = components['schemas']['WorkDetail'];
+export type WorkFacts = components['schemas']['WorkFacts'];
+export type WorkFactsList = components['schemas']['WorkFactsList'];
+export type WorkFactsRequest = components['schemas']['WorkFactsRequest'];
 export type WorkFolderState = components['schemas']['WorkFolderState'];
 export type WorkMerged = components['schemas']['WorkMerged'];
 export type WorkMergePreview = components['schemas']['WorkMergePreview'];
@@ -21602,6 +21776,49 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
+    findAlikeWorks: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlikeRequest"];
+            };
+        };
+        responses: {
+            /** @description The matches, for the person to judge. Nothing was saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlikeResult"];
+                };
+            };
+            /** @description A field of another type. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
     bulkUpdateWorks: {
         parameters: {
             query?: never;
@@ -21647,6 +21864,49 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    readWorkFacts: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkFactsRequest"];
+            };
+        };
+        responses: {
+            /** @description The facts of each Work found. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkFactsList"];
+                };
+            };
+            /** @description No ids, or more than 50. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
             409: components["responses"]["EpochChanged"];
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];

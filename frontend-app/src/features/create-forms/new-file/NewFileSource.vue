@@ -346,6 +346,7 @@ defineExpose({ titleIsOpen, previewVideo, isValidYoutubeUrl, initialControl, res
       <p class="prks-field__help" role="status">
         <template v-if="state.pdfProblem.value">{{ t(state.pdfProblem.value === 'protected' ? 'createForms.source.protected' : 'createForms.source.unreadable') }}</template>
       </p>
+      <slot name="file-note" />
     </div>
 
     <div id="work-video-url-row" class="prks-field" :class="{ hidden: state.kind.value !== 'video' }">

@@ -15,7 +15,10 @@ import { projectHref } from '../../routing/route-model'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import I18nText from '../../i18n/I18nText'
 import { t } from '../../i18n'
+import { workCardThumbUrl } from '../../components/work-card'
+import MergePicture from '../merge-review/MergePicture.vue'
 import MergeReviewPair from '../merge-review/MergeReviewPair.vue'
+import { alikeMerged } from '../alike/added'
 import { useMergeError } from '../merge-review/useMergeError'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -27,7 +30,11 @@ import {
   mergeRefusal,
   mergeWork,
   previewWorkMerge,
+  readWorkFacts,
+  WORK_FACTS_MAX,
   type MergeAnswer,
+  type MergeWork,
+  type WorkFacts,
   type WorkMergePreview,
 } from '../../api/work-merge'
 import { setFieldValue, fieldValue } from '../create-forms/dom'
@@ -39,7 +46,9 @@ import {
   mergeRefusalMessage,
   mergeSummary,
   mergeVersionChoices,
+  sourceHoldsMore,
   workAuthor,
+  workContents,
   workDetail,
   type MergeOpener,
   type MergeOpening,
@@ -76,6 +85,10 @@ function runtime(): MergeWindow {
 }
 
 const source = ref<{ id: string, title: string } | null>(null)
+/** The file the dialog opened for. Swap can make it the one to keep. */
+const subject = ref<{ id: string, title: string } | null>(null)
+/** The file in the pane that opened the dialog, if there is one. */
+const openWorkId = ref('')
 const works = ref<WorkRow[]>([])
 const listFailed = ref(false)
 const retrying = ref(false)
@@ -114,10 +127,57 @@ function openerMovedOn(): boolean {
 interface TargetOption {
   key: string
   label: string
-  detail: string
+  picture: string
+  work: WorkRow
+  /** The id tells it apart while nothing else does. */
+  twin: boolean
+  showId: boolean
+}
+
+const FACTS_PAUSE_MS = 150
+const facts = reactive(new Map<string, WorkFacts>())
+let factsTimer: ReturnType<typeof setTimeout> | undefined
+let factsRead: AbortController | null = null
+
+function forgetFacts(): void {
+  clearTimeout(factsTimer)
+  factsRead?.abort()
+  facts.clear()
+}
+
+/** The list shows at once; what tells its files apart follows. Without an answer the list stays as it is. */
+function readFacts(): void {
+  clearTimeout(factsTimer)
+  factsTimer = setTimeout(async () => {
+    const wanted = targetRows.value.map(row => row.key).filter(id => !facts.has(id)).slice(0, WORK_FACTS_MAX)
+    if (!wanted.length) return
+    factsRead?.abort()
+    const own = new AbortController()
+    factsRead = own
+    try {
+      const found = await readWorkFacts(wanted, own.signal)
+      if (factsRead === own) for (const one of found) facts.set(one.id, one)
+    } catch { /* The title, author and year are there without it. */ }
+  }, FACTS_PAUSE_MS)
+}
+
+function targetDetail(row: TargetOption): string {
+  return workDetail(row.work, row.showId || (row.twin && !toldApart.value.has(row.key)), facts.get(row.key))
 }
 
 const targetRows = ref<TargetOption[]>([])
+
+/** The files whose shown facts no other listed file has. */
+const toldApart = computed(() => {
+  const byFacts = new Map<string, string[]>()
+  for (const { key, work } of targetRows.value) {
+    const known = facts.get(key)
+    if (!known) continue
+    const shown = JSON.stringify([nameFilterKey(work.title || ''), workDetail(work, false, known), workContents(known)])
+    byFacts.set(shown, [...(byFacts.get(shown) ?? []), key])
+  }
+  return new Set([...byFacts.values()].filter(keys => keys.length === 1).flat())
+})
 
 function renderTargets(): void {
   if (listFailed.value || retrying.value) return
@@ -147,10 +207,13 @@ function renderTargets(): void {
   targetRows.value = spelled.concat(exact, prefixes, titles, metadata).slice(0, 50).map((work) => {
     const key = String(work.id)
     const label = work.title || key
-    const showId = repeated.has(nameFilterKey(work.title || '')) || (!!needle && key.toLowerCase().includes(idQuery))
-    return { key, label, detail: workDetail(work, showId) }
+    return {
+      key, label, work, picture: workCardThumbUrl(work),
+      twin: repeated.has(nameFilterKey(work.title || '')), showId: !!needle && key.toLowerCase().includes(idQuery),
+    }
   })
   targets.shown()
+  readFacts()
 }
 
 const targets = useInlineCombobox(SEARCH_ID, RESULTS_ID, { onOpen: renderTargets })
@@ -163,9 +226,10 @@ function clearPreview(): void {
   for (const key of Object.keys(inherit)) delete inherit[key]
 }
 
-async function loadPreview(targetId: string, keepNotice = false): Promise<void> {
-  const from = source.value
+/** Until the answer is there, the file to remove is the one the dialog opened for. */
+async function loadPreview(targetId: string, keepNotice = false, from = source.value): Promise<void> {
   if (!from || openerMovedOn()) return
+  source.value = subject.value
   clearPreview()
   if (!keepNotice) notice.value = ''
   error.value = ''
@@ -174,6 +238,7 @@ async function loadPreview(targetId: string, keepNotice = false): Promise<void> 
   try {
     const next = await previewWorkMerge(from.id, targetId)
     if (mine !== request) return
+    source.value = from
     preview.value = next
   } catch (failure) {
     if (mine !== request) return
@@ -202,11 +267,19 @@ async function changeTarget(): Promise<void> {
   clearPreview()
   error.value = ''
   notice.value = ''
+  source.value = subject.value
   setFieldValue(SEARCH_ID, '')
   quietFocus = false
   const mine = request
   await nextTick()
   if (mine === request && !openerMovedOn()) document.getElementById(SEARCH_ID)?.focus()
+}
+
+/** Keep the other file of the two. The server previews the merge again, because every answer changes. */
+function swap(): void {
+  const plan = preview.value
+  if (busy.value || !plan) return
+  void loadPreview(plan.source.id, false, { id: plan.target.id, title: plan.target.title })
 }
 
 function onSearchInput(): void {
@@ -220,9 +293,16 @@ const decisionList = () => (preview.value ? mergeDecisions(preview.value) : [])
 const versionList = () => (preview.value ? mergeVersionChoices(preview.value) : [])
 
 /** A Work of the pair as the preview names it, with what the catalogue knows of it. */
-function pairRow(work: { id: string, title: string }): { title: string, detail: string } {
+function pairRow(work: MergeWork) {
   const row = works.value.find((candidate) => String(candidate.id) === work.id)
-  return { title: work.title || work.id, detail: workDetail(row ?? { id: work.id }) }
+  return {
+    id: work.id,
+    title: work.title || work.id,
+    detail: workDetail(row ?? { id: work.id }, false, work),
+    contents: workContents(work),
+    picture: row ? workCardThumbUrl(row) : '',
+    here: work.id === openWorkId.value,
+  }
 }
 const summary = () => (preview.value ? mergeSummary(preview.value) : [])
 
@@ -272,6 +352,7 @@ async function onMerge(): Promise<void> {
     return
   }
   const finished = async (merged: { work_id: string, target_work_id: string }, ours: boolean): Promise<void> => {
+    alikeMerged(merged.work_id)
     // Both Works' cached snapshots and every collection that shows them are
     // stale now. The runtime keeps repairing them after this dialog is gone.
     await (ours ? runtime().prksOfflineCommitMerge?.(attempt) : runtime().prksOfflineSettleMergedWork?.(merged))
@@ -375,6 +456,10 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   opening += 1
   const mine = opening
   source.value = pendingSource
+  subject.value = pendingSource
+  const route = window.prksFocusedRouteRecord?.()
+  openWorkId.value = route?.name === 'work' ? route.params?.workId ?? '' : ''
+  forgetFacts()
   opener = pendingOpener
   const target = pendingTarget
   pendingSource = null
@@ -411,6 +496,7 @@ function focusInitial(): void {
 function closed(): void {
   opening += 1
   clearPreview()
+  forgetFacts()
 }
 
 /**
@@ -433,6 +519,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   opening += 1
+  forgetFacts()
   if (window.prksOpenWorkMerge === openFor) delete window.prksOpenWorkMerge
 })
 
@@ -491,8 +578,12 @@ defineExpose({ openFor, prepare, loadPreview })
           :data-work-id="row.key"
           @mousedown.left.prevent="pickTarget(row)"
         >
-          <span class="prks-work-merge__label">{{ row.label }}</span>
-          <span class="prks-work-merge__detail">{{ row.detail }}</span>
+          <MergePicture :src="row.picture" />
+          <span class="prks-work-merge__row">
+            <span class="prks-work-merge__label">{{ row.label }}</span>
+            <span class="prks-work-merge__detail">{{ targetDetail(row) }}</span>
+            <span v-if="facts.has(row.key)" class="prks-work-merge__detail" data-merge-contents>{{ workContents(facts.get(row.key)!) }}</span>
+          </span>
         </div>
       </div>
     </div>
@@ -514,8 +605,11 @@ defineExpose({ openFor, prepare, loadPreview })
         :target="pairRow(preview.target)"
         :source="pairRow(preview.source)"
         :busy="busy"
+        swappable
         @change="changeTarget"
+        @swap="swap"
       />
+      <PrksInlineMessage v-if="sourceHoldsMore(preview)" data-merge-holds-more>{{ t('workMerge.holdsMore') }}</PrksInlineMessage>
       <ul class="prks-work-merge__summary" data-prks-role="work-merge-summary">
         <li v-for="line in summary()" :key="line">{{ line }}</li>
       </ul>

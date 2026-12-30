@@ -57,6 +57,17 @@ export interface MessageParams {
   'aliases.remove': never
   'aliases.removeAlias': { alias: string | number }
   'aliases.showOnly': never
+  'alike.added': { work: string | number }
+  'alike.addedSimilar': { work: string | number }
+  'alike.dismiss': never
+  'alike.file': { work: string | number }
+  'alike.inFolder': { folder: string | number }
+  'alike.mergeInto': never
+  'alike.mergeIntoWork': { work: string | number }
+  'alike.open': never
+  'alike.openNewTab': { work: string | number }
+  'alike.same': { work: string | number }
+  'alike.similar': { work: string | number }
   'arguments.detail.discardEdits': { name: string | number }
   'arguments.detail.mainText': never
   'arguments.detail.mentions': never
@@ -273,8 +284,12 @@ export interface MessageParams {
   'common.kind.concept': never
   'common.kind.position': never
   'common.mergeReview.change': never
+  'common.mergeReview.details': never
+  'common.mergeReview.here': never
+  'common.mergeReview.id': { id: string | number }
   'common.mergeReview.kept': never
   'common.mergeReview.removed': never
+  'common.mergeReview.swap': never
   'common.mergeReview.title': never
   'common.noResults': never
   'common.noTags': never
@@ -2060,6 +2075,7 @@ export interface MessageParams {
   'processing.queue.importedLatest': { count: string | number; work: string | number }
   'processing.queue.importing': never
   'processing.queue.leaveMessage': never
+  'processing.queue.likeOthers': never
   'processing.queue.loadFailed': never
   'processing.queue.matches': { count: number }
   'processing.queue.mergeInto': { work: string | number }
@@ -4199,11 +4215,14 @@ export interface MessageParams {
   'workMenu.status': { status: string | number }
   'workMenu.tags': never
   'workMenu.tagsFailed': never
+  'workMerge.added': { date: string | number }
   'workMerge.blocked': never
   'workMerge.compare': never
   'workMerge.excerpt': { count: string | number; shown: string | number; start: string | number }
   'workMerge.field.abstract': never
   'workMerge.field.title': never
+  'workMerge.highlights': { count: number }
+  'workMerge.holdsMore': never
   'workMerge.inherit': { field: string | number; value: string | number }
   'workMerge.jump': never
   'workMerge.keep': never
@@ -4219,10 +4238,16 @@ export interface MessageParams {
   'workMerge.listFailed': never
   'workMerge.merge': never
   'workMerge.merging': never
+  'workMerge.noHighlights': never
+  'workMerge.noNotes': never
   'workMerge.noResults': never
+  'workMerge.noTags': never
   'workMerge.none': never
+  'workMerge.noteWords': { count: number }
   'workMerge.offlineCopy': never
   'workMerge.openProject': never
+  'workMerge.otherMarks': { count: number }
+  'workMerge.pages': { count: number }
   'workMerge.pickSource': { file: string | number }
   'workMerge.progress': { done: string | number; total: string | number }
   'workMerge.quoted': { value: string | number }
@@ -4252,6 +4277,7 @@ export interface MessageParams {
   'workMerge.summary.showsTarget': { field: string | number; value: string | number }
   'workMerge.summary.tags': { tags: string | number }
   'workMerge.summary.withoutFiles': { target: string | number; versions: string | number }
+  'workMerge.tagCount': { count: number }
   'workMerge.targetNotes': never
   'workMerge.targetSide': never
   'workMerge.thisFile': never
