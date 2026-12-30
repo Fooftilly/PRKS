@@ -170,6 +170,15 @@
                 else node.removeAttribute('src');
             }
         }
+        /* The page shows it large (`openNotePicture`). A picture in a link opens the link. */
+        if (tag === 'img' && node.hasAttribute('src') && !(node.closest && node.closest('a'))) {
+            var name = node.getAttribute('alt');
+            node.setAttribute('role', 'button');
+            node.setAttribute('tabindex', '0');
+            node.setAttribute('aria-label', name
+                ? prksI18n.t('components.workPreview.enlargeNamed', { name: name })
+                : prksI18n.t('components.workPreview.enlarge'));
+        }
 
         var allowedClass = tag === 'a' ? PRKS_WIKI_CLASS_A : tag === 'span' ? PRKS_WIKI_CLASS_SPAN : null;
         if (node.hasAttribute('class')) {

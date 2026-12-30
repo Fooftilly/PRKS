@@ -423,6 +423,8 @@ class AppShellAndNavigationTests(_BrowserE2E):
         listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt").replace("⌃", "Ctrl") for keys in listed]
         for sign, name in (("→", "Right"), ("←", "Left"), ("↓", "Down"), ("↑", "Up")):
             listed = [keys.replace(sign, name) for keys in listed]
+        # The browser owns the paste.
+        listed = [keys for keys in listed if not keys.endswith("-V")]
         # Find and Replace belong to the pane.
         listed = [keys for keys in listed if keys not in ("Ctrl-F", "Ctrl-H", "Cmd-F", "Cmd-Alt-F")]
         self.assertEqual(sorted(listed), sorted(bound))
@@ -4688,7 +4690,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
 
 class ResearchNotesLayoutTests(_BrowserE2E):
     def _open_notes(self):
-        _server, page, _collector = self._start_app()
+        _server, page, self.collector = self._start_app()
         page.set_viewport_size({"width": 1800, "height": 900})
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
@@ -4735,6 +4737,127 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         field.fill("tide")
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.replaceRange('!', { line: 1, ch: 0 })")
         page.wait_for_selector("[data-notes-find]", state="detached")
+
+    def test_a_paste_keeps_the_format_and_one_undo_takes_it_back(self):
+        page = self._open_notes()
+        value = "() => document.querySelector('.CodeMirror').CodeMirror.getValue()"
+        page.evaluate("""() => {
+            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            cm.setValue('See this page');
+            cm.focus();
+            cm.setSelection({ line: 0, ch: 9 }, { line: 0, ch: 13 });
+        }""")
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        copy = """async ({ text, html }) => {
+            const type = (kind, value) => ({ [kind]: new Blob([value], { type: kind }) });
+            await navigator.clipboard.write([new ClipboardItem({
+                ...type('text/plain', text), ...(html ? type('text/html', html) : {}),
+            })]);
+        }"""
+        page.evaluate(copy, {"text": "https://example.org/tides", "html": ""})
+        page.keyboard.press("Control+v")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('tides')")
+        self.assertEqual(page.evaluate(value), "See this [page](https://example.org/tides)")
+
+        html = "<h2>Tide</h2><p>A <b>bold</b> <a href='https://example.org/'>link</a></p><ul><li>one</li><li>two</li></ul>"
+        page.evaluate(copy, {"text": "Tide\n\nA bold link\n\none\ntwo", "html": html})
+        page.keyboard.press("Control+v")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('two')")
+        self.assertEqual(
+            page.evaluate(value),
+            "See this [page](https://example.org/tides)\n\n## Tide\n\nA **bold** [link](https://example.org/)\n\n- one\n- two",
+        )
+        page.keyboard.press("Control+z")
+        self.assertEqual(page.evaluate(value), "See this [page](https://example.org/tides)")
+
+        page.keyboard.press("Control+Shift+V")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('two')")
+        self.assertTrue(page.evaluate(value).endswith("Tide\n\nA bold link\n\none\ntwo"))
+
+        page.evaluate(copy, {"text": "bold", "html": "<b>bold</b>"})
+        for note, line, ch, pasted in (
+            ("a ``code``", 0, 6, "a ``cobold" + "de``"),
+            ("a\n\n    code", 2, 8, "a\n\n    codebold"),
+            ("```\n\n```", 1, 0, "```\nbold\n```"),
+            ("a `code` b", 0, 8, "a `code`**bold** b"),
+        ):
+            page.evaluate("""([note, line, ch]) => {
+                const cm = document.querySelector('.CodeMirror').CodeMirror;
+                cm.setValue(note);
+                cm.setCursor(line, ch);
+            }""", [note, line, ch])
+            page.keyboard.press("Control+v")
+            page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('bold')")
+            self.assertEqual(page.evaluate(value), pasted)
+
+    def test_a_pasted_picture_is_saved_shown_and_opened_large(self):
+        from playwright.sync_api import expect
+
+        page = self._open_notes()
+        value = "() => document.querySelector('.CodeMirror').CodeMirror.getValue()"
+        page.evaluate("""() => {
+            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            cm.setValue('Before after');
+            cm.focus();
+            cm.setCursor(0, 7);
+        }""")
+        paste = """async ({ width, height, type, name }) => {
+            const canvas = new OffscreenCanvas(width, height);
+            const pen = canvas.getContext('2d');
+            pen.fillStyle = 'white';
+            pen.fillRect(0, 0, width, height);
+            pen.fillStyle = 'black';
+            pen.fillText('synthetic', 5, 20);
+            const drawn = await canvas.convertToBlob({ type: 'image/png' });
+            const clipboardData = new DataTransfer();
+            clipboardData.items.add(new File([type === 'image/png' ? drawn : 'x'], name, { type }));
+            document.querySelector('.CodeMirror textarea').dispatchEvent(
+                new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        }"""
+        page.evaluate(paste, {"width": 5000, "height": 5000, "type": "image/png", "name": "image.png"})
+        page.wait_for_selector(".notes-picture-wait")
+        page.keyboard.type("typed ")
+        page.wait_for_selector(".notes-picture-wait", state="detached")
+        self.assertRegex(page.evaluate(value), r"^Before !\[\]\(https://pasted\.prks\.invalid/[0-9a-f]{32}\)typed after$")
+        message = page.locator(".notes-picture-message")
+        expect(message).to_contain_text("Made smaller: 5000 × 5000 → 4096 × 4096")
+        with_picture = page.evaluate(value)
+        page.keyboard.press("Control+z")
+        self.assertEqual(page.evaluate(value), "Before typed after")
+        page.keyboard.press("Control+Shift+z")
+        self.assertEqual(page.evaluate(value), with_picture)
+
+        page.evaluate(paste, {"width": 9, "height": 9, "type": "image/heic", "name": "IMG_1.heic"})
+        expect(message).to_contain_text("This picture is in HEIC format. Save it as JPEG and paste it again.")
+        page.context.set_offline(True)
+        page.evaluate(paste, {"width": 9, "height": 9, "type": "image/png", "name": "image.png"})
+        expect(message).to_contain_text("PRKS needs a connection to save a picture.")
+        page.context.set_offline(False)
+        # Requests that failed while the browser was offline are this test's own.
+        self.collector.console_errors[:] = [
+            e for e in self.collector.console_errors if "ERR_INTERNET_DISCONNECTED" not in e]
+        self.collector.failed_requests.clear()
+        self.assertEqual(page.evaluate(value), with_picture)
+        message.get_by_role("button", name="Close").click()
+        message.wait_for(state="detached")
+
+        page.locator(".editor-toolbar .preview").click()
+        picture = page.locator(".editor-preview-active").get_by_role("button", name="Show the picture large")
+        page.wait_for_function("() => document.querySelector('.editor-preview-active img')?.naturalWidth === 4096")
+        picture.focus()
+        page.keyboard.press("Enter")
+        large = page.locator(".work-preview--picture img")
+        large.wait_for()
+        expect(page.locator(".work-preview--picture")).to_be_focused()
+        page.get_by_role("button", name="Full size").click()
+        self.assertEqual(large.evaluate("img => img.clientWidth"), 4096)
+        self.assertGreater(large.evaluate(
+            "img => { const box = img.closest('.modal-body'); box.scrollLeft = 900; return box.scrollLeft; }"), 800)
+        page.get_by_role("button", name="Fit to width").click()
+        self.assertLess(large.evaluate("img => img.clientWidth"), 1800)
+        page.keyboard.press("Escape")
+        large.wait_for(state="detached")
+        expect(picture).to_be_focused()
 
     def test_find_keys_belong_to_the_notes_and_replace_changes_what_is_typed(self):
         page = self._open_notes()

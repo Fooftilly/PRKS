@@ -3,6 +3,7 @@ import PrksIconButton from '../../components/PrksIconButton.vue'
 import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import NoteExport from '../note-export/NoteExport.vue'
 import type { NoteSource } from '../note-export/source'
 import NotesLookMenu from './NotesLookMenu.vue'
@@ -17,6 +18,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch,
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
 import { notesLook } from './notes-look'
+import { pasteIntoNote } from './note-paste'
+import { pastePictures, picturesIn, type PictureEditor, type PictureMessage } from './picture-paste'
 import { useNotesViewport } from './notes-viewport'
 
 const props = defineProps<{
@@ -48,6 +51,31 @@ function toggleFind(event: MouseEvent) {
   findStart.value = 'field'
   findTexts.value = []
   finding.value = finding.value ? null : props.currentEditor()
+}
+// Ctrl/Cmd+Shift+V pastes plain text. Not every browser hides the formatted text then.
+let plainPaste = false
+function pasteKey(event: KeyboardEvent) {
+  plainPaste = event.type === 'keydown' && event.shiftKey && (event.ctrlKey || event.metaKey) && window.prksShortcutLetter?.(event) === 'v'
+}
+function paste(event: ClipboardEvent) {
+  const plain = plainPaste
+  plainPaste = false
+  const cm = event.target instanceof Element
+    ? event.target.closest<HTMLElement & { CodeMirror?: PictureEditor }>('.CodeMirror')?.CodeMirror : undefined
+  if (plain || !cm) return
+  const pictures = cm.isReadOnly() ? [] : picturesIn(event.clipboardData)
+  if (!pictures.length && !pasteIntoNote(cm, event.clipboardData)) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (pictures.length) void addPictures(cm, pictures)
+}
+const pictureMessage = shallowRef<PictureMessage | null>(null)
+let gone = false
+async function addPictures(cm: PictureEditor, files: File[]) {
+  pictureMessage.value = null
+  const message = await pastePictures(cm, files, () => (props.currentEditor()?.codemirror as unknown) === cm)
+  if (!gone) pictureMessage.value = message
+  else if (message) void window.prksAlertMessage?.(message.text, t('work.surface.researchNotes'))
 }
 const findStart = ref<'field' | 'outline' | 'text'>('field')
 /** What the search found, when the file was opened from its results. */
@@ -94,6 +122,11 @@ async function findKeys(event: KeyboardEvent) {
     if (!inFind || findStart.value === 'outline') await openFind('text')
     await findView.value?.toggleReplace()
   }
+}
+
+function paneKey(event: KeyboardEvent) {
+  pasteKey(event)
+  void findKeys(event)
 }
 
 function openOutline(event: MouseEvent) {
@@ -347,6 +380,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  gone = true
   workspace.value?.removeEventListener('prks:work-pdf-reveal', revealPdf)
   workspace.value?.removeEventListener('prks:work-notes-reveal', revealNotes)
 })
@@ -363,7 +397,8 @@ onBeforeUnmount(() => {
     :data-notes-width="notesLook.width"
     :style="frame ? { '--notes-top': frame.top + 'px', '--notes-height': frame.height + 'px' } : undefined"
     @focusin="focusEditor"
-    @keydown.capture="findKeys"
+    @keydown.capture="paneKey"
+    @paste.capture="paste"
     @click="openOutline"
     @prks-find="openFind('field', $event.detail)"
     @focusout="schedule"
@@ -450,6 +485,12 @@ onBeforeUnmount(() => {
       subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
+    <div v-if="pictureMessage" class="notes-picture-message">
+      <PrksInlineMessage :tone="pictureMessage.tone" status>{{ pictureMessage.text }}</PrksInlineMessage>
+      <PrksIconButton variant="ghost" :label="t('common.action.close')" @click="pictureMessage = null">
+        <PrksIcon name="x" size="nav" />
+      </PrksIconButton>
+    </div>
     <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :start="findStart" :browse-first="browseFirst" :texts="findTexts" @close="finding = null" />
     <WorkPdfComments v-if="comments" :margin="margin" :tab-id="tabId ?? ''" />
     <div v-show="!comments" ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
@@ -508,6 +549,21 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
   background: var(--surface-selected);
   font-weight: var(--weight-semibold);
+}
+.notes-picture-message {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding-inline: var(--space-md) var(--space-sm);
+  border-bottom: 1px solid var(--border);
+}
+.work-workspace--notes-collapsed .notes-picture-message { display: none; }
+.document-view--work .work-notes-pane :deep(.notes-picture-wait) {
+  padding: 0 var(--space-xs);
+  color: var(--text-secondary);
+  background: var(--surface-selected);
+  font-size: var(--text-sm);
 }
 @media (max-width: 900px), (any-pointer: coarse) {
   .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button {

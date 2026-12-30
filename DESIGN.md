@@ -822,6 +822,16 @@ The magnifying glass in the expanded Notes header opens Find in the current pane
 - Escape or Close restores the earlier reading position and preview mode. Focus returns to the text when a key opened Find there, otherwise to the control that opened it. An edit or a sync replacement closes Find and drops the old matches and outline. Find has no save or sync state of its own.
 - On a touch screen, the Find field fits the Notes pane above the software keyboard in the same frame as the editor, with the same Hide keyboard control.
 
+### Pasting into Research Notes
+
+- Text with a format becomes Markdown: headings, bold, italic, links, lists, quotes, code and plain tables. Nothing else is kept. Text without such a format is pasted as it is.
+- A web address pasted over selected words makes a link of them. Without a selection the address is inserted.
+- Ctrl/Cmd+Shift+V pastes plain text, and code always takes plain text.
+- One Undo takes back the whole paste.
+- A picture goes into the note when the clipboard has no text. Until it is saved, a small label "Saving the picture…" stands at its place, and the user can go on writing. The label is not part of the note.
+- PRKS makes a picture smaller only above 16,777,216 pixels or 12,000 pixels on a side. A row above the editor then says "Made smaller: 8000 × 6000 → 4729 × 3547". The same row says why a picture was not saved, and it stays until it is closed or the next picture is pasted. When PRKS cannot read a format, the row names it and the way out.
+- In rendered notes a picture is at most as wide as the text. A click, Enter or Space opens it large in a dialog, at most as wide as the dialog. When that makes it smaller, the button **Full size** shows it at its own size, and **Fit to width** goes back. A tall picture scrolls. A picture inside a link opens the link.
+
 ### Research Notes recovery
 
 Browser recovery copies of Research Notes (#466) surface through two pieces, both inside the Work's Notes pane and both built from existing primitives:

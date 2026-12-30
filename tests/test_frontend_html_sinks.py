@@ -245,6 +245,9 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/features/work/WorkMetadataEditor.vue": (
         ('v-html="statusIcon(label)"', ICON),
     ),
+    "frontend-app/src/features/work/clipboard-markdown.ts": (
+        ("const { body } = new DOMParser().parseFromString(html, 'text/html')", INERT),
+    ),
     # The preview is already sanitized. Find only counts its headings.
     "frontend-app/src/features/work/WorkNotesFind.vue": (
         (

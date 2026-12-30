@@ -388,9 +388,14 @@ export interface MessageParams {
   'components.workCard.openPreviewTooltip': never
   'components.workCard.previewOffline': never
   'components.workCard.untitled': never
+  'components.workPreview.enlarge': never
+  'components.workPreview.enlargeNamed': { name: string | number }
   'components.workPreview.failed': never
+  'components.workPreview.fit': never
+  'components.workPreview.full': never
   'components.workPreview.open': never
   'components.workPreview.page': { page: string | number }
+  'components.workPreview.picture': never
   'components.workspace.close': never
   'components.workspace.closeTab': { title: string | number }
   'components.workspace.drafting': never
@@ -3337,6 +3342,7 @@ export interface MessageParams {
   'shortcuts.action.open': never
   'shortcuts.action.outdent': never
   'shortcuts.action.palette': never
+  'shortcuts.action.pastePlain': never
   'shortcuts.action.pdfBack': never
   'shortcuts.action.pdfFirst': never
   'shortcuts.action.pdfForward': never
@@ -4160,6 +4166,14 @@ export interface MessageParams {
   'work.notes.outdent': { keys: string | number }
   'work.notes.outline': never
   'work.notes.pickerSearch': never
+  'work.notes.picture.closed': never
+  'work.notes.picture.code': never
+  'work.notes.picture.failed': never
+  'work.notes.picture.format': { format: string | number }
+  'work.notes.picture.offline': never
+  'work.notes.picture.saving': never
+  'work.notes.picture.smaller': { from: string | number; to: string | number }
+  'work.notes.picture.unreadable': never
   'work.notes.previousMatch': never
   'work.notes.refused': never
   'work.notes.replace': never
