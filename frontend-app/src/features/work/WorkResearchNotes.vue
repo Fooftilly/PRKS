@@ -7,6 +7,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import NoteExport from '../note-export/NoteExport.vue'
 import type { NoteSource } from '../note-export/source'
 import NotesLookMenu from './NotesLookMenu.vue'
+import NotesPlaceMenu from './NotesPlaceMenu.vue'
 import NotesOpening from './NotesOpening.vue'
 import WorkPdfComments from './WorkPdfComments.vue'
 import { commentMargin, setWorkNotesView, workNotesView } from './comment-margin'
@@ -217,6 +218,7 @@ watch(writing, () => {
   if (caretShown && !caretInView(cm)) cm.scrollIntoView(null)
   placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
 }, { flush: 'post' })
+const placeMenu = ref<InstanceType<typeof NotesPlaceMenu> | null>(null)
 const findView = ref<InstanceType<typeof WorkNotesFind> | null>(null)
 function fitEditor() {
   const cm = notesCodeMirror()
@@ -400,6 +402,7 @@ onBeforeUnmount(() => {
     @keydown.capture="paneKey"
     @paste.capture="paste"
     @click="openOutline"
+    @prks-insert-place="placeMenu?.open()"
     @prks-find="openFind('field', $event.detail)"
     @focusout="schedule"
   >
@@ -506,6 +509,7 @@ onBeforeUnmount(() => {
       ></textarea>
     </div>
     <NotesLookMenu v-show="!comments" />
+    <NotesPlaceMenu ref="placeMenu" :current-editor="currentEditor" />
     <NoteExport v-show="!comments" :source="noteForDocument" />
   </div>
 </template>

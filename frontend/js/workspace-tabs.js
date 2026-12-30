@@ -265,6 +265,12 @@
             return visualTiled() && root.containsTab(state.secondaryTree, tabId);
         }
 
+        /** Whether navigateTile can put a new file on the screen without another pane or a hint in its place. */
+        function canAddPane() {
+            if (narrowFallback) return false;
+            return !state.secondaryTree || (!!defaultSplitTargetLeafId() && !paneCapReached());
+        }
+
         function paneCapReached() {
             return workspaceModelApi.secondaryLeafCapReached(state.secondaryTree);
         }
@@ -2578,6 +2584,7 @@
             focusTab: focusTab,
             makeMain: makeMain,
             tileTab: tileTab,
+            canAddPane: canAddPane,
             splitLeaf: splitLeafAction,
             hideLeaf: hideLeaf,
             movePane: movePane,
@@ -2999,6 +3006,11 @@
         return !(typeof root.matchMedia === 'function' && root.matchMedia('(max-width: 720px)').matches);
     }
 
+    /** Whether a file can open beside the others now, with the panes that there are. */
+    function prksWorkspacePaneFits() {
+        return !!production && prksWorkspaceSplitFits() && production.canAddPane();
+    }
+
     function updateTabOverflow() {
         if (typeof document === 'undefined') return;
         const list = document.getElementById('prks-workspace-tabs');
@@ -3324,7 +3336,7 @@
     function handleNavEvent(e) {
         if (!e || !e.target || !e.target.closest) return;
         if (isPdfWikiLink(e.target)) return;
-        const intent = prksWorkspaceNavigationIntent(e);
+        let intent = prksWorkspaceNavigationIntent(e);
         if (intent === 'ignore') return;
         const navEl = e.target.closest('[data-prks-route], a[href]');
         if (!navEl) return;
@@ -3358,6 +3370,10 @@
         e.stopPropagation();
         const ownerTabId = ownerTabIdFromEvent(e);
         const title = navEl.getAttribute('data-prks-record-title') || undefined;
+        // A place in a file shows in the pane that has the file, else beside the note.
+        const place = intent === 'current' && navEl.hasAttribute('data-prks-place') ? root.prksFollowPlaceLink?.(navEl, ownerTabId) : null;
+        if (place === 'shown') return;
+        if (place === 'beside') intent = 'tile';
         if (intent === 'background') {
             void prksWorkspaceNavigate(hash, { target: 'new-tab', activate: false, title: title }).then(function (tab) {
                 if (tab) root.prksExpectPlaceOfLink?.(navEl, tab.id, true);
@@ -3825,6 +3841,7 @@
         prksWorkspaceCanReopenTab: prksWorkspaceCanReopenTab,
         prksWorkspaceReopenTab: prksWorkspaceReopenTab,
         prksWorkspaceSplitFits: prksWorkspaceSplitFits,
+        prksWorkspacePaneFits: prksWorkspacePaneFits,
         prksWorkspaceCloseOtherTabs: prksWorkspaceCloseOtherTabs,
         prksWorkspaceCloseTabsToTheRight: prksWorkspaceCloseTabsToTheRight,
         prksWorkspaceRestoreFocus: prksWorkspaceRestoreFocus,
