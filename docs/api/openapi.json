@@ -6985,6 +6985,540 @@
         ]
       }
     },
+    "/api/file-uploads/{upload_id}": {
+      "parameters": [
+        {
+          "name": "upload_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "forgetFileUpload",
+        "summary": "Remove the parts of an upload",
+        "tags": [
+          "processing-items"
+        ],
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nothing of it is left.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadProgress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad upload id (VALIDATION_ERROR). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessingItemRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "getFileUpload",
+        "summary": "How much of an upload in parts the server has",
+        "tags": [
+          "processing-items"
+        ],
+        "responses": {
+          "200": {
+            "description": "What is stored; 0 for an upload that it does not know.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadProgress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad upload id (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "addFileUploadPart",
+        "summary": "Add the next part of an upload",
+        "tags": [
+          "processing-items"
+        ],
+        "description": "The size and the free space are checked before a byte is read.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "How many bytes come before the part; 0 starts again."
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The size of the whole file."
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "application/pdf",
+                "audio/mpeg",
+                "audio/mp4",
+                "audio/ogg",
+                "audio/flac",
+                "audio/wav",
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "image/gif",
+                "image/bmp",
+                "image/tiff",
+                "image/avif",
+                "image/heic"
+              ]
+            },
+            "description": "The content type of the whole file."
+          },
+          {
+            "name": "Content-Length",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The part is stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadProgress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A part that is not inside the file, is too large, or ended early (VALIDATION_ERROR, PROCESSING_UPLOAD_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessingItemRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "408": {
+            "description": "The body stalled or was too slow (PROCESSING_UPLOAD_TIMEOUT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server has another number of bytes, or another request works on the upload (UPLOAD_NOT_THERE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessingItemRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "411": {
+            "description": "No Content-Length (PROCESSING_LENGTH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than the limit for its kind (PROCESSING_UPLOAD_TOO_LARGE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_PICTURE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          },
+          "507": {
+            "description": "The disk has too little free space (STORAGE_FULL).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/file-uploads/{upload_id}/finish": {
+      "parameters": [
+        {
+          "name": "upload_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "finishFileUpload",
+        "summary": "Put the complete upload into the queue",
+        "tags": [
+          "processing-items"
+        ],
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            },
+            "description": "As for one upload: send it again when the answer was lost."
+          },
+          {
+            "name": "PRKS-Folder-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "As for one upload: the Folder the new draft starts with."
+          },
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadFinishRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The key was used: its item.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemUploaded"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The item was created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemUploaded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad request, upload id or Idempotency-Key (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessingItemRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The server has another number of bytes, or another request works on the upload (UPLOAD_NOT_THERE). Or as for one upload: PROCESSING_ITEM_DELETED, PROCESSING_OBJECT_MISSING. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessingItemRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "description": "The file is larger than the limit for its kind (PROCESSING_UPLOAD_TOO_LARGE). Also: The body is larger than the JSON body limit (request_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessingItemRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The file is not of its declared kind. Also: No or another Content-Type than application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessingItemRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "As for one upload: MALWARE_DETECTED, PROCESSING_PICTURE_UNREADABLE, PROCESSING_PICTURE_TOO_LARGE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "As for one upload: MALWARE_SCAN_INCOMPLETE, PROCESSING_PICTURE_NOT_CHECKED. Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessingItemRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "The disk has too little free space (STORAGE_FULL).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/folders": {
       "get": {
         "operationId": "listFolders",
@@ -13874,6 +14408,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "The disk has too little free space (STORAGE_FULL); nothing was saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -14059,6 +14603,16 @@
                       "$ref": "#/components/schemas/ApiErrorEnvelope"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "The disk has too little free space (STORAGE_FULL); nothing was saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
                 }
               }
             }
@@ -18427,6 +18981,44 @@
         "security": []
       }
     },
+    "/api/storage-space": {
+      "get": {
+        "operationId": "getStorageSpace",
+        "summary": "The room for uploads, and the largest file of each kind",
+        "tags": [
+          "processing-items"
+        ],
+        "responses": {
+          "200": {
+            "description": "The space and the limits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageSpace"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/storage-status": {
       "get": {
         "operationId": "getStorageStatus",
@@ -18460,6 +19052,44 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/storage-use": {
+      "get": {
+        "operationId": "getStorageUse",
+        "summary": "The space that the Library's files use",
+        "tags": [
+          "settings"
+        ],
+        "responses": {
+          "200": {
+            "description": "The space by kind of file, and the largest files.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
           }
         },
         "security": [
@@ -42353,6 +42983,80 @@
         ],
         "type": "object"
       },
+      "StorageKindUse": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "`other`: the photos of people, and the previews and pasted pictures that PRKS keeps.",
+            "enum": [
+              "pdf",
+              "sound",
+              "picture",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "files": {
+            "minimum": 0,
+            "title": "Files",
+            "type": "integer"
+          },
+          "bytes": {
+            "minimum": 0,
+            "title": "Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "files",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "StorageLargeFile": {
+        "additionalProperties": false,
+        "properties": {
+          "work_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a file that waits in Files for Processing.",
+            "title": "Work Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pdf",
+              "sound",
+              "picture"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "bytes": {
+            "minimum": 0,
+            "title": "Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "work_id",
+          "title",
+          "kind",
+          "bytes"
+        ],
+        "type": "object"
+      },
       "StorageObjects": {
         "additionalProperties": false,
         "description": "Counts across the instance; never key names.",
@@ -42445,6 +43149,39 @@
         ],
         "type": "object"
       },
+      "StorageSpace": {
+        "additionalProperties": false,
+        "description": "GET /api/storage-space: what a client asks before it sends a file.",
+        "properties": {
+          "free_bytes": {
+            "description": "What uploads may still fill: the free space without the server's reserve.",
+            "minimum": 0,
+            "title": "Free Bytes",
+            "type": "integer"
+          },
+          "total_bytes": {
+            "minimum": 0,
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "part_bytes": {
+            "description": "The largest part of an upload in parts.",
+            "minimum": 1,
+            "title": "Part Bytes",
+            "type": "integer"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/UploadLimits"
+          }
+        },
+        "required": [
+          "free_bytes",
+          "total_bytes",
+          "part_bytes",
+          "limits"
+        ],
+        "type": "object"
+      },
       "StorageStatus": {
         "additionalProperties": false,
         "description": "GET /api/storage-status body (Library owner only, never cached).",
@@ -42479,6 +43216,32 @@
           "filesystem",
           "objects",
           "database"
+        ],
+        "type": "object"
+      },
+      "StorageUse": {
+        "additionalProperties": false,
+        "description": "GET /api/storage-use: the space of this Library's files (Library owner only).",
+        "properties": {
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/StorageKindUse"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "largest": {
+            "description": "The largest first, at most 10.",
+            "items": {
+              "$ref": "#/components/schemas/StorageLargeFile"
+            },
+            "title": "Largest",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds",
+          "largest"
         ],
         "type": "object"
       },
@@ -43353,6 +44116,83 @@
         "required": [
           "text",
           "revision"
+        ],
+        "type": "object"
+      },
+      "UploadFinishRequest": {
+        "additionalProperties": false,
+        "description": "POST /api/file-uploads/{upload_id}/finish.",
+        "properties": {
+          "size": {
+            "description": "The size of the whole file.",
+            "minimum": 1,
+            "title": "Size",
+            "type": "integer"
+          },
+          "media_type": {
+            "description": "The content type of the file, as for one upload.",
+            "title": "Media Type",
+            "type": "string"
+          },
+          "filename": {
+            "default": "",
+            "maxLength": 1024,
+            "title": "Filename",
+            "type": "string"
+          }
+        },
+        "required": [
+          "size",
+          "media_type"
+        ],
+        "type": "object"
+      },
+      "UploadLimits": {
+        "additionalProperties": false,
+        "description": "The largest file of each kind, in bytes: settings of the server.",
+        "properties": {
+          "pdf": {
+            "minimum": 1,
+            "title": "Pdf",
+            "type": "integer"
+          },
+          "sound": {
+            "minimum": 1,
+            "title": "Sound",
+            "type": "integer"
+          },
+          "picture": {
+            "minimum": 1,
+            "title": "Picture",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pdf",
+          "sound",
+          "picture"
+        ],
+        "type": "object"
+      },
+      "UploadProgress": {
+        "additionalProperties": false,
+        "description": "How much of an upload in parts the server has.",
+        "properties": {
+          "received": {
+            "description": "The first bytes that are safely stored: the next part starts there.",
+            "minimum": 0,
+            "title": "Received",
+            "type": "integer"
+          },
+          "busy": {
+            "description": "Another request adds a part now, or makes the item of the complete file.",
+            "title": "Busy",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "received",
+          "busy"
         ],
         "type": "object"
       },

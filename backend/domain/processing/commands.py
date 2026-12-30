@@ -11,10 +11,11 @@ authorized and fenced by maintenance and the epoch. Refusals are
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Callable, Optional, TypeVar
+from typing import Any, Callable, Optional, TypeVar, cast
 
 from backend.db.database import Database, Isolation
 from backend.db.errors import DatabaseError
@@ -23,10 +24,10 @@ from backend.domain.identity.library_scope import LibraryScope, library_command,
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import ingest, lifecycle, malware_scan, media_files
 from backend.domain.objects.lifecycle import ObjectMissing
-from backend.domain.processing import imports, items, uploads
+from backend.domain.processing import imports, items, limits, uploads
 from backend.media import picture_cache, picture_tiles
 from backend.runtime.log_safety import safe_error_type
-from backend.storage.objects import StorageBackend
+from backend.storage.objects import PartialGone, PartialWrites, StorageBackend
 
 LOGGER = logging.getLogger("prks.processing")
 
@@ -110,11 +111,19 @@ def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload
     upload_key = uploads.check_upload_key(upload_key)
     filename = uploads.display_filename(filename)
     uploads.check_length(content_length, max_bytes)
+    return _keep(db, ctx, storage, lambda: uploads.store(storage, filename, body, content_length, max_bytes, media_format),
+                 upload_key=upload_key, filename=filename, item_id=item_id or generate("PI"), folder_id=folder_id,
+                 media_format=media_format, cache_dir=cache_dir)
+
+
+def _keep(db: Database, ctx: RequestContext, storage: StorageBackend, store: Callable[[], lifecycle.StoredObject], *,
+          upload_key: str, filename: str, item_id: str, folder_id: str, media_format: Optional[str],
+          cache_dir: str) -> Uploaded:
     found = _command(db, ctx, lambda scope: uploads.existing(scope, upload_key))
     if found is not None:
         return _answer(found, False)
     try:
-        stored = uploads.store(storage, filename, body, content_length, max_bytes, media_format)
+        stored = store()
     except malware_scan.MalwareRefused as refused:
         lifecycle.release_refused(lambda fn: _command(db, ctx, fn), refused.key)
         raise
@@ -123,11 +132,86 @@ def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload
         if made != picture_tiles.OK:
             lifecycle.release_refused(lambda fn: _command(db, ctx, fn), stored.key)
             raise uploads.UploadRefused(_PICTURE_REFUSALS[made])
-    new_id = item_id or generate("PI")
     registered = _command(db, ctx, lambda scope: uploads.register(
-        scope, storage, stored, item_id=new_id, upload_key=upload_key, filename=filename,
+        scope, storage, stored, item_id=item_id, upload_key=upload_key, filename=filename,
         uploaded_by=ctx.user_id, folder_id=folder_id, media_format=media_format))
     return _answer(registered, True)
+
+
+# -- an upload in parts ---------------------------------------------------------------
+
+
+def _partial(ctx: RequestContext, upload_id: str) -> str:
+    """The partial write of the actor's own upload: another account or Library never names the same one."""
+    named = "\0".join((ctx.library_id, ctx.user_id, uploads.check_upload_key(upload_id)))
+    return hashlib.sha256(named.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class Received:
+    """``busy``: another request adds a part now, or makes the item of the complete file."""
+
+    received: int
+    busy: bool
+
+
+def may_upload(db: Database, ctx: RequestContext) -> None:
+    """Refuse an account that may not add files; for a read, which names no epoch."""
+    library_query(db, ctx, lambda scope: None, capability=Capability.EDIT_LIBRARY)
+
+
+def _fenced(db: Database, ctx: RequestContext) -> None:
+    _command(db, ctx, lambda scope: None)
+
+
+def received(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str) -> Received:
+    """How much of an upload in parts the server has, so that a client can go on after it."""
+    partial = _partial(ctx, upload_id)
+    may_upload(db, ctx)
+    return Received(storage.partial_size(partial), storage.partial_busy(partial))
+
+
+def add_part(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str, *, offset: int, size: int,
+             length: int, media_format: Optional[str], read: Callable[[], bytes]) -> Received:
+    """Add the ``length`` bytes that ``read`` gives after the first ``offset`` of a file of ``size`` bytes.
+
+    Everything that can refuse the file is asked before a byte is read: its
+    size, and with the first part the room for all of it.
+    """
+    partial = _partial(ctx, upload_id)
+    uploads.check_length(size, limits.max_bytes(limits.kind_of(media_format)))
+    if not 0 < length <= uploads.PART_BYTES or offset < 0 or offset + length > size:
+        raise ValueError("The part is not inside the file.")
+    _fenced(db, ctx)
+    uploads.room_for(storage, size - offset)
+    if offset and storage.partial_size(partial) != offset:
+        raise PartialGone("it holds another number of bytes")
+    data = read()
+    if len(data) != length:
+        raise uploads.UploadRefused(uploads.INCOMPLETE)
+    if not offset:
+        uploads.check_kind(media_format, data)
+    return Received(storage.append_partial(partial, offset, data), False)
+
+
+def finish_parts(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str, *, upload_key: str,
+                 filename: str, size: int, folder_id: str, media_format: Optional[str], cache_dir: str) -> Uploaded:
+    """The complete upload into the queue, as :func:`upload` puts a body there."""
+    from backend.domain.entity_ids import generate
+
+    partial, upload_key = _partial(ctx, upload_id), uploads.check_upload_key(upload_key)
+    filename = uploads.display_filename(filename)
+    uploads.check_length(size, limits.max_bytes(limits.kind_of(media_format)))
+    return _keep(db, ctx, cast(StorageBackend, storage),
+                 lambda: uploads.store_parts(storage, partial, filename, size, media_format),
+                 upload_key=upload_key, filename=filename, item_id=generate("PI"), folder_id=folder_id,
+                 media_format=media_format, cache_dir=cache_dir)
+
+
+def drop_parts(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str) -> None:
+    partial = _partial(ctx, upload_id)
+    _fenced(db, ctx)
+    storage.drop_partial(partial)
 
 
 # -- edit and delete ----------------------------------------------------------------

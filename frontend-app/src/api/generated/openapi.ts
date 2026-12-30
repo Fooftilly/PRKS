@@ -1165,6 +1165,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/file-uploads/{upload_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        /** How much of an upload in parts the server has */
+        get: operations["getFileUpload"];
+        /**
+         * Add the next part of an upload
+         * @description The size and the free space are checked before a byte is read.
+         */
+        put: operations["addFileUploadPart"];
+        post?: never;
+        /** Remove the parts of an upload */
+        delete: operations["forgetFileUpload"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/file-uploads/{upload_id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put the complete upload into the queue */
+        post: operations["finishFileUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/folders": {
         parameters: {
             query?: never;
@@ -2881,6 +2924,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/storage-space": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The room for uploads, and the largest file of each kind */
+        get: operations["getStorageSpace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/storage-status": {
         parameters: {
             query?: never;
@@ -2890,6 +2950,23 @@ export interface paths {
         };
         /** Storage status, read-only */
         get: operations["getStorageStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/storage-use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The space that the Library's files use */
+        get: operations["getStorageUse"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10966,6 +11043,34 @@ export interface components {
              */
             storage_root_id: string | null;
         };
+        StorageKindUse: {
+            /** Bytes */
+            bytes: number;
+            /** Files */
+            files: number;
+            /**
+             * Kind
+             * @description `other`: the photos of people, and the previews and pasted pictures that PRKS keeps.
+             * @enum {string}
+             */
+            kind: "pdf" | "sound" | "picture" | "other";
+        };
+        StorageLargeFile: {
+            /** Bytes */
+            bytes: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "pdf" | "sound" | "picture";
+            /** Title */
+            title: string;
+            /**
+             * Work Id
+             * @description Null for a file that waits in Files for Processing.
+             */
+            work_id: string | null;
+        };
         /** @description Counts across the instance; never key names. */
         StorageObjects: {
             /**
@@ -11018,6 +11123,22 @@ export interface components {
              */
             source: ("cli" | "env" | "config_file" | "platform_default" | "development_default") | null;
         };
+        /** @description GET /api/storage-space: what a client asks before it sends a file. */
+        StorageSpace: {
+            /**
+             * Free Bytes
+             * @description What uploads may still fill: the free space without the server's reserve.
+             */
+            free_bytes: number;
+            limits: components["schemas"]["UploadLimits"];
+            /**
+             * Part Bytes
+             * @description The largest part of an upload in parts.
+             */
+            part_bytes: number;
+            /** Total Bytes */
+            total_bytes: number;
+        };
         /** @description GET /api/storage-status body (Library owner only, never cached). */
         StorageStatus: {
             database: components["schemas"]["StorageDatabase"];
@@ -11026,6 +11147,16 @@ export interface components {
             /** @description Null when the counts could not be read (the database or the store was unavailable). */
             objects: components["schemas"]["StorageObjects"] | null;
             root: components["schemas"]["StorageRoot"];
+        };
+        /** @description GET /api/storage-use: the space of this Library's files (Library owner only). */
+        StorageUse: {
+            /** Kinds */
+            kinds: components["schemas"]["StorageKindUse"][];
+            /**
+             * Largest
+             * @description The largest first, at most 10.
+             */
+            largest: components["schemas"]["StorageLargeFile"][];
         };
         /** @description One durable operation. Every key is required; ``normalize_envelope`` checks the values. */
         SyncOperation: {
@@ -11393,6 +11524,46 @@ export interface components {
              * @default null
              */
             revision?: number | null;
+        };
+        /** @description POST /api/file-uploads/{upload_id}/finish. */
+        UploadFinishRequest: {
+            /**
+             * Filename
+             * @default
+             */
+            filename?: string;
+            /**
+             * Media Type
+             * @description The content type of the file, as for one upload.
+             */
+            media_type: string;
+            /**
+             * Size
+             * @description The size of the whole file.
+             */
+            size: number;
+        };
+        /** @description The largest file of each kind, in bytes: settings of the server. */
+        UploadLimits: {
+            /** Pdf */
+            pdf: number;
+            /** Picture */
+            picture: number;
+            /** Sound */
+            sound: number;
+        };
+        /** @description How much of an upload in parts the server has. */
+        UploadProgress: {
+            /**
+             * Busy
+             * @description Another request adds a part now, or makes the item of the complete file.
+             */
+            busy: boolean;
+            /**
+             * Received
+             * @description The first bytes that are safely stored: the next part starts there.
+             */
+            received: number;
         };
         /** @description An enabled verdict, in its order. */
         Verdict: {
@@ -12874,9 +13045,13 @@ export type StorageChosen = components['schemas']['StorageChosen'];
 export type StorageDatabase = components['schemas']['StorageDatabase'];
 export type StorageFilesystem = components['schemas']['StorageFilesystem'];
 export type StorageIdentity = components['schemas']['StorageIdentity'];
+export type StorageKindUse = components['schemas']['StorageKindUse'];
+export type StorageLargeFile = components['schemas']['StorageLargeFile'];
 export type StorageObjects = components['schemas']['StorageObjects'];
 export type StorageRoot = components['schemas']['StorageRoot'];
+export type StorageSpace = components['schemas']['StorageSpace'];
 export type StorageStatus = components['schemas']['StorageStatus'];
+export type StorageUse = components['schemas']['StorageUse'];
 export type SyncOperation = components['schemas']['SyncOperation'];
 export type SyncResult = components['schemas']['SyncResult'];
 export type Tag = components['schemas']['Tag'];
@@ -12902,6 +13077,9 @@ export type TranscriptionConflict = components['schemas']['TranscriptionConflict
 export type TranscriptionDraft = components['schemas']['TranscriptionDraft'];
 export type TranscriptName = components['schemas']['TranscriptName'];
 export type TranscriptRequest = components['schemas']['TranscriptRequest'];
+export type UploadFinishRequest = components['schemas']['UploadFinishRequest'];
+export type UploadLimits = components['schemas']['UploadLimits'];
+export type UploadProgress = components['schemas']['UploadProgress'];
 export type Verdict = components['schemas']['Verdict'];
 export type VideoDetailsRequest = components['schemas']['VideoDetailsRequest'];
 export type VideoDetailsResult = components['schemas']['VideoDetailsResult'];
@@ -16993,6 +17171,289 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
+    getFileUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is stored; 0 for an upload that it does not know. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadProgress"];
+                };
+            };
+            /** @description A bad upload id (VALIDATION_ERROR). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    addFileUploadPart: {
+        parameters: {
+            query: {
+                /** @description How many bytes come before the part; 0 starts again. */
+                offset: number;
+                /** @description The size of the whole file. */
+                size: number;
+                /** @description The content type of the whole file. */
+                type: "application/pdf" | "audio/mpeg" | "audio/mp4" | "audio/ogg" | "audio/flac" | "audio/wav" | "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/bmp" | "image/tiff" | "image/avif" | "image/heic";
+            };
+            header: {
+                "Content-Length": number;
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The part is stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadProgress"];
+                };
+            };
+            /** @description A part that is not inside the file, is too large, or ended early (VALIDATION_ERROR, PROCESSING_UPLOAD_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The body stalled or was too slow (PROCESSING_UPLOAD_TIMEOUT). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            /** @description The server has another number of bytes, or another request works on the upload (UPLOAD_NOT_THERE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No Content-Length (PROCESSING_LENGTH_REQUIRED). */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            /** @description The file is larger than the limit for its kind (PROCESSING_UPLOAD_TOO_LARGE). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            /** @description The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_PICTURE). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+            /** @description The disk has too little free space (STORAGE_FULL). */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+        };
+    };
+    forgetFileUpload: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nothing of it is left. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadProgress"];
+                };
+            };
+            /** @description A bad upload id (VALIDATION_ERROR). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["EpochChanged"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    finishFileUpload: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description As for one upload: send it again when the answer was lost. */
+                "Idempotency-Key": string;
+                /** @description As for one upload: the Folder the new draft starts with. */
+                "PRKS-Folder-Id"?: string;
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadFinishRequest"];
+            };
+        };
+        responses: {
+            /** @description The key was used: its item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemUploaded"];
+                };
+            };
+            /** @description The item was created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemUploaded"];
+                };
+            };
+            /** @description A bad request, upload id or Idempotency-Key (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The server has another number of bytes, or another request works on the upload (UPLOAD_NOT_THERE). Or as for one upload: PROCESSING_ITEM_DELETED, PROCESSING_OBJECT_MISSING. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            /** @description The file is larger than the limit for its kind (PROCESSING_UPLOAD_TOO_LARGE). Also: The body is larger than the JSON body limit (request_too_large). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The file is not of its declared kind. Also: No or another Content-Type than application/json (unsupported_media_type). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description As for one upload: MALWARE_DETECTED, PROCESSING_PICTURE_UNREADABLE, PROCESSING_PICTURE_TOO_LARGE. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            /** @description As for one upload: MALWARE_SCAN_INCOMPLETE, PROCESSING_PICTURE_NOT_CHECKED. Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The disk has too little free space (STORAGE_FULL). */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+        };
+    };
     listFolders: {
         parameters: {
             query?: {
@@ -20791,6 +21252,15 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            /** @description The disk has too little free space (STORAGE_FULL); nothing was saved. */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
         };
     };
     getProcessingItem: {
@@ -21465,6 +21935,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The disk has too little free space (STORAGE_FULL); nothing was saved. */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
         };
@@ -23334,6 +23813,29 @@ export interface operations {
             };
         };
     };
+    getStorageSpace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The space and the limits. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageSpace"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     getStorageStatus: {
         parameters: {
             query?: never;
@@ -23363,6 +23865,29 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+        };
+    };
+    getStorageUse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The space by kind of file, and the largest files. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageUse"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
         };
     };
     postSyncOperation: {

@@ -28,6 +28,7 @@ from urllib.parse import quote
 from backend.runtime.security_events import Event, Outcome
 from backend.api import processing as processing_api
 from backend.domain.objects import lifecycle, malware_scan
+from backend.domain.processing import limits
 from backend.domain.works import internet_archive
 from backend.media import pdf_thumbnail
 from backend.runtime import outbound
@@ -179,7 +180,7 @@ class UploadTests(ProcessingHttpTestCase):
             with self.subTest(code=code):
                 self.refused(res, status, code)
                 self.assert_closes(res)
-        with mock.patch.object(processing_api, "MAX_PDF_BYTES", 10), \
+        with mock.patch.dict(os.environ, {"PRKS_MAX_PDF_BYTES": "10"}), \
                 mock.patch("backend.web.upload_body.security_events.record") as record:
             res = self.raw_upload(data, send_body=False)
         self.refused(res, 413, "PROCESSING_UPLOAD_TOO_LARGE")
@@ -368,7 +369,7 @@ class FromArchiveTests(ProcessingHttpTestCase):
             self.refused(self.take("k3"), 409, "ARCHIVE_FILE_NOT_FREE")
         with self.archive(b"<html>Sign in"):
             self.refused(self.take("k3"), 415, "PROCESSING_NOT_A_PDF")
-        with self.archive(pdf(), processing_api.MAX_PDF_BYTES + 1):
+        with self.archive(pdf(), limits.DEFAULT_MAX_BYTES + 1):
             self.refused(self.take("k3"), 413, "PROCESSING_UPLOAD_TOO_LARGE")
         with self.archive(pdf()):
             for body in ({"identifier": "../x", "file": "a.pdf"}, {"identifier": "x", "file": ""}, {"identifier": "x"},

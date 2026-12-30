@@ -609,6 +609,7 @@ _TYPED = {"body.opened[].id": ("work", "project"), "body.targets[].id": argument
 # Inputs that name no row of a Library: for every route, then by route.
 _REQUEST_KEY = ("a client-made request key: prks.request_outcomes is keyed by Library, "
                 "so another Library's is a new one")
+_UPLOAD_ID = "a client-made name of an upload: tests/pg/test_file_uploads.py keeps those of two accounts apart"
 NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "*": {
         "query.limit": "a page size",
@@ -650,6 +651,12 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "PUT /api/note-images/{picture_id}": {
         "path.picture_id": "a client-made id: prks.remote_images is keyed by Library and URL"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
+    "GET /api/file-uploads/{upload_id}": {"path.upload_id": _UPLOAD_ID},
+    "DELETE /api/file-uploads/{upload_id}": {"path.upload_id": _UPLOAD_ID},
+    "POST /api/file-uploads/{upload_id}/finish": {"path.upload_id": _UPLOAD_ID},
+    "PUT /api/file-uploads/{upload_id}": {
+        "path.upload_id": _UPLOAD_ID, "query.offset": "a number of bytes", "query.size": "a number of bytes",
+        "query.type": "a content type"},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
     "POST /api/works/{work_id}/pdf": {"query.materialized_annotation_set_revision": "a revision of the Work's own set",
                                       "query.source_sha256": "compared with the Work's own document",
@@ -1008,7 +1015,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
 LISTS: dict[str, tuple[str, ...]] = {
     "/healthz": ("",), "/readyz": ("",), "/api/diagnostics/performance": ("",), "/api/diagnostics/jobs": ("",),
     "/api/openapi.json": ("",), "/api/docs": ("",), "/api/deployment-settings": ("",),
-    "/api/storage-status": ("",), "/api/settings": ("",), "/api/works": ("", "?projection=browse"),
+    "/api/storage-status": ("",), "/api/storage-space": ("",), "/api/storage-use": ("",), "/api/settings": ("",), "/api/works": ("", "?projection=browse"),
     "/api/recent": ("",), "/api/recently-added": ("",), "/api/tags": ("", "?usage=1"), "/api/folders": ("",),
     "/api/playlists": ("",), "/api/persons": ("",), "/api/person-groups": ("",),
     "/api/publishers": ("", "?used=1"), "/api/concepts": ("",), "/api/argument-verdicts": ("",),

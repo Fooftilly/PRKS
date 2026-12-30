@@ -38,6 +38,7 @@ from backend.api import (
     playlists,
     notes,
     positions,
+    file_uploads,
     processing,
     projects,
     publishers,
@@ -92,6 +93,7 @@ ROUTES: tuple[Route, ...] = (
     *citation_styles.ROUTES,
     *player_sites.ROUTES,
     *members.ROUTES,
+    *file_uploads.ROUTES,
     *processing.ROUTES,
     *maintenance.ROUTES,
 )

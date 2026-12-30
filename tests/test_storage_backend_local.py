@@ -1,5 +1,7 @@
 """``LocalFilesystemStorage``: the shared contract plus local-only specifics (§10.3)."""
 
+import errno
+import hashlib
 import os
 import sys
 import tempfile
@@ -22,6 +24,8 @@ from backend.storage.objects import (
     LocalPathCapable,
     ObjectIntegrityError,
     ObjectNotFound,
+    PartialGone,
+    StorageFull,
     StorageKey,
     WriteSink,
 )
@@ -142,6 +146,53 @@ class TestLocalSpecifics(LocalStorageTestCase):
                 self.backend.put_new(self.key, _writer(b"x"))
         self.assertIn("storage_dir_sync_failed op=put_new", "\n".join(logs.output))
         self.assertNotIn(self.key.name, "\n".join(logs.output))
+
+    def test_a_partial_write_goes_on_after_its_durable_bytes_and_becomes_an_object(self):
+        backend, part = self.make_backend(), "a" * 64
+        key = StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
+        self.assertEqual((backend.partial_size(part), backend.append_partial(part, 0, b"one ")), (0, 4))
+        self.assertEqual(backend.append_partial(part, 4, b"two "), 8)
+        for wrong in (4, 9):
+            with self.assertRaises(PartialGone):
+                backend.append_partial(part, wrong, b"x")
+        with patch("backend.storage.objects.fsync_open_file", side_effect=OSError(errno.ENOSPC, "full")), \
+                self.assertRaises(StorageFull):
+            backend.append_partial(part, 8, b"lost")
+        self.assertEqual(backend.partial_size(part), 8)
+        self.assertEqual(backend.append_partial(part, 8, b"three"), 13)
+        self.assertEqual(list(backend.iter_keys(NAMESPACE_ASSET_OBJECTS)), [])
+
+        def busy(_handle):
+            self.assertTrue(backend.partial_busy(part))
+            with self.assertRaises(PartialGone):
+                backend.append_partial(part, 13, b"x")
+
+        info = backend.put_partial(key, part, 13, busy)
+        self.assertEqual((info.size, info.sha256), (13, hashlib.sha256(b"one two three").hexdigest()))
+        with backend.open_read(key) as handle:
+            self.assertEqual(handle.read(), b"one two three")
+        self.assertEqual((backend.partial_size(part), backend.partial_busy(part)), (0, False))
+
+    def test_a_partial_write_starts_again_or_is_dropped(self):
+        backend, part = self.make_backend(), "b" * 64
+        backend.append_partial(part, 0, b"old bytes")
+        self.assertEqual(backend.append_partial(part, 0, b"new"), 3)
+        self.assertEqual(backend.partial_size(part), 3)
+        backend.drop_partial(part)
+        self.assertEqual(backend.partial_size(part), 0)
+        self.assertEqual(os.listdir(os.path.join(self.root, "pdfs")), [])
+        with self.assertRaises(ValueError):
+            backend.partial_size("../" + "b" * 61)
+
+    def test_a_full_disk_is_told_and_leaves_nothing(self):
+        backend, key = self.make_backend(), StorageKey(NAMESPACE_ASSET_OBJECTS, "full.pdf")
+
+        def write(_sink):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        with self.assertRaises(StorageFull):
+            backend.put_new(key, write)
+        self.assertEqual((backend.stat(key), os.listdir(os.path.join(self.root, "pdfs"))), (None, []))
 
     def test_a_delete_is_done_only_when_the_directory_is_synchronized(self):
         self.assertTrue(self.backend.delete(self.key), "no directory yet")

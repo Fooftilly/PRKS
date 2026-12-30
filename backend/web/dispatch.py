@@ -545,6 +545,7 @@ def internal_error(request: Request, exc: Optional[BaseException] = None) -> Res
         from backend.domain.objects.malware_scan import MalwareRefused
         from backend.library import NotPortedError
         from backend.runtime.restricted_process import ChildBusy, ProcessingUnavailable
+        from backend.storage.objects import StorageFull
 
         if isinstance(exc, NotPortedError):
             return not_ported(request, str(exc))
@@ -555,6 +556,10 @@ def internal_error(request: Request, exc: Optional[BaseException] = None) -> Res
         if isinstance(exc, ProcessingUnavailable):
             return json_response(request, 503, {"error": "This server cannot read documents.",
                                                 "code": DOCUMENT_PROCESSING_UNAVAILABLE})
+        if isinstance(exc, StorageFull):
+            LOGGER.error("storage_full route=%s", request.log_fields()["route"])
+            return json_response(request, 507, {"error": "The disk of the server is full. Nothing was saved.",
+                                                "code": "STORAGE_FULL"})
         reply = session_api.route_failure(exc, request.context)
         if reply is not None:
             if isinstance(exc, AccessRefused):
