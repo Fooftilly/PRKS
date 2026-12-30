@@ -26,6 +26,7 @@
   <BulkSheet />
   <ChangeMessage />
   <LinkCard />
+  <FolderDragLabel />
 </template>
 
 <script setup lang="ts">
@@ -50,6 +51,7 @@ import BulkSheet from './features/work-selection/BulkSheet.vue'
 import SelectionBar from './features/work-selection/SelectionBar.vue'
 import WorkMenu from './features/work-menu/WorkMenu.vue'
 import LinkCard from './features/link-card/LinkCard.vue'
+import FolderDragLabel from './features/folder-drag/FolderDragLabel.vue'
 import HeldChangesDialog from './features/library-role/HeldChangesDialog.vue'
 import ShortcutsDialog from './features/shortcuts/ShortcutsDialog.vue'
 

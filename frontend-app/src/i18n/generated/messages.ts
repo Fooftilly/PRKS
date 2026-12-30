@@ -1072,6 +1072,9 @@ export interface MessageParams {
   'folders.library.tabRecent': never
   'folders.library.unavailable': never
   'folders.library.views': never
+  'folders.move.here': never
+  'folders.move.offline': never
+  'folders.move.to': { name: string | number }
   'folders.nav.ancestor': never
   'folders.nav.atThisLevel': never
   'folders.nav.browse': never

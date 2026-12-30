@@ -97,7 +97,7 @@ interface PrksClassicGlobals {
   /** Open pages of a Work show the Folder or Playlist it has now. */
   prksShowPendingWorkPlacement?: (workId: string, part: string) => void
   /** Open pages without an open form show what an undo restored. */
-  prksRepaintAfterUndo?: () => Promise<void> | void
+  prksRepaintAfterUndo?: (exceptTabId?: string) => Promise<void> | void
   /** Open pages of a file take one field of it that a read of the server found. */
   prksShowWorkFieldValue?: (workId: string, field: string, value: string) => void
   prksCompareNames: (a: unknown, b: unknown) => number
@@ -535,6 +535,7 @@ interface PrksClassicGlobals {
   /** The URL when a Work thumbnail may load from it, else ''. */
   prksSafeWorkThumbSrc?: (raw: string) => string
   prksWorkSelectionIsActive?: () => boolean
+  prksWorkSelectionGetIds?: () => string[]
   prksWorkspaceSplitFits?: () => boolean
   prksWorkspaceNavigate?: (hash: string, options: { target: 'new-tab' | 'tile'; activate?: boolean; title?: string; onTab?: (tabId: string) => void }) => Promise<unknown>
   prksWorkSelectionIsSupportedRoute?: (route: unknown) => boolean
@@ -548,7 +549,8 @@ interface PrksClassicGlobals {
   /** The files of the lists on the page, by id. */
   prksWorkSelectionFiles?: () => ReadonlyMap<string, import('./src/features/work-selection/selection').SelectionFile>
   prksWorkSelectionDrop?: (ids: readonly string[]) => void
-  prksWorkSelectionSubmitPayload?: (payload: import('./src/features/work-selection/selection').BulkPayload, names?: import('./src/features/work-selection/selection').BulkNames) => Promise<unknown>
+  /** Saves a change of several files, tells it with Undo and ends Select mode. `names`: what the message calls the target. */
+  prksWorkSelectionSubmitPayload?: (payload: import('./src/features/work-selection/selection').BulkPayload, names?: import('./src/features/work-selection/selection').BulkNames) => Promise<{ ok: boolean; stale: boolean; error?: string } | undefined>
   prksWorkSelectionSubmitFile?: (save: (file: import('./src/features/work-menu/actions').FileSheet, saved: () => void) => Promise<unknown>) => Promise<void>
   /** A dialog covers the page, so keys belong to it. */
   prksWorkSelectionCovered?: () => boolean
@@ -720,7 +722,8 @@ interface PrksClassicGlobals {
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
   prksContextFromElement?: (element: Element | null) => {
     tabId: string
-    lastResolvedRoute?: { canonicalHash?: string } | null
+    root?: HTMLElement
+    lastResolvedRoute?: { name?: string; params?: Readonly<Record<string, string>>; canonicalHash?: string } | null
     getResource?: (name: string) => unknown
   } | null
   prksGraphFocusHash?: (kind: string, id: string) => string
@@ -884,7 +887,7 @@ interface PrksClassicGlobals {
   jumpToPdfAnnotationFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
   openPdfAnnotationEditorFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
   parsePersonBirthDeathField?: (text: string) => string | null
-  patchWorkFolder?: (workId: string, folderId: string, still: () => boolean, title?: string) => Promise<unknown>
+  patchWorkFolder?: (workId: string, folderId: string, still: () => boolean, title?: string, unlessThere?: boolean) => Promise<unknown>
   personDisplayName?: unknown
   prksApplyOwnedWorkEntity?: unknown
   prksAutosizeTextarea?: (el: HTMLTextAreaElement) => void

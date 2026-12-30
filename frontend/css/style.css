@@ -1918,6 +1918,10 @@ body.prks-workspace-dragging * {
     white-space: nowrap;
 }
 
+.project-card--work-card.is-dragged {
+    opacity: 0.5;
+}
+
 /* Tab-strip insertion marker: a narrow bar between the two tabs the drop would land between. */
 .prks-drag-insertion-marker {
     flex: 0 0 auto;
@@ -8052,6 +8056,27 @@ body.prks-bulk-selection-active :is(.work-card__preview-btn, .work-card__menu-bt
 .prks-folder-tree__link:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
+}
+
+/* Files are held over this folder. Neutral, so that it does not look like the open one. */
+.prks-folder-tree .prks-folder-tree__row.takes-files {
+    position: relative;
+    background: color-mix(in srgb, var(--text-primary) 10%, var(--surface));
+}
+
+.prks-folder-tree__row.takes-files::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    border-inline-start: 4px solid var(--text-primary);
+}
+
+.prks-folder-tree__take {
+    position: absolute;
+    inset-inline-end: var(--space-sm);
+    background: inherit;
+    pointer-events: none;
 }
 
 .prks-folder-tree__meta {
