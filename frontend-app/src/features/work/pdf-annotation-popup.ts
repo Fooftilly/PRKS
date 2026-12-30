@@ -15,6 +15,7 @@ import {
   type WorkPdfAnnotationPopupCapture,
 } from './pdf-adapter'
 import WorkPdfAnnotationPopup, { type AnnotationPopupView } from './WorkPdfAnnotationPopup.vue'
+import { commentMargin } from './comment-margin'
 import type { NamedMeaning } from './highlight-meanings'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 import type { LeaveAssessResult, LeaveProbe } from '../../lifecycle/tab-leave'
@@ -131,11 +132,13 @@ export function dismissWorkPdfAnnotationPopup(ctx?: { tabId?: unknown }): void {
     sessions.delete(tabId)
     owners.delete(tabId)
     unmount(session)
+    commentMargin(tabId).editing = ''
     pageLeaveGuard().release(guardKey(tabId))
     return
   }
   for (const [tabId, session] of sessions) {
     unmount(session)
+    commentMargin(tabId).editing = ''
     pageLeaveGuard().release(guardKey(tabId))
   }
   sessions.clear()
@@ -185,6 +188,7 @@ export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | un
           const owner = owners.get(tabId)
           return owner ? boundaryFor(owner) : null
         },
+        dock: () => commentMargin(tabId).dock,
         onDraft: (text: string) => {
           created.draft = text
           if (sessions.get(tabId) === created) syncLeaveGuard(tabId)
@@ -224,6 +228,7 @@ export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | un
     )
   }
   applyRead(session.state, ctx)
+  commentMargin(tabId).editing = session.state.annId
   syncLeaveGuard(tabId)
   return true
 }
