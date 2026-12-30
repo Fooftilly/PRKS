@@ -34,11 +34,13 @@ from tests.pg.jobs_fixtures import LEASE
 _ID = re.compile(r"(?<![A-Za-z0-9-])[A-Z]{1,3}-[0-9A-F]{32}(?![0-9A-Za-z])")
 # updated_at records when a row was written, not what it derives from.
 _DERIVED = {
-    "work_search": "work_id, doc::text, title_norm, people_norm, text_norm",
-    "asset_text": "asset_id, content_sha256, extractor_version, status, truncated, text, doc::text",
+    "work_search": "work_id, doc::text, title_norm, people_norm, details_norm, text_norm, phrases",
+    "asset_text": "asset_id, content_sha256, extractor_version, status, truncated, page_count, text, doc::text, phrases",
     "work_note_state": "work_id, content_hash",
     "concept_mentions": "work_id, concept_id, start_offset, end_offset",
     "argument_mentions": "work_id, argument_id, start_offset, end_offset",
+    "note_links": "work_id, target_kind, target, start_offset, end_offset",
+    "free_notes": "note_id, title_norm, text_norm, links",
 }
 
 

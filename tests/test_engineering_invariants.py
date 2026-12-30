@@ -192,6 +192,7 @@ class EngineeringInvariantTests(unittest.TestCase):
             "question": ("DELETE FROM prks.research_questions WHERE true", "backend/domain/projects/questions.py"),
             "project link": (
                 "UPDATE prks.research_project_links SET work_id = 'W'", "backend/domain/projects/links.py"),
+            "note": ("UPDATE prks.notes SET body = 't'", "backend/domain/notes/notes.py"),
             "passage": ("UPDATE prks.passages SET work_id = 'W'", "backend/domain/passages/passages.py"),
             "draft role move": (
                 "UPDATE prks.processing_item_roles SET person_id = 'P'", "backend/domain/processing/items.py"),

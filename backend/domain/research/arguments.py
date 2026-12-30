@@ -357,6 +357,9 @@ _RESEARCH_NOTES_SQL: LiteralString = """
 SELECT body FROM prks.work_notes
 WHERE library_id = %(library_id)s AND kind = 'research' AND strpos(body, '[[argument:') > 0
   AND strpos(body, %(argument_id)s) > 0
+UNION ALL SELECT body FROM prks.notes
+WHERE library_id = %(library_id)s AND strpos(body, '[[argument:') > 0
+  AND strpos(body, %(argument_id)s) > 0
 """
 
 
@@ -998,7 +1001,7 @@ def share_referenced(scope: LibraryScope, text: str) -> None:
 
 
 def _naming_notes(scope: LibraryScope, argument_id: str) -> int:
-    """How many Research Notes name the Argument, read from the notes themselves, never the derived mentions."""
+    """How many Research Notes and Notes name the Argument, read from the notes themselves, never the derived mentions."""
     return sum(any(ref.argument_id == argument_id for ref in parse_research_markup(str(note["body"])).argument_refs)
                for note in scope.execute(_RESEARCH_NOTES_SQL, {"argument_id": argument_id}))
 
@@ -1014,7 +1017,7 @@ def usage(scope: LibraryScope, argument_id: str) -> Optional[dict[str, int]]:
 def delete(scope: LibraryScope, argument_id: str) -> tuple[bool, Optional[str]]:
     """``delete_argument_on_conn``: remove the Argument, or refuse; ``(deleted, refusal_code)``.
 
-    An Argument a Research Note names is ``ARGUMENT_IN_USE``, one another
+    An Argument a Research Note or a Note names is ``ARGUMENT_IN_USE``, one another
     Argument answers ``ARGUMENT_TARGETED``. Otherwise every scope it owns
     advances once, and the Argument goes with its own lists.
     """

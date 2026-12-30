@@ -48,7 +48,7 @@ interface ViewerAnnotation {
 }
 
 interface ViewerPlaces {
-  places: readonly { annotation: ViewerAnnotation; top: number; bottom: number; right: number }[]
+  places: readonly { annotation: ViewerAnnotation; top: number; bottom: number; end: number; right: number; lane: number; ink: string }[]
   selectedId: string
   currentPage: number
 }
@@ -57,6 +57,8 @@ interface CommentViewer {
   onCommentPlaces?: (listener: (places: ViewerPlaces) => void) => () => void
   selectAnnotation: (id: string) => void
   scrollBy: (dx: number, dy: number) => void
+  openSearch: () => void
+  writeComment: (id: string) => void
   readTextUnder: (pageIndex: number, rects: readonly number[][]) => Promise<string>
 }
 
@@ -66,6 +68,7 @@ export interface MarginComment {
   comment: string
   type: number
   highlight: WorkPdfHighlight
+  ink: string
   changed: unknown
   rects: readonly number[][]
 }
@@ -107,7 +110,7 @@ function corners(value: unknown): number[][] {
 
 const read = new WeakMap<ViewerAnnotation, MarginComment>()
 
-function commentOf(annotation: ViewerAnnotation): MarginComment {
+function commentOf({ annotation, ink }: ViewerPlaces['places'][number]): MarginComment {
   let comment = read.get(annotation)
   if (!comment) {
     const raw = annotation.raw ?? {}
@@ -118,6 +121,7 @@ function commentOf(annotation: ViewerAnnotation): MarginComment {
       comment: annotation.comment.trim(),
       type: Number(raw.type),
       highlight: { color: String(raw.color || ''), meaning: typeof meaning === 'string' ? meaning : '' },
+      ink,
       changed: raw.modified || raw.created || null,
       rects: corners(raw.segmentRects ?? raw.rect),
     }
@@ -127,7 +131,7 @@ function commentOf(annotation: ViewerAnnotation): MarginComment {
 }
 
 function take(margin: CommentMargin, { places, selectedId, currentPage }: ViewerPlaces): void {
-  const comments = places.map(({ annotation }) => commentOf(annotation))
+  const comments = places.map(commentOf)
   if (comments.length !== margin.comments.length || comments.some((comment, index) => comment !== margin.comments[index])) {
     margin.comments = comments
   }

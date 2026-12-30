@@ -144,7 +144,7 @@ describe('work panel focus switch', () => {
 
     panelWindow.prksRefreshFocusedRightPanel()
     const title = document.getElementById('meta-title')
-    if (!(title instanceof HTMLInputElement)) throw new Error('metadata title missing')
+    if (!(title instanceof HTMLTextAreaElement)) throw new Error('metadata title missing')
     title.value = 'Alpha unsaved'
     const panel = document.getElementById('panel-content')
     if (!panel) throw new Error('panel missing')

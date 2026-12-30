@@ -5,16 +5,19 @@ import { formatters, t } from '../../i18n'
 import type { PlainMessageKey } from '../../i18n'
 import { parseServerInstant } from '../../domain/server-time'
 import { readOnly } from '../library-role/role'
-import { layoutCards } from './comment-layout'
+import { layoutCards, routeLines } from './comment-layout'
 import { dockCommentBox, showCommentMargin, type CommentMargin, type MarginComment } from './comment-margin'
 import HighlightChip from './HighlightChip.vue'
 import { meaningById } from './highlight-meanings'
+import { assessAnnotationCommentLeave } from './pdf-annotation-popup'
 
-const props = defineProps<{ margin: CommentMargin }>()
+const props = defineProps<{ margin: CommentMargin; tabId: string }>()
 
 /** The line from the page meets a card at the middle of its first row. */
 const ROW_MIDDLE = 22
-const CARD_LEFT = 16
+const CARD_LEFT = 24
+/** A card starts above its text, so that the line rises to it. */
+const LIFT = 28
 
 const TYPES: Readonly<Record<number, PlainMessageKey>> = {
   9: 'work.annotations.type.highlight',
@@ -45,6 +48,12 @@ function dateOf(comment: MarginComment): string {
 }
 
 let viewport: HTMLElement | null = null
+/** How far cards that make room for others hang above and below the column, and how far they are moved up. */
+let above = 0
+let below = 0
+let moved = 0
+/** The comment whose card was pressed last. */
+let opened = ''
 let height = 0
 /** From the page area to this margin. */
 let offset = { x: 0, y: 0 }
@@ -64,21 +73,32 @@ function measure(): void {
 
 /** Runs in the frame in which the pages move, so it reads nothing from the layout. */
 function place(): void {
-  const focused = props.margin.editing || props.margin.selectedId
+  const { editing, selectedId } = props.margin
+  const focused = editing || selectedId
+  // A comment that nobody can edit here has no box: its card is the only place to read it.
+  const whole = editing || (readOnly.value || opened === selectedId ? selectedId : '')
   const places = props.margin.places.filter(({ annotation }) => heights.has(annotation.id))
-  const tops = layoutCards(places.map(({ annotation: { id }, top, bottom }) => {
+  const wanted = places.map(({ annotation: { id }, top, end }) => {
     const card = heights.get(id)!
-    const at = top + offset.y
-    // The open comment box stays whole in view for as long as its text is.
-    const inView = id === props.margin.editing && bottom + offset.y > 0 && at < height
+    // At the start of a file nothing can scroll a card back into view.
+    const at = top + offset.y - Math.min(LIFT, Math.max(0, top + offset.y - 4))
+    // The open comment stays whole in view for as long as its text is.
+    const inView = id === whole && end + offset.y > 0 && at < height
     return { id, height: card, top: inView ? Math.max(0, Math.min(at, height - card)) : at }
-  }), focused)
-  places.forEach(({ annotation: { id }, bottom }, index) => {
+  })
+  const free = layoutCards(wanted, focused)
+  const inColumn = ({ top, height: card }: (typeof wanted)[number]) => top < height && top + card > 0
+  below = Math.max(0, ...wanted.map((card, index) => (inColumn(card) && free[index]! > card.top ? free[index]! + card.height - height : 0)))
+  above = Math.max(0, ...wanted.map((card, index) => (inColumn(card) && free[index]! < card.top ? -free[index]! : 0)))
+  moved = Math.max(-above, Math.min(moved, below))
+  const tops = free.map((top) => top - moved)
+  const ways = routeLines(places.map(({ lane }, index) => ({ from: lane + offset.y, to: tops[index]! + ROW_MIDDLE })), offset.x, CARD_LEFT)
+  places.forEach(({ annotation: { id } }, index) => {
     const top = tops[index]!
     const card = cards.get(id)
     if (card) card.style.transform = `translateY(${top}px)`
     const line = lines.value?.querySelector(`[data-line="${CSS.escape(id)}"]`)
-    line?.setAttribute('d', `M${offset.x} ${bottom + offset.y}H-2L${CARD_LEFT} ${top + ROW_MIDDLE}`)
+    line?.setAttribute('d', ways[index]!)
   })
 }
 
@@ -90,7 +110,15 @@ watch(() => props.margin.viewer, () => {
   viewport = area.value?.closest('.work-workspace')?.querySelector<HTMLElement>('.prks-pdf-viewport') ?? null
   measure()
 }, { flush: 'post' })
-watch([shown, () => props.margin.editing], measure, { flush: 'post' })
+watch(() => [props.margin.viewer, props.margin.editing] as const, ([reader, id], before) => {
+  if (before?.[0] !== reader) before?.[0]?.writeComment('')
+  reader?.writeComment(id)
+}, { immediate: true })
+onBeforeUnmount(() => props.margin.viewer?.writeComment(''))
+watch([shown, () => props.margin.editing], ([, editing], [, before]) => {
+  if (editing !== before) moved = 0
+  measure()
+}, { flush: 'post' })
 
 onMounted(() => {
   viewport = area.value?.closest('.work-workspace')?.querySelector<HTMLElement>('.prks-pdf-viewport') ?? null
@@ -114,8 +142,8 @@ watch(shown, (comments) => {
   }
 }, { immediate: true })
 
-let opened = ''
-function open(comment: MarginComment): void {
+async function open(comment: MarginComment): Promise<void> {
+  if (await assessAnnotationCommentLeave({ tabId: props.tabId })) return
   opened = comment.id
   props.margin.viewer?.selectAnnotation(comment.id)
 }
@@ -128,27 +156,48 @@ watch(() => props.margin.editing, async (now, before) => {
   cards.get(before)?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
 }, { flush: 'post' })
 
+/** Moves the cards that hang above or below the column, and returns the way that is left for the pages. */
+function moveCards(way: number, from = -above, to = below): number {
+  const before = moved
+  moved = Math.max(from, Math.min(to, moved + way))
+  if (moved === before) return way
+  place()
+  return way - (moved - before)
+}
+
 function reveal(event: FocusEvent, id: string): void {
   const target = event.target
+  if (id === props.margin.editing) {
+    moved = 0
+    place()
+    return
+  }
   if (!(target instanceof HTMLElement) || !target.matches('button.work-comment:focus-visible')) return
   const box = cards.get(id)?.getBoundingClientRect()
   const top = area.value?.getBoundingClientRect().top
   if (!box || top === undefined) return
-  const above = box.top - top
-  const below = above + box.height - height
-  if (above < 0 || below > 0) props.margin.viewer?.scrollBy(0, above < 0 || box.height > height ? above : below)
+  const start = box.top - top
+  const over = start + box.height - height
+  const way = start < 0 || box.height > height ? start : Math.max(0, over)
+  const left = way && moveCards(way)
+  if (left) props.margin.viewer?.scrollBy(0, left)
 }
 
 function wheel(event: WheelEvent): void {
   if (event.ctrlKey) return
-  // A long comment in its box scrolls first.
-  const inner = event.target instanceof Element ? event.target.closest<HTMLElement>('textarea, .pdf-annotation-popup') : null
+  // A long comment in its box scrolls first, to its end.
+  const inner = event.target instanceof Element ? event.target.closest<HTMLElement>('textarea, .pdf-annotation-popup, .work-comment') : null
   for (let box = inner; box && box !== area.value; box = box.parentElement) {
-    if (box.scrollHeight > box.clientHeight && getComputedStyle(box).overflowY !== 'visible') return
+    const left = event.deltaY < 0 ? box.scrollTop : event.deltaY > 0 ? box.scrollHeight - box.clientHeight - box.scrollTop : 0
+    // Zoom leaves parts of a pixel at the end.
+    if (left >= 1 && !['visible', 'clip', 'hidden'].includes(getComputedStyle(box).overflowY)) return
   }
   event.preventDefault()
   const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? height : 1
-  props.margin.viewer?.scrollBy(event.deltaX * unit, event.deltaY * unit)
+  const way = event.deltaY * unit
+  // The box that is open stays in view: the wheel only takes back what the keyboard moved.
+  const left = props.margin.editing ? moveCards(way, Math.min(0, moved), Math.max(0, moved)) : moveCards(way)
+  props.margin.viewer?.scrollBy(event.deltaX * unit, left)
 }
 
 let dockedAt = ''
@@ -172,7 +221,7 @@ function dockAt(id: string, element: Element | ComponentPublicInstance | null): 
         :key="comment.id"
         :data-line="comment.id"
         :data-selected="comment.id === margin.selectedId || undefined"
-        :style="{ color: comment.highlight.color }"
+        :style="{ '--comment-ink': comment.ink, '--comment-color': comment.highlight.color }"
       />
     </svg>
     <ul v-if="shown.length" class="work-comments__list" role="list" :aria-label="t('work.comments.list')">
@@ -187,13 +236,13 @@ function dockAt(id: string, element: Element | ComponentPublicInstance | null): 
           v-else
           type="button"
           class="work-comment"
-          :style="{ '--comment-color': comment.highlight.color }"
+          :style="{ '--comment-ink': comment.ink, '--comment-color': comment.highlight.color }"
           :aria-current="comment.id === margin.selectedId ? 'true' : undefined"
           @click="open(comment)"
         >
           <span v-if="marked.get(markedKey(comment))" class="prks-sr-only">{{ t('work.comments.marked', { text: marked.get(markedKey(comment)) ?? '' }) }}</span>
           <span class="work-comment__head">
-            <HighlightChip :color="comment.highlight.color" :icon="meaningById(comment.highlight.meaning)?.icon" />
+            <HighlightChip :color="comment.highlight.color" :ink="comment.ink" :icon="meaningById(comment.highlight.meaning)?.icon" />
             <span class="work-comment__name">{{ nameOf(comment) }}</span>
             <span class="work-comment__date">{{ dateOf(comment) }}</span>
           </span>
@@ -228,9 +277,11 @@ function dockAt(id: string, element: Element | ComponentPublicInstance | null): 
 }
 .work-comments__lines path {
   fill: none;
-  stroke: color-mix(in srgb, currentColor 55%, #0f172a);
+  stroke: var(--comment-ink);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
 }
-.work-comments__lines path[data-selected] { stroke-width: 2; }
+.work-comments__lines path[data-selected] { stroke-width: 2.5; }
 .work-comments__list {
   margin: 0;
   padding: 0;
@@ -240,7 +291,7 @@ function dockAt(id: string, element: Element | ComponentPublicInstance | null): 
   position: absolute;
   top: 0;
   right: var(--space-sm);
-  left: 16px;
+  left: 24px;
 }
 .work-comments__empty {
   margin: 0;
@@ -257,11 +308,22 @@ function dockAt(id: string, element: Element | ComponentPublicInstance | null): 
   text-align: left;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-left: 4px solid color-mix(in srgb, var(--comment-color) 55%, #0f172a);
+  border-left: 4px solid var(--comment-ink);
   cursor: pointer;
 }
+/* On the dark column the color itself is the clear one. */
+:root[data-theme="dark"] .work-comments__lines path { stroke: var(--comment-color); }
+:root[data-theme="dark"] .work-comment { border-left-color: var(--comment-color); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .work-comments__lines path { stroke: var(--comment-color); }
+  :root:not([data-theme="light"]) .work-comment { border-left-color: var(--comment-color); }
+}
 .work-comment:hover { background: linear-gradient(var(--hover-overlay), var(--hover-overlay)) var(--surface); }
-.work-comment[aria-current] { box-shadow: var(--shadow-md); }
+.work-comment[aria-current] {
+  max-height: var(--comment-margin-height);
+  overflow-y: auto;
+  box-shadow: var(--shadow-md);
+}
 .work-comment:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;

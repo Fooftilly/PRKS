@@ -68,6 +68,7 @@ from typing import TYPE_CHECKING, Any, LiteralString, Optional
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.processing import imports
 from backend.domain.works import commands, lifecycle, lifecycle_rules, revisions
+from backend.domain.works import facts as work_facts
 
 if TYPE_CHECKING:
     from backend.domain.projects.links import SourceLink
@@ -149,6 +150,9 @@ RELATIONSHIPS: tuple[Relationship, ...] = (
     # Nothing to do: page labels belong to the file and follow the Asset.
     Relationship("asset_page_labels", "asset_page_labels_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#446", peer=False),
+    # Nothing to do: a reading place names a page of one file and follows the Asset.
+    Relationship("reading_places", "reading_places_asset_fkey", "assets", Disposition.FOLLOWS,
+                 OnSourceDelete.NOT_REACHED, "#730", peer=False),
     # Nothing to do: a Passage quotes one file and follows the Asset.
     Relationship("passages", "passages_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#50", peer=False),
@@ -571,6 +575,7 @@ def _names(scope: LibraryScope, sql: LiteralString, ids: Iterable[Optional[str]]
 def describe(scope: LibraryScope, plan: MergePlan) -> dict[str, Any]:
     """The preview the user confirms: the plan with names, its choices and its :func:`token`."""
     works = _names(scope, _WORK_TITLES, [plan.source_id, plan.target_id])
+    about = work_facts.facts(scope, [plan.source_id, plan.target_id])
     tags = _names(scope, _TAG_NAMES, [*plan.tags_added, *plan.tags_collapsed])
     people = _names(scope, _PERSON_NAMES, [person for person, _ in (*plan.roles_moved, *plan.roles_collapsed)]
                     + [c.person_id for c in plan.role_collisions])
@@ -590,8 +595,8 @@ def describe(scope: LibraryScope, plan: MergePlan) -> dict[str, Any]:
         return {"person_id": person, "name": people.get(person, ""), "role_type": role_type}
 
     return {
-        "source": {"id": plan.source_id, "title": works.get(plan.source_id, "")},
-        "target": {"id": plan.target_id, "title": works.get(plan.target_id, "")},
+        "source": {**about[plan.source_id], "title": works.get(plan.source_id, "")},
+        "target": {**about[plan.target_id], "title": works.get(plan.target_id, "")},
         "plan_token": token(plan),
         "choices": list(plan.choices),
         "blocked": list(plan.blocked),

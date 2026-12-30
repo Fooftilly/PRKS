@@ -29,9 +29,11 @@ from typing import Any, LiteralString, Optional
 from backend.domain.organization import tag_rules as rules
 from backend.domain.organization import tag_color
 from backend.domain.organization.tag_color import normalized_tag_color
+from backend.domain import field_revisions
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.organization import lifecycle, links
 from backend.domain.processing import items as drafts
+from backend.domain.search import refresh as search_refresh
 from backend.domain.works import revisions
 
 DEFAULT_COLOR = tag_color.DEFAULT_COLOR
@@ -73,6 +75,36 @@ SELECT name FROM prks.tags WHERE library_id = %(library_id)s AND id = %(tag_id)s
 _LOCK_FOR_CHANGE_SQL: LiteralString = """
 SELECT id, name FROM prks.tags WHERE library_id = %(library_id)s AND id = ANY(%(tag_ids)s)
 ORDER BY id COLLATE "C" FOR UPDATE
+"""
+_RENAME_SQL: LiteralString = """
+UPDATE prks.tags SET name = %(name)s WHERE library_id = %(library_id)s AND id = %(tag_id)s
+"""
+_RECOLOR_SQL: LiteralString = """
+UPDATE prks.tags SET color = %(color)s WHERE library_id = %(library_id)s AND id = %(tag_id)s
+"""
+_DELETE_NAME_KEY_SQL: LiteralString = """
+DELETE FROM prks.tag_keys WHERE library_id = %(library_id)s AND tag_id = %(tag_id)s AND alias_id IS NULL
+"""
+# A Saved View keeps its tag as text.
+_NAME_USED_SQL: LiteralString = """
+SELECT EXISTS (SELECT 1 FROM prks.work_tags WHERE library_id = %(library_id)s AND tag_id = %(tag_id)s)
+    OR EXISTS (SELECT 1 FROM prks.folder_tags WHERE library_id = %(library_id)s AND tag_id = %(tag_id)s)
+    OR EXISTS (SELECT 1 FROM prks.saved_views
+               WHERE library_id = %(library_id)s AND prks.identity_key(search_tag) = prks.identity_key(%(name)s))
+    AS used
+"""
+_FIELD_REVISIONS_SQL: LiteralString = """
+SELECT scope_id, revision FROM prks.entity_revisions
+WHERE library_id = %(library_id)s AND scope_type = 'tag-field'
+"""
+_TAG_ALIASES_SQL: LiteralString = """
+SELECT alias FROM prks.tag_aliases WHERE library_id = %(library_id)s AND tag_id = %(tag_id)s
+ORDER BY alias COLLATE prks.name_order, id COLLATE "C"
+"""
+# A new version of the row: a SERIALIZABLE link that waited for the Tag, or
+# started before this change, gets 40001 there and reads the aliases again.
+_TOUCH_SQL: LiteralString = """
+UPDATE prks.tags SET name = name WHERE library_id = %(library_id)s AND id = %(tag_id)s
 """
 _SAME_NAME_SQL: LiteralString = "SELECT prks.identity_key(%(a)s) = prks.identity_key(%(b)s) AS same"
 _DELETE_TAG_ROW_SQL: LiteralString = """
@@ -281,6 +313,7 @@ def add_alias(scope: LibraryScope, alias_id: str, tag_id: str, alias: Optional[s
         params = {"alias_id": alias_id, "tag_id": tag_id, "alias": al}
         scope.execute(_INSERT_ALIAS_SQL, params)
         if scope.execute(_INSERT_ALIAS_KEY_SQL, params).fetchone() is not None:
+            search_refresh.refresh_tag_works(scope, tag_id)
             return
         scope.execute(_DELETE_ALIAS_ROW_SQL, params)
         owner = _owner(scope, al)
@@ -298,7 +331,81 @@ def delete_alias(scope: LibraryScope, tag_id: str, alias: Optional[str]) -> bool
     al = rules.canonical_name(alias)
     if not al or "\x00" in al:
         return False
-    return scope.execute(_DELETE_ALIAS_SQL, {"tag_id": tag_id, "alias": al}).rowcount > 0
+    if scope.execute(_LOCK_SQL, {"tag_id": tag_id}).fetchone() is None:
+        return False
+    if scope.execute(_DELETE_ALIAS_SQL, {"tag_id": tag_id, "alias": al}).rowcount == 0:
+        return False
+    scope.execute(_TOUCH_SQL, {"tag_id": tag_id})
+    search_refresh.refresh_tag_works(scope, tag_id)
+    return True
+
+
+# -- fields ---------------------------------------------------------------------
+
+
+def _rename(scope: LibraryScope, tag_id: str, former: str, name: str, new_alias_id: str) -> Optional[str]:
+    """Rename the locked Tag; the id of the Tag that already holds ``name``, or None.
+
+    The new name can be one of the Tag's own aliases. The former name becomes
+    an alias when files, Folders or Saved Views use the Tag, so that a search
+    for it still finds them.
+    """
+    renamed = {"tag_id": tag_id, "name": name}
+    owner = _owner(scope, name)
+    if owner is not None and owner["tag_id"] != tag_id:
+        return str(owner["tag_id"])
+    if owner is not None and owner["alias_id"] is None:
+        scope.execute(_RENAME_SQL, renamed)
+        return None
+    # Read before the rename: a Saved View names the Tag by its former name.
+    used = scope.execute(_NAME_USED_SQL, {"tag_id": tag_id, "name": former}).fetchone()
+    if owner is not None:
+        scope.execute(_DELETE_ALIAS_ROW_SQL, {"alias_id": owner["alias_id"]})
+    scope.execute(_DELETE_NAME_KEY_SQL, {"tag_id": tag_id})
+    scope.execute(_RENAME_SQL, renamed)
+    if scope.execute(_INSERT_NAME_KEY_SQL, {"tag_id": tag_id}).fetchone() is None:  # pragma: no cover
+        # Runs SERIALIZABLE: a key committed since the snapshot aborts the insert instead.
+        raise RuntimeError("the new tag name was taken during the rename")
+    if used is not None and used["used"]:
+        add_alias(scope, new_alias_id, tag_id, former)
+    return None
+
+
+def apply_field(scope: LibraryScope, tag_id: str, field: str, value: str, base_revision: int,
+                new_alias_id: str) -> tuple[int, dict[str, Any]]:
+    """``SET_TAG_FIELD``: the caller holds the Tag and knows it exists.
+
+    The acknowledgement carries the Tag as it is now, and the Works and
+    Folders that show it. A name another Tag holds is ``NAME_TAKEN`` with
+    that Tag, so that the client can offer the merge.
+    """
+    result: dict[str, Any] = {"tag_id": tag_id, "field": field}
+    desired = rules.canonical_name(value) if field == "name" else normalized_tag_color(value)
+    found = row(scope, tag_id)
+    assert found is not None
+    current = str(found[field] or "")
+    scope_id = rules.scope_key(tag_id, field)
+    revision = revisions.read(scope, rules.FIELD_SCOPE_TYPE, [scope_id])[scope_id]
+    refused = field_revisions.refusal(result, base_revision=base_revision, revision=revision,
+                                      current=current, desired=desired)
+    if refused is not None:
+        return refused
+    changed = current != desired
+    if changed:
+        if field == "name":
+            holder = _rename(scope, tag_id, current, desired, new_alias_id)
+            if holder is not None:
+                return 409, {**result, "code": "NAME_TAKEN", "target_tag_id": holder}
+            search_refresh.refresh_tag_works(scope, tag_id)
+        else:
+            scope.execute(_RECOLOR_SQL, {"tag_id": tag_id, "color": desired})
+        revisions.lock(scope, rules.FIELD_SCOPE_TYPE, scope_id)
+        revision = revisions.advance(scope, rules.FIELD_SCOPE_TYPE, scope_id)
+    aliases = [str(found["alias"]) for found in scope.execute(_TAG_ALIASES_SQL, {"tag_id": tag_id}).fetchall()]
+    return 200, {**result, "code": "ACKNOWLEDGED", "server_revision": revision, "changed": changed,
+                 "tag": {**(row(scope, tag_id) or {}), "aliases": aliases},
+                 "affected_work_ids": links.owners_of(scope, links.WORK, tag_id),
+                 "affected_folder_ids": links.owners_of(scope, links.FOLDER, tag_id)}
 
 
 # -- delete and merge -----------------------------------------------------------
@@ -403,8 +510,8 @@ def merge(scope: LibraryScope, source: str, target: str, new_alias_id: str) -> d
                                 for link, owners in linked.items() for owner in owners
                                 for tag in ((source, target) if owner in moves[link] else (source,))])
     for link, owners in linked.items():
-        links.set_many(scope, link, [(owner, target) for owner in moves[link]], True)
-        links.set_many(scope, link, [(owner, source) for owner in owners], False)
+        links.set_many(scope, link, [(owner, target) for owner in moves[link]], True, refresh_search=False)
+        links.set_many(scope, link, [(owner, source) for owner in owners], False, refresh_search=False)
     drafts.retag(scope, source, target)
     lifecycle.mark_merged(scope, source, target)
     scope.execute(_MOVE_ALIASES_SQL, {"source": source, "target": target})
@@ -414,6 +521,7 @@ def merge(scope: LibraryScope, source: str, target: str, new_alias_id: str) -> d
     scope.execute(_INSERT_ALIAS_SQL, params)
     if scope.execute(_INSERT_ALIAS_KEY_SQL, params).fetchone() is None:  # pragma: no cover - key just freed
         scope.execute(_DELETE_ALIAS_ROW_SQL, params)
+    search_refresh.refresh_tag_works(scope, target)
     return {"canonical_tag_id": target, "canonical_name": names[target], **affected}
 
 
@@ -429,25 +537,30 @@ def resolve_label(scope: LibraryScope, label: Optional[str]) -> Optional[str]:
     return None if found is None else str(found["tag_id"])
 
 
-def _with_aliases(scope: LibraryScope, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _with_details(scope: LibraryScope, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     aliases: dict[str, list[str]] = defaultdict(list)
+    held: dict[str, int] = {}
     if rows:
         for alias_row in scope.execute(_ALIASES_SQL).fetchall():
             aliases[str(alias_row["tag_id"])].append(str(alias_row["alias"]))
+        held = {str(found["scope_id"]): int(found["revision"])
+                for found in scope.execute(_FIELD_REVISIONS_SQL).fetchall()}
     for tag in rows:
-        tag["aliases"] = list(aliases.get(str(tag["id"]), []))
+        tag_id = str(tag["id"])
+        tag["aliases"] = list(aliases.get(tag_id, []))
+        tag["field_revisions"] = {field: held.get(rules.scope_key(tag_id, field), 0) for field in rules.FIELDS}
     return rows
 
 
 def all_tags(scope: LibraryScope) -> list[dict[str, Any]]:
-    """``get_all_tags``: every Tag with its aliases, by name."""
-    return _with_aliases(scope, [dict(found) for found in scope.execute(_ALL_SQL).fetchall()])
+    """``get_all_tags``: every Tag with its aliases and field revisions, by name."""
+    return _with_details(scope, [dict(found) for found in scope.execute(_ALL_SQL).fetchall()])
 
 
 def tag_usage(scope: LibraryScope) -> list[dict[str, Any]]:
-    """Every Tag with its aliases and how many Works and Folders carry it, by name."""
+    """Every Tag with its aliases, field revisions and how many Works and Folders carry it, by name."""
     rows = [dict(found) for found in scope.execute(_USAGE_SQL).fetchall()]
     for found in rows:
         found["work_count"] = int(found["work_count"])
         found["folder_count"] = int(found["folder_count"])
-    return _with_aliases(scope, rows)
+    return _with_details(scope, rows)

@@ -232,6 +232,11 @@ class World:
                                                             "description": ""}))
         return position_id
 
+    def note(self) -> str:
+        note_id = generate("N")
+        self.acked(self.op("CREATE_NOTE", note_id, _note_payload()))
+        return note_id
+
     def argument_op(self, argument_id: Optional[str] = None, *, sources: Optional[list[Any]] = None,
                     targets: Optional[list[Any]] = None, name: Optional[str] = None) -> Envelope:
         return self.op("CREATE_ARGUMENT", argument_id or generate("A"), {
@@ -554,6 +559,10 @@ def _position_payload() -> dict[str, Any]:
     return {"name": unique("Position"), "description": ""}
 
 
+def _note_payload() -> dict[str, Any]:
+    return {"title": unique("Note"), "text": "Text."}
+
+
 def _field(operation: str, entity: Callable[[World], str], field: str, *, kind: str) -> Builder:
     """A field edit: ``change``, ``same`` (resends the stored value) or ``stale`` (a base already passed)."""
 
@@ -855,6 +864,7 @@ def _argument_lists(operation: str) -> tuple[Builder, Builder, Builder]:
 
 
 _SEARCH = "derived.work_search"
+_NOTES = "derived.free_notes"
 # Everything a Work owns goes with it.
 _WORK_ROWS = _tables("works", "manifestations", "assets", "work_notes", "folder_files", "playlist_items",
                      "roles", "work_tags", "annotations", "argument_sources", "jobs", _SEARCH,
@@ -906,11 +916,11 @@ CASES: tuple[Case, ...] = (
     Case("ADD_WORK_TAG", _link("ADD_WORK_TAG", World.work, linked=False, base=0),
          _link("ADD_WORK_TAG", World.work, linked=True, base=1),
          _link("ADD_WORK_TAG", World.work, linked=False, base=0, missing_tag=True),
-         _tables("work_tags", "works"), frozenset({"work-tag"})),
+         _tables("work_tags", "works", _SEARCH), frozenset({"work-tag"})),
     Case("REMOVE_WORK_TAG", _link("REMOVE_WORK_TAG", World.work, linked=True, base=1),
          _link("REMOVE_WORK_TAG", World.work, linked=False, base=0),
          _link("REMOVE_WORK_TAG", World.work, linked=False, base=0, missing_tag=True),
-         _tables("work_tags", "works"), frozenset({"work-tag"})),
+         _tables("work_tags", "works", _SEARCH), frozenset({"work-tag"})),
     Case("ADD_FOLDER_TAG", _link("ADD_FOLDER_TAG", World.folder, linked=False, base=0),
          _link("ADD_FOLDER_TAG", World.folder, linked=True, base=1),
          _link("ADD_FOLDER_TAG", World.folder, linked=False, base=0, missing_tag=True),
@@ -925,6 +935,8 @@ CASES: tuple[Case, ...] = (
          _tables("playlist_items", "playlists"), frozenset({"work-playlist", "playlist-order"})),
     Case("CREATE_TAG", _create("CREATE_TAG", "T", _tag_payload), _create_again("CREATE_TAG", "T", _tag_payload),
          _create_taken("CREATE_TAG", "T", _tag_payload), _tables("tags", "tag_keys", "sync_tag_lifecycle")),
+    Case("SET_TAG_FIELD", *_fields("SET_TAG_FIELD", World.tag, "name"), _tables("tags", "tag_keys"),
+         frozenset({"tag-field"})),
     Case("DELETE_TAG", _delete("DELETE_TAG", World.tag), _delete_missing("DELETE_TAG", "T"), _delete_tag_merged,
          _TAG_ROWS),
     # A second merge of the same Tag is TAG_MERGED: no merge applies without a change.
@@ -985,6 +997,12 @@ CASES: tuple[Case, ...] = (
          _tables("positions"), frozenset({"position-field"})),
     Case("DELETE_POSITION", _delete("DELETE_POSITION", World.position), _delete_missing("DELETE_POSITION", "P"),
          _delete_position_in_use, _tables("positions"), frozenset({"position-field"})),
+    Case("CREATE_NOTE", _create("CREATE_NOTE", "N", _note_payload), _create_again("CREATE_NOTE", "N", _note_payload),
+         None, _tables("notes", _NOTES)),
+    Case("SET_NOTE_FIELD", *_fields("SET_NOTE_FIELD", World.note, "text"), _tables("notes", _NOTES),
+         frozenset({"note-field"})),
+    Case("DELETE_NOTE", _delete("DELETE_NOTE", World.note), _delete_missing("DELETE_NOTE", "N"), None,
+         _tables("notes", _NOTES), frozenset({"note-field"})),
     Case("CREATE_ARGUMENT", _create_argument, _create_argument_again, _create_argument_citing_missing,
          _tables("arguments", "argument_sources", "argument_target_positions", "argument_target_arguments")),
     Case("SET_ARGUMENT_FIELD", *_fields("SET_ARGUMENT_FIELD", World.argument, "main_text"),
@@ -1046,6 +1064,7 @@ REFUSALS: dict[str, tuple[int, str]] = {
     "SET_WORK_FOLDER": (404, "FOLDER_NOT_FOUND"),
     "SET_WORK_PLAYLIST": (404, "PLAYLIST_NOT_FOUND"),
     "CREATE_TAG": (409, "NAME_TAKEN"),
+    "SET_TAG_FIELD": (409, "REVISION_CONFLICT"),
     "DELETE_TAG": (409, "TAG_MERGED"),
     "MERGE_TAG": (404, "ENTITY_NOT_FOUND"),
     "CREATE_FOLDER": (409, "TITLE_TAKEN"),
@@ -1066,6 +1085,7 @@ REFUSALS: dict[str, tuple[int, str]] = {
     "DELETE_CONCEPT": (409, "CONCEPT_IN_USE"),
     "SET_POSITION_FIELD": (409, "REVISION_CONFLICT"),
     "DELETE_POSITION": (409, "POSITION_IN_USE"),
+    "SET_NOTE_FIELD": (409, "REVISION_CONFLICT"),
     "CREATE_ARGUMENT": (404, "WORK_NOT_FOUND"),
     "SET_ARGUMENT_FIELD": (409, "REVISION_CONFLICT"),
     "SET_ARGUMENT_SOURCES": (404, "WORK_NOT_FOUND"),

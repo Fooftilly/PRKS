@@ -1,7 +1,7 @@
 """``derived.rebuild`` and the search repair (L-S-1 #637; ``docs/postgresql-architecture.md`` §8.6).
 
 ``prks admin rebuild-derived`` and the folding check (below) enqueue
-one ``derived.rebuild`` job per Library with a set of scopes, ``search``, ``text`` and ``research``. It recomputes the ``derived``
+one ``derived.rebuild`` job per Library with a set of scopes, ``search``, ``text``, ``research`` and ``notes``. It recomputes the ``derived``
 rows while ordinary commands keep running, and never truncates a table that
 commands also write. Each scope walks the Library in id order in short
 transactions and stores its cursor in the job's payload **in the
@@ -13,7 +13,7 @@ so a failed, retried or reclaimed run resumes after the last committed batch:
   path of ``derived.work_search`` (§8.3). A Work created during the rebuild
   gets its row from its own create command.
 - **text** keeps the extracted text. One ``UPDATE`` per batch recomputes
-  ``asset_text.doc`` from the same row's stored ``text`` (a concurrent
+  ``asset_text.doc`` and ``phrases`` from the same row's stored ``text`` (a concurrent
   ``text.extract`` that rewrites the row is re-read before the update
   applies). An Asset without a row for its current bytes and extractor
   version is extracted again through the ``text.extract`` write path
@@ -25,9 +25,11 @@ so a failed, retried or reclaimed run resumes after the last committed batch:
   (:func:`~backend.domain.research.reindex.reindex_work`) for each Work, one
   transaction per Work, which also stores the cursor. A Work whose reindex
   fails fails the run.
+- **notes** writes the row of each Note through
+  :func:`~backend.domain.notes.index.refresh`, one transaction per Note.
 
-Each scope ends with one transaction that deletes the rows whose Work or
-Asset no longer exists (or, for text, whose bytes are no longer the
+Each scope ends with one transaction that deletes the rows whose Work, Asset
+or Note no longer exists (or, for text, whose bytes are no longer the
 Asset's) and marks the scope done. None of the write paths recreates such a
 row afterwards: a refresh or reindex never writes for a gone Work, and
 ``text.extract`` never writes for a gone Asset or for bytes it no longer
@@ -47,7 +49,7 @@ whose Work is gone.
 
 **Folding check.** ``prks.search_folding()`` is the rules name of
 ``prks.search_unaccent`` plus ``server_version_num``; a new Library starts
-with it (the column default). A rebuild whose scopes cover search and text
+with it (the column default). A rebuild whose scopes cover search, text and notes
 captures it into its payload when it starts (a resume that finds the folding
 changed since starts every scope over under the current one) and, only once
 every scope is done, stores it in ``libraries.search_folding`` (a job transaction that
@@ -57,7 +59,7 @@ one included), runs the consistency count for every Library and
 :func:`check_folding` on its first tick, then reads the current folding at
 most once a minute and checks again when it changed: under each stale
 Library's row lock, the folding rebuild is queued unless a queued rebuild
-of search and text, or a running one that captured the current folding or
+of those scopes, or a running one that captured the current folding or
 has not captured one yet, will store it. These host checks act for no actor: they lock the Library
 row, skip a Library in maintenance and enqueue with the epoch read under
 the lock (``queue.enqueue_library_job_for_host``).
@@ -79,6 +81,7 @@ from backend.db.database import Database, Transaction
 from backend.db.library_isolation import enter_library
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.notes import index
 from backend.domain.research import reindex
 from backend.domain.search import refresh
 from backend.domain.search import text as search_text
@@ -92,10 +95,10 @@ LOGGER = logging.getLogger("prks.search.rebuild")
 KIND = "derived.rebuild"
 REPAIR_KIND = "search.repair"
 # The order a run works through its scopes.
-SCOPES = ("search", "text", "research")
-# A rebuild of both of these refolds every stored value, so it records the
+SCOPES = ("search", "text", "research", "notes")
+# A rebuild of all of these refolds every stored value, so it records the
 # folding it ran under (§8.6, folding check).
-FOLDING_SCOPES = ("search", "text")
+FOLDING_SCOPES = ("search", "text", "notes")
 BATCH = 200
 
 
@@ -104,7 +107,7 @@ def scope_key(scopes: Iterable[str]) -> list[str]:
     chosen = sorted(set(scopes))
     unknown = [name for name in chosen if name not in SCOPES]
     if unknown or not chosen:
-        raise ValueError("a rebuild scope is one or more of search, text and research")
+        raise ValueError("a rebuild scope is one or more of search, text, research and notes")
     return chosen
 
 
@@ -149,7 +152,8 @@ LIMIT %(batch)s
 """
 _REFOLD: LiteralString = """
 UPDATE derived.asset_text
-SET doc = strip(to_tsvector('prks.prks_search'::regconfig, prks.search_words(text))), updated_at = now()
+SET doc = prks.asset_search_doc(text), phrases = prks.asset_search_phrases(text),
+    updated_at = now()
 WHERE library_id = %(library_id)s AND asset_id = ANY(%(asset_ids)s::text[])
 """
 _TEXT_ORPHANS: LiteralString = """
@@ -168,7 +172,16 @@ DELETE FROM derived.{table} d
 WHERE d.library_id = %(library_id)s
   AND NOT EXISTS (SELECT 1 FROM prks.works w WHERE w.library_id = d.library_id AND w.id = d.work_id)
 """
-    for table in ("concept_mentions", "argument_mentions", "work_note_state"))
+    for table in ("concept_mentions", "argument_mentions", "note_links", "work_note_state"))
+
+# -- notes ---------------------------------------------------------------------------------
+
+_NOTES_AFTER: LiteralString = """
+SELECT id FROM prks.notes
+WHERE library_id = %(library_id)s AND (%(after)s::text IS NULL OR id COLLATE "C" > %(after)s::text)
+ORDER BY id COLLATE "C"
+LIMIT %(batch)s
+"""
 
 
 @dataclass
@@ -228,7 +241,7 @@ class Rebuild:
             run.check()
             progress = run.library_command(Capability.EDIT_LIBRARY, capture)
         for name in progress.pending():
-            walk = {"search": self._search, "text": self._text, "research": self._research}[name]
+            walk = {"search": self._search, "text": self._text, "research": self._research, "notes": self._notes}[name]
             walk(run, progress)
             self._finish(run, progress, name)
         folding = progress.folding
@@ -283,20 +296,28 @@ class Rebuild:
             run.heartbeat({"scope": "text", "cursor": last})
 
     def _research(self, run: JobRun, progress: _Progress) -> None:
+        self._each(run, progress, "research", _WORKS_AFTER, reindex.reindex_work)
+
+    def _notes(self, run: JobRun, progress: _Progress) -> None:
+        self._each(run, progress, "notes", _NOTES_AFTER, lambda scope, note_id: index.refresh(scope, [note_id]))
+
+    def _each(self, run: JobRun, progress: _Progress, name: str, after: LiteralString,
+              write: Callable[[LibraryScope, str], object]) -> None:
+        """``write`` for each id that ``after`` lists, one transaction per id."""
         while True:
             run.check()
             ids = run.library_command(Capability.EDIT_LIBRARY,
-                                      lambda scope: _ids_after(scope, _WORKS_AFTER, progress.cursor))
+                                      lambda scope: _ids_after(scope, after, progress.cursor))
             if not ids:
                 return
-            for work_id in ids:
-                def one(scope: LibraryScope, work_id: str = work_id) -> None:
-                    reindex.reindex_work(scope, work_id)
-                    _save(scope, run, progress, work_id)
+            for entity_id in ids:
+                def one(scope: LibraryScope, entity_id: str = entity_id) -> None:
+                    write(scope, entity_id)
+                    _save(scope, run, progress, entity_id)
 
                 run.check()
                 run.library_command(Capability.EDIT_LIBRARY, one)
-            run.heartbeat({"scope": "research", "cursor": progress.cursor})
+            run.heartbeat({"scope": name, "cursor": progress.cursor})
 
     def _step(self, run: JobRun, progress: _Progress, name: str, batch: Any) -> Optional[str]:
         run.check()
@@ -307,7 +328,8 @@ class Rebuild:
 
     def _finish(self, run: JobRun, progress: _Progress, name: str) -> None:
         statements: tuple[LiteralString, ...] = {
-            "search": (_SEARCH_ORPHANS,), "text": (_TEXT_ORPHANS,), "research": _RESEARCH_ORPHANS}[name]
+            "search": (_SEARCH_ORPHANS,), "text": (_TEXT_ORPHANS,), "research": _RESEARCH_ORPHANS,
+            "notes": (index.ORPHANS_SQL,)}[name]
 
         def finish(scope: LibraryScope) -> None:
             for statement in statements:
@@ -436,7 +458,7 @@ FROM prks.libraries WHERE id = %(library_id)s
 FOR NO KEY UPDATE
 """
 # Whether a rebuild that will store the current folding is already there: a
-# queued one covering search and text (each start captures the folding, and a
+# queued one covering the folding scopes (each start captures the folding, and a
 # resume under a changed folding walks every scope again), or a running one
 # that captured the current folding or has not captured one yet.
 _FOLDING_COVERED: LiteralString = """

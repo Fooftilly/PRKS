@@ -382,6 +382,13 @@ async function coalescing() {
     assert.equal((await rows()).length, 0,
         'link then unlink before send leaves no intent to transmit');
 
+    // Undo of an unlink brings the link back at its place; a credit edit keeps that place.
+    await store.saveWorkPersonRole('W-1', { person_id: JANE, role_type: 'Author', order_index: 0, state: '' }, absent);
+    await save('J. Doe', absent);
+    assert.deepEqual((await rows()).map(row => row.payload),
+        [{ person_id: JANE, role_type: 'Author', credit_name: 'J. Doe', order_index: 0 }]);
+    await save(null, absent);
+
     // present -> REMOVE -> ADD likewise (opposite direction).
     const present = { state: '', revision: 3 };
     await save(null, present);
@@ -461,6 +468,13 @@ async function creationDependency() {
         { state: null, revision: 0 }, null);
     assert.deepEqual(existing.depends_on, [],
         'an ordinary link carries no dependency to wait on');
+
+    /* A refused undo leaves the queue as an accepted one does, so only a waiting one can be trusted. */
+    const removal = afterIsUndo => store.saveWorkPersonRole('W-1',
+        { person_id: 'P-' + '7'.repeat(32), role_type: 'Editor', state: null }, { state: '', revision: 3 },
+        null, undefined, 'op-that-left', afterIsUndo);
+    await assert.rejects(() => removal(true), error => error.prksLocalStoreCode === 'prior_unknown');
+    assert.deepEqual((await removal(false)).depends_on, []);
 
     /* An ACKNOWLEDGED creation is no longer a prerequisite: the server holds
      * that Person, so a later link stands on its own. Keeping the dependency

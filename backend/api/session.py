@@ -213,6 +213,10 @@ def fills_derived_cache(method: str, path: str) -> bool:
             and bool(parts[3]) and parts[4] == "profile-image")
 
 
+# Rows of the signed-in user alone, so a reader may write them.
+_READING_PLACE = re.compile(r"/api/assets/[^/]+/reading-place")
+_ACTIVITY = "/api/activity"
+
 _NON_LIBRARY_MUTATIONS = {
     "/api/client-errors": Capability.READ_LIBRARY,  # a browser error report, logged only
     "/api/citations": Capability.READ_LIBRARY,  # a read sent as POST: a selection does not fit a URL
@@ -446,6 +450,8 @@ def route_capability(method: str, path: str) -> Capability:
     if method in _MUTATING_METHODS:
         if path in _ADMIN_MUTATIONS or path == _CITATION_STYLES or path.startswith(_CITATION_STYLES + "/"):
             return Capability.ADMIN_LIBRARY
+        if method == "PUT" and (path == _ACTIVITY or _READING_PLACE.fullmatch(path)):
+            return Capability.KEEP_OWN_STATE
         return _NON_LIBRARY_MUTATIONS.get(path, Capability.EDIT_LIBRARY)
     if path in _ADMIN_READS:
         return Capability.ADMIN_LIBRARY

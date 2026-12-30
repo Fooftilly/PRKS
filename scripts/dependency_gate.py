@@ -134,6 +134,8 @@ REGISTERED_VENDOR_RUNTIME_FILES = (
     "lucide/lucide.min.js",
     "cytoscape/cytoscape.min.js",
     "idb/idb.min.js",
+    "katex/katex.min.js",
+    "katex/katex.min.css",
     "citeproc/citeproc.js",
     "swagger-ui/swagger-ui-bundle.js",
     "swagger-ui/swagger-ui.css",
@@ -474,6 +476,7 @@ def validate_frontend_vendor_island(repo_root: Path | None = None) -> GateResult
         ("lucide", "lucide", ["lucide.min.js"], "sha256"),
         ("citeproc", "citeproc", ["citeproc.js"], "sha256"),
         ("idb", "idb", ["idb.min.js"], "sha256"),
+        ("katex", "katex", ["katex.min.js", "katex.min.css"], None),
         (
             "swagger-ui-dist",
             "swagger-ui",
@@ -652,6 +655,13 @@ def build_dependency_manifest(repo_root: Path | None = None) -> dict[str, Any]:
     add("lucide", fv["lucide"], ["lucide/lucide.min.js"], "npm:tools/frontend-vendor")
     add("citeproc", fv["citeproc"], ["citeproc/citeproc.js"], "npm:tools/frontend-vendor")
     add("idb", fv["idb"], ["idb/idb.min.js"], "npm:tools/frontend-vendor")
+    katex_fonts = sorted((root / "frontend" / "vendor" / "katex" / "fonts").glob("*.woff2"))
+    add(
+        "katex",
+        fv["katex"],
+        ["katex/katex.min.js", "katex/katex.min.css", *(f"katex/fonts/{font.name}" for font in katex_fonts)],
+        "npm:tools/frontend-vendor",
+    )
     add(
         "swagger-ui",
         fv["swagger-ui-dist"],

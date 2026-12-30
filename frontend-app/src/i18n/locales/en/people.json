@@ -2,8 +2,6 @@
   "linkFile": "Link file",
   "index": {
     "unavailable": "People not available offline",
-    "title": "People",
-    "titleRole": "People — {{role}}",
     "unknownRole": "Unknown role filter.",
     "newPerson": "New Person",
     "search": "Search people…",
@@ -11,16 +9,7 @@
     "person": "Person",
     "empty": "No people yet.",
     "roleEmpty": "No people with the {{role}} role yet. To give a person a role, open a file and choose {{file}} in Details, or open the person and choose {{person}}.",
-    "noMatch": "No people match your search.",
-    "rolePlural": {
-      "author": "Authors",
-      "editor": "Editors",
-      "reviewer": "Reviewers",
-      "translator": "Translators",
-      "introduction": "Introduction writers",
-      "foreword": "Foreword writers",
-      "afterword": "Afterword writers"
-    }
+    "noMatch": "No people match your search."
   },
   "detail": {
     "unavailable": "Person not available offline",
@@ -36,7 +25,6 @@
     "birthDate": "Birth date",
     "deathDate": "Date of death",
     "datePlaceholder": "dd/mm/yyyy or yyyy",
-    "portrait": "Portrait",
     "portraitUrl": "Portrait image URL",
     "references": "References",
     "wikipedia": "Wikipedia",
@@ -57,7 +45,7 @@
     "linkedFiles": "Linked files",
     "editRelationships": "Edit relationships",
     "noWorks": "This person is not linked to any files.",
-    "unlink": "Remove link to {{title}} ({{role}})",
+    "unlink": "Unlink {{title}} ({{role}})",
     "lastNameRequired": "Last name is required.",
     "birthInvalid": "Enter a valid birth date.",
     "deathInvalid": "Enter a valid date of death.",
@@ -67,6 +55,24 @@
     "died": "Died {{date}}",
     "groupsNotSaved_one": "The profile was saved, but {{count}} group change was not. Open that group once while PRKS is connected, then try again.",
     "groupsNotSaved_other": "The profile was saved, but {{count}} group changes were not. Open those groups once while PRKS is connected, then try again."
+  },
+  "portrait": {
+    "add": "Add portrait",
+    "dropOrPaste": "Drop or paste portrait",
+    "choose": "Choose picture",
+    "replace": "Replace",
+    "useUrl": "Use image URL…",
+    "addLabel": "Choose a portrait. You can also drop or paste a picture.",
+    "replaceLabel": "Choose another portrait. You can also drop or paste a picture.",
+    "removeLabel": "Remove portrait",
+    "offline": "A portrait needs a connection to PRKS.",
+    "offlineShort": "Portrait needs a connection",
+    "wrongType": "Use a JPEG, PNG, WebP or GIF picture.",
+    "tooLarge": "The picture is larger than 8 MB.",
+    "unreadable": "This picture cannot be read. Use another one.",
+    "notSent": "PRKS does not have this person yet. Try again when the person is synced.",
+    "failed": "PRKS did not get the picture. Check the connection and try again.",
+    "newPersonFailed": "{{name}} was created without the portrait. {{reason}}"
   },
   "date": {
     "bc": "{{year}} BC"
@@ -78,6 +84,9 @@
     "notAllowed": "Not allowed",
     "title": "Delete person?",
     "message": "Delete this person permanently?",
+    "mentionsUnknown": "PRKS could not check which notes link to this person. Such links will stop working.",
+    "mentions_one": "{{count}} note links to this person. Its links to the person will stop working.",
+    "mentions_other": "{{count}} notes link to this person. The links will stop working.",
     "confirm": "Delete person",
     "alreadyDeleting": "This person is already being deleted.",
     "failed": "Could not delete this person locally. Please retry.",

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t, type PlainMessageKey } from '../../i18n'
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
@@ -8,6 +8,7 @@ import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import SettingsSwitch from './SettingsSwitch.vue'
 import LanguagePicker from './LanguagePicker.vue'
 import AnimationsPicker from './AnimationsPicker.vue'
+import { settingsOpenCount } from './navigation'
 
 /** Whether this session's role may change what the whole Library uses. */
 withDefaults(defineProps<{ owns?: boolean }>(), { owns: true })
@@ -19,6 +20,9 @@ const THEMES = [
 ] as const satisfies readonly { id: string, icon: string, label: PlainMessageKey, title: PlainMessageKey, aria: PlainMessageKey }[]
 
 const theme = ref(window.prksReadStoredTheme?.() ?? 'system')
+// Search or jump changes the theme too.
+watch(settingsOpenCount, () => { theme.value = window.prksReadStoredTheme?.() ?? 'system' })
+const keepsSearches = ref(window.prksActivity?.view().keepSearches ?? true)
 const hints = ref(window.prksGetHintsEnabled?.() ?? true)
 const author = ref(typeof window.__prksAnnotationAuthor === 'string' ? window.__prksAnnotationAuthor : '')
 const authorState = ref<'idle' | 'saving' | 'saved' | 'failed'>('idle')
@@ -32,6 +36,10 @@ let authorTimer = 0
 function commitTheme(next: string): void {
   theme.value = next
   window.prksCommitTheme?.(next)
+}
+
+function toggleKeepsSearches(): void {
+  window.prksActivity?.setKeepSearches(!keepsSearches.value)
 }
 
 function toggleHints(): void {
@@ -103,6 +111,11 @@ function retryAuthor(): void {
   void saveAuthor()
 }
 
+let stopActivity: (() => void) | undefined
+onMounted(() => {
+  stopActivity = window.prksActivity?.subscribe(() => { keepsSearches.value = window.prksActivity?.view().keepSearches ?? true })
+})
+watch(settingsOpenCount, () => { void window.prksActivity?.refresh() })
 onMounted(async () => {
   window.addEventListener('prks:app-settings-read', onSettingsRead)
   try {
@@ -120,6 +133,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  stopActivity?.()
   window.removeEventListener('prks:app-settings-read', onSettingsRead)
   window.clearTimeout(authorTimer)
 })
@@ -178,6 +192,20 @@ onBeforeUnmount(() => {
       </template>
     </div>
     <p id="prks-author-hint" class="prks-settings-hint">{{ t(owns ? 'settings.general.author.hint' : 'settings.scope.ownerChanges') }}</p>
+  </section>
+  <section class="prks-settings-section" aria-labelledby="prks-settings-searches-heading">
+    <PrksSectionHeader id="prks-settings-searches-heading">
+      {{ t('settings.general.searches.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.yourAccount') }}</span>
+    </PrksSectionHeader>
+    <SettingsSwitch
+      id="prks-setting-keep-searches"
+      icon="clock"
+      :on="keepsSearches"
+      :label="t('settings.general.searches.keep')"
+      labelled-by="prks-lbl-keep-searches"
+      described-by="prks-hint-keep-searches"
+      @click="toggleKeepsSearches"
+    >{{ t('settings.general.searches.hint') }}</SettingsSwitch>
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-help-heading">
     <PrksSectionHeader id="prks-settings-help-heading">

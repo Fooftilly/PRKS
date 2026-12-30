@@ -346,7 +346,6 @@ class OfflinePersonEditTests(unittest.TestCase):
         o._open_work_from_home(page, WORK_A_TITLE)
         o._open_details_drawer_if_tiled(page)
         page.wait_for_selector('.work-detail')
-        page.evaluate("() => { void prksSetWorkDetailsMode('people'); }")
         # The linked-people chips live in the details panel, not the main
         # content area -- the Work route's content is the document itself.
         page.wait_for_function(
@@ -411,8 +410,7 @@ class OfflinePersonEditTests(unittest.TestCase):
     def create_person(self, page, first, last):
         page.evaluate("() => { void openModal('person-modal'); }")
         page.locator('#person-modal:not(.hidden)').wait_for()
-        page.locator('#person-fname').fill(first)
-        page.locator('#person-lname').fill(last)
+        page.locator('#person-name').fill(last + ', ' + first)
         page.locator('#save-person-btn').click()
         wait_for_async(
             page,
@@ -494,7 +492,6 @@ class OfflinePersonEditTests(unittest.TestCase):
             with profile_e2e_phase("person_edit_link_panel"):
                 o._open_details_drawer_if_tiled(page)
                 page.wait_for_selector('.work-detail')
-                page.evaluate("() => { void prksSetWorkDetailsMode('people'); }")
                 page.wait_for_function(
                     "() => { const b = document.querySelector('.work-link-person-btn');"
                     "        return !!b && !b.disabled; }")

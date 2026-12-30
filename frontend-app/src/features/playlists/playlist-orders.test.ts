@@ -44,7 +44,6 @@ type W = Record<string, unknown> & {
   prksMountTabContext: (tabId: string, host: HTMLElement) => void
   prksGetTabContext: (tabId: string) => Ctx
   prksDestroyAllTabContexts: () => void
-  prksBindPlaylistSummaryEditBtn: () => void
   prksTabContextOwnsEntityRoute: (ctx: Ctx, generation: number, type: string, id: string, route: string) => boolean
   prksTabLeave: { assessOwner: (ctx: Ctx, destination: string | null) => Promise<{ status?: string } | null | undefined> }
 }
@@ -233,10 +232,10 @@ type EventName =
 const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; run: (w: World) => Promise<void> | void }> = {
   'open-edit': {
     column: 'dirty',
-    // The panel's Edit; a stale mark sends it through a reread instead.
+    // Edit; a stale mark sends it through a reread instead.
     when: (w) => !w.editing && !formOpen() && !ctx.ui.playlistStale,
     run: (w) => {
-      ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
+      ctx.root.ownerDocument.getElementById('prks-playlist-toggle-edit')!.click()
       w.editing = true
       w.baseline = { ...w.painted }
       w.pin = {}
@@ -273,7 +272,7 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
     run: (w) => {
       const before = confirms
       w.pressed = { ...w.typed }
-      ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
+      ctx.root.ownerDocument.getElementById('prks-playlist-toggle-edit')!.click()
       expect(confirms - before).toBe(0)
       if (dirty(w)) w.submitted = { ...w.typed }
       else w.editing = false
@@ -445,18 +444,17 @@ async function runOrder(next: (w: World, step: number) => EventName | null): Pro
   return w
 }
 
-/** A new page: a new TabContext opens the Playlist route from the server and the panel holds Edit. */
+/** A new page: a new TabContext opens the Playlist route from the server. */
 async function openPage() {
   resetRouteSurfaceForTests()
   win.prksDestroyAllTabContexts()
   reads = []
-  document.body.innerHTML = '<div id="host"></div><div id="panel-content"><button type="button" id="prks-playlist-edit-btn">Edit</button></div>'
+  document.body.innerHTML = '<div id="host"></div>'
   win.prksMountTabContext('tab-1', document.getElementById('host')!)
   ctx = win.prksGetTabContext('tab-1')
   ctx.beginRoute({ name: 'playlist-detail', params: { playlistId: ID } })
   ctx.ui.playlistEditing = false
   renderPlaylistDetail(ctx, serverPlaylist(), ctx.root)
-  win.prksBindPlaylistSummaryEditBtn()
   await flush()
 }
 
@@ -564,7 +562,7 @@ describe('Playlist form sequences', () => {
       new Promise((resolve, reject) => { held = { resolve, reject } }).then(() => pinFromServer(id, shownFields))
     try {
       await openPage()
-      ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
+      ctx.root.ownerDocument.getElementById('prks-playlist-toggle-edit')!.click()
       await flush()
       control('title')!.value = 'Course kept'
       control('title')!.dispatchEvent(new Event('input'))
@@ -605,11 +603,11 @@ describe('Playlist form sequences', () => {
     expect(heading()).toBe('')
   })
 
-  // Neither Done action may abandon the accepted save.
-  it.each(['prks-playlist-edit-btn', 'prks-playlist-toggle-edit'])('queues and shows a pending Save after Done via %s', async (id) => {
+  // Done may not abandon the accepted save.
+  it('queues and shows a pending Save after Done', async () => {
     const held = await saveWithHeldPin()
     const before = confirms
-    ctx.root.ownerDocument.getElementById(id)!.click()
+    ctx.root.ownerDocument.getElementById('prks-playlist-toggle-edit')!.click()
     await flush()
     expect(confirms - before).toBe(0)
     expect(formOpen()).toBe(false)
@@ -653,7 +651,7 @@ describe('Playlist form sequences', () => {
   // A new edit session judges its own draft: an older session's pressed Save does not make it clean.
   it('asks about a reopened form that types what an older pressed Save sends', async () => {
     const held = await saveWithHeldPin()
-    const edit = ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!
+    const edit = ctx.root.ownerDocument.getElementById('prks-playlist-toggle-edit')!
     edit.click()
     await flush()
     edit.click()
@@ -677,7 +675,7 @@ describe('Playlist form sequences', () => {
     // The abandoned Save can no longer write: reload and tab close MUST NOT warn about it.
     expect(unloadWarns()).toBe(false)
     // A later session's Cancel MUST NOT revive the cancelled Save.
-    ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
+    ctx.root.ownerDocument.getElementById('prks-playlist-toggle-edit')!.click()
     await flush()
     expect(formOpen()).toBe(true)
     ctx.root.querySelector<HTMLButtonElement>('#prks-playlist-edit-cancel')!.click()

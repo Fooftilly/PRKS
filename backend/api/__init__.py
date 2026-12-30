@@ -14,6 +14,7 @@ first run's setup), so they declare no routes here.
 # No ``from __future__ import annotations`` here: it would shadow the
 # ``annotations`` family module.
 from backend.api import (
+    activity,
     annotations,
     arguments,
     citation_styles,
@@ -26,11 +27,13 @@ from backend.api import (
     maintenance,
     members,
     page_labels,
+    reading_places,
     passages,
     pdfs,
     person_groups,
     persons,
     playlists,
+    notes,
     positions,
     processing,
     projects,
@@ -62,6 +65,8 @@ ROUTES: tuple[Route, ...] = (
     *pdfs.ROUTES,
     *annotations.ROUTES,
     *page_labels.ROUTES,
+    *reading_places.ROUTES,
+    *activity.ROUTES,
     *work_roles.ROUTES,
     *tags.ROUTES,
     *folders.ROUTES,
@@ -72,6 +77,7 @@ ROUTES: tuple[Route, ...] = (
     *concepts.ROUTES,
     *arguments.ROUTES,
     *positions.ROUTES,
+    *notes.ROUTES,
     *projects.ROUTES,
     *passages.ROUTES,
     *research_graph.ROUTES,

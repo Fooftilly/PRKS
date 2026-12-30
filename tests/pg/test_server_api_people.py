@@ -22,7 +22,7 @@ import os
 import shutil
 import tempfile
 from io import BytesIO
-from typing import Any
+from typing import Any, Optional
 from unittest import mock
 from urllib.parse import quote
 
@@ -190,6 +190,156 @@ class PortraitTests(ServerApiTestCase):
         self.assertEqual((served.status, served.raw), (200, self.portrait.body))
         self.assertEqual(self.catalogued(person_id)["portrait_sha256"],
                          hashlib.sha256(self.portrait.body).hexdigest())
+
+    # -- a picture of the user's own ------------------------------------------------
+
+    def portrait_path(self, person_id: str, base: Optional[int] = None) -> str:
+        """The portrait route, from the revision the server has unless ``base`` is given."""
+        if base is None:
+            base = self.ok(self.get(f"/api/persons/{quote(person_id)}"))["field_revisions"]["image_url"]
+        return f"/api/persons/{quote(person_id)}/portrait?base_revision={base}"
+
+    def upload(self, person_id: str, picture: bytes, base: Optional[int] = None) -> Any:
+        return self.send("PUT", self.portrait_path(person_id, base), picture)
+
+    def test_an_uploaded_picture_is_kept_as_a_small_copy_without_metadata(self) -> None:
+        from PIL import Image
+
+        person_id = self.person("Uploaded", "Portrait", "")
+        source = BytesIO()
+        exif = Image.Exif()
+        exif[0x010E] = "where it was taken"
+        Image.new("RGB", (1600, 800), (10, 90, 160)).save(source, "JPEG", exif=exif)
+        stored = self.ok(self.call("PUT", self.portrait_path(person_id), body=source.getvalue(),
+                                   cookies=self.cookies, epoch=self.library_epoch(),
+                                   content_type="image/jpeg"))
+        served = self.image(person_id)
+        self.assertEqual((served.status, served.raw[8:12]), (200, b"WEBP"))
+        with Image.open(BytesIO(served.raw)) as picture:
+            self.assertEqual((picture.size, dict(picture.getexif())), ((512, 256), {}))
+        self.assertEqual(stored["portrait"], hashlib.sha256(served.raw).hexdigest()[:16])
+        self.assertEqual(self.ok(self.get(f"/api/persons/{quote(person_id)}"))["portrait"], stored["portrait"])
+
+    def test_an_upload_and_an_image_url_replace_each_other(self) -> None:
+        person_id = self.person("Either", "Portrait", "https://example.invalid/p.jpg")
+        path = f"/api/persons/{quote(person_id)}"
+        with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait):
+            self.assertEqual(self.image(person_id).raw, self.portrait.body)
+        before = self.ok(self.get(path))["field_revisions"]["image_url"]
+        self.assertEqual(self.ok(self.upload(person_id, portrait_png((1, 2, 3))))["image_url"], "")
+        now = self.ok(self.get(path))
+        self.assertEqual((now["image_url"], now["field_revisions"]["image_url"]), ("", before + 1))
+        with mock.patch("backend.api.persons.fetch_and_prepare", side_effect=AssertionError("must use the object")):
+            uploaded = self.image(person_id).raw
+        self.assertNotEqual(uploaded, self.portrait.body)
+        self.ok(self.send("PATCH", path, {"about": "The picture stays", "image_url": ""}))
+        self.assertEqual(self.image(person_id).raw, uploaded)
+        # A second upload moves the revision too, so a URL queued before it is a conflict.
+        self.ok(self.upload(person_id, portrait_png((3, 2, 1))))
+        self.assertEqual(self.ok(self.get(path))["field_revisions"]["image_url"], before + 2)
+        self.ok(self.send("PATCH", path, {"image_url": "https://example.invalid/q.jpg"}))
+        self.assertIsNone(self.ok(self.get(path))["portrait"])
+
+    def test_removing_takes_only_an_uploaded_picture_away(self) -> None:
+        linked = self.person("Linked", "Portrait", "https://example.invalid/p.jpg")
+        with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait):
+            self.image(linked)
+        kept = self.ok(self.send("DELETE", self.portrait_path(linked)))
+        self.assertEqual((kept["image_url"], bool(kept["portrait"])), ("https://example.invalid/p.jpg", True))
+        own = self.person("Own", "Portrait", "")
+        self.ok(self.upload(own, portrait_png()))
+        for _again in range(2):
+            self.assertIsNone(self.ok(self.send("DELETE", self.portrait_path(own)))["portrait"])
+        self.assertEqual(self.image(own).status, 404)
+
+    def test_a_change_from_an_older_revision_does_not_replace_a_newer_portrait(self) -> None:
+        person_id, others = self.person("Two", "Editors", ""), self.people_files()
+        path = f"/api/persons/{quote(person_id)}"
+        seen = self.ok(self.get(path))["field_revisions"]["image_url"]
+        newer = self.ok(self.upload(person_id, portrait_png((1, 2, 3)), seen))
+        kept = self.image(person_id).raw
+
+        for method, picture in (("PUT", portrait_png((200, 9, 9))), ("DELETE", b"")):
+            with self.subTest(method=method):
+                res = self.send(method, self.portrait_path(person_id, seen), picture)
+                self.assertEqual(self.refused(res, 409)["code"], "REVISION_CONFLICT")
+        self.assertEqual(self.image(person_id).raw, kept)
+
+        # A request sent again after its answer was lost changes nothing and is no conflict.
+        self.assertEqual(self.ok(self.upload(person_id, portrait_png((1, 2, 3)), seen)), newer)
+        given_up = {row["name"] for row in self.sql("SELECT name FROM prks.object_cleanup_claims")}
+        self.assertGreaterEqual(len(given_up), 2)
+        self.assertEqual([name for name in self.people_files() if name not in given_up and name not in others],
+                         [self.catalogued(person_id)["portrait_locator"]])
+        base = newer["image_url_revision"]
+        self.assertEqual(base, self.ok(self.get(path))["field_revisions"]["image_url"])
+        for _again in range(2):
+            gone = self.ok(self.send("DELETE", self.portrait_path(person_id, base)))
+            self.assertEqual((gone["portrait"], gone["image_url_revision"]), (None, base + 1))
+
+        # An image URL set meanwhile is newer than the picture too.
+        self.ok(self.send("PATCH", path, {"image_url": "https://example.invalid/p.jpg"}))
+        self.refused(self.upload(person_id, portrait_png(), base + 1), 409)
+        self.refused(self.send("DELETE", self.portrait_path(person_id, base + 1)), 409)
+        self.assertEqual(self.ok(self.get(path))["image_url"], "https://example.invalid/p.jpg")
+
+    def test_a_portrait_change_names_the_revision_it_is_based_on(self) -> None:
+        person_id = self.person("No", "Base", "")
+        path = f"/api/persons/{quote(person_id)}/portrait"
+        for query in ("", "?base_revision=", "?base_revision=-1", "?base_revision=0&base_revision=0"):
+            for method in ("PUT", "DELETE"):
+                with self.subTest(query=query, method=method):
+                    self.assertEqual(self.refused(self.send(method, path + query, portrait_png()), 400)["code"],
+                                     "invalid_request")
+        self.assertIsNone(self.ok(self.get(f"/api/persons/{quote(person_id)}"))["portrait"])
+
+    def test_what_is_no_picture_changes_nothing(self) -> None:
+        person_id = self.person("Refused", "Portrait", "")
+        self.ok(self.upload(person_id, portrait_png()))
+        kept, files = self.image(person_id).raw, self.people_files()
+        path = self.portrait_path(person_id)
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
+        refusals = (
+            (portrait_png()[:60], "image/png", 422, "PORTRAIT_UNREADABLE"),
+            (svg, "image/png", 422, "PORTRAIT_UNREADABLE"),
+            (svg, "image/svg+xml", 415, "unsupported_media_type"),
+            (portrait_png(), "image/png", 413, "PORTRAIT_TOO_LARGE"),
+        )
+        for picture, media, status, code in refusals:
+            limit = 10 if code == "PORTRAIT_TOO_LARGE" else 8 * 1024 * 1024
+            with self.subTest(code=code, media=media), \
+                    mock.patch("backend.api.persons.PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES", limit):
+                res = self.call("PUT", path, body=picture, cookies=self.cookies, epoch=self.library_epoch(),
+                                content_type=media)
+                self.assertEqual(self.refused(res, status)["code"], code)
+        self.assertEqual((self.image(person_id).raw, self.people_files()), (kept, files))
+
+    def test_a_reader_and_an_unknown_person_store_nothing(self) -> None:
+        person_id = self.person("Read", "Only", "")
+        self.user("Reader", library=self.lib, role="reader")
+        cookies = self.session_cookie("Reader")
+        files = self.people_files()
+        for method in ("PUT", "DELETE"):
+            with self.subTest(method=method):
+                res = self.call(method, self.portrait_path(person_id), body=portrait_png(),
+                                cookies=cookies, epoch=self.library_epoch())
+                self.assertEqual(res.status, 403)
+                self.assertEqual(self.send(method, self.portrait_path("P-GONE", 0), portrait_png()).status, 404)
+        self.assertEqual(self.people_files(), files)
+
+    def test_an_uploaded_picture_is_backed_up_and_restored(self) -> None:
+        person_id = self.person("Kept", "Portrait", "")
+        self.ok(self.upload(person_id, portrait_png((9, 200, 9))))
+        kept = self.image(person_id).raw
+        out = tempfile.mkdtemp(prefix="prks-pg-portrait-backup-")
+        self.addCleanup(shutil.rmtree, out, True)
+        objects = LocalFilesystemStorage.for_config(require(self.storage))
+        archive = backup.write_backup(self.db.config.conninfo, objects, self.lib, out,
+                                      prks_version="0.8.0-test", originator=None).path
+        self.ok(self.upload(person_id, portrait_png((200, 9, 9))))
+        restore.restore_library(self.db.config.conninfo, objects, archive, self.lib,
+                                owner_user_id=self.owner, staging_dir=out)
+        self.assertEqual(self.image(person_id).raw, kept)
 
     def test_a_portrait_is_served_and_stays_served_when_the_remote_fails(self) -> None:
         with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait):

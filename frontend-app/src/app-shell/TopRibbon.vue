@@ -328,7 +328,7 @@ function toggleDetails(): void {
     <PrksIconButton
       id="prks-mobile-details-btn"
       variant="ghost"
-      :label="t('shell.ribbon.openDetails')"
+      :label="t('shell.ribbon.detailsPanel')"
       :title="t('shell.ribbon.details')"
       aria-controls="right-panel"
       :aria-expanded="chrome.detailsOpen ? 'true' : 'false'"

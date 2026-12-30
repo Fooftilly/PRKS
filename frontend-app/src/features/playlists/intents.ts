@@ -301,10 +301,16 @@ export function browserPlaylistIntents(
           pinned = typeof pinNow === 'function' ? await pinNow(playlistId, { ...baseline }).catch(() => null) : null
           if (!accepted()) return { ok: true, message: '' }
         }
+        const readGone = window.prksPlaylistGone
+        const gone = readGone ? await readGone(playlistId).catch(() => false) : false
+        if (!accepted()) return { ok: true, message: '' }
+        if (gone) {
+          // Cancel reads the playlist again and finds that it is gone.
+          if (sessionCurrent() && owner.ui) owner.ui.playlistStale = playlistId
+          return refused(t('localSave.playlist.gone'), 'conflict')
+        }
         if (!pinned) {
-          return refused(
-            'This playlist cannot be changed offline yet. Open it once while connected to PRKS so its synchronization state is prepared.',
-          )
+          return refused(t('localSave.playlist.notPrepared'))
         }
         const edits = pinnedEdits({ ...baseline }, { ...draft }, pinned)
         if (edits.unknown.length) {

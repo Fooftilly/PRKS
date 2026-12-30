@@ -41,9 +41,9 @@ type ReadyApi = {
     readTextUnder: (pageIndex: number, rects: readonly number[][]) => Promise<string>;
     getDocumentId: () => string | null;
     isSelecting: () => boolean;
-    openSearch: () => void;
+    openSearch: (options?: { focus?: boolean }) => void;
     closeSearch: () => void;
-    commitSearch: (query: string, epoch: number) => void;
+    commitSearch: (query: string, epoch: number, options?: { fromStart?: boolean }) => void;
     clearSearchMatches: () => void;
     searchNext: () => number;
     searchPrevious: () => number;
@@ -51,7 +51,7 @@ type ReadyApi = {
 };
 
 type SearchChrome = {
-    open: () => void;
+    open: (focus: boolean) => void;
     close: () => void;
     focus: () => void;
     /** Display-only. Must not emit another query intent. */
@@ -64,6 +64,8 @@ type SearchChrome = {
 
 export class ViewerController {
     readonly ready: Promise<void>;
+    /** What unlocked the document, for a second copy of its bytes. It never leaves this object. */
+    password: string | undefined;
     private resolveReady!: () => void;
     private annotationLoad: { status: 'loading' | 'ready' } | { status: 'failed'; error: Error } = { status: 'loading' };
     private annotationWaiters: { resolve: () => void; reject: (error: Error) => void }[] = [];
@@ -71,6 +73,8 @@ export class ViewerController {
     private api: ReadyApi | null = null;
     private annotationListeners = new Set<(event: PrksAnnotationEvent) => void>();
     private commentListeners = new Set<(places: PrksCommentPlaces) => void>();
+    /** The annotation whose comment is being written, or ''. */
+    writtenComment = '';
     private startComments: ((tell: (places: PrksCommentPlaces) => void) => () => void) | null = null;
     private stopComments: (() => void) | null = null;
     private destroyed = false;
@@ -259,8 +263,8 @@ export class ViewerController {
         this.outlineChrome = chrome;
     }
 
-    presentSearch() {
-        this.searchChrome.open();
+    presentSearch(focus = true) {
+        this.searchChrome.open(focus);
         this.outlineChrome.onSearchPresented();
     }
 
@@ -440,24 +444,29 @@ export class ViewerController {
                     if (this.commentListeners.delete(callback)) this.followComments();
                 };
             },
+            writeComment: (id) => {
+                if (this.destroyed || this.writtenComment === id) return;
+                this.writtenComment = id;
+                this.followComments();
+            },
             scrollBy: (dx, dy) => need().scrollBy(dx, dy),
             onAnnotationEvent: (callback) => this.onAnnotation(callback),
             saveCopy: () => need().saveCopy(),
             readTextUnder: (pageIndex, rects) => need().readTextUnder(pageIndex, rects),
             getDocumentId: () => (this.api ? this.api.getDocumentId() : null),
             isSelecting: () => (this.api ? this.api.isSelecting() : false),
-            openSearch: () => {
+            openSearch: (options) => {
                 if (this.destroyed || !this.api) return;
-                this.api.openSearch();
+                this.api.openSearch(options);
             },
             closeSearch: () => {
                 if (this.destroyed || !this.api) return;
                 this.api.closeSearch();
             },
-            commitSearch: (query, epoch) => {
+            commitSearch: (query, epoch, options) => {
                 if (this.destroyed || !this.api) return;
                 this.showSearchQuery(query);
-                this.api.commitSearch(query, epoch);
+                this.api.commitSearch(query, epoch, options);
             },
             clearSearchMatches: () => {
                 if (this.destroyed || !this.api) return;

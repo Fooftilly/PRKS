@@ -162,7 +162,7 @@ async function openedOnAThenOwnerChangesBeforeSave() {
 }
 
 /* A read here would race the acknowledgement and could bring back the list without the new link. */
-async function savedLinkShowsThePeoplePanelFromTheOpenFile() {
+async function savedLinkKeepsThePanelOfTheOpenFile() {
     writes.length = 0;
     resetModal();
     focus('main');
@@ -171,9 +171,11 @@ async function savedLinkShowsThePeoplePanelFromTheOpenFile() {
     ownPanel(main);
     openModal('role-modal');
     fillRole('person-1', 'work-a');
+    panel().innerHTML = '<button id="opener"></button>';
+    const opener = document.getElementById('opener');
     const result = await saveClick();
     assert('the link is saved', result.code === 'saved' && writes.length === 1, 'code=' + result.code);
-    assert('the panel shows People', main.ui.workDetailsMode === 'people', 'mode=' + main.ui.workDetailsMode);
+    assert('the panel keeps the button that opened the window', panel().contains(opener));
     prksDestroyAllTabContexts();
 }
 
@@ -186,7 +188,6 @@ async function everyRoleActionNamesTheRefusedPerson() {
     };
     global.prksAlertMessage = async function (message) { messages.push(String(message)); };
     global.prksPromptTextDialog = async function () { return 'Pen Name'; };
-    global.prksConfirmDestructive = async function () { return true; };
     resetModal();
     focus('main');
     const main = prksMountTabContext('main', document.getElementById('main-host'));
@@ -195,13 +196,9 @@ async function everyRoleActionNamesTheRefusedPerson() {
     openModal('role-modal');
     fillRole('person-1', 'work-a');
     assert('a new link to a refused person has its own code', (await saveClick()).code === 'dependency-failed');
-    for (const [action, button] of [[prksEditRoleCreditOnWork, 'credit-btn'], [prksRemoveWorkRoleLink, 'unlink-btn']]) {
-        const el = document.getElementById(button);
-        el.setAttribute('data-work-id', 'work-a');
-        el.setAttribute('data-person-id', 'person-1');
-        el.setAttribute('data-role-type', 'Author');
-        await action(el);
-    }
+    const link = { workId: 'work-a', personId: 'person-1', roleType: 'Author' };
+    await prksEditRoleCreditOnWork(link);
+    await prksRemoveWorkRoleLink(link);
     document.getElementById('meta-role-person-id').value = 'person-1';
     document.getElementById('meta-role-type').value = 'Author';
     await addRoleToWorkFromMetaEditor('work-a');
@@ -211,7 +208,6 @@ async function everyRoleActionNamesTheRefusedPerson() {
     global.prksSync.store.saveWorkPersonRole = save;
     global.prksAlertMessage = async function () {};
     global.prksPromptTextDialog = async function () { return null; };
-    global.prksConfirmDestructive = async function () { return false; };
     prksDestroyAllTabContexts();
 }
 
@@ -277,7 +273,7 @@ async function focusMoveLeavesSecondaryMode() {
     prksDestroyAllTabContexts();
 }
 
-async function staleCreditAndUnlinkDoNotSave() {
+async function staleCreditDoesNotSave() {
     let durable = 0;
     const real = global.prksSaveWorkPersonRoleDurably;
     global.prksSaveWorkPersonRoleDurably = async function () {
@@ -288,37 +284,16 @@ async function staleCreditAndUnlinkDoNotSave() {
     const main = prksMountTabContext('main', document.getElementById('main-host'));
     showWork(main, 'work-a');
     ownPanel(main);
-    const credit = document.getElementById('credit-btn');
-    credit.setAttribute('data-work-id', 'work-a');
-    credit.setAttribute('data-person-id', 'person-1');
-    credit.setAttribute('data-role-type', 'Author');
-    credit.setAttribute('data-canonical-name', 'Jane Doe');
-    credit.setAttribute('data-display-name', 'Jane');
     global.prksPromptTextDialog = async function () {
         main.beginRoute({ name: 'work', params: { workId: 'work-b' } });
         showWork(main, 'work-b');
         ownPanel(main);
         return 'Pen Name';
     };
-    await prksEditRoleCreditOnWork(credit);
+    await prksEditRoleCreditOnWork({ workId: 'work-a', personId: 'person-1', roleType: 'Author',
+        canonicalName: 'Jane Doe', displayName: 'Jane' });
     assert('a stale credit prompt does not save', durable === 0, 'calls=' + durable);
-
-    showWork(main, 'work-a');
-    ownPanel(main);
-    const unlink = document.getElementById('unlink-btn');
-    unlink.setAttribute('data-work-id', 'work-a');
-    unlink.setAttribute('data-person-id', 'person-1');
-    unlink.setAttribute('data-role-type', 'Author');
-    global.prksConfirmDestructive = async function () {
-        main.beginRoute({ name: 'work', params: { workId: 'work-b' } });
-        showWork(main, 'work-b');
-        ownPanel(main);
-        return true;
-    };
-    await prksRemoveWorkRoleLink(unlink);
-    assert('a stale unlink confirmation does not save', durable === 0, 'calls=' + durable);
     global.prksSaveWorkPersonRoleDurably = real;
-    global.prksConfirmDestructive = async function () { return false; };
     prksDestroyAllTabContexts();
 }
 
@@ -332,18 +307,13 @@ async function personUnlinkDuringBaseReadDoesNotSave() {
     main.route = route;
     main.lastResolvedRoute = route;
     ownPanel(main);
-    const unlink = document.getElementById('unlink-btn');
-    unlink.setAttribute('data-work-id', 'work-a');
-    unlink.setAttribute('data-person-id', 'person-1');
-    unlink.setAttribute('data-role-type', 'Author');
-    global.prksConfirmDestructive = async function () { return true; };
     global.prksAlertMessage = async function (message) {
         messages.push(String(message || ''));
     };
     let release;
     readStarted = 0;
     readGate = new Promise(function (resolve) { release = resolve; });
-    const pending = prksRemoveWorkRoleLink(unlink);
+    const pending = prksRemoveWorkRoleLink({ workId: 'work-a', personId: 'person-1', roleType: 'Author' });
     await until(function () { return readStarted >= 1; });
     main.beginRoute({ name: 'person', params: { personId: 'person-2' } });
     const replaced = { name: 'person', params: { personId: 'person-2' } };
@@ -357,7 +327,6 @@ async function personUnlinkDuringBaseReadDoesNotSave() {
     assert('a replaced Person owner does not unlink after the base read',
         writes.length === 0 && messages.length === 0,
         'writes=' + writes.length + ' alerts=' + messages.join(' | '));
-    global.prksConfirmDestructive = async function () { return false; };
     global.prksAlertMessage = async function () {};
     prksDestroyAllTabContexts();
 }
@@ -510,28 +479,49 @@ function ownedReadPublishesEffectiveRoles() {
     prksDestroyAllTabContexts();
 }
 
-async function tagsModeUpdatesClassicHost() {
+/* Another role is a new link and the end of the old one, with one Undo for both. */
+async function anotherRoleKeepsTheCreditAndOffersOneUndo() {
+    const real = global.prksSync.store.saveWorkPersonRole;
+    const shown = [];
+    const alerts = [];
+    let refused = 0;
+    global.prksShowChange = function (change) { shown.push(change); };
+    global.prksAlertMessage = async function (message) { alerts.push(String(message)); };
+    global.prksSync.store.saveWorkPersonRole = async function (workId, change, base, context, person, after) {
+        if (refused && change.state === null) throw new Error('refused');
+        writes.push([workId, change.person_id, change.role_type, change.state, after]);
+        return { op_id: 'op-' + writes.length };
+    };
     focus('main');
     const main = prksMountTabContext('main', document.getElementById('main-host'));
-    showWork(main, 'work-a', [{
-        id: 'person-1', role_type: 'Author', credit_name: '',
-        first_name: 'Ada', last_name: 'Lovelace', order_index: 0,
-    }]);
-    main.ui.workDetailsMode = 'tags';
-    ownPanel(main);
-    const node = panel();
-    node.innerHTML = '<div class="work-linked-persons-by-role">OLD</div>';
-    prksMountWorkRoleEditor(main, 'work-a', { editable: false });
-    let html = 'OLD';
-    for (let i = 0; i < 50; i += 1) {
-        const host = node.querySelector('.work-linked-persons-by-role');
-        html = host ? host.innerHTML : '';
-        if (html && html !== 'OLD') break;
-        await new Promise(function (resolve) { setTimeout(resolve, 10); });
+    const ada = { id: 'person-1', role_type: 'Author', credit_name: 'A. Lovelace',
+        first_name: 'Ada', last_name: 'Lovelace', order_index: 0 };
+    const link = { workId: 'work-a', personId: 'person-1', roleType: 'Author' };
+    try {
+        for (refused of [0, 1]) {
+            writes.length = shown.length = alerts.length = 0;
+            showWork(main, 'work-a', [ada]);
+            ownPanel(main);
+            await prksChangeWorkPersonRole(link, 'Editor');
+            const wanted = [['work-a', 'person-1', 'Editor', 'A. Lovelace', null],
+                ['work-a', 'person-1', 'Author', null, 'op-1']];
+            assert('the new role takes the name on the file, then the old one goes (' + refused + ')',
+                JSON.stringify(writes) === JSON.stringify(refused ? wanted.slice(0, 1) : wanted), JSON.stringify(writes));
+            assert('one message offers Undo for what was saved (' + refused + ')',
+                shown.length === 1 && shown[0].steps.length === 2 - refused, JSON.stringify(shown));
+            assert('a half change says so (' + refused + ')', alerts.length === refused, alerts.join());
+        }
+        refused = 0;
+        writes.length = 0;
+        showWork(main, 'work-a', [ada, Object.assign({}, ada, { role_type: 'Editor' })]);
+        await prksChangeWorkPersonRole(link, 'Editor');
+        assert('a role the person has already changes nothing', writes.length === 0, JSON.stringify(writes));
+    } finally {
+        global.prksSync.store.saveWorkPersonRole = real;
+        global.prksAlertMessage = async function () {};
+        delete global.prksShowChange;
+        prksDestroyAllTabContexts();
     }
-    assert('tags mode still rewrites the classic people host',
-        html !== 'OLD' && html.indexOf('Ada') !== -1, html.slice(0, 180));
-    prksDestroyAllTabContexts();
 }
 
 /* An unproven role ACK's corrective read lands with no later sync event:
@@ -547,11 +537,8 @@ async function correctedRolesRepaintMountedPanel() {
     try {
         const main = prksMountTabContext('main', document.getElementById('main-host'));
         showWork(main, 'work-a', [ada]);
-        main.ui.workDetailsMode = 'tags';
         ownPanel(main);
-        const node = panel();
-        node.innerHTML = '<div class="work-linked-persons-by-role">OLD</div>';
-        prksMountWorkRoleEditor(main, 'work-a', { editable: false });
+        prksMountWorkRoleEditor(main, 'work-a');
         const state = main.getResource('workRoleEditor');
         await state.preparing;
         const answers = [];
@@ -564,8 +551,8 @@ async function correctedRolesRepaintMountedPanel() {
             fn({ acknowledged: ack, operation: 'ADD_WORK_PERSON_ROLE', op: null });
         });
         const shown = function () {
-            const host = node.querySelector('.work-linked-persons-by-role');
-            return host ? host.innerHTML : '';
+            const request = panel().__prksWorkPanelReadRequest;
+            return request ? JSON.stringify(request.effectiveWork.roles) : '';
         };
         await until(function () { return shown().indexOf('Hopper') !== -1; });
         for (let i = 0; i < 30; i += 1) {
@@ -603,9 +590,8 @@ async function roleCorrectionKeepsItsReadBesideTagCorrection() {
     try {
         const main = prksMountTabContext('main', document.getElementById('main-host'));
         showWork(main, 'work-a', [ada]);
-        main.ui.workDetailsMode = 'tags';
         ownPanel(main);
-        prksMountWorkRoleEditor(main, 'work-a', { editable: false });
+        prksMountWorkRoleEditor(main, 'work-a');
         const state = main.getResource('workRoleEditor');
         await state.preparing;
         const answers = [];
@@ -655,14 +641,14 @@ void (async function () {
         await openedOnAThenOwnerChangesBeforeSave();
         await differentTargetChangesDuringBaseRead();
         await focusMoveLeavesSecondaryMode();
-        await staleCreditAndUnlinkDoNotSave();
+        await staleCreditDoesNotSave();
         await personUnlinkDuringBaseReadDoesNotSave();
         await olderRoleModalDoesNotSettleNewerOpening();
-        await savedLinkShowsThePeoplePanelFromTheOpenFile();
+        await savedLinkKeepsThePanelOfTheOpenFile();
         await everyRoleActionNamesTheRefusedPerson();
         await mountedSaveRefusesReplacedOwner();
         ownedReadPublishesEffectiveRoles();
-        await tagsModeUpdatesClassicHost();
+        await anotherRoleKeepsTheCreditAndOffersOneUndo();
         await correctedRolesRepaintMountedPanel();
         await roleCorrectionKeepsItsReadBesideTagCorrection();
     } catch (error) {

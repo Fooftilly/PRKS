@@ -53,7 +53,7 @@ places they hold in the Project's list.
 ### Links
 
 A link refers to exactly one record by id: a Work, a Person, a Concept, a
-Position, an Argument or Stance, a Passage, or a question (in any Project).
+Position, an Argument or Stance, a Passage, a Note, or a question (in any Project).
 A link never holds a copy of the record. The detail read shows the record's
 current label.
 
@@ -200,10 +200,11 @@ links, never a record.
   (`prksOfflineWorksBrowseFetch`, `prksOfflinePeopleFetch`). Without a
   connection it lists the records this device holds. A catalog the device
   cannot read lists nothing.
-- Link and evidence buttons open the shared research picker
-  (`prksOpenResearchPicker`) over Works, People, Concepts, Positions, Arguments
+- Link and evidence buttons open the Link records window
+  (`LinkRecordsForm.vue`) over Works, People, Concepts, Positions, Arguments
   and the Project's own questions. A Project-level link is `related`; an open
-  problem offers Supporting and Contrary.
+  problem offers Supporting and Contrary. The window links the chosen records
+  one after the other and names each one that was refused.
 - Concept, Position, Argument and Person pages and the Work panel show
   "In Research Projects" from `/api/projects/references`, with pending link
   changes applied. Offline the section shows the cached answer. It stays

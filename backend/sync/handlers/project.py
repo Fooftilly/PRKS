@@ -78,4 +78,5 @@ MOVE_LINK = _family(rules.validate_move_link,
                     Isolation.SERIALIZABLE, frozenset({"ENTITY_NOT_FOUND", "INVALID_TARGET", "TARGET_NOT_FOUND",
                                                        "NOT_A_CORRECTION", "DUPLICATE_LINK"}))
 DELETE_LINK = _family(rules.validate_delete_link,
-                      lambda scope, op: operations.delete_link(scope, op["entity_id"], op["payload"]))
+                      lambda scope, op: operations.delete_link(scope, op["entity_id"], op["payload"],
+                                                                    op["base_revision"]))

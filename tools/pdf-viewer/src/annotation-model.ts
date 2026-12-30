@@ -237,11 +237,30 @@ export function subjectOf(object: Record<string, unknown>): string | null {
     return custom && typeof custom === 'object' && typeof custom.prksSubject === 'string' ? custom.prksSubject : null;
 }
 
+const SUBJECTS_KEPT = 20;
+
+/**
+ * The other subjects that PRKS wrote for this highlight. The file is behind
+ * the stored highlight for a time, so it can still hold one of them.
+ */
+function earlierSubjects(object: Record<string, unknown>): string[] {
+    const custom = object.custom as { prksEarlierSubjects?: unknown } | null | undefined;
+    const names = custom && typeof custom === 'object' ? custom.prksEarlierSubjects : null;
+    return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : [];
+}
+
 const lookKey = (color: unknown, subject: string | null | undefined) => `${hex(color) ?? ''}|${subject || ''}`;
 
 function withMeaning(object: Record<string, unknown>, { meaning, subject }: MeaningHeld): Record<string, unknown> {
-    const { prksMeaning: _meaning, prksSubject: _subject, ...rest } = (object.custom ?? {}) as Record<string, unknown>;
-    const custom = { ...rest, ...(meaning ? { prksMeaning: meaning } : {}), ...(subject ? { prksSubject: subject } : {}) };
+    const { prksMeaning: _meaning, prksSubject: _subject, prksEarlierSubjects: _earlier, ...rest } = (object.custom ?? {}) as Record<string, unknown>;
+    const last = subjectOf(object);
+    const earlier = [...new Set([...earlierSubjects(object), ...(last ? [last] : [])])].filter((name) => name !== subject).slice(-SUBJECTS_KEPT);
+    const custom = {
+        ...rest,
+        ...(meaning ? { prksMeaning: meaning } : {}),
+        ...(subject ? { prksSubject: subject } : {}),
+        ...(earlier.length ? { prksEarlierSubjects: earlier } : {}),
+    };
     return { ...object, custom: Object.keys(custom).length ? custom : null };
 }
 
@@ -259,8 +278,10 @@ export function subjectFor(
 ): { stored: Record<string, unknown>; subject: string | null } {
     const held = record.subject || null;
     const meaning = meaningOf(after);
-    if (held && held !== subjectOf(before) && held !== subjectOf(after)) {
-        return { stored: withMeaning(after, { meaning, subject: null }), subject: held };
+    const ours = [before, after].flatMap((state) => [subjectOf(state), ...earlierSubjects(state)]);
+    if (held && !ours.includes(held)) {
+        const { prksSubject: _subject, prksEarlierSubjects: _earlier, ...custom } = (after.custom ?? {}) as Record<string, unknown>;
+        return { stored: withMeaning({ ...after, custom }, { meaning, subject: null }), subject: held };
     }
     const subject = meaning === meaningOf(before) ? subjectOf(after) : nameOf(meaning);
     return { stored: withMeaning(after, { meaning, subject }), subject };
@@ -405,17 +426,33 @@ export function toPrks(
     return out;
 }
 
+/** What an engine field stands for in the stored object. */
+const STANDS_FOR: Readonly<Record<string, readonly string[]>> = {
+    quadPoints: ['rect', 'segmentRects'],
+    contents: ['contents', 'custom'],
+    color: ['color', 'strokeColor', 'custom'],
+    subject: ['custom'],
+    opacity: ['opacity'],
+    blendMode: ['blendMode'],
+};
+
 /**
  * The stored object to apply a patch to, and the engine fields it stands for.
- * The engine moves markup by itself when it joins or undoes, so the lines come
- * from the record then.
+ * The engine changes an annotation by itself when it joins, undoes or redoes,
+ * so what it changed comes from the record.
  */
 export function baseOf(record: EngineRecord, pageIndex: number, written: Written | null, idOf?: (ref: Ref) => string | null): Written {
     const now = toPrks(record, pageIndex, written, idOf);
-    const fields = { ...written?.fields, ...(record.quadPoints ? { quadPoints: record.quadPoints } : {}) };
+    const fields: Record<string, unknown> = { ...written?.fields, ...(record.quadPoints ? { quadPoints: record.quadPoints } : {}) };
     if (!written) return { stored: now, fields };
-    const moved = !!record.quadPoints && !!written.fields.quadPoints && !nearQuads(record.quadPoints, written.fields.quadPoints);
-    return { stored: moved ? { ...written.stored, rect: now.rect, segmentRects: now.segmentRects } : written.stored, fields };
+    const held = heldFields(record);
+    let stored = written.stored;
+    for (const [field, keys] of Object.entries(STANDS_FOR)) {
+        if (!(field in written.fields) || (field === 'quadPoints' && !record.quadPoints) || same(field, held[field], written.fields[field])) continue;
+        fields[field] = held[field];
+        stored = { ...stored, ...Object.fromEntries(keys.map((key) => [key, now[key]])) };
+    }
+    return { stored, fields };
 }
 
 /** Stored objects hold the blend mode as the v2 number or as the PDF name. */

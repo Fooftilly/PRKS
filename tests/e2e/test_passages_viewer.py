@@ -402,6 +402,24 @@ class PassageViewerTests(unittest.TestCase):
         self.assertTrue(after.startswith(before.rstrip("\n")))
         self.assertIn("> Hello", after[len(before.rstrip("\n")):])
 
+    def test_a_passage_never_goes_into_a_code_sample(self):
+        _server, page, _context = self.start()
+        page.locator(".work-notes-pane .CodeMirror").click()
+        page.keyboard.press("ControlOrMeta+End")
+        page.keyboard.insert_text("\n\n```\nfirst\nsecond\n```\n\nAfter")
+        for _ in range(4):
+            page.keyboard.press("ArrowUp")
+        self.capture(page)
+        before = page.evaluate(_NOTE)
+        page.locator(".prks-pdf-selection-popup").get_by_role("button", name="Insert in notes").click()
+        page.locator(".prks-pdf-selection-popup").get_by_text("Passage added to your notes").wait_for()
+        after = page.evaluate(_NOTE)
+        self.assertIn("```\nfirst\nsecond\n```\n\n> Hello", after)
+        self.assertTrue(after.endswith("\n\nAfter"))
+        page.locator(".work-notes-pane .CodeMirror").click()
+        page.keyboard.press("ControlOrMeta+z")
+        self.assertEqual(page.evaluate(_NOTE), before)
+
     def test_the_reader_marks_a_passage_where_it_was_captured_until_it_is_deleted(self):
         server, page, _context = self.start()
         self.capture(page)
