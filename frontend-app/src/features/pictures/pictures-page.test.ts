@@ -96,6 +96,17 @@ describe('the page of a source of pictures', () => {
     delete window.prksReadingPlaces
   })
 
+  it('leaves the place alone when the user does not want it remembered', async () => {
+    const save = vi.fn()
+    window.prksReadingPlaces = { open: () => ({ page: 2, picture: 'C' }), save }
+    vi.stubGlobal('prksGetPdfRememberLastPageEnabled', () => false)
+    const pane = await show()
+    expect(now(pane)).toBe('A')
+    await press(pane, '[data-page="B"]')
+    expect(save).not.toHaveBeenCalled()
+    delete window.prksReadingPlaces
+  })
+
   it('orders, turns and deletes pages', async () => {
     vi.stubGlobal('prksConfirmDestructive', vi.fn(async () => true))
     const drop = vi.fn()
