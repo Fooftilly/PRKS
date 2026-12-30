@@ -25,7 +25,9 @@ class PartsTestCase(ServerApiTestCase):
         small = mock.patch.object(uploads, "PART_BYTES", PART)
         small.start()
         self.addCleanup(small.stop)
-        self.before = set(os.listdir(self.storage.pdfs_dir))
+        assert self.storage is not None
+        self.pdfs_dir = self.storage.pdfs_dir
+        self.before = set(os.listdir(self.pdfs_dir))
         self.data = pdf_bytes("A long lecture") + b"\n%" + b"x" * (3 * PART)
 
     def part(self, offset: int, data: Optional[bytes] = None, *, name: str = "one", size: Optional[int] = None,
@@ -44,7 +46,7 @@ class PartsTestCase(ServerApiTestCase):
                          headers=[("Idempotency-Key", key)])
 
     def stored(self) -> list[str]:
-        return [name for name in os.listdir(self.storage.pdfs_dir) if name not in self.before]
+        return [name for name in os.listdir(self.pdfs_dir) if name not in self.before]
 
     def disk(self, free: int, total: int = 1000 * PART):
         return mock.patch.object(LocalFilesystemStorage, "space", lambda _self: Space(free, total))

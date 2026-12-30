@@ -143,6 +143,7 @@ def _keep(db: Database, ctx: RequestContext, storage: StorageBackend, store: Cal
 
 def _partial(ctx: RequestContext, upload_id: str) -> str:
     """The partial write of the actor's own upload: another account or Library never names the same one."""
+    assert ctx.library_id is not None and ctx.user_id is not None
     named = "\0".join((ctx.library_id, ctx.user_id, uploads.check_upload_key(upload_id)))
     return hashlib.sha256(named.encode("utf-8")).hexdigest()
 
