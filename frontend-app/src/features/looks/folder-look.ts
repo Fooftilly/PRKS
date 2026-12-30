@@ -7,31 +7,43 @@ const AT_ONCE = 4
 
 const reasonOf = (error: unknown): string => (error instanceof Error && error.message) || t('looks.saveFailed')
 
-/** Gives the folders the look, and answers how many could not get it. */
-async function lookAll(folderIds: readonly string[], look: Look): Promise<number> {
-  const waiting = [...folderIds]
+/**
+ * Gives the folders the look. `shown` is the look each one had when the window
+ * opened; it leaves out a folder that somebody changed since, which keeps its own.
+ */
+async function lookAll(shown: Map<string, Look>, look: Look): Promise<string | null> {
+  const waiting = [...shown]
   let failed = 0
+  let kept = 0
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
-    for (let id = waiting.shift(); id; id = waiting.shift()) {
+    for (let next = waiting.shift(); next; next = waiting.shift()) {
+      const [id, had] = next
       try {
-        await window.patchFolder?.(id, { ...look }, { shown: {} })
-      } catch {
-        failed += 1
+        await window.patchFolder?.(id, { ...look }, { shown: had })
+        shown.set(id, look)
+      } catch (error) {
+        if ((error as { code?: string } | null)?.code === 'changed_elsewhere') {
+          shown.delete(id)
+          kept += 1
+        } else failed += 1
       }
     }
   }))
-  return failed
+  return [failed && t('looks.someFailed', { count: failed }), kept && t('looks.someKept', { count: kept })]
+    .filter(Boolean).join(' ') || null
 }
 
 export async function openFolderLook(folder: { id: string; title: string; source: object }): Promise<void> {
   const rows = (await window.fetchFolders?.()) ?? []
-  const subfolders = [...window.prksCollectFolderDescendantIds?.(folder.id, rows) ?? []]
+  const byId = new Map(rows.map((row) => [String(row.id), row]))
+  const subfolders = new Map([...window.prksCollectFolderDescendantIds?.(folder.id, rows) ?? []]
+    .map((id) => [id, lookOf(byId.get(id) ?? {})]))
   let shown = lookOf(folder.source)
   openLook({
     name: folder.title,
     icon: 'folder',
     look: shown,
-    subfolders: subfolders.length,
+    subfolders: subfolders.size,
     async save(look, withSubfolders) {
       try {
         await window.patchFolder?.(folder.id, lookChanges(shown, look), { shown })
@@ -44,9 +56,9 @@ export async function openFolderLook(folder: { id: string; title: string; source
         return { reason: reasonOf(error), look: shown }
       }
       shown = look
-      const failed = withSubfolders ? await lookAll(subfolders, look) : 0
+      const reason = withSubfolders ? await lookAll(subfolders, look) : null
       await window.prksShowFolderEdit?.(folder.id)
-      return { reason: failed ? t('looks.someFailed', { count: failed }) : null, look: shown }
+      return { reason, look: shown }
     },
   })
 }

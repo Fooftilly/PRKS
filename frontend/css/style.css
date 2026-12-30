@@ -8760,6 +8760,11 @@ button.prks-folder-nav__crumb:focus-visible {
     line-height: 1.35;
 }
 
+.prks-folder-nav__option-icon {
+    margin-right: var(--space-sm);
+    vertical-align: middle;
+}
+
 .prks-folder-nav__option-meta {
     grid-column: 1 / -1;
     font-size: var(--text-xs);

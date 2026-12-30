@@ -294,6 +294,8 @@
                 id: String(row.id),
                 title: title,
                 path: path,
+                color: row.color,
+                symbol: row.symbol,
                 parent_id: row.parent_id == null || row.parent_id === '' ? null : String(row.parent_id),
                 // The spelling typed comes before the same title with other accents.
                 _rank: root.prksSameSpelling(title, query) ? -1 : rank,
@@ -308,6 +310,8 @@
                 id: row.id,
                 title: row.title,
                 path: row.path,
+                color: row.color,
+                symbol: row.symbol,
                 parent_id: row.parent_id,
             };
         });
@@ -679,7 +683,15 @@
 
         const title = d.createElement('span');
         title.className = 'prks-folder-nav__option-title';
-        title.textContent = spec.title || T('folders.nav.untitled');
+        const icon = d.createElement('span');
+        icon.className = 'prks-folder-nav__option-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        if (spec.color) icon.dataset.prksColor = spec.color;
+        const glyph = d.createElement('i');
+        glyph.className = 'prks-icon prks-icon--sm';
+        glyph.dataset.lucide = spec.symbol || 'folder';
+        icon.appendChild(glyph);
+        title.append(icon, spec.title || T('folders.nav.untitled'));
         btn.appendChild(title);
 
         if (spec.meta) {
@@ -759,6 +771,8 @@
                 addOption(host, {
                     id: String(row.id),
                     title: String(row.title || T('folders.nav.untitled')),
+                    color: row.color,
+                    symbol: row.symbol,
                     meta: T(i === ctx.ancestors.length - 1 ? 'folders.nav.parent' : 'folders.nav.ancestor'),
                     depth: i,
                     current: false,
@@ -779,6 +793,8 @@
                 addOption(host, {
                     id: String(row.id),
                     title: String(row.title || T('folders.nav.untitled')),
+                    color: row.color,
+                    symbol: row.symbol,
                     meta: isCurrent ? null : T('folders.nav.sibling'),
                     current: isCurrent,
                 });
@@ -798,6 +814,8 @@
                 addOption(host, {
                     id: String(row.id),
                     title: String(row.title || T('folders.nav.untitled')),
+                    color: row.color,
+                    symbol: row.symbol,
                     meta: childCount > 0 ? T('folders.nav.subfolders', { count: childCount }) : T('folders.nav.child'),
                     current: false,
                 });
@@ -820,6 +838,8 @@
             addOption(host, {
                 id: row.id,
                 title: row.title,
+                color: row.color,
+                symbol: row.symbol,
                 meta: row.path.endsWith(' → ' + row.title)
                     ? row.path.slice(0, -(' → ' + row.title).length)
                     : (row.path === row.title ? null : row.path),

@@ -1355,6 +1355,7 @@ export interface MessageParams {
   'looks.saveFailed': never
   'looks.searchSymbols': never
   'looks.someFailed': { count: number }
+  'looks.someKept': { count: number }
   'looks.subfolders': { count: number }
   'looks.symbol': never
   'looks.symbols.archive': never

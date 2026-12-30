@@ -10,6 +10,8 @@
   "subfolders_other": "Use for {{count}} subfolders too",
   "someFailed_one": "{{count}} subfolder could not be changed. Try again.",
   "someFailed_other": "{{count}} subfolders could not be changed. Try again.",
+  "someKept_one": "{{count}} subfolder was changed elsewhere and keeps its own look.",
+  "someKept_other": "{{count}} subfolders were changed elsewhere and keep their own look.",
   "symbols": {
     "archive": "Archive",
     "atom": "Atom",

@@ -447,6 +447,9 @@ class LedgerAndIsolationTests(FolderSyncTestCase):
         for data, answer in (
                 (self.folder_field(folder_id, "title", "Theirs", 0),
                  (404, {"code": "ENTITY_NOT_FOUND", "folder_id": folder_id, "field": "title"})),
+                *((self.folder_field(folder_id, field, value, 0),
+                   (404, {"code": "ENTITY_NOT_FOUND", "folder_id": folder_id, "field": field}))
+                  for field, value in (("color", "green"), ("symbol", "brain"))),
                 (self.file(work_id, folder_id, 0), (404, {"code": "ENTITY_NOT_FOUND", "work_id": work_id})),
                 (self.file(their_work, folder_id, 0),
                  (404, {"code": "FOLDER_NOT_FOUND", "work_id": their_work, "current_revision": 0})),
@@ -454,7 +457,8 @@ class LedgerAndIsolationTests(FolderSyncTestCase):
                  (200, {"code": "ACKNOWLEDGED", "folder_id": folder_id, "changed": False}))):
             with self.subTest(operation=data["operation"]):
                 self.assertEqual(self.send(data | device, other.context), answer)
-        self.assertEqual((require(folder_commands.detail(self.db, self.ctx, folder_id))["title"], self.filed()), ("Mine", []))
+        kept = require(folder_commands.detail(self.db, self.ctx, folder_id))
+        self.assertEqual((kept["title"], kept["color"], kept["symbol"], self.filed()), ("Mine", "", "", []))
 
     def test_a_reader_cannot_send_folder_operations(self) -> None:
         reader = self.reader_context()

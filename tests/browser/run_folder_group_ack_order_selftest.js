@@ -73,7 +73,7 @@ async function folderField() {
         assert.equal((await cache.getEntity('folder-state', 'F')).value.fields.description.revision, 2,
             'the next edit is measured against the ACK');
     }
-    /* A title ACK also reaches the parent and the subfolders that name the Folder. */
+    /* A title or look ACK also reaches the parent and the subfolders that name the Folder. */
     {
         const { cache, offline } = setup();
         await cache.putEntity('folder-state', 'F', { folder_id: 'F', fields: fields(FOLDER_FIELDS, 1) });
@@ -86,6 +86,10 @@ async function folderField() {
         assert.deepEqual((await cache.getEntity('folder', 'P')).value.children,
             [{ id: 'F', title: 'after' }, { id: 'S', title: 'Side' }]);
         assert.deepEqual((await cache.getEntity('folder', 'C')).value.parent, { id: 'F', title: 'after' });
+        const colored = createdNow({ payload: { value: 'green' } });
+        assert(await offline.reconcileFolderField(Object.assign(folderAck(3), { field: 'color' }), colored));
+        assert.deepEqual((await cache.getEntity('folder', 'P')).value.children,
+            [{ id: 'F', title: 'after', color: 'green' }, { id: 'S', title: 'Side' }]);
     }
 }
 

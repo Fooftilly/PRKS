@@ -327,12 +327,16 @@ class IsolationTests(FolderTestCase):
         self.refused("The selected folder no longer exists.", partial(folder_commands.file_work, self.db, self.ctx), theirs, mine)
         self.refused("Parent folder not found.", partial(folder_commands.create, self.db, self.ctx), "Child", "", theirs)
         self.refused("Folder not found.", partial(folder_commands.delete, self.db, self.ctx), theirs)
-        self.refused("Folder not found.", partial(folder_commands.update, self.db, self.ctx), theirs, {"title": "Mine"})
+        for change in ({"title": "Mine"}, {"color": "green"}, {"symbol": "brain"}):
+            self.refused("Folder not found.", partial(folder_commands.update, self.db, self.ctx), theirs, change)
         # Titles are per Library.
         self.add("Theirs")
         mine_listed = folder_commands.catalog(self.db, self.ctx)
         self.assertEqual([row["title"] for row in mine_listed], ["Theirs"])
         self.assertNotIn(their_uncategorized, [row["id"] for row in mine_listed])
+        with facade_context.acting_as(other.context):
+            kept = require(folder_commands.detail(self.db, self.ctx, theirs))
+        self.assertEqual((kept["title"], kept["color"], kept["symbol"]), ("Theirs", "", ""))
         with facade_context.acting_as(other.context):
             listed = {row["id"]: row for row in folder_commands.catalog(self.db, self.ctx)}
         self.assertEqual(set(listed), {theirs, their_uncategorized})

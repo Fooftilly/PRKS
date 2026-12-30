@@ -141,7 +141,7 @@ describe('the window', () => {
 
 describe('a folder', () => {
   const patch = vi.fn<NonNullable<Window['patchFolder']>>()
-  const rows = [{ id: 'A' }, { id: 'B', parent_id: 'A' }, { id: 'C', parent_id: 'B' }, { id: 'D' }]
+  const rows = [{ id: 'A' }, { id: 'B', parent_id: 'A', color: 'blue', symbol: '' }, { id: 'C', parent_id: 'B' }, { id: 'D' }]
   const folder = { id: 'A', title: 'Dissertation', source: { color: 'violet', symbol: '' } }
 
   beforeEach(() => {
@@ -189,8 +189,33 @@ describe('a folder', () => {
     await flush()
     expect(ids()).toEqual(['A', 'B', 'C'])
     expect(patch.mock.calls[1]![1]).toEqual({ color: 'violet', symbol: '' })
+    expect(patch.mock.calls[1]![2]).toEqual({ shown: { color: 'blue', symbol: '' } })
     expect(host.textContent).toContain('1 subfolder could not be changed.')
     expect(closeModals).not.toHaveBeenCalled()
+    // Somebody changes the folder that was saved.
+    patch.mockImplementation(async (id, _look, options) => {
+      if (id === 'B' && options?.shown?.color === 'violet') throw Object.assign(new Error('Changed'), { code: 'changed_elsewhere' })
+    })
+    saveButton().click()
+    await flush()
+    expect(host.textContent).toContain('1 subfolder was changed elsewhere and keeps its own look.')
+    patch.mockClear()
+    saveButton().click()
+    await flush()
+    expect(ids()).toEqual(['A', 'C'])
+    expect(closeModals).toHaveBeenCalled()
+  })
+
+  it('can be used again after a save that broke', async () => {
+    window.prksShowFolderEdit = async () => { throw new Error('gone') }
+    await openFolderLook(folder)
+    await flush()
+    radio('Green').click()
+    await flush()
+    saveButton().click()
+    await flush()
+    expect(host.textContent).toContain('could not be saved')
+    expect(host.querySelector('form')!.inert).toBeFalsy()
   })
 })
 

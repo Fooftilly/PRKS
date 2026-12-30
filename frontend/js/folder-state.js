@@ -34,6 +34,8 @@
         field => [field, { enumerable: true, get: () => root.prksI18n.t(LABELS[field]) }]))));
 
     const DEFAULT_TITLE = 'Untitled Folder';
+    /** What the page of a folder shows of its parent and its subfolders. */
+    const SUMMARY_FIELDS = Object.freeze(['title', 'color', 'symbol']);
 
     /* Looked up at use: tests may load the core after this file. */
     function reconcileCore() {
@@ -129,12 +131,21 @@
     /** `folder id -> title` for every rename this device has not synchronized. */
     function pendingFolderTitles(operations) {
         const titles = new Map();
-        unsettled(operations, 'SET_FOLDER_FIELD', null).forEach(function (op) {
-            if (!op.payload || op.payload.field !== 'title' || titles.has(op.entity_id)) return;
-            const values = pendingFieldValues(operations, op.entity_id);
-            if (values.has('title')) titles.set(op.entity_id, values.get('title') || DEFAULT_TITLE);
+        pendingFolderSummaries(operations).forEach(function (values, folderId) {
+            if (values.has('title')) titles.set(folderId, values.get('title') || DEFAULT_TITLE);
         });
         return titles;
+    }
+
+    /** `folder id -> unsynchronized fields` of those that a parent or a child page also shows. */
+    function pendingFolderSummaries(operations) {
+        const summaries = new Map();
+        unsettled(operations, 'SET_FOLDER_FIELD', null).forEach(function (op) {
+            if (!op.payload || !SUMMARY_FIELDS.includes(op.payload.field) || summaries.has(op.entity_id)) return;
+            const values = pendingFieldValues(operations, op.entity_id);
+            summaries.set(op.entity_id, new Map(Array.from(values).filter(([field]) => SUMMARY_FIELDS.includes(field))));
+        });
+        return summaries;
     }
 
     /** `row` naming its folder as this device renamed it. */
@@ -236,10 +247,10 @@
         });
     }
 
-    /** `folder` naming its parent and subfolders as this device renamed them. */
-    function withPendingRelativeTitles(folder, titles) {
-        if (!titles.size) return folder;
-        const named = row => row && titles.has(row.id) ? Object.assign({}, row, { title: titles.get(row.id) }) : row;
+    /** `folder` showing its parent and subfolders as this device changed them. */
+    function withPendingRelatives(folder, summaries) {
+        if (!summaries.size) return folder;
+        const named = row => row && summaries.has(row.id) ? applyFields(row, summaries.get(row.id)) : row;
         const out = Object.assign({}, folder, { parent: named(folder.parent) });
         if (Array.isArray(folder.children)) out.children = folder.children.map(named);
         return out;
@@ -255,8 +266,8 @@
      */
     function effectiveFolderDetail(folder, operations, works) {
         if (!folder || typeof folder !== 'object') return folder;
-        const out = withPendingRelativeTitles(
-            applyFields(folder, pendingFieldValues(operations, folder.id)), pendingFolderTitles(operations));
+        const out = withPendingRelatives(
+            applyFields(folder, pendingFieldValues(operations, folder.id)), pendingFolderSummaries(operations));
         const filings = pendingWorkFolders(operations);
         if (!filings.size) return out;
         const present = Array.isArray(out.works) ? out.works.slice() : [];
@@ -1240,6 +1251,7 @@
         prksFolderHiddenInLibrary: hiddenInLibrary,
         prksLibraryFolders: libraryFolders,
         prksEffectiveFolderDetail: effectiveFolderDetail,
+        PRKS_FOLDER_SUMMARY_FIELDS: SUMMARY_FIELDS,
         prksEffectiveWorkFolder: effectiveWorkFolder,
         prksEffectiveWorkFolderRows: effectiveWorkFolderRows,
         prksSetPendingWorkFolders: setPendingWorkFolders,

@@ -53,6 +53,7 @@ async function save(): Promise<void> {
   busy.value = true
   failure.value = ''
   const { reason, look } = await request.save({ color: color.value, symbol: symbol.value }, withSubfolders.value)
+    .catch(() => ({ reason: t('looks.saveFailed'), look: undefined }))
   if (lookRequest.value !== request) return
   busy.value = false
   if (look) saved.value = look
