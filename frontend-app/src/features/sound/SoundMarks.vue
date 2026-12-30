@@ -9,9 +9,10 @@ import { newDomId } from '../../components/dom-id'
 import { t, type LiveText } from '../../i18n'
 import { useDetailEditLeave } from '../detail-edit-leave'
 import { clock, seconds } from '../places/place'
-import { dropMark, putMark } from './recordings'
+import { dropMark, putMark, recordingChanged } from './recordings'
 
 const props = defineProps<{
+  workId: string
   assetId: string
   recording: Recording
   /** Seconds, for a new mark and for "Use the current time". */
@@ -31,6 +32,9 @@ const unsaved = ref<{ id: string; at_ms: number } | null>(null)
 const edit = reactive({ id: '', name: '', time: '', was: '', at: 0, revision: 0, conflict: false })
 /** The mark that Undo makes again, under a new id: an old request must not reach it. */
 const deleted = ref<TimeMark | null>(null)
+
+/** The last mark that the server said was deleted. It never takes this id again. */
+let gone = ''
 
 const edited = () => !!edit.id && (edit.name !== edit.was || edit.time !== clock(edit.at / 1000))
 const leave = useDetailEditLeave(null, () => edited() || !!unsaved.value, () => t('sound.discardMark'))
@@ -54,7 +58,11 @@ async function change(id: string, run: () => Promise<void>, failed: LiveText): P
   } catch (error) {
     if (error instanceof MarkChanged) {
       if (error.now) putMark(props.recording, error.now)
-      else dropMark(props.recording, id)
+      else {
+        dropMark(props.recording, id)
+        gone = id
+        if (deleted.value?.id === id) deleted.value = null
+      }
       if (edit.id === id) {
         if (error.now) takeNow(error.now)
         else edit.id = ''
@@ -65,6 +73,13 @@ async function change(id: string, run: () => Promise<void>, failed: LiveText): P
   } finally {
     busy.value = false
   }
+}
+
+async function keep(mark: Parameters<typeof saveMark>[1]): Promise<TimeMark> {
+  const kept = await saveMark(props.assetId, mark)
+  putMark(props.recording, kept.mark)
+  recordingChanged(props, kept.changed)
+  return kept.mark
 }
 
 /** What the user did not touch shows the present value. What the user typed stays, and only Save sends it. */
@@ -111,7 +126,7 @@ async function save(): Promise<boolean> {
   const name = edit.name.replace(/\s+/g, ' ').trim()
   if (edit.was === name && edit.at === at) return true
   return change(edit.id, async () => {
-    putMark(props.recording, await saveMark(props.assetId, { id: edit.id, at_ms: at, name, revision: edit.revision }))
+    await keep({ id: edit.id, at_ms: at, name, revision: edit.revision })
   }, () => t('sound.markNotSaved'))
 }
 
@@ -135,25 +150,25 @@ async function add(mark = { id: newMarkId(), at_ms: Math.round(props.time * 1000
   deleted.value = null
   let kept: TimeMark | null = null
   const done = await change(mark.id, async () => {
-    kept = await saveMark(props.assetId, { ...mark, name: '', revision: null })
-    putMark(props.recording, kept)
+    kept = await keep({ ...mark, name: '', revision: null })
   }, () => t('sound.markNotSaved'))
-  unsaved.value = done ? null : mark
+  unsaved.value = done || gone === mark.id ? null : mark
   if (kept) open(kept)
 }
 
 async function remove(mark: TimeMark): Promise<void> {
   if (await change(mark.id, async () => {
-    await deleteMark(props.assetId, mark)
+    const changed = await deleteMark(props.assetId, mark)
     deleted.value = { ...mark, id: newMarkId() }
     dropMark(props.recording, mark.id)
+    recordingChanged(props, changed)
   }, () => t('sound.markNotDeleted'))) void focus('[data-mark-undo]')
 }
 
 async function undo(): Promise<void> {
   const mark = deleted.value!
   if (!(await change(mark.id, async () => {
-    putMark(props.recording, await saveMark(props.assetId, { id: mark.id, at_ms: mark.at_ms, name: mark.name, revision: null }))
+    await keep({ id: mark.id, at_ms: mark.at_ms, name: mark.name, revision: null })
   }, () => t('sound.markNotSaved')))) return
   deleted.value = null
   void focus(`[data-mark-edit="${mark.id}"]`)

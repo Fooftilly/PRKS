@@ -459,7 +459,7 @@ export interface paths {
         get?: never;
         /**
          * Make or change a named moment of a recording
-         * @description The client names the id, so a request whose answer was lost can be sent again.
+         * @description The client names the id, so a request whose answer was lost can be sent again. The id of a deleted mark is never used again (`MARK_CHANGED`).
          */
         put: operations["putTimeMark"];
         post?: never;
@@ -9143,6 +9143,11 @@ export interface components {
             bars: number[] | null;
             /** Byte Size */
             byte_size: number;
+            /**
+             * Changed
+             * @description When its measures or marks changed last. Of two answers, the one with the higher number is newer. 0 before the first change.
+             */
+            changed: number;
             /** Content Type */
             content_type: string;
             /**
@@ -9168,10 +9173,10 @@ export interface components {
         };
         RecordingKept: {
             /**
-             * Status
-             * @constant
+             * Changed
+             * @description `changed` of the recording, as it is now.
              */
-            status: "ok";
+            changed: number;
         };
         RecordingMeasureRequest: {
             /**
@@ -10234,6 +10239,14 @@ export interface components {
             /** Error */
             error: string;
             mark: components["schemas"]["TimeMark"] | null;
+        };
+        TimeMarkKept: {
+            /**
+             * Changed
+             * @description `changed` of the recording, as it is now.
+             */
+            changed: number;
+            mark: components["schemas"]["TimeMark"];
         };
         TimeMarkRequest: {
             /** At Ms */
@@ -11646,6 +11659,7 @@ export type TextRebuildQueued = components['schemas']['TextRebuildQueued'];
 export type TextRebuildRequest = components['schemas']['TextRebuildRequest'];
 export type TimeMark = components['schemas']['TimeMark'];
 export type TimeMarkConflict = components['schemas']['TimeMarkConflict'];
+export type TimeMarkKept = components['schemas']['TimeMarkKept'];
 export type TimeMarkRequest = components['schemas']['TimeMarkRequest'];
 export type Verdict = components['schemas']['Verdict'];
 export type VideoDetailsRequest = components['schemas']['VideoDetailsRequest'];
@@ -13532,7 +13546,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TimeMark"];
+                    "application/json": components["schemas"]["TimeMarkKept"];
                 };
             };
             /** @description A bad id, time or name. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */

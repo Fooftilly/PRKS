@@ -4886,21 +4886,27 @@
         },
         {
           "name": "duration_ms",
-          "not_null": true,
+          "not_null": false,
           "type": "integer"
         },
         {
           "name": "bars",
           "not_null": false,
           "type": "bytea"
+        },
+        {
+          "default": "clock_timestamp()",
+          "name": "changed_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
         }
       ],
       "constraints": {
         "recordings_asset_fkey": "FOREIGN KEY (library_id, asset_id) REFERENCES prks.assets(library_id, id) ON DELETE CASCADE",
         "recordings_asset_id_not_null": "NOT NULL asset_id",
         "recordings_bars_check": "CHECK (octet_length(bars) >= 1 AND octet_length(bars) <= 2000)",
+        "recordings_changed_at_not_null": "NOT NULL changed_at",
         "recordings_duration_ms_check": "CHECK (duration_ms > 0)",
-        "recordings_duration_ms_not_null": "NOT NULL duration_ms",
         "recordings_library_id_not_null": "NOT NULL library_id",
         "recordings_pkey": "PRIMARY KEY (asset_id)"
       },

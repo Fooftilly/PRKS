@@ -14,6 +14,9 @@ import WorkSoundPane from './WorkSoundPane.vue'
 enableAutoUnmount(afterEach)
 
 const mark = (over: Partial<TimeMark> = {}): TimeMark => ({ id: 'MK-A', at_ms: 192_000, name: 'Number of ships', revision: 1, ...over })
+/** The server's `changed`, which only grows. */
+let time = 0
+const kept = (over: Partial<TimeMark>) => ({ mark: mark(over), changed: ++time })
 const requests: { method: string; path: string; body: Record<string, unknown> }[] = []
 let answer: (method: string, path: string, body: Record<string, unknown>) => Response
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
@@ -32,7 +35,7 @@ beforeEach(() => {
     observe() { watched.add(this.tell) }
     disconnect() { watched.delete(this.tell) }
   })
-  answer = (_method, path, body) => json({ id: path.split('/').pop(), at_ms: body.at_ms, name: body.name, revision: Number(body.revision ?? 0) + 1 })
+  answer = (_method, path, body) => json(kept({ id: path.split('/').pop()!, at_ms: Number(body.at_ms), name: String(body.name), revision: Number(body.revision ?? 0) + 1 }))
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {}
     const path = String(url)
@@ -47,9 +50,9 @@ afterEach(() => {
 
 function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number } | null = null, owner?: { tabId: string }) {
   const assetId = `AS-${++number}`
-  const sound = soundOfWork({ recording: {
+  const sound = soundOfWork({ id: 'W-1', recording: {
     url: `/api/assets/${assetId}/content?v=1`, format: 'mp3', content_type: 'audio/mpeg', byte_size: 48_234_496,
-    duration_ms: 3_012_000, bars: Array(100).fill(100), marks: [mark(), mark({ id: 'MK-B', at_ms: 1_120_000, name: 'The Danica' })], ...over,
+    duration_ms: 3_012_000, bars: Array(100).fill(100), marks: [mark(), mark({ id: 'MK-B', at_ms: 1_120_000, name: 'The Danica' })], changed: 0, ...over,
   } })!
   return mount(WorkSoundPane, { attachTo: document.body, global: { provide: owner ? { [detailEditOwnerKey as symbol]: owner } : {} }, props: { workId: 'W-1', title: 'Interview', sound, dated: '2026-06-08', place } })
 }
@@ -136,7 +139,7 @@ describe('the page of a recording', () => {
   })
 
   it('deletes a mark, and Undo brings it back', async () => {
-    answer = (method, path, body) => method === 'DELETE' ? json({ status: 'ok' }) : json({ id: path.split('/').pop(), ...body, revision: 1 })
+    answer = (method, path, body) => method === 'DELETE' ? json({ changed: ++time }) : json(kept({ id: path.split('/').pop()!, ...body, revision: 1 }))
     const pane = show()
     await press(pane, 'Delete mark The Danica, 18:40')
     expect(rows(pane)).toEqual(['3:12Number of ships', 'Deleted: The Danica, 18:40Undo'])
@@ -157,7 +160,7 @@ describe('the page of a recording', () => {
     await flushPromises()
     expect(pane.get('[role="alert"]').text()).toContain('changed in another window')
     expect((pane.get('[data-mark-name]').element as HTMLInputElement).value).toBe('Twenty ships')
-    answer = (_method, path, body) => json({ id: path.split('/').pop(), ...body, revision: 5 })
+    answer = (_method, path, body) => json(kept({ id: path.split('/').pop()!, ...body, revision: 5 }))
     await pane.get('.sound-marks__form').trigger('submit')
     await flushPromises()
     expect(requests.at(-1)!.body.revision).toBe(4)
@@ -171,7 +174,7 @@ describe('the page of a recording', () => {
     answer = () => json({ error: 'Changed.', code: 'MARK_CHANGED', mark: mark({ name: 'Theirs', at_ms: 300_000, revision: 4 }) }, 409)
     await press(pane, 'Save')
     expect((pane.get('[data-mark-time]').element as HTMLInputElement).value).toBe('5:00')
-    answer = (_method, path, body) => json({ id: path.split('/').pop(), ...body, revision: 5 })
+    answer = (_method, path, body) => json(kept({ id: path.split('/').pop()!, ...body, revision: 5 }))
     await press(pane, 'Edit mark The Danica, 18:40')
     await press(pane, 'Add mark')
     expect(requests).toHaveLength(1)
@@ -190,7 +193,7 @@ describe('the page of a recording', () => {
     vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { done = resolve }))
     await press(pane, 'Save')
     expect(pane.findAll('button').find((one) => one.text().startsWith('Use '))!.attributes('disabled')).toBe('')
-    done(json({ id: 'MK-A', at_ms: 192_000, name: 'Ships', revision: 2 }))
+    done(json(kept({ name: 'Ships', revision: 2 })))
     await flushPromises()
     expect(rows(pane)[0]).toBe('3:12Ships')
   })
@@ -259,12 +262,36 @@ describe('the page of a recording', () => {
     answer = () => { throw new TypeError('Failed to fetch') }
     await press(pane, 'Add mark')
     expect(pane.get('[role="alert"]').text()).toContain('not saved')
-    answer = (_method, path, body) => json({ id: path.split('/').pop(), ...body, revision: 1 })
+    answer = (_method, path, body) => json(kept({ id: path.split('/').pop()!, ...body, revision: 1 }))
     await position(pane).trigger('keydown', { key: 'PageUp' })
     await press(pane, 'Retry')
     expect(new Set(requests.map(({ path }) => path)).size).toBe(1)
     expect(requests.at(-1)!.body.at_ms).toBe(0)
     expect(pane.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('does not offer to send a new mark again that was deleted meanwhile', async () => {
+    const pane = show({ marks: [] })
+    answer = () => json({ error: 'Lost.' }, 500)
+    await press(pane, 'Add mark')
+    answer = () => json({ error: 'Changed.', code: 'MARK_CHANGED', mark: null }, 409)
+    await press(pane, 'Retry')
+    expect(pane.findAll('button').map((button) => button.text())).not.toContain('Retry')
+    expect(rows(pane)).toEqual([])
+  })
+
+  it('keeps a change when an older copy of the file arrives after it', async () => {
+    const drop = window.prksOfflineMarkEntityChanged = vi.fn()
+    const pane = show()
+    const { recording } = pane.props('sound')
+    const older = { id: 'W-1', recording: { ...recording, marks: [...recording.marks] } }
+    await press(pane, 'Delete mark The Danica, 18:40')
+    expect(drop).toHaveBeenCalledWith('work', 'W-1', { refill: true })
+    soundOfWork(older)
+    expect(recording.marks.map(({ id }) => id)).toEqual(['MK-A'])
+    soundOfWork({ ...older, recording: { ...older.recording, marks: [], changed: ++time } })
+    expect(recording.marks).toEqual([])
+    delete window.prksOfflineMarkEntityChanged
   })
 
   it('asks before the pane drops a changed mark, or a new one that was not kept', async () => {
@@ -291,7 +318,7 @@ describe('the page of a recording', () => {
     const one = show()
     const sound = one.props('sound')
     const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound, dated: '' } })
-    answer = () => json({ status: 'ok' })
+    answer = () => json({ changed: ++time })
     await press(one, 'Delete mark The Danica, 18:40')
     expect(two.findAll('.sound-marks__row')).toHaveLength(1)
   })

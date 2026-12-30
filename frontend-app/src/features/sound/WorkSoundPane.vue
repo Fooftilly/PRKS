@@ -142,7 +142,7 @@ onBeforeUnmount(() => end.abort())
           <a class="prks-btn prks-btn--secondary prks-btn--sm" :href="recording.url" download>{{ t('sound.download') }}</a>
         </template>
       </div>
-      <SoundMarks ref="marks" :asset-id="assetId" :recording="recording" :time="time" :length="length" @play="playFrom" />
+      <SoundMarks ref="marks" :work-id="workId" :asset-id="assetId" :recording="recording" :time="time" :length="length" @play="playFrom" />
     </div>
   </div>
 </template>

@@ -12,8 +12,8 @@ from backend.api_contract.operation import Operation, Param, body, error, ok
 from backend.api_contract.recordings import (
     RecordingKept,
     RecordingMeasureRequest,
-    TimeMark,
     TimeMarkConflict,
+    TimeMarkKept,
     TimeMarkRequest,
 )
 from backend.web.http import Request, Response, json_response
@@ -39,11 +39,8 @@ def _answer(req: Request, run: Callable[[], Any]) -> Response:
 def measure(req: Request) -> Response:
     from backend.domain.works import recordings
 
-    def run() -> dict[str, str]:
-        recordings.measure(*req.actor, req.params["asset_id"], req.data.get("duration_ms"), req.data.get("bars"))
-        return {"status": "ok"}
-
-    return _answer(req, run)
+    return _answer(req, lambda: {"changed": recordings.measure(
+        *req.actor, req.params["asset_id"], req.data.get("duration_ms"), req.data.get("bars"))})
 
 
 def put_mark(req: Request) -> Response:
@@ -61,11 +58,8 @@ def delete_mark(req: Request) -> Response:
     if not (revision.isascii() and revision.isdigit() and len(revision) < 16):
         return json_response(req, 400, {"error": "The revision is not valid."})
 
-    def run() -> dict[str, str]:
-        recordings.delete_mark(*req.actor, req.params["asset_id"], req.params["mark_id"], int(revision))
-        return {"status": "ok"}
-
-    return _answer(req, run)
+    return _answer(req, lambda: {"changed": recordings.delete_mark(
+        *req.actor, req.params["asset_id"], req.params["mark_id"], int(revision))})
 
 
 _NOT_FOUND = error("The Library has no such sound file.")
@@ -80,11 +74,12 @@ ROUTES = (
                     "are kept stay.")),
     route("PUT", _MARK, put_mark, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putTimeMark", "Make or change a named moment of a recording", "works",
-        {200: ok(TimeMark, "The mark as it is now."), 400: error("A bad id, time or name."), 404: _NOT_FOUND,
+        {200: ok(TimeMarkKept, "The mark as it is now."), 400: error("A bad id, time or name."), 404: _NOT_FOUND,
          409: error("Another write came first (`MARK_CHANGED`), or the recording has too many marks "
                     "(`TOO_MANY_MARKS`).", TimeMarkConflict)},
         request=body(TimeMarkRequest),
-        description="The client names the id, so a request whose answer was lost can be sent again.")),
+        description="The client names the id, so a request whose answer was lost can be sent again. The id of a "
+                    "deleted mark is never used again (`MARK_CHANGED`).")),
     route("DELETE", _MARK, delete_mark, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteTimeMark", "Delete a named moment of a recording; deleting it again changes nothing", "works",
         {200: ok(RecordingKept, "It is gone."), 400: error("A bad revision."), 404: _NOT_FOUND,
