@@ -7,6 +7,7 @@ const escapeText = (text: string) => text.replace(/[\\`*_[\]<>|~$]/g, '\\$&').re
 
 export function markdownOf(inlines: readonly Inline[]): string {
   return inlines.map((inline) => {
+    if (inline.kind === 'break') return '  \n'
     if (inline.kind !== 'text') return ''
     const { text, marks, href } = inline
     // A sign of emphasis beside a space is only a sign.
@@ -27,6 +28,9 @@ export function markdownOf(inlines: readonly Inline[]): string {
  */
 const PICTURE = /(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[^])*?(?<!`)\1(?!`)|(?<!\\)(!\[(?:\\.|(?!\n[ \t]*\n)[^\\\[\]]|\[[^\[\]\n]*\])*\]\([ \t]*)(?:<([^<>\n]*)>|((?:[^\s()<>\\]|\\\S|\((?:[^\s()<>\\]|\\\S|\((?:[^\s()<>\\]|\\\S)*\))*\))+))(?=[\s)])|(?<=^|\n)( {0,3}\[(?:\\.|[^\\\[\]])+\]:[ \t]*\n?[ \t]*)(?:<([^<>\n]*)>|([^\s<>]+))(?=\s|$)/g
 
+/** Where a pasted picture is, in the text of a note. No other program can load it. */
+const PASTED = 'https://pasted.prks.invalid/'
+
 function dataUri({ type, bytes }: Picture): string {
   let text = ''
   for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
@@ -44,7 +48,7 @@ export function withPictures(text: string, pictures: ReadonlyMap<string, Picture
   ) => {
     const start = inline ?? line
     const src = (inlineAngled ?? inlineBare ?? lineAngled ?? lineBare)?.replace(/\\([!-/:-@[-`{-~])/g, '$1')
-    const picture = src?.startsWith('/') ? pictures.get(src) : undefined
+    const picture = pictures.get(src?.startsWith(PASTED) ? window.prksRemoteImageSrc?.(src) ?? '' : src?.startsWith('/') ? src : '')
     if (!picture || code[text.slice(0, at).split('\n').length - 1]) return all
     return `${start}${dataUri(picture)}`
   })

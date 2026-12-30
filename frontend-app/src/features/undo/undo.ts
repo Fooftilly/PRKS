@@ -1,7 +1,7 @@
 import { reactive, readonly } from 'vue'
 import { t } from '../../i18n'
 import {
-  queuedChange, readScope, sameValue, savedOperation, writeBack,
+  queuedChange, readScope, sameValue, savedOperation, stepAsMade, writeBack,
   type ChangeKind, type ChangeScope, type ChangeStep, type ChangeValue, type Observed, type QueuedOperation,
 } from './families'
 
@@ -161,12 +161,13 @@ function nextSyncEvent(ms: number): Promise<void> {
 }
 
 interface Acknowledged {
-  readonly acknowledged: { readonly server_revision?: unknown; readonly changed?: unknown }
+  readonly acknowledged: { readonly server_revision?: unknown; readonly changed?: unknown; readonly link_kept?: unknown }
   readonly op: QueuedOperation
 }
 
 function remember({ acknowledged, op }: Acknowledged): void {
-  const revision = acknowledged.server_revision
+  // The answer to a new link names no revision: it is the first one.
+  const revision = acknowledged.server_revision ?? (op.operation === 'CREATE_PROJECT_LINK' ? 0 : undefined)
   if (typeof revision !== 'number') return
   answers.set(op.op_id, acknowledged.changed === false ? null : revision)
   if (answers.size <= MAX_ANSWERS) return
@@ -316,9 +317,12 @@ export async function undoLast(): Promise<void> {
   const left: Step[] = []
   let outcome: Outcome = 'done'
   try {
+    // All at once: the steps of one Project share one read of it.
+    const asMade = await Promise.all(change.steps.map((step) => stepAsMade(step).catch(() => null)))
     const operations = await queue()
     const deadline = Date.now() + SAVE_WAIT_MS
     let prior: string | undefined
+    const made = new Map(change.steps.map((step, at) => [step, asMade[at]]))
     for (const each of undoOrder(change)) {
       const step = each.kind === 'role' && prior ? { ...each, prior } : each
       if (step.kind === 'role' && left.length) {
@@ -327,7 +331,8 @@ export async function undoLast(): Promise<void> {
       }
       let result: Outcome
       try {
-        result = await undoStep(step, operations, deadline, (op) => { prior = op })
+        result = made.get(each) === null ? 'unavailable'
+          : made.get(each) ? await undoStep(step, operations, deadline, (op) => { prior = op }) : 'kept'
       } catch {
         result = 'unavailable'
       }
@@ -380,13 +385,18 @@ function onSyncEvent(event: unknown): void {
   if (answer?.acknowledged && answer.op) {
     remember(answer as Acknowledged)
     // A page that read the server and then the queue, with the answer between the two, still shows the value before the undo.
-    if (sent.delete(answer.op.op_id) && !sent.size) void window.prksRepaintAfterUndo?.()
+    if (answer.acknowledged.link_kept === true) stays(answer.op.op_id)
+    else if (sent.delete(answer.op.op_id) && !sent.size) void window.prksRepaintAfterUndo?.()
   }
   // A file that was there already has the place that another device gave it.
   if (heard?.acknowledged?.changed === true && heard.op?.operation === 'SET_WORK_PLAYLIST') void restoreOrder(heard.op)
   if (!heard?.undoRefused) return
   const op = String(heard.undoRefused.op_id)
   refused.add(op)
+  stays(op)
+}
+
+function stays(op: string): void {
   if (!sent.delete(op)) return
   kept += 1
   void window.prksRepaintAfterUndo?.()

@@ -12,6 +12,8 @@ import PrksDocType from '../../components/PrksDocType.vue'
 import PrksStatusBadge from '../../components/PrksStatusBadge.vue'
 import WorkPeopleList from './WorkPeopleList.vue'
 import WorkStatusControl from './WorkStatusControl.vue'
+import WorkCiteButtons from '../citations/WorkCiteButtons.vue'
+import PrksButton from '../../components/PrksButton.vue'
 import WorkTagList from './WorkTagList.vue'
 import WorkCitation from '../citations/WorkCitation.vue'
 import { paperSearchHref } from './paper-copy'
@@ -102,6 +104,15 @@ function publisherHref(value: string): string {
       <span class="meta-row">{{ t('work.panel.docType') }}</span>
       <PrksDocType :type="model.display.docType.value" />
     </div>
+    <WorkCiteButtons :work-id="model.workId" :work-style="model.display.citationStyle" />
+    <div v-if="model.display.mySummary || !readOnly" class="my-summary" data-prks-role="work-my-summary">
+      <h4 v-if="model.display.mySummary" class="my-summary__title">{{ t('work.panel.mySummary') }}</h4>
+      <p v-if="model.display.mySummary" class="my-summary__text">{{ model.display.mySummary }}</p>
+      <PrksButton
+        v-if="!readOnly" variant="ghost" size="sm" icon="pencil"
+        data-prks-action="work-details-mode" data-prks-action-arg="metadata" data-work-focus="summary"
+      >{{ model.display.mySummary ? t('work.panel.editSummary') : t('work.panel.writeSummary') }}</PrksButton>
+    </div>
     <p v-if="model.editor.pdfWithoutText" class="meta-row" data-prks-role="work-pdf-without-text">
       {{ t('work.panel.missingText') }}
     </p>
@@ -188,3 +199,12 @@ function publisherHref(value: string): string {
     <template v-else>{{ t('work.panel.noPlaylist') }}</template>
   </Teleport>
 </template>
+
+<style scoped>
+.my-summary { margin-block-start: var(--space-md); }
+.my-summary__title { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.my-summary__text { margin: var(--space-xs) 0; white-space: pre-line; overflow-wrap: anywhere; }
+@media (max-width: 900px), (any-pointer: coarse) {
+  .my-summary :deep(.prks-btn) { min-height: 44px; }
+}
+</style>

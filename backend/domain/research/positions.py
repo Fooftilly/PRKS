@@ -28,6 +28,7 @@ from typing import Any, LiteralString, Optional
 import backend.domain.research.constraints  # noqa: F401  (registers the lane's constraints)
 from backend.domain.research import position_rules as rules
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.objects import pasted_pictures
 from backend.domain import field_revisions
 from backend.domain.works import revisions
 from backend.domain.research.rules import ResearchError
@@ -161,6 +162,7 @@ def insert(scope: LibraryScope, position_id: str, name: Any, description: Any = 
     # and this hold, and then the id is free again.
     for _ in range(2):
         if scope.execute(_INSERT_SQL, values).fetchone() is not None:
+            pasted_pictures.keep_named(scope, values["description"])
             return True
         if _share(scope, position_id):
             return False
@@ -196,6 +198,7 @@ def set_field(scope: LibraryScope, position_id: str, field: str, value: Any) -> 
         return False, _revision(scope, position_id, field)
     revisions.lock(scope, FIELD_SCOPE_TYPE, scope_id)
     scope.execute(_SET_SQL[field], {"position_id": position_id, "value": desired})
+    pasted_pictures.keep_named(scope, desired)
     return True, revisions.advance(scope, FIELD_SCOPE_TYPE, scope_id)
 
 

@@ -230,7 +230,14 @@ def move_link(scope: LibraryScope, link_id: str, payload: dict[str, Any]) -> Res
     return _acknowledged(result, int(current["revision"]), changed)
 
 
-def delete_link(scope: LibraryScope, link_id: str, payload: dict[str, Any]) -> Result:
+def delete_link(scope: LibraryScope, link_id: str, payload: dict[str, Any], base: Optional[int]) -> Result:
+    """With ``base``, a link that changed since stays: ``link_kept``."""
     project_id = payload["project_id"]
-    removed = _held(scope, project_id) and links.remove(scope, project_id, link_id)
-    return 200, {"link_id": link_id, "project_id": project_id, "code": ACKNOWLEDGED, "changed": removed}
+    result: dict[str, Any] = {"link_id": link_id, "project_id": project_id, "code": ACKNOWLEDGED, "changed": False}
+    if not _held(scope, project_id):
+        return 200, result
+    if base is not None:
+        current = links.held(scope, project_id, link_id)
+        if current is not None and int(current["revision"]) != base:
+            return 200, {**result, "link_kept": True}
+    return 200, {**result, "changed": links.remove(scope, project_id, link_id)}

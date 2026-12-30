@@ -146,6 +146,9 @@ Research Notes live with a Work and use durable local-first operations. An image
 
 Type `[[` in a note to link a file or a person. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
 
+Text that you paste from a web page, an e-mail or a document keeps its headings, bold and italic words, links, lists, quotes, code and simple tables. Select words and paste a web address to make them a link. Press Ctrl+Shift+V (Cmd+Shift+V on macOS) to paste only the text.
+
+You can also paste a picture, for example a screenshot. PRKS saves it in your Library and puts it into the note, so it is part of your backups. A very large picture is made smaller. This needs a connection to PRKS. Click a picture in the preview to see it large. A picture that you remove from all notes is deleted about 30 days later.
 Rest the pointer on such a link in the preview to see a small card: for a file its cover, authors, year, status and number of highlights; for a person the dates, the profile and the number of files; for a Concept its definition; for an Argument its text and what it responds to. **Open** goes there, **Open beside** keeps the note open next to it. With the keyboard, move to the link and press Space; on a touch screen, press the link for a moment. Escape closes the card. A link that leads nowhere says so and offers similar names. Offline, the card shows what is stored on this device.
 
 Press Ctrl+F (Cmd+F on macOS) while you write in a note to search in it; press it again for the search of the browser. Ctrl+H (Option+Cmd+F on macOS) opens **Replace** too. It changes only what is written exactly as you typed it, unless you tick **Also with other capitals and accents**. One Undo takes back **All**. **List of headings** above a note shows its sections and how many words it has; choose one to go there, also from the preview.
@@ -169,7 +172,7 @@ The other way round, **Mentioned in notes** on the page of a file or a person li
 
 The **Aa** button above a note sets the font, the size and the line width of the preview, for all notes on this device.
 
-**Save as a document** above a note makes a file for Word (.docx), LibreOffice (.odt) or another Markdown app (.md). Headings, lists, quotes, tables, pictures and footnotes are real ones in Word and LibreOffice. A link to a file or to a highlight becomes a citation in the style that you choose, with the printed page of the highlight, and the bibliography stands at the end. Links to people, Concepts, Arguments and Positions become plain text. PRKS first tells you which cited files have no author, year or title. A formula stays as its TeX text. A note that cites files needs a connection to PRKS.
+**Save as a document** above a note makes a file for Word (.docx), LibreOffice (.odt) or another Markdown app (.md). Headings, lists, quotes, tables, pictures and footnotes are real ones in Word and LibreOffice. A Markdown file holds the pictures that you pasted. A link to a file or to a highlight becomes a citation in the style that you choose, with the printed page of the highlight, and the bibliography stands at the end. Links to people, Concepts, Arguments and Positions become plain text. PRKS first tells you which cited files have no author, year or title. A formula stays as its TeX text. A note that cites files needs a connection to PRKS.
 
 Print a page with your browser's Print. Paper gets only the content: a file prints its title, its source and its whole notes, without the PDF. To print the PDF, download it first.
 
@@ -195,6 +198,8 @@ In **Folder**, search by folder name or parent path. Choose **No folder** to unf
 In **Tags**, choose **Add tags** or **Remove tags**. Search for each tag in turn. Checked tags stay selected across searches. Use **Show selected** to review them together before applying the change. Cached choices can be searched offline. Applying a bulk change requires a connection.
 
 On supported work-list pages (folder, recent, search, file type, progress, and Saved View results), choose **Select**, pick files, and use the bulk toolbar to change progress, move or clear folders, or add and remove tags.
+
+With a mouse you can also drag a file card to a folder in the tree beside the files. Rest on a closed folder to open it. If the card is selected, all selected files move. **Undo** in the message takes the move back.
 
 A bulk action is one request and one database transaction. If any selected file or target is invalid, none of the selected files are changed.
 

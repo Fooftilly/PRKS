@@ -201,6 +201,7 @@
         author_text: 64 * 1024,
         title: 64 * 1024,
         source_url: 64 * 1024,
+        my_summary: 64 * 1024,
     });
     const MAX_ABSTRACT_VALUE_BYTES = WORK_FIELD_VALUE_BYTES.abstract;
     /* Mirrors `backend/domain/works/source_rules.MAX_SOURCE_URL_UTF8_BYTES`. Deliberately
@@ -5915,6 +5916,32 @@
         }
 
         /**
+         * The links of one choice, in one transaction: a refusal of any queues none.
+         * @param {unknown} projectId
+         * @param {unknown} links `{link, context}` of each, as `createProjectLink` takes them
+         * @returns {Promise<PrksStoredOperation[]>} the new operations: a link that waits already is not among them
+         */
+        function createProjectLinks(projectId, links) {
+            /** @type {ReturnType<typeof projectLinkEnvelope>[]} */
+            let envelopes;
+            try {
+                if (!Array.isArray(links) || !links.length) throw localStoreError('invalid_envelope', 'Invalid link.');
+                envelopes = links.map(row => projectLinkEnvelope(projectId, row.link, row.context));
+            } catch (err) { return Promise.reject(err); }
+            return runIntent(async (request, setResult) => {
+                let rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const made = [];
+                for (const envelope of envelopes) {
+                    const row = await queueProjectLinkIn(request, rows, envelope);
+                    if (rows.indexOf(row) !== -1) continue;
+                    rows = rows.concat([row]);
+                    made.push(row);
+                }
+                setResult(made);
+            });
+        }
+
+        /**
          * The checked payload of a link and the context the page showed.
          * Throws `invalid_envelope` for a link the server would refuse.
          * @param {unknown} projectId
@@ -6026,9 +6053,10 @@
          * @param {unknown} projectId
          * @param {unknown} entityId
          * @param {unknown} [label]
+         * @param {number | null} [base] a link that has another revision stays
          * @returns {Promise<PrksStoredOperation | null>}
          */
-        function deleteProjectRecord(kind, projectId, entityId, label) {
+        function deleteProjectRecord(kind, projectId, entityId, label, base = null) {
             const spec = PROJECT_RECORDS[kind];
             if (!isNonBlankString(projectId) || !isNonBlankString(entityId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid ' + spec.noun + '.'));
@@ -6050,7 +6078,7 @@
                 }
                 setResult(await insertEnvelopeIn(request, {
                     operation: spec.remove, entity_type: spec.type, entity_id: recordId,
-                    payload: kind === 'project' ? {} : { project_id: projectId }, base_revision: null,
+                    payload: kind === 'project' ? {} : { project_id: projectId }, base_revision: base,
                 }, deleteContext(label)));
             });
         }
@@ -8689,7 +8717,7 @@
             deletePosition: deletePosition,
             createNote, saveNoteField, deleteNote,
             createPassage, createPassageWithProjectLink, savePassageTitle, deletePassage,
-            createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink, moveProjectLink,
+            createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink, createProjectLinks, moveProjectLink,
             moveProjectLinks, settleLinkEditBase,
             deleteProjectRecord, renameProjectLink, noteProjectReadAbsent, projectFieldReading,
             createArgument: createArgument,

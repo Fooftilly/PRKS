@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h, render } from 'vue'
 import { readOnly } from '../library-role/role'
 import WorkPdfAnnotationPopup from './WorkPdfAnnotationPopup.vue'
@@ -278,6 +278,36 @@ describe('annotation popup Passage action', () => {
     expect(button().text()).toBe('Save as Passage')
     await button().trigger('click')
     expect(asked).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('says that the Passage is saved and offers what comes next, until the popup shows another annotation', async () => {
+    const inserted = vi.fn(() => ({ message: 'Passage added to your notes', actions: [] }))
+    const wrapper = mount(WorkPdfAnnotationPopup, {
+      attachTo: document.body,
+      props: {
+        state, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+        onSave: () => {}, onClose: () => {}, onDelete: () => {},
+        onPassage: async () => ({ message: 'Passage saved', actions: [{ label: 'Insert in notes', run: inserted }] }),
+      },
+    })
+    await flushPromises()
+    const save = () => wrapper.find<HTMLElement>('[data-prks-role="pdf-annotation-popup-passage"]')
+    const said = wrapper.get('[role="status"]')
+    expect(said.text()).toBe('')
+    save().element.focus()
+    await save().trigger('click')
+    await flushPromises()
+    expect(said.text()).toBe('Passage saved')
+    expect(save().exists()).toBe(false)
+    expect(document.activeElement?.textContent).toContain('Insert in notes')
+    await wrapper.get('.pdf-annotation-popup__actions button').trigger('click')
+    await flushPromises()
+    expect(inserted).toHaveBeenCalledOnce()
+    expect(said.text()).toBe('Passage added to your notes')
+    await wrapper.setProps({ state: { ...state, annId: 'B', epoch: 2 } })
+    expect(said.text()).toBe('')
+    expect(save().exists()).toBe(true)
     wrapper.unmount()
   })
 

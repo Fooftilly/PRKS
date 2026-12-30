@@ -13,7 +13,7 @@ from backend.domain.organization import folder_commands, playlist_commands, play
 from backend.domain.page_labels import commands as page_label_commands
 from backend.domain.people import role_commands
 from backend.domain.research import argument_commands
-from backend.domain.works import merge, metadata, note_rules, work_commands
+from backend.domain.works import merge, metadata, metadata_rules, note_rules, work_commands
 from backend.domain.identity.library_scope import LibraryScope
 from backend.storage.objects import LocalFilesystemStorage
 from tests import people_fixtures, works_fixtures
@@ -320,6 +320,27 @@ class MergeWritesTests(WorkMergeTestCase):
         self.assertEqual((status, result["code"], result["note"]), (400, "MERGE_NOTE_TOO_LONG", "private"))
         self.assertEqual(self.snapshot(), before)
 
+    def summarized(self, title: str, text: str) -> str:
+        work = self.work(title)
+        work_commands.update_metadata(self.db, self.ctx, work, {"my_summary": text})
+        return work
+
+    def test_two_summaries_are_joined_and_an_equal_one_is_kept_once(self) -> None:
+        for source_text, target_text, merged in (("Two", "One", "One\n\nTwo"), ("Same", "Same", "Same"),
+                                                 ("Two", "", "Two"), ("", "One", "One")):
+            with self.subTest(merged=merged):
+                source, target = self.summarized("S", source_text), self.summarized("T", target_text)
+                self.merge(source, target)
+                self.assertEqual(self.sql("SELECT my_summary FROM prks.works WHERE id = %s", (target,)), [{"my_summary": merged}])
+
+    def test_joined_summaries_over_the_limit_are_refused_before_any_write(self) -> None:
+        half = "x" * (metadata_rules.MAX_SUMMARY_UTF8_BYTES // 2)
+        source, target = self.summarized("S", half), self.summarized("T", half + "y")
+        before = self.snapshot()
+        status, result = self.merge_refused(source, target)
+        self.assertEqual((status, result["code"]), (400, "MERGE_SUMMARY_TOO_LONG"))
+        self.assertEqual(self.snapshot(), before)
+
     def test_the_target_scopes_advance_and_the_source_scopes_are_tombstoned(self) -> None:
         source, target = self.work("Source title"), self.work("Target title")
         tag = tag_commands.create(self.db, self.ctx, "Moved")["id"]
@@ -353,14 +374,22 @@ class MergeWritesTests(WorkMergeTestCase):
         self.assertEqual(require(work_commands.detail(self.db, self.ctx, first, follow=True))["id"], third)
 
     def test_another_librarys_work_is_never_merged(self) -> None:
-        mine = self.work("Mine")
-        with self.acting(self.other_actor().context):
-            theirs = self.work("Theirs")
+        def summary(work: str) -> str:
+            return self.sql("SELECT my_summary FROM prks.works WHERE id = %s", (work,))[0]["my_summary"]
+
+        mine = self.summarized("Mine", "My words")
+        other = self.other_actor()
+        with self.acting(other.context):
+            theirs = self.summarized("Theirs", "Their words")
         for source, target in ((mine, theirs), (theirs, mine)):
             with self.subTest(source=source):
                 with self.assertRaises(merge.MergeRefused) as caught:
                     self.preview(source, target)
                 self.assertEqual((caught.exception.status, caught.exception.result["work_id"]), (404, theirs))
+                with self.assertRaises(merge.MergeRefused) as caught:
+                    work_commands.merge_works(self.db, self.ctx, source, target, "0" * 64, {}, test_key("POST /api/works/{work_id}/merge"))
+                self.assertEqual(caught.exception.status, 404)
+        self.assertEqual((summary(mine), summary(theirs)), ("My words", "Their words"))
 
 
 class ReadsFollowTests(WorkMergeTestCase):

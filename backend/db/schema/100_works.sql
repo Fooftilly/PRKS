@@ -47,6 +47,7 @@ CREATE TABLE prks.works (
   id         text PRIMARY KEY CHECK (id ~ '^W-[0-9A-F]{32}$'),
   title      text NOT NULL,                -- the canonical title the Work is filed under
   abstract   text,                         -- a Manifestation may override it
+  my_summary text NOT NULL DEFAULT '',     -- the user's own words about it, never the author's
   status     text NOT NULL DEFAULT 'Not Started'
              CHECK (status IN ('Planned', 'In Progress', 'Completed', 'Paused', 'Not Started')),
   author_text text,                        -- free-text credit (search, cards, video channel)

@@ -246,6 +246,7 @@ FEATURES = {
         "selectors": (
             "tests.e2e.test_app.PersonProfileDraftOwnershipTests",
             "tests.e2e.test_app.DirtyNavigationGuardTests",
+            "tests.e2e.test_app.PeopleLettersTests",
             "tests.e2e.test_app.PeopleSearchEmptyRoleTests",
             "tests.e2e.test_app.PersonGroupPolishTests",
             "tests.e2e.test_offline.OfflinePeopleTests",

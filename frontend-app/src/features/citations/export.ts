@@ -42,8 +42,8 @@ async function copyPlainText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text)
 }
 
-/** Rich copy where the browser supports it, else plain text. */
-export async function copyRichText(html: string, text: string): Promise<void> {
+/** Rich copy where the browser supports it, else plain text. Whether the formatting was copied. */
+export async function copyRichText(html: string, text: string): Promise<boolean> {
   const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined
   if (clipboard && typeof clipboard.write === 'function' && typeof ClipboardItem === 'function') {
     try {
@@ -53,12 +53,13 @@ export async function copyRichText(html: string, text: string): Promise<void> {
           'text/plain': new Blob([text], { type: 'text/plain' }),
         }),
       ])
-      return
+      return true
     } catch {
       /* Permission or format refused: the plain-text path below still copies. */
     }
   }
   await copyPlainText(text)
+  return false
 }
 
 export function downloadFile(fileName: string, content: BlobPart, type: string): void {
@@ -108,10 +109,11 @@ export function incompleteItems(items: readonly CslItem[]): IncompleteCitation[]
   })
 }
 
-/** Copy or download the Works' citations; formatted copies use the Library's default style. */
+/** Copy or download the Works' citations; formatted copies use the Library's default style, or `style`. */
 export async function exportCitations(
   workIds: readonly string[],
   kind: CitationExportKind,
+  style: () => string = libraryCitationStyle,
 ): Promise<CitationExportResult> {
   if (new Set(workIds).size > CITATION_EXPORT_MAX) {
     throw new CitationExportError(`Select at most ${CITATION_EXPORT_MAX} files to cite at once.`)
@@ -131,7 +133,7 @@ export async function exportCitations(
   if (kind === 'csl-json-file') {
     downloadFile('prks-citations.json', JSON.stringify(items, null, 2) + '\n', 'application/vnd.citationstyles.csl+json')
   } else {
-    const formatted = await formatInCurrentStyle(items, libraryCitationStyle)
+    const formatted = await formatInCurrentStyle(items, style)
     await copyRichText(formatted.html, formatted.text)
   }
   return { cited: items.length, missing: missing.length }

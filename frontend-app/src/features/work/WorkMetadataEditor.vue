@@ -53,6 +53,13 @@ watch(() => fieldOff('status'), (off) => {
   }
 }, { flush: 'post' })
 
+/** "Write a summary" focuses this section while the fields load. */
+const summarySection = ref<HTMLElement | null>(null)
+watch(() => fieldOff('my_summary'), (off) => {
+  const section = summarySection.value
+  if (!off && section && document.activeElement === section) section.querySelector('textarea')?.focus()
+}, { flush: 'post' })
+
 function fieldTitle(field: WorkMetaField): string {
   return groupForField(field)?.fields[field]?.title || ''
 }
@@ -657,6 +664,24 @@ watch(() => props.draft.doc_type, () => {
         </PrksField>
       </template>
       </template>
+
+      <div ref="summarySection" tabindex="-1" data-prks-role="work-meta-summary">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.mySummary')" for-id="meta-my-summary" :help="t('work.meta.mySummaryHelp')">
+      <textarea
+        id="meta-my-summary"
+        class="textarea-md"
+        data-prks-work-field="my_summary"
+        :value="draft.my_summary"
+        @input="onInput('my_summary', $event)"
+        :disabled="fieldOff('my_summary')"
+        :title="fieldTitle('my_summary')"
+        :aria-labelledby="labelledBy"
+        :aria-describedby="describedBy"
+        @focus="onFocus('my_summary')"
+        @blur="onBlur('my_summary')"
+      ></textarea>
+      </PrksField>
+      </div>
 
       <div class="prks-field">
         <span class="prks-field__label">{{ t('work.meta.citationStyle') }}</span>

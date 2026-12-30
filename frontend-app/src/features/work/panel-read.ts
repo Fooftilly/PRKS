@@ -65,6 +65,8 @@ export interface WorkPanelDisplay {
   readonly isbn: string
   readonly doi: string
   readonly abstract: string
+  /** The user's own words, never the author's. */
+  readonly mySummary: string
   readonly authorText: string
   readonly thumbPage: string
   readonly sourceUrl: string
@@ -129,6 +131,7 @@ export const WORK_PANEL_EDITOR_FIELDS = [
   'copy_kind',
   'copy_place',
   'borrowed_until',
+  'my_summary',
 ] as const
 
 const BIB_FIELDS = [
@@ -314,6 +317,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     isbn,
     doi,
     abstract,
+    mySummary: text(effective?.my_summary).trim(),
     authorText,
     thumbPage,
     sourceUrl,
@@ -419,6 +423,7 @@ function displayRecord(current: WorkPanelReadModel): Record<string, unknown> {
     copy_kind: display.onPaper ? 'paper' : '',
     copy_place: display.paperPlace,
     borrowed_until: window.prksParsePublishedDateInput?.(display.borrowedUntil) ?? '',
+    my_summary: display.mySummary,
     roles: current.display.people.map(personToRole),
   }
 }

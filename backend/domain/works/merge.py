@@ -67,7 +67,7 @@ from typing import TYPE_CHECKING, Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.processing import imports
-from backend.domain.works import commands, lifecycle, lifecycle_rules, revisions
+from backend.domain.works import commands, lifecycle, lifecycle_rules, metadata_rules, revisions
 from backend.domain.works import facts as work_facts
 
 if TYPE_CHECKING:
@@ -301,6 +301,8 @@ class MergePlan:
     author_text: Side
     # The paper copy the target keeps: its own, else the source's (``paper``).
     paper: tuple[tuple[str, str], ...]
+    # Both sides' own words, joined when they differ: nothing the user wrote goes with the source.
+    summary: str
     last_opened_at: Any                             # the max of the two
     source_scopes: tuple[tuple[str, str], ...]      # tombstoned with the source
     # (low_id, high_id): declined Work pairs naming the source (UNKEYED, §10.5).
@@ -332,7 +334,7 @@ _ISOLATION: LiteralString = "SELECT current_setting('transaction_isolation') AS 
 # Every Work-owned column but hide_pdf_link_annotations and citation_style,
 # preferences on which the target wins without a choice (§10.4).
 _LOCK_PAIR: LiteralString = """
-SELECT id, title, abstract, status, author_text, copy_kind, copy_place, borrowed_until, last_opened_at
+SELECT id, title, abstract, my_summary, status, author_text, copy_kind, copy_place, borrowed_until, last_opened_at
 FROM prks.works
 WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
 ORDER BY id COLLATE "C"
@@ -493,6 +495,7 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
         author_text=Side(source["author_text"] or "", target["author_text"] or ""),
         paper=tuple((name, str((target if target["copy_kind"] else source)[name]))
                     for name in ("copy_kind", "copy_place", "borrowed_until")),
+        summary=_joined_summary(str(source["my_summary"]), str(target["my_summary"])),
         last_opened_at=max(opened) if opened else None,
         source_scopes=tuple(source_scopes),
         duplicate_decisions=tuple((str(row["low_id"]), str(row["high_id"]))
@@ -507,6 +510,10 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
 
 NOTE_SEPARATOR = "\n\n---\n\n"
 _EXCERPT_CHARS = 200
+
+
+def _joined_summary(source: str, target: str) -> str:
+    return target if source in ("", target) else "\n\n".join(filter(None, (target, source)))
 
 
 def _plan_facts(plan: MergePlan) -> dict[str, Any]:
@@ -536,6 +543,7 @@ def _plan_facts(plan: MergePlan) -> dict[str, Any]:
         "status": [plan.status.source, plan.status.target],
         "author_text": [plan.author_text.source, plan.author_text.target],
         "paper": [list(item) for item in plan.paper],
+        "summary": plan.summary,
         "duplicate_decisions": [list(item) for item in plan.duplicate_decisions],
         "imported_items": list(plan.imported_items),
         "project_links": [list(item) for item in plan.project_links],
@@ -686,6 +694,9 @@ def _decide(plan: MergePlan, choices: dict[str, str]) -> Outcome:
         except ValueError:
             raise MergeRefused(400, {"code": "MERGE_NOTE_TOO_LONG", "work_id": plan.source_id,
                                      "target_work_id": plan.target_id, "note": kind}) from None
+    if len(plan.summary.encode("utf-8")) > metadata_rules.MAX_SUMMARY_UTF8_BYTES:
+        raise MergeRefused(400, {"code": "MERGE_SUMMARY_TOO_LONG", "work_id": plan.source_id,
+                                 "target_work_id": plan.target_id})
     status = plan.status.source if "status" in plan.choices and choices["status"] == "source" \
         else plan.status.target
     frozen = tuple((mid, name, value) for mid, name, value, _ in plan.frozen
@@ -704,6 +715,7 @@ def merge(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
     ``plan_token``) when the plan is no longer the one confirmed;
     ``MERGE_CHOICE_REQUIRED`` (400) when a decision of the plan has no answer;
     ``MERGE_NOTE_TOO_LONG`` (400) when the joined notes exceed a note's limit;
+    ``MERGE_SUMMARY_TOO_LONG`` (400) when the joined summaries exceed theirs;
     ``MERGE_LINK_NOTE_TOO_LONG`` (400) when two Research Project links would
     join notes past a link note's limit.
     """
@@ -843,6 +855,7 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
     metadata.set_synced_field(scope, row, "author_text", outcome.author_text)
     for name, value in plan.paper:
         metadata.set_synced_field(scope, row, name, value)
+    metadata.set_synced_field(scope, row, "my_summary", plan.summary)
     if plan.last_opened_at is not None:
         scope.execute(_OPENED, {**pair, "opened": plan.last_opened_at})
     # 5. Delete the source and tombstone its scopes.

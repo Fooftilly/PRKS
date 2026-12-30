@@ -126,4 +126,4 @@ def apply_merge(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
 
 MERGE_HANDLER = FamilyHandler(rules.validate_merge, apply_merge, isolation=Isolation.SERIALIZABLE, refusals=frozenset({
     "ENTITY_NOT_FOUND", "MERGE_BLOCKED", "MERGE_CHOICE_REQUIRED", "MERGE_LINK_NOTE_TOO_LONG", "MERGE_NOTE_TOO_LONG",
-    "MERGE_PLAN_CHANGED", "MERGE_SAME_WORK"}))
+    "MERGE_PLAN_CHANGED", "MERGE_SAME_WORK", "MERGE_SUMMARY_TOO_LONG"}))

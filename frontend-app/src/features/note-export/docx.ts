@@ -1,4 +1,4 @@
-import type { Block, ExportDocument, Inline, Marks, Picture } from './model'
+import { titleOf, type Block, type ExportDocument, type Inline, type Marks, type Picture } from './model'
 import { escapeXml, tag, XML } from './xml'
 import { zip, type ZipEntry } from './zip'
 
@@ -192,7 +192,8 @@ class Writer {
           return this.paragraph('', place, place.style,
             tag('w:pBdr', {}, tag('w:bottom', { 'w:val': 'single', 'w:sz': 6, 'w:space': 1, 'w:color': '808080' })))
         default: {
-          const style = block.role === 'title' ? 'Title' : block.role === 'bibliography' ? 'Bibliography' : place.style
+          const style = block.role === 'title' ? 'Title' : block.role === 'bibliography' ? 'Bibliography'
+            : block.role === 'annotation' ? 'Annotation' : place.style
           return this.paragraph(this.inlines(block.inlines, place.part), place, style)
         }
       }
@@ -225,6 +226,7 @@ const STYLES = XML + tag('w:styles', { 'xmlns:w': W },
   style('SourceCode', 'Source Code', tag('w:shd', { 'w:val': 'clear', 'w:color': 'auto', 'w:fill': 'F2F2F2' }),
     tag('w:rFonts', { 'w:ascii': 'Consolas', 'w:hAnsi': 'Consolas', 'w:cs': 'Consolas' }) + size(20)) +
   style('Bibliography', 'Bibliography', spacing(0, 120) + tag('w:ind', { 'w:left': STEP, 'w:hanging': STEP })) +
+  style('Annotation', 'Annotation', spacing(0, 120) + tag('w:ind', { 'w:left': STEP })) +
   style('TableText', 'Table Text', spacing(40, 40)) +
   style('FootnoteText', 'footnote text', spacing(0, 40), size(20)) +
   tag('w:style', { 'w:type': 'character', 'w:styleId': 'FootnoteReference' },
@@ -250,7 +252,7 @@ function levels(ordered: boolean): string {
 /** A Word document (ECMA-376). It holds no time and no name of a user. */
 export function writeDocx(source: ExportDocument): Uint8Array<ArrayBuffer> {
   const writer = new Writer(source)
-  const body = writer.blocks([{ kind: 'paragraph', role: 'title', inlines: [{ kind: 'text', text: source.title, marks: {} }] }, ...source.blocks],
+  const body = writer.blocks([...titleOf(source), ...source.blocks],
     { part: writer.document, indent: 0 })
   const part = (type: string) => writer.document.target(type, `${type}.xml`)
   for (const type of ['styles', 'numbering', 'footnotes', 'settings']) part(type)

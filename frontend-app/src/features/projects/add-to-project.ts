@@ -2,6 +2,7 @@ import { t } from '../../i18n'
 import { linkRoleLabel } from './view'
 import { LINK_ROLES, type LinkRole, type ProjectSummary } from '../../api/projects'
 import type { PassageRow } from '../passages/model'
+import type { ChangeStep } from '../undo/families'
 import { passageLabel, passagePlace, pickRecord } from './picker'
 import { readEffectiveProject, ProjectCatalogUnavailable, projectRecords, projectWrite, type ProjectRecords } from './records'
 
@@ -57,29 +58,42 @@ export async function addPassageToProject(
   return 'linked'
 }
 
-/** "Add to a project" for a file: asks for a Research Project, or a question of it, then queues the link. `shown`: the page of the file is still in front. */
-export async function addWorkToProject(
-  work: { readonly id: string; readonly title: string },
-  records: ProjectRecords = projectRecords(),
-  shown: () => boolean = () => true,
-): Promise<{ readonly project: string; readonly held: boolean } | 'cancelled' | 'none' | 'unavailable'> {
-  const picked = await pickProjectPlace(t('projects.addWork.pick'), work.title, records, shown)
-  if (typeof picked === 'string') return picked
-  // Without the Project's detail the server still refuses a second equal link.
-  const detail = await readEffectiveProject(picked.id).catch(() => null)
-  const held = !!detail?.links.some((link) => link.target.type === 'work' && link.target.id === work.id &&
-    link.question_id === picked.questionId && link.role === picked.role && link.locator === '')
-  if (!held) {
-    await projectWrite((store) => store.createProjectLink(
-      picked.id,
-      { target: { type: 'work', id: work.id }, question_id: picked.questionId, role: picked.role },
-      { label: work.title },
-    ))
-  }
-  return { project: picked.label, held }
+export interface LinkedWork {
+  readonly id: string
+  readonly title: string
 }
 
-interface ProjectPlace {
+/** "Add to a project" for a file: asks for a Research Project, or a question of it, then queues the link. `shown`: the page of the file is still in front. */
+export async function addWorkToProject(
+  work: LinkedWork,
+  records: ProjectRecords = projectRecords(),
+  shown: () => boolean = () => true,
+): Promise<{ readonly project: string; readonly steps: readonly ChangeStep[] } | 'cancelled' | 'none' | 'unavailable'> {
+  const picked = await pickProjectPlace(t('projects.addWork.pick'), work.title, records, shown)
+  if (typeof picked === 'string') return picked
+  return { project: picked.label, steps: await linkWorks(picked, [work]) }
+}
+
+/** Queues one link for each file that is not there yet, and answers what Undo needs to take them back. */
+export async function linkWorks(place: ProjectPlace, works: readonly LinkedWork[]): Promise<ChangeStep[]> {
+  // Without the Project's detail the server still refuses a second equal link.
+  const detail = await readEffectiveProject(place.id).catch(() => null)
+  const held = new Set(detail?.links.filter((link) => link.target.type === 'work' && link.locator === '' &&
+    link.question_id === place.questionId && link.role === place.role).map((link) => link.target.id))
+  const missing = works.filter(({ id }) => !held.has(id))
+  if (!missing.length) return []
+  const made = await projectWrite((store) => store.createProjectLinks(place.id, missing.map(({ id, title }) => ({
+    link: { target: { type: 'work', id }, question_id: place.questionId, role: place.role },
+    context: { label: title },
+  }))))
+  const titles = new Map(missing.map(({ id, title }) => [id, title]))
+  return made.map((op) => ({
+    kind: 'link', id: op.entity_id, part: place.id, before: false, after: true, saved: op,
+    context: titles.get((op.payload?.target as { id: string }).id),
+  }))
+}
+
+export interface ProjectPlace {
   readonly id: string
   readonly label: string
   readonly questionId: string | null
@@ -100,10 +114,27 @@ async function pickProjectPlace(
   }
   if (!shown()) return 'cancelled'
   if (!projects.length) return 'none'
-  const items = projects.map((project) => ({
-    id: project.id, label: project.title, kind: t('projects.wholeProject'), pickType: 'project', haystack: project.title,
-    questionId: null as string | null, role: 'related' as LinkRole,
-  }))
+  return await pickPlace(title, context, projects, [], shown) ?? 'cancelled'
+}
+
+export interface PickedPlace extends ProjectPlace {
+  /** 'project', or the type of one of `others`. */
+  readonly pickType: string
+}
+
+/** One list of the Projects with their questions, and of `others`. Null: the user closed it. */
+export async function pickPlace(
+  title: string, context: string, projects: readonly ProjectSummary[],
+  others: readonly { readonly id: string; readonly label: string; readonly kind: string; readonly pickType: string }[],
+  shown: () => boolean = () => true,
+): Promise<PickedPlace | null> {
+  const whole = { questionId: null as string | null, role: 'related' as LinkRole }
+  const items = [
+    ...projects.map((project) => ({
+      id: project.id, label: project.title, kind: t('projects.wholeProject'), pickType: 'project', haystack: project.title, ...whole,
+    })),
+    ...others.map((other) => ({ ...other, haystack: other.label, ...whole })),
+  ]
   const picked = await pickRecord(title, items, {
     type: 'project',
     label: t('projects.chooseQuestion'),
@@ -122,5 +153,5 @@ async function pickProjectPlace(
       return { rows }
     },
   })
-  return picked && shown() ? picked : 'cancelled'
+  return picked && shown() ? picked : null
 }
