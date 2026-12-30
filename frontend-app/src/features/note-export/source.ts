@@ -12,6 +12,8 @@ export interface NoteLink {
   readonly annotation?: string
   /** The page in the PDF, from 0. */
   readonly pageIndex?: number
+  /** A moment in a video or a recording, such as 12:34. */
+  readonly time?: string
 }
 
 export interface NoteSource {

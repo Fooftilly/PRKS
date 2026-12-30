@@ -147,7 +147,7 @@ def wiki_link_spans(text: str) -> Iterator[Tuple[int, int, str]]:
         pos = close + 2
 
 
-_RECORD_LINK = re.compile(r"(work|person):([WP]-[0-9A-Za-z-]{1,64})(?:\|.*)?")
+_RECORD_LINK = re.compile(r"(work|person):([WP]-[0-9A-Za-z-]{1,64})(?:#[^|]*)?(?:\|.*)?")
 
 
 @dataclass(frozen=True)

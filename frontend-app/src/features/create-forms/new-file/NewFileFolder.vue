@@ -8,6 +8,7 @@ import PrksIcon from '../../../components/PrksIcon.vue'
 import ParentOptionLabel from '../ParentOptionLabel.vue'
 import { ancestorPath, parentOptions, type ParentOption } from '../parent-options'
 import { fieldValue, setFieldValue } from '../dom'
+import { lookOf } from '../../looks/looks'
 import { inCatalogue, useHeldChoice } from '../held-choice'
 import { useInlineCombobox } from './combobox'
 import { canonicalUncategorizedFolder, folderChoiceFor, FOLDER_NOT_PICKED } from './folder'
@@ -240,7 +241,7 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
           :aria-current="row.item.id === currentRow ? 'true' : undefined"
           @mousedown.left.prevent="pick(row)"
         >
-          <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" />
+          <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" v-bind="lookOf(row.item)" />
           <PrksIcon v-if="row.item.id === currentRow" class="prks-current-option" name="check" size="nav" />
         </div>
       </div>

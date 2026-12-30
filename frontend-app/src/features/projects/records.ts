@@ -343,11 +343,13 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
       if (key.length !== 3 || key[0] !== family || key[1] !== kind || typeof key[2] !== 'string') return
       const read = event.query.state.data as ProjectDetail | null | undefined
       const id = key[2]
-      const title = effectiveProjectDetail(read ?? null, id, operations.value)?.title ?? null
+      const project = effectiveProjectDetail(read ?? null, id, operations.value)
+      const title = project?.title ?? null
       const renamed = readTitles.has(id) && readTitles.get(id) !== title
       readTitles.set(id, title)
       // The listeners read through this cache: they run after it settled.
       queueMicrotask(() => {
+        if (project) window.prksWorkspaceLookRecords?.('#/projects/', [project])
         for (const listener of [...titleListeners]) listener(id, title)
         if (renamed) notifyChanged([id])
       })
@@ -817,7 +819,9 @@ export async function readProjectTitle(
   signal?: AbortSignal,
   queryClient: QueryClient = prksQueryClient(),
 ): Promise<string | null> {
-  return (await readEffectiveProject(projectId, signal, queryClient))?.title ?? null
+  const project = await readEffectiveProject(projectId, signal, queryClient)
+  if (project) window.prksWorkspaceLookRecords?.('#/projects/', [project])
+  return project?.title ?? null
 }
 
 export function readEffectiveProject(

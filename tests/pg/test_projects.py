@@ -616,6 +616,8 @@ class IsolationTests(ProjectTestCase):
             self.assertEqual(self.ok("GET", "/api/projects"), [])
             self.assertEqual(self.call("GET", f"/api/projects/{pid}")[0], 404)
             self.assertEqual(self.call("PATCH", f"/api/projects/{pid}", {"base_revision": 0, "title": "X"})[0], 404)
+            self.assertEqual(self.call("PATCH", f"/api/projects/{pid}",
+                                       {"base_revision": 0, "color": "olive", "symbol": "atom"})[0], 404)
             self.assertEqual(self.call("DELETE", f"/api/projects/{pid}")[0], 404)
             self.assertEqual(self.call("POST", f"/api/projects/{pid}/questions", {"statement": "X"})[0], 404)
             self.assertEqual(self.call("DELETE", f"/api/projects/{pid}/questions/{qid}")[0], 404)

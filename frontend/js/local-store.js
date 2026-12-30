@@ -317,7 +317,8 @@
     }
 
     /* The editable columns on a Folder, in the server's vocabulary. */
-    const FOLDER_FIELDS = Object.freeze(['title', 'description', 'private_notes', 'parent_id']);
+    const FOLDER_CREATE_FIELDS = Object.freeze(['title', 'description', 'private_notes', 'parent_id']);
+    const FOLDER_FIELDS = Object.freeze([...FOLDER_CREATE_FIELDS, 'color', 'symbol']);
 
     /** Every unsynchronized operation that names one folder, whatever it does to
      * it -- including the Works filed into it, which a deletion has to know
@@ -344,7 +345,7 @@
         const src = isPlainObject(input) ? input : {};
         /** @type {Record<string, string>} */
         const payload = {};
-        FOLDER_FIELDS.forEach(function (name) {
+        FOLDER_CREATE_FIELDS.forEach(function (name) {
             const value = src[name];
             payload[name] = value == null ? '' : String(value).trim();
         });
@@ -5552,7 +5553,7 @@
         /** @type {Readonly<Record<string, Readonly<Record<string, 'line' | 'text' | readonly string[]>>>>} */
         const PROJECT_RECORD_FIELDS = Object.freeze({
             project: Object.freeze({ title: 'line', purpose: 'text', description: 'text', scope: 'text',
-                state: PROJECT_STATES }),
+                state: PROJECT_STATES, color: 'line', symbol: 'line' }),
             'project-question': Object.freeze({ statement: 'line', notes: 'text', state: QUESTION_STATES,
                 resolution: 'text', kind: QUESTION_KINDS }),
             'project-link': Object.freeze({ role: LINK_ROLES, locator: 'line', note: 'text' }),
