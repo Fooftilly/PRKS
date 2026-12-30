@@ -1711,6 +1711,9 @@ function prksArgumentSaveMessage(error, action) {
         case 'invalid_envelope':
         case 'invalid_base':
             return String(error.message || prksI18n.t('localSave.argument.invalid'));
+        case 'sources_unknown': return prksI18n.t('localSave.argument.sourcesUnknown');
+        case 'source_deleted': return prksI18n.t('localSave.argument.passageDeleted');
+        case 'duplicate_source': return prksI18n.t('localSave.argument.duplicateSource');
         case 'WORK_NOT_FOUND': return prksI18n.t('localSave.argument.workNotFound');
         case 'POSITION_NOT_FOUND': return prksI18n.t('localSave.argument.positionNotFound');
         case 'TARGET_NOT_FOUND': return prksI18n.t('localSave.argument.targetNotFound');
@@ -1796,6 +1799,11 @@ async function putArgumentSources(id, sources, options) {
     try { await prksSetArgumentSourcesDurably(id, sources || [], base.sources); }
     catch (error) { throw new Error(prksArgumentSaveMessage(error, 'localSave.argument.failed.sources')); }
     return { id: id };
+}
+
+async function addArgumentSource(id, source) {
+    try { return await prksAddArgumentSource(id, source); }
+    catch (error) { throw new Error(prksArgumentSaveMessage(error, 'localSave.argument.failed.sources')); }
 }
 
 async function putArgumentTargets(id, targets, options) {
@@ -1891,6 +1899,7 @@ window.createArgument = createArgument;
 window.updateArgument = updateArgument;
 window.deleteArgument = deleteArgument;
 window.putArgumentSources = putArgumentSources;
+window.addArgumentSource = addArgumentSource;
 window.putArgumentTargets = putArgumentTargets;
 window.fetchResearchGraph = fetchResearchGraph;
 

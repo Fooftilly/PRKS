@@ -5,7 +5,8 @@
     document the selection was made on. The server derives the Work, the
     source hash and the page labels when it records the capture.
   * ``SET_PASSAGE_FIELDS`` changes ``title`` on the Passage's one revision.
-  * ``DELETE_PASSAGE`` is destruction and carries no base revision.
+  * ``DELETE_PASSAGE`` is destruction and carries no base revision. A
+    citation that quotes the Passage keeps its Work and its pages.
 
 A recorded capture answers with the Passage as stored (``passage``), so a
 device shows what the server derived without a second read. A create of an

@@ -2,6 +2,7 @@
 import { t } from '../../i18n'
 import type { SourcePlace } from '../places/place'
 import PrksDocType from '../../components/PrksDocType.vue'
+import PinButton from '../pins/PinButton.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
 import { computed, shallowRef } from 'vue'
@@ -35,7 +36,10 @@ function showProblem(event: Event): void {
   <div class="work-detail">
     <div v-if="showHeader" class="prks-page-header page-header page-header--work">
       <div class="card-heading-row card-heading-row--wrap">
-        <h1 class="page-header--work-title">{{ title }}</h1>
+        <div class="prks-pin-title">
+          <h1 class="page-header--work-title">{{ title }}</h1>
+          <PinButton type="work" :id="workId" :title="title" />
+        </div>
         <PrksDocType data-prks-role="work-header-doc-type" :type="docType" />
         <a v-if="original" class="work-video-original" :href="original" target="_blank" rel="noopener noreferrer">{{ t('work.surface.openOnYoutube') }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
       </div>

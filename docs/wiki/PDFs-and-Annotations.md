@@ -118,6 +118,8 @@ The annotation list opens from the PDF toolbar on that pane. It lists annotation
 2. Choose **Insert in notes** beside `Passage saved`. The quote goes to the caret in your notes, with a link that names the author, the year and the page. Undo removes it.
 3. In the preview of the note, choose the link. The PDF opens at the Passage.
 
+Choose **Use in an argument** to make the passage a source of an Argument or Stance: see [Research Network](Research-Network.md#arguments-and-stances).
+
 The comment box of a highlight offers the same after **Save as Passage**. You can copy the link into the note of another file. Without a connection, that link opens only when this device still holds the Passage.
 
 Relevant implementation areas include `frontend/js/pdf-*.js`, `frontend/js/components/works-pdf.js`, the backend `pdf_*.py` modules, and the vendored PRKS PDF viewer package.

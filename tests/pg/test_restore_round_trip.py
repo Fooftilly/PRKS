@@ -155,6 +155,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("INSERT INTO prks.reading_places (library_id, asset_id, user_id, page, read_at) "
                  "SELECT library_id, id, %s, 12, '2026-05-01 10:00:00.123456+00' FROM prks.assets WHERE work_id = %s",
                  (self.actor.user_id, first))
+        self.sql("INSERT INTO prks.pin_lists (library_id, user_id, pins, changed_at) "
+                 "VALUES (%s, %s, jsonb_build_array(jsonb_build_object('type', 'work', 'id', %s::text)), "
+                 "'2026-05-01 10:00:00.123456+00')", (self.actor.library_id, self.actor.user_id, first))
         # Passages: one made from the annotation, and its correction.
         for passage_id, corrects, annotation in (("PS-" + "1" * 32, None, HIGHLIGHT["id"]),
                                                  ("PS-" + "2" * 32, "PS-" + "1" * 32, None)):
@@ -165,6 +168,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
                      " %s::jsonb, 'pdf_text', %s, %s, 'Kept', 2 FROM prks.assets WHERE work_id = %s",
                      (passage_id, "Quoted\ntext", '[{"page_index":3,"rects":[[1,2,3,4]]},'
                       '{"page_index":4,"rects":[[1,2,3,4]]}]', annotation, corrects, first))
+        # A citation that quotes a Passage.
+        self.sql("INSERT INTO prks.argument_sources (library_id, argument_id, order_index, work_id, pages, passage_id)"
+                 " VALUES (%s, %s, 1, %s, 'iv', %s)", (self.actor.library_id, base, first, "PS-" + "1" * 32))
         # Processing: a ready item whose draft has roles and tags.
         data = b"%PDF-1.4\n% queued\n%%EOF\n"
         item = processing.upload(self.db, self.actor.context, self.objects, upload_key=uuid.uuid4().hex,
@@ -210,6 +216,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("DELETE FROM prks.citation_styles")
         self.sql("DELETE FROM prks.sync_operations")
         project_commands.delete(self.db, self.ctx, ids["project"])
+        self.sql("DELETE FROM prks.argument_sources")
         self.sql("DELETE FROM prks.passages")
         for table in ("research_projects", "research_questions", "research_project_links", "passages"):
             self.assertEqual(self.snapshot()[f"prks.{table}"], [], table)
