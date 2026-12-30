@@ -12,7 +12,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   window.prksAlertMessage = alert
   window.prksForEachLiveTabContext = (visit) => { owners.forEach((owner) => { visit(owner) }) }
-  window.prksWorkspaceSplitFits = () => true
+  window.prksWorkspacePaneFits = () => true
   vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
 })
 afterEach(() => {
@@ -21,7 +21,7 @@ afterEach(() => {
   vi.clearAllMocks()
   owners = []
   document.body.replaceChildren()
-  for (const name of ['prksAlertMessage', 'prksForEachLiveTabContext', 'prksWorkspaceSplitFits', 'prksPdfPageNow', 'prksShowPdfPage'] as const) delete window[name]
+  for (const name of ['prksAlertMessage', 'prksForEachLiveTabContext', 'prksWorkspacePaneFits', 'prksPdfPageNow', 'prksShowPdfPage'] as const) delete window[name]
 })
 
 const owner = (tabId: string, id: string, root: Element, title = id) => ({ tabId, root, getEntity: () => ({ id, title }) })
@@ -87,6 +87,33 @@ describe('a link to a place', () => {
     expect(alert).toHaveBeenCalledExactlyOnceWith('The video is 13:20 long. It starts from the beginning.', '15:00 is not in this file')
   })
 
+  it('says when the video ends before the span', () => {
+    const { tell } = video('tab-1', 'W-1', { kind: 'time', from: 754, to: 900 })
+    tell({ duration: 799.6 })
+    expect(commands()).toEqual([['seekTo', 0, true], ['playVideo']])
+    expect(alert).toHaveBeenCalledExactlyOnceWith('The video is 13:19 long. It starts from the beginning.', '12:34–15:00 is not in this file')
+    followPlaceLink(link('#/works/W-1', 't=754,801'), 'tab-1')
+    expect(alert).toHaveBeenCalledTimes(2)
+    followPlaceLink(link('#/works/W-1', 't=754,800'), 'tab-1')
+    expect(alert).toHaveBeenCalledTimes(2)
+    expect(commands().at(-2)).toEqual(['seekTo', 754, true])
+  })
+
+  it('shows the start of an open file that cannot have the place', () => {
+    const { tell } = video()
+    tell({ currentTime: 300, duration: 800 })
+    expect(followPlaceLink(link('#/works/W-1', 'page=3'), 'tab-1')).toBe('shown')
+    expect(commands()).toEqual([['seekTo', 0, true], ['playVideo']])
+    const root = document.createElement('div')
+    root.innerHTML = '<div class="work-pdf-pane"></div>'
+    const pdf = owner('tab-2', 'W-2', root)
+    owners.push(pdf)
+    window.prksShowPdfPage = vi.fn(() => true)
+    expect(followPlaceLink(link('#/works/W-2', 't=9'), 'tab-1')).toBe('shown')
+    expect(window.prksShowPdfPage).toHaveBeenCalledExactlyOnceWith(pdf, 1)
+    expect(alert).toHaveBeenCalledTimes(2)
+  })
+
   it('moves a video that is still loading once its player listens, and not twice', () => {
     const { frame, tell } = video()
     frame.dispatchEvent(new Event('load'))
@@ -128,7 +155,7 @@ describe('a link to a place', () => {
     expect(window.prksShowPdfPage).toHaveBeenCalledWith(pdf, 3)
     expect(openPlaces('tab-1')).toEqual([{ workId: 'W-2', title: 'Tides', place: { kind: 'page', page: 3 }, label: 'page iii', icon: 'file' }])
     expect(followPlaceLink(link('#/works/W-3', 'page=3'), 'tab-1')).toBe('beside')
-    window.prksWorkspaceSplitFits = () => false
+    window.prksWorkspacePaneFits = () => false
     expect(followPlaceLink(link('#/works/W-3', 'page=3'), 'tab-1')).toBe('here')
     expect(followPlaceLink(link('#/people/P-3', 'page=3'), 'tab-1')).toBeNull()
   })

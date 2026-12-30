@@ -10,12 +10,13 @@ export interface PlaceInFile {
 }
 
 type Kind = SourcePlace['kind']
+export type TimePlace = Extract<SourcePlace, { kind: 'time' }>
 type PlaceOwner = NoteOwner & { tabId?: unknown }
 
 /** A video on a page of PRKS, for the notes beside it. */
 export interface ShownVideo {
   time(): number | null
-  show(from: number): void
+  show(place: TimePlace): void
 }
 
 const videos = new WeakMap<Element, ShownVideo>()
@@ -95,8 +96,11 @@ function filePanes(first?: string | null): { owner: PlaceOwner; workId: string }
 
 function show(owner: PlaceOwner, place: SourcePlace): void {
   const video = videos.get(pane(owner)!)
-  if (place.kind === 'time' && video) video.show(place.from)
-  else if (place.kind === 'time' || !window.prksShowPdfPage?.(owner, place.page)) notInThisFile(place)
+  if (place.kind === 'time' && video) return video.show(place)
+  if (place.kind === 'page' && window.prksShowPdfPage?.(owner, place.page)) return
+  if (video) video.show({ kind: 'time', from: 0 })
+  else window.prksShowPdfPage?.(owner, 1)
+  notInThisFile(place)
 }
 
 /** How a click on a link to a place goes: `shown` when a pane has the file, `beside` when there is room, else in this tab. */
@@ -104,7 +108,7 @@ export function followPlaceLink(link: HTMLElement, tabId?: string | null): 'show
   const target = placeOfLink(link)
   if (!target) return null
   const shown = filePanes(tabId).find((row) => row.workId === target.workId)
-  if (!shown) return window.prksWorkspaceSplitFits?.() ? 'beside' : 'here'
+  if (!shown) return window.prksWorkspacePaneFits?.() ? 'beside' : 'here'
   show(shown.owner, target.place)
   return 'shown'
 }

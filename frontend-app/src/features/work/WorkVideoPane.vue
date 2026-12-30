@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
-import { sayVideoShorter, shownVideo } from '../places/open'
+import { sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { youtubePlayer, type VideoPlayer } from '../places/video-player'
 import {
@@ -37,12 +37,14 @@ const pane = ref<HTMLElement | null>(null)
 const frame = ref<HTMLIFrameElement | null>(null)
 let player: VideoPlayer | null = null
 /** The time that the frame opens with. A later one goes to the player that is there. */
-const start = ref(props.place?.kind === 'time' ? props.place.from : undefined)
-let asked = start.value
+let asked: TimePlace | undefined = props.place?.kind === 'time' ? props.place : undefined
+const start = ref(asked?.from)
+/** The end of a span is a whole second, so it can be after the last part of one. */
+const has = (length: number, place: TimePlace) => place.from < length && (place.to ?? 0) <= Math.ceil(length)
 function checkLength(length: number): void {
-  if (asked === undefined || asked < length) return
+  if (!asked || has(length, asked)) return
   player?.seek(0)
-  sayVideoShorter({ kind: 'time', from: asked }, length)
+  sayVideoShorter(asked, length)
   asked = undefined
 }
 watch(frame, (element) => {
@@ -57,13 +59,12 @@ onMounted(() => {
   if (!pane.value) return
   shownVideo(pane.value, {
     time: () => player?.time() ?? null,
-    show(from) {
-      asked = from
-      if (!player) start.value = from
-      else if (player.length()) {
-        if (from < player.length()) player.seek(from)
-        else checkLength(player.length())
-      } else player.seek(from)
+    show(place) {
+      asked = place
+      const length = player?.length()
+      if (!player) start.value = place.from
+      else if (length && !has(length, place)) checkLength(length)
+      else player.seek(place.from)
     },
   })
 })

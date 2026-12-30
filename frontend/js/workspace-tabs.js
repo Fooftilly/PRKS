@@ -263,6 +263,12 @@
             return visualTiled() && root.containsTab(state.secondaryTree, tabId);
         }
 
+        /** Whether navigateTile can put a new file on the screen without another pane or a hint in its place. */
+        function canAddPane() {
+            if (narrowFallback) return false;
+            return !state.secondaryTree || (!!defaultSplitTargetLeafId() && !paneCapReached());
+        }
+
         function paneCapReached() {
             return workspaceModelApi.secondaryLeafCapReached(state.secondaryTree);
         }
@@ -2547,6 +2553,7 @@
             focusTab: focusTab,
             makeMain: makeMain,
             tileTab: tileTab,
+            canAddPane: canAddPane,
             splitLeaf: splitLeafAction,
             hideLeaf: hideLeaf,
             movePane: movePane,
@@ -2965,6 +2972,11 @@
     /** Whether the window can ever show two panes. Below this width no layout of the shell leaves room for them. */
     function prksWorkspaceSplitFits() {
         return !(typeof root.matchMedia === 'function' && root.matchMedia('(max-width: 720px)').matches);
+    }
+
+    /** Whether a file can open beside the others now, with the panes that there are. */
+    function prksWorkspacePaneFits() {
+        return !!production && prksWorkspaceSplitFits() && production.canAddPane();
     }
 
     function updateTabOverflow() {
@@ -3790,6 +3802,7 @@
         prksWorkspaceCanReopenTab: prksWorkspaceCanReopenTab,
         prksWorkspaceReopenTab: prksWorkspaceReopenTab,
         prksWorkspaceSplitFits: prksWorkspaceSplitFits,
+        prksWorkspacePaneFits: prksWorkspacePaneFits,
         prksWorkspaceCloseOtherTabs: prksWorkspaceCloseOtherTabs,
         prksWorkspaceCloseTabsToTheRight: prksWorkspaceCloseTabsToTheRight,
         prksWorkspaceRestoreFocus: prksWorkspaceRestoreFocus,

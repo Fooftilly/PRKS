@@ -492,6 +492,7 @@ interface PrksClassicGlobals {
   /** The URL when a Work thumbnail may load from it, else ''. */
   prksSafeWorkThumbSrc?: (raw: string) => string
   prksWorkSelectionIsActive?: () => boolean
+  prksWorkspacePaneFits?: () => boolean
   prksWorkspaceSplitFits?: () => boolean
   prksWorkspaceNavigate?: (hash: string, options: { target: 'new-tab' | 'tile'; activate?: boolean; title?: string; onTab?: (tabId: string) => void }) => Promise<unknown>
   prksWorkSelectionIsSupportedRoute?: (route: unknown) => boolean
