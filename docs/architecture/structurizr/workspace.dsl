@@ -103,7 +103,7 @@ workspace "PRKS" "Current implemented architecture - Personal Research Knowledge
         openlibrary = softwareSystem "Open Library" "Returns bibliographic metadata for an ISBN." "External" {
             url "https://openlibrary.org/dev/docs/api/books"
         }
-        videoSites = softwareSystem "Video sites" "YouTube, Vimeo, Dailymotion, TED and the Internet Archive: playback, metadata, and PDFs of the Internet Archive." "External"
+        videoSites = softwareSystem "Video sites" "YouTube, Vimeo, Dailymotion, TED, the Internet Archive and sites that the Owner added: playback, metadata, and PDFs of the Internet Archive." "External"
         images = softwareSystem "Public image hosts" "User-selected public sources for remote image references." "External"
         logCollector = softwareSystem "Log collector" "Optional operator-run syslog server that receives service output when forwarding is enabled." "External" {
             url "https://github.com/Fooftilly/PRKS/blob/@REVISION@/docs/security-events.md"

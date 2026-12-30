@@ -127,6 +127,11 @@ publication fields. One recording of an item is named by the file that was
 uploaded, percent-encoded in the one spelling both sides write. `tests/fixtures/video_sites.json` holds the
 cases that both sides must read alike.
 
+A site that the Owner added has no provider: its video keeps only the address. Whether
+that address plays is decided when the file is opened, from the Library's list
+(`frontend-app/src/domain/player-sites.ts`), so nothing stored changes when a site
+is added or removed.
+
 So **the raw URL is not the identity** — many URLs denote one video. The id is
 the identity; the URL is one spelling of it. Reconstruction is asymmetric:
 `url -> provider_id` is reliable, `provider_id -> url` is a *choice* of form.

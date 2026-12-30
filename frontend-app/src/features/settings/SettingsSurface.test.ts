@@ -465,9 +465,9 @@ describe('Settings surface', () => {
   })
 
   it.each([
-    ['reader', ['general', 'account', 'reading', 'export', 'diagnostics'], ['You', 'Technical']],
-    ['editor', ['general', 'account', 'reading', 'export', 'maintenance', 'diagnostics'], ['You', 'Technical']],
-    ['owner', ['general', 'account', 'reading', 'export', 'members', 'backup', 'storage', 'maintenance', 'diagnostics', 'deployment'],
+    ['reader', ['general', 'account', 'reading', 'export', 'players', 'diagnostics'], ['You', 'Library', 'Technical']],
+    ['editor', ['general', 'account', 'reading', 'export', 'players', 'maintenance', 'diagnostics'], ['You', 'Library', 'Technical']],
+    ['owner', ['general', 'account', 'reading', 'export', 'members', 'players', 'backup', 'storage', 'maintenance', 'diagnostics', 'deployment'],
       ['You', 'Library', 'Technical']],
   ])('shows a %s only the pages that the role can use', async (role, pages, headings) => {
     installMatchMedia(false)
@@ -512,10 +512,10 @@ describe('Settings surface', () => {
     }))
     mountSurface()
     const tabs = () => document.querySelectorAll('#prks-settings-nav [role="tab"]').length
-    await vi.waitFor(() => expect(tabs()).toBe(5))
+    await vi.waitFor(() => expect(tabs()).toBe(6))
     offline = true
     settingsOpenCount.value += 1
-    await vi.waitFor(() => expect(tabs()).toBe(10))
+    await vi.waitFor(() => expect(tabs()).toBe(11))
     expect(document.querySelector<HTMLInputElement>('#annotation-author-input')?.readOnly).toBe(false)
   })
 

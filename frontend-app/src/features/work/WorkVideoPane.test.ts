@@ -1,13 +1,19 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { allowPlayer } from './allowed-players'
+import { takePlayerSites } from '../player-sites/sites'
+import { allowEveryPlayer, allowPlayer } from './allowed-players'
 import WorkVideoPane from './WorkVideoPane.vue'
 
 let state = 'online'
 let tell: (state: string) => void = () => {}
 
+const tube = { id: 'site-1', host: 'tube.example.org', playerHost: 'tube.example.org', pageForms: ['/w/{id}'], peertube: true, ownNetwork: false, enabled: true }
+
 beforeEach(() => {
+  vi.stubGlobal('fetch', async () => new Response('{}', { status: 503 }))
+  allowEveryPlayer(false)
+  takePlayerSites({ off: [], added: [] })
   allowPlayer('youtube', true)
   state = 'online'
   vi.stubGlobal('prksOfflineRuntimeState', () => state)
@@ -113,6 +119,51 @@ describe('WorkVideoPane of the Internet Archive', () => {
     tellSync({ relayed: { acknowledged: 'op', operation: 'CREATE_WORK' } })
     await nextTick()
     expect(pane.find('img').exists()).toBe(true)
+  })
+})
+
+describe('WorkVideoPane and the sites of the Library', () => {
+  it('shows a video of an added site in the page of PRKS, and a link once the site is gone', async () => {
+    takePlayerSites({ off: [], added: [tube] })
+    const pane = mount(WorkVideoPane, { props: { source: { provider: '', providerId: '', sourceUrl: 'https://tube.example.org/w/abc?start=5' } } })
+    const button = pane.get('[data-prks-video-play]')
+    expect(button.text()).toBe('Play from tube.example.org')
+    await button.trigger('click')
+    expect(pane.get('iframe').attributes('src')).toBe('/api/player-sites/site-1/frame?video=abc&autoplay=1')
+    takePlayerSites({ off: [], added: [{ ...tube, enabled: false }] })
+    await nextTick()
+    expect(pane.find('iframe').exists()).toBe(false)
+    expect(pane.get('a').attributes()).toMatchObject({ href: 'https://tube.example.org/w/abc?start=5', target: '_blank' })
+  })
+
+  it('makes a link of a known site that is switched off, also where it always played', async () => {
+    const pane = show()
+    expect(pane.find('iframe').exists()).toBe(true)
+    takePlayerSites({ off: ['youtube'], added: [] })
+    await nextTick()
+    expect(pane.find('iframe').exists()).toBe(false)
+    expect(pane.text()).toContain('YouTube is switched off for this library.')
+    expect(pane.get('a').attributes('href')).toBe('https://www.youtube.com/watch?v=abcdefghijk')
+  })
+
+  it('loads nothing by itself before it knows the sites of the Library', async () => {
+    vi.resetModules()
+    const allowed = await import('./allowed-players')
+    allowed.allowPlayer('youtube', true)
+    const { default: Pane } = await import('./WorkVideoPane.vue')
+    const sites = await import('../player-sites/sites')
+    const pane = mount(Pane, { props: { source: { provider: 'youtube', providerId: 'abcdefghijk', sourceUrl: '' } } })
+    expect(pane.find('iframe').exists()).toBe(false)
+    sites.takePlayerSites({ off: [], added: [] })
+    await nextTick()
+    expect(pane.find('iframe').exists()).toBe(true)
+  })
+
+  it('loads every player at once when the device is set to that, and has no box for one site', async () => {
+    allowEveryPlayer(true)
+    const pane = mount(WorkVideoPane, { props: { source: { provider: 'ted', providerId: 'a_b', sourceUrl: '' } } })
+    expect(pane.find('iframe').exists()).toBe(true)
+    expect(pane.find('.work-video-always').exists()).toBe(false)
   })
 })
 

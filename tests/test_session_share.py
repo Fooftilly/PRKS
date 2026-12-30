@@ -140,6 +140,8 @@ class RouteCostTests(unittest.TestCase):
             ("POST", "/api/works/archive-item"): Cost.LOOKUP,
             ("POST", "/api/processing-items/from-archive"): Cost.LOOKUP,
             ("POST", "/api/works/video-details"): Cost.LOOKUP,
+            ("POST", "/api/player-sites"): Cost.LOOKUP,
+            ("POST", "/api/player-sites/check"): Cost.LOOKUP,
         })
 
 

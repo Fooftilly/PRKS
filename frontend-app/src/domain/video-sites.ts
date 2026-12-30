@@ -155,7 +155,7 @@ export function readVideo(address: unknown): Video | null {
     part: (index) => (parts[index] ?? '').trim(),
     value: (name) => (url.searchParams.get(name) ?? '').trim(),
   }
-  for (const provider of Object.keys(SITES) as VideoProvider[]) {
+  for (const provider of VIDEO_PROVIDERS) {
     if (!SITES[provider].hosts.includes(at.host)) continue
     const id = SITES[provider].read(at)
     return isVideoId(provider, id) ? { provider, id } : null
@@ -165,6 +165,11 @@ export function readVideo(address: unknown): Video | null {
 
 /** The name of a site, as it writes it itself. */
 export const videoSiteName = (provider: VideoProvider): string => SITES[provider].name
+
+export const VIDEO_PROVIDERS = Object.keys(SITES) as readonly VideoProvider[]
+
+/** The only host the players of a site load from. */
+export const videoPlayerHost = (provider: VideoProvider): string => new URL(SITES[provider].origin).host.replace(/^www\./, '')
 
 /** The host people know a site by. */
 export const videoSiteHost = (provider: VideoProvider): string => new URL(SITES[provider].page('')).host.replace(/^www\./, '')

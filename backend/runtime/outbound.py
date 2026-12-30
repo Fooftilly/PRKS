@@ -3,6 +3,7 @@
 Two clients send every outbound HTTP request. :func:`fetch` reaches a fixed
 provider (DOI and ISBN lookup, the oEmbed answers of video sites, the
 Internet Archive) at a host that PRKS names, and :func:`download` streams a file of one.
+:func:`visit` reads a page of a site that a Library's Owner named.
 ``backend/media/person_image.py`` reaches a user-named public image URL at a
 checked and pinned address. Both refuse redirects (a download follows its
 service's own to a machine of the same domain), bound the answer in size
@@ -16,6 +17,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import http.client
+import ipaddress
+import re
 import socket
 import ssl
 import threading
@@ -27,7 +30,9 @@ from collections import deque
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Callable, Optional, cast
+from dataclasses import dataclass
+from email.message import Message
+from typing import Any, Callable, Optional, Union, cast
 
 from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context, remaining
 
@@ -203,10 +208,47 @@ def resolve(host: str, port: int, deadline: float, getaddrinfo: Callable[..., An
     return answer[0]
 
 
-def _open_socket(address: tuple[str, int], deadline: float) -> socket.socket:
-    """A connected socket to ``address``; every address it resolves to shares the one deadline."""
+IPAddress = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
+#: Networks of a home or an office: what a person means by "my own network".
+_OWN_NETWORKS = tuple(map(ipaddress.ip_network, (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")))
+
+
+class NotPublic(OSError):
+    """The host has an address that is not on the public Internet: nothing was sent."""
+
+
+def is_public_address(ip: IPAddress) -> bool:
+    """Public Internet unicast only. ``is_global`` is necessary but not sufficient."""
+    return (
+        ip.is_global is True
+        and not ip.is_multicast
+        and not getattr(ip, "is_site_local", False)
+        and not ip.is_loopback
+        and not ip.is_link_local
+        and not ip.is_unspecified
+        and not ip.is_reserved
+        and not ip.is_private
+    )
+
+
+def _checked(records: Any, own_network: bool) -> Any:
+    """``records``, or :class:`NotPublic` when one address is not public, nor in a private network that is allowed."""
+    for *_rest, sockaddr in records:
+        ip = ipaddress.ip_address(sockaddr[0])
+        if not (is_public_address(ip) or (own_network and any(ip in network for network in _OWN_NETWORKS))):
+            raise NotPublic("not a public address")
+    return records
+
+
+def _open_socket(address: tuple[str, int], deadline: float,
+                 check: Callable[[Any], Any] = lambda records: records) -> socket.socket:
+    """A connected socket to ``address``; every address it resolves to shares the one deadline.
+
+    ``check`` sees the addresses first, and the socket connects to one of those: no second lookup.
+    """
     error: OSError = OSError("connection timed out")
-    for family, kind, proto, _name, sockaddr in resolve(address[0], address[1], deadline):
+    for family, kind, proto, _name, sockaddr in check(resolve(address[0], address[1], deadline)):
         left = remaining(deadline)
         if left is None:
             break
@@ -247,14 +289,17 @@ def _tls_context() -> ssl.SSLContext:
 class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
     """HTTPS whose socket ``watchdog`` shuts down at its deadline, however slowly the answer arrives."""
 
-    def __init__(self, watchdog: SocketDeadlineWatchdog, deadline: float) -> None:
+    def __init__(self, watchdog: SocketDeadlineWatchdog, deadline: float,
+                 check: Callable[[Any], Any] = lambda records: records) -> None:
         super().__init__()
         self._watchdog = watchdog
         self._deadline = deadline
+        self._check = check
 
     def https_open(self, req: urllib.request.Request) -> Any:
         watchdog = self._watchdog
         deadline = self._deadline
+        check = self._check
 
         class Connection(http.client.HTTPSConnection):
             def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -264,7 +309,7 @@ class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
 
                 def watched(address: tuple[str, int], timeout: float, *args: Any, **kwargs: Any) -> socket.socket:
                     # `timeout` bounds the connection, then each wait for bytes: a download's deadline is far away.
-                    sock = _open_socket(address, min(deadline, time.monotonic() + timeout))
+                    sock = _open_socket(address, min(deadline, time.monotonic() + timeout), check)
                     sock.settimeout(timeout)
                     if not watchdog.arm(sock):
                         raise OSError("request timed out")
@@ -323,6 +368,84 @@ def fetch(service: Service, url: str) -> Optional[bytes]:
     if len(body) > service.max_answer_bytes:
         raise OSError(f"{service.name} answer too large")
     return body
+
+
+_SITE_HOST = re.compile(r"(?=.{3,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+")
+_VISIT_HOPS = 3
+
+
+def site_host(url: str) -> str:
+    """The host of an address PRKS may visit or frame: https, port 443, a dotted name, no account; else ``ValueError``."""
+    parts = urllib.parse.urlsplit(url)
+    try:
+        host = (parts.hostname or "").encode("idna").decode("ascii").lower() if parts.hostname else ""
+    except UnicodeError:
+        host = ""
+    if parts.scheme != "https" or parts.port not in (None, 443) or parts.username is not None or not url_fits(url) \
+            or not _SITE_HOST.fullmatch(host) or host.rsplit(".", 1)[-1].isdigit():
+        raise ValueError("not an address of a site")
+    return host
+
+
+def site_url(url: str) -> str:
+    """``url`` in ASCII and without a fragment, on the host :func:`site_host` names."""
+    host = site_host(url)
+    parts = urllib.parse.urlsplit(url)
+    visible = "".join(set(map(chr, range(0x21, 0x7F))) - set('"<>\\^`{|}'))
+    return urllib.parse.urlunsplit(("https", host, urllib.parse.quote(parts.path or "/", safe=visible),
+                                    urllib.parse.quote(parts.query, safe=visible), ""))
+
+
+@dataclass(frozen=True)
+class Visit:
+    """An answer of a site: its status, its headers, and at most the first ``max_answer_bytes`` of its body."""
+
+    url: str
+    status: int
+    headers: Message
+    body: bytes
+
+
+def visit(service: Service, url: str, *, own_network: str = "") -> Visit:
+    """GET an address a person named, on whatever public host it is.
+
+    Every connection goes to an address that was checked as public, past any
+    proxy of the environment. Only the host ``own_network`` may be in a private network. Follows at most three
+    redirects, each checked again. Raises ``ValueError`` for an address that is not one of a site
+    (:func:`site_host`), :class:`NotPublic`, :class:`Busy`, or ``OSError`` for no answer.
+    """
+    url = site_url(url)
+    with service.slot() as deadline:
+        for _hop_number in range(_VISIT_HOPS + 1):
+            private = site_host(url) == own_network
+            watchdog = SocketDeadlineWatchdog(deadline)
+            opener = urllib.request.build_opener(
+                urllib.request.ProxyHandler({}), _NoRedirect(),
+                _DeadlineHTTPSHandler(watchdog, deadline, lambda records, private=private: _checked(records, private)))
+            request = urllib.request.Request(url, headers={
+                "User-Agent": service.user_agent, "Accept": service.accept, "Accept-Encoding": "identity"})
+            try:
+                try:
+                    answer: Any = opener.open(request, timeout=remaining(deadline) or 0.001)
+                except urllib.error.HTTPError as error:
+                    answer = error
+                with answer:
+                    location = answer.headers.get("Location") or ""
+                    if answer.status not in (301, 302, 303, 307, 308) or not location:
+                        return Visit(url, answer.status, answer.headers, answer.read(service.max_answer_bytes))
+            except urllib.error.URLError as error:
+                if isinstance(error.reason, NotPublic):
+                    raise error.reason from None
+                raise
+            except (http.client.HTTPException, ValueError) as error:
+                raise OSError(f"{service.name} answer broken: {type(error).__name__}") from None
+            finally:
+                watchdog.cancel()
+            try:
+                url = site_url(urllib.parse.urljoin(url, location))
+            except ValueError:
+                raise OSError(f"{service.name} sent a redirect elsewhere") from None
+    raise OSError(f"{service.name} sent too many redirects")
 
 
 #: The longest silence of a download.

@@ -98,6 +98,37 @@ describe('an item of the Internet Archive', () => {
   })
 })
 
+describe('an address of a site that the Owner added', () => {
+  const site = { id: 'site-1', host: 'tube.example.org', player_host: 'tube.example.org', page_forms: ['/w/{id}'], peertube: true, own_network: false, enabled: true }
+  const answers = (added: unknown[]) => vi.fn(async (url: string) => new Response(JSON.stringify(
+    String(url).includes('player-sites') ? { off: [], added } : { title: 'Clocks', author: 'Ada', seconds: 61, picture_url: '', picture: null }), { status: 200 }))
+
+  async function choose(address: string, added: unknown[]) {
+    const fetched = answers(added)
+    vi.stubGlobal('fetch', fetched)
+    const { wrapper } = setup()
+    await wrapper.get('#work-source-address').setValue(address)
+    await wrapper.get('[data-look-up-source]').trigger('click')
+    await flushPromises()
+    return { wrapper, asked: fetched.mock.calls.map(([url]) => String(url)), onArchive: wrapper.props('onArchive') as unknown as ReturnType<typeof vi.fn> }
+  }
+
+  it('says that it plays here and fills in what the site says', async () => {
+    const { wrapper, onArchive } = await choose('https://tube.example.org/w/abc', [site])
+    expect(wrapper.get('[data-prks-plays-here]').text()).toBe('Videos of tube.example.org play in PRKS.')
+    expect(onArchive).toHaveBeenLastCalledWith({ doc_type: 'online', title: 'Clocks', author_text: 'Ada' })
+    await wrapper.get('#upload-pdf-change-btn').trigger('click')
+    expect(onArchive).toHaveBeenLastCalledWith(null)
+  })
+
+  it.each([['another page of the site', 'https://tube.example.org/about', [site]], ['a site that is switched off', 'https://tube.example.org/w/abc', [{ ...site, enabled: false }]]] as const)(
+    'asks no site about %s', async (_name, address, added) => {
+      const { wrapper, asked } = await choose(address, [...added])
+      expect(wrapper.find('[data-prks-plays-here]').exists()).toBe(false)
+      expect(asked.some((url) => url.includes('video-details'))).toBe(false)
+    })
+})
+
 describe('New File source', () => {
   it.each([
     ['file', '#upload-drop-zone', '#work-file-error'],

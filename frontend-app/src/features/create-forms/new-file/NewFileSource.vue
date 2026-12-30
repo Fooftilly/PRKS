@@ -11,6 +11,8 @@ import PrksIcon from '../../../components/PrksIcon.vue'
 import type { Identifier } from '../../../domain/identifiers'
 import { fileKind } from '../../add-source/file-kind'
 import { refusal } from '../../add-source/refusal'
+import { siteVideo } from '../../../domain/player-sites'
+import { playerSites, readPlayerSites } from '../../player-sites/sites'
 import { fieldValue, setFieldValue } from '../dom'
 import { captureDialogBaseline, isDialogDirty, isDialogOpen } from '../../../modal/dialogs'
 import { formatByteSize } from './byte-size'
@@ -34,7 +36,7 @@ const props = defineProps<{
   onIdentifier: (identifier: Identifier) => void
   /** A PDF was chosen, or the chosen one was given up. */
   onPdf: (file: File | null) => void
-  /** What the Internet Archive says about its item, or null when it is no longer the source. */
+  /** What the Internet Archive or an added video site says, or null when it is no longer the source. */
   onArchive: (fields: Record<string, string> | null) => void
   /** Several files were given. */
   onFiles: (files: File[]) => void
@@ -74,7 +76,12 @@ let ownChannel = ''
 /** The address an entry was made for. */
 let ownAddress = ''
 
+/** The site of the address, when its videos play in PRKS. */
+const playsAt = ref('')
+
 function clearAddress(): void {
+  if (playsAt.value) props.onArchive(null)
+  playsAt.value = ''
   if (ownAddress && fieldValue('work-pdf-source-url') === ownAddress) setFieldValue('work-pdf-source-url', '')
   ownAddress = ''
 }
@@ -221,6 +228,24 @@ function takeEntry(url: string): void {
   ownAddress = url
   setFieldValue('work-pdf-source-url', url)
   void nextTick(props.onAutofilled)
+  void askAddedSite(url)
+}
+
+/** The address can be a video of a site that the Owner added: PRKS then asks the site for its title. */
+async function askAddedSite(url: string): Promise<void> {
+  const opening = state.currentOpening()
+  const still = () => state.isOpening(opening) && ownAddress === url && state.kind.value === 'reference'
+  try {
+    await readPlayerSites()
+    const found = siteVideo(url, playerSites.value?.added ?? [])
+    if (!found || !still()) return
+    playsAt.value = found.site.host
+    props.onArchive({ doc_type: 'online' })
+    const { title, author } = await readVideoDetails(url)
+    if (still()) props.onArchive({ doc_type: 'online', title, author_text: author })
+  } catch {
+    /* The entry can be created without them. */
+  }
 }
 
 function takeFiles(files: readonly File[]): void {
@@ -389,6 +414,7 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
             {{ t(state.videoMeta.value === 'asking' ? 'createForms.source.videoLooking' : 'createForms.source.videoSilent', { site: siteName }) }}
           </p>
         </div>
+        <p v-else-if="playsAt" class="upload-selected-file__size" role="status" data-prks-plays-here>{{ t('addSource.playsHere', { site: playsAt }) }}</p>
         <div v-else-if="state.kind.value === 'archive'" data-prks-archive-details role="status">
           <template v-if="archive">
             <p class="upload-selected-file__name new-file-video-title">{{ archive.fields.title || archive.identifier }}</p>

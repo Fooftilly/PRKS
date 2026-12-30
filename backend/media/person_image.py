@@ -147,7 +147,7 @@ def normalize_person_image_url(value, *, plain_http: bool = False) -> str:
         raise PersonImageUrlError("Invalid image_url")
     literal = _try_ip_address(host)
     if literal is not None:
-        if not _is_public_unicast_address(literal):
+        if not outbound.is_public_address(literal):
             raise PersonImageUrlError("Invalid image_url")
     elif _idna_ascii_host(host) is None:
         raise PersonImageUrlError("Invalid image_url")
@@ -288,20 +288,6 @@ def _try_ip_address(host: str):
         return None
 
 
-def _is_public_unicast_address(ip) -> bool:
-    """Public Internet unicast only. is_global is necessary but not sufficient."""
-    return (
-        ip.is_global is True
-        and not ip.is_multicast
-        and not getattr(ip, "is_site_local", False)
-        and not ip.is_loopback
-        and not ip.is_link_local
-        and not ip.is_unspecified
-        and not ip.is_reserved
-        and not ip.is_private
-    )
-
-
 def _idna_ascii_host(host: str) -> str | None:
     if _try_ip_address(host) is not None:
         return host
@@ -426,7 +412,7 @@ def _host_header_value(host: str, port: int) -> str:
 def _validated_addrinfo_records(host: str, port: int, deadline: float):
     literal = _try_ip_address(host)
     if literal is not None:
-        if not _is_public_unicast_address(literal):
+        if not outbound.is_public_address(literal):
             return None
         if isinstance(literal, ipaddress.IPv4Address):
             return [
@@ -466,7 +452,7 @@ def _validated_addrinfo_records(host: str, port: int, deadline: float):
         if "%" in str(addr):
             return None
         ip = _try_ip_address(addr)
-        if ip is None or not _is_public_unicast_address(ip):
+        if ip is None or not outbound.is_public_address(ip):
             return None
     return records
 

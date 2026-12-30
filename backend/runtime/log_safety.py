@@ -79,6 +79,9 @@ _STATIC_API_PATHS = frozenset(
         "/api/works/facts",
         "/api/citations",
         "/api/citation-styles",
+        "/api/player-sites",
+        "/api/player-sites/check",
+        "/api/player-sites/test-frame",
         "/api/works/reindex-pdf-text",
         "/api/works/linearize-existing-pdfs",
         "/api/playlists",
@@ -133,6 +136,7 @@ _RESOURCE_SLOT = {
     "processing-items": ":id",
     "saved-views": ":id",
     "citation-styles": ":id",
+    "player-sites": ":id",
     "concepts": ":id",
     "positions": ":id",
     "arguments": ":id",
@@ -179,6 +183,7 @@ _NESTED_STATIC = {
     "concepts": frozenset({"parents", "aliases"}),
     "arguments": frozenset({"sources", "targets"}),
     "projects": frozenset({"questions", "links"}),
+    "player-sites": frozenset({"frame"}),
 }
 
 _NESTED_ID_AFTER = {

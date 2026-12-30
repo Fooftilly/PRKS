@@ -304,6 +304,31 @@ CREATE TABLE prks.citation_styles (
   PRIMARY KEY (library_id, id)
 );
 
+-- Video sites the Owner added (#2367), read by backend/domain/works/player_sites.py.
+-- A form is an address with `{id}` where the video is named; `*` in a page's
+-- form stands for any one part of its path. The player's form is the only
+-- address of the site that PRKS puts into a frame.
+CREATE TABLE prks.player_sites (
+  library_id  text NOT NULL REFERENCES prks.libraries,
+  id          text NOT NULL CHECK (id ~ '^site-[0-9a-f]{32}$'),
+  page_host   text NOT NULL CHECK (page_host ~ '^[a-z0-9.-]{3,253}$'),
+  page_form   text NOT NULL CHECK (page_form LIKE '/%{id}%' AND char_length(page_form) <= 2048),
+  player_form text NOT NULL CHECK (player_form ~ '^https://[a-z0-9.-]{3,253}/' AND char_length(player_form) <= 2048),
+  own_network boolean NOT NULL,          -- PRKS may ask this host in a private network
+  enabled     boolean NOT NULL DEFAULT true,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (library_id, id),
+  UNIQUE (library_id, page_host, page_form)
+);
+
+-- The sites PRKS knows (video_sites.py) that a Library switched off.
+CREATE TABLE prks.player_sites_off (
+  library_id text NOT NULL REFERENCES prks.libraries,
+  provider   text NOT NULL CHECK (provider ~ '^[a-z]{1,40}$'),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (library_id, provider)
+);
+
 CREATE TABLE prks.instance_settings (
   key        text PRIMARY KEY CHECK (key ~ '^[a-z][a-z0-9_]{0,63}$'),
   value      text NOT NULL DEFAULT '',

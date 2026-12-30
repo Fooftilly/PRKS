@@ -213,7 +213,8 @@
     "videoRetry": "Try again",
     "openFrom": "Open from {{host}}",
     "openNotice": "Nothing is loaded from the {{site}} until you open it. It can then see your address and what you open.",
-    "alwaysOpen": "Always open the {{site}} here"
+    "alwaysOpen": "Always open the {{site}} here",
+    "siteOff": "{{site}} is switched off for this library."
   },
   "annotations": {
     "drawer": "PDF annotations",

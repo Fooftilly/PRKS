@@ -5,7 +5,9 @@
  * `source_url`). A present `provider_id` short-circuits the URL: an identifier
  * that is not well-formed does not fall through to a different video.
  */
-import { isPlayerAddress, isVideoId, readVideo, videoPage, type Video, type VideoProvider } from '../../domain/video-sites'
+import { isPlayerAddress, isVideoId, readVideo, videoPage, videoPlayer, videoSiteHost, videoSiteName, type Video, type VideoProvider } from '../../domain/video-sites'
+import { siteFrame, siteVideo } from '../../domain/player-sites'
+import type { PlayerSites } from '../../api/player-sites'
 import { t } from '../../i18n'
 
 export const VIDEO_IFRAME_ALLOW =
@@ -28,9 +30,21 @@ export interface WorkVideoSource {
   readonly picture?: string
 }
 
+/** A player and what is said about it. */
+export interface WorkPlayer {
+  /** What `allowPlayer` knows the site by. */
+  readonly site: string
+  readonly name: string
+  readonly host: string
+  /** Names this video among all others. */
+  readonly key: string
+  readonly src: (autoplay: boolean) => string
+}
+
 export type WorkVideoPresentation =
-  | { readonly state: 'embed'; readonly video: Video }
-  | { readonly state: 'link'; readonly href: string }
+  | { readonly state: 'embed'; readonly player: WorkPlayer }
+  /** `off` is the name of a site that the Library switched off. */
+  | { readonly state: 'link'; readonly href: string; readonly off?: string }
   | { readonly state: 'unavailable' }
 
 function asText(value: unknown): string {
@@ -73,11 +87,29 @@ function safeLink(raw: string): string {
   return parsed.href
 }
 
+/** The player of a video on a site that the Library's Owner added, or null. */
+export function addedPlayer(address: string, sites: PlayerSites | null): WorkPlayer | null {
+  const found = sites && siteVideo(address, sites.added)
+  if (!found) return null
+  const { site, video } = found
+  return { site: site.id, name: site.host, host: site.host, key: `${site.id} ${video}`, src: (autoplay) => siteFrame(found, autoplay) }
+}
+
 /** The video to play; else an external http(s) link, or nothing. */
-export function resolveWorkVideoEmbed(source: WorkVideoSource): WorkVideoPresentation {
+export function resolveWorkVideoEmbed(source: WorkVideoSource, sites: PlayerSites | null = null): WorkVideoPresentation {
   const video = videoOf(source)
-  if (video) return { state: 'embed', video }
+  if (video && sites?.off.includes(video.provider)) {
+    return { state: 'link', href: originalPage(source)!.href, off: videoSiteName(video.provider) }
+  }
+  if (video) {
+    return { state: 'embed', player: {
+      site: video.provider, name: videoSiteName(video.provider), host: videoSiteHost(video.provider),
+      key: `${video.provider} ${video.id}`, src: (autoplay) => videoPlayer(video, autoplay),
+    } }
+  }
   const href = safeLink(asText(source.sourceUrl))
+  const added = addedPlayer(href, sites)
+  if (added) return { state: 'embed', player: added }
   if (href) return { state: 'link', href }
   return { state: 'unavailable' }
 }

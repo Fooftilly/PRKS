@@ -6,9 +6,9 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
-import { videoPlayer, videoSiteHost, videoSiteName } from '../../domain/video-sites'
+import { usePlayerSites } from '../player-sites/sites'
 import { acknowledgedOperation } from '../arguments/work-arguments'
-import { allowPlayer, playerAllowed } from './allowed-players'
+import { allowPlayer, everyPlayerAllowed, playerAllowed } from './allowed-players'
 import {
   resolveWorkVideoEmbed,
   VIDEO_IFRAME_ALLOW,
@@ -21,30 +21,32 @@ const props = defineProps<{
   source: WorkVideoSource | null
 }>()
 
+const sites = usePlayerSites()
 const presentation = computed(() =>
-  resolveWorkVideoEmbed(props.source ?? { provider: '', providerId: '', sourceUrl: '' }),
+  resolveWorkVideoEmbed(props.source ?? { provider: '', providerId: '', sourceUrl: '' }, sites.value),
 )
-const video = computed(() => (presentation.value.state === 'embed' ? presentation.value.video : null))
+const player = computed(() => (presentation.value.state === 'embed' ? presentation.value.player : null))
 /** The Internet Archive has books and sound too, and its player lists the recordings under it. */
-const archived = computed(() => video.value?.provider === 'archive')
+const archived = computed(() => player.value?.site === 'archive')
 const linkHref = computed(() => (presentation.value.state === 'link' ? presentation.value.href : ''))
-const site = computed(() => (video.value ? videoSiteName(video.value.provider) : ''))
-const host = computed(() => (video.value ? videoSiteHost(video.value.provider) : ''))
+const site = computed(() => player.value?.name ?? '')
+const host = computed(() => player.value?.host ?? '')
 
-const key = computed(() => (video.value ? `${video.value.provider} ${video.value.id}` : ''))
+const key = computed(() => player.value?.key ?? '')
 /** The video a person asked for here; another one waits for its own Play. */
 const askedFor = ref('')
 const autoplayFor = ref('')
-const allowed = computed(() => !!video.value && playerAllowed(video.value.provider))
+// Without the list of the Library's sites, a site that is switched off must not load by itself.
+const allowed = computed(() => !!player.value && !!sites.value && playerAllowed(player.value.site))
 const playerSrc = computed(() =>
-  video.value && (allowed.value || askedFor.value === key.value) ? videoPlayer(video.value, autoplayFor.value === key.value) : '',
+  player.value && (allowed.value || askedFor.value === key.value) ? player.value.src(autoplayFor.value === key.value) : '',
 )
 function play(): void {
   askedFor.value = autoplayFor.value = key.value
 }
 function setAlways(event: Event): void {
-  if (!video.value) return
-  allowPlayer(video.value.provider, (event.target as HTMLInputElement).checked)
+  if (!player.value) return
+  allowPlayer(player.value.site, (event.target as HTMLInputElement).checked)
 }
 
 const picture = computed(() => (props.source?.picture && window.prksSafeWorkThumbSrc?.(props.source.picture)) || '')
@@ -65,11 +67,14 @@ function retry(): void {
   loadedFor.value = key.value
 }
 const noticeId = newDomId()
-const lead = computed(() => t('work.surface.noEmbed'))
+const lead = computed(() => {
+  const now = presentation.value
+  return now.state === 'link' && now.off ? t('work.surface.siteOff', { site: now.off }) : t('work.surface.noEmbed')
+})
 </script>
 
 <template>
-  <div v-if="video" class="work-pdf-pane work-video-pane">
+  <div v-if="player" class="work-pdf-pane work-video-pane">
     <PrksPictureState v-if="offline" class="work-video-pane__offline" picture="plug" :heading="t('work.surface.videoOffline')" :message="t('work.surface.videoOfflineText')">
       <PrksButton @click="retry">{{ t('work.surface.videoRetry') }}</PrksButton>
     </PrksPictureState>
@@ -92,7 +97,7 @@ const lead = computed(() => t('work.surface.noEmbed'))
           <p :id="noticeId" class="work-video-poster__notice">{{ t(archived ? 'work.surface.openNotice' : 'work.surface.playNotice', { site }) }}</p>
         </div>
       </div>
-      <label class="work-video-always">
+      <label v-if="!everyPlayerAllowed()" class="work-video-always">
         <input type="checkbox" :checked="allowed" @change="setAlways">
         {{ t(archived ? 'work.surface.alwaysOpen' : 'work.surface.alwaysPlay', { site }) }}
       </label>

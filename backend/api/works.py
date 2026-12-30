@@ -556,9 +556,16 @@ def describe_video(req: Request) -> Response:
         return refusal
     video = video_sites.read_video(sent["url"])
     if video is None:
-        return json_response(req, 400, {"error": "Invalid video URL", "code": "VIDEO_URL_INVALID"})
-    details = video_details.video_details(sent["url"])
-    LOGGER.info("works_video_details provider=%s outcome=%s", video[0], "found" if details else "unavailable")
+        from backend.domain.works import player_sites
+
+        try:
+            details = player_sites.details(*req.actor, sent["url"])
+        except player_sites.SiteRefused:
+            return json_response(req, 400, {"error": "Invalid video URL", "code": "VIDEO_URL_INVALID"})
+    else:
+        details = video_details.video_details(sent["url"])
+    LOGGER.info("works_video_details provider=%s outcome=%s", video[0] if video else "added",
+                "found" if details else "unavailable")
     if details is None:
         return json_response(req, 502, {"error": "The site says nothing about this video.",
                                         "code": "VIDEO_DETAILS_UNAVAILABLE"})

@@ -111,7 +111,7 @@ its own tests, and names it in this table.
 | Upload bodies | `backend/web/upload_body.py` | `tests/pg/test_http_processing.py` |
 | Backup archives | `backend/domain/maintenance/archive.py` (`normalize_member_name`, `Limits`), `backend/domain/maintenance/staging.py` (`_check_object_types`) | `INV-BACKUP-001`, `tests/pg/test_restore_staging.py` |
 | Costly requests per session, error reports per account | `backend/web/session_share.py` (lanes before a thread, 429 past the server's places less a reserve for other sessions), `backend/api/diagnostics.py` `ReportWindows` | `tests/test_session_share.py`, `tests/test_web_asgi.py`, `tests/pg/test_server_api_core.py` |
-| Outbound fetch | `backend/runtime/outbound.py` (fixed providers: listed hosts, no redirects except a download's inside the service's own domain, bounded body, deadline, slots, URL bound), `backend/media/person_image.py` (user URLs: HTTPS, public unicast only, pinned address, bounded body, deadline) | `tests/test_outbound.py`, `tests/test_person_image_fetch.py` |
+| Outbound fetch | `backend/runtime/outbound.py` (fixed providers: listed hosts, no redirects except a download's inside the service's own domain, bounded body, deadline, slots, URL bound; `visit` for a page on a host that the Owner names: public unicast only, checked address, checked redirects), `backend/media/person_image.py` (user URLs: HTTPS, public unicast only, pinned address, bounded body, deadline) | `tests/test_outbound.py`, `tests/test_person_image_fetch.py` |
 | Subprocesses and untrusted documents | `backend/runtime/restricted_process.py` (the only runner of document parsers: fixed argv, no shell, Landlock, seccomp, limits, bounded scratch, fail closed) | `tests/test_restricted_process.py`, `tests/test_pdf_text_bounded.py`, `tests/test_pdf_linearize_durability.py` |
 | HTML from Markdown | `renderNoteMarkdown` (`frontend-app/src/note-markdown/render.ts`), which cleans with `frontend/js/markdown-sanitize.js`; Vue pages reach it through `frontend-app/src/research-index/markdown.ts`. Task boxes, footnote buttons and formulas are DOM elements that PRKS makes after the sanitizer; the sanitizer never allows them from a note | `tests/test_markdown_security.py` |
 | Log and metric privacy | `backend/runtime/log_safety.py`, `PrivacySafeFormatter` | `.agents/checks/metadata-only-logging.md` (review only) |
@@ -221,7 +221,9 @@ its own tests, and names it in this table.
   the host once, MUST connect only to public unicast addresses, MUST pin the
   checked address for the connection, and MUST NOT follow a redirect without
   the same checks on the new target. New features MUST reuse or extend the
-  `person_image.py` client.
+  `person_image.py` client or `outbound.visit`. One host MAY be in a private
+  network only when the Owner of the Library names that host for that use
+  (player sites).
 - Every outbound request MUST have a total deadline, a maximum body size, an
   allowed content type, a slot of its service, and a URL of at most
   `outbound.MAX_URL_BYTES` bytes. The deadline MUST start once the request

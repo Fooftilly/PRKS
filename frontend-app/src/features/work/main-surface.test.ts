@@ -3,6 +3,7 @@ import { nextTick } from 'vue'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import type { WorkMainSurfaceModel } from './main-surface'
+import { takePlayerSites } from '../player-sites/sites'
 import { allowPlayer } from './allowed-players'
 import { VIDEO_IFRAME_ALLOW, VIDEO_IFRAME_TITLE, type WorkVideoSource } from './video-embed'
 import { presentWorkDetail, resetWorkDetailSessionForTests } from './session'
@@ -92,7 +93,10 @@ afterEach(() => {
 })
 
 describe('work main surface', () => {
-  beforeEach(() => { allowPlayer('youtube', true) })
+  beforeEach(() => {
+    allowPlayer('youtube', true)
+    takePlayerSites({ off: [], added: [] })
+  })
   it('paints a YouTube embed from the typed source and keeps the header', () => {
     const ctx = mount('main')
     ctx.setEntity('work', { id: 'work-a' })
