@@ -237,7 +237,7 @@ SELECT s.argument_id, s.work_id, s.manifestation_id, s.pages, s.order_index,
          'title', p.title, 'quote', p.quote, 'work_id', p.work_id, 'work_title', COALESCE(m.title, w.title),
          'asset_id', p.asset_id, 'asset_state', a.state,
          'asset_primary', COALESCE(m.primary_asset_id = p.asset_id, false), 'source_sha256', p.source_sha256,
-         'source_state', CASE WHEN p.source_sha256 IS NOT DISTINCT FROM a.ingest_sha256 THEN 'current'
+         'source_state', CASE WHEN p.source_sha256 IS NOT DISTINCT FROM a.document_sha256 THEN 'current'
                               ELSE 'replaced' END,
          'page_index_start', p.page_index_start, 'page_index_end', p.page_index_end,
          'page_label_start', p.page_label_start, 'page_label_end', p.page_label_end) END AS passage

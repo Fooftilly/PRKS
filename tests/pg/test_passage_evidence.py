@@ -257,6 +257,16 @@ class CitedPassageTests(PassageTestCase):
         self.assertEqual((plain["passage_id"], plain["passage"]), (None, None))
         self.assertEqual(self.ok("GET", "/api/arguments")[0]["sources"], made["sources"])
 
+    def test_a_citation_of_a_repaired_file_is_of_the_document_that_is_shown(self) -> None:
+        work_id, asset_id = self.book()
+        before = self.captured(asset_id)
+        self.sql("UPDATE prks.assets SET source_locator = 'pristine.pdf', repaired_sha256 = %s WHERE id = %s",
+                 ("b" * 64, asset_id))
+        after = self.captured(asset_id, 4)
+        made = self.argument(*({"work_id": work_id, "pages": page, "passage_id": passage}
+                               for page, passage in (("1", before), ("2", after))))
+        self.assertEqual([source["passage"]["source_state"] for source in made["sources"]], ["replaced", "current"])
+
     def test_a_list_names_a_passage_of_its_work_once(self) -> None:
         work_id, asset_id = self.book()
         other_work = self.add(pdf(2), "other.pdf")
