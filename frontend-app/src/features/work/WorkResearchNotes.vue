@@ -7,6 +7,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import NoteExport from '../note-export/NoteExport.vue'
 import type { NoteSource } from '../note-export/source'
 import NotesLookMenu from './NotesLookMenu.vue'
+import NotesPlaceMenu from './NotesPlaceMenu.vue'
 import NotesOpening from './NotesOpening.vue'
 import WorkPdfComments from './WorkPdfComments.vue'
 import { commentMargin, setWorkNotesView, workNotesView } from './comment-margin'
@@ -71,13 +72,14 @@ function paste(event: ClipboardEvent) {
   event.stopPropagation()
   if (pictures.length) void addPictures(cm, pictures)
 }
+const editorName = computed(() => props.freeNote ? t('notes.detail.text') : t('work.surface.researchNotes'))
 const pictureMessage = shallowRef<PictureMessage | null>(null)
 let gone = false
 async function addPictures(cm: PictureEditor, files: File[]) {
   pictureMessage.value = null
   const message = await pastePictures(cm, files, () => (props.currentEditor()?.codemirror as unknown) === cm)
   if (!gone) pictureMessage.value = message
-  else if (message) void window.prksAlertMessage?.(message.text, t('work.surface.researchNotes'))
+  else if (message) void window.prksAlertMessage?.(message.text, editorName.value)
 }
 const findStart = ref<'field' | 'outline' | 'text'>('field')
 /** What the search found, when the file was opened from its results. */
@@ -219,6 +221,7 @@ watch(writing, () => {
   if (caretShown && !caretInView(cm)) cm.scrollIntoView(null)
   placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
 }, { flush: 'post' })
+const placeMenu = ref<InstanceType<typeof NotesPlaceMenu> | null>(null)
 const findView = ref<InstanceType<typeof WorkNotesFind> | null>(null)
 function fitEditor() {
   const cm = notesCodeMirror()
@@ -402,12 +405,13 @@ onBeforeUnmount(() => {
     @keydown.capture="paneKey"
     @paste.capture="paste"
     @click="openOutline"
+    @prks-insert-place="placeMenu?.open()"
     @prks-find="openFind('field', $event.detail)"
     @focusout="schedule"
   >
     <div class="work-notes-pane-header">
       <h2 class="work-notes-title">
-        <label v-show="!comments" :for="notesEditorId">{{ freeNote ? t('notes.detail.text') : t('work.surface.researchNotes') }}</label>
+        <label v-show="!comments" :for="notesEditorId">{{ editorName }}</label>
         <template v-if="comments">
           {{ t('work.comments.title') }}
           <span v-if="onThisPage" class="work-notes-title__count">{{ t('work.comments.onPage', { count: onThisPage }) }}</span>
@@ -497,7 +501,7 @@ onBeforeUnmount(() => {
     <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :start="findStart" :browse-first="browseFirst" :texts="findTexts" @close="finding = null" />
     <WorkPdfComments v-if="comments" :margin="margin" :tab-id="tabId ?? ''" />
     <div v-show="!comments" ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
-      <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" :label="freeNote ? t('notes.detail.text') : t('work.surface.researchNotes')" />
+      <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" :label="editorName" />
       <textarea
         v-show="opening.phase !== 'failed'"
         ref="field"
@@ -509,6 +513,7 @@ onBeforeUnmount(() => {
       ></textarea>
     </div>
     <NotesLookMenu v-show="!comments" />
+    <NotesPlaceMenu ref="placeMenu" :current-editor="currentEditor" />
     <NoteExport v-show="!comments" :source="noteForDocument" />
   </div>
 </template>

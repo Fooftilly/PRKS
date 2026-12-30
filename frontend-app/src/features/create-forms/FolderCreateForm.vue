@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { lookOf } from '../looks/looks'
 import ParentOptionLabel from './ParentOptionLabel.vue'
 import { parentOptions, type ParentOption } from './parent-options'
 import PrksButton from '../../components/PrksButton.vue'
@@ -385,7 +386,7 @@ onBeforeUnmount(() => {
             :aria-current="parentId && row.item.id === parentId ? 'true' : undefined"
             @mousedown.left.prevent="pickParent(row)"
           >
-            <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" />
+            <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" v-bind="lookOf(row.item)" />
             <PrksIcon v-if="parentId && row.item.id === parentId" class="prks-current-option" name="check" size="nav" />
           </div>
         </div>

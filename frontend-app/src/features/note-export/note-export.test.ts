@@ -25,6 +25,8 @@ const LINKS: Record<string, NoteLink> = {
   'pdf:AN-2': { text: '', work: 'W-2', annotation: 'AN-2', pageIndex: 4 },
   'pdf:AN-lost': { text: '', annotation: 'AN-lost' },
   'work:W-2|x': { text: '', work: 'W-2' },
+  'work:W-1#t=754|12:34': { text: '', oldTitle: '12:34', work: 'W-1', time: '12:34' },
+  'work:W-1#page=12|p': { text: '', oldTitle: 'p', work: 'W-1', pageIndex: 11 },
   'concept:Care': { text: 'Care' },
   'person:P-1|Ana': { text: 'Ana *Čolić*' },
 }
@@ -143,6 +145,11 @@ describe('citations', () => {
     const xml = part(await save('## About [[work:W-1|x]]\n\n[[pdf:AN-2]]', 'docx', 'ieee'), 'word/document.xml')
     expect(paragraphs(xml).slice(1)).toEqual(['About Shores & Tides', '[1, p. 5]', 'Bibliography', '[1] No Date.', '[2] A. Čolić, Shores & Tides. Press, 1999.'])
     expect(Array.from(xml.getElementsByTagName('w:pStyle'), (el) => el.getAttribute('w:val')).slice(0, 4)).toEqual(['Title', 'Heading2', 'Heading2', 'Bibliography'])
+  })
+
+  it('cites the page or the moment that a link names', async () => {
+    const text = '[[work:W-1#t=754|12:34]] and [[work:W-1#page=12|p]]'
+    expect(paragraphs(part(await save(text, 'docx'), 'word/document.xml'))).toContain('(Čolić, 1999, 12:34) and (Čolić, 1999, p. xii)')
   })
 
   it('tells before saving which files have gaps and which pages are counted', async () => {

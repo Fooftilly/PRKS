@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
+import { sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
+import type { SourcePlace } from '../places/place'
+import { youtubePlayer, type VideoPlayer } from '../places/video-player'
 import {
+  playerSrc,
   resolveWorkVideoEmbed,
   VIDEO_IFRAME_ALLOW,
   VIDEO_IFRAME_REFERRER_POLICY,
@@ -14,6 +18,8 @@ import {
 
 const props = defineProps<{
   source: WorkVideoSource | null
+  /** Where a followed link starts the video. */
+  place?: SourcePlace | null
 }>()
 
 const presentation = computed(() =>
@@ -26,16 +32,54 @@ const connected = useConnected()
 const loaded = ref(connected.value)
 watch(connected, (now) => { if (now) loaded.value = true })
 const lead = computed(() => t('work.surface.noEmbed'))
+
+const pane = ref<HTMLElement | null>(null)
+const frame = ref<HTMLIFrameElement | null>(null)
+let player: VideoPlayer | null = null
+/** The time that the frame opens with. A later one goes to the player that is there. */
+let asked: TimePlace | undefined = props.place?.kind === 'time' ? props.place : undefined
+const start = ref(asked?.from)
+/** The end of a span is a whole second, so it can be after the last part of one. */
+const has = (length: number, place: TimePlace) => place.from < length && (place.to ?? 0) <= Math.ceil(length)
+function checkLength(length: number): void {
+  if (!asked || has(length, asked)) return
+  player?.seek(0)
+  sayVideoShorter(asked, length)
+  asked = undefined
+}
+watch(frame, (element) => {
+  player?.stop()
+  player = element && youtubePlayer(element, checkLength)
+}, { flush: 'sync' })
+watch(embedSrc, () => {
+  start.value = undefined
+  asked = undefined
+}, { flush: 'sync' })
+onMounted(() => {
+  if (!pane.value) return
+  shownVideo(pane.value, {
+    time: () => player?.time() ?? null,
+    show(place) {
+      asked = place
+      const length = player?.length()
+      if (!player) start.value = place.from
+      else if (length && !has(length, place)) checkLength(length)
+      else player.seek(place.from)
+    },
+  })
+})
+onBeforeUnmount(() => { player?.stop() })
 </script>
 
 <template>
-  <div v-if="embedSrc" class="work-pdf-pane work-video-pane">
+  <div v-if="embedSrc" ref="pane" class="work-pdf-pane work-video-pane">
     <PrksPictureState v-if="!loaded" class="work-video-pane__offline" picture="plug" :heading="t('work.surface.videoOffline')" :message="t('work.surface.videoOfflineText')">
       <PrksButton @click="loaded = true">{{ t('work.surface.videoRetry') }}</PrksButton>
     </PrksPictureState>
     <div v-else class="prks-work-video-frame">
       <iframe
-        :src="embedSrc"
+        ref="frame"
+        :src="playerSrc(embedSrc, start)"
         :allow="VIDEO_IFRAME_ALLOW"
         :referrerpolicy="VIDEO_IFRAME_REFERRER_POLICY"
         :title="VIDEO_IFRAME_TITLE()"

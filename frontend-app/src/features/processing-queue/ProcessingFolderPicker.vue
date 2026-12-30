@@ -4,6 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { t } from '../../i18n'
+import LookIcon from '../looks/LookIcon.vue'
 import { rankByNameThenPath } from '../create-forms/parent-options'
 import { sameSpelling } from '../name-filter'
 import type { ProcessingQueueOption } from './queue'
@@ -112,11 +113,12 @@ function escape(event: KeyboardEvent): void {
     <PrksField v-slot="{ labelledBy, describedBy }" :for-id="id" :label="fieldLabel">
       <div class="folder-picker__row">
         <PrksButton
-          :id="id" ref="trigger" icon="folder" :value="value" data-field="target_folder_id"
+          :id="id" ref="trigger" :value="value" data-field="target_folder_id"
           :aria-labelledby="labelledBy + ' ' + id + '-value'" :aria-describedby="describedBy" :aria-expanded="open"
           :aria-controls="open ? id + '-options' : undefined" :disabled="disabled || !(folders.length || creatable)"
           @click="toggle"
         >
+          <LookIcon v-bind="current?.look" fallback="folder" size="nav" />
           <span :id="id + '-value'" class="folder-picker__name">
             {{ title || (current ? current.label : value ? t('processing.card.unknownFolder') : none ?? t('processing.card.noFolder')) }}
             <span v-if="title" class="folder-picker__path">{{ t('processing.citation.newFolder') }}</span>
@@ -143,7 +145,8 @@ function escape(event: KeyboardEvent): void {
             v-for="choice in matches" :key="choice.value" class="result-item" :data-folder-option="choice.value"
             :aria-current="choice.value === value ? 'true' : undefined" @mousedown="pick($event, choice.value)"
           >
-            <PrksIcon :name="choice.value === value ? 'check' : 'folder'" size="nav" />
+            <PrksIcon v-if="choice.value === value" name="check" size="nav" />
+            <LookIcon v-else v-bind="choice.look" fallback="folder" size="nav" />
             <span class="folder-picker__name">
               {{ choice.label }}
               <span v-if="choice.path" class="folder-picker__path">{{ choice.path }}</span>
@@ -158,12 +161,13 @@ function escape(event: KeyboardEvent): void {
       <div v-else ref="results" class="processing-folder-matches">
         <PrksButton
           v-for="(choice, index) in matches" :key="choice.value" :data-folder-option="choice.value"
-          variant="ghost" :icon="choice.value === value ? 'check' : 'folder'" :aria-pressed="choice.value === value"
+          variant="ghost" :icon="choice.value === value ? 'check' : undefined" :aria-pressed="choice.value === value"
           :tabindex="index === Math.min(focused, matches.length - 1) ? 0 : -1"
           :disabled="disabled" @focus="focused = index" @click="choose(choice.value)"
           @keydown.down.prevent="focusResult(index + 1)"
           @keydown.up.prevent="focusResult(index - 1)"
         >
+          <LookIcon v-if="choice.value !== value" v-bind="choice.look" fallback="folder" size="nav" />
           <span class="folder-picker__name">
             {{ choice.label }}
             <span v-if="choice.path" class="folder-picker__path">{{ choice.path }}</span>

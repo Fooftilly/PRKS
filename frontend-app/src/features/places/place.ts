@@ -1,0 +1,57 @@
+import { t } from '../../i18n'
+
+/**
+ * A place in a source, as a link in a note names it after the file:
+ * `[[work:W-…#page=214|page 214]]`, `[[work:W-…#t=754|12:34]]`. The form is that of
+ * W3C media fragments. `page` counts the pages of the PDF from 1; times are in seconds.
+ */
+export type SourcePlace =
+  | { readonly kind: 'page'; readonly page: number }
+  | { readonly kind: 'time'; readonly from: number; readonly to?: number }
+
+const PAGE = /^page=([1-9]\d{0,5})$/
+const TIME = /^t=([\d:.]{1,16})(?:,([\d:.]{1,16}))?$/
+const CLOCK = /^(?:(?:(\d{1,3}):)?([0-5]?\d):)?(\d{1,6}(?:\.\d{1,3})?)$/
+
+function seconds(text: string): number | null {
+  const [, hours, minutes, rest] = CLOCK.exec(text) ?? []
+  if (rest === undefined || (minutes !== undefined && Number(rest) >= 60)) return null
+  return Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(rest)
+}
+
+/** The place after the `#` of a link, or null for a text that names none. */
+export function parsePlace(fragment: string): SourcePlace | null {
+  const page = PAGE.exec(fragment)
+  if (page) return { kind: 'page', page: Number(page[1]) }
+  const time = TIME.exec(fragment)
+  const from = time && seconds(time[1]!)
+  if (time === null || from === null) return null
+  if (time[2] === undefined) return { kind: 'time', from }
+  const to = seconds(time[2])
+  return to === null || to <= from ? null : { kind: 'time', from, to }
+}
+
+export function placeFragment(place: SourcePlace): string {
+  if (place.kind === 'page') return `page=${place.page}`
+  return `t=${place.from}${place.to === undefined ? '' : `,${place.to}`}`
+}
+
+/** 754 → 12:34, 3754 → 1:02:34. */
+export function clock(time: number): string {
+  const whole = Math.floor(time)
+  const parts = [Math.floor(whole / 60) % 60, whole % 60].map((part) => String(part).padStart(2, '0'))
+  const hours = Math.floor(whole / 3600)
+  return hours ? `${hours}:${parts.join(':')}` : parts.join(':').replace(/^0/, '')
+}
+
+/** What the place is called in a text. `pageLabel` is the printed number of the page. */
+export function placeLabel(place: SourcePlace, pageLabel = ''): string {
+  if (place.kind === 'page') return t('places.page', { page: pageLabel || place.page })
+  return place.to === undefined ? clock(place.from) : `${clock(place.from)}–${clock(place.to)}`
+}
+
+/** The link in a note. The label can hold no bracket. */
+export function placeMarkup(workId: string, place: SourcePlace, label: string): string {
+  const text = label.replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ').trim()
+  return `[[work:${workId}#${placeFragment(place)}|${text}]]`
+}

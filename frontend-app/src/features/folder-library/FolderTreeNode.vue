@@ -58,6 +58,7 @@ const takesFiles = useFolderDrop(row, () => ({
       'takes-files': takesFiles,
     }"
     :data-folder-id="node.id"
+    :data-prks-color="node.color || undefined"
     :role="treeItem ? 'none' : role"
     :style="{ '--depth': node.depth }"
   >
@@ -88,7 +89,8 @@ const takesFiles = useFolderDrop(row, () => ({
       :data-tree-label="treeItem ? node.title || t('folders.tree.fallbackTitle') : undefined"
       :data-tree-toggle="treeItem && node.hasChildren && !filtering ? node.id : undefined"
     >
-      <span class="prks-folder-tree__icon"><FolderIcon name="folder" /></span>
+      <!-- The icon library replaces the placeholder: another symbol needs a new element. -->
+      <span :key="node.symbol" class="prks-folder-tree__icon"><FolderIcon :name="node.symbol || 'folder'" /></span>
       <span class="prks-folder-tree__title">{{ node.title || t('folders.tree.fallbackTitle') }}</span>
       <span v-if="node.meta" class="prks-folder-tree__meta">{{ node.meta }}</span>
     </a>

@@ -61,5 +61,9 @@
     "name": "Title",
     "kind": "Kind",
     "mainText": "Body"
+  },
+  "look": {
+    "color": "Color",
+    "symbol": "Symbol"
   }
 }

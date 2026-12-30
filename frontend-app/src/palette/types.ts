@@ -26,6 +26,7 @@ export interface PaletteRowView {
   clears?: boolean
   hints?: PaletteRowHints
   icon: string
+  color?: string
   section: string
   /** Section heading rendered before this row, or empty when the section continues. */
   heading: string
