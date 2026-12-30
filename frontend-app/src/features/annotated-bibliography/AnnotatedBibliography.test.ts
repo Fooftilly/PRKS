@@ -8,6 +8,7 @@ import enUsLocale from '../../../../frontend/vendor/csl/locales-en-US.xml?raw'
 import ModalHost from '../../modal/ModalHost.vue'
 import { beginOpening, resetDialogsForTest, showDialog } from '../../modal/dialogs'
 import { setCiteprocLoaderForTests, type CiteprocModule } from '../citations/engine'
+import { importedStyles } from '../citations/styles'
 import AnnotatedBibliographyDialog from './AnnotatedBibliographyDialog.vue'
 import { ANNOTATED_BIBLIOGRAPHY_ID, openAnnotatedBibliography } from './opening'
 
@@ -171,5 +172,19 @@ it('shows and saves the style chosen while the files and the style are still rea
   await flushPromises()
   expect(save.disabled).toBe(false)
   expect(dialog.querySelector('.annotated__paper')!.textContent).toContain('[1]')
+  app.unmount()
+})
+
+it('goes on in another style when somebody deleted the imported one', async () => {
+  const house = `custom-${'a'.repeat(32)}`
+  importedStyles.value = [{ id: house, label: 'House' }]
+  vi.stubGlobal('__prksCitationStyle', house)
+  const read = fetch
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) =>
+    path === '/api/citation-styles' ? new Response('{"styles":[]}') : path.includes(house) ? new Response('{"error":"Citation style not found."}', { status: 404 }) : read(path, init)))
+  const { app, dialog } = await open({ parts: [{ workIds: ['W-1'] }] })
+  await flushPromises()
+  expect(dialog.querySelector('.annotated__paper')!.textContent).toContain('Mine.')
+  expect(dialog.querySelector('[data-annotated-retry]')).toBeNull()
   app.unmount()
 })

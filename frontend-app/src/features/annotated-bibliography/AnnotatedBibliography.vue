@@ -11,6 +11,7 @@ import { NO_TEXT, t, type LiveText, type PlainMessageKey } from '../../i18n'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { loadCitationResources, type CitationResources } from '../citations/engine'
 import { copyRichText, incompleteItems } from '../citations/export'
+import { inCurrentStyle } from '../citations/format'
 import { CITATION_STYLES, effectiveCitationStyle, importedStyles, libraryCitationStyle, loadImportedStyles } from '../citations/styles'
 import { DOCUMENT_FORMATS, saveDocument, type DocumentFormat } from '../note-export/save'
 import BibliographyPreview from './BibliographyPreview.vue'
@@ -76,16 +77,15 @@ function stop(): void {
 }
 
 async function readStyle(): Promise<void> {
-  const wanted = style.value
   restyling?.abort()
   restyling = null
   styling.value = false
-  if (resources.value?.style === wanted) return
+  if (resources.value?.style === style.value) return
   const own = restyling = new AbortController()
   styling.value = true
   try {
-    const read = await loadCitationResources(wanted)
-    if (!own.signal.aborted) resources.value = { style: wanted, read }
+    const read = await inCurrentStyle(() => style.value, async (wanted) => ({ style: wanted, read: await loadCitationResources(wanted) }))
+    if (!own.signal.aborted) resources.value = read
   } catch (error) {
     if (!own.signal.aborted) problem.value = failed(error)
   } finally {
