@@ -57,6 +57,6 @@ it.each([
     const before = text.slice(0, text.indexOf('|')).split('\n')
     return { line: before.length - 1, ch: before.at(-1)!.length }
   }
-  const lines = from.replace('|', '').split('\n')
+  const lines = from.split('|').join('').split('\n')
   expect(placeOutsideCode((at) => lines[at]!, lines.length - 1, caretOf(from))).toEqual(to === null ? null : caretOf(to))
 })
