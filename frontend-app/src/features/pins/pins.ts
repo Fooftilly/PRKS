@@ -110,6 +110,9 @@ function applied(pins: readonly Pin[], change: PinChange): readonly Pin[] {
   return [...others.slice(0, at), { type, id, title }, ...others.slice(at)]
 }
 
+const allApplied = (pins: readonly Pin[], changes: readonly PinChange[]) =>
+  changes.reduce((now, change) => applied(now, change), pins)
+
 export function registerPins(target: Window): () => void {
   const storage = accountStorage(target, STORE_PREFIX)
   /** What this page holds when the browser keeps nothing: storage can be full or denied. */
@@ -160,7 +163,7 @@ export function registerPins(target: Window): () => void {
   }
 
   function view(): readonly Pin[] {
-    return changes().reduce(applied, read().pins).filter((pin) => !waits('DELETE', pin))
+    return allApplied(read().pins, changes()).filter((pin) => !waits('DELETE', pin))
   }
 
   function show(): void {
@@ -188,7 +191,7 @@ export function registerPins(target: Window): () => void {
     if (now.stamp !== stamp) {
       // `changed_at` does not tell that a record was deleted or renamed, so only a new answer can.
       again = true
-      if (sent.length) write({ ...now, pins: sent.reduce(applied, now.pins) })
+      if (sent.length) write({ ...now, pins: allApplied(now.pins, sent) })
     } else if (answer.changed_at >= now.changedAt) write({ pins: answer.pins, changedAt: answer.changed_at })
     dropChanges(sent)
   }

@@ -98,6 +98,26 @@ class PinTests(ServerApiTestCase):
         self.assertEqual([row["id"] for row in now["pins"]], [self.work, self.folder, stays])
         self.assertGreater(now["changed_at"], before["changed_at"])
 
+    def test_a_change_that_comes_after_a_merge_names_the_record_that_stays(self) -> None:
+        gone = {"work": self.create_pdf_work("Same book", "", "same.pdf", data=b"%PDF-1.4\nsame", status="Planned")["id"],
+                "person": self.person("A.")}
+        stays = {"work": self.work, "person": self.person("Ada")}
+        for kind, path in (("work", "works"), ("person", "persons")):
+            name = f"target_{kind}_id"
+            plan = self.ok(self.send("POST", f"/api/{path}/{gone[kind]}/merge-preview", {name: stays[kind]}))
+            self.ok(self.send("POST", f"/api/{path}/{gone[kind]}/merge",
+                              {name: stays[kind], "plan_token": plan["plan_token"], "choices": {}}))
+        self.assertEqual(self.pin("work", gone["work"]), [self.work])
+        self.assertEqual(self.pin("person", gone["person"], before={"type": "work", "id": gone["work"]}),
+                         [stays["person"], self.work])
+        answer = self.ok(self.put({"type": "work", "id": gone["work"], "pinned": False}))
+        self.assertEqual([row["id"] for row in answer["pins"]], [stays["person"]])
+        # Another Library does not learn where its record went.
+        foreign = provision_actor(self.db).context
+        theirs = pins.update(self.db, foreign, foreign.user_id,
+                             [{"key": "k", "type": "work", "id": gone["work"], "pinned": True}])
+        self.assertEqual(theirs["pins"], [])
+
     def test_each_member_has_their_own_also_a_reader(self) -> None:
         self.pin("work", self.work)
         owner, mine, cookies = self.me(), self.ok(self.get("/api/pins")), self.cookies

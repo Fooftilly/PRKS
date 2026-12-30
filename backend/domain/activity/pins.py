@@ -15,6 +15,8 @@ from backend.db.database import Database
 from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.people import lifecycle as people
+from backend.domain.works import lifecycle as works
 
 TYPES = ("folder", "project", "saved_view", "person", "playlist", "work")
 PINS_MAX = 100
@@ -114,6 +116,21 @@ def _applied(pins: list[Pin], change: Any) -> list[Pin]:
     return [*others[:place], pin, *others[place:]]
 
 
+def _followed(scope: LibraryScope, change: dict[str, Any]) -> dict[str, Any]:
+    """``change`` with the record that stays, for each one that was merged before the change came."""
+
+    def now(place: dict[str, Any]) -> dict[str, Any]:
+        target = None
+        if place["type"] == "work":
+            target = works.resolve(scope, place["id"]).get("target_work_id")
+        elif place["type"] == "person":
+            target = people.merged_into(scope, place["id"])
+        return {**place, "id": target} if target else place
+
+    change = now(change)
+    return {**change, "before": now(change["before"])} if change.get("before") else change
+
+
 def _stored(pins: list[Pin]) -> Jsonb:
     return Jsonb([{"type": kind, "id": record_id} for kind, record_id in pins])
 
@@ -159,6 +176,7 @@ def update(db: Database, ctx: RequestContext, user_id: Any, changes: Any) -> dic
             if _key(change) in done:
                 continue
             done.append(_key(change))
+            change = _followed(scope, change)
             pins = _applied(pins, change)
             added = [pin for pin in [*added, _pin(change, "changes")] if pin in pins and pin not in before]
 
