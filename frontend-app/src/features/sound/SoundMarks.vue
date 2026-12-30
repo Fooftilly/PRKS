@@ -28,7 +28,7 @@ const problem = ref<LiveText | null>(null)
 /** A new mark that the server did not get. */
 const unsaved = ref<{ id: string; at_ms: number } | null>(null)
 /** `was`, `at` and `revision` are of the mark that the form shows: another pane can change the mark meanwhile. */
-const edit = reactive({ id: '', name: '', time: '', was: '', at: 0, revision: 0 })
+const edit = reactive({ id: '', name: '', time: '', was: '', at: 0, revision: 0, conflict: false })
 /** The mark that Undo makes again, under a new id: an old request must not reach it. */
 const deleted = ref<TimeMark | null>(null)
 
@@ -56,7 +56,7 @@ async function change(id: string, run: () => Promise<void>, failed: LiveText): P
       if (error.now) putMark(props.recording, error.now)
       else dropMark(props.recording, id)
       if (edit.id === id) {
-        if (error.now) edit.revision = error.now.revision
+        if (error.now) takeNow(error.now)
         else edit.id = ''
       }
       problem.value = () => t(error.now ? 'sound.markChanged' : 'sound.markGone')
@@ -67,15 +67,30 @@ async function change(id: string, run: () => Promise<void>, failed: LiveText): P
   }
 }
 
+/** What the user did not touch shows the present value. What the user typed stays, and only Save sends it. */
+function takeNow(now: TimeMark): void {
+  if (edit.name === edit.was) edit.name = now.name
+  if (edit.time === clock(edit.at / 1000)) edit.time = clock(now.at_ms / 1000)
+  Object.assign(edit, { was: now.name, at: now.at_ms, revision: now.revision, conflict: true })
+}
+
 function open(mark: TimeMark): void {
   problem.value = null
-  Object.assign(edit, { id: mark.id, name: mark.name, time: clock(mark.at_ms / 1000), was: mark.name, at: mark.at_ms, revision: mark.revision })
+  Object.assign(edit, { id: mark.id, name: mark.name, time: clock(mark.at_ms / 1000), was: mark.name, at: mark.at_ms, revision: mark.revision, conflict: false })
   void focus('[data-mark-name]')
 }
 
-/** What stands in the form of another mark is kept first. */
+/** What stands in the open form is kept first. False: it has to stay open. */
+async function keepOpenForm(): Promise<boolean> {
+  if (!edit.id || (edit.conflict && !edited())) return true
+  if (!edit.conflict) return save()
+  problem.value = () => t('sound.markChanged')
+  void focus('[data-mark-name]')
+  return false
+}
+
 async function changeTo(mark: TimeMark): Promise<void> {
-  if (edit.id && !(await save())) return
+  if (!(await keepOpenForm())) return
   open(props.recording.marks.find((one) => one.id === mark.id) ?? mark)
 }
 
@@ -115,7 +130,7 @@ function cancel(): void {
 }
 
 async function add(mark = { id: newMarkId(), at_ms: Math.round(props.time * 1000) }): Promise<void> {
-  if (edit.id && !(await save())) return
+  if (!(await keepOpenForm())) return
   edit.id = ''
   deleted.value = null
   let kept: TimeMark | null = null
@@ -164,8 +179,8 @@ defineExpose({ add: () => add() })
           </label>
           <span class="sound-marks__actions">
             <PrksButton size="sm" type="submit" variant="primary" :busy="busy">{{ t('common.action.save') }}</PrksButton>
-            <PrksButton size="sm" variant="ghost" @click="cancel">{{ t('common.action.cancel') }}</PrksButton>
-            <PrksButton size="sm" variant="ghost" @click="edit.time = clock(time)">{{ t('sound.useTime', { time: clock(time) }) }}</PrksButton>
+            <PrksButton size="sm" variant="ghost" :disabled="busy" @click="cancel">{{ t('common.action.cancel') }}</PrksButton>
+            <PrksButton size="sm" variant="ghost" :disabled="busy" @click="edit.time = clock(time)">{{ t('sound.useTime', { time: clock(time) }) }}</PrksButton>
           </span>
         </form>
         <template v-else>
