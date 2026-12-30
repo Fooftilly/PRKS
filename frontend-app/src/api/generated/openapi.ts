@@ -4045,6 +4045,13 @@ export interface components {
             order_index: number;
             /** Pages */
             pages: string;
+            /** @description What `passage_id` shows; null with it. */
+            passage: components["schemas"]["LinkedPassage"] | null;
+            /**
+             * Passage Id
+             * @description The Passage the citation quotes.
+             */
+            passage_id: string | null;
             /** Work Id */
             work_id: string;
             /** Work Title */
@@ -9800,6 +9807,11 @@ export interface components {
              * @description Left out or null: none.
              */
             pages?: string | null;
+            /**
+             * Passage Id
+             * @description The Passage of that Work the citation quotes. Left out or null: none.
+             */
+            passage_id?: string | null;
             /** Work Id */
             work_id: string;
         };

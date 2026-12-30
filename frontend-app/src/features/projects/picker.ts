@@ -7,6 +7,7 @@ import { verdictLabelFor } from '../arguments/verdicts'
 import { nameFilterKey, nameMatches, nameRank, spelledFirst } from '../name-filter'
 import type { LinkTarget, LinkTargetType, ProjectDetail } from '../../api/projects'
 import { excerpt, pageReference, type PassageRow } from '../passages/model'
+import { readWorkPassages } from '../passages/records'
 import { targetTypeLabel } from './view'
 
 export type PassagePlace = NonNullable<LinkTarget['passage']>
@@ -130,6 +131,34 @@ export function workPassageItems(workTitle: string, passages: readonly PassageRo
     kind: pageReference(row),
     passage: passagePlace(row, workTitle),
   }))
+}
+
+/** The choice "Passages" of a Work row in the picker. `shown` false: the page that asked is gone. */
+export function workPassageChoices<T extends { id: string; label: string; pickType: string }>(options: {
+  /** What a button on a Passage does, in words. */
+  action: string
+  context?: string
+  shown: () => boolean
+  picked: (work: T, passage: PickerItem) => T
+}) {
+  return {
+    type: 'work',
+    label: t('projects.choosePassage'),
+    context: options.context,
+    async load(work: T, select: (item: T) => void): Promise<ChoiceList> {
+      const passages = await readWorkPassages(work.id)
+      if (!options.shown() || !passages.queueRead || (passages.unread && !passages.rows.length)) {
+        throw new Error('Passages unavailable')
+      }
+      // A pending capture can be linked even when its server list is unavailable.
+      const rows = workPassageItems(work.label, passages.rows).map((item) => ({
+        label: [item.label, item.kind].filter(Boolean).join(' · '),
+        detail: item.passage?.quote === item.label ? undefined : item.passage?.quote,
+        actions: [{ label: options.action, select: () => select(options.picked(work, item)) }],
+      }))
+      return { rows, notice: passages.unread ? t('passages.unread') : undefined }
+    },
+  }
 }
 
 async function settled(read: (() => Promise<unknown>) | undefined): Promise<unknown> {

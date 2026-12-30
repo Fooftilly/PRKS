@@ -241,8 +241,8 @@ class RoleCollision:
     target_credit: Optional[str]
 
 
-# One citation, as (work, Version or None, pages).
-Cited = tuple[str, Optional[str], str]
+# One citation, as (work, Version or None, pages, Passage or None).
+Cited = tuple[str, Optional[str], str, Optional[str]]
 
 
 def _repoint(argument_id: str, before: list[Cited], source_id: str, target_id: str,
@@ -250,8 +250,8 @@ def _repoint(argument_id: str, before: list[Cited], source_id: str, target_id: s
     """The positions that stay once the source's rows are the target's: a Work-level row equal to an earlier one collapses."""
     after: list[Cited] = []
     kept: list[int] = []
-    for position, (work_id, manifestation_id, pages) in enumerate(before):
-        row = (target_id if work_id == source_id else work_id, manifestation_id, pages)
+    for position, (work_id, manifestation_id, pages, passage_id) in enumerate(before):
+        row = (target_id if work_id == source_id else work_id, manifestation_id, pages, passage_id)
         if manifestation_id is None and row in after:
             collapsed.append((argument_id, pages))
             continue
@@ -455,7 +455,8 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
     collapsed_citations: list[tuple[str, str]] = []
     citation_lists: list[tuple[str, tuple[Cited, ...], tuple[int, ...]]] = []
     for argument_id in citing:
-        before: list[Cited] = [(c.work_id, c.manifestation_id, c.pages) for c in arguments.citation_rows(scope, argument_id)]
+        before: list[Cited] = [(c.work_id, c.manifestation_id, c.pages, c.passage_id)
+                               for c in arguments.citation_rows(scope, argument_id)]
         kept = _repoint(argument_id, before, source_id, target_id, collapsed_citations)
         citation_lists.append((argument_id, tuple(before), kept))
 

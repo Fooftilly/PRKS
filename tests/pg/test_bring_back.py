@@ -21,7 +21,10 @@ from backend.domain.projects.rules import ProjectError
 from backend.domain.research import argument_commands, concept_commands, note_commands, position_commands, reindex
 from backend.domain.works import work_commands
 from backend.storage.objects import StorageKey
+from tests import acting_context as facade_context
+from tests import works_fixtures
 from tests.pg.test_annotations import HIGHLIGHT
+from tests.pg.test_page_labels import pdf
 from tests.pg.test_restore_round_trip import EveryTableRoundTripTests
 from tests.request_keys import test_key
 
@@ -143,7 +146,7 @@ class BringBackTests(EveryTableRoundTripTests):
         self.assertEqual(self.sql("SELECT title FROM prks.works WHERE id = %s", (ids["second"],))[0]["title"], "Newer")
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.research_projects")[0]["n"], 0)
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.argument_sources WHERE work_id = %s",
-                                  (ids["first"],))[0]["n"], 1)
+                                  (ids["first"],))[0]["n"], 2)
         raised = self.sql("SELECT revision FROM prks.entity_revisions WHERE scope_id = %s",
                           (f'["{ids["first"]}","title"]',))[0]["revision"]
         self.assertGreater(raised, base)
@@ -257,6 +260,43 @@ class BringBackTests(EveryTableRoundTripTests):
         self.assertEqual(self.sql("SELECT work_id, manifestation_id, pages FROM prks.argument_sources WHERE argument_id = %s",
                                   (argument,)),
                          [{"work_id": ids["second"], "manifestation_id": None, "pages": "3"}])
+
+    def test_a_citation_comes_back_without_a_passage_that_is_gone(self) -> None:
+        self.populate()
+        archive = self.backup()
+        base = self.sql("SELECT id FROM prks.arguments WHERE name = 'Base'")[0]["id"]
+        self.sql("DELETE FROM prks.argument_target_arguments")
+        self.sql("DELETE FROM prks.arguments")
+        self.sql("DELETE FROM prks.passages")
+        self.bring(archive.path, ("argument", base))
+        self.assertEqual(self.sql("SELECT pages, passage_id FROM prks.argument_sources WHERE argument_id = %s"
+                                  " ORDER BY order_index", (base,)),
+                         [{"pages": "1", "passage_id": None}, {"pages": "iv", "passage_id": None}])
+
+    def test_a_citation_never_takes_the_passage_of_another_library(self) -> None:
+        self.populate()
+        archive = self.backup()
+        base = self.sql("SELECT id FROM prks.arguments WHERE name = 'Base'")[0]["id"]
+        [passage] = self.sql("SELECT to_jsonb(p) AS held FROM prks.passages p JOIN prks.argument_sources s"
+                             " ON s.passage_id = p.id WHERE s.argument_id = %s", (base,))
+        self.sql("DELETE FROM prks.argument_target_arguments")
+        self.sql("DELETE FROM prks.arguments")
+        self.sql("DELETE FROM prks.passages")
+
+        other = self.other_actor().context
+        with facade_context.acting_as(other):
+            work = works_fixtures.add_work_with_pdf(
+                self.db, other, self.storage, "theirs.pdf", lambda sink: sink.write(pdf(7)), title="Theirs")
+        [asset] = self.sql("SELECT id FROM prks.assets WHERE library_id = %s AND kind = 'managed_file'", (other.library_id,))
+        self.sql("INSERT INTO prks.passages SELECT * FROM jsonb_populate_record(NULL::prks.passages, %s::jsonb)",
+                 (json.dumps({**passage["held"], "library_id": other.library_id, "work_id": work,
+                              "asset_id": asset["id"], "annotation_id": None, "corrects_passage_id": None}),))
+        theirs = argument_commands.create(self.db, other, name="Theirs", kind="argument", sources=[
+            {"work_id": work, "pages": "3", "passage_id": passage["held"]["id"]}])
+
+        self.refuses("ids_in_other_library", archive.path, ("argument", base))
+        self.assertEqual(self.sql("SELECT argument_id FROM prks.argument_sources"), [{"argument_id": theirs["id"]}])
+        self.assertEqual(argument_commands.detail(self.db, other, theirs["id"]), theirs)
 
     def test_an_edit_from_before_the_deletion_does_not_change_the_returned_project(self) -> None:
         ids = self.populate()

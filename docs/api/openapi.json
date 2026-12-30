@@ -21996,6 +21996,29 @@
             ],
             "title": "Work Title"
           },
+          "passage_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Passage the citation quotes.",
+            "title": "Passage Id"
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkedPassage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What `passage_id` shows; null with it."
+          },
           "authors": {
             "items": {
               "$ref": "#/components/schemas/SourceAuthor"
@@ -22010,6 +22033,8 @@
           "pages",
           "order_index",
           "work_title",
+          "passage_id",
+          "passage",
           "authors"
         ],
         "type": "object"
@@ -37409,6 +37434,18 @@
             ],
             "description": "Left out or null: none.",
             "title": "Pages"
+          },
+          "passage_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Passage of that Work the citation quotes. Left out or null: none.",
+            "title": "Passage Id"
           }
         },
         "required": [

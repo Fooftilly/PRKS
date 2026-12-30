@@ -96,7 +96,6 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.arguments",
     "prks.argument_target_positions",
     "prks.argument_target_arguments",
-    "prks.argument_sources",
     # Annotations (140_annotations.sql).
     "prks.annotations",
     # Page labels (145_page_labels.sql).
@@ -108,8 +107,9 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     # Research Projects (180_research_projects.sql).
     "prks.research_projects",
     "prks.research_questions",
-    # Passages (190_passages.sql).
+    # Passages (190_passages.sql), and the rows that name one (195_passage_evidence.sql).
     "prks.passages",
+    "prks.argument_sources",
     # Notes (210_notes.sql).
     "prks.notes",
     "prks.research_project_links",

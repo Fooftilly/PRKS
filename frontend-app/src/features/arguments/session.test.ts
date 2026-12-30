@@ -811,7 +811,7 @@ describe('Arguments route bridge', () => {
       onPick: (id: string) => void
     }
     sourceOpen.onPick('W9')
-    await nextTick()
+    for (let i = 0; i < 3; i += 1) await nextTick()
     expect(el.querySelectorAll('[data-pick="source"]')).toHaveLength(1)
     expect(el.textContent).toContain('Picked work')
     const pages = el.querySelector<HTMLInputElement>('[data-field="pages"]')!
@@ -820,6 +820,50 @@ describe('Arguments route bridge', () => {
     el.querySelector<HTMLButtonElement>('[data-remove="source"]')!.click()
     await nextTick()
     expect(document.activeElement).toBe(el.querySelector('#prks-arg-add-source'))
+  })
+
+  it('shows the words of a cited Passage and opens its page, and the editor keeps it until another file is chosen', async () => {
+    paintHelpers()
+    window.prksPrepareArgumentEdit = async (argumentId) => ({ argument_id: argumentId })
+    const commit = vi.fn(async () => ({ id: 'A1' }))
+    window.prksCommitArgumentEditorDraft = commit
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOpenPassagePage = vi.fn()
+    const passage = { title: 'Introduction', quote: 'Why is there experience at all?', asset_id: 'AS-1', asset_state: 'active',
+      asset_primary: true, source_sha256: 'ab', source_state: 'current', page_index_start: 3, page_index_end: 3,
+      page_label_start: 'iv', page_label_end: 'iv' }
+    const present = (el: HTMLElement, pane: ReturnType<typeof owner>, generation: number) => presentArgumentDetail({
+      owner: pane, host: el, argumentId: 'A1', generation,
+      argument: { id: 'A1', name: 'Base', kind: 'argument', main_text: '', targets: [], responses: [], mentions: [], verdicts: [],
+        sources: [
+          { work_id: 'W1', work_title: 'Mind', pages: '9' },
+          { work_id: 'W1', work_title: 'Mind', pages: 'iv', passage_id: 'PS-1', passage },
+        ] },
+    })
+    const pane = owner()
+    const el = host()
+    present(el, pane, 1)
+    const quoted = el.querySelector('[data-prks-role="argument-source-passage"]')!
+    expect(quoted.textContent).toContain('Why is there experience at all?')
+    ;[...quoted.querySelectorAll('button')].find(({ textContent }) => textContent?.includes('Go to page'))!.click()
+    expect(window.prksOpenPassagePage).toHaveBeenCalledWith('W1', 'AS-1', 3, { source_sha256: 'ab' })
+
+    el.querySelector<HTMLButtonElement>('#prks-arg-edit')!.click()
+    await vi.waitFor(() => expect(el.querySelectorAll('[data-pick="source"]')).toHaveLength(2))
+    const row = () => el.querySelectorAll<HTMLButtonElement>('[data-pick="source"]')[1]!
+    expect(row().textContent).toContain('Why is there experience at all?')
+    window.fetchWorks = async () => [{ id: 'W9', title: 'Another' }]
+    window.prksOpenResearchPicker = (options) => options.onPick('W9', 'work')
+    row().click()
+    await vi.waitFor(() => expect(row().textContent).toContain('Another'))
+    expect(row().textContent).not.toContain('Why is there')
+    el.querySelector<HTMLFormElement>('#prks-arg-form')!.requestSubmit()
+    await vi.waitFor(() => expect(commit).toHaveBeenCalled())
+    expect(commit).toHaveBeenCalledWith('A1', expect.objectContaining({ sources: [
+      { work_id: 'W1', work_title: 'Mind', pages: '9', passage_id: '', quote: '' },
+      { work_id: 'W9', work_title: 'Another', pages: '', passage_id: '', quote: '' },
+    ] }), expect.anything())
+    delete window.prksOpenPassagePage
   })
 
   it('enters edit and adds a row when randomUUID throws', async () => {
@@ -897,7 +941,7 @@ describe('Arguments route bridge', () => {
         | { onPick: (id: string) => void }
         | undefined
       sourceOpen?.onPick('W9')
-      await nextTick()
+      for (let i = 0; i < 3; i += 1) await nextTick()
       expect(el.querySelectorAll('[data-pick="source"]')).toHaveLength(2)
       expect(el.textContent).toContain('Picked work')
     } finally {

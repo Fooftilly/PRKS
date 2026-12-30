@@ -213,6 +213,84 @@ async function cancellingAnUnsentCaptureCancelsTheLinksThatWaitForIt() {
     assert.deepEqual(await store.listOperations(), [], "no link waits for a capture that will never be sent");
 }
 
+async function anArgumentKeepsItsSourceWhenAnUnsentCaptureGoes() {
+    const store = newStore();
+    const made = await store.createPassage(capture());
+    const cited = { work_id: WORK, pages: "iii", passage_id: made.entity_id };
+    const created = await store.createArgument({ name: "New", sources: [cited] });
+    assert.deepEqual(created.depends_on, [made.op_id], "the Argument waits for the capture");
+    const known = "A-" + "7".repeat(32);
+    const listed = await store.setArgumentSources(known, [{ work_id: WORK, pages: "iii" }, cited],
+        { sources: [], revision: 3 });
+    assert.deepEqual(listed.depends_on, [made.op_id]);
+    const removal = await store.deletePassage(made.entity_id, { work_id: WORK, label: "x" });
+    assert.deepEqual(removal.depends_on, [made.op_id]);
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(row => [row.operation, row.payload.sources]), [
+        ["CREATE_PASSAGE", undefined],
+        ["CREATE_ARGUMENT", [cited]],
+        ["SET_ARGUMENT_SOURCES", [{ work_id: WORK, pages: "iii" }, cited]],
+        ["DELETE_PASSAGE", undefined],
+    ], "only the server knows the Version of a citation, so it gets the lists before the deletion");
+    const ready = settled => globalThis.prksPassageDeleteSyncHandler.readyToSend(removal, new Map(rows.map(row =>
+        [row.op_id, settled.includes(row.op_id) ? Object.assign({}, row, { status: "acknowledged" }) : row])));
+    assert.equal(ready([made.op_id, created.op_id]), false);
+    assert.equal(ready([made.op_id, created.op_id, listed.op_id]), true);
+
+    /* The pages show the citations without the Passage now, and an edit starts from what they show. */
+    const more = { work_id: WORK, pages: "9" };
+    const own = await store.setArgumentSources(created.entity_id, [{ work_id: WORK, pages: "iii" }, more],
+        { sources: [cited], revision: 0 });
+    assert.deepEqual([own.payload.sources, own.depends_on], [[cited, more], [created.op_id, made.op_id]],
+        "an added source leaves the citation its Version");
+    const next = await store.setArgumentSources(created.entity_id, [{ work_id: WORK, pages: "iii" }],
+        { sources: [cited], revision: 0 });
+    assert.equal(next, null, "nothing else changed");
+    const other = "A-" + "8".repeat(32);
+    await store.setArgumentSources(other, [{ work_id: WORK, pages: "iii" }, more], { sources: [cited], revision: 2 });
+    const kept = await store.setArgumentSources(other, [{ work_id: WORK, pages: "iii" }], { sources: [cited, more], revision: 2 });
+    assert.deepEqual([kept.payload.sources, kept.depends_on], [[cited], [made.op_id]]);
+
+    const pair = [await store.createPassage(capture()), await store.createPassage(capture())];
+    const [one, twin] = pair.map(row => ({ work_id: WORK, pages: "iii", passage_id: row.entity_id }));
+    const both = "A-" + "9".repeat(32);
+    await store.setArgumentSources(both, [one, twin], { sources: [], revision: 1 });
+    for (const row of pair) await store.deletePassage(row.entity_id, { work_id: WORK, label: "y" });
+    const two = await store.setArgumentSources(both, [{ work_id: WORK, pages: "iii" }, more], { sources: [], revision: 1 });
+    assert.deepEqual(two.payload.sources, [one, twin, more], "the quotes can be of two Versions");
+}
+
+async function aPassageGoesAfterTheListsThatCiteOrDropIt() {
+    const store = newStore();
+    const id = "PS-" + "4".repeat(32);
+    const argument = "A-" + "7".repeat(32);
+    const cited = { work_id: WORK, pages: "1", passage_id: id };
+    const dropping = await store.setArgumentSources(argument, [], { sources: [cited], revision: 2 });
+    const removal = await store.deletePassage(id, { work_id: WORK, label: "stored" });
+    const ready = async status => globalThis.prksPassageDeleteSyncHandler.readyToSend(removal,
+        new Map((await store.listOperations()).map(row =>
+            [row.op_id, row.op_id === dropping.op_id ? Object.assign({}, row, { status }) : row])));
+    assert.equal(await ready("pending"), false, "the deletion would move the revision that the list was measured on");
+    assert.equal(await ready("acknowledged"), true);
+    assert.equal(await ready("conflict"), true, "a refused list does not hold it");
+    await assert.rejects(() => store.setArgumentSources(argument, [cited], { sources: [], revision: 2 }),
+        error => error.prksLocalStoreCode === "source_deleted", "nothing cites a Passage that is being deleted");
+}
+
+async function aWorkDeletionTakesItsCaptureOutOfTheArguments() {
+    const store = newStore();
+    globalThis.prksIsValidYoutubeUrl = url => url.includes("youtube.com/watch");
+    const work = (await store.createWork({
+        title: "New", source: { kind: "video", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
+    })).create;
+    const made = await store.createPassage(capture({ work_id: work.entity_id }));
+    await store.createArgument({ name: "New", sources: [
+        { work_id: work.entity_id, pages: "iii", passage_id: made.entity_id }, { work_id: "W-2", pages: "" }] });
+    await store.deleteWork(work.entity_id);
+    assert.deepEqual((await store.listOperations()).map(row => [row.operation, row.payload.sources, row.depends_on]),
+        [["CREATE_ARGUMENT", [{ work_id: "W-2", pages: "" }], []]]);
+}
+
 async function aPassageChangeStalesTheProjectsThatLinkIt() {
     const changes = globalThis.prksChangesProjectLinkTargets;
     assert.equal(changes({ operation: "DELETE_PASSAGE", payload: {} }), true, "its links go with it");
@@ -1345,13 +1423,35 @@ async function anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt() {
     }
 }
 
+async function aTitleReachesTheSourcesThatQuoteThePassage() {
+    for (const changed of [true, false]) {
+        const { cache, offline } = caches();
+        await cache.putEntity("work-passages", WORK, [stored(OLD, { title: "Before", revision: 1 })]);
+        await cache.putEntity("argument", "A-1", { id: "A-1" });
+        await later();
+        const op = readOrder.operation({ entity_id: OLD, payload: { fields: { title: "After" } }, ...context });
+        await offline.reconcilePassageFields(
+            { passage_id: OLD, code: "ACKNOWLEDGED", changed, server_revision: 2 }, op);
+        assert.equal(await cache.getEntity("argument", "A-1"), null, "a cached Argument holds the old title");
+    }
+
+    const waiting = [{ operation: "SET_PASSAGE_FIELDS", entity_type: "passage", entity_id: OLD, status: "pending",
+        sequence: 1, payload: { fields: { title: "Mine" } } }];
+    const sources = [{ work_id: WORK, passage_id: OLD, passage: { id: OLD, title: "Before" } }, { work_id: WORK }];
+    assert.deepEqual(globalThis.prksSourcesWithPendingPassageTitles(sources, waiting).map(row => row.passage?.title),
+        ["Mine", undefined]);
+}
+
 async function aDeletedPassageLeavesTheList() {
     const { cache, offline } = caches();
     await cache.putEntity("work-passages", WORK, [stored(OLD), stored(NEW, { corrects_passage_id: OLD }),
         stored("PS-" + "7".repeat(32), { corrected_by: [NEW] })]);
+    await cache.putEntity("argument", "A-1", { id: "A-1", sources: [{ passage_id: NEW }] });
     const op = readOrder.operation({ entity_id: NEW, ...context });
     assert.equal(await offline.reconcileDeletedPassage(
-        { passage_id: NEW, code: "ACKNOWLEDGED", changed: true }, op), true);
+        { passage_id: NEW, code: "ACKNOWLEDGED", changed: false }, op), true);
+    await later();
+    assert.equal(await cache.getEntity("argument", "A-1"), null, "a cached Argument still quotes it");
     const rows = await listOf(cache);
     assert.deepEqual(rows.map(row => row.id), [OLD, "PS-" + "7".repeat(32)]);
     assert.deepEqual(rows[1].corrected_by, [], "and no Passage names it as its correction");
@@ -1402,6 +1502,8 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aCaptureIsOneOperationWithEveryKey, aProjectLinkToAPassageCarriesThePlaceItShows, aProjectLinkToALongPassageIsQueued,
         aProjectLinkToAWaitingCaptureIsSentAfterIt, aCaptureAndItsProjectLinkAreQueuedTogether,
         cancellingAnUnsentCaptureCancelsTheLinksThatWaitForIt,
+        anArgumentKeepsItsSourceWhenAnUnsentCaptureGoes, aPassageGoesAfterTheListsThatCiteOrDropIt,
+        aWorkDeletionTakesItsCaptureOutOfTheArguments,
         aPassageChangeStalesTheProjectsThatLinkIt, aCaptureTheServerWouldRefuseIsNotQueued, aCaptureOnAPageWithALongLabelIsQueued,
         aCaptureOfAWorkThatIsBeingDeletedIsNotQueued, aWorkDeleteCountsThePassagesItRemoves,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
@@ -1418,7 +1520,8 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theMarksFollowAnAnswerOfThisTab, theMarksReadAFreshListOnlyForAnAnswerThatCanMoveThem, theMarksReadAgainWhenTheConnectionReturns, theMarksFollowTheDeletionOfAPassageThatAWorkMergeMoved, aDeletionAnsweredDuringTheFirstReadReadsAFreshList, aTitleSaveRefusedForAGonePassageReadsTheMarksAgain, aQueueChangeKeepsTheFreshReadOnItsWay, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
         aRecordedCaptureJoinsAListReadBeforeIt, aRecordedCorrectionIsNamedOnThePassageItCorrects,
         aListReadAfterTheCaptureIsNotGuessed,
-        anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt, aDeletedPassageLeavesTheList,
+        anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt,
+        aTitleReachesTheSourcesThatQuoteThePassage, aDeletedPassageLeavesTheList,
         anAnswerAfterAMergeReachesTheListOfTheWorkThatHoldsThePassageNow, aWorkThatGoesTakesItsCachedPassages,
     ];
     for (const run of cases) {

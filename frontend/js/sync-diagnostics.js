@@ -344,6 +344,7 @@
         ARGUMENT_SOURCE_VERSION_REQUIRED: 'sync.refusal.argumentSourceVersionRequired',
         ARGUMENT_SOURCE_VERSION_NOT_FOUND: 'sync.refusal.argumentSourceVersionNotFound',
         ARGUMENT_SOURCE_VERSION_MISMATCH: 'sync.refusal.argumentSourceVersionMismatch',
+        ARGUMENT_SOURCE_PASSAGE_NOT_FOUND: 'sync.refusal.argumentSourcePassageNotFound',
         CONCEPT_EXISTS: 'sync.refusal.conceptExists',
         AMBIGUOUS_CONCEPT: 'sync.refusal.ambiguousConcept',
         ALIAS_CONFLICT: 'sync.refusal.aliasConflict',

@@ -103,6 +103,7 @@ export interface MessageParams {
   'arguments.dialog.hasMentions': { count: number; name: string | number }
   'arguments.dialog.hasResponses': { count: number; name: string | number }
   'arguments.dialog.newResponse': never
+  'arguments.dialog.pickForPassage': never
   'arguments.dialog.pickSource': never
   'arguments.dialog.pickTarget': never
   'arguments.dialog.sameNameMessage': { name: string | number }
@@ -111,6 +112,7 @@ export interface MessageParams {
   'arguments.form.addTarget': never
   'arguments.form.choose': never
   'arguments.form.chooseWork': never
+  'arguments.form.citePassage': never
   'arguments.form.kind': never
   'arguments.form.pages': never
   'arguments.form.verdict': never
@@ -1375,6 +1377,7 @@ export interface MessageParams {
   'linkCard.unavailable': never
   'localSave.argument.cycle': never
   'localSave.argument.deleted': never
+  'localSave.argument.duplicateSource': never
   'localSave.argument.failed.create': never
   'localSave.argument.failed.delete': never
   'localSave.argument.failed.save': never
@@ -1385,9 +1388,11 @@ export interface MessageParams {
   'localSave.argument.invalid': never
   'localSave.argument.invalidVerdict': never
   'localSave.argument.notFound': never
+  'localSave.argument.passageDeleted': never
   'localSave.argument.positionNotFound': never
   'localSave.argument.revisionConflict': never
   'localSave.argument.scopeBusy': never
+  'localSave.argument.sourcesUnknown': never
   'localSave.argument.targetNotFound': never
   'localSave.argument.targeted': never
   'localSave.argument.workNotFound': never
@@ -1702,6 +1707,7 @@ export interface MessageParams {
   'passages.deleteDialog.message': { quote: string | number }
   'passages.deleteDialog.messageLinked': { count: number; quote: string | number }
   'passages.deleteDialog.messageLinksUnknown': { quote: string | number }
+  'passages.deleteDialog.quotedBy': { count: number }
   'passages.deleteDialog.title': never
   'passages.deleteNamed': { name: string | number }
   'passages.deleting': never
@@ -1775,6 +1781,9 @@ export interface MessageParams {
   'passages.saved.page': { page: string | number }
   'passages.saved.pages': { first: string | number; last: string | number }
   'passages.saved.twoAuthors': { first: string | number; second: string | number }
+  'passages.saved.useInArgument': never
+  'passages.saved.used': { name: string | number }
+  'passages.saved.usedBefore': { name: string | number }
   'passages.saving': never
   'passages.stranded.copy': never
   'passages.stranded.discard': never
@@ -3839,6 +3848,7 @@ export interface MessageParams {
   'sync.refusal.ambiguousConcept': never
   'sync.refusal.argumentCycle': never
   'sync.refusal.argumentInUse': never
+  'sync.refusal.argumentSourcePassageNotFound': never
   'sync.refusal.argumentSourceVersionMismatch': never
   'sync.refusal.argumentSourceVersionNotFound': never
   'sync.refusal.argumentSourceVersionRequired': never

@@ -168,6 +168,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
                      " %s::jsonb, 'pdf_text', %s, %s, 'Kept', 2 FROM prks.assets WHERE work_id = %s",
                      (passage_id, "Quoted\ntext", '[{"page_index":3,"rects":[[1,2,3,4]]},'
                       '{"page_index":4,"rects":[[1,2,3,4]]}]', annotation, corrects, first))
+        # A citation that quotes a Passage.
+        self.sql("INSERT INTO prks.argument_sources (library_id, argument_id, order_index, work_id, pages, passage_id)"
+                 " VALUES (%s, %s, 1, %s, 'iv', %s)", (self.actor.library_id, base, first, "PS-" + "1" * 32))
         # Processing: a ready item whose draft has roles and tags.
         data = b"%PDF-1.4\n% queued\n%%EOF\n"
         item = processing.upload(self.db, self.actor.context, self.objects, upload_key=uuid.uuid4().hex,
@@ -213,6 +216,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("DELETE FROM prks.citation_styles")
         self.sql("DELETE FROM prks.sync_operations")
         project_commands.delete(self.db, self.ctx, ids["project"])
+        self.sql("DELETE FROM prks.argument_sources")
         self.sql("DELETE FROM prks.passages")
         for table in ("research_projects", "research_questions", "research_project_links", "passages"):
             self.assertEqual(self.snapshot()[f"prks.{table}"], [], table)

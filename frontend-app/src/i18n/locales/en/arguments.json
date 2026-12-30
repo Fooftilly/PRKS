@@ -68,6 +68,7 @@
     "addTarget": "Add target",
     "chooseWork": "Choose a work…",
     "pages": "Pages",
+    "citePassage": "Use passage",
     "addSource": "Add source"
   },
   "dialog": {
@@ -101,6 +102,7 @@
     "couldNotDelete": "Could not delete Argument.",
     "pickTarget": "Responds to",
     "pickSource": "Source work",
+    "pickForPassage": "Use the passage in an Argument or Stance",
     "couldNotCreateAny": "Could not create",
     "sameNameTitle": "This name is already used",
     "sameNameMessage": "An Argument or Stance named “{{name}}” already exists."

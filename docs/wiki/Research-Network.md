@@ -34,7 +34,12 @@ Under **Responds to**, choose a verdict for each target. Changing the kind
 leaves existing verdicts alone. A new target starts with **Supports** for
 an Argument or **Holds** for a Stance.
 
-Under **Sources**, choose a file and enter the relevant pages. **Save** and
+Under **Sources**, choose a file and enter the relevant pages, or use
+**Passages** beside the file to cite a saved passage: PRKS fills in its pages
+and shows its words on the page of the Argument, with **Go to page**. In the
+reader, **Use in an argument** after **Save as Passage** does the same in one
+step, also for a new Argument or Stance. If you delete the passage, the source
+keeps its file and pages. **Save** and
 **Cancel** stay together at the bottom of the editor as you scroll.
 While offline, saved edits sync when the connection returns.
 

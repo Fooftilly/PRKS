@@ -797,20 +797,22 @@ interface PrksClassicGlobals {
         kind: string
         verdict_id: string
       }>
-      sources: Array<{ work_id: string; work_title: string; pages: string }>
+      sources: Array<{ work_id: string; work_title: string; pages: string; passage_id: string }>
     },
     session: import('./src/features/arguments/types').ArgumentEditSession,
   ) => Promise<{ id?: string } | null>
   prksArgumentSaveMessage?: (err: unknown, fallback: string) => string
   deleteArgument?: (id: string, label?: string) => Promise<{ status?: string } | unknown>
+  /** False when the Argument already has the Passage as a source. */
+  addArgumentSource?: (id: string, source: { work_id: string; pages: string; passage_id: string }) => Promise<boolean>
   createArgument?: (body: {
     name: string
     kind?: string
     main_text?: string
     targets?: Array<{ type: string; id: string; verdict_id: string }>
-    sources?: Array<{ work_id: string; pages?: string }>
+    sources?: Array<{ work_id: string; pages?: string; passage_id?: string }>
   }) => Promise<{ id?: string } | null>
-  fetchArguments?: () => Promise<Array<{ id?: string; name?: string; kind?: string }>>
+  fetchArguments?: () => Promise<Array<{ id?: string; name?: string; kind?: string; sources?: Array<{ passage_id?: string | null }> }>>
   fetchPositions?: () => Promise<Array<{ id?: string; name?: string }>>
   fetchWorks?: (options?: {
     signal?: AbortSignal
@@ -859,6 +861,9 @@ interface PrksClassicGlobals {
     items: () => Array<{ id: string; label: string; kind: string; pickType: string; haystack: string }>
     mountChoices?: (host: HTMLElement, id: string, type: string, close: () => void) => (() => void) | undefined
     context?: string
+    /** Rows that create a record with the typed name. */
+    createItems?: (name: string) => Array<{ kind: string; label: string }>
+    onCreate?: (name: string, kind: string) => void
     onPick: (id: string, pickType?: string) => void
     /** Called once when the picker closes without a pick. */
     onClose?: () => void
@@ -1166,8 +1171,8 @@ interface PrksVueGlobals {
   /** Makes an empty Note from the application frame and opens it. */
   prksCreateNoteFlow?: () => Promise<void>
   prksSavedPassageNotice?: (
-    pane: { getResource?: (name: string) => unknown },
-    passage: { id: string; quote: string; page_index_start: number; page_index_end: number; page_label_start?: string; page_label_end?: string },
+    pane: import('./src/features/passages/saved').Pane,
+    passage: { id: string; work_id: string; quote: string; page_index_start: number; page_index_end: number; page_label_start?: string; page_label_end?: string },
   ) => PassageNotice
   /** Select mode tells its bar and window what to show. */
   prksShowWorkSelection?: (view: import('./src/features/work-selection/selection').SelectionView) => void

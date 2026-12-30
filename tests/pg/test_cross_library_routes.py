@@ -312,6 +312,7 @@ _ROLE = {"person_id": "@person", "role_type": "Author"}
 _LINK_ROLE = _link("POST", "/api/roles", {**_ROLE, "work_id": "@work"})
 _LINK_TAG = _link("POST", "/api/works/@work/tags", {"tag_id": "@tag"})
 _SOURCE = {"work_id": "@work", "manifestation_id": "@work.version", "pages": ""}
+_QUOTING_SOURCE = {"work_id": "@passage.work", "pages": "1", "passage_id": "@passage"}
 _PASSAGE = {"page_index_start": 0, "page_index_end": 0, "quote": "Xlib quote", "capture_method": "pdf_text",
             "geometry": [{"page_index": 0, "rects": [[10, 10, 90, 20]]}]}
 _POSITION_TARGET = {"type": "position", "id": "@position", "verdict_id": "supports"}
@@ -449,8 +450,6 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "GET /api/arguments/{argument_id}/usage": Case(path={"argument_id": "@argument"}),
     "PATCH /api/arguments/{argument_id}": Case(path={"argument_id": "@argument"}, body={"main_text": "Edited"}),
     "DELETE /api/arguments/{argument_id}": Case(path={"argument_id": "@argument"}),
-    "PUT /api/arguments/{argument_id}/sources": Case(path={"argument_id": "@argument"},
-                                                     body={"sources": [_SOURCE]}),
     **_state("positions", "position_id", "position", "", "/sync-state"),
     "PATCH /api/positions/{position_id}": Case(path={"position_id": "@position"}, body={"description": "Edited"}),
     "DELETE /api/positions/{position_id}": Case(path={"position_id": "@position"}),
@@ -509,7 +508,11 @@ CASES.update({
     "POST /api/arguments": (
         Case(body={"name": "Xlib new argument", "kind": "argument", "sources": [_SOURCE],
                    "targets": [_POSITION_TARGET]}, ok=(201,)),
-        Case(body={"name": "Xlib new argument", "kind": "argument", "targets": [_ARGUMENT_TARGET]}, ok=(201,))),
+        Case(body={"name": "Xlib new argument", "kind": "argument", "targets": [_ARGUMENT_TARGET]}, ok=(201,)),
+        Case(body={"name": "Xlib new argument", "kind": "argument", "sources": [_QUOTING_SOURCE]}, ok=(201,))),
+    "PUT /api/arguments/{argument_id}/sources": (
+        Case(path={"argument_id": "@argument"}, body={"sources": [_SOURCE]}),
+        Case(path={"argument_id": "@argument"}, body={"sources": [_QUOTING_SOURCE]})),
     "PUT /api/arguments/{argument_id}/targets": (
         Case(path={"argument_id": "@argument"}, body={"targets": [_POSITION_TARGET]}),
         Case(path={"argument_id": "@argument"}, body={"targets": [_ARGUMENT_TARGET]})),
@@ -826,6 +829,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     },
     "POST /api/arguments": {
         "body.sources[].manifestation_id": (404, "argument_source_version_not_found"),
+        "body.sources[].passage_id": (404, "argument_source_passage_not_found"),
         "body.sources[].work_id": (404, "work_not_found"),
         "body.targets[].id(argument)": (404, "argument_not_found"),
         "body.targets[].id(position)": (404, "position_not_found"),
@@ -900,6 +904,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
                                         "body.target_work_id": (404, "ENTITY_NOT_FOUND")},
     "PUT /api/arguments/{argument_id}/sources": {
         "body.sources[].manifestation_id": (404, "argument_source_version_not_found"),
+        "body.sources[].passage_id": (404, "argument_source_passage_not_found"),
         "body.sources[].work_id": (404, "work_not_found"),
         "path.argument_id": (404, "not_found"),
     },
