@@ -138,7 +138,6 @@ function onNameKeydown(event: KeyboardEvent): void {
 }
 
 async function openItem(item: NamedWorkspaceSummary): Promise<void> {
-  if (item.locked && item.changed) return goBack(item)
   closeDialog()
   await switchToNamedWorkspace(item.id, props.switchDeps)
 }

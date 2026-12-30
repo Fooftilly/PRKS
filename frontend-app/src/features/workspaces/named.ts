@@ -81,6 +81,8 @@ export interface SwitchDeps {
   ) => Promise<boolean>
   readonly notice: (message: string) => void
   readonly activeId: () => string | null
+  /** Whether the open panes differ from the layout that workspace `id` was opened with. */
+  readonly changed: (id: string) => boolean
   /**
    * Pending changes go to the previous active workspace first; false, with nothing changed, when they could not be saved.
    * `restore` relinks the workspace unlinked last only while it is unchanged by archiving; otherwise it links none.
@@ -153,6 +155,7 @@ export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => saved
       (await window.prksWorkspaceApplyLayout?.(layout, current, committed, owned)) === true,
     notice: (message) => window.prksWorkspaceNotice?.(message),
     activeId: () => window.prksActiveNamedWorkspaceId?.() ?? null,
+    changed: (id) => window.prksListNamedWorkspaces?.().find((item) => item.id === id)?.changed === true,
     setActive: async (id, restore, checked) =>
       (await window.prksSetActiveNamedWorkspace?.(id, restore ? { restore } : checked ? { ...checked } : undefined)) ?? true,
   }
@@ -233,15 +236,24 @@ async function refuseArchived(record: NamedWorkspace, deps: SwitchDeps): Promise
   return { status: 'cancelled' }
 }
 
-/** The stored record while it still holds the layout a switch checked and is about to open; null otherwise. */
-async function stillSaved(record: NamedWorkspace, deps: SwitchDeps): Promise<NamedWorkspaceRead | null> {
-  const now = await deps.read(record.id)
-  return now && !now.archived && JSON.stringify(now.workspace) === JSON.stringify(record.workspace) ? now : null
-}
-
 /** `back`: the layout that the workspace was last opened or named with. A locked one always keeps it. */
 function layoutToOpen(record: NamedWorkspace, back: boolean): PersistedWorkspace {
   return back ? record.start ?? record.workspace : record.workspace
+}
+
+function layoutKey(record: NamedWorkspace, back: boolean): string {
+  return JSON.stringify([record.workspace, layoutToOpen(record, back)])
+}
+
+/** The stored record while it still holds the layout a switch checked and is about to open; null otherwise. */
+async function stillSaved(record: NamedWorkspace, deps: SwitchDeps, back: boolean): Promise<NamedWorkspaceRead | null> {
+  const now = await deps.read(record.id)
+  return now && !now.archived && layoutKey(now, back) === layoutKey(record, back) ? now : null
+}
+
+/** A locked workspace does not take the changes of its open panes, so opening it again puts them back. */
+function putsPanesBack(record: NamedWorkspace, deps: SwitchDeps): boolean {
+  return !!record.locked && deps.changed(record.id)
 }
 
 /** The record with its missing routes, checked against a reread so a change during the check is not lost. */
@@ -265,7 +277,7 @@ async function checkRecord(
   if (run !== latestSwitch) return { status: 'superseded' }
   for (let attempt = 0; record && attempt < 3; attempt += 1) {
     if (record.archived) return refuseArchived(record, deps)
-    const checked = JSON.stringify(record.workspace)
+    const checked = layoutKey(record, back)
     let missing: Set<string>
     try {
       missing = new Set(await deps.missingRoutes(Array.from(new Set(layoutToOpen(record, back).tabs.map((tab) => tab.route)))))
@@ -273,13 +285,13 @@ async function checkRecord(
       missing = new Set()
     }
     if (run !== latestSwitch) return { status: 'superseded' }
-    if (!back && activeBeforeSwitch === undefined && deps.activeId() === id) {
+    if (!back && activeBeforeSwitch === undefined && deps.activeId() === id && !putsPanesBack(record, deps)) {
       deps.notice(`Workspace “${record.name}” is already open.`)
       return { status: 'already-open' }
     }
     const reread = await deps.read(id)
     if (run !== latestSwitch) return { status: 'superseded' }
-    if (reread && !reread.archived && JSON.stringify(reread.workspace) === checked) return { record: reread, missing }
+    if (reread && !reread.archived && layoutKey(reread, back) === checked) return { record: reread, missing }
     record = reread
   }
   if (record?.archived) return refuseArchived(record, deps)
@@ -309,6 +321,7 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
       if (run !== latestSwitch) return { status: 'superseded' }
       // The read can end the link (archived, restored or deleted elsewhere); then this request opens the workspace.
       if (open && activeBeforeSwitch === undefined && deps.activeId() === id) {
+        if (putsPanesBack(open, deps)) return await runSwitch(id, run, deps, true)
         deps.notice(`Workspace “${open.name}” is already open.`)
         return { status: 'already-open' }
       }
@@ -352,7 +365,7 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps, back = false
     if (!current()) return false
     unsettled = !(await deps.settleOwed(record.id))
     if (unsettled || !current()) return false
-    const now = await stillSaved(record, deps)
+    const now = await stillSaved(record, deps, back)
     if (now) opened = now
     return !!now && current()
   }
@@ -379,7 +392,7 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps, back = false
   const linked = await (linking ?? settleActive(deps, applied ? record.id : undefined, checkedRevision(opened)))
   if (!applied && unsettled) {
     deps.notice(`“${record.name}” was not opened: its latest changes could not be saved. The browser’s local storage may be full.`)
-  } else if (!applied && !(await stillSaved(record, deps))) {
+  } else if (!applied && !(await stillSaved(record, deps, back))) {
     deps.notice(`Workspace “${record.name}” changed in another tab while it was opening. Open it again.`)
   }
   if (!applied) return { status: 'cancelled' }

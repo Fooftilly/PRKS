@@ -665,7 +665,8 @@
             await t.delete('obligations', id);
             return state;
         }
-        const record = changedRecord(state.record, { workspace: layout, savedAt: nextSavedAt(state.record) });
+        const start = prksValidateWorkspaceSnapshot(o.start);
+        const record = changedRecord(state.record, Object.assign({ workspace: layout, savedAt: nextSavedAt(state.record) }, start && { start: start }));
         const writer = { page: o.writer.page, seq: o.writer.seq };
         t.wroteForeign();
         await t.put('records', row(record, writer, state.rev + 1));
@@ -683,10 +684,13 @@
         const change = { archives: c.archives, base: c.base, writer: { page: c.page, seq: c.seq } };
         let decision;
         if (state.kind === 'damaged') {
-            const owed = replay ? null : owedChange(await t.get('obligations', c.id), c.id);
+            const o = replay ? null : await t.get('obligations', c.id);
+            const owed = owedChange(o, c.id);
             decision = model.decideDamagedChange(change, owed, replay);
             if (decision.outcome === 'owed' && decision.store) {
-                await t.put('obligations', { id: c.id, archives: c.archives, base: c.base, writer: change.writer, workspace: c.layout });
+                /* The opening may have come with an earlier change that this one replaces. */
+                const start = c.start || (owed && owed.archives === c.archives && o.start) || undefined;
+                await t.put('obligations', { id: c.id, archives: c.archives, base: c.base, writer: change.writer, workspace: c.layout, start: start });
             }
         } else {
             decision = model.decideChange(stored(state), change);
@@ -977,7 +981,7 @@
         const undecided = queue.get(link.id);
         const c = { id: link.id, archives: link.archives, base: link.rev, page: pageId, seq: seq, layout: layout, start: start || (undecided && undecided.start) || null, key: null };
         writeEntry(store, c);
-        trace({ type: 'change', id: c.id, archives: c.archives, base: c.base, page: c.page, seq: c.seq, staged: !!c.key, layout: layout });
+        trace({ type: 'change', id: c.id, archives: c.archives, base: c.base, page: c.page, seq: c.seq, staged: !!c.key, layout: layout, start: c.start });
         queue.set(c.id, c);
     }
 
@@ -1776,13 +1780,16 @@
         }
         if (!result.ok) return result;
         const store = getStorage();
+        let unsaved = false;
         const live = !locked && store && link && link.id === id ? liveLayout() : null;
         if (live) {
             stage(store, live);
-            await kick();
+            unsaved = !(await kick()) && queue.has(id);
         }
         announce();
         await refresh();
+        /* It is unlocked, but the open layout still waits for a write. */
+        if (unsaved) return { ok: false, error: 'write_failed' };
         return { ok: true, workspace: summary(result.record) };
     }
 

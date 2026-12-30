@@ -47,6 +47,7 @@ function deps(overrides: Partial<SwitchDeps> = {}, startActive: string | null = 
     applied,
     active,
     activeId: () => active[active.length - 1] ?? null,
+    changed: () => false,
     setActive: async (id) => {
       active.push(id)
       return true
@@ -725,6 +726,37 @@ describe('backToSavedLayout', () => {
     expect(d.applied).toEqual([layout])
     expect(await backToSavedLayout('ws-zzzzzz', d)).toEqual({ status: 'superseded' })
     expect(d.applied).toHaveLength(1)
+  })
+
+  it('puts the panes of a locked workspace back when it is opened again, and leaves unchanged ones', async () => {
+    const read = async (id: string) => makeNamedWorkspace(id, 'Thesis', layout, 1, { locked: true })
+    const changed = deps({ read, changed: (id) => id === 'ws-abcd12' }, 'ws-abcd12')
+    expect(await switchToNamedWorkspace('ws-abcd12', changed)).toEqual({ status: 'switched', skipped: [] })
+    expect(changed.applied).toEqual([layout])
+    expect(changed.notices).toEqual(['Back to the saved layout of “Thesis”.'])
+    const same = deps({ read }, 'ws-abcd12')
+    expect(await switchToNamedWorkspace('ws-abcd12', same)).toEqual({ status: 'already-open' })
+    expect(same.applied).toEqual([])
+  })
+
+  it.each([
+    ['opened the workspace again', {}],
+    ['locked it', { locked: true }],
+  ])('does not go back to a layout that is no longer offered: another tab %s', async (_what, extra) => {
+    let stored = makeNamedWorkspace('ws-abcd12', 'Thesis', other, 1, { start: layout })
+    const applied: PersistedWorkspace[] = []
+    const d = deps({
+      read: async () => stored,
+      apply: async (next, current) => {
+        stored = makeNamedWorkspace('ws-abcd12', 'Thesis', other, 1, extra)
+        if (!(await current())) return false
+        applied.push(next)
+        return true
+      },
+    }, 'ws-abcd12')
+    expect(await backToSavedLayout('ws-abcd12', d)).toEqual({ status: 'cancelled' })
+    expect(applied).toEqual([])
+    expect(d.notices).toEqual(['Workspace “Thesis” changed in another tab while it was opening. Open it again.'])
   })
 })
 

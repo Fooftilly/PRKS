@@ -119,6 +119,7 @@ beforeEach(() => {
     apply: async () => true,
     notice: () => {},
     activeId: () => null,
+    changed: () => false,
     setActive: async () => true,
   }
   wrapper = mount(WorkspacesForm, { attachTo: '#host', props: { store, switchDeps } })
@@ -191,7 +192,7 @@ describe('Workspaces dialog', () => {
     expect(button('Lock Thesis').isConnected).toBe(true)
   })
 
-  it('goes back to the saved layout, for a locked workspace also by its name', async () => {
+  it('goes back to the saved layout, and opens a locked workspace again by its name', async () => {
     await saveAs('Thesis')
     expect(document.querySelector('[aria-label^="Back to the saved layout"]')).toBeNull()
     Object.assign(switchDeps, { activeId: () => 'ws-test1' })
@@ -208,7 +209,7 @@ describe('Workspaces dialog', () => {
     readNamed.mockClear()
     button('Open workspace Thesis').click()
     await flush()
-    expect(readNamed).toHaveBeenCalledTimes(1)
+    expect(readNamed).toHaveBeenCalledWith('ws-test1')
   })
 
   it('explains a refused name next to the field', async () => {
