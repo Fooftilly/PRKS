@@ -10,9 +10,10 @@ import type { PortraitChange } from './picture'
  * `base` is the `image_url` revision the user saw.
  */
 export async function storePortrait(personId: string, change: PortraitChange, base: number): Promise<StoredPortrait> {
+  const sent = await window.prksOfflineReadMark?.().catch(() => null)
   const person: StoredPortrait = change.kind === 'picture'
     ? await putPortrait(personId, change.file, base) : await deletePortrait(personId, base)
-  await window.prksOfflineReconcilePersonPortrait?.(person).catch(() => false)
+  await window.prksOfflineReconcilePersonPortrait?.(person, sent).catch(() => false)
   return person
 }
 
@@ -75,7 +76,7 @@ export async function storePortraitOfNewPerson(personId: string, name: string, p
   try {
     if (await whenCreated(personId) === 'refused') return
     await storePortrait(personId, { kind: 'picture', file: picture }, 0)
-    window.prksRepaintAfterUndo?.()
+    void window.prksRepaintAfterUndo?.()
   } catch (error) {
     showMessage(t('people.portrait.newPersonFailed', { name, reason: portraitFailure(error) }))
   } finally {

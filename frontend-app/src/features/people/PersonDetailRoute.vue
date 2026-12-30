@@ -292,7 +292,7 @@ function onCancel(): void {
   const readAgain = behind
   behind = false
   intents?.cancelEdit(id)
-  if (readAgain) window.prksRepaintAfterUndo?.()
+  if (readAgain) void window.prksRepaintAfterUndo?.()
 }
 
 async function onSave(): Promise<void> {

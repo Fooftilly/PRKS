@@ -2756,17 +2756,25 @@
             /**
              * A portrait the server stored or took away. The answer has no
              * field revisions, and the change moved the one of `image_url`, so
-             * the detail is read again and only the list row is patched.
+             * the detail is read again and only the list row is patched, over a
+             * list read before the change was sent.
              * @param {{ readonly id: string, readonly image_url?: string | null, readonly portrait?: string | null }} person
+             * @param {PrksServerRead | null} [sent] prksOfflineReadMark() taken before the request
              */
-            async function reconcilePersonPortrait(person) {
+            async function reconcilePersonPortrait(person, sent) {
                 if (!store || !await store.isAvailable()) return false;
                 const cached = await store.getList(PEOPLE_LIST_KEY).catch(function () { return null; });
                 if (cached && isRows(cached.value)) {
                     const token = advanceDomainGeneration(DOMAIN_PEOPLE);
+                    const cutoff = sent ? sent.cacheStart : null;
+                    const before = isSafeInteger(cached.readClock) && isSafeInteger(cutoff) && cached.readClock < cutoff;
+                    const held = cached.value.find(row => row && row.id === person.id);
+                    const shown = !!held && held.image_url === person.image_url && held.portrait === person.portrait;
                     const rows = cached.value.map(row => (row && row.id === person.id
                         ? Object.assign({}, row, { image_url: person.image_url, portrait: person.portrait }) : row));
-                    if (!await cachePatchedList(PEOPLE_LIST_KEY, rows, DOMAIN_PEOPLE, token, cached)) return false;
+                    if (held && !before && !shown) {
+                        if (!await dropUnprovenList(PEOPLE_LIST_KEY)) return false;
+                    } else if (!await cachePatchedList(PEOPLE_LIST_KEY, rows, DOMAIN_PEOPLE, token, cached)) return false;
                 }
                 markPersonGroupsChanged();
                 return dropStaleEntities([['person', person.id]]);

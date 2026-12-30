@@ -423,7 +423,8 @@ interface PrksClassicGlobals {
   prksMovePersonPortraitBase?: (ctx: unknown, personId: string, session: number, revision: number) => void
   prksMarkPersonPortraitDraft?: (ctx: unknown, personId: string, changed: boolean) => void
   /** Published by `offline-runtime.js`: the copies of a Person after a portrait change that the server answered. */
-  prksOfflineReconcilePersonPortrait?: (person: import('./src/api/person-portrait').StoredPortrait) => Promise<boolean>
+  prksOfflineReadMark?: () => Promise<object>
+  prksOfflineReconcilePersonPortrait?: (person: import('./src/api/person-portrait').StoredPortrait, sent?: object | null) => Promise<boolean>
   savePersonProfileDraft?: (
     ctx: unknown,
     personId: string,
