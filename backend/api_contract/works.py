@@ -536,7 +536,8 @@ class MergePlace(BaseModel):
     title: str
 
 
-MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "note:research", "note:private"]
+MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "paper", "note:research",
+                          "note:private"]
 
 
 class WorkMergePreviewRequest(BaseModel):
@@ -737,6 +738,22 @@ class MergeSides(BaseModel):
     target: str
 
 
+class MergePaperCopy(BaseModel):
+    model_config = _FORBID
+
+    copy_place: str
+    borrowed_until: str
+
+
+class MergePaper(BaseModel):
+    """The paper copy of each Work; null for a Work that has none."""
+
+    model_config = _FORBID
+
+    source: Optional[MergePaperCopy]
+    target: Optional[MergePaperCopy]
+
+
 class WorkMergePreview(BaseModel):
     """What merging the source into the target changes, as the user confirms it."""
 
@@ -756,6 +773,7 @@ class WorkMergePreview(BaseModel):
     notes: dict[Literal["research", "private"], MergeNotes]
     status: MergeSides
     author_text: MergeSides
+    paper: MergePaper
     declined_duplicates: int
     imported_items: int
 

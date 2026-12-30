@@ -27269,6 +27269,55 @@
         ],
         "type": "object"
       },
+      "MergePaper": {
+        "additionalProperties": false,
+        "description": "The paper copy of each Work; null for a Work that has none.",
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePaperCopy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePaperCopy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "type": "object"
+      },
+      "MergePaperCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "copy_place": {
+            "title": "Copy Place",
+            "type": "string"
+          },
+          "borrowed_until": {
+            "title": "Borrowed Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "copy_place",
+          "borrowed_until"
+        ],
+        "type": "object"
+      },
       "MergePersonRef": {
         "additionalProperties": false,
         "properties": {
@@ -39500,6 +39549,7 @@
                 "playlist",
                 "status",
                 "author_text",
+                "paper",
                 "note:research",
                 "note:private"
               ],
@@ -39553,6 +39603,9 @@
           "author_text": {
             "$ref": "#/components/schemas/MergeSides"
           },
+          "paper": {
+            "$ref": "#/components/schemas/MergePaper"
+          },
           "declined_duplicates": {
             "title": "Declined Duplicates",
             "type": "integer"
@@ -39577,6 +39630,7 @@
           "notes",
           "status",
           "author_text",
+          "paper",
           "declined_duplicates",
           "imported_items"
         ],

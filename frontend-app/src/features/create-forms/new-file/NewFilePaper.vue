@@ -37,7 +37,7 @@ defineExpose({ reset })
     <div class="prks-field">
       <label for="work-borrowed-until">{{ t('work.paper.borrowedUntil') }}</label>
       <input
-        id="work-borrowed-until" type="text" inputmode="numeric" autocomplete="off" :placeholder="t('createForms.newFile.datePlaceholder')"
+        id="work-borrowed-until" type="text" autocomplete="off" :placeholder="t('createForms.newFile.datePlaceholder')"
         aria-describedby="work-borrowed-until-help work-borrowed-until-error" :aria-invalid="state.errors.borrowed ? 'true' : undefined"
         @input="state.errors.borrowed = ''" @blur="props.onDateLeft"
       >

@@ -299,8 +299,8 @@ class MergePlan:
     # (citation.py), so it never disappears with the source: the source's
     # value is kept when the target has none ("" when absent).
     author_text: Side
-    # The paper copy the target keeps: its own, else the source's (``paper``).
-    paper: tuple[tuple[str, str], ...]
+    # (place, return date) of each paper copy; None for a Work that has none.
+    paper: Side
     # Both sides' own words, joined when they differ: nothing the user wrote goes with the source.
     summary: str
     last_opened_at: Any                             # the max of the two
@@ -327,7 +327,17 @@ class MergePlan:
             named.append("status")
         if self.author_text.differs and self.author_text.source and self.author_text.target:
             named.append("author_text")
+        if self.paper.differs and _has_details(self.paper.source) and _has_details(self.paper.target):
+            named.append("paper")
         return tuple(named)
+
+
+def _paper_copy(work: dict[str, Any]) -> Optional[tuple[str, str]]:
+    return (str(work["copy_place"]), str(work["borrowed_until"])) if work["copy_kind"] else None
+
+
+def _has_details(copy: Optional[tuple[str, str]]) -> bool:
+    return copy is not None and copy != ("", "")
 
 
 _ISOLATION: LiteralString = "SELECT current_setting('transaction_isolation') AS level"
@@ -493,8 +503,7 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
                for kind, by_work in notes.items()},
         status=Side(source["status"], target["status"]),
         author_text=Side(source["author_text"] or "", target["author_text"] or ""),
-        paper=tuple((name, str((target if target["copy_kind"] else source)[name]))
-                    for name in ("copy_kind", "copy_place", "borrowed_until")),
+        paper=Side(_paper_copy(source), _paper_copy(target)),
         summary=_joined_summary(str(source["my_summary"]), str(target["my_summary"])),
         last_opened_at=max(opened) if opened else None,
         source_scopes=tuple(source_scopes),
@@ -542,7 +551,7 @@ def _plan_facts(plan: MergePlan) -> dict[str, Any]:
         "notes": {kind: [side.source, side.target] for kind, side in sorted(plan.notes.items())},
         "status": [plan.status.source, plan.status.target],
         "author_text": [plan.author_text.source, plan.author_text.target],
-        "paper": [list(item) for item in plan.paper],
+        "paper": [plan.paper.source, plan.paper.target],
         "summary": plan.summary,
         "duplicate_decisions": [list(item) for item in plan.duplicate_decisions],
         "imported_items": list(plan.imported_items),
@@ -600,6 +609,9 @@ def describe(scope: LibraryScope, plan: MergePlan) -> dict[str, Any]:
         return {name: None if value is None else {"id": value, "title": titles.get(value, "")}
                 for name, value in (("source", side.source), ("target", side.target))}
 
+    def paper(copy: Optional[tuple[str, str]]) -> Optional[dict[str, str]]:
+        return None if copy is None else {"copy_place": copy[0], "borrowed_until": copy[1]}
+
     def note(side: Side) -> dict[str, Any]:
         return {name: {"chars": len(value), "excerpt": value[:_EXCERPT_CHARS], "text": value}
                 for name, value in (("source", side.source), ("target", side.target))}
@@ -637,6 +649,7 @@ def describe(scope: LibraryScope, plan: MergePlan) -> dict[str, Any]:
         "notes": {kind: note(side) for kind, side in sorted(plan.notes.items())},
         "status": {"source": plan.status.source, "target": plan.status.target},
         "author_text": {"source": plan.author_text.source, "target": plan.author_text.target},
+        "paper": {"source": paper(plan.paper.source), "target": paper(plan.paper.target)},
         "declined_duplicates": len(plan.duplicate_decisions),
         "imported_items": len(plan.imported_items),
     }
@@ -665,6 +678,7 @@ class Outcome:
     notes: dict[str, str]
     status: str
     author_text: str
+    paper: Optional[tuple[str, str]]
 
 
 def _decide(plan: MergePlan, choices: dict[str, str]) -> Outcome:
@@ -699,10 +713,16 @@ def _decide(plan: MergePlan, choices: dict[str, str]) -> Outcome:
                                  "target_work_id": plan.target_id})
     status = plan.status.source if "status" in plan.choices and choices["status"] == "source" \
         else plan.status.target
+    if "paper" in plan.choices:
+        paper = pick("paper", plan.paper)
+    else:
+        paper = next((copy for copy in (plan.paper.target, plan.paper.source) if _has_details(copy)),
+                     plan.paper.target or plan.paper.source)
     frozen = tuple((mid, name, value) for mid, name, value, _ in plan.frozen
                    if choices.get(version_choice(mid, name), "source") == "source")
     return Outcome(frozen=frozen, folder_id=pick("folder", plan.folder), playlist_id=pick("playlist", plan.playlist),
-                   notes=notes, status=status, author_text=pick("author_text", plan.author_text))
+                   notes=notes, status=status, author_text=pick("author_text", plan.author_text),
+                   paper=paper)
 
 
 def merge(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
@@ -853,8 +873,10 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
         raise RuntimeError("the merge target vanished under its lock")
     metadata.set_synced_field(scope, row, "status", outcome.status)
     metadata.set_synced_field(scope, row, "author_text", outcome.author_text)
-    for name, value in plan.paper:
-        metadata.set_synced_field(scope, row, name, value)
+    if outcome.paper is not None:
+        place, until = outcome.paper
+        for name, value in (("copy_kind", "paper"), ("copy_place", place), ("borrowed_until", until)):
+            metadata.set_synced_field(scope, row, name, value)
     metadata.set_synced_field(scope, row, "my_summary", plan.summary)
     if plan.last_opened_at is not None:
         scope.execute(_OPENED, {**pair, "opened": plan.last_opened_at})

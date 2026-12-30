@@ -655,7 +655,7 @@ watch(() => props.draft.doc_type, () => {
         </PrksField>
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.paper.borrowedUntil')" for-id="meta-borrowed-until" :help="t('work.paper.borrowedHelp')" :error="errorText('borrowed_until')">
           <input
-            id="meta-borrowed-until" type="text" inputmode="numeric" data-prks-work-field="borrowed_until" autocomplete="off"
+            id="meta-borrowed-until" type="text" data-prks-work-field="borrowed_until" autocomplete="off"
             :placeholder="t('work.meta.datePlaceholder')" :value="draft.borrowed_until" :disabled="fieldOff('borrowed_until')"
             :title="fieldTitle('borrowed_until')" :aria-invalid="invalid('borrowed_until') ? 'true' : undefined"
             :aria-labelledby="labelledBy" :aria-describedby="describedBy"

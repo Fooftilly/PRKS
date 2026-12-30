@@ -1308,14 +1308,18 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
 
     def test_lists_omit_the_other_librarys_rows(self) -> None:
         worlds = {}
+        places = {A: "Shelf of A", B: "Shelf of B"}
         for side in (A, B):
             built = Built(self, side)
             for method, path, body in _WORLD:
                 self.ok(side, method, built.render_path(path), built.render(body))
+            self.ok(side, "PATCH", built.render_path("/api/works/@pdfwork"),
+                    {"copy_kind": "paper", "copy_place": places[side]})
             for kind in _WORLD_KINDS:
                 built.entity(kind)
             worlds[side] = built
         theirs = [str(value) for entity in worlds[B].entities.values() for value in entity.values() if value]
+        theirs.append(places[B])
         for path, queries in sorted(LISTS.items()):
             for query in queries:
                 with self.subTest(path=path + query):
@@ -1331,6 +1335,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         res = self.send(A, "GET", "/api/search?q=Xlib")
         self.assertIn(worlds[A].value("@pdfwork"), res.text)
         self.assertIn(worlds[A].value("@link.project"), self.send(A, "GET", "/api/projects").text)
+        self.assertEqual(json.loads(self.send(A, "GET", "/api/works/copy-places").raw), {"places": [places[A]]})
 
 
 class RegistryTests(unittest.TestCase):

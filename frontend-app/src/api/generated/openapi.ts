@@ -6199,6 +6199,17 @@ export interface components {
             source: components["schemas"]["MergeNote"];
             target: components["schemas"]["MergeNote"];
         };
+        /** @description The paper copy of each Work; null for a Work that has none. */
+        MergePaper: {
+            source: components["schemas"]["MergePaperCopy"] | null;
+            target: components["schemas"]["MergePaperCopy"] | null;
+        };
+        MergePaperCopy: {
+            /** Borrowed Until */
+            borrowed_until: string;
+            /** Copy Place */
+            copy_place: string;
+        };
         MergePersonRef: {
             /** Aliases */
             aliases: string;
@@ -10618,7 +10629,7 @@ export interface components {
              * Choices
              * @description The decisions the merge needs an answer for.
              */
-            choices: ("folder" | "playlist" | "status" | "author_text" | "note:research" | "note:private")[];
+            choices: ("folder" | "playlist" | "status" | "author_text" | "paper" | "note:research" | "note:private")[];
             citations: components["schemas"]["MergeCitations"];
             /** Declined Duplicates */
             declined_duplicates: number;
@@ -10629,6 +10640,7 @@ export interface components {
             notes: {
                 [key: string]: components["schemas"]["MergeNotes"];
             };
+            paper: components["schemas"]["MergePaper"];
             /** Plan Token */
             plan_token: string;
             playlist: components["schemas"]["MergePlaces"];
@@ -11353,6 +11365,8 @@ export type MergeGroups = components['schemas']['MergeGroups'];
 export type MergeNamed = components['schemas']['MergeNamed'];
 export type MergeNote = components['schemas']['MergeNote'];
 export type MergeNotes = components['schemas']['MergeNotes'];
+export type MergePaper = components['schemas']['MergePaper'];
+export type MergePaperCopy = components['schemas']['MergePaperCopy'];
 export type MergePersonRef = components['schemas']['MergePersonRef'];
 export type MergePlace = components['schemas']['MergePlace'];
 export type MergePlaces = components['schemas']['MergePlaces'];
