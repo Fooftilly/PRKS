@@ -49,6 +49,7 @@ import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annot
 import { registerCitationsBridge } from './features/citations/session'
 import { registerPageStatePresenter } from './route-surface/page-state'
 import { registerPageLabelsBridge } from './features/page-labels/session'
+import { registerReadingPlaces } from './features/work/reading-places'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
 setSourceMessages(englishMessages())
@@ -110,4 +111,5 @@ registerNoteMentions(window)
 registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)
 registerPageLabelsBridge(window)
+registerReadingPlaces(window)
 registerPageStatePresenter(window)

@@ -56,6 +56,10 @@ watch(availableStates, (states) => {
 })
 
 const rootEl = ref<HTMLElement | null>(null)
+// Back waits for the rows before it returns to its place in the list.
+watch(loaded, (ready) => {
+  if (ready) rootEl.value?.dispatchEvent(new Event('prks-rows-ready', { bubbles: true }))
+}, { flush: 'post' })
 const {
   searchQuery,
   filtered,
@@ -127,7 +131,7 @@ function onCreate(): void {
         {{ t('projects.index.tryAgain') }}
       </PrksButton>
     </PrksInlineMessage>
-    <PrksState v-if="loading" kind="loading" :message="t('projects.index.loading')" />
+    <PrksState v-if="loading" data-prks-rows-loading kind="loading" :message="t('projects.index.loading')" />
     <PrksPageState
       v-else-if="loadFailed"
       :kind="unavailable ? 'offline' : 'failed'"

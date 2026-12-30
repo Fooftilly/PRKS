@@ -34,12 +34,12 @@ records in the create transaction. A `work_id`, `manifestation_id` or
 - `work_id` is the Asset's Work. The composite foreign key keeps it current
   when a Work merge moves the Asset. `manifestation_id` is read from the
   Asset.
-- `source_sha256` is the Asset's `ingest_sha256` at capture. It proves which
+- `source_sha256` is the Asset's `document_sha256` at capture. It proves which
   bytes the Passage quotes. It is null when the Asset records no hash; the
   Passage is then identified by lineage only.
 
 `source_state` compares the two. It is `current` while `source_sha256`
-equals the Asset's `ingest_sha256`. A PDF replacement puts another document
+equals the Asset's `document_sha256`. A PDF replacement or repair puts another document
 into the same Asset; the Passage then reads `replaced`. Its pages and
 geometry describe bytes that the Asset no longer holds, so a client MUST
 NOT jump to them or mark them. The Passage keeps every captured value.

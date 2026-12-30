@@ -6,7 +6,7 @@ import unittest
 
 from tests.e2e import test_app as app
 from tests.e2e import test_offline as offline
-from tests.e2e.fixtures import WORK_A_TITLE, seed_library
+from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.pdf_readiness import _wait_pdf_viewer
 
@@ -310,7 +310,7 @@ class CommentMarginTests(unittest.TestCase):
             const box = (y) => ({ origin: { x: 60, y }, size: { width: 80, height: 5 } });
             const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
             return Promise.all(Array.from({ length: 14 }, (_, at) => viewer.createAnnotation(0, {
-                id: crypto.randomUUID(), type: 5, rect: box(60 + at * 8), color: '#E44234', contents: 'Comment ' + (at + 1) })));
+                id: crypto.randomUUID(), type: 9, rect: box(60 + at * 8), segmentRects: [box(60 + at * 8)], color: '#E44234', contents: 'Comment ' + (at + 1) })));
         }""")
         self._cards(*["Comment %d" % (at + 1) for at in range(14)])
         below = """() => document.querySelector('.work-comments__list > li:last-child').getBoundingClientRect().bottom
@@ -324,6 +324,28 @@ class CommentMarginTests(unittest.TestCase):
         self.assertAlmostEqual(page.locator(".prks-pdf-page").first.bounding_box()["y"], at, delta=1)
         page.mouse.wheel(0, 60)
         page.wait_for_function("(y) => document.querySelector('.prks-pdf-page').getBoundingClientRect().top < y - 30", arg=at)
+
+        # With the last one open, the cards above it move out of the column. The keyboard still reaches them.
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.scrollBy(0, -2000)")
+        page.locator(".work-comment").last.click()
+        box = page.locator(".work-comments textarea")
+        box.fill("A draft")
+        inside = """(selector) => {
+            const column = document.querySelector('.work-comments').getBoundingClientRect();
+            const found = selector ? document.querySelector(selector) : document.activeElement;
+            const { top, bottom } = found.getBoundingClientRect();
+            return top >= column.top - 1 && bottom <= column.bottom + 1;
+        }"""
+        first = page.locator(".work-comment").first
+        self.assertFalse(page.evaluate(inside, ".work-comment"))
+        page.locator(".work-comments li").nth(12).locator("button").focus()
+        for _ in range(12):
+            page.keyboard.press("Shift+Tab")
+        self.assertTrue(first.evaluate("card => card === document.activeElement"))
+        self.assertTrue(page.evaluate(inside, None))
+        box.focus()
+        self.assertTrue(page.evaluate(inside, ".work-comments textarea"))
+        self.assertEqual(box.input_value(), "A draft")
 
     def test_a_comment_that_prks_cannot_edit_is_shown(self):
         page = self.page
@@ -374,6 +396,50 @@ class CommentMarginTests(unittest.TestCase):
         page.reload(wait_until="domcontentloaded")
         self._ready()
         self._cards("A whole comment")
+
+    def test_a_link_to_a_place_in_the_note_shows_the_notes_and_keeps_the_choice(self):
+        page = self.page
+        lines = "\n\n".join(f"Line {number}" for number in range(80))
+        page.locator(".work-notes-pane .CodeMirror").evaluate(
+            "(box, text) => box.CodeMirror.setValue(text)", f"{lines}\n\nSee [[{WORK_B_TITLE}|the reply]].\n\n{lines}")
+        page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
+        wait_for_async(
+            page, "async () => (await prksDurableOperationsOrNone()).every((op) => op.status === 'acknowledged')",
+            message="the note was never saved")
+        self._comments()
+        page.locator(".work-comments").wait_for()
+
+        page.evaluate("(id) => { prksNavigate('#/works/' + id); }", self.server.ids["work_b"])
+        page.locator("#right-panel [data-prks-note-mentions] a", has_text=WORK_A_TITLE).click()
+        hit = page.locator(".CodeMirror .notes-find-hit").first
+        hit.wait_for(state="visible")
+        page.wait_for_function("""() => {
+            const box = document.querySelector('.notes-find-hit').getBoundingClientRect();
+            const view = document.querySelector('.work-notes-pane .CodeMirror').getBoundingClientRect();
+            return box.top >= view.top && box.bottom <= view.bottom && document.activeElement.closest('.CodeMirror');
+        }""")
+        self._ready()
+        self.assertTrue(hit.is_visible())
+        self.assertEqual(page.evaluate("() => localStorage.getItem('prks.ui.workNotesView')"), "comments")
+        self._comments()
+        page.locator(".work-comments").wait_for()
+
+    def test_the_note_stays_in_place_while_the_pdf_opens(self):
+        page = self.page
+        page.add_init_script("""
+            window.noteTops = [];
+            const watch = () => {
+                const editor = document.querySelector('.work-notes-editor-wrap .CodeMirror');
+                const top = editor && Math.round(editor.getBoundingClientRect().top);
+                if (top && top !== window.noteTops.at(-1)) window.noteTops.push(top);
+                requestAnimationFrame(watch);
+            };
+            watch();
+        """)
+        page.reload()
+        self._ready()
+        page.wait_for_function("() => !document.querySelector('.work-notes-pane-header button:disabled')")
+        self.assertEqual(len(page.evaluate("() => window.noteTops")), 1, page.evaluate("() => window.noteTops"))
 
     def test_a_narrow_window_keeps_the_present_way(self):
         page = self.page

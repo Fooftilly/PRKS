@@ -48,7 +48,7 @@ interface ViewerAnnotation {
 }
 
 interface ViewerPlaces {
-  places: readonly { annotation: ViewerAnnotation; top: number; bottom: number; right: number; lane: number; ink: string }[]
+  places: readonly { annotation: ViewerAnnotation; top: number; bottom: number; end: number; right: number; lane: number; ink: string }[]
   selectedId: string
   currentPage: number
 }

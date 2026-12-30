@@ -3,10 +3,11 @@ import type { PrksAnnotation, PrksCommentPlaces } from './types';
 
 type Rect = { x: number; y: number; width: number; height: number };
 
-/** An annotation that the margin shows, with the first line that it marks, in page space. */
+/** An annotation that the margin shows, with the first line that it marks and all that it marks, in page space. */
 export interface Commented<Page> {
     page: Page;
     line: Rect;
+    rect: Rect;
     annotation: PrksAnnotation;
 }
 
@@ -59,11 +60,12 @@ export function placesOf<Page>(
     writtenId: string,
     view: { isVisible: (page: Page) => boolean; toViewport: (page: Page, rect: Rect) => Rect | null },
 ) {
-    return listed.flatMap(({ page, line, annotation }) => {
+    return listed.flatMap(({ page, line, rect, annotation }) => {
             if (annotation.id !== writtenId && (!hasComment(annotation) || !view.isVisible(page))) return [];
             const at = view.toViewport(page, line);
+            const all = view.toViewport(page, rect);
             const ink = inkOf((annotation.raw as { color?: unknown } | undefined)?.color);
-            return at ? [{ annotation, ink, top: at.y, bottom: at.y + at.height, right: at.x + at.width }] : [];
+            return at && all ? [{ annotation, ink, top: at.y, bottom: at.y + at.height, end: all.y + all.height, right: at.x + at.width }] : [];
         });
 }
 

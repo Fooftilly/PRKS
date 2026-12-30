@@ -118,9 +118,10 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('list.innerHTML = html;', ESCAPED),
         ("first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));", ICON),
         ('btn.innerHTML = btn.dataset.copyBibtexOriginal;', RESTORE),
-        ('if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
+        ('const html = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
+        ('preview.innerHTML = html;', SANITIZED),
         ('const easyMDE = new EasyMDE({', SANITIZED),
-        ('previewRender: (plainText) => {', SANITIZED),
+        ('previewRender: (plainText, preview) => {', SANITIZED),
         ('btn.innerHTML =', ESCAPED),
         ('btn.innerHTML =', ESCAPED),
     ),
@@ -226,6 +227,9 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "frontend-app/src/features/print/page-print.ts": (
         ('if (html) notes.innerHTML = html', SANITIZED),
+    ),
+    "frontend-app/src/features/note-export/read-html.ts": (
+        ("return new DOMParser().parseFromString(html, 'text/html').body", INERT),
     ),
     "frontend-app/src/note-markdown/render.ts": (
         ("const { body } = new DOMParser().parseFromString(clean, 'text/html')", SANITIZED),

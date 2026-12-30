@@ -36,6 +36,7 @@ const PRKS_MODAL_UNSAVED_CONFIRM_IDS = new Set([
     'role-modal',
     'playlist-modal',
     'saved-view-modal',
+    'link-records-modal',
 ]);
 
 function prksGetModalBaselineStore() {
@@ -486,7 +487,9 @@ function prksAutosizeTextarea(el) {
     const cs = window.getComputedStyle(el);
     const minH = parseFloat(cs.minHeight || '0');
     el.style.height = 'auto';
-    const next = Math.max(el.scrollHeight || 0, Number.isFinite(minH) ? minH : 0);
+    // `scrollHeight` leaves the borders out, and `height` counts them.
+    const borders = (el.offsetHeight - el.clientHeight) || 0;
+    const next = Math.max((el.scrollHeight || 0) + borders, Number.isFinite(minH) ? minH : 0);
     if (next > 0) {
         el.style.height = `${Math.ceil(next)}px`;
         el.dataset.prksAutosize = '1';
@@ -703,6 +706,7 @@ function prksOpenHintPopover(anchor, hintType) {
     pop.classList.remove('hidden');
     pop.setAttribute('aria-hidden', 'false');
     requestAnimationFrame(() => {
+        // Escape can close it before this frame.
         if (__prksHintAnchor === anchor) prksPositionHintPopover(anchor);
     });
 }

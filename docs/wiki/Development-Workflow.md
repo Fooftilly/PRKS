@@ -6,7 +6,7 @@ PRKS has repository-level guidance for both human and agent contributors. Read i
 
 - `README.md` — exact run/config/safety contracts (host/port, Docker publish, env vars, schema version, auth warning).
 - `AGENTS.md` — implementation constraints, testing policy, architecture rules, and contributor guidance.
-- `DESIGN.md` — UI/UX design and interaction rules.
+- `DESIGN.md` and `docs/ui/` — UI/UX design and interaction rules.
 - `docs/wiki/` — detailed current feature/user behavior and stable cross-cutting orientation.
 - `docs/local-first-*.md` — local-first design/current rollout.
 - `SECURITY.md` — security reporting and security-specific rules.
@@ -47,7 +47,7 @@ When it changes local-first coverage, update `docs/local-first-rollout-status.md
 
 When contributor rules or architectural invariants change, update `AGENTS.md`.
 
-When visual/interaction contracts change, update `DESIGN.md`.
+When visual/interaction contracts change, update `DESIGN.md` or the file in `docs/ui/` that has the rule.
 
 ## Wiki changes
 
