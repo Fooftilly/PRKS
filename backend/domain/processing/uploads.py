@@ -47,8 +47,8 @@ ON CONFLICT (library_id, upload_key) DO NOTHING
 RETURNING id
 """
 _INSERT_DRAFT_SQL: LiteralString = """
-INSERT INTO prks.processing_item_drafts (library_id, item_id, target_folder_id)
-VALUES (%(library_id)s, %(item_id)s, %(folder_id)s)
+INSERT INTO prks.processing_item_drafts (library_id, item_id, target_folder_id, doc_type)
+VALUES (%(library_id)s, %(item_id)s, %(folder_id)s, %(doc_type)s)
 """
 _SAME_ITEMS_SQL: LiteralString = """
 SELECT id, original_filename FROM prks.processing_items
@@ -198,7 +198,8 @@ def register(scope: LibraryScope, storage: StorageBackend, obj: StoredObject, *,
         if found is None:  # pragma: no cover - the conflicting row is committed and markers stay
             raise RuntimeError("the upload key's item vanished")
         return found
-    scope.execute(_INSERT_DRAFT_SQL, {"item_id": item_id, "folder_id": held_folder})
+    scope.execute(_INSERT_DRAFT_SQL, {
+        "item_id": item_id, "folder_id": held_folder, "doc_type": "article" if media_format is None else "misc"})
     if media_format is None:
         facts.enqueue(scope, item_id)
     created = items.item(scope, item_id)
