@@ -56,7 +56,7 @@ function onDrop(event: DragEvent): void {
   const target = targetOf(event)
   const files = [...event.dataTransfer?.files ?? []]
   if (!target || !files.length || !connected.value) return
-  if (files.length > 1 || target.queue) return void sendToProcessing(files, target.folderId)
+  if (files.length > 1 || target.queue) return void sendToProcessing(files, target.folderId, target.tabId)
   startNewFileWithFiles(files, target.folderId)
   window.openModal?.('work-modal')
 }
