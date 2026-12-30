@@ -32,8 +32,9 @@ from tests import acting_context as facade_context
 from tests.pg.jobs_fixtures import LEASE
 from tests.pg.test_works_mutations import MutationTestCase
 from backend.domain.research import argument_commands, concept_commands, position_commands
+from backend.domain.notes import notes as free_notes
 from backend.domain.works import notes
-from tests import works_fixtures
+from tests import notes_fixtures, works_fixtures
 
 THUMB = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
 FIGURE = "https://example.org/figures/graph.png"
@@ -493,7 +494,11 @@ class LifecycleTests(RemoteImageTestCase):
         concept = concept_commands.create(self.db, context, "Kept")["id"]
         position = position_commands.create(self.db, context, "Kept")["id"]
         argument = argument_commands.create(self.db, context, name="Kept", kind="argument")["id"]
+        free = notes_fixtures.add_note(self.db, context, "Kept", "")
         saves: dict[str, Callable[[], object]] = {
+            "free note": lambda: library_command(self.db, context, Capability.EDIT_LIBRARY,
+                                                 lambda scope: free_notes.set_field(scope, free, "text", text, 0)),
+            "new free note": lambda: notes_fixtures.add_note(self.db, context, "New", text),
             "research note": lambda: note("research", text),
             "private note": lambda: note("private", text),
             "concept": lambda: concept_commands.update(self.db, context, concept, description=text),
