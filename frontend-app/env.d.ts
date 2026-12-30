@@ -136,6 +136,10 @@ interface PrksClassicGlobals {
     id: string,
     archived: boolean,
   ) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
+  prksSetNamedWorkspaceLocked?: (
+    id: string,
+    locked: boolean,
+  ) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
   prksActiveNamedWorkspaceId?: () => string | null
   prksSetActiveNamedWorkspace?: (
     id: string | null,

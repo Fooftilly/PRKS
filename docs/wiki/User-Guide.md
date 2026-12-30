@@ -97,7 +97,7 @@ Video changes apply separately. Use the arrows to move a video, the pencil to re
 
 ## Saved workspaces
 
-Open **Workspaces** from the tab strip. Enter a name and press **Enter** or use the save icon beside the field. Select a saved name to reopen its tabs and panes. The highlighted row shows the current workspace.
+Open **Workspaces** from the tab strip. Enter a name and press **Enter** or use the save icon beside the field. Select a saved name to reopen its tabs and panes. The highlighted row shows the current workspace. Its changes are saved while it is open; **Back to the saved layout** undoes them, and **Lock** keeps a workspace as it is.
 
 The icons beside each name update the saved layout, rename it, duplicate it, archive it or delete it. On a phone they sit below the name in the same order. Expand **Archived** to restore a workspace.
 

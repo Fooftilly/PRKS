@@ -19,10 +19,13 @@ export interface NamedWorkspaceSummary {
   readonly id: string
   readonly name: string
   readonly savedAt: number
-  readonly tabCount: number
   readonly archived: boolean
-  /** The open layout autosaves into this workspace. */
+  /** The open layout belongs to this workspace, and is saved into it unless it is locked. */
   readonly active: boolean
+  readonly locked: boolean
+  /** Open, and the panes differ from those that Back to the saved layout brings. */
+  readonly changed: boolean
+  readonly layout: PersistedWorkspace
 }
 
 export type NamedWorkspaceError =
@@ -33,6 +36,7 @@ export type NamedWorkspaceError =
   | 'unavailable'
   | 'write_failed'
   | 'archived'
+  | 'locked'
 
 export type NamedWorkspaceWrite =
   | { readonly ok: true; readonly workspace?: NamedWorkspaceSummary }
@@ -47,6 +51,7 @@ export interface NamedWorkspaceStore {
   duplicate(id: string, name: string): Promise<NamedWorkspaceWrite>
   remove(id: string): Promise<NamedWorkspaceWrite>
   setArchived(id: string, archived: boolean): Promise<NamedWorkspaceWrite>
+  setLocked(id: string, locked: boolean): Promise<NamedWorkspaceWrite>
   subscribe(listener: () => void): () => void
 }
 
@@ -106,6 +111,7 @@ export function browserNamedWorkspaceStore(): NamedWorkspaceStore {
     duplicate: (id, name) => written(window.prksDuplicateNamedWorkspace?.(id, name)),
     remove: (id) => written(window.prksDeleteNamedWorkspace?.(id)),
     setArchived: (id, archived) => written(window.prksSetNamedWorkspaceArchived?.(id, archived)),
+    setLocked: (id, locked) => written(window.prksSetNamedWorkspaceLocked?.(id, locked)),
     subscribe: (listener) => window.prksSubscribeNamedWorkspaces?.(listener) ?? (() => {}),
   }
 }
@@ -168,6 +174,8 @@ export function namedWorkspaceErrorMessage(error: NamedWorkspaceError, name = ''
       return t('workspaces.error.writeFailed')
     case 'archived':
       return t('workspaces.error.archived')
+    case 'locked':
+      return t('workspaces.error.locked')
   }
 }
 
@@ -194,8 +202,8 @@ function tabLabel(tab: { readonly route: string; readonly title?: string; readon
   return builtIn === 'route' ? meta.title : meta.loadingTitle
 }
 
-export function switchedMessage(name: string, skipped: readonly string[]): string {
-  const opened = t('workspaces.opened', { name })
+export function switchedMessage(name: string, skipped: readonly string[], back = false): string {
+  const opened = back ? t('workspaces.wentBack', { name }) : t('workspaces.opened', { name })
   if (!skipped.length) return opened
   return t('workspaces.skipped', { opened, count: skipped.length, tabs: skipped.join(', ') })
 }
@@ -231,11 +239,17 @@ async function stillSaved(record: NamedWorkspace, deps: SwitchDeps): Promise<Nam
   return now && !now.archived && JSON.stringify(now.workspace) === JSON.stringify(record.workspace) ? now : null
 }
 
+/** `back`: the layout that the workspace was last opened or named with. A locked one always keeps it. */
+function layoutToOpen(record: NamedWorkspace, back: boolean): PersistedWorkspace {
+  return back ? record.start ?? record.workspace : record.workspace
+}
+
 /** The record with its missing routes, checked against a reread so a change during the check is not lost. */
 async function checkRecord(
   id: string,
   run: number,
   deps: SwitchDeps,
+  back: boolean,
 ): Promise<{ readonly record: NamedWorkspaceRead; readonly missing: Set<string> } | SwitchOutcome> {
   // A tab that closed before its change was saved may have left a newer layout of this workspace than its record.
   const settled = await deps.settleOwed(id)
@@ -254,12 +268,12 @@ async function checkRecord(
     const checked = JSON.stringify(record.workspace)
     let missing: Set<string>
     try {
-      missing = new Set(await deps.missingRoutes(Array.from(new Set(record.workspace.tabs.map((tab) => tab.route)))))
+      missing = new Set(await deps.missingRoutes(Array.from(new Set(layoutToOpen(record, back).tabs.map((tab) => tab.route)))))
     } catch {
       missing = new Set()
     }
     if (run !== latestSwitch) return { status: 'superseded' }
-    if (activeBeforeSwitch === undefined && deps.activeId() === id) {
+    if (!back && activeBeforeSwitch === undefined && deps.activeId() === id) {
       deps.notice(`Workspace “${record.name}” is already open.`)
       return { status: 'already-open' }
     }
@@ -305,12 +319,24 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
   }
 }
 
-async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<SwitchOutcome> {
-  const checked = await checkRecord(id, run, deps)
+/** Puts the open workspace back to the layout that it was last opened or named with. */
+export async function backToSavedLayout(id: string, deps: SwitchDeps = browserSwitchDeps()): Promise<SwitchOutcome> {
+  if (activeBeforeSwitch !== undefined || deps.activeId() !== id) return { status: 'superseded' }
+  const run = ++latestSwitch
+  pendingTarget = id
+  try {
+    return await runSwitch(id, run, deps, true)
+  } finally {
+    if (run === latestSwitch) pendingTarget = null
+  }
+}
+
+async function runSwitch(id: string, run: number, deps: SwitchDeps, back = false): Promise<SwitchOutcome> {
+  const checked = await checkRecord(id, run, deps, back)
   if ('status' in checked) return checked
   if (run !== latestSwitch) return { status: 'superseded' }
   const { record, missing } = checked
-  const layout = record.workspace
+  const layout = layoutToOpen(record, back)
   const dropped = layout.tabs.filter((tab) => missing.has(tab.route))
   const next = withoutPersistedTabs(layout, new Set(dropped.map((tab) => tab.id)))
   if (!next) {
@@ -360,7 +386,7 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<Swi
   const skipped = dropped.map(tabLabel)
   deps.notice(
     linked
-      ? switchedMessage(record.name, skipped)
+      ? switchedMessage(record.name, skipped, back)
       : `Opened the layout of “${record.name}”, but later changes will not be saved to it: it was archived, deleted or could not be read. Open it again.`,
   )
   return { status: 'switched', skipped }
