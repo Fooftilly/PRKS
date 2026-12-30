@@ -382,6 +382,13 @@ async function coalescing() {
     assert.equal((await rows()).length, 0,
         'link then unlink before send leaves no intent to transmit');
 
+    // Undo of an unlink brings the link back at its place; a credit edit keeps that place.
+    await store.saveWorkPersonRole('W-1', { person_id: JANE, role_type: 'Author', order_index: 0, state: '' }, absent);
+    await save('J. Doe', absent);
+    assert.deepEqual((await rows()).map(row => row.payload),
+        [{ person_id: JANE, role_type: 'Author', credit_name: 'J. Doe', order_index: 0 }]);
+    await save(null, absent);
+
     // present -> REMOVE -> ADD likewise (opposite direction).
     const present = { state: '', revision: 3 };
     await save(null, present);

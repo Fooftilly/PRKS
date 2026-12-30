@@ -3522,9 +3522,9 @@
                 /** @type {{person_id: string, role_type: string, credit_name?: string | null, order_index?: number}} */
                 const payload = { person_id: link.person_id, role_type: link.role_type };
                 if (operation !== 'REMOVE_WORK_PERSON_ROLE') payload.credit_name = desired;
-                if (operation === 'ADD_WORK_PERSON_ROLE' && Number.isSafeInteger(link.order_index)) {
-                    payload.order_index = link.order_index;
-                }
+                // A credit edit of a link that waits to come back names no position.
+                const place = link.order_index ?? /** @type {{ order_index?: number } | undefined} */ (existing?.payload)?.order_index;
+                if (operation === 'ADD_WORK_PERSON_ROLE' && Number.isSafeInteger(place)) payload.order_index = place;
                 /* Searched over EVERY row, not the role-scoped ones.
                  *
                  * `rows` is filtered to this element's own three operation
