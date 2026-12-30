@@ -431,6 +431,7 @@ export interface MessageParams {
   'common.role.introduction': never
   'common.role.linked': never
   'common.role.mentioned': never
+  'common.role.recipient': never
   'common.role.reviewer': never
   'common.role.translator': never
   'common.status.adding': never
@@ -1059,6 +1060,10 @@ export interface MessageParams {
   'fieldLabel.position.description': never
   'fieldLabel.position.name': never
   'fieldLabel.work.abstract': never
+  'fieldLabel.work.archiveBox': never
+  'fieldLabel.work.archiveCollection': never
+  'fieldLabel.work.archiveFolder': never
+  'fieldLabel.work.archiveName': never
   'fieldLabel.work.authorText': never
   'fieldLabel.work.borrowedUntil': never
   'fieldLabel.work.citationStyle': never
@@ -1613,6 +1618,7 @@ export interface MessageParams {
   'palette.command.peopleInterviewee': never
   'palette.command.peopleInterviewer': never
   'palette.command.peopleIntroduction': never
+  'palette.command.peopleRecipient': never
   'palette.command.peopleReviewers': never
   'palette.command.peopleTranslators': never
   'palette.command.playlists': never
@@ -2155,11 +2161,13 @@ export interface MessageParams {
   'pictures.deletePage': never
   'pictures.deleteTitle': { page: string | number }
   'pictures.download': never
+  'pictures.downloadCopy': never
   'pictures.earlier': never
   'pictures.fit': never
   'pictures.frames': { count: number }
   'pictures.fullSize': { zoom: string | number }
   'pictures.fullSizeTitle': never
+  'pictures.hasPlace': never
   'pictures.keys': never
   'pictures.later': never
   'pictures.leaveOut': never
@@ -2848,6 +2856,7 @@ export interface MessageParams {
   'search.keywordsPlaceholder': never
   'search.match.abstract': never
   'search.match.alias': { alias: string | number; name: string | number }
+  'search.match.archive': never
   'search.match.copyPlace': never
   'search.match.doi': never
   'search.match.isbn': never
@@ -3616,6 +3625,7 @@ export interface MessageParams {
   'shell.nav.roleShortcut.interviewee': never
   'shell.nav.roleShortcut.interviewer': never
   'shell.nav.roleShortcut.introduction': never
+  'shell.nav.roleShortcut.recipient': never
   'shell.nav.roleShortcut.reviewer': never
   'shell.nav.roleShortcut.translator': never
   'shell.nav.savedViews': never
@@ -4279,6 +4289,7 @@ export interface MessageParams {
   'tags.vocabulary.nameTaken': never
   'tags.vocabulary.pendingElsewhere': never
   'types.bibtexType': { type: string | number }
+  'types.docType.archival': never
   'types.docType.article': never
   'types.docType.audio': never
   'types.docType.book': never
@@ -4432,6 +4443,8 @@ export interface MessageParams {
   'work.lookup.review': { kind: string | number; service: string | number }
   'work.lookup.run': { kind: string | number }
   'work.meta.abstract': never
+  'work.meta.archiveHelp': never
+  'work.meta.archivePlace': never
   'work.meta.authorText': never
   'work.meta.authorTextHelp': never
   'work.meta.bibliographic': never
@@ -4444,6 +4457,7 @@ export interface MessageParams {
   'work.meta.docType': never
   'work.meta.docTypeDefault': never
   'work.meta.docTypeMenu': never
+  'work.meta.documentDate': never
   'work.meta.doi': never
   'work.meta.edition': never
   'work.meta.editionPlaceholder': never
@@ -4642,6 +4656,7 @@ export interface MessageParams {
   'work.panel.author': never
   'work.panel.bibliographic': never
   'work.panel.copyBibtex': never
+  'work.panel.date': never
   'work.panel.delete': never
   'work.panel.deleteTitle': never
   'work.panel.docType': never

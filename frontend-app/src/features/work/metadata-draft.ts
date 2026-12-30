@@ -32,6 +32,10 @@ export const WORK_META_FIELDS = [
   'copy_place',
   'borrowed_until',
   'quote_permission',
+  'archive_name',
+  'archive_collection',
+  'archive_box',
+  'archive_folder',
   'my_summary',
 ] as const
 
@@ -61,6 +65,10 @@ const PDF_BIB_FIELDS: readonly WorkMetaField[] = [
   'copy_place',
   'borrowed_until',
   'quote_permission',
+  'archive_name',
+  'archive_collection',
+  'archive_box',
+  'archive_folder',
   'my_summary',
 ]
 

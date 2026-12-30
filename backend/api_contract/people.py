@@ -132,6 +132,10 @@ class PersonWork(WorkSummary):
     copy_place: str
     borrowed_until: str
     quote_permission: str
+    archive_name: Optional[str]
+    archive_collection: Optional[str]
+    archive_box: Optional[str]
+    archive_folder: Optional[str]
     canonical_annotation_set_revision: int
     materialized_pdf_annotation_revision: int
     role_type: str

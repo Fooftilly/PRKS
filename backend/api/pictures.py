@@ -53,7 +53,8 @@ def size(req: Request) -> Response:
     def answer(tiles: BinaryIO) -> Response:
         index = picture_tiles.read_index(tiles)
         return json_response(req, 200, {"width": index.width, "height": index.height, "tile": picture_tiles.TILE,
-                                        "levels": len(index.levels), "frames": index.frames})
+                                        "levels": len(index.levels), "frames": index.frames,
+                                        "has_place": index.copy > 0})
 
     return _shown(req, answer)
 
@@ -77,6 +78,14 @@ def small(req: Request) -> Response:
     if turn not in picture_tiles.TURNS:
         return json_response(req, 400, {"error": "turn must be 0, 90, 180 or 270."})
     return _shown(req, lambda tiles: image_answer(picture_tiles.small(tiles, turn), JPEG))
+
+
+def copy(req: Request) -> Response:
+    def answer(tiles: BinaryIO) -> Optional[Response]:
+        found = picture_tiles.copy_without_place(tiles)
+        return None if found is None else image_answer(found, JPEG, "picture")
+
+    return _shown(req, answer)
 
 
 def arrange(req: Request) -> Response:
@@ -158,6 +167,10 @@ ROUTES = (
         "getSmallPicture", "A small copy of a whole picture", "works",
         {**_JPEG, 400: error("A turn that is not 0, 90, 180 or 270.")},
         params=(Param("turn", description="Degrees to the right."),))),
+    route("GET", _PICTURE + "/copy", copy, cost=Cost.RENDER, contract=Operation(
+        "getPictureCopy", "A copy of a picture without the place where it was taken", "works",
+        {**_JPEG, 404: error("The Library has no such picture, or the picture does not hold a place.")},
+        description="A JPEG of the full size. It has none of the other data of the camera either.")),
     route("GET", _PICTURE + "/{level}/{column}/{row}", tile, cost=Cost.RENDER, contract=Operation(
         "getPictureTile", "One tile of a picture", "works", _JPEG)),
     route("PUT", "/api/works/{work_id}/pages", arrange, outcome=Outcome.IDEMPOTENT, contract=Operation(

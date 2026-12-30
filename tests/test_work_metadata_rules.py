@@ -33,7 +33,8 @@ _SQLITE_BIND = re.compile(r"[=(,]\s*\?(?![\w?|&])")
 class RegistryTests(unittest.TestCase):
     def test_the_synchronized_fields(self) -> None:
         self.assertEqual(sorted(meta.SYNCED_FIELDS),
-                         ["abstract", "author_text", "borrowed_until", "citation_style", "copy_kind", "copy_place",
+                         ["abstract", "archive_box", "archive_collection", "archive_folder", "archive_name",
+                          "author_text", "borrowed_until", "citation_style", "copy_kind", "copy_place",
                           "doc_type", "doi", "edition", "isbn",
                           "issue", "journal", "location", "my_summary", "pages", "published_date",
                           "publisher", "quote_permission", "source_url", "status", "thumb_page", "title",

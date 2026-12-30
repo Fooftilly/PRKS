@@ -102,6 +102,10 @@ CREATE TABLE prks.manifestations (
   doi        text,
   url        text,                         -- citation URL
   urldate    text,
+  archive_name       text,                 -- where the original of an archive document lies
+  archive_collection text,
+  archive_box        text,
+  archive_folder     text,
   primary_asset_id text,                   -- deferred FK below
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),

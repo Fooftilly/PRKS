@@ -26,6 +26,11 @@ export async function pictureSize(assetId: string, signal?: AbortSignal): Promis
   return await prksApiRequest(path(assetId), { signal }) as PictureSize
 }
 
+/** The picture without the place where it was taken. Only a picture with `has_place` has it. */
+export function pictureCopyUrl(assetId: string): string {
+  return `${path(assetId)}/copy`
+}
+
 /** Another transcription came first: `text` at `revision`. */
 export class TranscriptionChanged extends PagesChanged {
   constructor(now: PicturePage[], readonly text: string, readonly revision: number) {

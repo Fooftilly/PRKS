@@ -70,6 +70,7 @@
     "doi": "DOI:",
     "isbn": "ISBN:",
     "copyPlace": "On paper:",
+    "archive": "Archive:",
     "alias": "{{name}} (also {{alias}})",
     "abstract": "In the abstract",
     "summary": "In My summary",

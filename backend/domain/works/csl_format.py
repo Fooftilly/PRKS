@@ -16,8 +16,10 @@ Field mapping, from the record's names to CSL 1.0.2 variables:
 
 - ``doc_type`` (the BibLaTeX entry type) gives ``type`` (:data:`CSL_TYPES`);
   a stream's citation Manifestation is a ``motion_picture``.
-- Author, Editor, Translator and Interviewer credits become ``author``, ``editor``,
-  ``translator`` and ``interviewer`` in role order; with no Author, the
+- An archive document is a ``manuscript``, and with a Recipient a
+  ``personal_communication``: a letter.
+- Author, Editor, Translator, Interviewer and Recipient credits become ``author``,
+  ``editor``, ``translator``, ``interviewer`` and ``recipient`` in role order; with no Author, the
   Interviewees are the ``author``; with neither, ``author_text``
   (``;``-separated names, or on a stream one corporate name).
 - ``published_date`` (``YYYY``, ``YYYY-MM`` or ``YYYY-MM-DD``), else
@@ -26,6 +28,8 @@ Field mapping, from the record's names to CSL 1.0.2 variables:
   ``edition``, ``volume``, ``issue``, ``pages``, ``isbn``, ``source_url``
   and ``abstract`` map one to one; ``my_summary`` is ``annote``, which only
   styles for annotated bibliographies print.
+- ``archive_name`` and ``archive_collection`` give ``archive`` and
+  ``archive_collection``; the box and the folder are the ``archive_location``.
 - ``doi`` gives ``DOI`` as the bare DOI name, because styles add the resolver
   or ``doi:`` prefix themselves; a value that names no valid DOI is left out.
 - ``accessed`` is the ``urldate`` (a full ``YYYY-MM-DD`` date) whenever there
@@ -39,6 +43,7 @@ import re
 from typing import Any, Optional
 
 from backend.domain.people import role_rules
+from backend.domain.works.archive_place import archive_place
 from backend.domain.works.credits import whole_author_list
 from backend.domain.works.identifiers import DOI_RE, doi_name
 from backend.domain.works.rules import normalize_doc_type
@@ -61,9 +66,11 @@ CSL_TYPES: dict[str, str] = {
     "online": "webpage",
     "audio": "song",
     "interview": "interview",
+    "archival": "manuscript",
 }
 _GENRES = {"mastersthesis": "Master's thesis", "phdthesis": "PhD thesis"}
-_ROLE_VARIABLES = (("Editor", "editor"), ("Translator", "translator"), ("Interviewer", "interviewer"))
+_ROLE_VARIABLES = (("Editor", "editor"), ("Translator", "translator"), ("Interviewer", "interviewer"),
+                   ("Recipient", "recipient"))
 _DATE_RE = re.compile(r"^\s*(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?")
 #: The whole access date: ``urldate`` is free text, and a prefix is not the date.
 _FULL_DATE_RE = re.compile(r"^\s*\d{4}-\d{1,2}-\d{1,2}\s*$")
@@ -184,6 +191,8 @@ def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], 
         names = [name for name in map(_role_name, rows) if name]
         if names:
             item[variable] = names
+    if item["type"] == "manuscript" and "recipient" in item:
+        item["type"] = "personal_communication"
     text_credit = _text(work.get("author_text"))
     if "author" in item and not video:
         linked = item["author"]
@@ -205,7 +214,11 @@ def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], 
         item["genre"] = _GENRES[doc_type]
     location = "; ".join(part for part in (
         re.sub(r"\s+", " ", seg).strip() for seg in _text(work.get("location")).split(";")) if part)
+    place = archive_place(work)
     for variable, value in (
+        ("archive", place.archive),
+        ("archive_collection", place.collection),
+        ("archive_location", place.location),
         ("container-title", _text(work.get("journal"))),
         ("publisher", _text(work.get("publisher"))),
         ("publisher-place", location),

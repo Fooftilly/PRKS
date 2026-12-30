@@ -3463,6 +3463,83 @@
         ]
       }
     },
+    "/api/assets/{asset_id}/picture/copy": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getPictureCopy",
+        "summary": "A copy of a picture without the place where it was taken",
+        "tags": [
+          "works"
+        ],
+        "description": "A JPEG of the full size. It has none of the other data of the camera either.",
+        "responses": {
+          "200": {
+            "description": "A JPEG.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such picture, or the picture does not hold a place.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server cannot decode pictures now. Also: The Library is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/assets/{asset_id}/picture/small": {
       "parameters": [
         {
@@ -25562,6 +25639,10 @@
             "title": "Interviewer",
             "type": "boolean"
           },
+          "recipient": {
+            "title": "Recipient",
+            "type": "boolean"
+          },
           "year": {
             "title": "Year",
             "type": "boolean"
@@ -25602,6 +25683,10 @@
             "title": "Library",
             "type": "boolean"
           },
+          "archive": {
+            "title": "Archive",
+            "type": "boolean"
+          },
           "doi": {
             "title": "Doi",
             "type": "boolean"
@@ -25627,6 +25712,7 @@
           "foreword",
           "afterword",
           "interviewer",
+          "recipient",
           "year",
           "publisher",
           "location",
@@ -25637,6 +25723,7 @@
           "pages",
           "isbn",
           "library",
+          "archive",
           "doi",
           "url",
           "abstract",
@@ -25676,6 +25763,10 @@
             "title": "Interviewer",
             "type": "boolean"
           },
+          "recipient": {
+            "title": "Recipient",
+            "type": "boolean"
+          },
           "year": {
             "title": "Year",
             "type": "boolean"
@@ -25714,6 +25805,10 @@
           },
           "library": {
             "title": "Library",
+            "type": "boolean"
+          },
+          "archive": {
+            "title": "Archive",
             "type": "boolean"
           },
           "doi": {
@@ -26822,6 +26917,13 @@
             "title": "Interviewer",
             "type": "array"
           },
+          "recipient": {
+            "items": {
+              "$ref": "#/components/schemas/CslName"
+            },
+            "title": "Recipient",
+            "type": "array"
+          },
           "issued": {
             "$ref": "#/components/schemas/CslDate"
           },
@@ -26870,6 +26972,18 @@
           },
           "URL": {
             "title": "Url",
+            "type": "string"
+          },
+          "archive": {
+            "title": "Archive",
+            "type": "string"
+          },
+          "archive_collection": {
+            "title": "Archive Collection",
+            "type": "string"
+          },
+          "archive_location": {
+            "title": "Archive Location",
             "type": "string"
           },
           "abstract": {
@@ -34552,6 +34666,50 @@
             "title": "Quote Permission",
             "type": "string"
           },
+          "archive_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Name"
+          },
+          "archive_collection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Collection"
+          },
+          "archive_box": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Box"
+          },
+          "archive_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Folder"
+          },
           "canonical_annotation_set_revision": {
             "title": "Canonical Annotation Set Revision",
             "type": "integer"
@@ -34627,6 +34785,10 @@
           "copy_place",
           "borrowed_until",
           "quote_permission",
+          "archive_name",
+          "archive_collection",
+          "archive_box",
+          "archive_folder",
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "role_type",
@@ -34881,6 +35043,11 @@
             "description": "The pictures that the file holds. PRKS shows the first one.",
             "title": "Frames",
             "type": "integer"
+          },
+          "has_place": {
+            "description": "The original holds the place where it was taken. ``/picture/copy`` does not.",
+            "title": "Has Place",
+            "type": "boolean"
           }
         },
         "required": [
@@ -34888,7 +35055,8 @@
           "height",
           "tile",
           "levels",
-          "frames"
+          "frames",
+          "has_place"
         ],
         "type": "object"
       },
@@ -40288,7 +40456,8 @@
               "pdf",
               "transcript",
               "transcription",
-              "copy_place"
+              "copy_place",
+              "archive"
             ],
             "title": "Field",
             "type": "string"
@@ -43544,6 +43713,51 @@
             "title": "Quote Permission",
             "type": "string"
           },
+          "archive_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The archive that has the original.",
+            "title": "Archive Name"
+          },
+          "archive_collection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Collection"
+          },
+          "archive_box": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Box"
+          },
+          "archive_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Folder"
+          },
           "canonical_annotation_set_revision": {
             "title": "Canonical Annotation Set Revision",
             "type": "integer"
@@ -43761,6 +43975,10 @@
           "copy_place",
           "borrowed_until",
           "quote_permission",
+          "archive_name",
+          "archive_collection",
+          "archive_box",
+          "archive_folder",
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "last_opened_at",
@@ -44195,6 +44413,18 @@
           "quote_permission": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
+          "archive_name": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
+          "archive_collection": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
+          "archive_box": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
+          "archive_folder": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
           "status": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
@@ -44224,6 +44454,10 @@
           "published_date",
           "publisher",
           "quote_permission",
+          "archive_name",
+          "archive_collection",
+          "archive_box",
+          "archive_folder",
           "status",
           "thumb_page",
           "volume",
@@ -44574,6 +44808,54 @@
             "description": "What the people recorded allow: at most 300 characters.",
             "title": "Quote Permission",
             "type": "string"
+          },
+          "archive_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The archive that has the original: at most 200 characters.",
+            "title": "Archive Name"
+          },
+          "archive_collection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 200 characters.",
+            "title": "Archive Collection"
+          },
+          "archive_box": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 100 characters.",
+            "title": "Archive Box"
+          },
+          "archive_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most 100 characters.",
+            "title": "Archive Folder"
           },
           "folder_id": {
             "anyOf": [

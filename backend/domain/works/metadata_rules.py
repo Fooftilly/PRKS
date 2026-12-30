@@ -130,7 +130,7 @@ WORK_STATUS_SET = frozenset(WORK_STATUSES)
 DOC_TYPES = (
     "article", "book", "booklet", "inbook", "incollection", "inproceedings",
     "proceedings", "manual", "mastersthesis", "phdthesis", "techreport",
-    "unpublished", "misc", "online", "audio", "interview",
+    "unpublished", "misc", "online", "audio", "interview", "archival",
 )
 DOC_TYPE_SET = frozenset(DOC_TYPES)
 DEFAULT_DOC_TYPE = "misc"
@@ -189,6 +189,10 @@ SYNCED_FIELDS = {
     "doi": 500,
     "publisher": 500,
     "location": 500,
+    "archive_name": 200,
+    "archive_collection": 200,
+    "archive_box": 100,
+    "archive_folder": 100,
     # Validated by allowlist (FIELD_ALLOWLISTS), like `status`.
     "citation_style": None,
     "copy_kind": None,

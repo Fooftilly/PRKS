@@ -283,7 +283,7 @@ hits AS (
     SELECT f.place, f.field, f.value, NULL::text AS alias
     FROM (VALUES (1, 'journal', m.journal), (3, 'subtitle', m.subtitle), (4, 'publisher', m.publisher),
                  (5, 'location', m.location), (6, 'year', m.year), (7, 'doi', m.doi),
-                 (8, 'isbn', m.isbn)) AS f(place, field, value)
+                 (8, 'isbn', m.isbn), (9, 'archive', concat_ws(', ', nullif(m.archive_name, ''), nullif(m.archive_collection, '')))) AS f(place, field, value)
     WHERE prks.search_holds(prks.search_spellings(f.value), e.needle, e.tq, e.phrase)
        OR (f.field = 'isbn' AND prks.search_holds(replace(f.value, '-', ''), e.needle, e.tq, e.phrase))
     UNION ALL

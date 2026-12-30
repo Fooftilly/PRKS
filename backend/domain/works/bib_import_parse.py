@@ -536,8 +536,10 @@ _BIB_DOC_TYPES = {
     "report": "techreport", "collection": "book", "mvbook": "book", "mvcollection": "book",
     "reference": "book", "mvreference": "book", "bookinbook": "inbook", "suppbook": "inbook",
     "suppcollection": "incollection", "inreference": "incollection", "mvproceedings": "proceedings",
-    "music": "audio",
+    "music": "audio", "letter": "archival",
 }
+#: The ``type`` of a ``@misc`` entry that PRKS writes for a type that BibLaTeX does not have.
+_WRITTEN_TYPES = {"interview": "interview", "letter": "archival", "archive document": "archival"}
 _BIB_TEXT_FIELDS = {
     "title": "title", "year": "year", "publisher": "publisher",
     "institution": "publisher", "school": "publisher",
@@ -702,8 +704,8 @@ def _bib_doc_type(entry_type: str, written_type: str) -> str:
         # "mathesis" is BibLaTeX's own key for a Master's thesis.
         written = written_type.strip().lower()
         return "mastersthesis" if written == "mathesis" or "master" in written else "phdthesis"
-    if kind == "misc" and written_type.strip().lower() == "interview":
-        return "interview"
+    if kind == "misc" and (own := _WRITTEN_TYPES.get(written_type.strip().lower())):
+        return own
     return metadata_rules.normalize_doc_type(_BIB_DOC_TYPES.get(kind, kind))
 
 
@@ -803,7 +805,7 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]],
         elif year is None and re.match(r"\d{4}", date):
             used.add("date")
             fields["year"] = date
-    if (entry_type.lower() == "thesis" or doc_type == "interview") and "type" in seen:
+    if (entry_type.lower() == "thesis" or doc_type in _WRITTEN_TYPES.values()) and "type" in seen:
         used.add("type")
     fields["doc_type"] = doc_type
     skipped.extend(name for name in seen if name not in used)

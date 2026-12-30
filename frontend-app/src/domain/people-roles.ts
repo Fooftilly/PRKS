@@ -6,7 +6,7 @@
  * Domain owner: the route parser imports it to mark known `#/people/role/…`
  * roles; People and Processing code import it directly, not through routing.
  */
-export const PEOPLE_ROLES = ['Author', 'Editor', 'Reviewer', 'Translator', 'Introduction', 'Foreword', 'Afterword', 'Interviewee', 'Interviewer'] as const
+export const PEOPLE_ROLES = ['Author', 'Editor', 'Reviewer', 'Translator', 'Introduction', 'Foreword', 'Afterword', 'Interviewee', 'Interviewer', 'Recipient'] as const
 
 /** Whom a file is cited under: its authors, else the people interviewed. The server has the same rule. */
 export function creators<T>(credits: readonly T[], roleOf: (credit: T) => unknown): T[] {

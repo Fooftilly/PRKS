@@ -260,8 +260,8 @@ def first_page(req: Request, owner_id: str, key: StorageKey, still_there: Callab
     return image_answer(found.image, f"image/{found.subtype}")
 
 
-def image_answer(body: bytes, mime: str) -> Response:
-    return bytes_response(200, body, mime, [attachment("thumbnail." + mime.removeprefix("image/"))])
+def image_answer(body: bytes, mime: str, name: str = "thumbnail") -> Response:
+    return bytes_response(200, body, mime, [attachment(f"{name}." + mime.removeprefix("image/"))])
 
 
 ROUTES = (

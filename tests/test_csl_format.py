@@ -59,6 +59,17 @@ class CslFormatTests(unittest.TestCase):
         written = item({"doc_type": "article"}, [*credits, role("Author", "Ada", "Byron")])
         self.assertEqual(written["author"], [{"family": "Byron", "given": "Ada"}])
 
+    def test_a_letter_is_cited_with_its_archive_and_its_recipient(self):
+        letter = {"doc_type": "archival", "title": "On the ships", "published_date": "1891-03-14", "archive_name": " State  Archive ",
+                  "archive_collection": "Harbour Office", "archive_box": "4", "archive_folder": "Fascicle 12"}
+        cited = item(letter, [role("Author", "Milena", "Kova\u010d"), role("Recipient", "Luka", "Horvat")])
+        self.assertEqual((cited["type"], cited["recipient"], cited["archive"], cited["archive_collection"], cited["archive_location"]),
+                         ("personal_communication", [{"family": "Horvat", "given": "Luka"}], "State Archive", "Harbour Office",
+                          "Box 4, Fascicle 12"))
+        alone = item({"doc_type": "archival", "archive_folder": "7b"})
+        self.assertEqual((alone["type"], alone["archive_location"]), ("manuscript", "Folder 7b"))
+        self.assertFalse({"archive", "archive_collection", "recipient"} & set(alone))
+
     def test_with_no_linked_author_the_text_credit_is_split_on_semicolons(self):
         cited = item({"author_text": " Doe,  Jane ;Madonna; ; Roe, "})
         self.assertEqual(cited["author"], [{"family": "Doe", "given": "Jane"}, {"family": "Madonna"},

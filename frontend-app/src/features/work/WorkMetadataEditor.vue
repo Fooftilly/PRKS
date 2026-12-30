@@ -32,8 +32,17 @@ const emit = defineEmits<{
 
 const isVideo = props.sourceKind === 'video'
 const isSound = props.sourceKind === 'audio'
-/** What a recording cannot have stays out of its form, unless the field is filled. */
-const fitsSound = (...fields: WorkMetaField[]) => !isSound || fields.some((field) => props.draft[field] || props.baseline?.[field])
+const filled = (...fields: WorkMetaField[]) => fields.some((field) => props.draft[field] || props.baseline?.[field])
+const isArchival = computed(() => props.draft.doc_type === 'archival')
+/** What a recording or an archive document cannot have stays out of its form, unless the field is filled. */
+const published = (...fields: WorkMetaField[]) => (!isSound && !isArchival.value) || filled(...fields)
+const archiveFields = [
+  { field: 'archive_name', id: 'meta-archive-name', label: 'fieldLabel.work.archiveName', most: 200 },
+  { field: 'archive_collection', id: 'meta-archive-collection', label: 'fieldLabel.work.archiveCollection', most: 200 },
+  { field: 'archive_box', id: 'meta-archive-box', label: 'fieldLabel.work.archiveBox', most: 100 },
+  { field: 'archive_folder', id: 'meta-archive-folder', label: 'fieldLabel.work.archiveFolder', most: 100 },
+] as const
+const asksArchive = computed(() => isArchival.value || filled(...archiveFields.map(({ field }) => field)))
 const asksPermission = computed(() => isSound || props.draft.doc_type === 'interview' || props.draft.doc_type === 'audio'
   || !!props.draft.quote_permission || !!props.baseline?.quote_permission)
 const docMenuReady = ref(false)
@@ -493,7 +502,7 @@ watch(() => props.draft.doc_type, () => {
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.year')" for-id="meta-year">
           <input id="meta-year" type="text" data-prks-work-field="year" :value="draft.year" @input="onInput('year', $event)" :disabled="fieldOff('year')" :title="fieldTitle('year')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('year')" @blur="onBlur('year')">
         </PrksField>
-        <PrksField v-slot="{ labelledBy, describedBy }" :label="isSound ? t('work.meta.recordedDate') : t('work.meta.publishedDate')" for-id="meta-date" :error="errorText('published_date')">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="isSound ? t('work.meta.recordedDate') : isArchival ? t('work.meta.documentDate') : t('work.meta.publishedDate')" for-id="meta-date" :error="errorText('published_date')">
           <input
             id="meta-date"
             type="text"
@@ -514,12 +523,26 @@ watch(() => props.draft.doc_type, () => {
         </PrksField>
       </div>
 
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.publisher')" for-id="meta-publisher">
+      <PrksField v-if="!isArchival || filled('publisher')" v-slot="{ labelledBy, describedBy }" :label="t('work.meta.publisher')" for-id="meta-publisher">
       <input id="meta-publisher" type="text" data-prks-work-field="publisher" :value="draft.publisher" @input="onInput('publisher', $event)" :disabled="fieldOff('publisher')" :title="fieldTitle('publisher')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('publisher')" @blur="onBlur('publisher')">
       </PrksField>
       </div>
 
-      <details class="work-publication" :open="publicationOpen" @toggle="publicationOpen = ($event.target as HTMLDetailsElement).open">
+      <fieldset v-if="asksArchive" class="work-archive" data-archive-place>
+        <legend>{{ t('work.meta.archivePlace') }}</legend>
+        <p v-if="isArchival" class="meta-row">{{ t('work.meta.archiveHelp') }}</p>
+        <div class="form-grid-2 form-grid-2--compact">
+          <PrksField v-for="one in archiveFields" :key="one.field" v-slot="{ labelledBy, describedBy }" :label="t(one.label)" :for-id="one.id">
+            <input
+              :id="one.id" type="text" :maxlength="one.most" :data-prks-work-field="one.field" autocomplete="off" dir="auto"
+              :value="draft[one.field]" :disabled="fieldOff(one.field)" :title="fieldTitle(one.field)" :aria-labelledby="labelledBy" :aria-describedby="describedBy"
+              @input="onInput(one.field, $event)" @focus="onFocus(one.field)" @blur="onBlur(one.field)"
+            >
+          </PrksField>
+        </div>
+      </fieldset>
+
+      <details v-if="!isArchival || filled(...publicationFields)" class="work-publication" :open="publicationOpen" @toggle="publicationOpen = ($event.target as HTMLDetailsElement).open">
         <summary>
           {{ t('work.meta.publication') }}
           <span v-if="publicationFilled" class="meta-row">{{ t('common.countSet', { count: publicationFilled }) }}</span>
@@ -534,7 +557,7 @@ watch(() => props.draft.doc_type, () => {
         <input id="meta-location" type="text" data-prks-work-field="location" :placeholder="isSound ? undefined : t('work.meta.locationPlaceholder')" autocomplete="off" :value="draft.location" @input="onInput('location', $event)" :disabled="fieldOff('location')" :title="fieldTitle('location')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('location')" @blur="onBlur('location')">
         </PrksField>
 
-        <PrksField v-if="fitsSound('edition')" v-slot="{ labelledBy, describedBy }" :label="t('work.meta.edition')" for-id="meta-edition">
+        <PrksField v-if="published('edition')" v-slot="{ labelledBy, describedBy }" :label="t('work.meta.edition')" for-id="meta-edition">
         <input id="meta-edition" type="text" data-prks-work-field="edition" :placeholder="t('work.meta.editionPlaceholder')" autocomplete="off" :value="draft.edition" @input="onInput('edition', $event)" :disabled="fieldOff('edition')" :title="fieldTitle('edition')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('edition')" @blur="onBlur('edition')">
         </PrksField>
         </div>
@@ -544,7 +567,7 @@ watch(() => props.draft.doc_type, () => {
         <input id="meta-journal" type="text" data-prks-work-field="journal" :value="draft.journal" @input="onInput('journal', $event)" :disabled="fieldOff('journal')" :title="fieldTitle('journal')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('journal')" @blur="onBlur('journal')">
         </PrksField>
 
-        <div v-if="fitsSound('volume', 'issue', 'pages')" class="work-meta-editor__issue">
+        <div v-if="published('volume', 'issue', 'pages')" class="work-meta-editor__issue">
           <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.volume')" for-id="meta-volume">
             <input id="meta-volume" type="text" data-prks-work-field="volume" :value="draft.volume" @input="onInput('volume', $event)" :disabled="fieldOff('volume')" :title="fieldTitle('volume')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('volume')" @blur="onBlur('volume')">
           </PrksField>
@@ -559,7 +582,7 @@ watch(() => props.draft.doc_type, () => {
       </details>
 
       <div class="work-meta-editor__row">
-      <div v-if="fitsSound('isbn')" class="work-meta-editor__lookup">
+      <div v-if="published('isbn')" class="work-meta-editor__lookup">
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.isbn')" for-id="meta-isbn">
         <input id="meta-isbn" type="text" data-prks-work-field="isbn" :value="draft.isbn" @input="onInput('isbn', $event)" :disabled="fieldOff('isbn')" :title="fieldTitle('isbn')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('isbn')" @blur="onBlur('isbn')">
       </PrksField>
@@ -629,7 +652,7 @@ watch(() => props.draft.doc_type, () => {
       </PrksField>
 
       <PrksField
-        v-if="fitsSound('thumb_page')"
+        v-if="!isSound || filled('thumb_page')"
         v-slot="{ labelledBy, describedBy }"
         :label="t('work.meta.thumbPage')"
         for-id="meta-thumb-page"
@@ -656,7 +679,7 @@ watch(() => props.draft.doc_type, () => {
       >
       </PrksField>
 
-      <label v-if="fitsSound('copy_kind')" class="work-paper">
+      <label v-if="!isSound || filled('copy_kind')" class="work-paper">
         <input
           id="meta-copy-kind" type="checkbox" data-prks-work-field="copy_kind" :checked="onPaper"
           :disabled="fieldOff('copy_kind')" :title="fieldTitle('copy_kind')"
@@ -765,6 +788,13 @@ watch(() => props.draft.doc_type, () => {
   flex: none;
   width: auto;
   min-height: 0;
+}
+.work-archive { margin: 0; padding: 0; border: 0; min-width: 0; }
+.work-archive legend { padding: 0; font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.work-archive > .meta-row { margin-block: var(--space-xs) var(--space-sm); }
+.work-archive .form-grid-2 > :nth-child(-n + 2) { grid-column: 1 / -1; }
+@container work-meta-form (min-width: 28rem) {
+  .work-archive .form-grid-2 > :nth-child(-n + 2) { grid-column: auto; }
 }
 .work-publication {
   border-block: 1px solid var(--border);

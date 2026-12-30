@@ -47,7 +47,7 @@ const POST_PORT_FOCUS = {
     },
 };
 
-const POST_PORT_ROLES = ['Interviewee', 'Interviewer'];
+const POST_PORT_ROLES = ['Interviewee', 'Interviewer', 'Recipient'];
 
 // The People roles and the Search parameters added after the port. The oracle does not know them.
 function withPostPortParams(want) {

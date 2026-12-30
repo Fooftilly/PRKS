@@ -1025,7 +1025,7 @@ CREATE TABLE derived.work_search (
   doc        tsvector NOT NULL,      -- title A, people/author text B, details, abstract and summary C, notes D
   title_norm text NOT NULL,          -- search_spellings(title) for trigram matching
   people_norm text NOT NULL,
-  details_norm text NOT NULL,        -- search_spellings(work_details): journal, publisher, place, year, ISBN, DOI, Tags
+  details_norm text NOT NULL,        -- search_spellings(work_details): journal, publisher, place, year, ISBN, DOI, archive, collection, Tags
   text_norm  text NOT NULL,          -- search_norm(search_words(title, author text, details, abstract, summary, notes))
   phrases    text NOT NULL,          -- the words of each input in order, one line per input
   updated_at timestamptz NOT NULL

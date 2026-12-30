@@ -4682,6 +4682,8 @@ function prksWorkMetaDraftFromWork(rawWork) {
         borrowed_until: (typeof prksWorkFieldToDisplay === 'function'
             ? prksWorkFieldToDisplay('borrowed_until', work.borrowed_until) : work.borrowed_until) || '',
         quote_permission: work.quote_permission || '',
+        archive_name: work.archive_name || '', archive_collection: work.archive_collection || '',
+        archive_box: work.archive_box || '', archive_folder: work.archive_folder || '',
     };
 }
 
@@ -4810,6 +4812,8 @@ function prksCaptureWorkMetaDraft(ownerCtx) {
         abstract: 'meta-abstract', my_summary: 'meta-my-summary', thumb_page: 'meta-thumb-page', author_text: 'meta-author-text',
         copy_place: 'meta-copy-place', borrowed_until: 'meta-borrowed-until',
         quote_permission: 'meta-quote-permission',
+        archive_name: 'meta-archive-name', archive_collection: 'meta-archive-collection',
+        archive_box: 'meta-archive-box', archive_folder: 'meta-archive-folder',
     };
     Object.keys(fields).forEach((key) => {
         const el = panel.querySelector('#' + fields[key]);
@@ -5363,6 +5367,10 @@ function renderWorkMetaTab(work, ownerCtx) {
         work.pages ||
         work.isbn ||
         work.doi ||
+        work.archive_name ||
+        work.archive_collection ||
+        work.archive_box ||
+        work.archive_folder ||
         work.abstract ||
         originalUrlPdf;
 

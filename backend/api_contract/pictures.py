@@ -151,3 +151,4 @@ class PictureSize(BaseModel):
     tile: int = Field(description="The width and height of a tile. The last one of a row or column can be smaller.")
     levels: int = Field(description="Level 0 has the full size, and each next one half of it, rounded up.")
     frames: int = Field(description="The pictures that the file holds. PRKS shows the first one.")
+    has_place: bool = Field(description="The original holds the place where it was taken. ``/picture/copy`` does not.")

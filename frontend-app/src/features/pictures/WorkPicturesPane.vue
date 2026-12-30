@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
+import { DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
 import { PrksApiError } from '../../api/http'
-import { arrangePages, PagesChanged, pictureSize, readPages, smallPictureUrl, type PageTurn, type PicturePage, type PictureRegion, type PictureSize } from '../../api/pictures'
+import { arrangePages, PagesChanged, pictureCopyUrl, pictureSize, readPages, smallPictureUrl, type PageTurn, type PicturePage, type PictureRegion, type PictureSize } from '../../api/pictures'
 import { coverChanged } from '../../components/work-card'
 import { processingErrorMessage } from '../../api/processing-items'
 import PrksButton from '../../components/PrksButton.vue'
@@ -351,13 +351,14 @@ function onDrop(event: DragEvent): void {
 
 // The page menu
 
-type Action = 'earlier' | 'later' | 'download' | 'delete'
+type Action = 'earlier' | 'later' | 'copy' | 'download' | 'delete'
 const menuButton = ref<{ $el: HTMLElement } | null>(null)
 const menuOpen = ref(false)
 let chosen: Action | null = null
 const entries = computed(() => [
   ...(canEdit.value && at.value > 0 ? [{ id: 'earlier', icon: 'arrow-left', label: t('pictures.earlier') }] : []),
   ...(canEdit.value && at.value < pages.length - 1 ? [{ id: 'later', icon: 'arrow-right', label: t('pictures.later') }] : []),
+  ...(size.value?.has_place ? [{ id: 'copy', icon: 'map-pin-off', label: t('pictures.downloadCopy') }] : []),
   { id: 'download', icon: 'download', label: t('pictures.download') },
   ...(canEdit.value && pages.length > 1 ? [{ id: 'delete', icon: 'trash', label: t('pictures.deletePage') }] : []),
 ] as { id: Action; icon: string; label: string }[])
@@ -370,12 +371,13 @@ function runChosen(event: Event): void {
   if (action === 'earlier') move(at.value, at.value - 1)
   else if (action === 'later') move(at.value, at.value + 1)
   else if (action === 'delete') void remove()
-  else if (action === 'download') download()
+  else if (action === 'copy') download(pictureCopyUrl(page.value.asset_id), page.value.name.replace(/(\.[^.]*)?$/, '.jpg'))
+  else if (action === 'download') download(page.value.url, page.value.name)
 }
-function download(): void {
+function download(href: string, name: string): void {
   const link = document.createElement('a')
-  link.href = page.value.url
-  link.download = page.value.name
+  link.href = href
+  link.download = name
   link.click()
 }
 
@@ -429,9 +431,10 @@ onBeforeUnmount(() => {
           </DropdownMenuTrigger>
           <DropdownMenuPortal>
             <DropdownMenuContent class="prks-workspace-menu" side="bottom" align="end" :collision-padding="8" loop @close-auto-focus="runChosen">
+              <DropdownMenuLabel v-if="size?.has_place" class="work-pictures__place" data-has-place>{{ t('pictures.hasPlace') }}</DropdownMenuLabel>
               <DropdownMenuItem
                 v-for="entry in entries" :key="entry.id" as="button" type="button" class="prks-workspace-menu__item"
-                :disabled="locked && entry.id !== 'download'" :data-page-action="entry.id" @select="chosen = entry.id"
+                :disabled="locked && entry.id !== 'download' && entry.id !== 'copy'" :data-page-action="entry.id" @select="chosen = entry.id"
               >
                 <span class="prks-workspace-menu__icon" aria-hidden="true"><PrksIcon :name="entry.icon" size="sm" extra-class="prks-workspace-menu__icon-svg" /></span>
                 <span class="prks-workspace-menu__label">{{ entry.label }}</span>
@@ -498,6 +501,7 @@ onBeforeUnmount(() => {
 .work-pictures__view:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .work-pictures__problem { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: var(--space-sm); padding: var(--space-md); background: var(--surface-muted); text-align: center; }
 .work-pictures__problem p { max-width: 32rem; margin: 0; }
+.work-pictures__place { max-width: 18rem; padding: var(--space-xs) var(--space-sm); color: var(--text-secondary); font-size: var(--text-sm); }
 .work-pictures > :deep(.page-strip) { flex: none; background: var(--surface); border-top: 1px solid var(--border); }
 @container prks-pdf-pane (max-width: 640px) {
   .work-pictures__body { flex-direction: column; }

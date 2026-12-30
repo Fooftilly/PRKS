@@ -551,6 +551,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/picture/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * A copy of a picture without the place where it was taken
+         * @description A JPEG of the full size. It has none of the other data of the camera either.
+         */
+        get: operations["getPictureCopy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{asset_id}/picture/small": {
         parameters: {
             query?: never;
@@ -4744,6 +4766,8 @@ export interface components {
             afterword: boolean;
             /** Annotation */
             annotation: boolean;
+            /** Archive */
+            archive: boolean;
             /** Author */
             author: boolean;
             /** Doi */
@@ -4772,6 +4796,8 @@ export interface components {
             pages: boolean;
             /** Publisher */
             publisher: boolean;
+            /** Recipient */
+            recipient: boolean;
             /** Translator */
             translator: boolean;
             /** Url */
@@ -4789,6 +4815,8 @@ export interface components {
             afterword?: boolean;
             /** Annotation */
             annotation?: boolean;
+            /** Archive */
+            archive?: boolean;
             /** Author */
             author?: boolean;
             /** Doi */
@@ -4817,6 +4845,8 @@ export interface components {
             pages?: boolean;
             /** Publisher */
             publisher?: boolean;
+            /** Recipient */
+            recipient?: boolean;
             /** Translator */
             translator?: boolean;
             /** Url */
@@ -5287,6 +5317,12 @@ export interface components {
             accessed?: components["schemas"]["CslDate"];
             /** Annote */
             annote?: string;
+            /** Archive */
+            archive?: string;
+            /** Archive Collection */
+            archive_collection?: string;
+            /** Archive Location */
+            archive_location?: string;
             /** Author */
             author?: components["schemas"]["CslName"][];
             /** Container-Title */
@@ -5314,6 +5350,8 @@ export interface components {
             publisher?: string;
             /** Publisher-Place */
             "publisher-place"?: string;
+            /** Recipient */
+            recipient?: components["schemas"]["CslName"][];
             /** Title */
             title?: string;
             /** Translator */
@@ -8125,6 +8163,14 @@ export interface components {
         PersonWork: {
             /** Abstract */
             abstract: string | null;
+            /** Archive Box */
+            archive_box: string | null;
+            /** Archive Collection */
+            archive_collection: string | null;
+            /** Archive Folder */
+            archive_folder: string | null;
+            /** Archive Name */
+            archive_name: string | null;
             /** Asset Count */
             asset_count: number;
             /** Author Text */
@@ -8353,6 +8399,11 @@ export interface components {
              * @description The pictures that the file holds. PRKS shows the first one.
              */
             frames: number;
+            /**
+             * Has Place
+             * @description The original holds the place where it was taken. ``/picture/copy`` does not.
+             */
+            has_place: boolean;
             /** Height */
             height: number;
             /**
@@ -10312,7 +10363,7 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "transcription" | "copy_place";
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "transcription" | "copy_place" | "archive";
             /**
              * Text
              * @description The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript`` and ``transcription``.
@@ -11435,6 +11486,17 @@ export interface components {
              * @description The Work's annotations as a JSON array, in text.
              */
             annotations: string;
+            /** Archive Box */
+            archive_box: string | null;
+            /** Archive Collection */
+            archive_collection: string | null;
+            /** Archive Folder */
+            archive_folder: string | null;
+            /**
+             * Archive Name
+             * @description The archive that has the original.
+             */
+            archive_name: string | null;
             /**
              * Arguments
              * @description Always empty: the linked Arguments are in research_refs.
@@ -11742,6 +11804,10 @@ export interface components {
         };
         /** @description Every synchronized field but the byte-limited ones, which the Work detail carries. */
         WorkMetadataFields: {
+            archive_box: components["schemas"]["MetadataFieldValue"];
+            archive_collection: components["schemas"]["MetadataFieldValue"];
+            archive_folder: components["schemas"]["MetadataFieldValue"];
+            archive_name: components["schemas"]["MetadataFieldValue"];
             borrowed_until: components["schemas"]["MetadataFieldValue"];
             citation_style: components["schemas"]["MetadataFieldValue"];
             copy_kind: components["schemas"]["MetadataFieldValue"];
@@ -11792,6 +11858,26 @@ export interface components {
         WorkPatch: {
             /** Abstract */
             abstract?: string | null;
+            /**
+             * Archive Box
+             * @description At most 100 characters.
+             */
+            archive_box?: string | null;
+            /**
+             * Archive Collection
+             * @description At most 200 characters.
+             */
+            archive_collection?: string | null;
+            /**
+             * Archive Folder
+             * @description At most 100 characters.
+             */
+            archive_folder?: string | null;
+            /**
+             * Archive Name
+             * @description The archive that has the original: at most 200 characters.
+             */
+            archive_name?: string | null;
             /** Author Text */
             author_text?: string | null;
             /**
@@ -14852,6 +14938,50 @@ export interface operations {
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             /** @description The Library has no such picture. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server cannot decode pictures now. Also: The Library is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getPictureCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A JPEG. */
+            200: {
+                headers: {
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such picture, or the picture does not hold a place. */
             404: {
                 headers: {
                     [name: string]: unknown;

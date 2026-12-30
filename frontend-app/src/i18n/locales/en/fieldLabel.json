@@ -23,6 +23,10 @@
     "copyPlace": "Place of the paper copy",
     "borrowedUntil": "Borrowed until",
     "quotePermission": "May I quote this?",
+    "archiveName": "Archive",
+    "archiveCollection": "Collection",
+    "archiveBox": "Box",
+    "archiveFolder": "Folder in the box",
     "mySummary": "My summary"
   },
   "folder": {

@@ -659,6 +659,7 @@ this edition**. The default scope for each current role type:
 | Translator | **Manifestation** | Identifies one translation. |
 | Introduction / Foreword / Afterword | **Manifestation** | They belong to one edition's apparatus. |
 | Interviewee / Interviewer | **Work** | They made the conversation itself, whoever prints it. With no Author, the Interviewees are cited in the Author's place. |
+| Recipient | **Work** | A letter was written to them, whoever prints it. The sender is the Author. |
 | Reviewer | **Work** (D6) | The role's current product meaning in PRKS is not documented well enough to assign every existing Reviewer to one publication Version. A user may explicitly create or move a Reviewer role to Manifestation scope when that is what the relationship means. |
 | Mentioned | **Work** | "Person discussed in this work" is a research relationship. See §7.4 about its asset-derived origin. |
 

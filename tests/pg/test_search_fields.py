@@ -70,6 +70,14 @@ class FieldTests(SearchFieldsTestCase):
                 self.assertEqual(self.found(query), [work])
                 self.assertEqual(self.places(query), [(field, fields[field], None)])
 
+    def test_the_archive_and_the_collection_of_a_document_are_one_field(self) -> None:
+        work = self.work("Letter")
+        work_commands.update_metadata(self.db, self.ctx, work, {
+            "archive_name": "State Archive", "archive_collection": "Harbour Office", "archive_box": "Carton"})
+        for query in ("state archive", "harbour"):
+            self.assertEqual(self.places(query), [("archive", "State Archive, Harbour Office", None)])
+        self.assertEqual(self.found("carton"), [])
+
     def test_words_of_different_fields_work_together(self) -> None:
         work = self.work("What Is It Like", author_text="Thomas Nagel", journal="Philosophical Review")
         self.tag("qualia", work)

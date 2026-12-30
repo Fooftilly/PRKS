@@ -23,5 +23,5 @@
     ["not_started", ["Not Started"]], ["gone", []]],
   "types": [["book", ["book"]], ["Thesis", ["mastersthesis", "phdthesis"]], ["master’s thesis", ["mastersthesis"]],
     ["article", ["article"]], ["video", ["video"]], ["chapter", ["inbook"]], ["film", []],
-    ["recording", ["audio", "sound"]], ["Interview", ["interview"]], ["photos", ["pictures"]]]
+    ["recording", ["audio", "sound"]], ["Interview", ["interview"]], ["archive document", ["archival"]], ["photos", ["pictures"]]]
 }

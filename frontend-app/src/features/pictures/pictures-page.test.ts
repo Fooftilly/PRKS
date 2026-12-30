@@ -22,12 +22,14 @@ interface Asked { method: string; path: string; query: string; body: Record<stri
 let asked: Asked[]
 let answer: (one: Asked) => Response | null
 let frames = 1
+let hasPlace = false
 let number = 0
 let time = 0
 
 beforeEach(() => {
   asked = []
   frames = 1
+  hasPlace = false
   readOnly.value = false
   Object.values(view).forEach((one) => one.mockClear())
   answer = () => null
@@ -37,7 +39,7 @@ beforeEach(() => {
       body: typeof init.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {},
     }
     asked.push(one)
-    return answer(one) ?? (one.path.endsWith('/picture') ? json({ width: 1800, height: 2400, tile: 512, levels: 4, frames })
+    return answer(one) ?? (one.path.endsWith('/picture') ? json({ width: 1800, height: 2400, tile: 512, levels: 4, frames, has_place: hasPlace })
       : one.path.endsWith('/pages') ? json({ pages: (one.body.pages as { asset_id: string; turn: 0 }[]).map((row) => page(row.asset_id, { turn: row.turn })) })
         : json({}))
   })
@@ -175,6 +177,20 @@ describe('the page of a source of pictures', () => {
     pane.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await flushPromises()
     expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.textContent)).toEqual(['Download the original'])
+  })
+
+  it('says that a photo holds its place, and gives a copy without it', async () => {
+    hasPlace = true
+    const pane = await show(['P'])
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    pane.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    expect(document.querySelector('[data-has-place]')?.textContent).toBe('This photo holds the place where it was taken.')
+    document.querySelector<HTMLElement>('[data-page-action="copy"]')!.click()
+    await vi.waitFor(() => { expect(clicked).toHaveBeenCalledOnce() })
+    const link = clicked.mock.contexts[0] as HTMLAnchorElement
+    expect([link.getAttribute('href'), link.download]).toEqual(['/api/assets/P/picture/copy', 'P.jpg'])
+    clicked.mockRestore()
   })
 
   it('says that a file holds more pictures, and that a picture did not come', async () => {
