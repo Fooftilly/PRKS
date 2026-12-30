@@ -5,6 +5,7 @@ import type {
     MarkupTool,
     PrksAnnotation,
     PrksAnnotationEvent,
+    PrksCommentPlaces,
     PrksPdfSearchDriver,
     PrksPdfSearchSettled,
     PrksPdfViewerHandle,
@@ -19,7 +20,7 @@ type ReadyApi = {
     fitPage: () => void;
     setZoom: (zoom: ReaderZoom) => void;
     setSpread: (spread: PageSpread) => void;
-    goToPage: (pageNumber: number, options?: { jump?: boolean }) => void;
+    goToPage: PrksPdfViewerHandle['goToPage'];
     getCurrentPage: () => number;
     getPageCount: () => number;
     getChapters: () => Promise<OutlineChapter[]>;
@@ -37,13 +38,14 @@ type ReadyApi = {
     deleteAnnotation: (id: string) => Promise<void>;
     selectAnnotation: (id: string) => void;
     deselectAnnotation: () => void;
+    scrollBy: (dx: number, dy: number) => void;
     saveCopy: () => Promise<ArrayBuffer>;
     readTextUnder: (pageIndex: number, rects: readonly number[][]) => Promise<string>;
     getDocumentId: () => string | null;
     isSelecting: () => boolean;
-    openSearch: () => void;
+    openSearch: (options?: { focus?: boolean }) => void;
     closeSearch: () => void;
-    commitSearch: (query: string, epoch: number) => void;
+    commitSearch: (query: string, epoch: number, options?: { fromStart?: boolean }) => void;
     clearSearchMatches: () => void;
     searchNext: () => number;
     searchPrevious: () => number;
@@ -51,7 +53,7 @@ type ReadyApi = {
 };
 
 type SearchChrome = {
-    open: () => void;
+    open: (focus: boolean) => void;
     close: () => void;
     focus: () => void;
     /** Display-only. Must not emit another query intent. */
@@ -64,12 +66,19 @@ type SearchChrome = {
 
 export class ViewerController {
     readonly ready: Promise<void>;
+    /** What unlocked the document, for a second copy of its bytes. It never leaves this object. */
+    password: string | undefined;
     private resolveReady!: () => void;
     private annotationLoad: { status: 'loading' | 'ready' } | { status: 'failed'; error: Error } = { status: 'loading' };
     private annotationWaiters: { resolve: () => void; reject: (error: Error) => void }[] = [];
     private rejectReady!: (err: Error) => void;
     private api: ReadyApi | null = null;
     private annotationListeners = new Set<(event: PrksAnnotationEvent) => void>();
+    private commentListeners = new Set<(places: PrksCommentPlaces) => void>();
+    /** The annotation whose comment is being written, or ''. */
+    writtenComment = '';
+    private startComments: ((tell: (places: PrksCommentPlaces) => void) => () => void) | null = null;
+    private stopComments: (() => void) | null = null;
     private destroyed = false;
     private failed = false;
     private destroyImpl: () => void = () => {};
@@ -256,8 +265,8 @@ export class ViewerController {
         this.outlineChrome = chrome;
     }
 
-    presentSearch() {
-        this.searchChrome.open();
+    presentSearch(focus = true) {
+        this.searchChrome.open(focus);
         this.outlineChrome.onSearchPresented();
     }
 
@@ -347,8 +356,31 @@ export class ViewerController {
         this.markAnnotationsFailed(err);
     }
 
+    onAnnotation(listener: (event: PrksAnnotationEvent) => void) {
+        this.annotationListeners.add(listener);
+        return () => this.annotationListeners.delete(listener);
+    }
+
     emitAnnotation(event: PrksAnnotationEvent) {
         for (const fn of this.annotationListeners) fn(event);
+    }
+
+    /** `start` follows the places of the comments; it runs only while somebody listens. */
+    bindCommentPlaces(start: (tell: (places: PrksCommentPlaces) => void) => () => void) {
+        this.startComments = start;
+        this.followComments();
+        return () => {
+            this.stopComments?.();
+            this.stopComments = null;
+            this.startComments = null;
+        };
+    }
+
+    private followComments() {
+        this.stopComments?.();
+        this.stopComments = this.commentListeners.size && this.startComments
+            ? this.startComments((places) => this.commentListeners.forEach((listener) => listener(places)))
+            : null;
     }
 
     asHandle(): PrksPdfViewerHandle {
@@ -368,6 +400,8 @@ export class ViewerController {
                 this.destroyImpl();
                 this.api = null;
                 this.annotationListeners.clear();
+                this.commentListeners.clear();
+                this.followComments();
             },
             // Overwritten in createPrksPdfViewer() with the real live-mode
             // toggle -- this placeholder syncs the controller gate only.
@@ -405,26 +439,37 @@ export class ViewerController {
             deleteAnnotation: (id) => need().deleteAnnotation(id),
             selectAnnotation: (id) => need().selectAnnotation(id),
             deselectAnnotation: () => need().deselectAnnotation(),
-            onAnnotationEvent: (callback) => {
-                this.annotationListeners.add(callback);
-                return () => this.annotationListeners.delete(callback);
+            onCommentPlaces: (callback) => {
+                if (this.destroyed) return () => {};
+                this.commentListeners.add(callback);
+                this.followComments();
+                return () => {
+                    if (this.commentListeners.delete(callback)) this.followComments();
+                };
             },
+            writeComment: (id) => {
+                if (this.destroyed || this.writtenComment === id) return;
+                this.writtenComment = id;
+                this.followComments();
+            },
+            scrollBy: (dx, dy) => need().scrollBy(dx, dy),
+            onAnnotationEvent: (callback) => this.onAnnotation(callback),
             saveCopy: () => need().saveCopy(),
             readTextUnder: (pageIndex, rects) => need().readTextUnder(pageIndex, rects),
             getDocumentId: () => (this.api ? this.api.getDocumentId() : null),
             isSelecting: () => (this.api ? this.api.isSelecting() : false),
-            openSearch: () => {
+            openSearch: (options) => {
                 if (this.destroyed || !this.api) return;
-                this.api.openSearch();
+                this.api.openSearch(options);
             },
             closeSearch: () => {
                 if (this.destroyed || !this.api) return;
                 this.api.closeSearch();
             },
-            commitSearch: (query, epoch) => {
+            commitSearch: (query, epoch, options) => {
                 if (this.destroyed || !this.api) return;
                 this.showSearchQuery(query);
-                this.api.commitSearch(query, epoch);
+                this.api.commitSearch(query, epoch, options);
             },
             clearSearchMatches: () => {
                 if (this.destroyed || !this.api) return;

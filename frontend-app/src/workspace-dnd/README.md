@@ -6,7 +6,8 @@ WorkspaceShell DOM; PRKS-specific drop semantics live in pure TypeScript (`drop-
 `splitLeaf` / `hideLeaf` / `tileTab`). Classic `frontend/js/workspace-drag.js` is a geometry +
 init/cancel shim only.
 
-Historical research and ADOPT decision: #234 / #257. Exactly one production drag system.
+Historical research and ADOPT decision: #234 / #257. Exactly one drag system for the workspace. Files dragged to a
+folder (`features/folder-drag`) use the same library and carry data of their own type.
 
 ## Architecture
 

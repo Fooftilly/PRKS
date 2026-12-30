@@ -12,8 +12,10 @@ away reads as the Work it was merged into),
 ``POST /api/works/:id/opened``, the Work merge
 (``POST /api/works/:id/merge-preview``, ``POST /api/works/:id/merge``), the
 BibTeX and RIS import (``POST /api/works/import-preview``,
-``POST /api/works/import``) and the DOI and ISBN lookup
-(``POST /api/works/lookup``). :func:`thumbnail_fields` serves the
+``POST /api/works/import``), the DOI and ISBN lookup
+(``POST /api/works/lookup``), the check for a Work that is here already
+(``POST /api/works/alike``) and the facts that tell Works apart
+(``POST /api/works/facts``). :func:`thumbnail_fields` serves the
 thumbnail route.
 
 The calls go to ``backend/domain/works/work_commands`` for the admitted
@@ -37,7 +39,7 @@ from urllib.parse import quote, urlparse
 
 from backend.domain.objects.content_url import parse_content_url
 from backend.domain.works import source_rules
-from backend.api.common import objects, revalidated, text_field
+from backend.api.common import objects, revalidated, text_field, typed_body
 from backend.api_contract.citations import CitationsRequest, CitationsResult
 from backend.api_contract.errors import NotPortedEnvelope
 from backend.api_contract.operation import Operation, Param, Reply, body, error, ok, plain
@@ -53,6 +55,8 @@ from backend.api_contract.works_import import (
     LookupResult,
 )
 from backend.api_contract.works import (
+    AlikeRequest,
+    AlikeResult,
     BulkWorkRequest,
     BulkWorkResult,
     RecentlyAddedWork,
@@ -61,6 +65,8 @@ from backend.api_contract.works import (
     WorkCreated,
     WorkCreateRequest,
     WorkDetail,
+    WorkFactsList,
+    WorkFactsRequest,
     WorkMerged,
     WorkMergePreview,
     WorkMergePreviewRequest,
@@ -88,6 +94,7 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger("prks.server")
 
 COLLECTION = "/api/works"
+_ALIKE_CHARS = 1000
 
 
 # -- for other routes ---------------------------------------------------------------
@@ -538,6 +545,29 @@ def lookup(req: Request) -> Response:
     return json_response(req, 200, found)
 
 
+def alike(req: Request) -> Response:
+    """``POST /api/works/alike``: the Works that look like the one being added; changes nothing."""
+    from backend.domain.works import alike as alike_works
+
+    sent, refusal = typed_body(req, AlikeRequest)
+    if refusal is not None:
+        return refusal
+    item_id = sent.pop("processing_item_id", None)
+    # The form refuses longer values itself; here they only bound the comparison.
+    probe = alike_works.Probe(**{name: value[:_ALIKE_CHARS] for name, value in sent.items()}, item_id=item_id)
+    return json_response(req, 200, {"works": alike_works.read(*req.actor, probe)})
+
+
+def facts(req: Request) -> Response:
+    """``POST /api/works/facts``: what tells the given Works apart; changes nothing."""
+    from backend.domain.works import facts as work_facts
+
+    sent, refusal = typed_body(req, WorkFactsRequest)
+    if refusal is not None:
+        return refusal
+    return json_response(req, 200, {"works": work_facts.read(*req.actor, sent["work_ids"])})
+
+
 def opened(req: Request) -> Response:
     """``POST /api/works/:id/opened``: an open now, with server time as its event time.
 
@@ -565,6 +595,7 @@ _MERGE_MESSAGES = {
     "MERGE_PLAN_CHANGED": "The Works changed since the preview. Review the merge again.",
     "MERGE_CHOICE_REQUIRED": "Choose what to keep for every difference.",
     "MERGE_NOTE_TOO_LONG": "The joined notes are too long. Keep one of them.",
+    "MERGE_SUMMARY_TOO_LONG": "The two summaries are too long together. Shorten one of them first.",
     "MERGE_LINK_NOTE_TOO_LONG": "A Research Project link would get a note that is too long. Shorten one of the two notes first.",
 }
 
@@ -669,9 +700,10 @@ ROUTES = (
         description="Changes nothing. Needs the right to edit, as an import does.")),
     route("POST", COLLECTION + "/import", import_works, outcome=Outcome.KEYED, contract=Operation(
         "importWorks", "Create the chosen entries of a BibTeX or RIS file as Works", _TAG,
-        {200: ok(ImportResult, "Created and filed in Uncategorized."),
-         400: error("Not an object, an unknown format, no entry chosen, or a chosen entry that failed "
-                    "to parse or is not in the file. Nothing was created."),
+        {200: ok(ImportResult, "Created and filed in one Folder."),
+         400: error("Not an object, an unknown format, no entry chosen, a chosen entry that failed "
+                    "to parse or is not in the file, or a Folder that is gone or whose title is taken "
+                    "(IMPORT_FOLDER). Nothing was created."),
          409: error("A chosen entry matches a Work of this Library or another chosen entry "
                     "(IMPORT_DUPLICATE). Nothing was created.", ImportConflictRefusal),
          413: error("The file is too large or holds too many entries.")},
@@ -685,6 +717,16 @@ ROUTES = (
          502: error("The service could not be reached or answered badly (LOOKUP_UNAVAILABLE).")},
         request=body(LookupRequest),
         description="Sends exactly one request from the server to the service. Needs the right to edit.")),
+    route("POST", COLLECTION + "/alike", alike, outcome=Outcome.NO_EFFECT, cost=Cost.SEARCH, contract=Operation(
+        "findAlikeWorks", "Works that look like the one being added", _TAG,
+        {200: ok(AlikeResult, "The matches, for the person to judge. Nothing was saved."),
+         400: error("A field of another type.")},
+        request=body(AlikeRequest), description="Needs the right to edit.")),
+    route("POST", COLLECTION + "/facts", facts, outcome=Outcome.NO_EFFECT, contract=Operation(
+        "readWorkFacts", "What tells Works with the same title apart", _TAG,
+        {200: ok(WorkFactsList, "The facts of each Work found."),
+         400: error("No ids, or more than 50.")},
+        request=body(WorkFactsRequest), description="Needs the right to edit, as the merge that shows them does.")),
     route("POST", COLLECTION + "/linearize-existing-pdfs", linearize_existing, outcome=Outcome.UNPROTECTED, contract=Operation(
         "linearizeExistingPdfs", "Rewrite the managed PDFs for fast web view (not ported)", _TAG,
         {501: _NOT_PORTED}, request=body({"type": "object"}, "A JSON object, ignored; may be left out.", required=False))),
@@ -716,7 +758,7 @@ ROUTES = (
         "mergeWork", "Merge this Work into another", _TAG,
         {200: ok(WorkMerged, "Merged: the target owns everything this Work owned, and this id reads as the target."),
          400: error("Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join "
-                    "(MERGE_NOTE_TOO_LONG), Research Project link notes too long to join "
+                    "(MERGE_NOTE_TOO_LONG), summaries too long to join (MERGE_SUMMARY_TOO_LONG), Research Project link notes too long to join "
                     "(MERGE_LINK_NOTE_TOO_LONG) or a malformed body.", WorkMergeRefusal),
          404: error("Either Work is not in this Library (ENTITY_NOT_FOUND).", WorkMergeRefusal),
          409: error("Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, "

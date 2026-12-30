@@ -84,8 +84,9 @@ class BackupTableClassificationTests(PostgresTestCase):
                 self.assertNotIn(column, [c.name for c in tables.exported_columns(self.conn, table)])
 
     def test_the_last_change_reads_every_dated_content_table(self) -> None:
-        # The answers of earlier requests, a cache and pending file deletions are no records of the user.
-        ledgers = {"prks.sync_operations", "prks.request_outcomes", "prks.object_cleanup_claims", "prks.remote_images"}
+        # The answers of earlier requests, a cache, pending file deletions and turned pages change no record.
+        ledgers = {"prks.sync_operations", "prks.request_outcomes", "prks.object_cleanup_claims", "prks.remote_images",
+                   "prks.reading_places"}
         dated = {table for table, columns in tables.interchange_contract(self.conn).items()
                  if any(c["type"] == "timestamptz" for c in columns)}
         read = set(re.findall(r"FROM (prks\.\w+)", _LAST_CHANGE_SQL))
@@ -128,7 +129,8 @@ class BackupTableClassificationTests(PostgresTestCase):
         self.assertEqual(users, {("prks.sync_operations", ("user_id",)),
                                  ("prks.processing_items", ("uploaded_by",)),
                                  ("prks.note_templates", ("user_id",)),
-                                 ("prks.request_outcomes", ("user_id",))})
+                                 ("prks.request_outcomes", ("user_id",)),
+                                 ("prks.reading_places", ("user_id",))})
         self.assertEqual(devices, {("prks.sync_operations", ("user_id", "device_id"))})
 
 

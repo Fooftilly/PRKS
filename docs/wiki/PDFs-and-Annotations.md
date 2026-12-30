@@ -35,7 +35,25 @@ opens the new file before you can annotate again. If you are writing a comment
 there, the old file stays until you close the comment, so you can copy it. If the new file cannot be
 loaded, the reader stays read-only, says so, and tries again.
 
-Text that you highlight twice stays one highlight. If the new selection is
+Each highlight color has a meaning: Claim, Evidence, Definition or Question.
+Select text and press a color, or the keys 1 to 4. The next Highlight uses the
+same color. To change it later, open the highlight and choose another meaning.
+The annotation list can show the highlights of one meaning. An owner changes the
+names, icons and colors in Settings, Reading & layout, Highlight colors. Older
+highlights, and highlights from other programs, keep their color and have no
+meaning. The saved PDF has the color and, as the subject of the annotation, the
+name of the meaning. Other programs can read both. A subject that another program
+wrote stays. When an owner changes a name, the subject changes the next time that
+you choose a meaning for the highlight.
+
+To see your comments while you read, press **Comments** above the notes beside
+the PDF. Each comment stands beside its text, with a thin line to it, and moves
+with the pages. Press a comment to find its highlight and to change the comment
+there. **Notes** brings your notes back. PRKS remembers the choice on this
+device. A narrow window or a phone has no room for this. There, press the
+highlight to read its comment.
+
+Text that you highlight twice in one color stays one highlight. If the new selection is
 longer, the highlight gets longer and keeps its comment. Undo takes this back.
 Underlines work in the same way. Highlights from other programs do not change.
 To start the new selection on highlighted text, choose Highlight in the toolbar
@@ -93,6 +111,14 @@ Each save writes the labels into the stored PDF in the background, so other PDF 
 Page labels and page numbering need a connection to PRKS. Without one, the reader shows positions.
 
 The annotation list opens from the PDF toolbar on that pane. It lists annotations, jumps to one, edits its comment, deletes it, and copies a `[[pdf:id]]` link. The link works in the file notes of every Work: when the annotation belongs to another Work, that Work opens at the annotation. Overlay does not change the PDF's width, zoom, or reading position. Pin, on a wide pane, narrows the viewer and remembers the list width; Fit Width and Fit Page follow the new box, and a chosen percentage stays. A narrow pane stays overlay. A small window uses a full-pane list. Work Details remains the metadata panel.
+
+## Quote a Passage in your notes
+
+1. Select text in the PDF and choose **Save as Passage**.
+2. Choose **Insert in notes** beside `Passage saved`. The quote goes to the caret in your notes, with a link that names the author, the year and the page. Undo removes it.
+3. In the preview of the note, choose the link. The PDF opens at the Passage.
+
+The comment box of a highlight offers the same after **Save as Passage**. You can copy the link into the note of another file. Without a connection, that link opens only when this device still holds the Passage.
 
 Relevant implementation areas include `frontend/js/pdf-*.js`, `frontend/js/components/works-pdf.js`, the backend `pdf_*.py` modules, and the vendored PRKS PDF viewer package.
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type {
     ReactNode,
+    Ref,
     PointerEvent as ReactPointerEvent,
     MouseEvent as ReactMouseEvent,
 } from 'react';
@@ -16,6 +17,8 @@ export function MenuButton({
     title,
     'aria-label': ariaLabel,
     busy = false,
+    pressed,
+    keyShortcut,
     children,
 }: {
     onActivate: (event: { shiftKey: boolean }) => void;
@@ -23,6 +26,8 @@ export function MenuButton({
     title: string;
     'aria-label': string;
     busy?: boolean;
+    pressed?: boolean;
+    keyShortcut?: string;
     children: ReactNode;
 }) {
     const skipClick = useRef(false);
@@ -37,6 +42,8 @@ export function MenuButton({
             aria-label={ariaLabel}
             disabled={busy}
             aria-busy={busy || undefined}
+            aria-pressed={pressed}
+            aria-keyshortcuts={keyShortcut}
             onPointerDownCapture={(event) => {
                 skipClick.current = false;
                 event.preventDefault();
@@ -71,10 +78,12 @@ export function MenuBar({
     className,
     children,
     onEscape,
+    menuRef,
 }: {
     className?: string;
     children: ReactNode;
     onEscape?: () => void;
+    menuRef?: Ref<HTMLDivElement>;
 }) {
     useEffect(() => {
         if (!onEscape) return;
@@ -90,6 +99,7 @@ export function MenuBar({
 
     return (
         <div
+            ref={menuRef}
             className={['prks-pdf-floating-menu', className].filter(Boolean).join(' ')}
             role="toolbar"
             data-no-interaction=""

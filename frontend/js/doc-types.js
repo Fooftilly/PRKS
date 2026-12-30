@@ -1,5 +1,5 @@
 /**
- * BibTeX-aligned document types: stored value = @entry type. Colors shared by badges and graph nodes.
+ * BibTeX-aligned document types: stored value = @entry type. Colors shared by type names, pickers and graph nodes.
  */
 const PRKS_DOC_TYPES = [
     { value: 'article', get label() { return prksI18n.t('types.docType.article'); }, color: '#3b82f6', border: '#1d4ed8' },
@@ -39,11 +39,12 @@ function prksEscapeDocTypeAttr(s) {
         .replace(/"/g, '&quot;');
 }
 
-function prksDocTypeBadgeHtml(docType) {
+/** The same markup as `PrksDocType.vue`. */
+function prksDocTypeHtml(docType) {
     const m = prksDocTypeMeta(docType);
     const label = prksEscapeDocTypeAttr(m.label);
     return (
-        '<span class="doc-type-badge ' +
+        '<span class="prks-doc-type ' +
         prksCssVarClass('--doc-type-color', m.color) + ' ' +
         prksCssVarClass('--doc-type-border', m.border) +
         '" title="' +

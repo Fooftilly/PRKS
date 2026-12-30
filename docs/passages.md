@@ -34,12 +34,12 @@ records in the create transaction. A `work_id`, `manifestation_id` or
 - `work_id` is the Asset's Work. The composite foreign key keeps it current
   when a Work merge moves the Asset. `manifestation_id` is read from the
   Asset.
-- `source_sha256` is the Asset's `ingest_sha256` at capture. It proves which
+- `source_sha256` is the Asset's `document_sha256` at capture. It proves which
   bytes the Passage quotes. It is null when the Asset records no hash; the
   Passage is then identified by lineage only.
 
 `source_state` compares the two. It is `current` while `source_sha256`
-equals the Asset's `ingest_sha256`. A PDF replacement puts another document
+equals the Asset's `document_sha256`. A PDF replacement or repair puts another document
 into the same Asset; the Passage then reads `replaced`. Its pages and
 geometry describe bytes that the Asset no longer holds, so a client MUST
 NOT jump to them or mark them. The Passage keeps every captured value.
@@ -192,6 +192,26 @@ that PRKS has not sent yet is sent before the capture. A shape, ink or a note
 marks no text, so its popup has no Save as Passage. A highlight that PRKS
 could not save on the device is refused with a message: no row names it.
 A refusal that comes after the tab was parked or left opens no alert.
+
+After a save, the reader says so at the selection and offers **Insert in
+notes**. It writes the quote as a Markdown quote whose last line is a link to
+the Passage:
+
+```
+> The quoted text.
+>
+> ([[passage:PS-…|Chalmers 1995, p. 4]])
+```
+
+The label names the authors, the year and the captured page label, or the
+position when the page has no label. It is plain text: PRKS does not change
+it later. The link holds the id of the Passage, so it works in every note. It
+opens the Work at the first line of the Passage. PRKS looks the id up in the
+queue of this device and in the Passages of the open Work, then asks
+`GET /api/passages/{passage_id}`. So without a connection, a link to a
+Passage of another Work opens only while its capture waits on this device. A
+link to a deleted Passage, or to one whose file was replaced, says so and
+opens nothing.
 
 The Work panel lists the Work's Passages under **Passages**: the title, the
 quote, the captured page label with the PDF position, and whether the text is

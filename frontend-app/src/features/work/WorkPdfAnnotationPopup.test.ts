@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h, render } from 'vue'
 import { readOnly } from '../library-role/role'
 import WorkPdfAnnotationPopup from './WorkPdfAnnotationPopup.vue'
@@ -281,6 +281,36 @@ describe('annotation popup Passage action', () => {
     wrapper.unmount()
   })
 
+  it('says that the Passage is saved and offers what comes next, until the popup shows another annotation', async () => {
+    const inserted = vi.fn(() => ({ message: 'Passage added to your notes', actions: [] }))
+    const wrapper = mount(WorkPdfAnnotationPopup, {
+      attachTo: document.body,
+      props: {
+        state, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+        onSave: () => {}, onClose: () => {}, onDelete: () => {},
+        onPassage: async () => ({ message: 'Passage saved', actions: [{ label: 'Insert in notes', run: inserted }] }),
+      },
+    })
+    await flushPromises()
+    const save = () => wrapper.find<HTMLElement>('[data-prks-role="pdf-annotation-popup-passage"]')
+    const said = wrapper.get('[role="status"]')
+    expect(said.text()).toBe('')
+    save().element.focus()
+    await save().trigger('click')
+    await flushPromises()
+    expect(said.text()).toBe('Passage saved')
+    expect(save().exists()).toBe(false)
+    expect(document.activeElement?.textContent).toContain('Insert in notes')
+    await wrapper.get('.pdf-annotation-popup__actions button').trigger('click')
+    await flushPromises()
+    expect(inserted).toHaveBeenCalledOnce()
+    expect(said.text()).toBe('Passage added to your notes')
+    await wrapper.setProps({ state: { ...state, annId: 'B', epoch: 2 } })
+    expect(said.text()).toBe('')
+    expect(save().exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('stays busy for the same annotation when its popup opens again', async () => {
     const wrapper = mount(WorkPdfAnnotationPopup, {
       props: {
@@ -370,5 +400,59 @@ describe('annotation popup Passage action', () => {
     await flushPromises()
     expect(wrapper.find('[data-prks-role="pdf-annotation-popup-passage"]').exists()).toBe(false)
     wrapper.unmount()
+  })
+})
+
+describe('the meaning of a highlight', () => {
+  const open = (highlight: { color: string, meaning: string } | null, chosen: unknown[] = []) => mount(WorkPdfAnnotationPopup, {
+    props: {
+      state: { ...state, highlight }, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+      onSave: () => {}, onClose: () => {}, onDelete: () => {},
+      onMeaning: (meaning, ticket) => { chosen.push([meaning?.id ?? null, ticket]) },
+    },
+  })
+
+  afterEach(() => {
+    readOnly.value = false
+  })
+
+  it('stands on the meaning it has and gives the choice to the reader', async () => {
+    const chosen: unknown[] = []
+    const popup = open({ color: '#86efac', meaning: 'evidence' }, chosen)
+    expect(popup.get('fieldset').text()).toBe('MeaningClaimEvidenceDefinitionQuestionNo meaning')
+    expect(popup.get<HTMLInputElement>('input:checked').element.value).toBe('evidence')
+    await popup.get('input[value=claim]').setValue()
+    await popup.get('input[value=""]').setValue()
+    const ticket = { generation: 1, annId: 'A', epoch: 1 }
+    expect(chosen).toEqual([['claim', ticket], [null, ticket]])
+    popup.unmount()
+  })
+
+  it('goes back to the meaning it still has when the change was refused', async () => {
+    const popup = open({ color: '#86efac', meaning: 'evidence' })
+    await popup.get('input[value=claim]').setValue()
+    await popup.setProps({ state: { ...state, highlight: { color: '#86efac', meaning: 'evidence' } } })
+    expect(popup.get<HTMLInputElement>('input:checked').element.value).toBe('evidence')
+    popup.unmount()
+  })
+
+  it('is none for a highlight whose meaning the Library removed', () => {
+    const popup = open({ color: '#86efac', meaning: 'gone' })
+    expect(popup.get<HTMLInputElement>('input:checked').element.value).toBe('')
+    popup.unmount()
+  })
+
+  it('is not there for an annotation that is no highlight', () => {
+    const popup = open(null)
+    expect(popup.find('fieldset').exists()).toBe(false)
+    popup.unmount()
+  })
+
+  it('is only shown to a Reader', () => {
+    readOnly.value = true
+    const popup = open({ color: '#86efac', meaning: 'evidence' })
+    expect(popup.find('input').exists()).toBe(false)
+    expect(popup.get('p.pdf-annotation-popup__meaning').text()).toBe('Evidence')
+    popup.unmount()
   })
 })

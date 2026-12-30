@@ -19,3 +19,15 @@ export function useCollectionFilter<Row extends PrksWorkCardWork>(
   })
   return { query, matching }
 }
+
+/** Enter in the filter goes to the first file that is still in the list. */
+export function focusFirstCard(collection: HTMLElement | null): void {
+  for (const card of collection?.querySelectorAll<HTMLElement>('.project-card--work-card') ?? []) {
+    if (!card.getClientRects().length) continue
+    const control = card.querySelector<HTMLElement>('.work-card__checkbox') ??
+      card.querySelector<HTMLElement>('.work-card__link')
+    if (!control) continue
+    control.focus()
+    return
+  }
+}

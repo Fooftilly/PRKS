@@ -52,10 +52,10 @@ class CommandRefreshTests(SearchTestCase):
     def test_a_field_search_does_not_read_leaves_the_row_alone(self) -> None:
         work = works_fixtures.add_work(self.db, self.ctx, self.storage, "Steady")
         before = self.sql("SELECT updated_at FROM derived.work_search WHERE work_id = %s", (work,))
-        work_commands.update_metadata(self.db, self.ctx, work, {"status": "In Progress", "year": "1999"})
+        work_commands.update_metadata(self.db, self.ctx, work, {"status": "In Progress", "pages": "19"})
         after = self.sql("SELECT updated_at FROM derived.work_search WHERE work_id = %s", (work,))
         self.assertEqual(before, after)
-        self.assertEqual(metadata.SEARCHED_WORK_COLUMNS, {"title", "abstract", "author_text"})
+        self.assertEqual(metadata.SEARCHED_WORK_COLUMNS, {"title", "abstract", "author_text", "my_summary"})
 
     def test_a_research_note_change_refreshes_the_row_and_a_private_note_does_not(self) -> None:
         work = works_fixtures.add_work(self.db, self.ctx, self.storage, "Noted")

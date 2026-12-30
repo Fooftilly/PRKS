@@ -372,7 +372,7 @@ const PRKS_WORKSPACE_RECORD_ROUTES = {
         param: 'noteId', path: '/api/notes/', create: 'CREATE_NOTE', kind: 'note',
         effective: (rows, ops, id) => {
             const note = prksNoteIsGone(ops, id) ? null : prksAcknowledgedNote(rows[0] || null, ops, id);
-            return note ? [{ id, title: prksNoteName(Object.assign({}, note, { title: prksEffectiveNoteTitle(note, ops) })) }] : [];
+            return note ? [{ id, title: prksNoteName(prksEffectiveNoteFields(note, ops)) }] : [];
         },
         read: id => ({ domain: PRKS_OFFLINE_DOMAIN_NOTES, validate: value => prksIsNoteShape(value, id) }),
     },
@@ -551,7 +551,7 @@ async function fetchTags(options = {}) {
     const q = params.toString() ? '?' + params.toString() : '';
     try {
         const res = await prksRequest('/api/tags' + q, { signal: prksApiSignal(options) },
-            prksCatalogReadPolicy());
+            options.fresh ? { dedupe: false } : prksCatalogReadPolicy());
         if (options.requireAvailable) {
             if (!res.ok) throw new Error('Tag catalogue is unavailable.');
             const result = await res.json();
@@ -589,6 +589,8 @@ function prksMarkProcessingImportChanged() {
     prksMarkFoldersDomainChanged();
     prksMarkPeopleDomainChanged();
     prksMarkPersonGroupsDomainChanged();
+    // A citation import makes Tags of keywords.
+    if (typeof prksOfflineMarkTagsChanged === 'function') prksOfflineMarkTagsChanged();
     // A new Work enters the stable catalog and the top of Recently added, but
     // NOT Recent -- its last_opened_at is still NULL.
     prksMarkWorksBrowseChanged();
@@ -812,8 +814,12 @@ function prksFolderSaveMessage(error, action) {
  * ends -- a Work is in at most ONE folder, so filing, moving and clearing all
  * set the same scalar. Both names are kept so their callers do not change.
  */
-/** `title` names the Folder where the queue shows this change. */
-async function prksFileWorkInFolder(workId, folderIdOrNull, still, title) {
+/**
+ * `title` names the Folder where the queue shows this change. With
+ * `unlessThere`, a file that is in the Folder already stays as it is, and the
+ * answer is false.
+ */
+async function prksFileWorkInFolder(workId, folderIdOrNull, still, title, unlessThere) {
     const observed = await prksAcknowledgedWorkFolder(workId);
     const step = { kind: 'folder', id: workId, after: folderIdOrNull == null ? '' : String(folderIdOrNull) };
     /* The Work-panel handler's session fence. A failed check is a stale
@@ -833,6 +839,7 @@ async function prksFileWorkInFolder(workId, folderIdOrNull, still, title) {
     }
     /* Asked for before the write and awaited after it: the queue answers in order, and the write does not wait. */
     const before = window.prksValueBeforeChange?.(step, observed.folder_id);
+    if (unlessThere && (await before)?.before === step.after) return false;
     try {
         step.revision = observed.revision;
         step.saved = await prksSetWorkFolderDurably(
@@ -852,8 +859,8 @@ async function addWorkToFolder(folderId, workId, still, title) {
     return prksFileWorkInFolder(workId, folderId, still, title);
 }
 
-async function patchWorkFolder(workId, folderIdOrNull, still, title) {
-    return prksFileWorkInFolder(workId, folderIdOrNull, still, title);
+async function patchWorkFolder(workId, folderIdOrNull, still, title, unlessThere) {
+    return prksFileWorkInFolder(workId, folderIdOrNull, still, title, unlessThere);
 }
 
 /**

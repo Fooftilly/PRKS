@@ -99,6 +99,10 @@ async function oneSaveReplacesAnotherAndBackIsNothing() {
     assert.deepEqual((await queued(store)).map(op => op.payload.value).sort(), ['Body', 'Two'],
         'the title and the text are separate changes');
     assert.equal(await store.saveNoteField(NOTE, 'title', ' Was ', at('Was', 4)), null);
+    // Without the text of the base, no title counts as taken back.
+    const unknown = await store.saveNoteField(NOTE, 'title', 'Two', at(null, 4));
+    assert.deepEqual([unknown.payload.value, unknown.base_revision], ['Two', 4]);
+    assert.equal(await store.saveNoteField(NOTE, 'title', 'Was', at('Was', 4)), null);
     assert.deepEqual((await queued(store)).map(op => op.payload.field), ['text']);
     const long = await store.saveNoteField(NOTE, 'text', 'x'.repeat(300000), at('', 2));
     assert.equal(long.payload.value.length, 300000, 'a text has the room of a File note');
@@ -175,7 +179,7 @@ async function aRefusedEditStaysAndShowsTheServersValue() {
     await send(local, () => ({ code: 'REVISION_CONFLICT', field: 'title', current_revision: 4, current_value: 'Theirs' }));
     const [op] = await queued(local);
     assert.equal(op.status, 'conflict');
-    assert.equal(root.prksEffectiveNoteTitle(await held(cache, NOTE), [op]), 'Was');
+    assert.equal(root.prksEffectiveNoteFields(await held(cache, NOTE), [op]).title, 'Was');
 
     /* The user reads the server's title and types again: the new title takes the place of the refused one. */
     await local.saveNoteField(NOTE, 'title', 'Again', at('Theirs', 4));
@@ -183,7 +187,41 @@ async function aRefusedEditStaysAndShowsTheServersValue() {
     assert.deepEqual(after.map(row => [row.status, row.payload.value, row.base_revision]), [['pending', 'Again', 4]]);
 }
 
+async function aRefusedEditDoesNotHoldTheDeletion() {
+    const { local } = await setup();
+    await local.saveNoteField(NOTE, 'text', 'Mine', at('Was', 3));
+    await send(local, () => ({ code: 'REVISION_CONFLICT', field: 'text', current_revision: 4, current_value: 'Theirs' }));
+    await local.deleteNote(NOTE, 'Idea');
+    const names = sent => sent.map(op => op.operation);
+    assert.deepEqual(names(await send(local, () => ({ code: 'INVALID_ENVELOPE' }))), ['DELETE_NOTE']);
+    const refused = (await queued(local)).find(op => op.operation === 'DELETE_NOTE');
+    assert.equal(refused.status, 'conflict');
+    const again = await local.deleteNote(NOTE, 'Idea');
+    assert.deepEqual((await queued(local)).filter(op => op.operation === 'DELETE_NOTE').map(op => op.op_id), [again.op_id],
+        'a refused deletion is asked again');
+    assert.notEqual(again.op_id, refused.op_id);
+}
+
+async function aDeletionWaitsForTheAnswerToAnEditThatWasSent() {
+    const { local } = await setup();
+    await local.saveNoteField(NOTE, 'text', 'Mine', at('Was', 3));
+    const ready = async () => {
+        const rows = await local.listOperations();
+        return root.prksNoteDeleteSyncHandler.readyToSend(rows.find(op => op.operation === 'DELETE_NOTE'),
+            new Map(rows.map(op => [op.op_id, op])));
+    };
+    let during = null;
+    const sent = await send(local, op => {
+        if (op.operation === 'SET_NOTE_FIELD') during = local.deleteNote(NOTE, 'Idea').then(ready);
+        return { field: 'text', server_revision: 4, value_omitted: true };
+    });
+    assert.equal(await during, false);
+    assert.deepEqual(sent.map(op => op.operation), ['SET_NOTE_FIELD', 'DELETE_NOTE']);
+}
+
 (async () => {
+    await aRefusedEditDoesNotHoldTheDeletion();
+    await aDeletionWaitsForTheAnswerToAnEditThatWasSent();
     await aNoteMadeOfflineIsListedAndSentWithItsEdits();
     await aLateAnswerToACreationListsTheNewerNote();
     await oneSaveReplacesAnotherAndBackIsNothing();

@@ -53,6 +53,12 @@
         });
     }
 
+    function loadSanitizer() {
+        return loadScript('/frontend/js/i18n.js').then(function () {
+            return loadScript('/frontend/js/markdown-sanitize.js');
+        });
+    }
+
     function asDom(html) {
         var d = document.createElement('div');
         d.innerHTML = html;
@@ -249,7 +255,13 @@
 
         var classSpan = asDom(sanitize('<span class="wiki-link-unresolved" title="Unresolved link">[[Missing]]</span>'));
         assert('keeps wiki-link-unresolved on span', classSpan.querySelector('span.wiki-link-unresolved'));
+        assert('a link that leads nowhere takes the focus as a button', !!classSpan.querySelector('span[role="button"][tabindex="0"]'));
         assert('keeps unresolved title', classSpan.querySelector('span[title="Unresolved link"]'));
+
+        var pictures = asDom(sanitize('<img src="/a.png" alt="A &quot;map&quot;" role="link"><a href="#/works/1"><img src="/b.png"></a>')).querySelectorAll('img');
+        assert('a picture is a named button', pictures[0].getAttribute('role') === 'button' &&
+            pictures[0].getAttribute('tabindex') === '0' && pictures[0].getAttribute('aria-label').indexOf('A "map"') >= 0);
+        assert('a picture in a link is not', !pictures[1].hasAttribute('role') && !pictures[1].hasAttribute('tabindex'));
 
         var classWrong = asDom(sanitize(
             '<a href="#" class="wiki-link-unresolved">no</a>' +
@@ -257,6 +269,7 @@
             '<p class="wiki-link-pdf-ann">no</p>'
         ));
         assert('unresolved class not kept on a', !classWrong.querySelector('a.wiki-link-unresolved'));
+        assert('no other span is a button', !asDom(sanitize('<span role="button" tabindex="0">x</span>')).querySelector('[role], [tabindex]'));
         assert('internal class not kept on span', !classWrong.querySelector('span.wiki-link-internal'));
         assert('pdf-ann class not kept on p', !classWrong.querySelector('p.wiki-link-pdf-ann'));
 
@@ -303,6 +316,12 @@
             '<a href="#" class="wiki-link-pdf-ann" data-pdf-ann-id="ann-9">Note</a>'
         ));
         assert('PRKS pdf wiki href', wikiPdf.querySelector('a.wiki-link-pdf-ann[href="#"]'));
+        var wikiPassage = asDom(sanitize(
+            '<a href="#" class="wiki-link-pdf-ann" data-passage-id="PS-1">p. 4</a>' +
+            '<a href="#" class="wiki-link-internal" data-passage-id="PS-1">y</a>'
+        ));
+        assert('PRKS passage link data-passage-id', wikiPassage.querySelector('a.wiki-link-pdf-ann[data-passage-id="PS-1"]'));
+        assert('strips data-passage-id on another link', !wikiPassage.querySelector('a.wiki-link-internal').hasAttribute('data-passage-id'));
         assert('PRKS pdf wiki data-pdf-ann-id', wikiPdf.querySelector('a[data-pdf-ann-id="ann-9"]'));
         assert('PRKS pdf wiki label', wikiPdf.querySelector('a').textContent === 'Note');
     }
@@ -317,7 +336,7 @@
     function boot() {
         var chain = Promise.resolve();
         if (mode === 'absent') {
-            chain = loadScript('/frontend/js/markdown-sanitize.js').then(runFailClosedAbsent);
+            chain = loadSanitizer().then(runFailClosedAbsent);
         } else if (mode === 'unsupported') {
             window.DOMPurify = {
                 isSupported: false,
@@ -329,10 +348,10 @@
                     window.__prksUnsupportedAddHookCalls += 1;
                 }
             };
-            chain = loadScript('/frontend/js/markdown-sanitize.js').then(runFailClosedUnsupported);
+            chain = loadSanitizer().then(runFailClosedUnsupported);
         } else {
             chain = loadScript('/frontend/vendor/dompurify/purify.min.js')
-                .then(function () { return loadScript('/frontend/js/markdown-sanitize.js'); })
+                .then(function () { return loadSanitizer(); })
                 .then(runMatrix);
         }
         return chain.then(finish).catch(function (err) {

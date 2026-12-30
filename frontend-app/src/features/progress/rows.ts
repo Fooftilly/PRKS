@@ -1,5 +1,4 @@
 import { canonicalProgressStatus, type ProgressStatus } from './status'
-import { workStatusLabel } from '../../domain/labels'
 import { t } from '../../i18n'
 
 export interface ProgressBrowseRow {
@@ -50,10 +49,6 @@ export function progressVisibleRows(rows: readonly ProgressBrowseRow[], status: 
 
 export function progressFileCountLabel(count: number): string {
   return t('progress.files', { count })
-}
-
-export function progressPageTitle(status: ProgressStatus): string {
-  return t('progress.pageTitle', { status: workStatusLabel(status) })
 }
 
 export function progressRowsForStatus(rows: unknown, rawStatus: string | null | undefined): ProgressBrowseRow[] {

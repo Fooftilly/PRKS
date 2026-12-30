@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NO_TEXT, t, type LiveText } from '../../i18n'
+import { NO_TEXT, t, type LiveText, type PlainMessageKey } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -75,6 +75,14 @@ async function onStylesChanged(deleted: string | null): Promise<void> {
   styleSave.reset(current)
   style.value = current
 }
+
+const CATALOG_LABEL: Readonly<Record<string, PlainMessageKey>> = {
+  year: 'fieldLabel.work.year', publisher: 'fieldLabel.work.publisher', location: 'fieldLabel.work.location',
+  edition: 'fieldLabel.work.edition', journal: 'fieldLabel.work.journal', volume: 'fieldLabel.work.volume',
+  pages: 'fieldLabel.work.pages', isbn: 'fieldLabel.work.isbn', doi: 'fieldLabel.work.doi',
+  abstract: 'fieldLabel.work.abstract', annotation: 'fieldLabel.work.mySummary',
+}
+const labelOf = ({ id, label }: { id: string, label: string }) => (CATALOG_LABEL[id] ? t(CATALOG_LABEL[id]) : label)
 
 function fieldDefs(): Array<readonly [string, string]> {
   const defs = window.PRKS_BIBTEX_EXPORT_FIELD_DEFS
@@ -315,7 +323,7 @@ onBeforeUnmount(() => {
           :key="field.id"
           :data-bibtex-field="field.id"
           :on="field.on"
-          :label="field.label"
+          :label="labelOf(field)"
           :labelled-by="`prks-lbl-bibtex-export-${field.id}`"
           :disabled="!profileKnown || !owns"
           @click="toggle(field.id)"

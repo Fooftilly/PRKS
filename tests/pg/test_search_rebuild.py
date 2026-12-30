@@ -62,7 +62,7 @@ class RebuildTestCase(TextTestCase):
             "search": self.sql("SELECT work_id, doc::text AS doc, title_norm, people_norm, text_norm"
                                " FROM derived.work_search ORDER BY work_id"),
             "text": self.sql("SELECT asset_id, content_sha256, extractor_version, status, truncated, text,"
-                             " doc::text AS doc FROM derived.asset_text ORDER BY asset_id"),
+                             " doc::text AS doc, phrases FROM derived.asset_text ORDER BY asset_id"),
             "mentions": self.sql("SELECT work_id, concept_id, start_offset FROM derived.concept_mentions"
                                  " ORDER BY work_id, start_offset"),
             "notes": self.sql("SELECT work_id, content_hash FROM derived.work_note_state ORDER BY work_id"),
@@ -186,7 +186,7 @@ class RebuildTests(RebuildTestCase):
         assets = sorted((self.asset(work)["id"] for work in works), key=lambda a: a.encode())
         calls: list[str] = []
 
-        def extract(path: str) -> tuple[str, bool]:
+        def extract(path: str) -> search_text.Extracted:
             calls.append(path)
             if len(calls) == 2:
                 raise PDFTextExtractorUnavailable()

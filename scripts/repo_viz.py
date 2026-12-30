@@ -761,12 +761,12 @@ def java_command(root, env):
 # The catalog is the checked-in normalized PostgreSQL schema, not a live DB.
 # Sequences appear in its tables map too; they are not entities.
 SCHEMA_GROUPS = {
-    "identity": r"^(instance|users$|libraries$|library_|sessions$|devices$|login_|bootstrap_)",
+    "identity": r"^(instance|users$|libraries$|library_|recent_|sessions$|devices$|login_|bootstrap_)",
     "works-assets": r"^(works$|assets$|manifestation|duplicate_|publisher|citation_style)",
     "people": r"^(person|roles$)",
     "organization": r"^(folder|tag|playlist|saved_view|work_tags$)",
     "research": r"^(argument|concept|position|research_|passage|work_notes$)",
-    "documents": r"^(annotation|asset_page_labels$|processing_|remote_images$|object_cleanup)",
+    "documents": r"^(annotation|asset_page_labels$|reading_places$|processing_|remote_images$|object_cleanup)",
     "sync-jobs-recovery": r"^(sync_|entity_revisions$|request_outcomes$|jobs$|backup_|restore_|schema_migrations$)",
 }
 FOREIGN_KEY = re.compile(r"^FOREIGN KEY \(([^)]+)\) REFERENCES ([a-z_][a-z_0-9]*\.[a-z_][a-z_0-9]*)\(([^)]+)\)")

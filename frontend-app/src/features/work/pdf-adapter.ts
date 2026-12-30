@@ -8,6 +8,8 @@
  * This module does not store PDF state and does not perform those writes.
  */
 
+import type { NamedMeaning } from './highlight-meanings'
+
 /** A mount Work. `id` is required so a typed caller cannot omit the owner. */
 export interface WorkPdfWorkRef {
   id: unknown
@@ -87,6 +89,14 @@ export interface WorkPdfAnnotationPopupRead {
   deletable: boolean
   /** The annotation marks text, so the popup can save that text as a Passage. */
   quotable: boolean
+  /** Null for an annotation that is no highlight. */
+  highlight: WorkPdfHighlight | null
+}
+
+/** What the reader holds of one highlight. `meaning` is empty when it has none. */
+export interface WorkPdfHighlight {
+  color: string
+  meaning: string
 }
 
 export interface WorkPdfAnnotationDrawerItem {
@@ -98,6 +108,7 @@ export interface WorkPdfAnnotationDrawerItem {
   pageIndex: number | null
   wikiLink: string
   metadataLabels: string[]
+  highlight?: WorkPdfHighlight | null
 }
 
 export type WorkPdfAnnotationDrawerPlacement = 'closed' | 'overlay' | 'pinned' | 'sheet'
@@ -317,6 +328,16 @@ const EMPTY_ANNOTATION_POPUP: WorkPdfAnnotationPopupRead = {
   epoch: 0,
   deletable: false,
   quotable: false,
+  highlight: null,
+}
+
+function highlightOf(value: unknown): WorkPdfHighlight | null {
+  if (!value || typeof value !== 'object') return null
+  const { color, meaning } = value as Partial<Record<keyof WorkPdfHighlight, unknown>>
+  return {
+    color: typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color.toLowerCase() : '',
+    meaning: typeof meaning === 'string' ? meaning : '',
+  }
 }
 
 /** Reflects the pdf runtime's comment popup. Does not keep a copy. */
@@ -339,6 +360,7 @@ export function readWorkPdfAnnotationPopup(
     epoch: typeof read.epoch === 'number' ? read.epoch : 0,
     deletable: !!(read.open && read.deletable),
     quotable: !!(read.open && read.quotable),
+    highlight: read.open ? highlightOf(read.highlight) : null,
   }
 }
 
@@ -361,12 +383,17 @@ type AnnotationPopupWindow = PdfWindow & {
     text: string,
     captured: WorkPdfAnnotationPopupCapture,
   ) => Promise<void> | void
+  savePdfAnnotationMeaning?: (
+    ctx: WorkPdfOwner,
+    meaning: NamedMeaning | null,
+    captured: WorkPdfAnnotationPopupCapture,
+  ) => Promise<void>
   closePdfAnnotationEditor?: (
     ctx: WorkPdfOwner,
     options: { annId: string; generation: number; reason: string },
   ) => void
   deletePdfAnnotationFromEditor?: (ctx: WorkPdfOwner, captured: WorkPdfAnnotationPopupCapture) => void
-  savePdfAnnotationAsPassage?: (ctx: WorkPdfOwner, captured: WorkPdfAnnotationPopupCapture) => Promise<boolean>
+  savePdfAnnotationAsPassage?: (ctx: WorkPdfOwner, captured: WorkPdfAnnotationPopupCapture) => Promise<boolean | PassageNotice>
 }
 
 export function intentSaveWorkPdfAnnotationComment(
@@ -378,6 +405,16 @@ export function intentSaveWorkPdfAnnotationComment(
   const save = (globalThis as AnnotationPopupWindow).savePdfAnnotationComment
   if (typeof save !== 'function') return null
   return Promise.resolve(save(ctx, text == null ? '' : String(text), captured)).catch(() => undefined)
+}
+
+/** Null takes the meaning away. Resolves once the reader holds the change or refused it. */
+export async function intentSetWorkPdfHighlightMeaning(
+  ctx: WorkPdfOwner | null | undefined,
+  meaning: NamedMeaning | null,
+  captured: WorkPdfAnnotationPopupCapture | null | undefined,
+): Promise<void> {
+  if (!ctx || !popupRuntime(ctx, captured) || !captured) return
+  await (globalThis as AnnotationPopupWindow).savePdfAnnotationMeaning?.(ctx, meaning, captured)
 }
 
 export function intentCloseWorkPdfAnnotationPopup(
@@ -404,18 +441,18 @@ export function intentDeleteWorkPdfAnnotationPopup(
 
 /**
  * Saves the text under the popup's annotation as a Passage. The popup stays
- * open. Resolves true once the Passage waits to be sent.
+ * open. Resolves true, or what to say, once the Passage waits to be sent.
  */
 export function intentQuoteWorkPdfAnnotationPopup(
   ctx: WorkPdfOwner | null | undefined,
   captured: WorkPdfAnnotationPopupCapture | null | undefined,
-): false | Promise<boolean> {
+): false | Promise<boolean | PassageNotice> {
   if (!ctx || !popupRuntime(ctx, captured) || !captured) return false
   const quote = (globalThis as AnnotationPopupWindow).savePdfAnnotationAsPassage
   if (typeof quote !== 'function') return false
   return Promise.resolve()
     .then(() => quote(ctx, captured))
-    .then((saved) => saved === true, () => false)
+    .then((saved) => saved || false, () => false)
 }
 
 const EMPTY_ANNOTATION_DRAWER: WorkPdfAnnotationDrawerRead = {
@@ -460,6 +497,7 @@ function drawerItem(value: unknown): WorkPdfAnnotationDrawerItem | null {
     pageIndex: typeof page === 'number' && Number.isFinite(page) ? page : null,
     wikiLink: row.wikiLink != null ? String(row.wikiLink) : '',
     metadataLabels: labels,
+    highlight: highlightOf(row.highlight),
   }
 }
 

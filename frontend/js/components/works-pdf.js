@@ -13,7 +13,7 @@ import {
 import { createPdfAnnotationCatchUp } from '/js/pdf-annotation-catch-up.js';
 import { createPdfAnnotationEdits } from '/js/pdf-annotation-edits.js';
 import { createPdfViewerReplacement } from '/js/pdf-viewer-replacement.js';
-import { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';
+import { createPrksPdfViewer, inspectPdf } from '/js/pdf-viewer-runtime.js';
 
 function prksResolvePdfCtx(element) {
     if (typeof prksOwnerTabContext === 'function' && element) {
@@ -419,6 +419,17 @@ function prksPdfPageReference(labels, pageNumber) {
     return prksI18n.t('pageLabels.refPage', { page: pageNumber });
 }
 
+/** The color and the meaning of a highlight; null for another kind of annotation. */
+function prksHighlightOf(item) {
+    const raw = item && item.raw && typeof item.raw === 'object' ? item.raw : item;
+    if (!raw || Number(raw.type) !== 9) return null;
+    const custom = raw.custom && typeof raw.custom === 'object' ? raw.custom : {};
+    return {
+        color: String(raw.color || raw.strokeColor || ''),
+        meaning: typeof custom.prksMeaning === 'string' ? custom.prksMeaning : '',
+    };
+}
+
 function prksProjectPdfAnnotationDrawerItem(item, index, labels) {
     const id = item && (item.id || item.uuid || item.annotationId || item._id);
     if (id == null || id === '') return null;
@@ -440,6 +451,7 @@ function prksProjectPdfAnnotationDrawerItem(item, index, labels) {
         pageIndex: Number.isFinite(pageIndex) ? pageIndex : null,
         wikiLink: prksBuildPdfAnnWikiLink(id, label),
         metadataLabels: prksAnnotationDrawerMetadataLabels(item),
+        highlight: prksHighlightOf(item),
     };
 }
 window.prksProjectPdfAnnotationDrawerItem = prksProjectPdfAnnotationDrawerItem;
@@ -957,6 +969,56 @@ window.deletePdfAnnotationFromEditor = async function (ctx, captured) {
     } catch (_e) {}
 };
 
+/** Waits until PRKS wrote its own annotations into the viewer. False when the popup of `ticket` may not write then. */
+async function prksAnnotationPopupMayWrite(owner, pdf, ticket) {
+    const until = prksAnnotationMutationWaitDeadline();
+    do {
+        await prksWaitOutAnnotationMaterialization(pdf, { deadline: until });
+    } while (prksAnnotationMaterializationReclaimed(pdf, until));
+    if (owner && owner.destroyed) return false;
+    if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return false;
+    if (typeof pdf.annotationPopupWriteStill === 'function' && !pdf.annotationPopupWriteStill(ticket)) return false;
+    if (prksPdfUserMutationStillAllowed(pdf)) return true;
+    prksRefusePdfUserMutation(pdf);
+    return false;
+}
+
+/**
+ * Gives the popup's highlight another meaning, with the color of that meaning,
+ * or none: then the color stays. The comment draft is not touched. The
+ * viewer's update event records the change, as for a comment.
+ */
+window.savePdfAnnotationMeaning = async function (ctx, meaning, captured) {
+    const owner = prksPdfOwnerOrFocused(ctx);
+    const pdf = prksPdfRuntime(owner);
+    if (!pdf || typeof pdf.captureAnnotationPopupTicket !== 'function') return;
+    const ticket = pdf.captureAnnotationPopupTicket(captured);
+    if (!ticket || !ticket.annId || ticket.direct) return;
+    const viewer = ticket.viewer;
+    let comment = '';
+    try {
+        if (!(await prksAnnotationPopupMayWrite(owner, pdf, ticket))) return;
+        // The writer can take its gate again before this function resumes.
+        while (!prksPdfUserMutationStillAllowed(pdf)) {
+            if (!(await prksAnnotationPopupMayWrite(owner, pdf, ticket))) return;
+        }
+        const live = viewer && pdf.viewer === viewer ? prksFindViewerAnnotation(viewer, ticket.annId) : null;
+        const now = prksHighlightOf(live);
+        if (!now) return;
+        const { prksMeaning: _before, ...rest } = live.custom || {};
+        const custom = meaning ? { ...rest, prksMeaning: meaning.id } : rest;
+        const color = meaning ? { color: meaning.color, strokeColor: meaning.color } : {};
+        if (now.meaning === (meaning ? meaning.id : '') && (!meaning || now.color.toLowerCase() === meaning.color)) return;
+        comment = prksAnnotationCommentText(live);
+        if (typeof pdf.noteAnnotationEditAttempt === 'function') pdf.noteAnnotationEditAttempt(ticket.annId, comment);
+        await viewer.updateAnnotation(ticket.annId, { ...color, custom: Object.keys(custom).length ? custom : null });
+    } catch (_e) {
+        prksReportPdfAnnotationEditNotSaved(pdf, ticket.annId, comment);
+    } finally {
+        if (owner && !owner.destroyed) prksSyncAnnotationPopup(owner);
+    }
+};
+
 window.savePdfAnnotationComment = async function (ctx, text, captured) {
     const owner = prksPdfOwnerOrFocused(ctx);
     const pdf = prksPdfRuntime(owner);
@@ -964,34 +1026,11 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
     const ticket = pdf.captureAnnotationPopupTicket(captured);
     if (!ticket || !ticket.annId || ticket.direct) return;
     const val = (text == null ? '' : String(text)).trim();
-    const until = prksAnnotationMutationWaitDeadline();
-    do {
-        await prksWaitOutAnnotationMaterialization(pdf, { deadline: until });
-    } while (prksAnnotationMaterializationReclaimed(pdf, until));
-    if (owner && owner.destroyed) return;
-    if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return;
-    if (typeof pdf.annotationPopupWriteStill === 'function' && !pdf.annotationPopupWriteStill(ticket)) {
-        return;
-    }
-    if (!prksPdfUserMutationStillAllowed(pdf)) {
-        prksRefusePdfUserMutation(pdf);
-        return;
-    }
     try {
-        const untilGate = prksAnnotationMutationWaitDeadline();
-        do {
-            await prksWaitOutAnnotationMaterialization(pdf, { deadline: untilGate });
-        } while (prksAnnotationMaterializationReclaimed(pdf, untilGate));
-        if (owner && owner.destroyed) return;
-        if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return;
-        if (typeof pdf.annotationPopupWriteStill === 'function' && !pdf.annotationPopupWriteStill(ticket)) {
-            return;
-        }
-        // Re-check after the gate: connectivity/capability may have flipped.
-        // Do not patch a newer popup as though this update belonged to it.
-        if (!prksPdfUserMutationStillAllowed(pdf)) {
-            prksRefusePdfUserMutation(pdf);
-            return;
+        if (!(await prksAnnotationPopupMayWrite(owner, pdf, ticket))) return;
+        // The writer can take its gate again before this function resumes.
+        while (!prksPdfUserMutationStillAllowed(pdf)) {
+            if (!(await prksAnnotationPopupMayWrite(owner, pdf, ticket))) return;
         }
         const viewer = ticket.viewer;
         if (!viewer || pdf.viewer !== viewer || typeof viewer.updateAnnotation !== 'function') {
@@ -1010,12 +1049,8 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
             prksReportPdfAnnotationEditNotSaved(pdf, ticket.annId, val);
             return;
         }
-        const baseCustom =
-            liveAnn && liveAnn.custom && typeof liveAnn.custom === 'object'
-                ? liveAnn.custom
-                : ticket.custom && typeof ticket.custom === 'object'
-                  ? ticket.custom
-                  : {};
+        const held = liveAnn ? liveAnn.custom : ticket.custom;
+        const baseCustom = held && typeof held === 'object' ? held : {};
         const patch = {
             custom: Object.assign({}, baseCustom, { prksComment: val }),
             contents: val,
@@ -1100,6 +1135,8 @@ function prksPdfToolbarLabels() {
         zoomIn: prksI18n.t('pdfViewer.zoomIn'),
         zoomOut: prksI18n.t('pdfViewer.zoomOut'),
         highlight: prksI18n.t('pdfViewer.highlight'),
+        highlightAs: meaning => prksI18n.t('pdfViewer.highlightAs', { meaning }),
+        meanings: prksI18n.t('pdfViewer.meanings'),
         underline: prksI18n.t('pdfViewer.underline'),
         copy: prksI18n.t('pdfViewer.copy'),
         copyHint: prksI18n.t('pdfViewer.copyHint'),
@@ -1117,6 +1154,7 @@ function prksPdfToolbarLabels() {
         twoPages: prksI18n.t('pdfViewer.twoPages'),
         twoPagesCover: prksI18n.t('pdfViewer.twoPagesCover'),
         pagesInRow: prksI18n.t('pdfViewer.pagesInRow'),
+        download: prksI18n.t('pdfDownload.open'),
         noRoomForTwo: prksI18n.t('pdfViewer.noRoomForTwo'),
         pageColor: prksI18n.t('pdfViewer.pageColor'),
         pageColors: {
@@ -1175,8 +1213,9 @@ const prksPdfPageColor = (function () {
  * Mount the PRKS PDF viewer read-only ('preview' mode: no annotation
  * mutation, nothing persisted) for a PDF that is not a Work yet, such as a
  * Processing queue item. Resolves the viewer; the caller destroys it.
+ * `selectionUses` are what the selected text can be used for: { label, take(text) }.
  */
-window.prksMountPdfPreview = function (target, src, title) {
+window.prksMountPdfPreview = function (target, src, title, { selectionUses } = {}) {
     return createPrksPdfViewer({
         target: target,
         src: src,
@@ -1185,9 +1224,12 @@ window.prksMountPdfPreview = function (target, src, title) {
         toolbarLabels: prksPdfToolbarLabels(),
         shortcutLetter: window.prksShortcutLetter,
         pageColor: prksPdfPageColor,
+        selectionUses,
         onError: (err) => console.error('PDF preview failed', err),
     });
 };
+
+window.prksInspectPdf = inspectPdf;
 
 window.prksGetPdfAnnotationHintList = function (ctx) {
     const owner = prksPdfOwnerOrFocused(ctx);
@@ -1284,18 +1326,24 @@ async function prksLocatePdfAnnotation(id) {
         return {};
     }
 }
+window.prksLocatePdfAnnotation = prksLocatePdfAnnotation;
 
-/* An annotation waits here, by tab, for the reader of the Work that has it.
+/* A place in a PDF waits here, by tab, for the reader of the Work that has it.
  * It belongs to one navigation of that tab: a later route of the tab drops it. */
-const prksPendingAnnotationJumps = new Map();
+const prksPendingPdfJumps = new Map();
 
-async function prksOpenWorkAtAnnotation(owner, found, id, target) {
-    const jump = { workId: found.workId, pageIndex: found.pageIndex, id: id, generation: 1 };
-    const hash = '#/works/' + encodeURIComponent(found.workId);
+function prksOpenWorkAtAnnotation(owner, found, id, target) {
+    return prksOpenWorkAtPlace(owner, { workId: found.workId, pageIndex: found.pageIndex, id: id }, target);
+}
+
+/** `target` is 'current', 'background' or 'tile'. */
+async function prksOpenWorkAtPlace(owner, jump, target) {
+    jump.generation = 1;
+    const hash = '#/works/' + encodeURIComponent(jump.workId);
     let tabId = null;
     const wait = function (tab) {
         tabId = tab;
-        prksPendingAnnotationJumps.set(tab, jump);
+        prksPendingPdfJumps.set(tab, jump);
     };
     if (target === 'background') {
         const tab = await prksWorkspaceOpenTab(hash, { activate: false });
@@ -1312,14 +1360,14 @@ async function prksOpenWorkAtAnnotation(owner, found, id, target) {
             went = await prksNavigate(hash, { tabId: owner.tabId });
         }
     } catch (_e) { /* The page tells why it did not open. */ }
-    if (went === false && prksPendingAnnotationJumps.get(tabId) === jump) prksPendingAnnotationJumps.delete(tabId);
+    if (went === false && prksPendingPdfJumps.get(tabId) === jump) prksPendingPdfJumps.delete(tabId);
 }
 
 /** Runs once the reader shows the annotations of its Work, unsent changes included. */
 async function prksTakePendingAnnotationJump(owner, runtime) {
-    const jump = prksPendingAnnotationJumps.get(owner.tabId);
-    if (!jump || owner.generation < jump.generation) return;
-    prksPendingAnnotationJumps.delete(owner.tabId);
+    const jump = prksPendingPdfJumps.get(owner.tabId);
+    if (!jump || jump.assetId || owner.generation < jump.generation) return;
+    prksPendingPdfJumps.delete(owner.tabId);
     if (owner.generation !== jump.generation || jump.workId !== String(runtime.workId)) return;
     const saved = runtime.annotationCache ? runtime.annotationCache.items : [];
     const shown = window.prksEffectiveWorkAnnotations(saved, jump.workId).some(item => String(item.id) === jump.id);
@@ -1543,7 +1591,12 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     // One function for every viewer, so offAnnotationEvent removes what
     // onAnnotationEvent added.
     function onAnnotationEvent(event) {
-        return edits.onAnnotationEvent(event);
+        const taken = edits.onAnnotationEvent(event);
+        // An undo or a redo can change the color that the open popup shows.
+        if (event && event.kind === 'update' && runtime.annotationPopup && runtime.annotationPopup.annId === event.annotationId) {
+            prksSyncAnnotationPopup(ctx);
+        }
+        return taken;
     }
 
     function applyCapability() {
@@ -2121,19 +2174,28 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     }
 }
 
-function prksPdfLastPageLocalKey(workId) {
-    return 'prks.pdf.lastPage.' + workId; // i18n-exempt: storage key
-}
-
 const PRKS_PDF_LAST_PAGE_DEBOUNCE_MS = 900;
 
 function createPdfLastPageController(work, runtime) {
     const workId = work && work.id;
+    const assetId = prksPdfAssetId((work && work.file_path) || '');
     let debounceTimer = null;
     let alive = true;
     let persistOk = false;
     let changed = false;
+    /** The page shows a match of the search: the remembered page stays until the reader moves the document. */
+    let held = false;
+    /** The last input was outside Find: a click or a key alone moves nothing, but the next page change is its. */
+    let movedByReader = false;
+    /** The last turn since the last save, also to the saved page again: another device can have saved one since. */
+    let turnedAt = null;
     const openedAt = Date.now();
+
+    function remembers() {
+        return !!assetId && !!window.prksReadingPlaces &&
+            typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
+            window.prksGetPdfRememberLastPageEnabled();
+    }
 
     function debounceClear() {
         if (debounceTimer != null) {
@@ -2142,41 +2204,19 @@ function createPdfLastPageController(work, runtime) {
         }
     }
 
-    function persistPayload(s) {
-        if (!s || s.workId !== workId) return;
-        const p = s.pageNumber;
-        const n = s.totalPages;
-        if (!Number.isFinite(p) || p < 1) return;
-        try {
-            localStorage.setItem(
-                prksPdfLastPageLocalKey(workId),
-                JSON.stringify({
-                    p: Math.floor(p),
-                    n: Number.isFinite(n) ? Math.floor(n) : undefined,
-                    z: s.zoom,
-                    s: s.spread,
-                })
-            );
-            changed = false;
-        } catch (_e) {}
-    }
-
     function persistNow() {
-        if (!changed) return;
-        const enabled =
-            typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
-            window.prksGetPdfRememberLastPageEnabled();
-        if (!enabled) return;
-        persistPayload(runtime && runtime.pageSession);
+        const session = runtime && runtime.pageSession;
+        if (!changed || !remembers() || !session || session.workId !== workId) return;
+        changed = false;
+        const page = Math.floor(session.pageNumber);
+        window.prksReadingPlaces.save(assetId, { page, zoom: session.zoom, spread: session.spread }, turnedAt);
+        turnedAt = null;
     }
 
     function persistDebounced() {
-        if (!alive) return;
+        if (!alive || held) return;
         changed = true;
-        const enabled =
-            typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
-            window.prksGetPdfRememberLastPageEnabled();
-        if (!enabled) return;
+        if (!remembers()) return;
         const sess = runtime && runtime.pageSession;
         if (!sess || sess.workId !== workId) return;
         debounceClear();
@@ -2186,35 +2226,15 @@ function createPdfLastPageController(work, runtime) {
         }, PRKS_PDF_LAST_PAGE_DEBOUNCE_MS);
     }
 
-    function parseStored() {
-        try {
-            const raw = localStorage.getItem(prksPdfLastPageLocalKey(workId));
-            if (!raw) return null;
-            const o = JSON.parse(raw);
-            const p = o && o.p != null ? Number(o.p) : NaN;
-            const n = o && o.n != null ? Number(o.n) : null;
-            const z = o && (o.z === 'fit-width' || o.z === 'fit-page' || (Number.isFinite(o.z) && o.z > 0)) ? o.z : undefined;
-            const s = o && ['one', 'two', 'cover'].includes(o.s) ? o.s : undefined; // i18n-exempt: stored values
-            if (!Number.isFinite(p) || p < 1) return null;
-            return { p: Math.floor(p), n: Number.isFinite(n) ? Math.floor(n) : null, z, s };
-        } catch (_e) {
-            return null;
-        }
-    }
-
-    const stored = parseStored();
-    const rememberOn =
-        typeof window.prksGetPdfRememberLastPageEnabled !== 'function' ||
-        window.prksGetPdfRememberLastPageEnabled();
-    const initialPage = rememberOn && stored && stored.p > 1 ? stored.p : 1;
+    const place = remembers() ? window.prksReadingPlaces.open(assetId, work.reading_place) : null;
+    const initialPage = place ? place.page : 1;
     if (initialPage <= 1) persistOk = true;
     if (runtime) {
         runtime.pageSession = {
             workId,
             pageNumber: initialPage,
-            totalPages: stored && stored.n != null ? stored.n : undefined,
-            zoom: rememberOn && stored ? stored.z : undefined,
-            spread: rememberOn && stored ? stored.s : undefined,
+            zoom: place ? place.zoom : undefined,
+            spread: place ? place.spread : undefined,
         };
     }
 
@@ -2229,6 +2249,13 @@ function createPdfLastPageController(work, runtime) {
         setViewer() {},
         persistNow,
         debounceClear,
+        holdUntilMoved(host) {
+            held = true;
+            ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach((type) => host.addEventListener(type, (event) => {
+                movedByReader = !event.target.closest('[data-prks-role="pdf-search"]');
+                if (movedByReader && (type === 'wheel' || type === 'touchmove')) held = false;
+            }, { capture: true, passive: true }));
+        },
         onPageChange(info) {
             if (!alive) return;
             if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -2242,11 +2269,12 @@ function createPdfLastPageController(work, runtime) {
                 else return;
             }
             if (pn === 1 && target > 1 && Date.now() - openedAt < 8000) return;
+            if (movedByReader) held = false;
             if (runtime) {
+                if (!held && (!runtime.pageSession || runtime.pageSession.pageNumber !== pn)) turnedAt = Date.now();
                 runtime.pageSession = {
                     workId,
                     pageNumber: pn,
-                    totalPages: Number.isFinite(tn) ? tn : undefined,
                     zoom: runtime.pageSession && runtime.pageSession.zoom,
                     spread: runtime.pageSession && runtime.pageSession.spread,
                 };
@@ -2592,7 +2620,8 @@ function prksReadPdfPassageSource(filePath, runtime, sameBytes) {
  * capture: it applies only while the reader still holds it. `options.method`
  * names a capture method other than the text of the PDF; `options.refused`
  * hears a refusal in place of the alert; `options.save` writes the capture
- * in place of the durable create and answers whether it was saved.
+ * in place of the durable create and answers whether it was saved;
+ * `options.saved` hears the saved capture with its id and gives the answer.
  */
 function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown, correction, options) {
     const method = options && options.method;
@@ -2623,7 +2652,12 @@ function prksSavePdfPassage(workId, runtime, selection, annotationId, stillShown
     const save = options && typeof options.save === 'function' ? options.save : null;
     const write = save ? Promise.resolve().then(function () { return save(capture); })
         : window.prksCreatePassageDurably(capture);
-    return write.then(function (saved) { return !save || saved === true; }, function (err) {
+    return write.then(function (saved) {
+        if (save) return saved === true;
+        const told = options && typeof options.saved === 'function' && saved && saved.entity_id
+            ? options.saved(Object.assign({}, capture, { id: saved.entity_id })) : null;
+        return told || true;
+    }, function (err) {
         if (target) prksKeepRefusedPdfPassageCorrection(runtime, target, turn, err);
         refuse(prksI18n.t(window.prksPassageRefusalKey(err, 'passages.capture.refused')));
         return false;
@@ -2673,8 +2707,16 @@ function prksPdfPassageCaptureRequest(ctx, work, runtime, generation) {
             if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return false;
             return prksSavePdfPassage(work.id, runtime, selection, undefined, function () {
                 return prksPdfPaneShown(ctx, generation);
-            }, correction);
+            }, correction, { saved: prksSavedPassageTeller(ctx, generation) });
         };
+    };
+}
+
+/** What the reader says at the marked text once its Passage is saved; nothing in a pane that moved on. */
+function prksSavedPassageTeller(ctx, generation) {
+    return function (passage) {
+        return prksPdfPaneShown(ctx, generation) && typeof window.prksSavedPassageNotice === 'function'
+            ? window.prksSavedPassageNotice(ctx, passage) : null;
     };
 }
 
@@ -2706,7 +2748,7 @@ function prksPdfPassageProjectRequest(ctx, work, runtime, generation) {
 
 /**
  * Saves the text under the annotation of the comment popup as a Passage that
- * names the annotation. True once the Passage waits to be sent. A second
+ * names the annotation. True or a notice once the Passage waits to be sent. A second
  * activation for the same annotation while one runs answers false.
  */
 window.savePdfAnnotationAsPassage = async function (ctx, captured) {
@@ -2769,7 +2811,7 @@ async function prksQuotePdfAnnotation(owner, pdf, viewer, ticket, correction) {
         return false;
     }
     return prksSavePdfPassage(pdf.workId, pdf, { text: text, pages: [{ pageIndex: pageIndex, rects: rects }] }, ticket.annId,
-        shown, correction);
+        shown, correction, { saved: prksSavedPassageTeller(owner, ticket.generation) });
 }
 
 /** The live reader of the pane, when it shows `assetId` of `workId`. */
@@ -2892,45 +2934,107 @@ function prksShowPassagePageIn(ctx, runtime, assetId, pageIndex, source) {
         named !== (recorded ? shown.source_sha256 : shown.document_version)) return false;
     if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) return false;
     void prksRevealWorkPdf(ctx);
-    viewer.goToPage(pageIndex + 1, { jump: true });
+    const rect = source.rect;
+    viewer.goToPage(pageIndex + 1, Array.isArray(rect) ? { jump: true, rect: rect } : { jump: true });
     return true;
 }
+
+/** What `prksShowWorkPdfPage` needs to know of a Passage: its document, and its first line on its first page. */
+window.prksPassageJumpSource = function (row) {
+    const first = Array.isArray(row.geometry) ? row.geometry.find(page => page && page.page_index === row.page_index_start) : null;
+    return { source_sha256: row.source_sha256, base_document_version: row.base_document_version,
+        rect: first && Array.isArray(first.rects) ? first.rects[0] : undefined };
+};
 
 /* A jump waits this long for the reader of the Work to read its document. */
 const PRKS_PASSAGE_JUMP_MS = 60000;
 
 /**
- * Opens the Work in the focused pane. Its reader shows the Passage's first
- * page once it proves that it shows the Passage's document. `source` as for
- * `prksShowWorkPdfPage`. The jump belongs to that pane and that navigation.
+ * Opens the Work. Its reader shows the Passage's first page once it proves
+ * that it shows the Passage's document. `source` as for `prksShowWorkPdfPage`.
+ * `owner` is the pane that asks, or the focused one.
  */
-window.prksOpenPassagePage = function (workId, assetId, pageIndex, source) {
-    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-    if (!ctx || !ctx.ui) return;
-    // The pane's next route is this navigation's; a later route of the pane drops the jump.
-    const jump = { workId: String(workId), assetId: String(assetId), pageIndex: pageIndex, source: source,
-        at: Date.now(), generation: ctx.generation + 1 };
-    ctx.ui.passageJump = jump;
-    const end = function () {
-        if (ctx.ui.passageJump === jump) ctx.ui.passageJump = null;
-    };
-    Promise.resolve(prksNavigate('#/works/' + encodeURIComponent(String(workId)), { tabId: ctx.tabId }))
-        .then(function (went) {
-            if (went === false) end();
-        }, end);
+window.prksOpenPassagePage = function (workId, assetId, pageIndex, source, owner, target) {
+    const ctx = owner || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
+    if (!ctx) return;
+    void prksOpenWorkAtPlace(ctx, { workId: String(workId), assetId: String(assetId), pageIndex: pageIndex,
+        source: source, at: target === 'background' ? null : Date.now() }, target || 'current');
 };
 
 function prksTakePendingPassagePage(ctx, generation, runtime) {
-    const jump = ctx.ui && ctx.ui.passageJump;
-    if (!jump || jump.workId !== String(runtime.workId) || jump.generation !== generation ||
+    const jump = prksPendingPdfJumps.get(ctx.tabId);
+    if (!jump || !jump.assetId || jump.workId !== String(runtime.workId) || jump.generation !== generation ||
         (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation))) return;
+    // A tab in the background starts to wait when it is first shown.
+    if (jump.at === null) jump.at = Date.now();
     const expired = Date.now() - jump.at > PRKS_PASSAGE_JUMP_MS;
     // Until a read proves the document, a later read (such as on reconnect) may still take the jump.
     if (!expired && !runtime.passageSource) return;
-    ctx.ui.passageJump = null;
+    prksPendingPdfJumps.delete(ctx.tabId);
     if (expired || !runtime.viewer || typeof runtime.viewer.goToPage !== 'function' ||
         prksPdfAssetId(runtime.viewerFilePath) !== jump.assetId) return;
     prksShowPassagePageIn(ctx, runtime, jump.assetId, jump.pageIndex, jump.source);
+}
+
+/**
+ * Follows a `[[passage:PS-…]]` link of the Research Notes. A Passage of the
+ * pane's own PDF shows in place; for any other, its Work opens at it.
+ */
+window.prksOpenPassageFromNotes = async function (passageId, ctx, target = 'current') {
+    const owner = prksPdfOwnerOrFocused(ctx);
+    if (!owner) return;
+    const generation = owner.generation;
+    const pdf = prksPdfRuntime(owner);
+    const found = await prksLocatePassage(String(passageId), pdf ? String(pdf.workId) : '');
+    if (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation)) return;
+    const row = found.row;
+    if (!row) {
+        void prksAlertMessage(prksI18n.t(found.missing ? 'passages.link.missing' : 'passages.link.unavailable'),
+            prksI18n.t(found.missing ? 'passages.link.missingTitle' : 'passages.link.unavailableTitle'));
+        return;
+    }
+    const source = window.prksPassageJumpSource(row);
+    const own = pdf && prksPdfViewer(owner) && String(pdf.workId) === String(row.work_id) &&
+        prksPdfAssetId(pdf.viewerFilePath) === String(row.asset_id);
+    if (row.source_state !== 'current') {
+        void prksAlertMessage(prksI18n.t('passages.link.replaced'), prksI18n.t('passages.link.unavailableTitle'));
+        return;
+    }
+    if (own && target === 'current') {
+        if (!prksShowPassagePageIn(owner, pdf, row.asset_id, row.page_index_start, source)) {
+            void prksAlertMessage(prksI18n.t('passages.notShown'), prksI18n.t('passages.link.unavailableTitle'));
+        }
+        return;
+    }
+    window.prksOpenPassagePage(row.work_id, row.asset_id, row.page_index_start, source, owner, target);
+};
+
+/** Where a Passage is: this device's unsent changes and the pane's own Work first, then the server. */
+async function prksLocatePassage(id, workId) {
+    let waiting = [];
+    try {
+        waiting = await window.prksSync.store.listOperations();
+    } catch (_e) { /* The server still knows every sent Passage. */ }
+    const op = waiting.find(entry => entry.operation === 'CREATE_PASSAGE' && entry.entity_id === id);
+    const place = op && op.local_context && op.local_context.work_id;
+    for (const work of new Set([place, workId].filter(Boolean))) {
+        let rows = [];
+        try {
+            const read = await window.prksReadWorkPassages(work);
+            rows = read && Array.isArray(read.value) ? read.value : [];
+        } catch (_e) { /* A Work that no server has yet has no list. */ }
+        const row = window.prksEffectiveWorkPassages(rows, waiting, work).find(item => item.id === id);
+        if (row) return { row: row };
+    }
+    if (waiting.some(entry => entry.operation === 'DELETE_PASSAGE' && entry.entity_id === id &&
+        window.prksDurableDeletionAwaitsServer(entry))) return { missing: true };
+    try {
+        const response = await prksRequest('/api/passages/' + encodeURIComponent(id));
+        if (response.status === 404) return { missing: true };
+        return response.ok ? { row: await response.json() } : {};
+    } catch (_e) {
+        return {};
+    }
 }
 
 function prksPdfPageLabelsRequest(work, runtime) {
@@ -2941,6 +3045,35 @@ function prksPdfPageLabelsRequest(work, runtime) {
             { id: String(work.id), title: work.title || '' },
             { pageNumber: info && info.pageNumber, returnFocus: document.activeElement },
         );
+    };
+}
+
+/** Tells the page (WorkPdfProblem.vue) what stands in place of the PDF; null when the PDF shows. */
+function prksTellPdfProblem(ctx, problem) {
+    const pane = ctx && typeof ctx.query === 'function' ? ctx.query('.work-pdf-pane') : null;
+    if (pane) pane.dispatchEvent(new CustomEvent('prks-pdf-problem', { detail: problem }));
+}
+
+/** The viewer waits for a password. The page asks for it, and hands it to the PDF engine only. */
+function prksPdfLockedRequest(ctx, runtime, generation) {
+    return function (locked) {
+        const stale = typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation);
+        if (stale || !runtime || runtime._destroyed) {
+            locked.close();
+            return;
+        }
+        runtime.lockedPdf = locked;
+        prksTellPdfProblem(ctx, {
+            kind: 'locked',
+            unlock: async function (password) {
+                const opened = await locked.unlock(password);
+                if (opened && runtime.lockedPdf === locked) {
+                    runtime.lockedPdf = null;
+                    prksTellPdfProblem(ctx, null);
+                }
+                return opened;
+            },
+        });
     };
 }
 
@@ -2964,6 +3097,7 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
         toolbarLabels: prksPdfToolbarLabels(),
         pageColor: prksPdfPageColor,
+        highlights: window.prksHighlightMeanings,
         initialZoom: (runtime.pageSession && runtime.pageSession.zoom) || undefined,
         initialSpread: (runtime.pageSession && runtime.pageSession.spread) || undefined,
         onPageChange: (info) => lastPage()?.onPageChange(info),
@@ -2978,6 +3112,8 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         },
         onToolbarResize: prksPlaceAnnotationDrawerBelowToolbar,
         onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
+        onDownloadRequest: (from) => window.prksOpenPdfDownload?.(String(work.id), { returnFocus: from }),
+        onLocked: prksPdfLockedRequest(ctx, runtime, generation),
         onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation),
         passageCaptureLabel: prksI18n.t('passages.capture.action'),
         passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
@@ -3122,6 +3258,8 @@ export function initPdfViewerForWork(ctx, work) {
                 },
                 dispose: function () {
                     const pane = typeof ctx.query === 'function' ? ctx.query('.work-pdf-pane') : null;
+                    if (runtime.lockedPdf) runtime.lockedPdf.close();
+                    runtime.lockedPdf = null;
                     runtime.destroy();
                     if (pane && typeof window.prksApplyPdfAnnotationDrawerChrome === 'function') {
                         window.prksApplyPdfAnnotationDrawerChrome(pane, { placement: 'closed' });
@@ -3145,10 +3283,19 @@ export function initPdfViewerForWork(ctx, work) {
         if (typeof bindPdfSurfaceSearch === 'function') {
             bindPdfSurfaceSearch(ctx, runtime, targetNode, _pdfGen);
         }
+        const found = window.prksTakeFoundInPdf?.(String(work.id), String(ctx.tabId));
+        if (found && runtime.findOnOpen(found)) lastPage.holdUntilMoved(targetNode);
         prksWatchAnnotationDrawerPane(ctx, runtime, _pdfGen);
         prksLayoutAnnotationDrawer(ctx);
         void prksMountPdfViewer(ctx, work, runtime, targetNode, lastPage.initialPage, 'preview').catch((err) => {
+            if (runtime._destroyed) return;
             console.error('Failed to load PDF viewer', err);
+            if (!runtime.viewer) {
+                prksTellPdfProblem(ctx, {
+                    kind: err && err.condition === 'damaged' ? 'damaged' : 'failed',
+                    file: String(work.file_path || ''),
+                });
+            }
         });
     }, 100);
     if (ctx && typeof ctx.setTimer === 'function') ctx.setTimer('pdfDeferredSetup', setupTimer);

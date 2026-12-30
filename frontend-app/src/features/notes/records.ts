@@ -15,6 +15,7 @@ export interface NoteOperation {
   readonly entity_type: string
   readonly entity_id: string
   readonly status: string
+  readonly base_revision?: number | null
   readonly payload?: { readonly field?: unknown; readonly value?: unknown } | null
 }
 
@@ -77,6 +78,15 @@ function newestNote(held: NoteRecord, read: NoteRecord): NoteRecord {
   return { ...held, ...current('title'), ...current('text'), updated_at }
 }
 
+/** The title that this device still sends for a Note, and what it was typed over (null: not known any more): the page shows it in place of the server's. */
+export function unsentTitle(note: NoteRecord): { opId: string; base: { value: string | null; revision: number } } | null {
+  const op = operations.value.filter(({ operation, entity_id, status, payload }) => operation === 'SET_NOTE_FIELD' &&
+    entity_id === note.id && payload?.field === 'title' && status !== 'conflict' && status !== 'acknowledged').at(-1)
+  if (!op || !Number.isSafeInteger(op.base_revision)) return null
+  const revision = op.base_revision!
+  return { opId: op.op_id, base: { value: revision === note.title_revision ? note.title : null, revision } }
+}
+
 type AcceptedTitle = (accepted: { opId: string; noteId: string; value: string; revision: number }) => void
 const acceptedTitles = new Set<AcceptedTitle>()
 
@@ -116,13 +126,17 @@ function tellNewNames(client: QueryClient): void {
     return rows && JSON.stringify(rows.map((row) => [row.id, window.prksNoteName?.(row) ?? row.title]).sort())
   }
   let told = names()
-  client.getQueryCache().subscribe(({ type, query }) => {
-    if (type !== 'updated' || query.queryHash !== hashKey(key)) return
+  /** A read without an answer: whoever asked is open without the names. */
+  let missed = false
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== 'updated' || event.query.queryHash !== hashKey(key)) return
+    if (event.action.type === 'error') missed = true
     const now = names()
-    if (!now || now === told) return
-    const first = told === undefined
+    if (event.action.type !== 'success' || !now) return
+    const news = missed || (told !== undefined && now !== told)
     told = now
-    if (!first) for (const heard of listeners) heard()
+    missed = false
+    if (news) for (const heard of listeners) heard()
   })
 }
 
@@ -150,6 +164,7 @@ export function watchNotes(client: QueryClient = prksQueryClient()): void {
   void refreshNoteOperations()
 }
 
+const effectiveFields = (note: NoteRecord) => window.prksEffectiveNoteFields?.(note, operations.value) ?? note
 const effective = (rows: readonly NoteRow[]) => window.prksEffectiveNotes?.(rows, operations.value) ?? [...rows]
 
 export interface NoteRecords {
@@ -280,6 +295,17 @@ export function takeServerNote(id: string, read: NoteRecord | null, client: Quer
   void client.invalidateQueries({ queryKey: prksQueryKeys.notes.list(), refetchType: 'all' })
 }
 
+/** Call it before a read. The answer takes in what the page learned meanwhile: an accepted save, or that the Note was deleted. */
+function readBeside(id: string, client: QueryClient): (read: NoteRecord | null) => NoteRecord | null {
+  const held = () => client.getQueryData<NoteRecord | null>(prksQueryKeys.notes.detail(id))
+  const before = held()
+  return (read) => {
+    const now = held()
+    if (now === null && before !== null) return null
+    return read && now ? newestNote(now, read) : read
+  }
+}
+
 /** One Note as the server holds it, or as its unsent creation states it. `note` is null when there is none. */
 export function useNoteDetail(noteId: MaybeRefOrGetter<string>, client: QueryClient = prksQueryClient()) {
   watchNotes(client)
@@ -287,7 +313,11 @@ export function useNoteDetail(noteId: MaybeRefOrGetter<string>, client: QueryCli
   const query = useQuery({
     queryKey: computed(() => prksQueryKeys.notes.detail(toValue(noteId))),
     enabled: computed(() => !unsent.value),
-    queryFn: async ({ signal }) => (await readDetail(toValue(noteId), signal)).note,
+    queryFn: async ({ signal }) => {
+      const id = toValue(noteId)
+      const settle = readBeside(id, client)
+      return settle((await readDetail(id, signal)).note)
+    },
     // The route read the same Note just before the page.
     staleTime: 2_000,
   }, client)
@@ -296,11 +326,8 @@ export function useNoteDetail(noteId: MaybeRefOrGetter<string>, client: QueryCli
     if (window.prksNoteIsGone?.(operations.value, id)) return null
     return query.data.value ?? unsent.value ?? query.data.value
   })
-  const title = computed(() => {
-    const held = note.value
-    return held ? window.prksEffectiveNoteTitle?.(held, operations.value) ?? held.title : ''
-  })
-  return { note, title }
+  const shown = computed(() => (note.value ? effectiveFields(note.value) : { title: '', text: '' }))
+  return { note, title: computed(() => shown.value.title), text: computed(() => shown.value.text) }
 }
 
 /** Reads one Note for its page; null when there is none. */
@@ -313,20 +340,19 @@ export async function readNoteForPage(
   if (window.prksNoteIsGone?.(pending, noteId)) return null
   const unsent = window.prksAcknowledgedNote?.(null, pending, noteId) ?? null
   // The server answers 404 for a Note that only this device knows.
+  const settle = readBeside(noteId, client)
   const read = unsent ? { note: null, source: 'cache' as const } : await readDetail(noteId, signal)
   const key = prksQueryKeys.notes.detail(noteId)
-  // A save can be accepted while the read is on its way.
-  const held = client.getQueryData<NoteRecord | null>(key)
-  const stored = read.note && held ? newestNote(held, read.note) : read.note
+  const stored = settle(read.note)
   const note = stored ?? unsent
   if (!note) {
     client.setQueryData(key, null)
     return null
   }
   if (stored) client.setQueryData(key, stored)
-  const title = window.prksEffectiveNoteTitle?.(note, pending) ?? note.title
+  const shown = effectiveFields(note)
   return {
     note, source: read.source, pendingCreate: !stored,
-    name: window.prksNoteName?.({ title, text: note.text }) ?? title,
+    name: window.prksNoteName?.(shown) ?? shown.title,
   }
 }

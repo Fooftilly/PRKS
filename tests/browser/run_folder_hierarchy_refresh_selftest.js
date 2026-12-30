@@ -333,6 +333,26 @@ async function run() {
         prksDestroyAllTabContexts();
     }
 
+    // --- A page painted again drops a full refill: its selection fill shows the changed catalogue ---
+    {
+        const folder = { id: 'open', title: 'Open' };
+        const ctx = mountCtx('lost-full', folder);
+        const dom = detailTreeDom();
+        const held = global.window.prksFolderHierarchyBase;
+        let base = 1;
+        global.window.prksFolderHierarchyBase = () => base;
+        installSyncLoad([row('open', 'Before')]);
+        await fillTree(ctx, folder, dom.container, { selectionOnly: false });
+        installSyncLoad([row('open', 'After')]);
+        await fillTree(ctx, folder, dom.container, { selectionOnly: true });
+        assertTitles('the same catalogue keeps its rows', dom.liveHost.__prksFolderDetailTreeSnapshot, ['Before']);
+        base = 2;
+        await fillTree(ctx, folder, dom.container, { selectionOnly: true });
+        assertTitles('the changed catalogue is shown', dom.liveHost.__prksFolderDetailTreeSnapshot, ['After'], ['Before']);
+        global.window.prksFolderHierarchyBase = held;
+        prksDestroyAllTabContexts();
+    }
+
     // --- P1: selection-only fallback rebuild claims full; older full A rejected ---
     // Empty/loading host → select fails → B rebuilds and supersedes in-flight full A.
     {

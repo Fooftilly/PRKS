@@ -212,6 +212,17 @@ const box = (x) => ({ pageIndex: 0, rect: rect(x, 2, 3, 4), segmentRects: [rect(
     reads[2].done('other words');
     await settle();
     check('a refused selection stays', cleared.length, 1);
+    const told = [];
+    const notice = { message: 'saved', actions: [] };
+    captureSelection(shared, scope, live, () => () => notice, (heard) => told.push(heard.message));
+    reads[3].done('other words');
+    await settle();
+    check('a selection with a notice stays and the menu shows it', [cleared.length, told.slice()], [1, ['saved']]);
+    captureSelection(shared, scope, live, () => () => notice, (heard) => told.push(heard.message));
+    live = [box(9)];
+    reads[4].done('other words');
+    await settle();
+    check('a notice for text that is no longer selected is not shown', told.length, 1);
 }
 check('the same place is the same selection', sameSelection([box(1)], [box(1)]), true);
 check('another place is another selection', sameSelection([box(1)], [box(5)]), false);

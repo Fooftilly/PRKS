@@ -6,8 +6,10 @@ import PrksEmptyLibrary from '../../components/PrksEmptyLibrary.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useLibraryEmpty } from '../../components/use-library-empty'
 import { useTreeKeys } from '../../components/tree-keys'
+import { useFolderDragScroll } from '../folder-drag/folder-drag'
 import FolderTreeNode from './FolderTreeNode.vue'
 import { buildFolderTree } from './tree'
+import { FOLDERS_LINK, navLinkLabel } from '../../app-shell/catalog'
 import { folderTreeIconHost, refreshFolderIcons } from './tree-icons'
 import type { FolderRow } from './types'
 
@@ -41,6 +43,7 @@ function paintIcons(): void {
 }
 
 onMounted(paintIcons)
+useFolderDragScroll(iconRoot)
 onUpdated(paintIcons)
 
 const tree = computed(() =>
@@ -93,7 +96,7 @@ function onCreate(event: MouseEvent): void {
     class="prks-folder-tree"
     :class="{ 'prks-folder-tree--detail-nav': variant === 'detail', 'prks-folder-tree--filtered': filtering }"
     role="tree"
-    :aria-label="variant === 'detail' ? t('folders.tree.hierarchy') : t('folders.library.title')"
+    :aria-label="variant === 'detail' ? t('folders.tree.hierarchy') : navLinkLabel(FOLDERS_LINK)"
     @keydown="onKeydown"
     @focusin="onFocusin"
   >

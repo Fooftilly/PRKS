@@ -4,7 +4,6 @@
   "names": "Aliases: {{names}}",
   "noMatches": "No matches with aliases. Turn off Aliases to see all matching names.",
   "editFor": "Edit {{name}}",
-  "canonical": "Canonical name: {{name}}",
   "none": "No aliases yet.",
   "remove": "Remove alias",
   "new": "New alias",

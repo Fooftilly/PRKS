@@ -11,7 +11,7 @@ function setup() {
   document.body.innerHTML = '<div id="work-modal"></div>'
   const wrapper = mount(NewFileSource, {
     attachTo: '#work-modal',
-    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn() },
+    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onIdentifierGone: vi.fn() },
     global: { provide: { [NEW_FILE_STATE]: state } },
   })
   unmount = () => wrapper.unmount()
@@ -30,17 +30,17 @@ describe('New File source', () => {
     const group = wrapper.get('[role="radiogroup"]')
     const radios = () => group.findAll('[role="radio"]').map(radio =>
       [radio.attributes('data-kind'), radio.attributes('aria-checked'), radio.attributes('tabindex')])
-    expect(radios()).toEqual([['pdf', 'true', '0'], ['video', 'false', '-1']])
+    expect(radios()).toEqual([['pdf', 'true', '0'], ['video', 'false', '-1'], ['reference', 'false', '-1']])
     for (const [key, kind] of [
-      ['ArrowRight', 'video'], ['ArrowRight', 'pdf'], ['ArrowLeft', 'video'], ['ArrowLeft', 'pdf'],
-      ['ArrowDown', 'video'], ['ArrowUp', 'pdf'], ['End', 'video'], ['Home', 'pdf'], ['End', 'video'],
+      ['ArrowRight', 'video'], ['ArrowRight', 'reference'], ['ArrowRight', 'pdf'], ['ArrowLeft', 'reference'], ['ArrowLeft', 'video'], ['ArrowLeft', 'pdf'],
+      ['ArrowDown', 'video'], ['ArrowUp', 'pdf'], ['End', 'reference'], ['Home', 'pdf'], ['End', 'reference'],
     ]) {
       await group.trigger('keydown', { key })
       await nextTick()
       expect(state.kind.value, key).toBe(kind)
       expect(document.activeElement?.getAttribute('data-kind'), key).toBe(kind)
     }
-    expect(radios()).toEqual([['pdf', 'false', '-1'], ['video', 'true', '0']])
+    expect(radios()).toEqual([['pdf', 'false', '-1'], ['video', 'false', '-1'], ['reference', 'true', '0']])
   })
 
   it.each([

@@ -2,8 +2,11 @@
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { ref } from 'vue'
+import HighlightMeanings from './HighlightMeanings.vue'
 import NoteTemplateSettings from '../note-templates/NoteTemplateSettings.vue'
 import SettingsSwitch from './SettingsSwitch.vue'
+
+withDefaults(defineProps<{ owns?: boolean }>(), { owns: true })
 
 const forceMobile = ref(window.prksGetForceMobileEnabled?.() ?? false)
 const notesBeside = ref(window.prksGetMobileWorkNotesRightEnabled?.() ?? false)
@@ -60,5 +63,6 @@ function toggleRememberPage(): void {
     described-by="prks-hint-pdf-remember-page"
     @click="toggleRememberPage"
   >{{ t('settings.reading.rememberPageHint') }}</SettingsSwitch>
+  <HighlightMeanings :owns="owns" />
   <NoteTemplateSettings />
 </template>

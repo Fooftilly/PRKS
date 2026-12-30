@@ -481,6 +481,15 @@ class ConcurrencyTests(OrganizationTestCase):
         # missed it, so it retries on 40001.
         self.merge_after_link(serializable=True)
 
+    def test_a_link_that_waits_for_an_alias_delete_does_not_index_the_alias(self) -> None:
+        tag, work = self.tag("Mind"), works_fixtures.add_work(self.db, self.ctx, self.storage, "W")
+        tag_commands.add_alias(self.db, self.ctx, tag, "Psyche")
+        deleted, _ = self.race(lambda scope: tags.delete_alias(scope, tag, "Psyche"),
+                               lambda: tag_commands.tag_work(self.db, self.ctx, work, tag))
+        self.assertTrue(deleted)
+        self.assertEqual(self.sql("SELECT details_norm FROM derived.work_search WHERE work_id = %s", (work,)),
+                         [{"details_norm": "mind"}])
+
     def test_a_merge_reruns_on_the_key_after_a_read_committed_link(self) -> None:
         # No PRKS command adds a link READ COMMITTED; if one did, the link's
         # key would refuse the source's delete and the merge would run again.
@@ -572,9 +581,12 @@ class AnswerTests(AnswerAssertions, OrganizationTestCase):
         self.answer(library_query(self.db, self.ctx, lambda scope: tags.resolve_label(scope, "MORALS")), "<T Ethics>")
         self.assertIsNone(library_query(self.db, self.ctx, lambda scope: tags.resolve_label(scope, "nothing")))
         catalog = tag_commands.all_tags(db, ctx)
+        unedited = {"color": 0, "name": 0}
         self.answer(catalog, [
-            {"aliases": ["Morals"], "color": "#6d6cf7", "created_at": "<s>", "id": "<T Ethics>", "name": "Ethics"},
-            {"aliases": [], "color": "#6d6cf7", "created_at": "<s>", "id": "<T Logic>", "name": "Logic"}])
+            {"aliases": ["Morals"], "color": "#6d6cf7", "created_at": "<s>", "field_revisions": unedited,
+             "id": "<T Ethics>", "name": "Ethics"},
+            {"aliases": [], "color": "#6d6cf7", "created_at": "<s>", "field_revisions": unedited,
+             "id": "<T Logic>", "name": "Logic"}])
         before = etag_for_representation("tags", catalog)
         self.assertRegex(before, r'^W/"prks-tags-2-[0-9a-f]+"$')
         self.assertIs(tag_commands.delete_alias(db, ctx, ethics, "MORALS"), True)
@@ -605,8 +617,9 @@ class AnswerTests(AnswerAssertions, OrganizationTestCase):
         self.answer(library_query(self.db, self.ctx, lambda scope: links.tags_of(scope, links.FOLDER, folder)), [row])
         self.answer(require(work_commands.detail(self.db, self.ctx, work))["tags"], [row])
         self.answer(tag_commands.usage(db, ctx), [
-            {**row, "aliases": [], "folder_count": 1, "work_count": 1},
-            {**row, "id": "<T Logic>", "name": "Logic", "aliases": [], "folder_count": 0, "work_count": 0}])
+            {**row, "aliases": [], "field_revisions": {"color": 0, "name": 0}, "folder_count": 1, "work_count": 1},
+            {**row, "id": "<T Logic>", "name": "Logic", "aliases": [], "field_revisions": {"color": 0, "name": 0},
+             "folder_count": 0, "work_count": 0}])
         self.assertIsNone(tag_commands.work_options(db, ctx, "W-" + "0" * 32))
 
     def test_delete(self) -> None:
@@ -654,6 +667,6 @@ class AnswerTests(AnswerAssertions, OrganizationTestCase):
         self.answer(tag_commands.folder_options(db, ctx, folder),
                     {"assigned": assigned, "folder_id": "<F F>", "known_absent": {}})
         row = {"aliases": ["Moral philosophy", "Morals"], "color": "#6d6cf7", "created_at": "<s>",
-               "id": "<T Ethics>", "name": "Ethics"}
+               "field_revisions": {"color": 0, "name": 0}, "id": "<T Ethics>", "name": "Ethics"}
         self.answer(tag_commands.all_tags(db, ctx), [row])
         self.answer(tag_commands.usage(db, ctx), [{**row, "folder_count": 1, "work_count": 2}])

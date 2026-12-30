@@ -117,6 +117,7 @@
         'DELETE_FOLDER',
         'SET_WORK_FOLDER',
         'CREATE_TAG',
+        'SET_TAG_FIELD',
         'DELETE_TAG',
         'MERGE_TAG',
         'CREATE_WORK',
@@ -200,6 +201,7 @@
         author_text: 64 * 1024,
         title: 64 * 1024,
         source_url: 64 * 1024,
+        my_summary: 64 * 1024,
     });
     const MAX_ABSTRACT_VALUE_BYTES = WORK_FIELD_VALUE_BYTES.abstract;
     /* Mirrors `backend/domain/works/source_rules.MAX_SOURCE_URL_UTF8_BYTES`. Deliberately
@@ -460,6 +462,10 @@
         SET_CONCEPT_PARENTS: ['PARENT_NOT_FOUND', 'CONCEPT_CYCLE'],
         SET_PERSON_GROUP_FIELD: ['NAME_TAKEN'],
         SET_NOTE_FIELD: ['REVISION_CONFLICT', 'FUTURE_REVISION'],
+        /* The Tags page has no form that resolves a conflict: the name or
+         * colour of the server stays, and the user can choose again. */
+        SET_TAG_FIELD: ['NAME_TAKEN', 'REVISION_CONFLICT', 'FUTURE_REVISION', 'TAG_DELETED', 'TAG_MERGED',
+            'ENTITY_NOT_FOUND'],
     });
     /* The other fields of these keep their refused change for review. */
     /** @type {Readonly<Record<string, string>>} */
@@ -1173,6 +1179,11 @@
     const textRule = (max, plain) => Object.freeze({ max, unit: 'chars', read: 'raw', required: false, plain });
     /** @type {(max: number) => PrksFieldRule} */
     const lineRule = max => Object.freeze({ max, unit: 'chars', read: 'words', required: false, plain: true });
+    /** What a new Work without a file names beside the fields every new Work has. */
+    const WORK_REFERENCE_FIELDS = Object.freeze([
+        'publisher', 'location', 'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi',
+    ]);
+
     /** @type {Readonly<Record<string, Readonly<Record<string, PrksFieldRule>>>>} */
     const FIELD_LIMITS = Object.freeze({
         folder: { title: bytesRule(200), description: bytesRule(4000), private_notes: bytesRule(4000) },
@@ -1196,6 +1207,8 @@
             title: bytesRule(64 * 1024), abstract: bytesRule(1024 * 1024), author_text: bytesRule(64 * 1024),
             year: charsRule(50), published_date: charsRule(40), thumb_url: rawBytesRule(2048),
             credit_name: rawBytesRule(500), private_notes: bytesRule(64 * 1024),
+            publisher: charsRule(500), location: charsRule(500), edition: charsRule(200), journal: charsRule(500),
+            volume: charsRule(100), issue: charsRule(100), pages: charsRule(200), isbn: charsRule(100), doi: charsRule(500),
         },
     });
     /** @type {Readonly<Record<string, string>>} */
@@ -1203,7 +1216,7 @@
         CREATE_FOLDER: 'folder', SET_FOLDER_FIELD: 'folder',
         CREATE_PLAYLIST: 'playlist', SET_PLAYLIST_FIELD: 'playlist',
         CREATE_PERSON_GROUP: 'group', SET_PERSON_GROUP_FIELD: 'group',
-        CREATE_TAG: 'tag',
+        CREATE_TAG: 'tag', SET_TAG_FIELD: 'tag',
         CREATE_CONCEPT: 'concept', SET_CONCEPT_IDENTITY: 'concept', SET_CONCEPT_FIELD: 'concept-field',
         CREATE_POSITION: 'position', SET_POSITION_FIELD: 'position',
         CREATE_ARGUMENT: 'argument', SET_ARGUMENT_FIELD: 'argument',
@@ -3199,6 +3212,67 @@
         }
 
         /**
+         * The name or the colour of one Tag, coalescing to one unsent edit.
+         *
+         * `observed` is the acknowledged value and its revision, as the
+         * catalogue holds them, with the edit it showed in their place
+         * (`pendingOp`) and the last one the same pane made (`ownOp`). When one of
+         * these two was acknowledged since, its revision counts. An
+         * acknowledgement of any other edit does not: the user never saw that
+         * edit, so the server must refuse to replace it.
+         * @param {unknown} tagId
+         * @param {string} field
+         * @param {string} value
+         * @param {{value: string, revision: number, pendingOp?: string, ownOp?: string}} observed
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
+        function setTagField(tagId, field, value, observed) {
+            if (!isNonBlankString(tagId) || (field !== 'name' && field !== 'color') ||
+                typeof value !== 'string' || !isPlainObject(observed) || typeof observed.value !== 'string' ||
+                !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid tag edit.'));
+            }
+            const desired = value.trim();
+            return runIntent(
+                async (request, setResult) => {
+                    const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    assertTagIsNotBeingDeleted(rows, tagId, 'changed');
+                    assertTagIsNotBeingMerged(rows, tagId, 'changed');
+                    const createOp = tagCreationDependency(rows, tagId, 'it cannot be changed');
+                    const seen = (/** @type {PrksSyncOperation | PrksRetiredFieldAck} */ r) =>
+                        r.op_id === observed.pendingOp || r.op_id === observed.ownOp;
+                    const fieldRows = rows.filter(r => r && r.operation === 'SET_TAG_FIELD' &&
+                        r.entity_id === tagId && r.payload.field === field);
+                    const existing = fieldRows.find(r => r.status !== STATUS_ACKNOWLEDGED && !refusedEdit(r));
+                    if (existing) {
+                        if (existing.payload.value === desired) { setResult(existing); return; }
+                        if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
+                            throw localStoreError('scope_busy', 'This change is still being saved.');
+                        }
+                        if (!seen(existing)) {
+                            throw localStoreError('pending_elsewhere',
+                                'Another tab on this device has an unsent change to this field.');
+                        }
+                        await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
+                    }
+                    await replaceRefusedEdits(request, rows, fieldRows.filter(refusedEdit));
+                    const retired = await retiredFieldAckIn(request, 'SET_TAG_FIELD', tagId, field);
+                    const acknowledged = Math.max(-1, ...fieldRows.map(r => r.status === STATUS_ACKNOWLEDGED &&
+                        seen(r) && typeof r.server_revision === 'number' ? r.server_revision : -1),
+                        retired && seen(retired) ? retired.server_revision : -1);
+                    /* A shown edit that is gone without its own answer was sent and replaced: only the server can say by what. */
+                    const replaced = !!observed.pendingOp && !existing && acknowledged < 0;
+                    if (!replaced && acknowledged <= observed.revision && desired === observed.value) { setResult(null); return; }
+                    setResult(await insertEnvelopeIn(request, {
+                        operation: 'SET_TAG_FIELD', entity_type: 'tag', entity_id: tagId,
+                        payload: { field: field, value: desired },
+                        base_revision: Math.max(acknowledged, observed.revision),
+                        depends_on: createOp ? [createOp.op_id] : [],
+                    }, null));
+                });
+        }
+
+        /**
          * Delete a Tag, cancelling the relationship intents it makes pointless.
          *
          * The same rule every other destruction uses: an unsynchronized
@@ -3224,7 +3298,9 @@
                     if (already) { setResult(already); return; }
                     const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_TAG');
-                    if (creation && neverSent(creation) && mine.every(neverSent)) {
+                    const pointless = (/** @type {PrksStoredOperation} */ r) => neverSent(r) || refusedEdit(r);
+                    if (mine.some(refusedEdit)) request.conflictsChanged();
+                    if (creation && neverSent(creation) && mine.every(pointless)) {
                         for (const row of mine) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         }
@@ -3233,7 +3309,7 @@
                     }
                     const waitFor = [];
                     for (const row of mine) {
-                        if (neverSent(row) && row.operation !== 'CREATE_TAG') {
+                        if (pointless(row) && row.operation !== 'CREATE_TAG') {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         } else {
                             waitFor.push(row.op_id);
@@ -3281,15 +3357,25 @@
                         throw localStoreError('entity_merged',
                             'This tag is already being merged into a different tag.');
                     }
-                    const naming = operationsNamingTag(rows, sourceTagId)
-                        .filter(r => !(r.operation === 'MERGE_TAG' && r.entity_id === sourceTagId));
-                    if (naming.length) {
+                    /* The merge drops the source's colour, so an edit of it
+                     * that the server never applied goes with it. A name stays:
+                     * the user saw it as the one that becomes an alias. */
+                    const ofSource = (/** @type {PrksStoredOperation} */ r) => r.operation === 'SET_TAG_FIELD' &&
+                        r.entity_id === sourceTagId;
+                    const dropped = (/** @type {PrksStoredOperation} */ r) => ofSource(r) &&
+                        (refusedEdit(r) || (r.payload.field === 'color' && r.status === STATUS_PENDING && !r.attempt_count));
+                    const naming = operationsNamingTag(rows, sourceTagId);
+                    const rename = naming.find(r => ofSource(r) && r.payload.field === 'name' && !dropped(r));
+                    if (!naming.every(r => dropped(r) || r === rename)) {
                         throw localStoreError('scope_busy',
                             'Finish syncing changes that still use this tag before merging it.');
                     }
+                    for (const row of naming.filter(dropped)) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                    if (naming.some(refusedEdit)) request.conflictsChanged();
                     setResult(await insertEnvelopeIn(request, {
                         operation: 'MERGE_TAG', entity_type: 'tag', entity_id: sourceTagId,
                         payload: { target_tag_id: targetTagId }, base_revision: null,
+                        depends_on: rename ? [rename.op_id] : [],
                     }, null));
                 });
         }
@@ -3451,9 +3537,12 @@
          * @param {{state: string | null, revision: number}} observed
          * @param {Readonly<Record<string, unknown>> | null} [localContext]
          * @param {unknown} [newPerson] the fields of a Person to create with the link, under `id`
+         * @param {string | null} [after] the operation that must be accepted first, while it is unsettled
+         * @param {boolean} [afterIsUndo] a refused undo leaves the queue like an accepted one: without a waiting
+         *     `after`, refuse with `prior_unknown`
          * @returns {Promise<PrksStoredOperation | null>}
          */
-        function saveWorkPersonRole(workId, link, observed, localContext, newPerson) {
+        function saveWorkPersonRole(workId, link, observed, localContext, newPerson, after, afterIsUndo) {
             const valid = link && typeof link === 'object' &&
                 isNonBlankString(link.person_id) && isNonBlankString(link.role_type) &&
                 (link.state === null || typeof link.state === 'string');
@@ -3466,6 +3555,7 @@
                 return Promise.reject(localStoreError('invalid_base', 'Invalid observed role state.'));
             }
             const desired = link.state;
+            const roleKey = JSON.stringify([workId, link.person_id, link.role_type]);
             const matches = (/** @type {PrksStoredOperation} */ row) => row.entity_type === 'work' && row.entity_id === workId &&
                 WORK_ROLE_OPERATIONS.indexOf(row.operation) !== -1 &&
                 row.payload.person_id === link.person_id &&
@@ -3488,6 +3578,10 @@
                         'This link has ' + rows.length + ' unsynchronized changes; ' +
                         'let them finish or resolve them before editing it again.');
                 }
+                const first = allRows.find(row => row.op_id === after && row.status !== STATUS_ACKNOWLEDGED);
+                if (after && afterIsUndo && !first) {
+                    throw localStoreError('prior_unknown', 'The change this one waits for has left the queue.');
+                }
                 const existing = rows[0];
                 if (existing) {
                     if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
@@ -3496,7 +3590,22 @@
                     if (workPersonRoleState(existing) === desired) { setResult(existing); return; }
                     await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                 }
-                if (desired === observed.state) { setResult(null); return; }
+                /* What waited for the rewritten intent waits for its successor, or for nothing. */
+                const follow = async (/** @type {string[]} */ next) => {
+                    for (const row of existing ? allRows : []) {
+                        if (!existing || (row.depends_on || []).indexOf(existing.op_id) === -1) continue;
+                        await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                            depends_on: row.depends_on.flatMap(id => id === existing.op_id ? next : [id]),
+                            // An Undo can bring the cancelled role back.
+                            ...(next.length ? {} : { waited_for_role: roleKey }),
+                        })));
+                    }
+                };
+                if (desired === observed.state) {
+                    await follow(first ? [first.op_id] : []);
+                    setResult(null);
+                    return;
+                }
                 /* ADD names a present state from absence; SET_CREDIT names a
                  * present state that was already present. Using ADD for both
                  * would make an operation called ADD silently edit an existing
@@ -3504,9 +3613,12 @@
                 const operation = desired === null ? 'REMOVE_WORK_PERSON_ROLE'
                     : (observed.state === null ? 'ADD_WORK_PERSON_ROLE'
                         : 'SET_WORK_PERSON_ROLE_CREDIT');
-                /** @type {{person_id: string, role_type: string, credit_name?: string | null}} */
+                /** @type {{person_id: string, role_type: string, credit_name?: string | null, order_index?: number}} */
                 const payload = { person_id: link.person_id, role_type: link.role_type };
                 if (operation !== 'REMOVE_WORK_PERSON_ROLE') payload.credit_name = desired;
+                // A credit edit of a link that waits to come back names no position.
+                const place = link.order_index ?? /** @type {{ order_index?: number } | undefined} */ (existing?.payload)?.order_index;
+                if (operation === 'ADD_WORK_PERSON_ROLE' && Number.isSafeInteger(place)) payload.order_index = place;
                 /* Searched over EVERY row, not the role-scoped ones.
                  *
                  * `rows` is filtered to this element's own three operation
@@ -3517,11 +3629,19 @@
                  * synchronized MUST wait for that creation. */
                 const createOp = personCreationDependency(allRows, link.person_id,
                     'they cannot be linked');
-                setResult(await insertEnvelopeIn(request, {
+                const inserted = await insertEnvelopeIn(request, {
                     operation, entity_type: 'work', entity_id: workId, payload,
                     base_revision: observed.revision,
-                    depends_on: createOp ? [createOp.op_id] : [],
-                }, localContext || null));
+                    depends_on: [createOp, first].flatMap(row => row ? [row.op_id] : []),
+                }, localContext || null);
+                await follow([inserted.op_id]);
+                for (const row of operation === 'ADD_WORK_PERSON_ROLE' ? allRows : []) {
+                    if (!neverSent(row) || /** @type {{ waited_for_role?: unknown }} */ (row).waited_for_role !== roleKey) continue;
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                        depends_on: (row.depends_on || []).concat(inserted.op_id), waited_for_role: undefined,
+                    })));
+                }
+                setResult(inserted);
             });
         }
 
@@ -4160,7 +4280,7 @@
         }
 
         /**
-         * Create a video Work under a client-minted `W-` id.
+         * The payload of a new video Work, or of one without a file (`source: null`).
          *
          * PDF / binary construction is refused here: that path stays on
          * `POST /api/works` until durable Blob storage exists. Source identity
@@ -4170,20 +4290,23 @@
         function canonicalWorkCreatePayload(input) {
             const src = isPlainObject(input) ? input : {};
             const sourceIn = isPlainObject(src.source) ? src.source : null;
-            if (!sourceIn || sourceIn.kind !== 'video' || typeof sourceIn.url !== 'string') {
+            const withoutFile = src.source === null;
+            if (!withoutFile && (!sourceIn || sourceIn.kind !== 'video' || typeof sourceIn.url !== 'string')) {
                 throw localStoreError('invalid_envelope', 'A video file needs a YouTube URL.');
             }
             let canonicalSource = null;
-            if (typeof root.prksCanonicalWorkSource === 'function') {
+            if (!sourceIn) {
+                /* no source to read */
+            } else if (typeof root.prksCanonicalWorkSource === 'function') {
                 const parsed = root.prksCanonicalWorkSource(sourceIn.url);
                 if (parsed && parsed.source_url) {
                     canonicalSource = { kind: 'video', url: parsed.source_url };
                 }
-            } else if (typeof root.prksIsValidYoutubeUrl === 'function' &&
+            } else if (typeof sourceIn.url === 'string' && typeof root.prksIsValidYoutubeUrl === 'function' &&
                 root.prksIsValidYoutubeUrl(sourceIn.url)) {
                 canonicalSource = { kind: 'video', url: String(sourceIn.url).trim() };
             }
-            if (!canonicalSource) {
+            if (!withoutFile && !canonicalSource) {
                 throw localStoreError('invalid_envelope', 'Enter a valid YouTube URL.');
             }
             const status = (src.status == null ? 'Not Started' : String(src.status)).trim() ||
@@ -4213,10 +4336,10 @@
                 });
             }
             const str = (/** @type {string} */ name) => (src[name] == null ? '' : String(src[name]));
-            return {
+            const payload = {
                 title: str('title'),
                 status: status,
-                doc_type: 'online',
+                doc_type: withoutFile ? str('doc_type') || 'article' : 'online',
                 abstract: str('abstract'),
                 author_text: str('author_text'),
                 year: str('year'),
@@ -4224,15 +4347,17 @@
                 urldate: str('urldate'),
                 private_notes: str('private_notes'),
                 thumb_url: str('thumb_url'),
-                source: { kind: 'video', url: canonicalSource.url || String(sourceIn.url).trim() },
+                source: canonicalSource,
                 folder_id: str('folder_id').trim(),
                 playlist_id: str('playlist_id').trim(),
                 roles: roles,
             };
+            if (!withoutFile) return payload;
+            return Object.assign(payload, Object.fromEntries(WORK_REFERENCE_FIELDS.map(name => [name, str(name)])));
         }
 
         /**
-         * Create a video Work under a client-minted `W-` id.
+         * Create a Work (a video, or one without a file) under a client-minted `W-` id.
          *
          * Optional `options.tags` is an array of `{id, name?}` specs. Selected
          * Tags become ordinary `ADD_WORK_TAG` ops in the SAME transaction as
@@ -4893,7 +5018,8 @@
             if (!isNonBlankString(noteId) || (field !== 'title' && field !== 'text') || typeof value !== 'string') {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid note save.'));
             }
-            if (!isPlainObject(observed) || typeof observed.value !== 'string' ||
+            /* A null value: the text of that revision is not known any more. */
+            if (!isPlainObject(observed) || (observed.value !== null && typeof observed.value !== 'string') ||
                 !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
                 return Promise.reject(localStoreError('invalid_base', 'Invalid observed note state.'));
             }
@@ -4905,7 +5031,7 @@
             }
             return runIntent(async (request, setResult) => {
                 const mine = operationsNamingNote(await request(STORE_OPERATIONS, s => s.getAll()), noteId);
-                if (mine.some(row => row.operation === 'DELETE_NOTE')) {
+                if (mine.some(row => row.operation === 'DELETE_NOTE' && row.status !== STATUS_CONFLICT)) {
                     throw localStoreError('entity_deleted', 'This note is being deleted, so it cannot be edited.');
                 }
                 const createOp = creationDependency(mine, 'CREATE_NOTE', 'note', noteId,
@@ -4921,7 +5047,7 @@
                     if (existing.payload.value === desired) { setResult(existing); return; }
                     await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                 }
-                if (desired === stored(observed.value)) { setResult(null); return; }
+                if (observed.value !== null && desired === stored(observed.value)) { setResult(null); return; }
                 setResult(await insertEnvelopeIn(request, {
                     operation: 'SET_NOTE_FIELD', entity_type: 'note', entity_id: noteId,
                     payload: { field, value: desired }, base_revision: observed.revision,
@@ -4932,6 +5058,8 @@
 
         /**
          * Delete a Note; one the server never heard of folds away with its Project links.
+         * Only the creation must succeed first. An edit that was sent must only be
+         * answered: the family's `readyToSend` waits for it.
          * @param {unknown} noteId
          * @param {unknown} [label]
          * @returns {Promise<PrksStoredOperation | null>}
@@ -4942,7 +5070,7 @@
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
                 const mine = operationsNamingNote(rows, noteId);
                 const already = mine.find(row => row.operation === 'DELETE_NOTE');
-                if (already) { setResult(already); return; }
+                if (already && already.status !== STATUS_CONFLICT) { setResult(already); return; }
                 const creation = mine.find(row => row.operation === 'CREATE_NOTE');
                 if (creation && mine.every(neverApplied)) {
                     await foldAwayWithLinks(request, rows, mine);
@@ -4951,12 +5079,13 @@
                 }
                 const waitFor = [];
                 for (const row of mine) {
-                    if (row.operation !== 'CREATE_NOTE' && row.status === STATUS_PENDING && !row.attempt_count) {
-                        await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                    } else {
+                    if (row.operation === 'CREATE_NOTE') {
                         waitFor.push(row.op_id);
+                    } else if (row === already || (row.status === STATUS_PENDING && !row.attempt_count)) {
+                        await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                     }
                 }
+                if (already) request.conflictsChanged();
                 setResult(await insertEnvelopeIn(request, {
                     operation: 'DELETE_NOTE', entity_type: 'note', entity_id: noteId, payload: {},
                     base_revision: null, depends_on: waitFor,
@@ -5791,6 +5920,32 @@
         }
 
         /**
+         * The links of one choice, in one transaction: a refusal of any queues none.
+         * @param {unknown} projectId
+         * @param {unknown} links `{link, context}` of each, as `createProjectLink` takes them
+         * @returns {Promise<PrksStoredOperation[]>} the new operations: a link that waits already is not among them
+         */
+        function createProjectLinks(projectId, links) {
+            /** @type {ReturnType<typeof projectLinkEnvelope>[]} */
+            let envelopes;
+            try {
+                if (!Array.isArray(links) || !links.length) throw localStoreError('invalid_envelope', 'Invalid link.');
+                envelopes = links.map(row => projectLinkEnvelope(projectId, row.link, row.context));
+            } catch (err) { return Promise.reject(err); }
+            return runIntent(async (request, setResult) => {
+                let rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const made = [];
+                for (const envelope of envelopes) {
+                    const row = await queueProjectLinkIn(request, rows, envelope);
+                    if (rows.indexOf(row) !== -1) continue;
+                    rows = rows.concat([row]);
+                    made.push(row);
+                }
+                setResult(made);
+            });
+        }
+
+        /**
          * The checked payload of a link and the context the page showed.
          * Throws `invalid_envelope` for a link the server would refuse.
          * @param {unknown} projectId
@@ -5902,9 +6057,10 @@
          * @param {unknown} projectId
          * @param {unknown} entityId
          * @param {unknown} [label]
+         * @param {number | null} [base] a link that has another revision stays
          * @returns {Promise<PrksStoredOperation | null>}
          */
-        function deleteProjectRecord(kind, projectId, entityId, label) {
+        function deleteProjectRecord(kind, projectId, entityId, label, base = null) {
             const spec = PROJECT_RECORDS[kind];
             if (!isNonBlankString(projectId) || !isNonBlankString(entityId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid ' + spec.noun + '.'));
@@ -5926,7 +6082,7 @@
                 }
                 setResult(await insertEnvelopeIn(request, {
                     operation: spec.remove, entity_type: spec.type, entity_id: recordId,
-                    payload: kind === 'project' ? {} : { project_id: projectId }, base_revision: null,
+                    payload: kind === 'project' ? {} : { project_id: projectId }, base_revision: base,
                 }, deleteContext(label)));
             });
         }
@@ -7793,8 +7949,15 @@
             return runIntent(async (request, setResult) => {
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
                 assertWorkIsNotBeingDeleted(rows, workId, 'edited');
-                const active = rows.filter(r => r.operation === operation &&
-                    r.entity_type === 'work' && r.entity_id === workId && r.status !== STATUS_ACKNOWLEDGED)
+                const own = rows.filter(r => r.operation === operation &&
+                    r.entity_type === 'work' && r.entity_id === workId);
+                /* The page hears an acknowledgement a moment after its row is written, and the row goes
+                 * then. In between, `observed` is the note before that save: the server would refuse it. */
+                if (!cancelOnly && own.some(r => r.status === STATUS_ACKNOWLEDGED &&
+                    Number(r.server_revision) > observed.revision)) {
+                    throw localStoreError('scope_busy', 'The last save of this note is not settled yet.');
+                }
+                const active = own.filter(r => r.status !== STATUS_ACKNOWLEDGED)
                     .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
                 if (active.length > 1) {
                     throw localStoreError('scope_busy', 'Note has ' + active.length + ' unsynchronized changes; let them finish.');
@@ -8538,6 +8701,7 @@
             operationOrder: operationOrder,
             enqueueOperation: enqueueOperation,
             createTag: createTag,
+            setTagField: setTagField,
             deleteTag: deleteTag,
             mergeTag: mergeTag,
             deleteWork: deleteWork,
@@ -8557,7 +8721,7 @@
             deletePosition: deletePosition,
             createNote, saveNoteField, deleteNote,
             createPassage, createPassageWithProjectLink, savePassageTitle, deletePassage,
-            createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink, moveProjectLink,
+            createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink, createProjectLinks, moveProjectLink,
             moveProjectLinks, settleLinkEditBase,
             deleteProjectRecord, renameProjectLink, noteProjectReadAbsent, projectFieldReading,
             createArgument: createArgument,

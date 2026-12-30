@@ -108,12 +108,14 @@ export function presentWorkResearchNotes(
     h(WorkResearchNotes, {
       opening,
       templates,
+      tabId,
       editorRegionId,
       freeNote: !ctx.getEntity?.('work'),
       currentEditor: () => {
         const session = ctx.getResource?.('workNotes') as { workId: string; editor: NoteEditor } | undefined
         return !ctx.destroyed && session?.workId === workId ? session.editor : null
       },
+      noteForDocument: () => (ctx.destroyed ? null : window.prksNoteForDocument?.(ctx) ?? null),
       recovery: researchNotesRecoveryView(ctx),
       onReviewRecovery: (opener: HTMLElement | null) => {
         openResearchNotesRecoveryReview(ctx, opener)

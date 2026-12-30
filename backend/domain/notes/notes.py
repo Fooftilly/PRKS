@@ -18,11 +18,11 @@ from typing import Any, LiteralString, Optional
 from backend.domain import field_revisions
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.notes import index, rules
+from backend.domain.objects import pasted_pictures
 from backend.domain.research import arguments, concepts
 from backend.domain.works import note_rules, revisions
 
 # The start of the text that a list shows below the title.
-EXCERPT_CHARS = 300
 
 _TIMES: LiteralString = """
 to_char(n.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
@@ -93,6 +93,7 @@ def _revision(scope: LibraryScope, note_id: str, field: str) -> int:
 def _hold_named(scope: LibraryScope, text: str) -> None:
     concepts.ensure_referenced(scope, text)
     arguments.share_referenced(scope, text)
+    pasted_pictures.keep_named(scope, text)
 
 
 def _insert(scope: LibraryScope, note_id: str, values: dict[str, str]) -> bool:
@@ -168,9 +169,9 @@ def delete(scope: LibraryScope, note_id: str) -> bool:
 def listing(scope: LibraryScope, query: str = "") -> list[dict[str, Any]]:
     """Every Note, the one changed last first; with ``query``, the Notes it finds, best first."""
     if query.strip():
-        rows = scope.execute(_SOME_SQL, {"ids": index.search(scope, query), "excerpt": EXCERPT_CHARS})
+        rows = scope.execute(_SOME_SQL, {"ids": index.search(scope, query), "excerpt": rules.EXCERPT_CHARS})
     else:
-        rows = scope.execute(_ALL_SQL, {"excerpt": EXCERPT_CHARS})
+        rows = scope.execute(_ALL_SQL, {"excerpt": rules.EXCERPT_CHARS})
     return [dict(row) for row in rows]
 
 
