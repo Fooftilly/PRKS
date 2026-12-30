@@ -21214,7 +21214,8 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
         self.assertEqual(response.status, 200)
         self.assertEqual(response.headers.get("cache-control"), "no-store")
         self.assertEqual(info.value.status, 200)
-        page.locator("#prks-api-docs h3.opblock-tag", has_text="annotations").wait_for()
+        # The page draws only the sections in view.
+        page.locator("#prks-api-docs h3.opblock-tag").first.wait_for()
         self.assertEqual(page.title(), "PRKS API reference")
         # Try it out is offered on reads only: a mutation needs the Library epoch header.
         read = page.locator("#prks-api-docs .opblock-get").first
