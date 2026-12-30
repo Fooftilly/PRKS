@@ -82,7 +82,7 @@ interface PrksClassicGlobals {
   /** Open pages of a Work show the Folder or Playlist it has now. */
   prksShowPendingWorkPlacement?: (workId: string, part: string) => void
   /** Open pages without an open form show what an undo restored. */
-  prksRepaintAfterUndo?: () => void
+  prksRepaintAfterUndo?: () => Promise<void> | void
   /** Open pages of a file take one field of it that a read of the server found. */
   prksShowWorkFieldValue?: (workId: string, field: string, value: string) => void
   prksCompareNames: (a: unknown, b: unknown) => number
@@ -187,6 +187,7 @@ interface PrksClassicGlobals {
     annotation_author?: string
     bibtex_export_fields?: Record<string, boolean>
     citation_style?: string
+    highlight_meanings?: import('./src/api/generated/openapi').HighlightMeaning[]
   }) => Promise<unknown>
   prksSetAnnotationAuthorCache?: (value: string) => void
   prksSetBibtexExportFieldsCache?: (value: Record<string, boolean>) => void
@@ -499,6 +500,15 @@ interface PrksClassicGlobals {
   /** The URL when a Work thumbnail may load from it, else ''. */
   prksSafeWorkThumbSrc?: (raw: string) => string
   prksWorkSelectionIsActive?: () => boolean
+  prksWorkspaceSplitFits?: () => boolean
+  prksWorkspaceNavigate?: (hash: string, options: { target: 'new-tab' | 'tile'; activate?: boolean; title?: string; onTab?: (tabId: string) => void }) => Promise<unknown>
+  prksWorkSelectionIsSupportedRoute?: (route: unknown) => boolean
+  prksWorkSelectionEnter?: () => void
+  prksWorkSelectionToggle?: (workId: string) => void
+  /** Opens the Folder or Tags sheet of Select mode for one file, which saves the choice itself. */
+  prksWorkSelectionOpenFileSheet?: (file: import('./src/features/work-menu/actions').FileSheet, kind: 'folder' | 'tags') => void
+  /** Deletes a file from a list, after a question. False: it stays. */
+  prksDeleteListedWork?: (work: object, card: HTMLElement) => Promise<boolean>
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void
@@ -533,6 +543,8 @@ interface PrksClassicGlobals {
     wake?: () => Promise<void>
     /** Replaces or removes a refused operation; a discard stales its cache first. */
     resolveConflict?: (op: unknown, choice: 'apply' | 'discard' | 'adopted') => Promise<void>
+    /** Resolves when nothing waits to be sent any more, or after `timeoutMs`. */
+    settled?: (timeoutMs: number) => Promise<void>
     /** Tells sync the queue changed. */
     changed?: () => void
   }
@@ -818,7 +830,7 @@ interface PrksClassicGlobals {
   jumpToPdfAnnotationFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
   openPdfAnnotationEditorFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
   parsePersonBirthDeathField?: (text: string) => string | null
-  patchWorkFolder?: (workId: string, folderId: string, still: () => boolean) => Promise<unknown>
+  patchWorkFolder?: (workId: string, folderId: string, still: () => boolean, title?: string) => Promise<unknown>
   personDisplayName?: unknown
   prksApplyOwnedWorkEntity?: unknown
   prksAutosizeTextarea?: (el: HTMLTextAreaElement) => void
@@ -891,7 +903,12 @@ interface PrksClassicGlobals {
   prksRefreshProcessingNavBadge?: () => Promise<void>
   prksMarkWorkBrowseDisplayChanged?: () => void
   prksMarkWorksBrowseChanged?: () => void
-  prksMountPdfPreview?: unknown
+  prksMountPdfPreview?: (
+    target: HTMLElement,
+    src: string,
+    title: string,
+    options?: { selectionUses?: { label: string; take: (text: string) => void }[] },
+  ) => Promise<{ destroy?: () => void } | null>
   /** Published by `components/works-pdf.js`: whether a PDF can be read, asked of the PDF engine. */
   prksInspectPdf?: (source: Blob | string) => Promise<'readable' | 'locked' | 'damaged'>
   prksNoteLibraryEpoch?: (response: Response) => void
@@ -935,6 +952,7 @@ interface PrksClassicGlobals {
   prksResearchNotesRecoveryRestore?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['restore']
   prksResearchNotesRecoveryView?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['view']
   prksResearchNotesTextForWork?: unknown
+  prksNoteForDocument?: (ctx: object) => import('./src/features/note-export/source').NoteSource | null
   prksResolvePersonGroupParent?: (
     parentId: string,
     parentName: string,
@@ -1010,10 +1028,17 @@ interface PrksClassicGlobals {
     text: string,
     captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture,
   ) => Promise<void> | void
+  savePdfAnnotationMeaning?: (
+    ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner,
+    meaning: import('./src/features/work/highlight-meanings').NamedMeaning | null,
+    captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture,
+  ) => Promise<void>
   setupWorkNotesCollapseToggle?: unknown
   setupWorkNotesSplitResize?: unknown
   syncPersonAliasesFromNames?: () => void
   toggleWorkMetaEdit?: unknown
+  /** The Work and the page (from 0, or NaN) of an annotation, unsent changes included. An empty answer: not known now. */
+  prksLocatePdfAnnotation?: (id: string) => Promise<{ workId?: string, pageIndex?: number, missing?: boolean }>
 }
 
 /**
@@ -1022,6 +1047,10 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** The highlight colors with their meanings, for the PDF reader (`features/work/highlight-meanings.ts`). */
+  prksHighlightMeanings?: import('./src/features/work/highlight-meanings').HighlightChoice
+  /** The browser storage names of the account's copy of them, for the sign-out. */
+  prksHighlightMeaningStoredNames?: (key: string) => { keys: string[] }
   /** Where this account stopped in each PDF (`src/features/work/reading-places.ts`). */
   prksReadingPlaces?: import('./src/features/work/reading-places').ReadingPlaces
   prksReadingPlaceStoredNames?: (key: string) => { prefixes: string[] }
@@ -1034,7 +1063,8 @@ interface PrksVueGlobals {
   prksCountNoteMentions?: (type: 'work' | 'person', id: string) => Promise<number | null>
   /** The links of the notes, or what they open, changed: what was read before is out of date. */
   prksNoteMentionsChanged?: () => void
-  prksExpectNotePlaceOfLink?: (link: HTMLElement, tabId?: string) => void
+  prksExpectPlaceOfLink?: (link: HTMLElement, tabId?: string | null, waits?: boolean) => void
+  prksTakeFoundInPdf?: (workId: string, tabId: string) => readonly string[] | null
   prksShowExpectedNotePlace?: (workId: string, tabId: string, editor: import('./src/features/work/note-find').NoteEditor, workspace: Element) => void
   /** Says what the user just changed and offers Undo. */
   /** Saves the status of a file at once, with Undo (`features/work/work-status.ts`). */
@@ -1077,7 +1107,7 @@ interface PrksVueGlobals {
   prksReadProjectTitle?: (projectId: string, signal?: AbortSignal) => Promise<string | null>
   prksProjectRecords?: import('./src/features/projects/records').ProjectRecords
   /** "Add to Project" in the reader: the capture and its link, after a choice of Project. */
-  prksAddPassageToProject?: (capture: import('./src/features/projects/add-passage').ReaderCapture, workTitle: string, shown?: () => boolean) => Promise<'linked' | 'cancelled' | 'none' | 'unavailable'>
+  prksAddPassageToProject?: (capture: import('./src/features/projects/add-to-project').ReaderCapture, workTitle: string, shown?: () => boolean) => Promise<'linked' | 'cancelled' | 'none' | 'unavailable'>
   /** Installed by the Vue Workspaces dialog (`features/workspaces/WorkspacesForm.vue`) for the palette. */
   prksOpenWorkspacesDialog?: () => void
   /** Installed by the Vue merge dialog (`features/work-merge/WorkMergeForm.vue`) for Work detail and the Processing duplicate warning. */
@@ -1092,6 +1122,8 @@ interface PrksVueGlobals {
   ) => void
   /** Page labels for the PDF reader, and its Page numbering editor. Owned by frontend-app (#446). */
   prksPageLabels?: import('./src/features/page-labels/session').PageLabelsBridge
+  /** The window "Download PDF", for Details and the PDF toolbar. */
+  prksOpenPdfDownload?: import('./src/features/pdf-download/opening').OpenPdfDownload
   prksSwitchNamedWorkspace?: (id: string) => Promise<unknown>
   prksCycleNamedWorkspace?: (direction: 1 | -1) => Promise<unknown>
   /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */

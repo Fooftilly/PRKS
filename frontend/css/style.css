@@ -422,7 +422,8 @@ body {
     [data-prks-role$="-edit-control"],
     [data-prks-role$="-create-control"],
     #prks-ribbon-create, .quick-new, .ribbon-shortcut,
-    [data-prks-action="work-details-mode"], .work-details-advanced, #prks-work-folder-edit-btn,
+    [data-prks-action="work-details-mode"], .work-details-advanced:not(:has(.download-pdf-btn)),
+    .work-details-advanced > :is(.merge-work-btn, .delete-work-btn), #prks-work-folder-edit-btn,
     .prks-folder-tree__empty-state .prks-btn--primary,
     .annotation-row__edit-comment, .annotation-row__delete,
     [data-prks-role="work-passage-region"], [data-prks-role="work-passage-move-links"],
@@ -446,8 +447,10 @@ body {
     #prks-playlist-edit-save, #prks-arg-form button[type="submit"], .prks-project-form button[type="submit"],
     .prks-work-passages__edit button[type="submit"],
     .editor-toolbar > button:is(.bold, .italic, .heading, .quote, .unordered-list, .ordered-list, .link, .image,
-        .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-notes-more,
-        .prks-task-list, .prks-outdent, .prks-indent)
+        .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument,
+        .prks-task-list, .prks-outdent, .prks-indent),
+    .work-notes-more-tools > button:not(.prks-notes-look, .prks-notes-export, .prks-notes-help, .fullscreen),
+    .prks-notes-more:not(:has(+ .work-notes-more-tools > button:is(.prks-notes-look, .prks-notes-export, .prks-notes-help, .fullscreen)))
 ) {
     display: none !important;
 }
@@ -1999,7 +2002,8 @@ body.prks-workspace-dragging * {
 .prks-tile__body:has(.prks-folder-library),
 .prks-tile__body:has(.prks-folder-detail),
 .prks-tile__body:has(.prks-group-library),
-.prks-tile__body:has(.prks-people-library) {
+.prks-tile__body:has(.prks-people-library),
+.prks-tile__body:has(.prks-processing-page--beside) {
     overflow: hidden;
 }
 
@@ -5783,15 +5787,27 @@ i.prks-icon[data-lucide="x"]::before {
 }
 
 /* A file uses the whole main column. So do the Graph and split view, which have their own rules. */
-#page-content:has(.document-view--work) {
+#page-content:has(.document-view--work, .prks-processing-page--beside) {
     max-width: none;
     width: 100%;
     margin-left: 0;
     margin-right: 0;
 }
 
+/* Files for Processing with the PDF beside the form fills the window. Without it the main column scrolls and the form's actions stay at its bottom edge. */
+.prks-tab-root > :has(> .prks-processing-page--beside) {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.prks-workspace-canvas--stacked .prks-tile__body:has(.prks-processing-page:not(.prks-processing-page--beside)) {
+    overflow: visible;
+}
+
 /* Work detail: fill main column height; PDF + resizable notes stack */
-#main-content:has(.prks-workspace-canvas--stacked .work-detail) {
+#main-content:has(.prks-workspace-canvas--stacked :is(.work-detail, .prks-processing-page--beside)) {
     display: flex;
     flex-direction: column;
     overflow: clip;
@@ -5799,24 +5815,24 @@ i.prks-icon[data-lucide="x"]::before {
     padding-bottom: 0;
 }
 
-#main-content:has(.prks-workspace-canvas--stacked .work-detail) .top-ribbon {
+#main-content:has(.prks-workspace-canvas--stacked :is(.work-detail, .prks-processing-page--beside)) .top-ribbon {
     flex-shrink: 0;
     margin-bottom: 0;
 }
 
-#main-content:has(.prks-workspace-canvas--stacked .work-detail) .prks-workspace-tabs-shell {
+#main-content:has(.prks-workspace-canvas--stacked :is(.work-detail, .prks-processing-page--beside)) .prks-workspace-tabs-shell {
     flex-shrink: 0;
     margin-bottom: 8px;
 }
 
-#main-content:has(.prks-workspace-canvas--stacked .work-detail) #page-content {
+#main-content:has(.prks-workspace-canvas--stacked :is(.work-detail, .prks-processing-page--beside)) #page-content {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
 }
 
-#page-content:has(.prks-workspace-canvas--stacked .work-detail) {
+#page-content:has(.prks-workspace-canvas--stacked :is(.work-detail, .prks-processing-page--beside)) {
     flex: 1;
     min-height: 0;
     display: flex;
@@ -6419,7 +6435,7 @@ i.prks-icon[data-lucide="x"]::before {
     background: none;
     font-size: var(--text-2xs);
 }
-.work-card__preview-btn.prks-icon-btn {
+:is(.work-card__preview-btn, .work-card__menu-btn).prks-icon-btn {
     position: absolute;
     inset-block-start: var(--space-sm);
     inset-inline-end: var(--space-sm);
@@ -6429,7 +6445,12 @@ i.prks-icon[data-lucide="x"]::before {
     opacity: 0;
 }
 
-.project-card--work-card:is(:hover, :focus-within) > .work-card__preview-btn {
+.project-card--work-card > .work-card__preview-btn.prks-icon-btn {
+    inset-inline-end: calc(var(--space-sm) + 28px + var(--space-xs));
+}
+
+.project-card--work-card:is(:hover, :focus-within) > :is(.work-card__preview-btn, .work-card__menu-btn),
+.work-card__menu-btn.prks-icon-btn[aria-expanded="true"] {
     opacity: 1;
 }
 
@@ -6439,6 +6460,15 @@ i.prks-icon[data-lucide="x"]::before {
     margin-block: auto;
 }
 
+.work-browse-collection--list .work-card__menu-btn.prks-icon-btn {
+    inset-block: 0;
+    margin-block: auto;
+}
+
+.work-browse-collection--list .work-card__link {
+    padding-inline-end: calc(28px + 2 * var(--space-sm));
+}
+
 /* A touch screen shows no hover state, so the button would take taps while it is invisible. */
 @media (hover: none) {
     .work-card__preview-btn.prks-icon-btn {
@@ -6446,7 +6476,26 @@ i.prks-icon[data-lucide="x"]::before {
     }
 }
 
-body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
+/* A long press opens the menu of the card, not the one of the link. */
+@media (hover: none) {
+    .work-card__menu-btn.prks-icon-btn {
+        opacity: 1;
+    }
+
+    .work-card__menu-btn.prks-icon-btn::after {
+        content: '';
+        position: absolute;
+        inset: -8px;
+    }
+
+    .project-card--work-card {
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+    }
+}
+
+body.prks-bulk-selection-active :is(.work-card__preview-btn, .work-card__menu-btn).prks-icon-btn,
 .work-card__link:has(.work-card__thumb--error) + .work-card__preview-btn.prks-icon-btn {
     display: none;
 }
@@ -9412,6 +9461,13 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .modal-body--scroll {
     min-height: 0;
     overflow-x: hidden;
+    overflow-y: auto;
+}
+/* One height for every search, so the rows and buttons do not move under the pointer. */
+.modal-body.link-records-body {
+    display: flex;
+    flex: 0 1 36rem;
+    min-height: 0;
     overflow-y: auto;
 }
 .modal-footer {

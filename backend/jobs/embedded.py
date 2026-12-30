@@ -52,6 +52,7 @@ from backend.db.migrate import SCHEMA_DIR
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.objects import jobs as object_jobs
 from backend.domain.page_labels import materialize as page_labels
+from backend.domain.processing import facts as processing_facts
 from backend.domain.search import rebuild as search_rebuild
 from backend.domain.search import text as search_text
 from backend.jobs.diagnostics import queue_depth
@@ -125,6 +126,7 @@ class EmbeddedWorker:
             search_text.attach(self.registry, maintenance.storage)
             search_rebuild.attach(self.registry, maintenance.storage)
             page_labels.attach(self.registry, maintenance.storage)
+            processing_facts.attach(self.registry, maintenance.storage)
             backup_jobs.attach(self.registry, maintenance.storage, root)
 
     def start(self) -> None:

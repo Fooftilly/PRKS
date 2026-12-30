@@ -2803,6 +2803,24 @@ a legal Concept is. Note auto-creation reuses the database primitive, never the
 operation handler: resolve-then-construct stays a higher-level workflow inside
 the caller's note-save transaction.
 
+## Notes
+
+| Operation | Shape | Conflict unit | Base revision |
+| --- | --- | --- | --- |
+| `CREATE_NOTE` | construction | the note | none |
+| `SET_NOTE_FIELD` | scalar mutation | one field | `note-field/[note, field]` |
+| `DELETE_NOTE` | destruction | the identity | none |
+
+The fields are `title` and `text`. Nothing joins them: a title has no
+uniqueness rule, so a change of the title never conflicts with a change of the
+text. `CREATE_NOTE` mints an `N-` id with 128 random bits, so a new note can be
+linked to a Project before the server knows it.
+
+A free note has no HTTP write route. Every change goes through the outbox.
+
+`DELETE_NOTE` depends only on the creation of its note. An edit that was already
+sent must be answered first, but a refused edit does not hold the deletion.
+
 ## Positions (3I)
 
 Three shapes, and deliberately the smallest domain yet.

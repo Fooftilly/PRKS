@@ -542,6 +542,7 @@ if (typeof document !== 'undefined' && !window.__prksWorkCardKeyNavBound) {
             '';
         if (!hash) return;
         e.preventDefault();
+        window.prksExpectPlaceOfLink?.(card);
         if (typeof window.prksNavigate === 'function') window.prksNavigate(hash);
     });
 }

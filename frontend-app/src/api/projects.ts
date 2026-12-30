@@ -19,7 +19,7 @@ export const PROJECT_STATES = ['active', 'paused', 'completed', 'archived'] as c
 export const QUESTION_KINDS = ['question', 'open_problem'] as const
 export const QUESTION_STATES = ['open', 'partly_answered', 'resolved', 'deferred'] as const
 export const LINK_ROLES = ['related', 'supports', 'contrary', 'answer'] as const
-export const LINK_TARGET_TYPES = ['work', 'person', 'concept', 'position', 'argument', 'question', 'passage'] as const
+export const LINK_TARGET_TYPES = ['work', 'person', 'concept', 'position', 'argument', 'question', 'passage', 'note'] as const
 
 export type ProjectState = (typeof PROJECT_STATES)[number]
 export type QuestionKind = (typeof QUESTION_KINDS)[number]

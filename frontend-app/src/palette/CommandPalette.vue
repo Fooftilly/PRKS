@@ -245,6 +245,7 @@ watch(
               role="option"
               :aria-label="row.shortLabel ? row.label : undefined"
               :aria-selected="row.index === view.activeIndex ? 'true' : 'false'"
+              @mousedown.prevent
               @click="onOptionClick(row.index, $event)"
             >
               <span class="prks-command-palette__option-icon" v-html="iconHtml(row.icon)"></span>

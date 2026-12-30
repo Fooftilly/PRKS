@@ -329,7 +329,8 @@ class IsolationTests(SearchQueryTestCase):
         for number, context in enumerate(contexts):
             for label in ("univ press", f"oxford {number}"):
                 with self.subTest(library=number, label=label):
-                    found = library_query(self.db, context, lambda scope: queries.publisher_work_ids(scope, label))
+                    found = library_query(
+                        self.db, context, lambda scope, label=label: queries.publisher_work_ids(scope, label))
                     self.assertEqual(found, [works[number][number]])
 
     def test_a_query_at_the_limits_finds_only_its_own_library(self) -> None:
@@ -473,6 +474,6 @@ class AnswerTests(AnswerAssertions, SearchQueryTestCase):
         self.work("By publisher", publisher="Orbis Press")
         self.work("Nothing")
         self.assertEqual(self.listed(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.any_rows(scope, "orbis"))),
-                         ["<W Orbis>", "<W By author>", "<W By publisher>"])
+                         ["<W Orbis>", "<W By publisher>", "<W By author>"])
         self.assertEqual(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.any_rows(scope, " ")), [])
 

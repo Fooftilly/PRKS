@@ -158,9 +158,11 @@ export interface MessageParams {
   'bulk.clear': never
   'bulk.clearSelection': never
   'bulk.confirm.addTags': { files: string | number; tags: string | number }
+  'bulk.confirm.chooseFileTags': never
   'bulk.confirm.chooseFolder': never
   'bulk.confirm.chooseStatus': never
   'bulk.confirm.chooseTags': never
+  'bulk.confirm.fileTags': { count: number }
   'bulk.confirm.foldersUnavailable': never
   'bulk.confirm.move': { files: string | number; folder: string | number }
   'bulk.confirm.moveSelected': { files: string | number }
@@ -267,6 +269,7 @@ export interface MessageParams {
   'common.fileSize.petabytes': { size: string | number }
   'common.fileSize.terabytes': { size: string | number }
   'common.filterAll': never
+  'common.fromPdf': never
   'common.kind.concept': never
   'common.kind.position': never
   'common.mergeReview.change': never
@@ -464,6 +467,7 @@ export interface MessageParams {
   'createForms.newFile.docType': never
   'createForms.newFile.docTypeDefault': never
   'createForms.newFile.doi': never
+  'createForms.newFile.doiInPdf': { doi: string | number }
   'createForms.newFile.edition': never
   'createForms.newFile.editionPlaceholder': never
   'createForms.newFile.error.badDate': never
@@ -535,6 +539,7 @@ export interface MessageParams {
   'createForms.people.placeholder': never
   'createForms.people.remove': { name: string | number; role: string | number }
   'createForms.people.roleFor': { name: string | number }
+  'createForms.people.severalNamed': { names: string | number }
   'createForms.person.about': never
   'createForms.person.aliases': never
   'createForms.person.aliasesPlaceholder': never
@@ -616,7 +621,9 @@ export interface MessageParams {
   'createForms.source.heading': never
   'createForms.source.pdf': never
   'createForms.source.preview': never
+  'createForms.source.protected': never
   'createForms.source.type': never
+  'createForms.source.unreadable': never
   'createForms.source.videoModeNotice': never
   'createForms.source.youtube': never
   'createForms.source.youtubeHint': never
@@ -1158,6 +1165,51 @@ export interface MessageParams {
   'graph.verdict.opposes': never
   'graph.verdict.qualifies': never
   'graph.verdict.supports': never
+  'highlights.color.blue': never
+  'highlights.color.gray': never
+  'highlights.color.green': never
+  'highlights.color.lime': never
+  'highlights.color.orange': never
+  'highlights.color.pink': never
+  'highlights.color.purple': never
+  'highlights.color.red': never
+  'highlights.color.teal': never
+  'highlights.color.yellow': never
+  'highlights.filter': never
+  'highlights.filterOption': { count: string | number; name: string | number }
+  'highlights.icon.bookmark': never
+  'highlights.icon.check': never
+  'highlights.icon.comment': never
+  'highlights.icon.cross': never
+  'highlights.icon.flag': never
+  'highlights.icon.lightbulb': never
+  'highlights.icon.lines': never
+  'highlights.icon.link': never
+  'highlights.icon.question': never
+  'highlights.icon.quote': never
+  'highlights.icon.star': never
+  'highlights.icon.warning': never
+  'highlights.legend': never
+  'highlights.none': never
+  'highlights.settings.add': never
+  'highlights.settings.color': never
+  'highlights.settings.colorInUse': { color: string | number }
+  'highlights.settings.failed': never
+  'highlights.settings.heading': never
+  'highlights.settings.hint': never
+  'highlights.settings.icon': never
+  'highlights.settings.look': { name: string | number }
+  'highlights.settings.name': { color: string | number }
+  'highlights.settings.needsName': never
+  'highlights.settings.remove': { name: string | number }
+  'highlights.settings.removed': { name: string | number }
+  'highlights.settings.saved': never
+  'highlights.settings.unnamed': never
+  'highlights.settings.unread': never
+  'highlights.standard.claim': never
+  'highlights.standard.definition': never
+  'highlights.standard.evidence': never
+  'highlights.standard.question': never
   'libraryRole.emptyGraph': never
   'libraryRole.emptyLibrary': never
   'libraryRole.held.askLede': never
@@ -1496,6 +1548,27 @@ export interface MessageParams {
   'passages.untitled': { quote: string | number }
   'passages.waiting': never
   'passages.wholeQuote': never
+  'pdfDownload.abstractSet': never
+  'pdfDownload.authors': never
+  'pdfDownload.behind': never
+  'pdfDownload.date': never
+  'pdfDownload.download': never
+  'pdfDownload.intro': never
+  'pdfDownload.keeps': never
+  'pdfDownload.making': never
+  'pdfDownload.offline': never
+  'pdfDownload.open': never
+  'pdfDownload.openTitle': never
+  'pdfDownload.original': never
+  'pdfDownload.originalOffer': never
+  'pdfDownload.private': never
+  'pdfDownload.protected': never
+  'pdfDownload.reading': never
+  'pdfDownload.signed': never
+  'pdfDownload.tags': never
+  'pdfDownload.title': never
+  'pdfDownload.unreadable': never
+  'pdfDownload.without': never
   'pdfViewer.backKeys': never
   'pdfViewer.backToPage': { page: string | number }
   'pdfViewer.blankPage': never
@@ -1503,6 +1576,8 @@ export interface MessageParams {
   'pdfViewer.copyHint': never
   'pdfViewer.drawRegion': never
   'pdfViewer.highlight': never
+  'pdfViewer.highlightAs': { meaning: string | number }
+  'pdfViewer.meanings': never
   'pdfViewer.nextPage': never
   'pdfViewer.noRoomForTwo': never
   'pdfViewer.onePage': never
@@ -1879,15 +1954,16 @@ export interface MessageParams {
   'positions.index.search': never
   'positions.index.unavailable': never
   'processing.card.author': never
+  'processing.card.authorTaken': { text: string | number }
   'processing.card.clearFolder': never
+  'processing.card.detailsTab': never
   'processing.card.findFolder': never
   'processing.card.folder': never
-  'processing.card.hidePreview': never
-  'processing.card.meta': { date: string | number; size: string | number }
   'processing.card.moreTypes': never
   'processing.card.noFolder': never
   'processing.card.notSet': never
-  'processing.card.preview': never
+  'processing.card.pages': { count: number }
+  'processing.card.pdfTab': never
   'processing.card.previewFailed': never
   'processing.card.previewOf': { file: string | number }
   'processing.card.reuseFolder': { name: string | number }
@@ -1896,9 +1972,13 @@ export interface MessageParams {
   'processing.card.saving': never
   'processing.card.select': { file: string | number }
   'processing.card.titleFallback': { title: string | number }
+  'processing.card.titleTaken': { text: string | number }
   'processing.card.type': never
   'processing.card.unknownFolder': never
   'processing.card.unsaved': never
+  'processing.card.uploaded': { date: string | number }
+  'processing.card.useAsAuthor': never
+  'processing.card.useAsTitle': never
   'processing.card.viewerMissing': never
   'processing.citation.aWork': never
   'processing.citation.choose': { bib: string | number; ris: string | number }
@@ -1991,11 +2071,19 @@ export interface MessageParams {
   'processing.queue.uploadFailed': never
   'processing.queue.uploadingFile': { file: string | number }
   'processing.queueLabel': never
+  'processing.row.importedMany': { count: string | number }
+  'processing.row.look': never
+  'processing.row.open': never
+  'processing.row.openWork': { work: string | number }
+  'processing.row.protected': never
+  'processing.row.scan': never
+  'processing.row.unreadable': never
   'processing.saveAndImport': never
   'progress.empty': never
   'progress.files': { count: number }
   'progress.filter': never
   'projects.addPassage.pick': never
+  'projects.addWork.pick': never
   'projects.choosePassage': never
   'projects.chooseQuestion': never
   'projects.detail.addOpenProblem': never
@@ -2063,20 +2151,28 @@ export interface MessageParams {
   'projects.leaveMessage': never
   'projects.link.addContrary': never
   'projects.link.addSupporting': never
+  'projects.link.chosen': { count: number }
+  'projects.link.chosenRecords': never
   'projects.link.inProject': { project: string | number }
+  'projects.link.linkCount': { count: number }
   'projects.link.linkRecord': never
+  'projects.link.linkRecords': never
+  'projects.link.linked': never
   'projects.link.locator': never
   'projects.link.locatorHelp': never
+  'projects.link.noPassages': never
+  'projects.link.notLinked': { reason: string | number; record: string | number }
   'projects.link.note': never
   'projects.link.noteHelp': never
+  'projects.link.passagesOf': { record: string | number }
   'projects.link.pickAnswer': never
   'projects.link.pickContrary': never
   'projects.link.pickRelated': never
   'projects.link.pickSupporting': never
+  'projects.link.records': never
   'projects.link.remove': never
   'projects.link.role': never
-  'projects.link.wholeWork': never
-  'projects.linkPassage': never
+  'projects.link.searchPassages': never
   'projects.noChoices': never
   'projects.question.addSubquestion': never
   'projects.question.answers': never
@@ -2140,6 +2236,7 @@ export interface MessageParams {
   'projects.stranded.title': never
   'projects.target.argument': never
   'projects.target.concept': never
+  'projects.target.note': never
   'projects.target.passage': never
   'projects.target.person': never
   'projects.target.position': never
@@ -2297,6 +2394,29 @@ export interface MessageParams {
   'search.author': never
   'search.authorLabel': never
   'search.authorPlaceholder': never
+  'search.bang.about.author': never
+  'search.bang.about.journal': never
+  'search.bang.about.notes': never
+  'search.bang.about.pdf': never
+  'search.bang.about.status': never
+  'search.bang.about.tag': never
+  'search.bang.about.type': never
+  'search.bang.about.year': never
+  'search.bang.hint.noWords': { bang: string | number }
+  'search.bang.hint.status': { value: string | number }
+  'search.bang.hint.type': { value: string | number }
+  'search.bang.hint.unknown': { bang: string | number }
+  'search.bang.hint.year': { value: string | number }
+  'search.bang.keys': never
+  'search.bang.label.author': never
+  'search.bang.label.journal': never
+  'search.bang.label.notes': never
+  'search.bang.label.pdf': never
+  'search.bang.label.status': never
+  'search.bang.label.tag': never
+  'search.bang.label.type': never
+  'search.bang.label.year': never
+  'search.bang.list': never
   'search.clearAll': never
   'search.failed': never
   'search.folders': never
@@ -2304,6 +2424,18 @@ export interface MessageParams {
   'search.fromViewDeleted': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
+  'search.match.abstract': never
+  'search.match.alias': { alias: string | number; name: string | number }
+  'search.match.doi': never
+  'search.match.isbn': never
+  'search.match.journal': never
+  'search.match.location': never
+  'search.match.notes': never
+  'search.match.pdf': never
+  'search.match.publisher': never
+  'search.match.subtitle': never
+  'search.match.tag': never
+  'search.match.year': never
   'search.noMatch.all': never
   'search.noMatch.heading': { query: string | number }
   'search.noMatch.message': never
@@ -2457,6 +2589,7 @@ export interface MessageParams {
   'settings.bringBack.count.argument': { count: number }
   'settings.bringBack.count.concept': { count: number }
   'settings.bringBack.count.folder': { count: number }
+  'settings.bringBack.count.note': { count: number }
   'settings.bringBack.count.person': { count: number }
   'settings.bringBack.count.personGroup': { count: number }
   'settings.bringBack.count.playlist': { count: number }
@@ -2471,6 +2604,7 @@ export interface MessageParams {
   'settings.bringBack.kind.argument': never
   'settings.bringBack.kind.concept': never
   'settings.bringBack.kind.folder': never
+  'settings.bringBack.kind.note': never
   'settings.bringBack.kind.person': never
   'settings.bringBack.kind.personGroup': never
   'settings.bringBack.kind.playlist': never
@@ -3066,6 +3200,7 @@ export interface MessageParams {
   'shortcuts.action.dividerLimit': never
   'shortcuts.action.dividerReset': never
   'shortcuts.action.escape': never
+  'shortcuts.action.fileMenu': never
   'shortcuts.action.filter': never
   'shortcuts.action.find': never
   'shortcuts.action.findNotes': never
@@ -3087,6 +3222,7 @@ export interface MessageParams {
   'shortcuts.action.pdfBack': never
   'shortcuts.action.pdfFirst': never
   'shortcuts.action.pdfForward': never
+  'shortcuts.action.pdfHighlight': never
   'shortcuts.action.pdfLast': never
   'shortcuts.action.pdfPlaceBack': never
   'shortcuts.action.pdfPlaceForward': never
@@ -3260,6 +3396,8 @@ export interface MessageParams {
   'sync.editor.resolutionFailed': never
   'sync.editor.resolutionFailedThat': never
   'sync.editor.syncing': never
+  'sync.field.noteText': never
+  'sync.field.noteTitle': never
   'sync.field.reminders': never
   'sync.field.researchNotes': never
   'sync.field.videoSource': never
@@ -3309,6 +3447,8 @@ export interface MessageParams {
   'sync.op.createConcept': { name: string | number }
   'sync.op.createFolder': { name: string | number }
   'sync.op.createGroup': { name: string | number }
+  'sync.op.createNote': { name: string | number }
+  'sync.op.createNoteUnnamed': never
   'sync.op.createOpenProblem': { name: string | number }
   'sync.op.createPassage': { quote: string | number }
   'sync.op.createPerson': { who: string | number }
@@ -3331,6 +3471,8 @@ export interface MessageParams {
   'sync.op.deleteFolderUnnamed': never
   'sync.op.deleteGroup': { name: string | number }
   'sync.op.deleteGroupUnnamed': never
+  'sync.op.deleteNote': { name: string | number }
+  'sync.op.deleteNoteUnnamed': never
   'sync.op.deletePassage': { name: string | number }
   'sync.op.deletePassageUnnamed': never
   'sync.op.deletePerson': { name: string | number }
@@ -3399,6 +3541,7 @@ export interface MessageParams {
   'sync.refusal.invalidEnvelope': never
   'sync.refusal.invalidVerdict': never
   'sync.refusal.nameTaken': never
+  'sync.refusal.noteTextChanged': { bytes: string | number; revision: string | number }
   'sync.refusal.other': { code: string | number }
   'sync.refusal.parentCycle': never
   'sync.refusal.parentNotFound': never
@@ -3602,6 +3745,7 @@ export interface MessageParams {
   'undo.change.tagAdded': { count: number; target: string | number }
   'undo.change.tagRemoved': { count: number; target: string | number }
   'undo.change.tagsAdded': { count: number }
+  'undo.change.tagsChanged': never
   'undo.change.tagsRemoved': { count: number }
   'undo.done': { change: string | number }
   'undo.hint': { change: string | number; keys: string | number }
@@ -3772,6 +3916,31 @@ export interface MessageParams {
   'work.notes.expand': never
   'work.notes.expandEditor': never
   'work.notes.expandPanel': never
+  'work.notes.export.author': never
+  'work.notes.export.bibliography': never
+  'work.notes.export.checking': never
+  'work.notes.export.countedPages': never
+  'work.notes.export.docx': never
+  'work.notes.export.docxHint': never
+  'work.notes.export.empty': never
+  'work.notes.export.failed': never
+  'work.notes.export.format': never
+  'work.notes.export.gap': { missing: string | number; title: string | number }
+  'work.notes.export.incomplete': never
+  'work.notes.export.listCited': { count: number }
+  'work.notes.export.lostPictures': { count: number }
+  'work.notes.export.md': never
+  'work.notes.export.mdHint': never
+  'work.notes.export.odt': never
+  'work.notes.export.odtHint': never
+  'work.notes.export.offline': never
+  'work.notes.export.saved': never
+  'work.notes.export.style': never
+  'work.notes.export.title': never
+  'work.notes.export.titleField': never
+  'work.notes.export.unknownLink': never
+  'work.notes.export.untitled': never
+  'work.notes.export.year': never
   'work.notes.find': never
   'work.notes.findPlaceholder': never
   'work.notes.findPosition': { count: string | number; index: string | number }
@@ -3981,6 +4150,29 @@ export interface MessageParams {
   'work.surface.videoOfflineText': never
   'work.surface.videoPlayer': never
   'work.surface.videoRetry': never
+  'workMenu.addedToProject': { project: string | number }
+  'workMenu.beside': never
+  'workMenu.button': never
+  'workMenu.citation': never
+  'workMenu.citationCopied': never
+  'workMenu.citationFailed': never
+  'workMenu.delete': never
+  'workMenu.folder': never
+  'workMenu.inProject': { project: string | number }
+  'workMenu.label': { title: string | number }
+  'workMenu.link': never
+  'workMenu.linkCopied': never
+  'workMenu.newTab': never
+  'workMenu.newTabKeys': { key: string | number }
+  'workMenu.noProject': never
+  'workMenu.open': never
+  'workMenu.project': never
+  'workMenu.projectFailed': never
+  'workMenu.projectMore': never
+  'workMenu.select': never
+  'workMenu.status': { status: string | number }
+  'workMenu.tags': never
+  'workMenu.tagsFailed': never
   'workMerge.blocked': never
   'workMerge.compare': never
   'workMerge.excerpt': { count: string | number; shown: string | number; start: string | number }

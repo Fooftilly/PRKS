@@ -26,6 +26,7 @@ from backend.domain.research import reindex
 from backend.domain.search import rebuild
 from backend.jobs.runner import JobRun
 from backend.storage import root_binding
+from tests import notes_fixtures
 from tests.pg.facade_context import provision_actor
 from tests.pg.test_root_pairing import Crash, RootPairingTestCase, crash_at
 from tests.pg.test_work_interactions import InteractionTestCase
@@ -144,7 +145,7 @@ class ReportTests(InteractionTestCase):
         self.sql("UPDATE prks.libraries SET search_folding = 'older' WHERE id = %s", (self.actor.library_id,))
         stale = "search_row_stale"
         self.assertEqual(self.findings(), [(stale, self.work, False)])
-        refold = {"scopes": ["search", "text"], "done": ["search"], "folding": "older"}
+        refold = {"scopes": ["notes", "search", "text"], "done": ["search"], "folding": "older"}
         self.queue(rebuild.KIND, refold)
         self.assertEqual(self.findings(), [(stale, self.work, True)])
         self.queue(rebuild.KIND, {**refold, "scopes": ["research", "search"]})
@@ -158,7 +159,7 @@ class ReportTests(InteractionTestCase):
         self.sql(_EMPTY_SEARCH_ROW, (self.actor.library_id, gone))
         self.sql("UPDATE derived.work_note_state SET content_hash = 'other' WHERE work_id = %s", (self.work,))
         current = self.sql("SELECT prks.search_folding() AS folding")[0]["folding"]
-        ended = {"scopes": ["research", "search", "text"], "done": ["research", "search"], "cursor": "W-~"}
+        ended = {"scopes": ["notes", "research", "search", "text"], "done": ["research", "search"], "cursor": "W-~"}
         for folding, state, attempts, lease_seconds, pending in (
             ("older", "queued", 1, 0, True),
             ("older", "running", 1, -60, True),
@@ -257,6 +258,19 @@ class ReportTests(InteractionTestCase):
         self.queue(reindex.KIND, {"work_id": gone}, "running", attempts=1)
         self.assertEqual(self.findings(), [("research_index_orphaned", gone, True)])
 
+    def test_rows_of_notes(self) -> None:
+        note, gone = notes_fixtures.add_note(self.db, self.ctx, "Reading Marx", "On value."), generate("N")
+        self.assertEqual(self.findings(), [])
+        self.sql("UPDATE derived.free_notes SET text_norm = 'other' WHERE note_id = %s", (note,))
+        self.sql("INSERT INTO derived.free_notes (library_id, note_id, title_norm, text_norm, links)"
+                 " VALUES (%s, %s, '', '', '{}')", (self.actor.library_id, gone))
+        self.assertEqual(self.findings(), [("note_row_orphaned", gone, False), ("note_row_stale", note, False)])
+        self.sql("DELETE FROM derived.free_notes WHERE note_id = %s", (note,))
+        self.queue(rebuild.KIND, {"scopes": ["notes"]})
+        self.assertEqual(self.findings(), [("note_row_orphaned", gone, True), ("note_row_stale", note, True)])
+        self.run_jobs()
+        self.assertEqual(self.findings(), [])
+
     def test_extracted_text_of_no_asset(self) -> None:
         asset = generate("AS")
         self.sql("INSERT INTO derived.asset_text (library_id, asset_id, content_sha256, extractor_version, status, doc)"
@@ -281,9 +295,13 @@ class ReportTests(InteractionTestCase):
         self.sql(_EMPTY_SEARCH_ROW, (other.library_id, generate("W")))
         self.sql("INSERT INTO derived.note_links (library_id, work_id, target_kind, target, start_offset, end_offset)"
                  " VALUES (%s, %s, 'name', 'x', 0, 5)", (other.library_id, generate("W")))
+        self.sql("INSERT INTO derived.free_notes (library_id, note_id, title_norm, text_norm, links)"
+                 " VALUES (%s, %s, '', '', '{}')", (other.library_id, generate("N")))
+        stale = notes_fixtures.add_note(self.db, other.context, "Theirs", "Their text.")
+        self.sql("UPDATE derived.free_notes SET text_norm = 'other' WHERE note_id = %s", (stale,))
         self.assertEqual(self.report(), consistency.Report(()))
         self.assertEqual([f.invariant for f in consistency.check(self.db, other.library_id).findings],
-                         ["research_index_orphaned", "search_row_orphaned"])
+                         ["note_row_orphaned", "note_row_stale", "research_index_orphaned", "search_row_orphaned"])
 
     def test_counts_name_invariants_only(self) -> None:
         report = consistency.Report((Finding("search_row_stale", "W-1", False),

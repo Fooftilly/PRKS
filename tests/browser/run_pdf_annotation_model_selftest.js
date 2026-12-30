@@ -9,7 +9,9 @@ const rootDir = path.resolve(__dirname, '../..');
 const modelPath = path.join(rootDir, 'tools/pdf-viewer/src/annotation-model.ts');
 
 const runner = `
-import { annotationId, baseOf, holdsWritten, importRecord, toDraft, toPatch, toPrks } from ${JSON.stringify(pathToFileURL(modelPath).href)};
+import { annotationId, baseOf, holdsWritten, importRecord, rememberMeanings, subjectFor, toDraft, toPatch, toPrks, writtenNew } from ${JSON.stringify(pathToFileURL(modelPath).href)};
+import { HighlightMeanings } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'markup.ts')).href)};
+import { meaningKey } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'reading-keys.ts')).href)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const box = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
@@ -135,6 +137,67 @@ check('an import record without stored attribution names none',
     [bare.author === null, bare.createdAt === null, bare.modifiedAt === null], [true, true, true]);
 const boxed = { id: 's', type: 5, rect: box(72, 400, 80, 40), strokeWidth: 1 };
 check('an import record of a box keeps its rect', importRecord(boxed, toDraft(boxed), pageRef).rect, { x: 72, y: 400, width: 80, height: 40 });
+
+
+const quad = { upperLeft: { x: 1, y: 2 }, upperRight: { x: 4, y: 2 }, lowerLeft: { x: 1, y: 6 }, lowerRight: { x: 4, y: 6 } };
+const drawn = (color, subject = null, contents = '') => ({ ref: { kind: 'objectNumber', objectNumber: 9 }, nm: 'h', subtype: 'highlight', rect: { x: 1, y: 2, width: 3, height: 4 },
+    quadPoints: [quad], color, opacity: 1, blendMode: 'multiply', contents, subject, print: true });
+const nameOf = (id) => ({ claim: 'Claim', question: 'Question', evidence: 'Evidence' })[id] ?? null;
+/** What PRKS holds after \`custom\` and \`color\` were set on the record, and the subject the record gets. */
+const set = (record, written, custom, color, naming = nameOf) => {
+    const base = baseOf(record, 0, written);
+    const before = base.stored;
+    const { stored, subject } = subjectFor(record, before, { ...before, custom, color, strokeColor: color }, naming);
+    return { subject, written: rememberMeanings({ stored, fields: { ...base.fields, color, subject }, meanings: written?.meanings }, [before, record.subject], [stored, subject]) };
+};
+const claim = writtenNew(drawn('#ffcd45', 'Claim'), 0, 'claim');
+const held = { prksMeaning: 'claim', prksSubject: 'Claim' };
+check('a new highlight holds the meaning of its color and its name as the subject', [toPrks(drawn('#ffcd45', 'Claim'), 0, claim).custom, toPrks(drawn('#ffcd45', 'Claim'), 0, claim).color], [held, '#ffcd45']);
+const changed = set(drawn('#ffcd45', 'Claim'), claim, { ...held, prksMeaning: 'question', prksComment: 'Why' }, '#f9a8d4');
+check('a new meaning brings its name', [changed.subject, toPrks(drawn('#f9a8d4', 'Question', 'Why'), 0, changed.written).custom], ['Question', { prksComment: 'Why', prksMeaning: 'question', prksSubject: 'Question', prksEarlierSubjects: ['Claim'] }]);
+check('an undo brings the meaning back and keeps the comment', toPrks(drawn('#ffcd45', 'Claim', 'Why'), 0, changed.written).custom, { prksComment: 'Why', ...held, prksEarlierSubjects: ['Question'] });
+const none = set(drawn('#ffcd45', 'Claim'), claim, { prksSubject: 'Claim' }, '#ffcd45');
+check('no meaning in the same color takes the subject away', [none.subject, none.written.stored.custom], [null, { prksEarlierSubjects: ['Claim'] }]);
+check('an undo and a redo of it know the two states apart', [toPrks(drawn('#ffcd45', 'Claim'), 0, none.written).custom, toPrks(drawn('#ffcd45'), 0, none.written).custom], [held, { prksEarlierSubjects: ['Claim'] }]);
+const again = set(drawn('#ffcd45', 'Claim'), none.written, (({ prksMeaning: _m, ...rest }) => rest)(toPrks(drawn('#ffcd45', 'Claim'), 0, none.written).custom), '#ffcd45');
+check('no meaning again after an undo takes the subject away again', [again.subject, again.written.stored.custom], [null, { prksEarlierSubjects: ['Claim'] }]);
+{
+    const evidence = writtenNew(drawn('#86efac', 'Evidence'), 0, 'evidence');
+    const question = set(drawn('#86efac', 'Evidence'), evidence, { prksMeaning: 'question', prksSubject: 'Evidence' }, '#f9a8d4').written;
+    const undone = toPrks(drawn('#86efac', 'Evidence'), 0, question).custom;
+    const empty = set(drawn('#86efac', 'Evidence'), question, { ...undone, prksMeaning: undefined }, '#86efac').written;
+    const last = set(drawn('#86efac'), empty, { ...empty.stored.custom, prksMeaning: 'claim' }, '#ffcd45').written;
+    check('a change after an undo starts from what the highlight shows', toPrks(drawn('#86efac'), 0, last).custom.prksMeaning ?? null, null);
+}
+{
+    const kept = (custom) => () => custom.prksSubject ?? null;
+    const evidence = { prksMeaning: 'evidence', prksSubject: 'Evidence', prksEarlierSubjects: ['Claim'] };
+    const newer = set(drawn('#ffcd45', 'Claim'), null, evidence, '#86efac', kept(evidence));
+    check('a file that is behind takes the name of the newer meaning', [newer.subject, newer.written.stored.custom], ['Evidence', evidence]);
+    const gone = { prksEarlierSubjects: ['Claim'] };
+    const without = set(drawn('#ffcd45', 'Claim'), null, gone, '#ffcd45', kept(gone));
+    check('and loses its name when the meaning is gone', [without.subject, without.written.stored.custom], [null, gone]);
+}
+const old = set(drawn('#ffcd45'), null, { prksMeaning: 'claim' }, '#ffcd45');
+check('an old highlight in the color of the meaning gets it, and an undo takes it away', [old.subject, toPrks(drawn('#ffcd45'), 0, old.written).custom], ['Claim', { prksEarlierSubjects: ['Claim'] }]);
+const foreign = set(drawn('#123456', 'Review later'), null, { prksMeaning: 'claim' }, '#ffcd45');
+check('the subject of another program stays', [foreign.subject, foreign.written.stored.custom], ['Review later', { prksMeaning: 'claim' }]);
+const cleared = set(drawn('#ffcd45', 'Review later'), foreign.written, null, '#ffcd45');
+check('and stays when the meaning goes', [cleared.subject, cleared.written.stored.custom], ['Review later', null]);
+check('a subject that another program changed is not of PRKS any more', set(drawn('#ffcd45', 'Mine'), { stored: { ...claim.stored }, fields: {} }, { ...held, prksMeaning: 'question' }, '#f9a8d4').subject, 'Mine');
+check('a comment changes no subject', set(drawn('#ffcd45', 'Old name'), { stored: { ...claim.stored, custom: { prksMeaning: 'claim', prksSubject: 'Old name' } }, fields: {} }, { prksMeaning: 'claim', prksSubject: 'Old name', prksComment: 'x' }, '#ffcd45').subject, 'Old name');
+check('a stored highlight loads with its subject', toDraft(claim.stored).subject, 'Claim');
+
+const listed = [{ id: 'claim', name: 'Claim', icon: 'flag', color: '#ffcd45' }, { id: 'evidence', name: 'Evidence', icon: 'check', color: '#86efac' }];
+const host = new HighlightMeanings({ read: () => listed, chosen: () => 'evidence', choose() {}, subscribe: () => () => {} });
+check('Highlight takes the chosen color, Underline its own', [host.look('highlight').color, host.look('highlight').subject, host.look('underline').color], ['#86efac', 'Evidence', '#2563eb']);
+check('a new highlight means what its color means', [host.ofNew('#FFCD45'), host.ofNew('#2563eb'), host.ofNew(null)], ['claim', null, null]);
+check('a meaning the library removed has no name', [host.nameOf('claim'), host.nameOf('gone'), host.nameOf(null)], ['Claim', null, null]);
+const alone = new HighlightMeanings(undefined);
+check('a reader without the colors highlights in yellow without a meaning', [alone.look('highlight').color, alone.ofNew('#ffcd45'), alone.chosen()], ['#ffcd45', null, null]);
+const press = (key, more = {}) => meaningKey({ key, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...more });
+check('a digit names a color, also with Shift, never with Ctrl, Alt or Cmd', [press('1'), press('8'), press('0'), press('a'), press('2', { shiftKey: true }), press('2', { ctrlKey: true }), press('2', { altKey: true }), press('2', { metaKey: true })],
+    [0, 7, -1, -1, 1, -1, -1, -1]);
 
 console.log(JSON.stringify(rows));
 `;

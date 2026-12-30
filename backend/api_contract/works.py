@@ -89,7 +89,7 @@ class RecentlyAddedWork(_WorkCard):
 
 
 class WorkSummary(_WorkCard):
-    """``GET /api/works`` and ``GET /api/search``: the whole summary row."""
+    """``GET /api/works``: the whole summary row. ``GET /api/search`` adds ``matches``."""
 
     abstract: Optional[str]
     source_mime: Optional[str]
@@ -106,6 +106,22 @@ class WorkSummary(_WorkCard):
     updated_at: str
     folder_id: Optional[str] = Field(
         default=None, description="Left out of a Tag filter's rows (``GET /api/search?tag=``).")
+
+
+class SearchMatch(BaseModel):
+    """A field that holds a word of the query."""
+
+    field: Literal["journal", "tag", "subtitle", "publisher", "location", "year", "doi", "isbn", "abstract", "notes",
+                   "pdf"]
+    text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``notes`` and ``pdf``.")
+    alias: Optional[str] = Field(description="The aliases that hold a word, for a ``tag`` whose name does not hold it.")
+
+
+class SearchResult(WorkSummary):
+    """``GET /api/search``: a Work summary and where the search found it."""
+
+    matches: list[SearchMatch] = Field(
+        description="The fields that hold a word of ``q``, besides the title and the credits. Empty when there is none.")
 
 
 WorkCatalog = Union[list[WorkSummary], list[WorkBrowseRow]]
@@ -682,3 +698,21 @@ class WorkMergeRefusal(BaseModel):
         default=None, description="MERGE_LINK_NOTE_TOO_LONG: the Research Project with the notes to shorten.")
     link_ids: Optional[list[str]] = Field(
         default=None, description="MERGE_LINK_NOTE_TOO_LONG: the two links whose notes would join, merged away first.")
+
+
+class PdfDetails(BaseModel):
+    """What a copy of the Work's PDF would say about it; "" or [] for a detail that it does not write."""
+
+    model_config = _FORBID
+
+    title: str
+    authors: list[str]
+    abstract: str
+    tags: list[str]
+    date: str = Field(description="A year, a year and month, or a full date.")
+    journal: str
+    volume: str
+    issue: str
+    pages: str
+    publisher: str
+    doi: str
