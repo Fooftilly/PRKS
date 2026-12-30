@@ -51,7 +51,7 @@ SELECT n.id, kept.id AS passage_id, n.work_id, n.asset_id, a.document_sha256, n.
        COALESCE(n.geometry->'custom'->>'prksMeaning', '') AS meaning,
        COALESCE(m.title, w.title) AS work_title,
        marked.rects#>'{0,origin,y}' AS y, marked.rects#>'{0,origin,x}' AS x,
-       """ + search_words.ANNOTATION_WORDS + """ AS words, NULL::text AS own_label
+       """ + search_words.ANNOTATION_WORDS + """ AS words, NULL::text AS own_label, kept.shown AS passage
 FROM prks.works w
 JOIN prks.manifestations m
   ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.work_id = w.id
@@ -61,7 +61,9 @@ JOIN prks.annotations n ON n.library_id = a.library_id AND n.asset_id = a.id
 """ + search_words.ANNOTATION_ROW + """
 CROSS JOIN LATERAL (SELECT prks.marked_rects(n.type, n.geometry) AS rects) marked
 LEFT JOIN LATERAL (
-  SELECT p.id FROM prks.passages p
+  SELECT p.id, jsonb_build_object('title', p.title, 'text', p.quote, 'page_index', p.page_index_start, 'page_label', p.page_label_start,
+           'text_state', CASE WHEN p.source_sha256 IS DISTINCT FROM a.document_sha256 THEN 'earlier' ELSE 'read' END) AS shown
+  FROM prks.passages p
   WHERE %(passages)s AND p.library_id = n.library_id AND p.asset_id = n.asset_id AND p.annotation_id = n.id
   ORDER BY p.created_at DESC, p.id COLLATE "C"
   LIMIT 1
@@ -72,9 +74,9 @@ WHERE w.library_id = %(library_id)s AND a.kind = 'managed_file' AND a.state = 'a
 # The Passages whose highlight is not found: it does not hold the words that the
 # Passage kept, it was deleted, there was none, or the Work shows another file.
 _PASSAGES: LiteralString = """
-SELECT p.id, p.id AS passage_id, p.work_id, p.asset_id, a.ingest_sha256, 'passage', p.page_index_start, '', p.title, p.quote,
-       CASE WHEN p.source_sha256 IS DISTINCT FROM a.ingest_sha256 THEN 'earlier' ELSE 'read' END,
-       '', COALESCE(m.title, w.title), NULL::jsonb, NULL::jsonb, """ + search_words.PASSAGE_WORDS + """ AS words, p.page_label_start
+SELECT p.id, p.id AS passage_id, p.work_id, p.asset_id, a.document_sha256, 'passage', p.page_index_start, '', p.title, p.quote,
+       CASE WHEN p.source_sha256 IS DISTINCT FROM a.document_sha256 THEN 'earlier' ELSE 'read' END,
+       '', COALESCE(m.title, w.title), NULL::jsonb, NULL::jsonb, """ + search_words.PASSAGE_WORDS + """ AS words, p.page_label_start, NULL::jsonb
 FROM prks.passages p""" + search_words.PASSAGE_ROW + """
 JOIN prks.works w ON w.library_id = p.library_id AND w.id = p.work_id
 JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
@@ -84,7 +86,7 @@ WHERE p.library_id = %(library_id)s
 """
 _PAGE_END: LiteralString = """
 SELECT f.id, f.work_id, f.type, f.page_index, f.color, f.comment, f.text, f.text_state, f.meaning,
-       f.passage_id, f.own_label, CASE WHEN l.native_sha256 = f.document_sha256 AND f.page_index < l.page_count
+       f.passage_id, f.passage, f.own_label, CASE WHEN l.native_sha256 = f.document_sha256 AND f.page_index < l.page_count
             THEN COALESCE(l.custom_ranges, l.native_ranges) END AS labels, t.total
 FROM (SELECT count(*) AS total FROM found) t
 LEFT JOIN LATERAL (
@@ -133,7 +135,7 @@ def _read(scope: LibraryScope, where: Optional[tuple[str, str]], tokens: list[st
     return {
         "total": int(rows[0]["total"]),
         "highlights": [{
-            "id": row["id"], "passage_id": row["passage_id"] or "", "work_id": row["work_id"], "type": row["type"], "page_index": row["page_index"],
+            "id": row["id"], "passage_id": row["passage_id"] or "", "passage": row["passage"], "work_id": row["work_id"], "type": row["type"], "page_index": row["page_index"],
             "page_label": _page_label(row), "color": row["color"], "meaning": row["meaning"],
             "comment": row["comment"], "text": row["text"], "text_state": row["text_state"],
         } for row in found],

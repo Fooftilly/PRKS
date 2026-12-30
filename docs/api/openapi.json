@@ -25646,6 +25646,17 @@
             "title": "Passage Id",
             "type": "string"
           },
+          "passage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HighlightPassage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That Passage, for a browser whose unsent change takes the highlight away; null for the type ``passage``."
+          },
           "work_id": {
             "title": "Work Id",
             "type": "string"
@@ -25697,6 +25708,7 @@
         "required": [
           "id",
           "passage_id",
+          "passage",
           "work_id",
           "type",
           "page_index",
@@ -25829,6 +25841,44 @@
           "name",
           "icon",
           "color"
+        ],
+        "type": "object"
+      },
+      "HighlightPassage": {
+        "additionalProperties": false,
+        "description": "What a Passage shows in a row of its own.",
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "page_index": {
+            "title": "Page Index",
+            "type": "integer"
+          },
+          "page_label": {
+            "title": "Page Label",
+            "type": "string"
+          },
+          "text_state": {
+            "enum": [
+              "read",
+              "earlier"
+            ],
+            "title": "Text State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "text",
+          "page_index",
+          "page_label",
+          "text_state"
         ],
         "type": "object"
       },

@@ -290,7 +290,7 @@ class HighlightListTests(HighlightTestCase):
         self.run_marks()
         found = self.list()
         self.assertEqual(found["highlights"], [{
-            "id": item["id"], "passage_id": "", "work_id": work_id, "type": "9", "page_index": 3, "page_label": "", "color": "#FFCD45",
+            "id": item["id"], "passage_id": "", "passage": None, "work_id": work_id, "type": "9", "page_index": 3, "page_label": "", "color": "#FFCD45",
             "meaning": "important", "comment": "Check this", "text": "page 3", "text_state": "read"}])
         [work] = found["works"]
         self.assertEqual((work["id"], work["title"]), (work_id, "Facing up"))
@@ -345,6 +345,20 @@ class HighlightListTests(HighlightTestCase):
             newest = self.capture(asset_id, annotation_id=item["id"], quote=quote)
         [found] = self.list("?passages=1")["highlights"]
         self.assertEqual((found["id"], found["passage_id"]), (item["id"], newest["id"]))
+        self.assertEqual(found["passage"], {"title": newest["title"], "text": "second quote", "page_index": newest["page_index_start"],
+                                            "page_label": newest["page_label_start"], "text_state": "read"})
+
+    def test_a_passage_of_a_repaired_file_is_compared_with_the_repaired_document(self) -> None:
+        item = mark()
+        asset_id = self.asset(self.work("Book", item))["id"]
+        self.capture(asset_id, quote="before the repair")
+        self.sql("UPDATE prks.assets SET source_locator = 'pristine.pdf', repaired_sha256 = %s WHERE id = %s", ("b" * 64, asset_id))
+        self.capture(asset_id, quote="after it")
+        self.capture(asset_id, annotation_id=item["id"], quote="on the highlight")
+        found = self.list("?passages=1")["highlights"]
+        self.assertEqual({row["text"]: row["text_state"] for row in found if row["type"] == "passage"},
+                         {"before the repair": "earlier", "after it": "read"})
+        self.assertEqual([row["passage"]["text_state"] for row in found if row["passage"]], ["read"])
 
     def old_rows(self) -> list[Any]:
         """The annotations and Passages without the row of their text."""

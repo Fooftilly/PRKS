@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { isAbortError } from '../../api/http'
-import { matching, withUnsent, withUnsentPassages, type Highlight, type HighlightWork } from './model'
+import { matching, passageOf, withUnsent, withUnsentPassages, type Highlight, type HighlightWork } from './model'
 import { NOTHING_UNSENT, readHighlights, readMoreHighlights, readUnsent, watchHighlights, withSourceChanges, type HighlightQuery, type UnsentHighlights } from './records'
 
 /** Rows that enter the page at once. */
@@ -46,10 +46,18 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
     if (!searched.value) return effective(held.value)
     const has = new Set(held.value.map(keyOf))
     const changedHere = kept.value.filter((row) => changes.has(keyOf(row)) && !has.has(keyOf(row)))
-    const now = effective([...held.value, ...changedHere])
-    const found = new Set(matching(now, shown.value!.words, shown.value!.meaning))
-    // The server searched the rows that did not change here.
-    return now.filter((row) => found.has(row) || (!stored.value && !changes.has(keyOf(row)) && !(row.type === 'passage' && passages.titles.has(row.id))))
+    const find = (list: readonly Highlight[]) => matching(list, shown.value!.words, shown.value!.meaning)
+    const now = [...held.value, ...changedHere].flatMap((row) => {
+      const changed = changes.has(keyOf(row))
+      // The server searched the rows that did not change here.
+      if (!stored.value && !changed && !(row.type === 'passage' && passages.titles.has(row.id))) return effective([row])
+      const marked = find(effective([row]))
+      const passage = changed && !marked.length ? passageOf(row) : null
+      return passage ? find(withUnsentPassages([passage], passages)) : marked
+    })
+    // One row for a Passage: its highlight, else its own.
+    const named = new Set(now.flatMap((row) => (row.type === 'passage' ? [] : `${row.work_id}\n${row.passage_id}`)))
+    return now.filter((row) => row.type !== 'passage' || (!named.has(keyOf(row)) && named.add(keyOf(row))))
   })
   const visible = computed(() => rows.value.slice(0, drawn.value))
   const count = computed(() => stored.value && searched.value ? rows.value.length : Math.max(rows.value.length, total.value - (held.value.length - rows.value.length)))

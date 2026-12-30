@@ -39,10 +39,17 @@ export interface UnsentPassages {
 /** The rows of Passages, and the highlights that name one, with these changes. */
 export function withUnsentPassages(rows: readonly Highlight[], { titles, gone }: UnsentPassages): Highlight[] {
   return rows.flatMap((row) => {
-    if (row.passage_id && gone.has(row.passage_id)) return row.type === 'passage' ? [] : [{ ...row, passage_id: '' }]
+    if (row.passage_id && gone.has(row.passage_id)) return row.type === 'passage' ? [] : [{ ...row, passage_id: '', passage: null }]
     const title = row.type === 'passage' ? titles.get(row.id) : undefined
     return [title === undefined ? row : { ...row, comment: title }]
   })
+}
+
+/** The Passage of a highlight in a row of its own, or null. */
+export function passageOf(row: Highlight): Highlight | null {
+  if (!row.passage) return null
+  const { title, ...shown } = row.passage
+  return { ...row, ...shown, id: row.passage_id, type: 'passage', comment: title, color: '', meaning: '', passage: null }
 }
 
 export function withUnsent(rows: readonly Highlight[], unsent: ReadonlyMap<string, Unsent>): Highlight[] {

@@ -5477,6 +5477,8 @@ export interface components {
              * @description The label the page shows; empty when it has none or PRKS has not read it.
              */
             page_label: string;
+            /** @description That Passage, for a browser whose unsent change takes the highlight away; null for the type ``passage``. */
+            passage: components["schemas"]["HighlightPassage"] | null;
             /**
              * Passage Id
              * @description The newest Passage kept from it, only with ``passages=1``; empty when none.
@@ -5554,6 +5556,22 @@ export interface components {
              * @description Empty for the standard name of ``claim``, ``evidence``, ``definition`` or ``question``.
              */
             name: string;
+        };
+        /** @description What a Passage shows in a row of its own. */
+        HighlightPassage: {
+            /** Page Index */
+            page_index: number;
+            /** Page Label */
+            page_label: string;
+            /** Text */
+            text: string;
+            /**
+             * Text State
+             * @enum {string}
+             */
+            text_state: "read" | "earlier";
+            /** Title */
+            title: string;
         };
         /** @description What a quote from the Work names it by. */
         HighlightWork: {
@@ -11498,6 +11516,7 @@ export type Highlight = components['schemas']['Highlight'];
 export type HighlightAuthor = components['schemas']['HighlightAuthor'];
 export type HighlightList = components['schemas']['HighlightList'];
 export type HighlightMeaning = components['schemas']['HighlightMeaning'];
+export type HighlightPassage = components['schemas']['HighlightPassage'];
 export type HighlightWork = components['schemas']['HighlightWork'];
 export type ImportAuthor = components['schemas']['ImportAuthor'];
 export type ImportConflictRefusal = components['schemas']['ImportConflictRefusal'];

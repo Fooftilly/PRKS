@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { canInsert, isLinked, linkedHighlights, noteMarkup, withUnsent, type Highlight, type HighlightWork, type Unsent } from './model'
 
 const row = (more: Partial<Highlight> = {}): Highlight => ({
-  id: 'a1', passage_id: '', work_id: 'W-1', type: '9', page_index: 3, page_label: 'iv', color: '#ffcd45', meaning: 'claim',
+  id: 'a1', passage_id: '', passage: null, work_id: 'W-1', type: '9', page_index: 3, page_label: 'iv', color: '#ffcd45', meaning: 'claim',
   comment: '', text: 'The *hard* problem', text_state: 'read', ...more,
 })
 const work: HighlightWork = {

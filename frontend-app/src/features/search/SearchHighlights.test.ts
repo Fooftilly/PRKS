@@ -10,7 +10,7 @@ import SearchHighlights from './SearchHighlights.vue'
 import { keepSearchTab, keptSearchTab } from './search-tabs'
 
 const row = (id: string, more: Partial<Highlight> = {}): Highlight => ({
-  id, passage_id: '', work_id: 'W-1', type: '9', page_index: 4, page_label: '', color: '#ffcd45', meaning: '', comment: '',
+  id, passage_id: '', passage: null, work_id: 'W-1', type: '9', page_index: 4, page_label: '', color: '#ffcd45', meaning: '', comment: '',
   text: `Sand ${id}`, text_state: 'read', ...more,
 })
 const answer = (...highlights: Highlight[]): HighlightList => ({
@@ -72,6 +72,24 @@ it('drops a highlight whose new comment on the way lost the words, and keeps the
   request.mockResolvedValue(answer(row('kept', { text: 'Silt', comment: 'Sand', passage_id: 'PS-2' }), row('PS-3', { type: 'passage', passage_id: 'PS-3', text: 'Sand' })))
   const wrapper = await open()
   expect(wrapper.findAll('.search-highlight').map((each) => each.attributes('data-highlight-id'))).toEqual(['PS-3'])
+})
+
+it('shows the Passage in its own row when a change on the way takes its highlight away', async () => {
+  window.prksHighlightFields = (item) => item as ReturnType<NonNullable<typeof window.prksHighlightFields>>
+  const passage = (more = {}) => ({ title: 'Kept', text: 'Sand moves', page_index: 6, page_label: 'vii', text_state: 'read' as const, ...more })
+  queue = [
+    ...['a', 'b', 'c'].map((id, at) => ({ operation: 'DELETE_PDF_ANNOTATION', entity_id: 'W-1', status: 'queued', sequence: at, payload: { annotation_id: id } })),
+    { operation: 'SET_PASSAGE_FIELDS', entity_type: 'passage', entity_id: 'PS-1', status: 'pending', sequence: 4, payload: { fields: { title: 'New title' } } },
+    { operation: 'DELETE_PASSAGE', entity_type: 'passage', entity_id: 'PS-2', status: 'pending', sequence: 5, payload: {} },
+  ]
+  request.mockResolvedValue(answer(row('a', { passage_id: 'PS-1', passage: passage() }), row('b', { passage_id: 'PS-2', passage: passage() }),
+    row('c', { passage_id: 'PS-3', passage: passage({ text: 'Mud' }) }), row('d')))
+  const wrapper = await open()
+  const shown = wrapper.findAll('.search-highlight')
+  expect(shown.map((each) => each.attributes('data-highlight-id'))).toEqual(['PS-1', 'd'])
+  expect(shown[0]!.text()).toContain('Sand moves')
+  expect(shown[0]!.text()).toContain('New title')
+  expect(shown[0]!.text()).toContain('p. vii')
 })
 
 it('shows the Passages as this device changed them', async () => {
