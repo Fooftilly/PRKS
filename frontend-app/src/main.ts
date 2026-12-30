@@ -12,6 +12,7 @@ import { registerPublishersBridge } from './features/publishers/session'
 import { registerProcessingQueueBridge } from './features/processing-queue/session'
 import { registerResearchGraphBridge } from './features/research-graph/session'
 import { registerSavedViewsBridge } from './features/saved-views/session'
+import { registerNotesBridge } from './features/notes/session'
 import { registerProjectsBridge } from './features/projects/session'
 import { registerSearchBridge } from './features/search/session'
 import { registerDetailEditLeave } from './features/detail-edit-leave'
@@ -55,6 +56,7 @@ import { registerPdfDownload } from './features/pdf-download/opening'
 import { registerPageLabelsBridge } from './features/page-labels/session'
 import { registerPaletteActions } from './palette/actions'
 import { registerActivity } from './features/activity/activity'
+import { registerPins } from './features/pins/pins'
 import { registerReadingPlaces } from './features/work/reading-places'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
@@ -63,6 +65,8 @@ installLocaleReactivity()
 
 // Settings subscribes to it when it mounts.
 registerActivity(window)
+// The sidebar shows them at once.
+registerPins(window)
 
 const target = document.getElementById(PRKS_VUE_ROOT_ID)
 if (target) {
@@ -90,6 +94,7 @@ registerResearchGraphBridge(window)
 registerSearchBridge(window)
 registerSavedViewsBridge(window)
 registerProjectsBridge(window)
+registerNotesBridge(window)
 registerPositionsBridge(window)
 registerArgumentsBridge(window)
 registerDetailEditLeave(window)

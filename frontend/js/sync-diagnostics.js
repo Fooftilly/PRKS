@@ -563,6 +563,9 @@
         return parts;
     }
 
+    /** Pins wait beside the queue. */
+    const waitingPins = () => (root.prksPins ? root.prksPins.unsentText() : []);
+
     /** Everything written here that the server does not have, as plain text, for a user who cannot sign in. */
     root.prksUnsentText = async () => {
         const parts = [];
@@ -576,6 +579,7 @@
             const label = reviewLabel(op);
             parts.push(label ? label + '\n' + text : text);
         }
+        parts.push(...waitingPins());
         // Text in a form that is still open was never queued.
         const listed = new Set(parts.flatMap(part => [part.trim(), part.slice(part.indexOf('\n') + 1).trim()]));
         document.querySelectorAll(TYPED_FIELDS).forEach(field => {
@@ -962,6 +966,12 @@
                 };
                 row.appendChild(discard);
             }
+            section.appendChild(row);
+        }
+        for (const text of waitingPins()) {
+            const row = document.createElement('p');
+            row.dataset.prksRole = 'waiting-pin';
+            row.textContent = text;
             section.appendChild(row);
         }
         if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons();

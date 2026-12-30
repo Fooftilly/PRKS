@@ -227,7 +227,7 @@ describe('Argument intents', () => {
     window.prksAlertDialog = vi.fn(async () => undefined)
     window.deleteArgument = vi.fn(async () => ({ status: 'deleted' }))
     window.prksNavigate = vi.fn()
-    const mentioned = argument({ mentions: [{ work_id: 'W1', title: 'Notes' }] })
+    const mentioned = argument({ mentions: [{ id: 'W1', href: '#/works/W1', title: 'Notes' }] })
 
     window.fetchArgumentUsage = vi.fn(async () => ({ mentions: 1, responses: 2 }))
     await browserArgumentIntents(detailOwner(), 1).remove(argument())

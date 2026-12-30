@@ -10,6 +10,7 @@ export interface AccountStorage {
   read(name: string): unknown
   /** False when the browser did not keep it. */
   write(name: string, value: object): boolean
+  remove(name: string): void
   /** The names that the account has here, of every epoch. */
   names(): string[]
   /** What a removal of the data of `key` deletes. */
@@ -53,6 +54,14 @@ export function accountStorage(target: Window, prefix: string): AccountStorage {
         return true
       } catch {
         return false // Storage is full or denied.
+      }
+    },
+    remove(name) {
+      const account = key()
+      try {
+        if (account) target.localStorage.removeItem(nameOf(account, name))
+      } catch {
+        // Storage is denied, so it holds nothing.
       }
     },
     names() {

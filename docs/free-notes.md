@@ -5,6 +5,9 @@ and Markdown text. The text a Work owns is its Research Note, not a Note.
 
 Schema: `backend/db/schema/210_notes.sql`. Domain: `backend/domain/notes/`.
 Reads: `backend/api/notes.py`. Writes: `backend/sync/handlers/note.py`.
+Queue: `frontend/js/note-state.js`. Pages: `frontend-app/src/features/notes/`.
+The page of a Note uses the notes editor of a Work: `prksNoteAsWork` gives it
+the Note in the shape of a Work, and the text saves through the same path.
 
 ## Links
 

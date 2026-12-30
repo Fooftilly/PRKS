@@ -447,9 +447,9 @@ watch(
           <div v-if="argument.mentions.length" class="list-view prks-research-index">
             <PrksResearchRow
               v-for="row in argument.mentions"
-              :key="row.work_id"
-              :href="`#/works/${encodeURIComponent(row.work_id)}`"
-              :title="row.title || row.work_id"
+              :key="row.id"
+              :href="row.href"
+              :title="row.title"
             />
           </div>
           <p v-else class="meta-row">{{ t('arguments.detail.noMentions') }}</p>

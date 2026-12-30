@@ -99,6 +99,10 @@ The page shows the description and the original address of the playlist under it
 
 Video changes apply separately. Use the arrows to move a video, the pencil to rename the Work throughout your library, and the list with a minus sign to remove it from this playlist. Removing a video leaves the Work in your library. On phones the controls sit below each title.
 
+## Pinned places
+
+Choose the pin beside the title of a folder, Project, Saved View, person, playlist or file. The place then stands under **Pinned** at the top of the sidebar, and on a phone at the top of **More**. Drag a place to change the order, or use **Move up** and **Move down** in its “…” menu. Pins are yours: they are the same on all your devices, other members do not see them, and a backup holds them.
+
 ## Saved workspaces
 
 Open **Workspaces** from the tab strip. Enter a name and press **Enter** or use the save icon beside the field. Select a saved name to reopen its tabs and panes. The highlighted row shows the current workspace. Its changes are saved while it is open; **Back to the saved layout** undoes them, and **Lock** keeps a workspace as it is.
@@ -109,7 +113,7 @@ The icons beside each name update the saved layout, rename it, duplicate it, arc
 
 Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**.
 
-Before you type, **Continue** shows the files and Projects that you opened last, with the page where you stopped. Press Ctrl+K and Enter to go back to the last file. **Last searches** repeats a search; **Clear** removes them on all your devices. Other members see neither. To keep no searches, turn off **Settings > General > Keep my last searches**. A backup does not hold these two lists.
+Before you type, **Continue** shows the files and Projects that you opened last, with the page where you stopped. Press Ctrl+K and Enter to go back to the last file. **Last searches** repeats a search; **Clear** removes them on all your devices. Other members see neither. **Pinned** shows the places that you pinned. To keep no searches, turn off **Settings > General > Keep my last searches**. A backup does not hold these two lists.
 
 Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one. On the Search page, **All fields** also finds a journal or book title, place, year, DOI, ISBN and tag with its aliases, and each result names the field that matched. Put words in quotation marks to find only this phrase, for example “fundamental theory”. A file that was found by its PDF text or its Research Notes opens at the first match, with the words already in Find. **Next** and **Previous** go through the matches, and **Back to page** takes you to the page you had read to.
 
@@ -130,7 +134,7 @@ Text before the first limit is a normal search: `consciousness !a dennett !y 199
 
 It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view. The highlighted result also offers **Split** on wide screens or **New tab** on narrow ones when eligible.
 
-**Open in split view** (from the workspace Split control or pane menu) opens the same palette in a restricted mode: only tile-capable detail pages appear (Works, People, Playlists, Concepts, Positions, Arguments, Folders). Library index destinations such as the Folder library, Recent, Saved Views, and Progress stay main-only; the empty state explains that when a query matches one of them.
+**Open in split view** (from the workspace Split control or pane menu) opens the same palette in a restricted mode: only tile-capable detail pages appear (Works, People, Playlists, Concepts, Positions, Arguments, Folders, Notes). Library index destinations such as the Folder library, Recent, Saved Views, and Progress stay main-only; the empty state explains that when a query matches one of them.
 
 ## Searching research lists
 
@@ -140,9 +144,11 @@ When a result matches a concept alias, a project purpose, or an argument’s sou
 
 ## Notes and research context
 
+**Notes** in the sidebar are texts of their own, for thoughts that belong to no single file. Choose **+** there, or **New Note** in the Create menu, and type a title and the text. A Note without a title is called by its first line. A Note has the same editor, the same links and the same offline use as the notes of a file. **Mentioned here** under the text lists the records that it links to. The search in the list finds words in the whole text when PRKS has a connection, and in the titles and the start of each text when it has none. A Project can hold Notes too.
+
 Research Notes live with a Work and use durable local-first operations. An image in Markdown (`![caption](https://…)`) and a video's thumbnail are shown from a copy PRKS saves the first time an editor views them, so the other site never sees who reads the note and the image survives if the site goes away. Only static JPEG, PNG, WebP or GIF images are saved (an animated GIF or an SVG is not), up to 1600 pixels on the longer edge. PRKS also supports structured research entities—Concepts, Positions, Arguments and Stances—described in [Research Network](Research-Network.md).
 
-Type `[[` in a note to link a file or a person. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
+Type `[[` in a note to link a file, a person or a Note. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
 
 Rest the pointer on such a link in the preview to see a small card: for a file its cover, authors, year, status and number of highlights; for a person the dates, the profile and the number of files; for a Concept its definition; for an Argument its text and what it responds to. **Open** goes there, **Open beside** keeps the note open next to it. With the keyboard, move to the link and press Space; on a touch screen, press the link for a moment. Escape closes the card. A link that leads nowhere says so and offers similar names. Offline, the card shows what is stored on this device.
 
@@ -169,13 +175,13 @@ Use the two level buttons above the note, or Alt+Shift+→ and Alt+Shift+← (�
 
 PRKS loads the program for formulas with the first formula. Open a note with a formula once while you are online. After that, formulas also work offline.
 
-The other way round, **Mentioned in notes** on the page of a file or a person lists the notes that link to it, with the text around each link. Click one to open the note at that place. When you delete a file or a person, PRKS says how many notes link to it.
+The other way round, **Mentioned in notes** on the page of a file, a person or a Note lists the notes that link to it, with the text around each link. Click one to open the note at that place. When you delete a file, a person or a Note, PRKS says how many notes link to it.
 
 The **Aa** button above a note sets the font, the size and the line width of the preview, for all notes on this device.
 
 **Save as a document** above a note makes a file for Word (.docx), LibreOffice (.odt) or another Markdown app (.md). Headings, lists, quotes, tables, pictures and footnotes are real ones in Word and LibreOffice. A Markdown file holds the pictures that you pasted. A link to a file or to a highlight becomes a citation in the style that you choose, with the printed page of the highlight, and the bibliography stands at the end. Links to people, Concepts, Arguments and Positions become plain text. PRKS first tells you which cited files have no author, year or title. A formula stays as its TeX text. A note that cites files needs a connection to PRKS.
 
-Print a page with your browser's Print. Paper gets only the content: a file prints its title, its source and its whole notes, without the PDF. To print the PDF, download it first.
+Print a page with your browser's Print. Paper gets only the content: a file prints its title, its source and its whole notes, without the PDF. A Note prints its title and its whole text. To print the PDF, download it first.
 
 ## Processing queue
 

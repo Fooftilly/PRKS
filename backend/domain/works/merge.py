@@ -787,6 +787,7 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
     checked at COMMIT, when the source row is gone, so they are not cleared
     first.
     """
+    from backend.domain.activity import pins
     from backend.domain.organization import folders, links, playlists
     from backend.domain.people import roles
     from backend.domain.projects import links as project_links
@@ -834,6 +835,7 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
         imports.repoint(scope, source, target)
     if plan.project_links:
         project_links.move_work(scope, source, target)
+    pins.follow_merge(scope, "work", source, target)
     if plan.duplicate_decisions:
         scope.execute(_DROP_DECISIONS, pair)
     folders.release_work(scope, source)

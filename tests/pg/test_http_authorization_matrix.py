@@ -109,6 +109,9 @@ ROWS: tuple[Row, ...] = (
     Row("activity", READ, "GET", "/api/activity"),
     Row("activity", READ, "PUT", "/api/activity",
         {"user_id": "{caller}", "opened": [{"type": "work", "id": "{work}", "age_ms": 0}]}, verify="opened_kept"),
+    Row("pins", READ, "GET", "/api/pins"),
+    Row("pins", READ, "PUT", "/api/pins",
+        {"user_id": "{caller}", "changes": [{"key": "k", "type": "work", "id": "{work}", "pinned": True}]}, verify="pin_kept"),
     Row("works", READ, "GET", "/api/works/{work}/note-mentions"),
     Row("persons", READ, "GET", "/api/persons/{person}/note-mentions"),
     Row("notes", READ, "GET", "/api/notes"),
@@ -174,10 +177,9 @@ ROWS: tuple[Row, ...] = (
 # admission answers, ``common`` holds shared helpers, and
 # ``health`` serves the unauthenticated probes (tests/test_health_probes.py).
 _NOT_FAMILIES = frozenset({"__init__", "setup", "session", "common", "health", "identity", "csp_reports"})
-# Families with no mutating route. A saved remote image is written only by a
-# read (``GET /api/remote-images`` fills it, as the portrait route does).
-# A reading place and the own activity are writes that every member has the right to.
-_READ_ONLY = frozenset({"activity", "reading_places", "search", "highlights", "remote_images", "deployment", "pdfs", "thumbnails",
+# Families with no mutating route. A reading place, the own activity and the own pins are writes that every member
+# has the right to.
+_READ_ONLY = frozenset({"activity", "pins", "highlights", "reading_places", "search", "deployment", "pdfs", "thumbnails",
                         "research_graph", "notes"})
 
 
@@ -293,6 +295,9 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
 
     def verify_place_kept(self, body: dict[str, Any], res: Response) -> None:
         self.assertEqual(res.body["page"], body["page"])
+
+    def verify_pin_kept(self, body: dict[str, Any], res: Response) -> None:
+        self.assertEqual([row["id"] for row in res.body["pins"]], [body["changes"][0]["id"]])
 
     def verify_opened_kept(self, body: dict[str, Any], res: Response) -> None:
         self.assertEqual([row["id"] for row in res.body["records"]], [body["opened"][0]["id"]])

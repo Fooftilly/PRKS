@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import PrksPageState from '../../components/PrksPageState.vue'
+import PinButton from '../pins/PinButton.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -334,10 +335,13 @@ watch(project, refreshIcons, { flush: 'post' })
         <div class="page-header__title-row prks-record-header__title-row">
           <div>
             <p class="saved-view-detail__kicker">{{ t('projects.detail.kicker') }}</p>
-            <h1 class="prks-page-title">
-              <span class="work-html-slot" aria-hidden="true" v-html="headerIcon"></span>
-              {{ project.title }}
-            </h1>
+            <div class="prks-pin-title">
+              <h1 class="prks-page-title">
+                <span class="work-html-slot" aria-hidden="true" v-html="headerIcon"></span>
+                {{ project.title }}
+              </h1>
+              <PinButton type="project" :id="project.id" :title="project.title" />
+            </div>
             <PrksRelSummary :parts="summaryParts" />
           </div>
           <div class="page-header__actions">
