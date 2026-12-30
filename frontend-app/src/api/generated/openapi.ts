@@ -9145,7 +9145,7 @@ export interface components {
             byte_size: number;
             /**
              * Changed
-             * @description When its measures or marks changed last. Of two answers, the one with the higher number is newer. 0 before the first change.
+             * @description When the measures or the marks changed last. 0 before the first change.
              */
             changed: number;
             /** Content Type */
@@ -9171,13 +9171,6 @@ export interface components {
              */
             url: string;
         };
-        RecordingKept: {
-            /**
-             * Changed
-             * @description `changed` of the recording, as it is now.
-             */
-            changed: number;
-        };
         RecordingMeasureRequest: {
             /**
              * Bars
@@ -9186,6 +9179,24 @@ export interface components {
             bars?: number[] | null;
             /** Duration Ms */
             duration_ms: number;
+        };
+        /** @description What can change of a recording. A client shows the state with the highest ``changed`` that it got. */
+        RecordingState: {
+            /**
+             * Changed
+             * @description When the measures or the marks changed last. 0 before the first change.
+             */
+            changed: number;
+            /**
+             * Duration Ms
+             * @description Null until a browser has measured the file.
+             */
+            duration_ms: number | null;
+            /**
+             * Marks
+             * @description In the order of their times.
+             */
+            marks: components["schemas"]["TimeMark"][];
         };
         RecoveryCodes: {
             /**
@@ -10229,7 +10240,7 @@ export interface components {
             /** Revision */
             revision: number;
         };
-        /** @description The mark was not kept. After ``MARK_CHANGED``, ``mark`` is what it is now, or null when it is gone. */
+        /** @description The mark was not kept. ``recording`` has the marks as they are after ``MARK_CHANGED``, and is null otherwise. */
         TimeMarkConflict: {
             /**
              * Code
@@ -10238,15 +10249,7 @@ export interface components {
             code: "MARK_CHANGED" | "TOO_MANY_MARKS";
             /** Error */
             error: string;
-            mark: components["schemas"]["TimeMark"] | null;
-        };
-        TimeMarkKept: {
-            /**
-             * Changed
-             * @description `changed` of the recording, as it is now.
-             */
-            changed: number;
-            mark: components["schemas"]["TimeMark"];
+            recording: components["schemas"]["RecordingState"] | null;
         };
         TimeMarkRequest: {
             /** At Ms */
@@ -11591,8 +11594,8 @@ export type ReadingPlaceSaveRequest = components['schemas']['ReadingPlaceSaveReq
 export type RecentlyAddedWork = components['schemas']['RecentlyAddedWork'];
 export type RecentWork = components['schemas']['RecentWork'];
 export type Recording = components['schemas']['Recording'];
-export type RecordingKept = components['schemas']['RecordingKept'];
 export type RecordingMeasureRequest = components['schemas']['RecordingMeasureRequest'];
+export type RecordingState = components['schemas']['RecordingState'];
 export type RecoveryCodes = components['schemas']['RecoveryCodes'];
 export type RecoverySignInRequest = components['schemas']['RecoverySignInRequest'];
 export type RenamePasskeyRequest = components['schemas']['RenamePasskeyRequest'];
@@ -11659,7 +11662,6 @@ export type TextRebuildQueued = components['schemas']['TextRebuildQueued'];
 export type TextRebuildRequest = components['schemas']['TextRebuildRequest'];
 export type TimeMark = components['schemas']['TimeMark'];
 export type TimeMarkConflict = components['schemas']['TimeMarkConflict'];
-export type TimeMarkKept = components['schemas']['TimeMarkKept'];
 export type TimeMarkRequest = components['schemas']['TimeMarkRequest'];
 export type Verdict = components['schemas']['Verdict'];
 export type VideoDetailsRequest = components['schemas']['VideoDetailsRequest'];
@@ -13540,13 +13542,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The mark as it is now. */
+            /** @description Kept. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TimeMarkKept"];
+                    "application/json": components["schemas"]["RecordingState"];
                 };
             };
             /** @description A bad id, time or name. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
@@ -13608,7 +13610,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RecordingKept"];
+                    "application/json": components["schemas"]["RecordingState"];
                 };
             };
             /** @description A bad revision. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
@@ -13772,7 +13774,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RecordingKept"];
+                    "application/json": components["schemas"]["RecordingState"];
                 };
             };
             /** @description A number out of range. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */

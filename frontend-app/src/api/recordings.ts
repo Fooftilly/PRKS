@@ -4,35 +4,34 @@ import type { components } from './generated/openapi'
 
 export type Recording = components['schemas']['Recording']
 export type TimeMark = components['schemas']['TimeMark']
-export type TimeMarkKept = components['schemas']['TimeMarkKept']
+export type RecordingState = components['schemas']['RecordingState']
 
 const path = (assetId: string, tail: string) => `/api/assets/${encodeURIComponent(assetId)}/${tail}`
 
 export const newMarkId = (): string => `MK-${newRequestId().replace(/-/g, '').toUpperCase()}`
 
-/** Another tab or member changed the mark first; `now` is what it is, or null when it is gone. */
+/** Another tab or member changed the mark first; `recording` shows it as it is, or without it. */
 export class MarkChanged extends Error {
-  constructor(readonly now: TimeMark | null) {
+  constructor(readonly recording: RecordingState) {
     super('The mark changed.')
   }
 }
 
-function conflict(payload: unknown): TimeMark | null {
-  return (payload as { mark?: TimeMark | null } | null)?.mark ?? null
+function conflict(payload: unknown): RecordingState | null {
+  return (payload as { recording?: RecordingState | null } | null)?.recording ?? null
 }
 
-async function change<T>(run: () => Promise<unknown>): Promise<T> {
+async function change(run: () => Promise<unknown>): Promise<RecordingState> {
   try {
-    return await run() as T
+    return await run() as RecordingState
   } catch (error) {
-    if (error instanceof PrksApiError && error.code === 'MARK_CHANGED') throw new MarkChanged(error.detail as TimeMark | null)
+    if (error instanceof PrksApiError && error.code === 'MARK_CHANGED') throw new MarkChanged(error.detail as RecordingState)
     throw error
   }
 }
 
-export async function saveMeasure(assetId: string, durationMs: number, bars: number[] | null, signal?: AbortSignal): Promise<number> {
-  const { changed } = await prksApiRequest(path(assetId, 'recording'), { method: 'PUT', body: JSON.stringify({ duration_ms: durationMs, bars }), signal }) as { changed: number }
-  return changed
+export function saveMeasure(assetId: string, durationMs: number, bars: number[] | null, signal?: AbortSignal): Promise<RecordingState> {
+  return change(() => prksApiRequest(path(assetId, 'recording'), { method: 'PUT', body: JSON.stringify({ duration_ms: durationMs, bars }), signal }))
 }
 
 /** Whether the server sends the file. */
@@ -47,12 +46,11 @@ export async function soundIsThere(url: string): Promise<boolean> {
 }
 
 /** `revision` is null for a new mark. The same request can be sent again. */
-export function saveMark(assetId: string, mark: { id: string; at_ms: number; name: string; revision: number | null }): Promise<TimeMarkKept> {
+export function saveMark(assetId: string, mark: { id: string; at_ms: number; name: string; revision: number | null }): Promise<RecordingState> {
   const { id, ...body } = mark
   return change(() => prksApiRequest(path(assetId, `marks/${id}`), { method: 'PUT', body: JSON.stringify(body), readError: conflict }))
 }
 
-export async function deleteMark(assetId: string, mark: TimeMark): Promise<number> {
-  const { changed } = await change<{ changed: number }>(() => prksApiRequest(path(assetId, `marks/${mark.id}`), { method: 'DELETE', query: { revision: String(mark.revision) }, readError: conflict }))
-  return changed
+export function deleteMark(assetId: string, mark: TimeMark): Promise<RecordingState> {
+  return change(() => prksApiRequest(path(assetId, `marks/${mark.id}`), { method: 'DELETE', query: { revision: String(mark.revision) }, readError: conflict }))
 }
