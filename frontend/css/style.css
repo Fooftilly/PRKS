@@ -6473,7 +6473,7 @@ i.prks-icon[data-lucide="x"]::before {
     background: none;
     font-size: var(--text-2xs);
 }
-.work-card__preview-btn.prks-icon-btn {
+:is(.work-card__preview-btn, .work-card__menu-btn).prks-icon-btn {
     position: absolute;
     inset-block-start: var(--space-sm);
     inset-inline-end: var(--space-sm);
@@ -6483,7 +6483,12 @@ i.prks-icon[data-lucide="x"]::before {
     opacity: 0;
 }
 
-.project-card--work-card:is(:hover, :focus-within) > .work-card__preview-btn {
+.project-card--work-card > .work-card__preview-btn.prks-icon-btn {
+    inset-inline-end: calc(var(--space-sm) + 28px + var(--space-xs));
+}
+
+.project-card--work-card:is(:hover, :focus-within) > :is(.work-card__preview-btn, .work-card__menu-btn),
+.work-card__menu-btn.prks-icon-btn[aria-expanded="true"] {
     opacity: 1;
 }
 
@@ -6493,6 +6498,15 @@ i.prks-icon[data-lucide="x"]::before {
     margin-block: auto;
 }
 
+.work-browse-collection--list .work-card__menu-btn.prks-icon-btn {
+    inset-block: 0;
+    margin-block: auto;
+}
+
+.work-browse-collection--list .work-card__link {
+    padding-inline-end: calc(28px + 2 * var(--space-sm));
+}
+
 /* A touch screen shows no hover state, so the button would take taps while it is invisible. */
 @media (hover: none) {
     .work-card__preview-btn.prks-icon-btn {
@@ -6500,7 +6514,26 @@ i.prks-icon[data-lucide="x"]::before {
     }
 }
 
-body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
+/* A long press opens the menu of the card, not the one of the link. */
+@media (hover: none) {
+    .work-card__menu-btn.prks-icon-btn {
+        opacity: 1;
+    }
+
+    .work-card__menu-btn.prks-icon-btn::after {
+        content: '';
+        position: absolute;
+        inset: -8px;
+    }
+
+    .project-card--work-card {
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+    }
+}
+
+body.prks-bulk-selection-active :is(.work-card__preview-btn, .work-card__menu-btn).prks-icon-btn,
 .work-card__link:has(.work-card__thumb--error) + .work-card__preview-btn.prks-icon-btn {
     display: none;
 }

@@ -158,9 +158,11 @@ export interface MessageParams {
   'bulk.clear': never
   'bulk.clearSelection': never
   'bulk.confirm.addTags': { files: string | number; tags: string | number }
+  'bulk.confirm.chooseFileTags': never
   'bulk.confirm.chooseFolder': never
   'bulk.confirm.chooseStatus': never
   'bulk.confirm.chooseTags': never
+  'bulk.confirm.fileTags': { count: number }
   'bulk.confirm.foldersUnavailable': never
   'bulk.confirm.move': { files: string | number; folder: string | number }
   'bulk.confirm.moveSelected': { files: string | number }
@@ -2064,6 +2066,7 @@ export interface MessageParams {
   'progress.files': { count: number }
   'progress.filter': never
   'projects.addPassage.pick': never
+  'projects.addWork.pick': never
   'projects.choosePassage': never
   'projects.chooseQuestion': never
   'projects.detail.addOpenProblem': never
@@ -3154,6 +3157,7 @@ export interface MessageParams {
   'shortcuts.action.dividerLimit': never
   'shortcuts.action.dividerReset': never
   'shortcuts.action.escape': never
+  'shortcuts.action.fileMenu': never
   'shortcuts.action.filter': never
   'shortcuts.action.find': never
   'shortcuts.action.findNotes': never
@@ -3690,6 +3694,7 @@ export interface MessageParams {
   'undo.change.tagAdded': { count: number; target: string | number }
   'undo.change.tagRemoved': { count: number; target: string | number }
   'undo.change.tagsAdded': { count: number }
+  'undo.change.tagsChanged': never
   'undo.change.tagsRemoved': { count: number }
   'undo.done': { change: string | number }
   'undo.hint': { change: string | number; keys: string | number }
@@ -4094,6 +4099,29 @@ export interface MessageParams {
   'work.surface.videoOfflineText': never
   'work.surface.videoPlayer': never
   'work.surface.videoRetry': never
+  'workMenu.addedToProject': { project: string | number }
+  'workMenu.beside': never
+  'workMenu.button': never
+  'workMenu.citation': never
+  'workMenu.citationCopied': never
+  'workMenu.citationFailed': never
+  'workMenu.delete': never
+  'workMenu.folder': never
+  'workMenu.inProject': { project: string | number }
+  'workMenu.label': { title: string | number }
+  'workMenu.link': never
+  'workMenu.linkCopied': never
+  'workMenu.newTab': never
+  'workMenu.newTabKeys': { key: string | number }
+  'workMenu.noProject': never
+  'workMenu.open': never
+  'workMenu.project': never
+  'workMenu.projectFailed': never
+  'workMenu.projectMore': never
+  'workMenu.select': never
+  'workMenu.status': { status: string | number }
+  'workMenu.tags': never
+  'workMenu.tagsFailed': never
   'workMerge.blocked': never
   'workMerge.compare': never
   'workMerge.excerpt': { count: string | number; shown: string | number; start: string | number }

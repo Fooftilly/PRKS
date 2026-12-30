@@ -633,7 +633,7 @@ Thumbnails carry a source class (`work-card__thumb--pdf` or `work-card__thumb--v
 
 **Sort:** each list with Cards and List has one Sort control beside them (`PrksWorkSort`), when it has more than one file. A select names the field: title, first author, year, date added, last opened. An arrow button names and reverses the order. A new field starts in its usual direction: names from A, dates from the newest. Search and Saved Views start with "Best match", the order of the server, which has no direction. Entries without the value come last in both directions. The browser keeps one choice for each kind of list. Names compare without case or accents, and numbers in names compare by value (`prks.name_order` in PostgreSQL, `prksCompareNames` in the browser).
 
-Work cards are navigation surfaces, not control panels: no per-card `…` menu, favorite, quick delete/edit, or status buttons. Clicking the Work link remains the one action; existing bulk-selection behavior is unaffected.
+**Menu:** A card has one menu, “…”. The right button, a long press and Shift+F10 open the same menu. Its groups always have the same order: open, change, copy, select and delete. A card has no other buttons except the preview and the box of Select. A click on the card still opens the file.
 
 ### Panels
 
@@ -1492,7 +1492,6 @@ The approved texts for D1 to D23 are in [#2512](https://github.com/Fooftilly/PRK
 | File types: an icon instead of a square | #2512, D2 | [#2465](https://github.com/Fooftilly/PRKS/issues/2465) | 2026-12-28 |
 | One colour for each kind of record | #2512, D3 | [#2474](https://github.com/Fooftilly/PRKS/issues/2474) | 2026-12-28 |
 | Cards: size and offline sign on the cover | #2512, D4 | [#2470](https://github.com/Fooftilly/PRKS/issues/2470) | 2026-12-28 |
-| A menu for each card | #2512, D5 | [#2387](https://github.com/Fooftilly/PRKS/issues/2387) | 2026-12-28 |
 | Notes: one small sign for saving | #2512, D6 | [#2452](https://github.com/Fooftilly/PRKS/issues/2452) | 2026-12-28 |
 | People and groups: portrait or initials, and the people of a group | #2512, D7 | [#2455](https://github.com/Fooftilly/PRKS/issues/2455), [#2485](https://github.com/Fooftilly/PRKS/issues/2485) | 2026-12-28 |
 | Tags: a line for the use | #2512, D8 | [#2473](https://github.com/Fooftilly/PRKS/issues/2473) | 2026-12-28 |

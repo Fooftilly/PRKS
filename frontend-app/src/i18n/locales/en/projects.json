@@ -154,6 +154,9 @@
   "addPassage": {
     "pick": "Add the Passage to a Research Project"
   },
+  "addWork": {
+    "pick": "Add the file to a Research Project"
+  },
   "edit": {
     "savedElsewhere": "Saved elsewhere",
     "keepOnSave": "Keep on save",
