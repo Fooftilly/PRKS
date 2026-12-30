@@ -7,6 +7,7 @@ import { resetPrksQueryClientForTests } from '../../query/client'
 import { NOW, detail, fakeServer } from '../projects/test-support/page'
 import { fakeQueue, type QueuedOperation } from '../projects/test-support/queue'
 import { hideMessage, message, registerUndo, undoLast } from '../undo/undo'
+import { bibliographyRequest } from '../annotated-bibliography/opening'
 import { CitationExportError } from '../citations/export'
 import BulkSheet from './BulkSheet.vue'
 import SelectionBar from './SelectionBar.vue'
@@ -239,6 +240,16 @@ describe('The window of Select mode', () => {
     cites.exportCitations.mockResolvedValueOnce({ cited: 1, missing: 0 })
     await click('[data-bulk-cite="bibtex"]')
     expect(cites.exportCitations).toHaveBeenCalledWith(['W-1'], 'bibtex')
+  })
+
+  it('opens the annotated bibliography of the selection in place of the window', async () => {
+    const opened = vi.fn()
+    vi.stubGlobal('openModal', opened)
+    await show({ sheet: 'cite', ids: ['W-2', 'W-1'] })
+    await click('[data-bulk-annotated]')
+    expect(view.sheet).toBeNull()
+    expect(opened).toHaveBeenCalledWith('annotated-bibliography-modal')
+    expect(bibliographyRequest.value).toEqual({ parts: [{ workIds: ['W-2', 'W-1'] }] })
   })
 
   it('cites, names files with missing details, and reports what was copied', async () => {

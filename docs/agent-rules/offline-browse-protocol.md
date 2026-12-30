@@ -56,7 +56,7 @@ success):
 | Work delete | YES | YES | YES |
 | Work metadata (title / status / doc type / year / author) | YES | YES | YES |
 | Synchronized `publisher` | YES | — | YES |
-| The ten detail-only synchronized fields (`abstract` reaches works-browse only) | — | — | — |
+| The eleven detail-only synchronized fields (`abstract` reaches works-browse only) | — | — | — |
 | Synchronized `year` / `published_date` | YES | YES | YES |
 | Author **or Editor** role change | YES | YES | YES |
 | Person canonical first/last-name change | YES | YES | YES |

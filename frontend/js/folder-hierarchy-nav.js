@@ -1453,6 +1453,8 @@
         prksFolderHierarchyNavResetForTests: resetForTests,
         /** Load/project folders:index (shared by compact nav + detail tree pane). */
         prksLoadFolderHierarchyCatalogue: loadHierarchy,
+        /** Another number: the catalogue changed since. */
+        prksFolderHierarchyBase: () => hierarchyBaseGeneration,
         /** Test-only aliases. */
         prksFolderHierarchyNavLoadForTests: loadHierarchy,
         prksFolderHierarchyOpsFingerprintForTests: folderStructureOpsFingerprint,

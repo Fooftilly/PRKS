@@ -6,6 +6,7 @@ import {
   CitationExportError, exportCitations, incompleteCitations,
   type CitationExportKind, type CitationExportResult, type IncompleteCitation,
 } from '../citations/export'
+import { openAnnotatedBibliography } from '../annotated-bibliography/opening'
 import { citationStyleLabel, libraryCitationStyle } from '../citations/styles'
 import { filesText, targetIds, type SheetPart } from './selection'
 
@@ -55,6 +56,12 @@ async function run(kind: CitationExportKind): Promise<void> {
   }
 }
 
+function annotate(): void {
+  const workIds = [...targetIds()]
+  window.prksWorkSelectionCloseSheet?.()
+  openAnnotatedBibliography({ parts: [{ workIds }] })
+}
+
 defineExpose<SheetPart>({
   ready: false,
   get confirm() { return done.value },
@@ -73,6 +80,7 @@ defineExpose<SheetPart>({
       :busy-label="t('common.status.working')"
       @click="run(action.kind)"
     >{{ t(action.label) }}</PrksButton>
+    <PrksButton data-bulk-annotated @click="annotate">{{ t('citations.annotated.open') }}</PrksButton>
   </div>
   <p v-if="style" class="meta-row" data-bulk-cite-style>{{ t('bulk.cite.style', { style }) }}</p>
   <div data-bulk-cite-incomplete role="status">

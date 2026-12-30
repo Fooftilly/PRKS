@@ -105,6 +105,14 @@ class FieldTests(SearchFieldsTestCase):
         self.assertEqual(self.places("mergenc"), [("notes", None, None)])
         self.assertEqual(self.places("perven"), [("abstract", None, None)])
 
+    def test_the_summary_of_the_user_is_named_and_the_abstract_goes_first(self) -> None:
+        work = self.work("Plain", abstract="On supervenience.")
+        work_commands.update_metadata(self.db, self.ctx, work, {"my_summary": "Supervenience is weak\nemergence here."})
+        self.assertEqual(self.places("emergence"), [("summary", None, None)])
+        self.assertEqual(self.places("mergenc"), [("summary", None, None)])
+        self.assertEqual(self.places('"weak emergence"'), [("summary", None, None)])
+        self.assertEqual(self.places("supervenience"), [("abstract", None, None)])
+
     def test_a_detail_ranks_below_a_title_and_an_author_and_above_an_abstract(self) -> None:
         abstract = self.work("One", abstract="Noema everywhere.")
         journal = self.work("Two", journal="Noema")
@@ -156,13 +164,15 @@ class TagTests(SearchFieldsTestCase):
     def test_another_librarys_tag_details_and_phrases_are_never_found_or_changed(self) -> None:
         self.bind(self.other_actor().context)
         theirs = self.work("Theirs", journal="Shared Journal")
+        work_commands.update_metadata(self.db, self.ctx, theirs, {"my_summary": "Shared words"})
         their_tag = self.tag("shared tag", theirs)
         before = self.row(theirs)
         self.bind(self.actor.context)
         mine = self.work("Mine", journal="Shared Journal")
+        work_commands.update_metadata(self.db, self.ctx, mine, {"my_summary": "Shared words"})
         tag = self.tag("shared tag", mine)
         tag_commands.add_alias(self.db, self.ctx, tag, "my alias")
-        for query in ("shared journal", "shared tag", '"shared tag"', '"shared journal"'):
+        for query in ("shared journal", "shared tag", '"shared tag"', '"shared journal"', "shared words", '"shared words"'):
             with self.subTest(query=query):
                 self.assertEqual(self.found(query), [mine])
         with self.assertRaises(ValueError):

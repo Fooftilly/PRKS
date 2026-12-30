@@ -217,7 +217,7 @@ function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft 
     parseDate: (raw) => (/^\d\d\/\d\d\/\d{4}$/.test(raw) ? `${raw.slice(6)}-${raw.slice(3, 5)}-${raw.slice(0, 2)}` : ''),
     videoMeta: async () => ({ title: 'Lecture', author_name: 'Channel', thumbnail_url: 'https://i.ytimg.com/t.jpg' }),
     today: () => '2026-11-17',
-    createVideoDurably: async (fields, tags, people) => {
+    createDurably: async (fields, tags, people) => {
       r.durable.push({ fields: fields as unknown as Record<string, unknown>, tags, people })
       return { create: { entity_id: 'W-VIDEO' } }
     },
@@ -257,6 +257,10 @@ describe('validateDraft', () => {
     const video = { kind: 'video' as const, videoUrl: 'https://www.youtube.com/watch?v=abc', playlistSearch: 'Lectures' }
     expect(validateDraft(draft(video), rules).map(([field]) => field)).toEqual(['playlist'])
     expect(validateDraft(draft({ ...video, playlistId: 'PL1' }), rules)).toEqual([])
+  })
+
+  it('needs a title and a readable date for a file without a PDF', () => {
+    expect(validateDraft(draft({ kind: 'reference', pdf: null, title: ' ', pdfPublished: 'bad' }), rules).map(([field]) => field)).toEqual(['title', 'date'])
   })
 
   it('needs a YouTube URL for a video and ignores the PDF fields', () => {
@@ -422,6 +426,15 @@ describe('saveNewFile', () => {
     expect(fields.roles).toEqual([{ person_id: 'P2', role_type: 'Author', credit_name: '' }])
     expect(r.durable[0].tags).toEqual([{ id: 'T2', name: 'beta' }])
     expect(r.opened).toEqual(['W-VIDEO'])
+  })
+
+  it('creates a file without a PDF durably with its publication fields', async () => {
+    const r = recorder({}, draft({ kind: 'reference', pdf: null, title: 'Tide tables', docType: 'book', isbn: '9780195117899', publisher: 'Coast Press', pdfPublished: '01/02/1974' }))
+    await saveNewFile(r.deps)
+    expect(r.requests).toHaveLength(0)
+    expect(r.durable[0].fields).toMatchObject({
+      title: 'Tide tables', doc_type: 'book', source: null, isbn: '9780195117899', publisher: 'Coast Press', published_date: '1974-02-01', urldate: '',
+    })
   })
 
   it('uses the fetched video title when Create was pressed before the preview filled it', async () => {

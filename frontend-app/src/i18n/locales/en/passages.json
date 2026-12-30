@@ -83,6 +83,25 @@
     "messageLinksUnknown": "PRKS deletes the Passage “{{quote}}” and any link to it in a Research Project. The PDF and its annotations do not change.",
     "confirm": "Delete Passage"
   },
+  "link": {
+    "name": "Passage",
+    "missingTitle": "Passage not found",
+    "missing": "This Passage was deleted, or the link is wrong.",
+    "unavailableTitle": "Passage not opened",
+    "unavailable": "PRKS could not look up this Passage. Connect to PRKS, then try again.",
+    "replaced": "The file was replaced after this Passage was saved, so its page may be another one now."
+  },
+  "saved": {
+    "message": "Passage saved",
+    "insert": "Insert in notes",
+    "inserted": "Passage added to your notes",
+    "appended": "Passage added at the end of your notes",
+    "notReady": "Your notes are not open yet. Try again in a moment.",
+    "page": "p. {{page}}",
+    "pages": "pp. {{first}}–{{last}}",
+    "twoAuthors": "{{first}} & {{second}}",
+    "manyAuthors": "{{first}} et al."
+  },
   "capture": {
     "action": "Save as Passage",
     "toProject": "Add to Project",

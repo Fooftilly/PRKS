@@ -4,7 +4,7 @@ import { t } from '../i18n'
 import { isDialogOpen } from '../modal/dialogs'
 import ModalDialog from '../modal/ModalDialog.vue'
 import WorkPreviewBody from './WorkPreviewBody.vue'
-import { WORK_PREVIEW_MODAL, workPreview } from './work-preview'
+import { openNotePicture, WORK_PREVIEW_MODAL, workPreview } from './work-preview'
 
 const title = computed(() => workPreview.value?.title ?? t('components.workCard.untitled'))
 
@@ -18,8 +18,16 @@ function onKey(event: KeyboardEvent): void {
   close()
 }
 
-onMounted(() => window.addEventListener('hashchange', close))
-onBeforeUnmount(() => window.removeEventListener('hashchange', close))
+onMounted(() => {
+  window.addEventListener('hashchange', close)
+  document.addEventListener('click', openNotePicture)
+  document.addEventListener('keydown', openNotePicture)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', close)
+  document.removeEventListener('click', openNotePicture)
+  document.removeEventListener('keydown', openNotePicture)
+})
 </script>
 
 <template>

@@ -1286,6 +1286,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/note-images/{picture_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                picture_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save a picture pasted into a note
+         * @description The body is the picture. It is written again as WebP or JPEG without its metadata. While no content of the Library names the URL, the picture is kept for 30 days.
+         */
+        put: operations["saveNoteImage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notes": {
         parameters: {
             query?: never;
@@ -4212,6 +4234,8 @@ export interface components {
             abstract: boolean;
             /** Afterword */
             afterword: boolean;
+            /** Annotation */
+            annotation: boolean;
             /** Author */
             author: boolean;
             /** Doi */
@@ -4251,6 +4275,8 @@ export interface components {
             abstract?: boolean;
             /** Afterword */
             afterword?: boolean;
+            /** Annotation */
+            annotation?: boolean;
             /** Author */
             author?: boolean;
             /** Doi */
@@ -4404,6 +4430,25 @@ export interface components {
              */
             kind: "work" | "folder" | "playlist" | "person" | "person_group" | "concept" | "position" | "argument" | "project" | "note";
         };
+        /** @description ``format: annotated``: the CSL-JSON items, and the Tags of each Work that has any. */
+        CitationsAnnotated: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            format: "annotated";
+            /** Items */
+            items: components["schemas"]["CslItem"][];
+            /** Missing */
+            missing: string[];
+            /**
+             * Tags
+             * @description Tag names by Work id.
+             */
+            tags: {
+                [key: string]: string[];
+            };
+        };
         /** @description ``format: bibtex``: each found Work's entry, separated by a blank line. */
         CitationsBibtex: {
             /**
@@ -4434,7 +4479,7 @@ export interface components {
              * Format
              * @enum {string}
              */
-            format: "csl-json" | "bibtex";
+            format: "csl-json" | "bibtex" | "annotated";
             /** Work Ids */
             work_ids: string[];
         };
@@ -4720,6 +4765,8 @@ export interface components {
             /** Abstract */
             abstract?: string;
             accessed?: components["schemas"]["CslDate"];
+            /** Annote */
+            annote?: string;
             /** Author */
             author?: components["schemas"]["CslName"][];
             /** Container-Title */
@@ -6304,6 +6351,11 @@ export interface components {
             title_revision: number;
             /** Updated At */
             updated_at: string;
+        };
+        /** @description PUT /api/note-images/{picture_id}: the URL that names the picture in a note's Markdown. */
+        NoteImage: {
+            /** Url */
+            url: string;
         };
         /** @description The Research Notes and the Notes that link to a Work, a Person or a Note. */
         NoteMentions: {
@@ -9308,10 +9360,10 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "notes" | "pdf";
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf";
             /**
              * Text
-             * @description The value of the field; null for ``abstract``, ``notes`` and ``pdf``.
+             * @description The value of the field; null for ``abstract``, ``summary``, ``notes`` and ``pdf``.
              */
             text: string | null;
         };
@@ -10148,6 +10200,8 @@ export interface components {
             abstract: number;
             /** Author Text */
             author_text: number;
+            /** My Summary */
+            my_summary: number;
             /** Source Url */
             source_url: number;
             /** Title */
@@ -10321,6 +10375,11 @@ export interface components {
              * @description The id asked for, when it was merged into this Work; left out otherwise.
              */
             merged_from?: string;
+            /**
+             * My Summary
+             * @description The user's own words about the file; empty when none.
+             */
+            my_summary: string;
             /** Pages */
             pages: string | null;
             /**
@@ -10611,6 +10670,11 @@ export interface components {
             journal?: string | null;
             /** Location */
             location?: string | null;
+            /**
+             * My Summary
+             * @description The user's own words about the file: at most 64 KiB.
+             */
+            my_summary?: string | null;
             /** Pages */
             pages?: string | null;
             /** Private Notes */
@@ -11049,6 +11113,7 @@ export type BulkTags = components['schemas']['BulkTags'];
 export type BulkWorkChange = components['schemas']['BulkWorkChange'];
 export type BulkWorkResult = components['schemas']['BulkWorkResult'];
 export type ChosenEntry = components['schemas']['ChosenEntry'];
+export type CitationsAnnotated = components['schemas']['CitationsAnnotated'];
 export type CitationsBibtex = components['schemas']['CitationsBibtex'];
 export type CitationsCslJson = components['schemas']['CitationsCslJson'];
 export type CitationsRequest = components['schemas']['CitationsRequest'];
@@ -11185,6 +11250,7 @@ export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
 export type NewPasskeyOptionsRequest = components['schemas']['NewPasskeyOptionsRequest'];
 export type NewRecoveryCodesRequest = components['schemas']['NewRecoveryCodesRequest'];
 export type NoteDetail = components['schemas']['NoteDetail'];
+export type NoteImage = components['schemas']['NoteImage'];
 export type NoteMentions = components['schemas']['NoteMentions'];
 export type NoteSummary = components['schemas']['NoteSummary'];
 export type NoticesDismissed = components['schemas']['NoticesDismissed'];
@@ -13954,7 +14020,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CitationsCslJson"] | components["schemas"]["CitationsBibtex"];
+                    "application/json": components["schemas"]["CitationsCslJson"] | components["schemas"]["CitationsBibtex"] | components["schemas"]["CitationsAnnotated"];
                 };
             };
             /** @description Domain refusal: not an object, unknown format, or an empty, malformed or too large selection. Also: The body is not one JSON object, or not JSON (invalid_request). */
@@ -15779,6 +15845,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    saveNoteImage: {
+        parameters: {
+            query?: never;
+            header: {
+                "Content-Length": number;
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                picture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/png": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description Saved, now or by an earlier request with this id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteImage"];
+                };
+            };
+            /** @description A bad id or Content-Length (invalid_request), or a body shorter than it (NOTE_IMAGE_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The body stalled for 30 seconds, or did not arrive within 60 seconds plus its length at 256 KiB/s (NOTE_IMAGE_TIMEOUT). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            /** @description No Content-Length (NOTE_IMAGE_LENGTH_REQUIRED). */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Larger than 8388608 bytes (NOTE_IMAGE_TOO_LARGE). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Not sent as WebP, JPEG or PNG (unsupported_media_type). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Not a still picture of at most 25000000 pixels and 12000 on a side (NOTE_IMAGE_UNREADABLE). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
             503: components["responses"]["UnavailableOrMaintenance"];
@@ -21216,7 +21372,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkMerged"];
                 };
             };
-            /** @description Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join (MERGE_NOTE_TOO_LONG), Research Project link notes too long to join (MERGE_LINK_NOTE_TOO_LONG) or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join (MERGE_NOTE_TOO_LONG), summaries too long to join (MERGE_SUMMARY_TOO_LONG), Research Project link notes too long to join (MERGE_LINK_NOTE_TOO_LONG) or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
