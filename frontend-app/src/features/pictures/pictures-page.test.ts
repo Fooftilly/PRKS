@@ -245,6 +245,25 @@ describe('adding pages', () => {
     expect([order(pane), now(pane)]).toEqual([['A', 'B', 'C'], 'B'])
   })
 
+  it('leaves the reading place alone when the pane closed before they arrived', async () => {
+    const save = vi.fn()
+    window.prksReadingPlaces = { open: () => null, save }
+    const pane = await show(['A'])
+    const { pages } = pane.props().pictures
+    answer = ({ method, path }) => {
+      if (method === 'POST' && path === '/api/processing-items') return json({ item: item('PI-1', 'imported'), created: true, duplicates: null }, 201)
+      return path.startsWith('/api/works/') ? json({ pictures: [page('A'), page('B')] }) : null
+    }
+    const input = pane.get('.page-strip input[type=file]')
+    Object.defineProperty(input.element, 'files', { value: [file('1.jpg')], configurable: true })
+    await input.trigger('change')
+    pane.unmount()
+    await vi.waitFor(() => { expect(pages).toHaveLength(2) })
+    await flushPromises()
+    expect(save).not.toHaveBeenCalled()
+    delete window.prksReadingPlaces
+  })
+
   it('reads the list again, and sends nothing twice, when only its answer got lost', async () => {
     const pane = await show(['A'])
     let lost = true

@@ -56,8 +56,11 @@ function firstPage(): number {
   return there || (left && left.page <= pages.length ? left.page : 1)
 }
 
+/** Pages that are still on their way arrive after the pane closed. Nobody looks at them then. */
+let closed = false
+
 function open(id: string): void {
-  if (id === current.value) return
+  if (closed || id === current.value) return
   current.value = id
   stood = at.value
   if (remembers()) window.prksReadingPlaces?.save(pages[0]!.asset_id, { page: at.value + 1, picture: id }, Date.now())
@@ -271,6 +274,7 @@ onMounted(() => {
   void showPicture()
 })
 onBeforeUnmount(() => {
+  closed = true
   asked.abort()
   view.value?.destroy()
 })
