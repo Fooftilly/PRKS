@@ -156,10 +156,11 @@ onBeforeUnmount(() => {
         {{ t(message.busy ? 'undo.working' : 'undo.action') }}<span v-if="!message.busy" class="change-message__keys" aria-hidden="true">{{ keys.join(' + ') }}</span>
       </button>
       <a
-        v-else-if="message.open"
+        v-if="message.open"
         class="change-message__undo"
         data-prks-role="change-open"
         :href="message.open.href"
+        :data-prks-owner-tab-id="message.open.tabId"
       >{{ message.open.label }}</a>
       <span v-if="message.note" class="change-message__note" data-prks-role="change-note">{{ message.note }}</span>
     </div>

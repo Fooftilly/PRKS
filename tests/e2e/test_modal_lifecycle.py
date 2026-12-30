@@ -734,6 +734,17 @@ class ModalLifecycleTests(unittest.TestCase):
         self.assertEqual(page.evaluate("() => location.hash"), link)
         message.wait_for(state="detached")
 
+        # Made from the second pane, it opens there.
+        page.evaluate("(hash) => prksNavigate(hash, { target: 'tile' })", "#/works/" + work_id)
+        page.wait_for_function("(id) => String(prksFocusedEntity('work')?.id) === id", arg=work_id)
+        self._open_menu_action(page, "new-folder")
+        _wait_baseline(page, "folder-modal")
+        page.locator("#folder-title").fill("Folder Of The Second Pane")
+        page.locator("#save-folder-btn").click()
+        message.get_by_role("link", name="Open folder").click()
+        page.locator(".prks-tile:not(.prks-tile--main)").get_by_role("heading", name="Folder Of The Second Pane").wait_for()
+        self.assertEqual(page.evaluate("() => location.hash"), link)
+
     def test_new_person_create_reopens_blank_and_edit_keeps_existing(self):
         page = self._start()
         page.locator('#sidebar a.nav-link[href="#/people"]').click()

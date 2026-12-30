@@ -104,7 +104,7 @@ describe('folder create follow-up', () => {
     await finishFolderCreate('F/2', { tabId: 'tab-work', lastResolvedRoute: { name: 'work' } }, () => true, null, 'Ethics')
     expect(navs).toEqual([['#/folders/F-SUB', 'tab-parent', false]])
     expect(message).toMatchObject({ text: 'Folder Ethics created', target: 'Ethics', undoable: false,
-      open: { label: 'Open folder', href: '#/folders/F%2F2' } })
+      open: { label: 'Open folder', href: '#/folders/F%2F2', tabId: 'tab-work' } })
     hideMessage()
   })
 

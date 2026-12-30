@@ -17,6 +17,8 @@ export interface Change {
 export interface MessageLink {
   readonly label: string
   readonly href: string
+  /** The tab that opens it, while that tab is open. */
+  readonly tabId?: string | undefined
 }
 
 /** The change still waits for its own save longer than this: the user can try again. */
@@ -33,7 +35,7 @@ const state = reactive({
   target: '',
   /** Why Undo could not finish. */
   note: '',
-  /** A page to open in place of Undo. */
+  /** A page to open. */
   open: null as MessageLink | null,
   undoable: false,
   busy: false,
@@ -73,8 +75,9 @@ function show(text: string, options: { target?: string; undoable?: boolean; note
   state.open = options.open ?? null
 }
 
-/** Why something was not saved while an undo ran: it shows with the result of the undo. */
+/** What was said while an undo ran, why something was not saved or what was made: it shows with the result of the undo. */
 let problem = ''
+let created: MessageLink | null = null
 
 /** Says why something was not saved, without Undo. The change before it can still be undone with the keyboard. */
 export function showProblem(text: string): void {
@@ -84,8 +87,10 @@ export function showProblem(text: string): void {
 
 /** Says that a record was made while the page stays as it is. */
 export function showCreated(text: string, target: string, open: MessageLink): void {
-  if (state.busy) problem = text
-  else show(text, { target, open })
+  if (state.busy) {
+    problem = text
+    created = open
+  } else show(text, { target, open })
 }
 
 export function hideMessage(): void {
@@ -328,7 +333,9 @@ export async function undoLast(): Promise<void> {
     })
   } else showResult(change)
   if (problem) state.note = [state.note, problem].filter(Boolean).join(' ')
+  if (created) state.open = created
   problem = ''
+  created = null
 }
 
 let finished: Change | null = null
@@ -372,6 +379,7 @@ export function registerUndo(target: Window): () => void {
     answers.clear()
     newer = null
     problem = ''
+    created = null
     state.text = ''
     state.busy = false
   }

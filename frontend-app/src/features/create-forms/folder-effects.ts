@@ -101,7 +101,7 @@ export async function finishFolderCreate(
   const ownerRoute = owner && (owner.lastResolvedRoute || owner.route)
   const page = `#/folders/${encodeURIComponent(newFolderId)}`
   if (ownerRoute?.name !== 'folders' && ownerRoute?.name !== 'folder-detail') {
-    showCreated(t('createForms.folder.created', { target: title }), title, { label: t('createForms.folder.open'), href: page })
+    showCreated(t('createForms.folder.created', { target: title }), title, { label: t('createForms.folder.open'), href: page, tabId: owner?.tabId })
     return
   }
   if (typeof w.prksNavigate !== 'function') return
