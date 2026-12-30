@@ -761,6 +761,20 @@ class NewInstanceTests(StagingTestCase):
         self.assertEqual([(op["user_id"], op["device_id"]) for op in self.staged(staged, "sync_operations", target_db)],
                          [(target.user_id, self.actor.device_id)] * 2)
 
+    def test_archive_users_mapped_to_one_user_keep_the_newest_place_in_a_file(self) -> None:
+        self.create(self.put(b"%PDF-read"))
+        others = [self.other_actor(), self.other_actor()]
+        for page, actor, day in ((5, self.actor, 1), (9, others[0], 3), (7, others[1], 2)):
+            self.sql("INSERT INTO prks.reading_places (library_id, asset_id, user_id, page, read_at) "
+                     "SELECT library_id, id, %s, %s, make_timestamptz(2026, 5, %s, 0, 0, 0) FROM prks.assets",
+                     (actor.user_id, page, day))
+        result = self.backup()
+        target_db, target, target_objects, name = self.target()
+        staged = self.stage(result.path, conninfo=self.harness.conninfo(name), library_id=target.library_id,
+                            owner=target.user_id, db=target_db, storage=target_objects)
+        self.assertEqual([(row["user_id"], row["page"]) for row in self.staged(staged, "reading_places", target_db)],
+                         [(target.user_id, 9)])
+
 
 def source_text(path: str, name: str) -> str:
     with zipfile.ZipFile(path) as source:

@@ -129,8 +129,10 @@ class RouteCostTests(unittest.TestCase):
             ("GET", "/api/search"): Cost.SEARCH,
             ("GET", "/api/works/{work_id}/thumbnail"): Cost.RENDER,
             ("GET", "/api/works/{work_id}/page-labels"): Cost.RENDER,
+            ("GET", "/api/processing-items/{item_id}/thumbnail"): Cost.RENDER,
             ("PUT", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("POST", "/api/works/{work_id}/pdf"): Cost.RENDER,
+            ("POST", "/api/works/{work_id}/pdf/repair"): Cost.RENDER,
             ("GET", "/api/remote-images"): Cost.FETCH,
             ("GET", "/api/persons/{person_id}/profile-image"): Cost.FETCH,
             ("POST", "/api/works/lookup"): Cost.LOOKUP,
@@ -142,17 +144,21 @@ class RouteCostTests(unittest.TestCase):
 _CHILD_CALLS = frozenset({
     "render_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
     "is_pdf_linearized", "read_native", "read_upload", "of_asset", "extract_pdf", "extract_pdf_bounded",
+    "repair_to",
 })
-_CHILD_MODULES = frozenset({"pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text", "pdf_linearize"})
+_CHILD_MODULES = frozenset({"pdf_facts", "pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text", "pdf_linearize",
+                            "pdf_repair"})
 REVIEWED_CHILD_CALLS = {
     # Requests whose route declares a cost (ROUTES_THAT_START_A_CHILD).
     ("backend/api/persons.py", "_uncached"): "request",
     ("backend/api/persons.py", "profile_image"): "request",
     ("backend/api/remote_images.py", "_prepare"): "request",
+    ("backend/api/thumbnails.py", "first_page"): "request",
     ("backend/api/thumbnails.py", "thumbnail"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_annotation_names"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_page_labels"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_store_pdf"): "request",
+    ("backend/domain/annotations/annotation_commands.py", "repair_pdf"): "request",
     ("backend/domain/objects/ingest.py", "_linearized"): "request",
     ("backend/domain/page_labels/commands.py", "_native"): "request",
     # Label reads go through materialize._read, which remembers a failure, and
@@ -166,10 +172,12 @@ REVIEWED_CHILD_CALLS = {
     # Background jobs.
     ("backend/domain/page_labels/materialize.py", "_labeled"): "job",
     ("backend/domain/page_labels/materialize.py", "_one_pass"): "job",
+    ("backend/domain/processing/facts.py", "run"): "job",
     ("backend/domain/search/text.py", "extract_pdf"): "job",
 }
 ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/works/{work_id}/thumbnail"),
+    ("GET", "/api/processing-items/{item_id}/thumbnail"),
     ("GET", "/api/remote-images"),
     ("GET", "/api/persons/{person_id}/profile-image"),
     ("GET", "/api/works/{work_id}/page-labels"),
@@ -202,7 +210,7 @@ def child_calls() -> set[tuple[str, str]]:
                 name = target.attr if isinstance(target, ast.Attribute) else aliases.get(getattr(target, "id", ""),
                                                                                          getattr(target, "id", ""))
                 module = target.value.id if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) else ""
-                if name in _CHILD_CALLS or (module == "pdf_page_labels" and name in ("read", "write")):
+                if name in _CHILD_CALLS or (module in ("pdf_page_labels", "pdf_facts") and name in ("read", "write")):
                     found.add((path.relative_to(root).as_posix(), function.name))
     return found
 

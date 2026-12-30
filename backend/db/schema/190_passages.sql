@@ -8,7 +8,7 @@
 -- The source columns are written once. No statement of PRKS updates them:
 -- `asset_id`, `source_sha256`, the page indexes, the captured page labels,
 -- `quote`, `prefix`, `suffix`, `geometry`, `capture_method`,
--- `capture_detail`. `source_sha256` is the Asset's `ingest_sha256` at
+-- `capture_detail`. `source_sha256` is the Asset's `document_sha256` at
 -- capture, NULL when PRKS kept no pristine bytes: `asset_id` names the file
 -- lineage, the hash proves bytes. `page_label_start` and `page_label_end`
 -- are the labels the Asset showed at capture; the Asset's labels can change

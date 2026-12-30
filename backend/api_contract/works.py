@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api_contract.boundary import omittable
+from backend.api_contract.reading_places import ReadingPlace
 from backend.domain.works.rules import PRKS_BULK_WORK_MAX
 
 _FORBID = ConfigDict(extra="forbid")
@@ -245,6 +246,8 @@ class WorkDetail(BaseModel):
     primary_asset_id: Optional[str]
     manifestation_count: int
     asset_count: int
+    reading_place: Optional[ReadingPlace] = Field(
+        description="Where the signed-in user stopped in the PDF. Null when they opened no page yet, or without a managed PDF.")
     folder_id: Optional[str]
     folder_title: Optional[str]
     playlist_id: Optional[str]

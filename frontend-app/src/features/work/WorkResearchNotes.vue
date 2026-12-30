@@ -2,6 +2,8 @@
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { useResizeObserver } from '@vueuse/core'
 import PrksIcon from '../../components/PrksIcon.vue'
+import NoteExport from '../note-export/NoteExport.vue'
+import type { NoteSource } from '../note-export/source'
 import NotesLookMenu from './NotesLookMenu.vue'
 import NotesOpening from './NotesOpening.vue'
 import WorkNotesFind from './WorkNotesFind.vue'
@@ -16,6 +18,7 @@ import { useNotesViewport } from './notes-viewport'
 
 const props = defineProps<{
   currentEditor: () => NoteEditor | null
+  noteForDocument: () => NoteSource | null
   opening: NotesOpeningState
   editorRegionId: string
   /** Unsaved drafts left for review and the unprotected warning (#466). */
@@ -404,6 +407,7 @@ onBeforeUnmount(() => {
       ></textarea>
     </div>
     <NotesLookMenu />
+    <NoteExport :source="noteForDocument" />
   </div>
 </template>
 

@@ -65,6 +65,12 @@ export function workCardStatus(work: PrksWorkCardWork | null | undefined): strin
   return work && work.status ? String(work.status) : ''
 }
 
+/** The name that the credit line of a card shows. */
+export function workCreditName(work: PrksWorkCardWork): string {
+  const names = [work.linked_authors, work.primary_author, work.author_text, work.primary_editor]
+  return names.map((name) => (name == null ? '' : String(name).trim())).find(Boolean) ?? ''
+}
+
 /** Linked Author(s), else author_text, else linked Editor. Never HTML. */
 export function workCardCreditText(work: PrksWorkCardWork | null | undefined): string {
   if (!work) return ''

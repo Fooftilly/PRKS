@@ -182,6 +182,11 @@
             }
             if (kept.length) node.setAttribute('class', kept.join(' '));
             else node.removeAttribute('class');
+            // The card of a link that leads nowhere opens from the keyboard too.
+            if (tag === 'span' && kept.length) {
+                node.setAttribute('role', 'button');
+                node.setAttribute('tabindex', '0');
+            }
         }
 
         if (node.hasAttribute('data-pdf-ann-id')) {
