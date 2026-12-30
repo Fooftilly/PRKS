@@ -5016,7 +5016,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertFalse(page.locator(".work-notes-more-tools").is_visible())
 
         more.focus()
-        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '660px'; }")
+        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '720px'; }")
         page.wait_for_selector(".editor-toolbar > .heading")
         self.assertTrue(more.is_hidden())
         # The tools stay one Tab stop, and focus does not fall to the page.
