@@ -3663,6 +3663,8 @@
                 }
                 /* Also without a change: another device deleted it first, and a cached Argument can still quote it. */
                 markArgumentsChanged();
+                /* A Project can hold a file through its Passage alone. */
+                markHighlightsChanged();
                 return done;
             }
 

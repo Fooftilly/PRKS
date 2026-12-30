@@ -242,10 +242,9 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
   /** Reports text already taken out of its markup. */
   function emit(node, pieces, prose) {
     const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + lineOffset
-    if (exemptAt(fullText, line)) return
-    for (const piece of pieces) {
-      if (isUserText(piece, { prose })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
-    }
+    const found = pieces.filter((piece) => isUserText(piece, { prose }))
+    if (!found.length || exemptAt(fullText, line)) return
+    for (const piece of found) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
   }
   /* A concatenation that builds markup is one HTML string: a tag may open in one literal and close in the next. */
   function reportGroup(pieces, html) {
@@ -315,10 +314,9 @@ function scanTemplateAst(root, fullText, lineOffset = 0) {
   const findings = []
   function add(loc, text, prose) {
     const line = loc.start.line - 1 + lineOffset
-    if (exemptAt(fullText, line)) return
-    for (const piece of text.split('\0')) {
-      if (isUserText(piece, { prose })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
-    }
+    const found = text.split('\0').filter((piece) => isUserText(piece, { prose }))
+    if (!found.length || exemptAt(fullText, line)) return
+    for (const piece of found) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
   }
   function visit(node, skipped) {
     if (node.type === 1) {
