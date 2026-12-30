@@ -201,6 +201,7 @@ const drawn = computed(() => page.value.regions.filter(({ id }) => id !== markAg
 const draft = computed(() => markDraft.value ?? waiting.value)
 const draftColor = computed(() => (markDraft.value ? markAgain.value : waiting.value)?.color ?? regions.color.value)
 
+watch(() => regions.orphans.value.length, (now, before) => { if (now > before) panel.value = true })
 function mark(region: PictureRegion | null = null): void {
   const { assetId } = regions.unsaved.value ?? {}
   if (assetId && pages.some((one) => one.asset_id === assetId)) {

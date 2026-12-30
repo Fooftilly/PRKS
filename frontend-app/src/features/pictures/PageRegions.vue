@@ -25,7 +25,7 @@ const emit = defineEmits<{
   again: [region: PictureRegion]
 }>()
 
-const { busy, problem, selected, unsaved, edit } = props.regions
+const { busy, problem, selected, unsaved, orphans, edit } = props.regions
 const root = ref<HTMLElement | null>(null)
 const headingId = newDomId()
 const problemId = newDomId()
@@ -74,6 +74,11 @@ defineExpose({ focusComment, focusRetry })
 <template>
   <section ref="root" class="page-regions" :aria-labelledby="headingId">
     <h2 :id="headingId" class="page-regions__heading" tabindex="-1" data-regions-heading>{{ t('pictures.region.title') }}</h2>
+    <div v-for="one in orphans" :key="one.id" class="page-regions__problem" role="alert" data-region-orphan>
+      <p class="prks-status prks-status--danger">{{ t('pictures.region.commentLost') }}</p>
+      <blockquote class="page-regions__orphan" dir="auto">{{ one.comment || t('pictures.region.noComment') }}</blockquote>
+      <PrksButton size="sm" variant="ghost" @click="regions.forgetOrphan(one.id)">{{ t('pictures.region.forget') }}</PrksButton>
+    </div>
     <p v-if="!page.regions.length" class="meta-row page-regions__none">{{ t('pictures.region.none') }}</p>
     <ol v-else class="page-regions__list">
       <li
@@ -162,6 +167,8 @@ defineExpose({ focusComment, focusRetry })
 .page-regions__field textarea { width: 100%; box-sizing: border-box; resize: vertical; }
 .page-regions__actions, .page-regions__problem { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 .page-regions__problem { margin: var(--space-sm) 0 0; }
+.page-regions__problem > p { flex: 1 1 100%; margin: 0; }
+.page-regions__orphan { flex: 1 1 100%; margin: 0; padding: var(--space-xs) var(--space-sm); border-inline-start: 2px solid var(--border-strong); color: var(--text-secondary); overflow-wrap: anywhere; white-space: pre-wrap; }
 @media (any-pointer: coarse) {
   .page-regions__show { min-height: 44px; }
 }
