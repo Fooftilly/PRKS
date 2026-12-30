@@ -29,6 +29,8 @@ const props = defineProps<{
   opening: NotesOpeningState
   editorRegionId: string
   tabId?: string
+  /** A free Note: the pane is the page, so it does not close. */
+  freeNote?: boolean
   /** Unsaved drafts left for review and the unprotected warning (#466). */
   recovery?: ShallowRef<RecoveryNoticeView | null> | null
 }>()
@@ -408,7 +410,7 @@ onBeforeUnmount(() => {
   >
     <div class="work-notes-pane-header">
       <h2 class="work-notes-title">
-        <label v-show="!comments" :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
+        <label v-show="!comments" :for="notesEditorId">{{ freeNote ? t('notes.detail.text') : t('work.surface.researchNotes') }}</label>
         <template v-if="comments">
           {{ t('work.comments.title') }}
           <span v-if="onThisPage" class="work-notes-title__count">{{ t('work.comments.onPage', { count: onThisPage }) }}</span>
@@ -463,6 +465,7 @@ onBeforeUnmount(() => {
           <span class="work-notes-toggle-btn__label">{{ writingLabel }}</span>
         </button>
         <button
+          v-if="!freeNote"
           type="button"
           class="work-notes-toggle-btn"
           data-prks-role="work-notes-collapse-btn"
@@ -485,7 +488,7 @@ onBeforeUnmount(() => {
     </div>
     <EditorRecoveryNotice
       :view="recoveryView"
-      subject="researchNotes"
+      :subject="freeNote ? 'note' : 'researchNotes'"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
     <div v-if="pictureMessage" class="notes-picture-message">
@@ -497,7 +500,7 @@ onBeforeUnmount(() => {
     <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :start="findStart" :browse-first="browseFirst" :texts="findTexts" @close="finding = null" />
     <WorkPdfComments v-if="comments" :margin="margin" :tab-id="tabId ?? ''" />
     <div v-show="!comments" ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
-      <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" />
+      <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" :label="freeNote ? t('notes.detail.text') : t('work.surface.researchNotes')" />
       <textarea
         v-show="opening.phase !== 'failed'"
         ref="field"

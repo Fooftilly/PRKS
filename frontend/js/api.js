@@ -369,6 +369,14 @@ const PRKS_WORKSPACE_RECORD_ROUTES = {
         effective: (rows, ops) => prksEffectiveArguments(rows, ops),
         read: id => ({ domain: PRKS_ARGUMENTS_DOMAIN, validate: value => prksIsArgumentShape(value, id) }),
     },
+    'note-detail': {
+        param: 'noteId', path: '/api/notes/', create: 'CREATE_NOTE', kind: 'note',
+        effective: (rows, ops, id) => {
+            const note = prksNoteIsGone(ops, id) ? null : prksAcknowledgedNote(rows[0] || null, ops, id);
+            return note ? [{ id, title: prksNoteName(prksEffectiveNoteFields(note, ops)) }] : [];
+        },
+        read: id => ({ domain: PRKS_OFFLINE_DOMAIN_NOTES, validate: value => prksIsNoteShape(value, id) }),
+    },
 };
 
 /* Research Projects are read through their Vue records service. A Project needs a connection to be created, so no queued create can hide one. */
@@ -1680,9 +1688,9 @@ async function fetchArgumentUsage(argument) {
         if (res.ok) return await res.json();
     } catch (_e) { /* No connection. */ }
     const operations = await Promise.resolve(prksSync.store.listOperations()).catch(() => []);
-    const unsent = new Set(operations.filter(op => op.operation === 'SET_WORK_RESEARCH_NOTE').map(op => op.entity_id));
+    const unsent = new Set(operations.filter(prksIsNoteBodyOperation).map(op => op.entity_id));
     return {
-        mentions: argument.mentions.filter(row => !unsent.has(row.work_id)).length,
+        mentions: argument.mentions.filter(row => !unsent.has(row.id)).length,
         responses: argument.responses.length,
     };
 }

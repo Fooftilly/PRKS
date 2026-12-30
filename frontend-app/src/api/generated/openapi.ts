@@ -6075,6 +6075,11 @@ export interface components {
         };
         /** @description A Note that names the record, with each occurrence in text order. */
         MentionInNote: {
+            /**
+             * Excerpt
+             * @description The start of the text, as written.
+             */
+            excerpt: string;
             /** Note Id */
             note_id: string;
             /** Occurrences */
