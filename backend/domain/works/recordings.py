@@ -12,6 +12,7 @@ import re
 from typing import Any, LiteralString, Mapping, Optional
 
 from backend.db.database import Database
+from backend.domain import request_outcomes
 from backend.domain.entity_ids import is_distributed
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command
@@ -30,7 +31,7 @@ MARKS_MAX = 1000
 _CONTROL = re.compile("[\x00-\x1f\x7f\ud800-\udfff]")
 
 _KNOWN_SQL: LiteralString = """
-SELECT duration_ms, bars FROM prks.recordings WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
+SELECT duration_ms, bars, (extract(epoch FROM changed_at) * 1000000)::bigint AS changed FROM prks.recordings WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
 """
 _MARKS_SQL: LiteralString = """
 SELECT id, at_ms, name, revision FROM prks.time_marks
@@ -49,6 +50,11 @@ INSERT INTO prks.recordings AS held (library_id, asset_id, duration_ms, bars)
 VALUES (%(library_id)s, %(asset_id)s, %(duration_ms)s, %(bars)s)
 ON CONFLICT (asset_id) DO UPDATE SET duration_ms = EXCLUDED.duration_ms, bars = coalesce(EXCLUDED.bars, held.bars)
 WHERE held.library_id = %(library_id)s
+"""
+# clock_timestamp(), because the Work is locked by now: of two changes, the later one has the later time.
+_CHANGED_SQL: LiteralString = """
+INSERT INTO prks.recordings AS held (library_id, asset_id) VALUES (%(library_id)s, %(asset_id)s)
+ON CONFLICT (asset_id) DO UPDATE SET changed_at = clock_timestamp() WHERE held.library_id = %(library_id)s
 """
 _MARK_SQL: LiteralString = """
 SELECT id, at_ms, name, revision FROM prks.time_marks
@@ -105,6 +111,7 @@ def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[dict[str, 
         "byte_size": int(core["byte_size"]),
         "duration_ms": known["duration_ms"] if known else None,
         "bars": list(bytes(known["bars"])) if known and known["bars"] is not None else None,
+        "changed": known["changed"] if known else 0,
         "marks": [dict(row) for row in scope.execute(_MARKS_SQL, asset)],
     }
 
@@ -122,19 +129,30 @@ def _hold(scope: LibraryScope, asset_id: str) -> str:
     return str(row["work_id"])
 
 
-def measure(db: Database, ctx: RequestContext, asset_id: str, duration_ms: Any, bars: Any) -> None:
-    """Keep the length and, when the browser could read it, the loudness of a recording."""
+def _stamp(scope: LibraryScope, asset_id: str) -> int:
+    known = scope.execute(_KNOWN_SQL, {"asset_id": asset_id}).fetchone()
+    return known["changed"] if known else 0
+
+
+def _changed(scope: LibraryScope, work_id: str, asset_id: str) -> int:
+    scope.execute(_CHANGED_SQL, {"asset_id": asset_id})
+    revisions.touch_works(scope, [work_id])
+    return _stamp(scope, asset_id)
+
+
+def measure(db: Database, ctx: RequestContext, asset_id: str, duration_ms: Any, bars: Any) -> int:
+    """Keep the length and, when the browser could read it, the loudness of a recording. When it changed."""
     length = _whole(duration_ms, "duration_ms", 1, TIME_MAX_MS)
     if bars is not None and not (isinstance(bars, list) and 1 <= len(bars) <= BARS_MAX):
         raise Invalid(f"bars must be a list of 1 to {BARS_MAX} numbers.")
     shape = None if bars is None else bytes(_whole(bar, "A bar", 0, 255) for bar in bars)
 
-    def run(scope: LibraryScope) -> None:
+    def run(scope: LibraryScope) -> int:
         work_id = _hold(scope, asset_id)
         scope.execute(_MEASURE_SQL, {"asset_id": asset_id, "duration_ms": length, "bars": shape})
-        revisions.touch_works(scope, [work_id])
+        return _changed(scope, work_id, asset_id)
 
-    library_command(db, ctx, Capability.EDIT_LIBRARY, run)
+    return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
 
 def _mark_name(value: Any) -> str:
@@ -146,7 +164,9 @@ def _mark_name(value: Any) -> str:
 
 def put_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, at_ms: Any, name: Any,
              revision: Any) -> dict[str, Any]:
-    """Make the mark, or change the one that is at ``revision``; ``revision`` is None for a new mark."""
+    """Make the mark, or change the one that is at ``revision``; ``revision`` is None for a new mark.
+
+    The answer has the mark, and ``changed`` of the recording."""
     if not is_distributed(mark_id, MARK_PREFIX):
         raise Invalid("The id of a mark is MK- and 32 hexadecimal digits.")
     values = {"asset_id": asset_id, "mark_id": mark_id, "at_ms": _whole(at_ms, "at_ms", 0, TIME_MAX_MS),
@@ -157,33 +177,34 @@ def put_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, at_
         work_id = _hold(scope, asset_id)
         now = scope.execute(_MARK_SQL, values).fetchone()
         if now is not None and (now["at_ms"], now["name"]) == (values["at_ms"], values["name"]):
-            return dict(now)
+            return {"mark": dict(now), "changed": _stamp(scope, asset_id)}
         if (None if now is None else now["revision"]) != base:
             raise MarkChanged(None if now is None else dict(now))
+        if now is None and not request_outcomes.first_time(scope, ctx, mark_id):
+            raise MarkChanged(None)
         kept = scope.execute(_ADD_MARK_SQL if now is None else _CHANGE_MARK_SQL, values).fetchone()
         if kept is None:
             if len(scope.execute(_MARKS_SQL, values).fetchall()) >= MARKS_MAX:
                 raise TooManyMarks
             # Another file has a mark with this id.
             raise MarkChanged(None)
-        revisions.touch_works(scope, [work_id])
-        return dict(kept)
+        return {"mark": dict(kept), "changed": _changed(scope, work_id, asset_id)}
 
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
 
-def delete_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, revision: int) -> None:
-    """Delete the mark that is at ``revision``. One that is gone already changes nothing."""
+def delete_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, revision: int) -> int:
+    """Delete the mark that is at ``revision``. One that is gone already changes nothing. When the recording changed."""
 
-    def run(scope: LibraryScope) -> None:
+    def run(scope: LibraryScope) -> int:
         work_id = _hold(scope, asset_id)
         values = {"asset_id": asset_id, "mark_id": mark_id}
         now = scope.execute(_MARK_SQL, values).fetchone()
         if now is None:
-            return
+            return _stamp(scope, asset_id)
         if now["revision"] != revision:
             raise MarkChanged(dict(now))
         scope.execute(_DELETE_MARK_SQL, values)
-        revisions.touch_works(scope, [work_id])
+        return _changed(scope, work_id, asset_id)
 
-    library_command(db, ctx, Capability.EDIT_LIBRARY, run)
+    return library_command(db, ctx, Capability.EDIT_LIBRARY, run)

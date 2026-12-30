@@ -251,7 +251,7 @@ _ROWS: tuple[_Copy, ...] = (
     _own("prks.annotations", "work", "work_id"),
     _Copy("prks.asset_page_labels", _WORK_ASSET, _fresh_pair("revision", "materialized_revision")),
     _Copy("prks.reading_places", _WORK_ASSET, {}),
-    _Copy("prks.recordings", _WORK_ASSET, {}),
+    _Copy("prks.recordings", _WORK_ASSET, {"changed_at": "clock_timestamp()"}),
     _Copy("prks.time_marks", _WORK_ASSET, _NEXT_REVISION),
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),
     _own("prks.research_questions", "project", "project_id", _NEXT_REVISION),

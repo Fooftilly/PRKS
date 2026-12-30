@@ -219,6 +219,20 @@ def keyed(scope: LibraryScope, ctx: RequestContext, key: RequestKey,
     return answer
 
 
+def first_time(scope: LibraryScope, ctx: RequestContext, record_id: str) -> bool:
+    """Whether the record that the client named ``record_id`` was never made before; a deleted one was.
+
+    For a create that carries its id in place of a request key. The id is
+    remembered in this transaction, under the UUID that it ends with.
+    """
+    if ctx.user_id is None:
+        raise RequestKeyReused()
+    prefix, _, digits = record_id.partition("-")
+    made = {"request_key": str(uuid.UUID(hex=digits)), "user_id": ctx.user_id, "route": f"create {prefix}",
+            "request_sha256": hashlib.sha256(record_id.encode("ascii")).hexdigest()}
+    return scope.execute(_CLAIM, made).fetchone() is not None
+
+
 def close(scope: LibraryScope, ctx: RequestContext, key: str) -> dict[str, Any]:
     """The final outcome of ``key``: ``closed``, or ``committed`` with the request's answer."""
     if ctx.user_id is None:

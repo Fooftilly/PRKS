@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 import { saveMeasure } from '../../api/recordings'
 import { readShape, type SoundShape } from './shape'
-import type { WorkSound } from './recordings'
+import { recordingChanged, type WorkSound } from './recordings'
 
 /** A larger file is read only when the user asks for its shape. */
 const MOST_UNASKED = 200 * 1024 * 1024
@@ -36,7 +36,8 @@ function lengthOf(url: string, signal: AbortSignal): Promise<number> {
  * Reads the length and the sound shape and keeps them. False when this browser
  * cannot read the shape. A shape that failed for another reason rejects, after the length is kept.
  */
-export async function measure({ assetId, recording }: WorkSound, signal: AbortSignal): Promise<boolean> {
+export async function measure(sound: WorkSound, signal: AbortSignal): Promise<boolean> {
+  const { assetId, recording } = sound
   if (measuring.has(assetId)) return true
   measuring.add(assetId)
   try {
@@ -53,9 +54,10 @@ export async function measure({ assetId, recording }: WorkSound, signal: AbortSi
       return false
     }
     const duration = Math.max(1, Math.round(length * 1000))
-    await saveMeasure(assetId, duration, shape?.bars ?? null, signal)
+    const changed = await saveMeasure(assetId, duration, shape?.bars ?? null, signal)
     recording.duration_ms = duration
     if (shape) recording.bars = shape.bars
+    recordingChanged(sound, changed)
     if (failure) throw failure
     return !!shape
   } finally {

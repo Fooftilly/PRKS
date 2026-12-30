@@ -726,7 +726,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "PUT /api/assets/{asset_id}/marks/{mark_id}": {
         "path.asset_id": (404, "Recording not found"), "path.mark_id": (409, "MARK_CHANGED")},
     "DELETE /api/assets/{asset_id}/marks/{mark_id}": {
-        "path.asset_id": (404, "Recording not found"), "path.mark_id": (200, "ok")},
+        "path.asset_id": (404, "Recording not found"), "path.mark_id": (200, None)},
     "GET /api/backups/download": {"query.token": (404, "Backup is not available.")},
     "GET /api/bibtex/{work_id}": {"path.work_id": (200, None)},
     "GET /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},

@@ -33,6 +33,8 @@ class Recording(BaseModel):
     bars: Optional[list[int]] = Field(
         description="The loudness of equal parts of the recording, 0 to 255 each. Null when no browser could read it.")
     marks: list[TimeMark] = Field(description="In the order of their times.")
+    changed: int = Field(description="When its measures or marks changed last. Of two answers, the one with the higher "
+                                     "number is newer. 0 before the first change.")
 
 
 class RecordingMeasureRequest(BaseModel):
@@ -53,7 +55,11 @@ class TimeMarkRequest(BaseModel):
 class RecordingKept(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["ok"]
+    changed: int = Field(description="`changed` of the recording, as it is now.")
+
+
+class TimeMarkKept(RecordingKept):
+    mark: TimeMark
 
 
 class TimeMarkConflict(BaseModel):

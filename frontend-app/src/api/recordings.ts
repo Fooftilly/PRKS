@@ -4,6 +4,7 @@ import type { components } from './generated/openapi'
 
 export type Recording = components['schemas']['Recording']
 export type TimeMark = components['schemas']['TimeMark']
+export type TimeMarkKept = components['schemas']['TimeMarkKept']
 
 const path = (assetId: string, tail: string) => `/api/assets/${encodeURIComponent(assetId)}/${tail}`
 
@@ -29,8 +30,9 @@ async function change<T>(run: () => Promise<unknown>): Promise<T> {
   }
 }
 
-export async function saveMeasure(assetId: string, durationMs: number, bars: number[] | null, signal?: AbortSignal): Promise<void> {
-  await prksApiRequest(path(assetId, 'recording'), { method: 'PUT', body: JSON.stringify({ duration_ms: durationMs, bars }), signal })
+export async function saveMeasure(assetId: string, durationMs: number, bars: number[] | null, signal?: AbortSignal): Promise<number> {
+  const { changed } = await prksApiRequest(path(assetId, 'recording'), { method: 'PUT', body: JSON.stringify({ duration_ms: durationMs, bars }), signal }) as { changed: number }
+  return changed
 }
 
 /** Whether the server sends the file. */
@@ -45,11 +47,12 @@ export async function soundIsThere(url: string): Promise<boolean> {
 }
 
 /** `revision` is null for a new mark. The same request can be sent again. */
-export function saveMark(assetId: string, mark: { id: string; at_ms: number; name: string; revision: number | null }): Promise<TimeMark> {
+export function saveMark(assetId: string, mark: { id: string; at_ms: number; name: string; revision: number | null }): Promise<TimeMarkKept> {
   const { id, ...body } = mark
   return change(() => prksApiRequest(path(assetId, `marks/${id}`), { method: 'PUT', body: JSON.stringify(body), readError: conflict }))
 }
 
-export async function deleteMark(assetId: string, mark: TimeMark): Promise<void> {
-  await change(() => prksApiRequest(path(assetId, `marks/${mark.id}`), { method: 'DELETE', query: { revision: String(mark.revision) }, readError: conflict }))
+export async function deleteMark(assetId: string, mark: TimeMark): Promise<number> {
+  const { changed } = await change<{ changed: number }>(() => prksApiRequest(path(assetId, `marks/${mark.id}`), { method: 'DELETE', query: { revision: String(mark.revision) }, readError: conflict }))
+  return changed
 }
