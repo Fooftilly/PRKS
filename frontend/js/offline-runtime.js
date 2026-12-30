@@ -4463,9 +4463,13 @@
             /**
              * A Tag's new name or colour. The answer names the Works and
              * Folders whose cached copies show the old one.
+             *
+             * An alias change moves no field revision, so aliases that differ
+             * are taken only over a catalogue read before the change.
              * @param {PrksTagAck} result
+             * @param {PrksSyncOperation} op
              */
-            async function reconcileTagField(result) {
+            async function reconcileTagField(result, op) {
                 if (!store || !await store.isAvailable()) return false;
                 const id = result.tag_id;
                 const field = result.field;
@@ -4474,7 +4478,14 @@
                 const cached = await store.getList(TAGS_LIST_KEY).catch(function () { return null; });
                 if (cached) {
                     const token = advanceDomainGeneration(DOMAIN_TAGS);
-                    const next = (isRows(cached.value) ? cached.value : []).map(function (row) {
+                    const rows = isRows(cached.value) ? cached.value : [];
+                    const held = rows.find(row => row && row.id === id);
+                    if (field === 'name' && held && !sameTexts(held.aliases, tag.aliases) &&
+                        !reconcileCore.readBefore(readOrderOf(cached), operationOrderOf(op))) {
+                        if (!await dropUnprovenList(TAGS_LIST_KEY)) return false;
+                        return settleTagField(result);
+                    }
+                    const next = rows.map(function (row) {
                         const revisions = row && row.field_revisions && typeof row.field_revisions === 'object'
                             ? /** @type {Record<string, unknown>} */ (row.field_revisions) : {};
                         if (!row || row.id !== id || superseded(result.server_revision, revisions[field])) return row;
@@ -4485,6 +4496,18 @@
                     });
                     if (!await cachePatchedList(TAGS_LIST_KEY, next, DOMAIN_TAGS, token, cached)) return false;
                 }
+                return settleTagField(result);
+            }
+
+            /** @param {unknown} held @param {unknown} sent */
+            function sameTexts(held, sent) {
+                const left = Array.isArray(held) ? held : [];
+                const right = Array.isArray(sent) ? sent : [];
+                return left.length === right.length && left.every(text => right.includes(text));
+            }
+
+            /** @param {PrksTagAck} result */
+            async function settleTagField(result) {
                 const works = isList(result.affected_work_ids) ? result.affected_work_ids : [];
                 const folders = isList(result.affected_folder_ids) ? result.affected_folder_ids : [];
                 const dropped = await dropStaleEntities([
