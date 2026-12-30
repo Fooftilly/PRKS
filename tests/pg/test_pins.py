@@ -47,7 +47,8 @@ class PinTests(ServerApiTestCase):
             "person": self.person("Ada"),
             "playlist": self.ok(self.send("POST", "/api/playlists", {"title": "Talks"}))["id"],
             "saved_view": self.ok(self.send("POST", "/api/saved-views", {"name": "To read", "search": {
-                "mode": "all", "q": "tides", "tag": "", "author": "", "publisher": ""}}), 201)["id"],
+                "mode": "all", "q": "tides", "tag": "", "author": "", "publisher": "",
+                "copy_kind": "", "copy_place": ""}}), 201)["id"],
         }
         self.assertEqual(set(records), set(pins.TYPES))
         for kind, record in records.items():
