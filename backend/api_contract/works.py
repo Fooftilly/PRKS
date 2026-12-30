@@ -55,6 +55,7 @@ class _WorkCard(BaseModel):
     published_date: Optional[str]
     provider: Optional[str]
     provider_id: Optional[str]
+    copy_kind: Literal["", "paper"] = Field(description="``paper``: there is a copy on paper.")
     primary_manifestation_id: str
     primary_asset_id: Optional[str]
     manifestation_count: int
@@ -112,7 +113,7 @@ class SearchMatch(BaseModel):
     """A field that holds a word of the query."""
 
     field: Literal["journal", "tag", "subtitle", "publisher", "location", "year", "doi", "isbn", "abstract", "summary",
-                   "notes", "pdf"]
+                   "notes", "pdf", "copy_place"]
     text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``summary``, ``notes`` and ``pdf``.")
     alias: Optional[str] = Field(description="The aliases that hold a word, for a ``tag`` whose name does not hold it.")
 
@@ -240,6 +241,9 @@ class WorkDetail(BaseModel):
     doi: Optional[str]
     hide_pdf_link_annotations: Literal[0, 1]
     citation_style: str = Field(description="The Work's citation style id; empty for the Library's.")
+    copy_kind: Literal["", "paper"] = Field(description="`paper`: there is a copy on paper.")
+    copy_place: str = Field(description="Where the paper copy is; empty when not said.")
+    borrowed_until: str = Field(description="`YYYY-MM-DD`, or empty.")
     canonical_annotation_set_revision: int
     materialized_pdf_annotation_revision: int
     last_opened_at: Optional[str]
@@ -281,7 +285,10 @@ class WorkMetadataFields(BaseModel):
 
     model_config = _FORBID
 
+    borrowed_until: MetadataFieldValue
     citation_style: MetadataFieldValue
+    copy_kind: MetadataFieldValue
+    copy_place: MetadataFieldValue
     doc_type: MetadataFieldValue
     doi: MetadataFieldValue
     edition: MetadataFieldValue
@@ -425,6 +432,9 @@ class WorkPatch(BaseModel):
     source_mime: Optional[str] = omittable()
     hide_pdf_link_annotations: Union[bool, int, str] = omittable("true, 1 or \"1\"/\"true\"/\"yes\" hide them.")
     citation_style: str = omittable("A style id, or empty for the Library's.")
+    copy_kind: str = omittable("`paper`, or empty: there is no copy on paper.")
+    copy_place: str = omittable("Where the paper copy is: at most 200 characters.")
+    borrowed_until: str = omittable("`YYYY-MM-DD`, or empty.")
     folder_id: Optional[str] = Field(default=None, description="Move to this Folder; null: Uncategorized.")
     file_path: Optional[str] = omittable("Only the stored path, echoed.")
 
@@ -526,7 +536,8 @@ class MergePlace(BaseModel):
     title: str
 
 
-MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "note:research", "note:private"]
+MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "paper", "note:research",
+                          "note:private"]
 
 
 class WorkMergePreviewRequest(BaseModel):
@@ -574,6 +585,12 @@ class WorkFactsList(BaseModel):
     model_config = _FORBID
 
     works: list[WorkFacts] = Field(description="In the order asked; a Work that is not in this Library is left out.")
+
+
+class CopyPlaces(BaseModel):
+    model_config = _FORBID
+
+    places: list[str]
 
 
 class AlikeRequest(BaseModel):
@@ -721,6 +738,22 @@ class MergeSides(BaseModel):
     target: str
 
 
+class MergePaperCopy(BaseModel):
+    model_config = _FORBID
+
+    copy_place: str
+    borrowed_until: str
+
+
+class MergePaper(BaseModel):
+    """The paper copy of each Work; null for a Work that has none."""
+
+    model_config = _FORBID
+
+    source: Optional[MergePaperCopy]
+    target: Optional[MergePaperCopy]
+
+
 class WorkMergePreview(BaseModel):
     """What merging the source into the target changes, as the user confirms it."""
 
@@ -740,6 +773,7 @@ class WorkMergePreview(BaseModel):
     notes: dict[Literal["research", "private"], MergeNotes]
     status: MergeSides
     author_text: MergeSides
+    paper: MergePaper
     declined_duplicates: int
     imported_items: int
 

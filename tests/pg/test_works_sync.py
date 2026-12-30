@@ -275,7 +275,8 @@ class CreateWorkTests(SyncTestCase):
     def test_a_work_without_a_file_keeps_its_bibliographic_fields(self) -> None:
         work_id = "W-" + uuid.uuid4().hex.upper()
         given = {"publisher": " Harbour Press ", "location": "Split", "edition": "2", "journal": "Coast", "volume": "7",
-                 "issue": "3", "pages": "1-9", "isbn": "9780199279463", "doi": "10.1000/tide"}
+                 "issue": "3", "pages": "1-9", "isbn": "9780199279463", "doi": "10.1000/tide",
+                 "copy_kind": "paper", "copy_place": "Home, shelf 3", "borrowed_until": "2027-01-20"}
         payload = create_payload(source=None, doc_type="book", thumb_url="", **given)
         self.assertEqual(self.send(self.envelope("CREATE_WORK", work_id, payload))[1]["changed"], True)
         work = require(work_commands.detail(self.db, self.ctx, work_id))
@@ -313,6 +314,8 @@ class CreateWorkTests(SyncTestCase):
             self.envelope("CREATE_WORK", work_id, create_payload(isbn="9780199279463")),
             self.envelope("CREATE_WORK", work_id, create_payload(source=None, thumb_page="1")),
             self.envelope("CREATE_WORK", work_id, create_payload(source=None, doi="1" * 501)),
+            self.envelope("CREATE_WORK", work_id, create_payload(source=None, copy_kind="stone")),
+            self.envelope("CREATE_WORK", work_id, create_payload(source=None, borrowed_until="tomorrow")),
             self.envelope("CREATE_WORK", work_id, create_payload(), 0),
             self.envelope("CREATE_WORK", "W-not-distributed", create_payload()),
         ):
@@ -416,6 +419,7 @@ class DeleteAgainstPendingTests(SyncTestCase):
 _STALE_VALUES = {
     "status": "Paused", "doc_type": "book", "thumb_page": "7", "year": "1999",
     "published_date": "1999-01", "source_url": "https://example.org/stale",
+    "copy_kind": "paper", "borrowed_until": "2027-01-20",
 }
 
 

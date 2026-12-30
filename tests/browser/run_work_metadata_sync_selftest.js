@@ -2668,7 +2668,7 @@ async function highFanOut() {
     assert.deepEqual(summaries, frozenSummaries, 'the cached entity is never mutated');
     assert.deepEqual(globalThis.PRKS_WORK_SUMMARY_FIELDS,
         ['title', 'status', 'doc_type', 'thumb_page', 'author_text', 'year',
-         'published_date', 'publisher', 'source_url']);
+         'published_date', 'publisher', 'source_url', 'copy_kind']);
 
     /* The Published Date codec: the editor spells it dd/mm/yyyy, the wire and
      * the column are ISO, and comparing the spellings would make an untouched

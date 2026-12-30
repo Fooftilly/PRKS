@@ -433,7 +433,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         page.evaluate("""async () => prksRequest('/api/saved-views', {
             method: 'POST', headers: {'Content-Type': 'application/json', 'PRKS-Request-Key': crypto.randomUUID()},
-            body: JSON.stringify({name: 'Focus', search: {mode: 'all', q: 'E2E', tag: '', author: '', publisher: ''}}),
+            body: JSON.stringify({name: 'Focus', search: {mode: 'all', q: 'E2E', tag: '', author: '', publisher: '', copy_kind: '', copy_place: ''}}),
         })""")
         concept = page.evaluate("async () => (await (await prksRequest('/api/concepts')).json())[0].id")
         openers = {
@@ -19520,9 +19520,10 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.wait_for_selector("#prks-create-menu:not([hidden])")
         labels = [t.strip() for t in page.locator("#prks-create-menu [role='menuitem']").all_text_contents()]
         self.assertEqual(labels, [
-            "New File", "New Note", "New Folder", "New Playlist", "New Person", "New Group", "New Project", "New Concept",
+            "New File", "Book on paper", "New Note", "New Folder", "New Playlist", "New Person", "New Group", "New Project", "New Concept",
             "New Position", "New Argument", "Import PDFs or citations",
         ])
+        page.keyboard.press("ArrowDown")
         page.keyboard.press("ArrowDown")
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")

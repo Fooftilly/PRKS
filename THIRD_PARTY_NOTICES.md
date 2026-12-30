@@ -18,6 +18,7 @@ and [dependency-inventory.json](dependency-inventory.json).
 | DOMPurify | [Apache 2.0 license copy](frontend/vendor/dompurify/LICENSE) (upstream offers alternative licensing) |
 | EasyMDE | [MIT license](frontend/vendor/easymde/LICENSE) |
 | idb | [ISC license](frontend/vendor/idb/LICENSE) |
+| barcode-detector | [MIT license](frontend/vendor/barcode-detector/LICENSE); it includes zxing-wasm ([MIT license](frontend/vendor/barcode-detector/LICENSE-zxing-wasm)) and ZXing-C++ ([Apache License 2.0](frontend/vendor/barcode-detector/LICENSE-zxing-cpp)) |
 | Inter typeface | [SIL Open Font License 1.1](frontend/vendor/inter/LICENSE) |
 | KaTeX | [MIT license](frontend/vendor/katex/LICENSE) |
 | Lucide icons | [ISC license](frontend/vendor/lucide/LICENSE) |

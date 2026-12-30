@@ -1,0 +1,12 @@
+{
+  "button": "Scan the barcode",
+  "label": "Barcode scan",
+  "starting": "Starting the camera…",
+  "hold": "Hold the barcode from the back of the book in the frame. The picture stays on this device.",
+  "stop": "Stop",
+  "denied": "PRKS may not use the camera.",
+  "noCamera": "PRKS found no camera that it can use.",
+  "insecure": "The browser gives the camera only to a PRKS address that starts with https.",
+  "noReader": "The barcode reader did not start.",
+  "typeInstead": "Type the number from the back of the book instead."
+}

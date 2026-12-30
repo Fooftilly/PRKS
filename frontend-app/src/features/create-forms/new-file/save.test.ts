@@ -58,6 +58,8 @@ function draft(overrides: Partial<NewFileDraft> = {}): NewFileDraft {
     pages: '',
     isbn: '',
     doi: '',
+    copyPlace: '',
+    borrowedUntil: '',
     roles: [],
     tags: [],
     ...overrides,

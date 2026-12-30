@@ -127,7 +127,7 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         server, page = self.start()
         view_id = page.evaluate("""async () => (await prksSavedViewRecords.create({
             name: 'Related files',
-            search: { mode: 'advanced', q: 'Related', tag: '', author: '', publisher: '' },
+            search: { mode: 'advanced', q: 'Related', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' },
         }, crypto.randomUUID())).id""")
         result = page.locator(f".prks-tile--main [data-work-id='{server.ids['work_b']}']")
         failed = page.locator(".prks-tile--main [data-prks-search-failed]")
@@ -224,7 +224,7 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
 
         _server, page = self.start()
         view = page.evaluate("""async () => {
-            const search = { mode: 'advanced', q: 'Related', tag: '', author: '', publisher: '' };
+            const search = { mode: 'advanced', q: 'Related', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' };
             return await prksSavedViewRecords.create({ name: 'Relations', search }, crypto.randomUUID());
         }""")
         main = page.locator(".prks-tile--main")
@@ -455,7 +455,7 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         page.evaluate(
             """async (id) => window.prksSavedViewRecords.update(id, {
                 name: 'E2E Cross-Surface Search',
-                search: { mode: 'all', q: 'Related Work', tag: '', author: '', publisher: '' },
+                search: { mode: 'all', q: 'Related Work', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' },
             }, (await window.prksSavedViewRecords.get(id)).revision)""",
             view_id,
         )
@@ -477,7 +477,7 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         second_id = page.evaluate(
             """async () => (await window.prksSavedViewRecords.create({
                 name: 'E2E Second Search',
-                search: { mode: 'all', q: 'Related Work', tag: '', author: '', publisher: '' },
+                search: { mode: 'all', q: 'Related Work', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' },
             }, crypto.randomUUID())).id"""
         )
         # A write that lands while the detail's search read is still loading
@@ -499,7 +499,7 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         page.evaluate(
             """async (id) => window.prksSavedViewRecords.update(id, {
                 name: 'E2E Second Renamed',
-                search: { mode: 'all', q: 'Related Work', tag: '', author: '', publisher: '' },
+                search: { mode: 'all', q: 'Related Work', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' },
             }, (await window.prksSavedViewRecords.get(id)).revision)""",
             second_id,
         )

@@ -129,6 +129,8 @@ class PersonWork(WorkSummary):
     private_notes: Optional[str]
     hide_pdf_link_annotations: Literal[0, 1]
     citation_style: str
+    copy_place: str
+    borrowed_until: str
     canonical_annotation_set_revision: int
     materialized_pdf_annotation_revision: int
     role_type: str

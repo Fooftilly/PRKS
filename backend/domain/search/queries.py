@@ -439,6 +439,38 @@ def publisher_work_ids(scope: LibraryScope, publisher: str) -> list[str]:
     return sorted(str(row["work_id"]) for row in rows)
 
 
+_ON_PAPER_SQL: LiteralString = r"""
+WITH needle AS (
+  SELECT array_agg('%%' || prks.like_escape(prks.search_norm(spelling)) || '%%') AS p
+  FROM (VALUES (%(place)s), (prks.search_dj(%(place)s))) AS spellings(spelling)
+)
+SELECT w.id AS work_id, w.copy_place
+FROM prks.works w, needle
+WHERE w.library_id = %(library_id)s AND w.copy_kind = 'paper'
+  AND (%(place)s = '' OR prks.search_spellings(w.copy_place) LIKE ANY (needle.p))
+"""
+
+
+def on_paper(scope: LibraryScope, place: str) -> dict[str, str]:
+    """The place of each paper copy whose place holds ``place``, by Work; of every paper copy for a blank place."""
+    rows = scope.execute(_ON_PAPER_SQL, {"place": (place or "").strip()})
+    return {str(row["work_id"]): str(row["copy_place"]) for row in rows}
+
+
+_COPY_PLACES_SQL: LiteralString = """
+SELECT copy_place FROM prks.works
+WHERE library_id = %(library_id)s AND copy_kind = 'paper' AND copy_place <> ''
+GROUP BY copy_place
+ORDER BY max(updated_at) DESC, copy_place COLLATE "C"
+LIMIT 200
+"""
+
+
+def copy_places(scope: LibraryScope) -> list[str]:
+    """The places paper copies are at, the last used first."""
+    return [str(row["copy_place"]) for row in scope.execute(_COPY_PLACES_SQL)]
+
+
 _BY_RECENCY_SQL: LiteralString = """
 SELECT id FROM prks.works
 WHERE library_id = %(library_id)s AND id = ANY(%(work_ids)s::text[])

@@ -20,4 +20,5 @@ export interface WorkMainSurfaceModel {
   docType: string
   relSummaryParts: RelSummaryPart[]
   video: WorkVideoSource | null
+  paper: string
 }

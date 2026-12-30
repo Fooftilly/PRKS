@@ -3260,6 +3260,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/copy-places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The places of the Library's paper copies */
+        get: operations["listCopyPlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/facts": {
         parameters: {
             query?: never;
@@ -4280,6 +4297,8 @@ export interface components {
             isbn: boolean;
             /** Journal */
             journal: boolean;
+            /** Library */
+            library: boolean;
             /** Location */
             location: boolean;
             /** Number */
@@ -4321,6 +4340,8 @@ export interface components {
             isbn?: boolean;
             /** Journal */
             journal?: boolean;
+            /** Library */
+            library?: boolean;
             /** Location */
             location?: boolean;
             /** Number */
@@ -4765,6 +4786,10 @@ export interface components {
              * @description The staged archive's token.
              */
             token: string;
+        };
+        CopyPlaces: {
+            /** Places */
+            places: string[];
         };
         Created: {
             /** Id */
@@ -6207,6 +6232,17 @@ export interface components {
             source: components["schemas"]["MergeNote"];
             target: components["schemas"]["MergeNote"];
         };
+        /** @description The paper copy of each Work; null for a Work that has none. */
+        MergePaper: {
+            source: components["schemas"]["MergePaperCopy"] | null;
+            target: components["schemas"]["MergePaperCopy"] | null;
+        };
+        MergePaperCopy: {
+            /** Borrowed Until */
+            borrowed_until: string;
+            /** Copy Place */
+            copy_place: string;
+        };
         MergePersonRef: {
             /** Aliases */
             aliases: string;
@@ -7604,10 +7640,20 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /** Borrowed Until */
+            borrowed_until: string;
             /** Canonical Annotation Set Revision */
             canonical_annotation_set_revision: number;
             /** Citation Style */
             citation_style: string;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
+            /** Copy Place */
+            copy_place: string;
             /** Created At */
             created_at: string;
             /** Credit Name */
@@ -7867,6 +7913,12 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -9092,6 +9144,12 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -9158,6 +9216,12 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -9408,10 +9472,21 @@ export interface components {
             /** Status */
             status: string;
         };
-        /** @description A saved search definition. All five keys are always present. */
+        /** @description A saved search definition. All seven keys are always present. */
         SavedViewSearch: {
             /** Author */
             author: string;
+            /**
+             * Copy Kind
+             * @description `paper`: only the Works on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
+            /**
+             * Copy Place
+             * @description Where the paper copy is; needs `copy_kind`.
+             */
+            copy_place: string;
             /**
              * Mode
              * @enum {string}
@@ -9427,7 +9502,7 @@ export interface components {
         /**
          * @description A search definition as the endpoint accepts it.
          *
-         *     All five keys are required strings. Extra keys are ignored. ``mode`` is
+         *     All seven keys are required strings. Extra keys are ignored. ``mode`` is
          *     trimmed by the domain before it must be ``all``, ``advanced``, or ``tag``,
          *     so the schema types it as a string; the allowed values, field lengths,
          *     and mode/field combinations are domain refusals (400).
@@ -9435,6 +9510,10 @@ export interface components {
         SavedViewSearchInput: {
             /** Author */
             author: string;
+            /** Copy Kind */
+            copy_kind: string;
+            /** Copy Place */
+            copy_place: string;
             /**
              * Mode
              * @description `all`, `advanced`, or `tag` after trimming (domain-checked).
@@ -9480,7 +9559,7 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf";
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "copy_place";
             /**
              * Text
              * @description The value of the field; null for ``abstract``, ``summary``, ``notes`` and ``pdf``.
@@ -9495,6 +9574,12 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -10261,6 +10346,12 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -10444,6 +10535,11 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Borrowed Until
+             * @description `YYYY-MM-DD`, or empty.
+             */
+            borrowed_until: string;
             /** Canonical Annotation Set Revision */
             canonical_annotation_set_revision: number;
             /**
@@ -10451,6 +10547,17 @@ export interface components {
              * @description The Work's citation style id; empty for the Library's.
              */
             citation_style: string;
+            /**
+             * Copy Kind
+             * @description `paper`: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
+            /**
+             * Copy Place
+             * @description Where the paper copy is; empty when not said.
+             */
+            copy_place: string;
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -10647,7 +10754,7 @@ export interface components {
              * Choices
              * @description The decisions the merge needs an answer for.
              */
-            choices: ("folder" | "playlist" | "status" | "author_text" | "note:research" | "note:private")[];
+            choices: ("folder" | "playlist" | "status" | "author_text" | "paper" | "note:research" | "note:private")[];
             citations: components["schemas"]["MergeCitations"];
             /** Declined Duplicates */
             declined_duplicates: number;
@@ -10658,6 +10765,7 @@ export interface components {
             notes: {
                 [key: string]: components["schemas"]["MergeNotes"];
             };
+            paper: components["schemas"]["MergePaper"];
             /** Plan Token */
             plan_token: string;
             playlist: components["schemas"]["MergePlaces"];
@@ -10712,7 +10820,10 @@ export interface components {
         };
         /** @description Every synchronized field but the byte-limited ones, which the Work detail carries. */
         WorkMetadataFields: {
+            borrowed_until: components["schemas"]["MetadataFieldValue"];
             citation_style: components["schemas"]["MetadataFieldValue"];
+            copy_kind: components["schemas"]["MetadataFieldValue"];
+            copy_place: components["schemas"]["MetadataFieldValue"];
             doc_type: components["schemas"]["MetadataFieldValue"];
             doi: components["schemas"]["MetadataFieldValue"];
             edition: components["schemas"]["MetadataFieldValue"];
@@ -10761,10 +10872,25 @@ export interface components {
             /** Author Text */
             author_text?: string | null;
             /**
+             * Borrowed Until
+             * @description `YYYY-MM-DD`, or empty.
+             */
+            borrowed_until?: string;
+            /**
              * Citation Style
              * @description A style id, or empty for the Library's.
              */
             citation_style?: string;
+            /**
+             * Copy Kind
+             * @description `paper`, or empty: there is no copy on paper.
+             */
+            copy_kind?: string;
+            /**
+             * Copy Place
+             * @description Where the paper copy is: at most 200 characters.
+             */
+            copy_place?: string;
             /** Doc Type */
             doc_type?: string | null;
             /** Doi */
@@ -10950,6 +11076,12 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -11263,6 +11395,7 @@ export type ConceptRead = components['schemas']['ConceptRead'];
 export type ConceptRef = components['schemas']['ConceptRef'];
 export type ConceptState = components['schemas']['ConceptState'];
 export type ContentsRequest = components['schemas']['ContentsRequest'];
+export type CopyPlaces = components['schemas']['CopyPlaces'];
 export type Created = components['schemas']['Created'];
 export type CreateMemberRequest = components['schemas']['CreateMemberRequest'];
 export type CslDate = components['schemas']['CslDate'];
@@ -11357,6 +11490,8 @@ export type MergeGroups = components['schemas']['MergeGroups'];
 export type MergeNamed = components['schemas']['MergeNamed'];
 export type MergeNote = components['schemas']['MergeNote'];
 export type MergeNotes = components['schemas']['MergeNotes'];
+export type MergePaper = components['schemas']['MergePaper'];
+export type MergePaperCopy = components['schemas']['MergePaperCopy'];
 export type MergePersonRef = components['schemas']['MergePersonRef'];
 export type MergePlace = components['schemas']['MergePlace'];
 export type MergePlaces = components['schemas']['MergePlaces'];
@@ -20122,10 +20257,14 @@ export interface operations {
     searchWorks: {
         parameters: {
             query?: {
-                /** @description ``1``, ``true`` or ``yes``: OR one term across the filters and add the Works whose PDF text matches ``q`` and the author and publisher filters. Ignored with ``tag``: the Tag filter wins. */
+                /** @description ``1``, ``true`` or ``yes``: OR one term across the filters and add the Works whose PDF text matches ``q`` and the filters. Ignored with ``tag``: the Tag filter wins. */
                 any?: string;
                 /** @description An author name. */
                 author?: string;
+                /** @description ``paper``: only the Works with a copy on paper. */
+                copy_kind?: string;
+                /** @description Where the paper copy is. Ignored without ``copy_kind``. */
+                copy_place?: string;
                 /** @description A publisher name. */
                 publisher?: string;
                 /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``"…"``, ``“…”``, ``„…“``, ``«…»``) are found only as this phrase. A bang limits the search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, ``!j`` journal, ``!t`` tag, ``!n`` notes, ``!pdf`` text of the PDF, ``!s`` status, ``!type`` document type. */
@@ -22805,6 +22944,29 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    listCopyPlaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description At most 200, the last used first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyPlaces"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
         };
     };
     readWorkFacts: {

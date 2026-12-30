@@ -14,7 +14,7 @@ _HOUR = 60 * 60 * 1000
 
 
 def _search(q: str = "tides", **other: str) -> dict[str, str]:
-    return {"mode": "all", "q": q, "tag": "", "author": "", "publisher": "", **other}
+    return {"mode": "all", "q": q, "tag": "", "author": "", "publisher": "", "copy_kind": "", "copy_place": "", **other}
 
 
 def _nothing(user_id: str) -> dict[str, Any]:
@@ -70,6 +70,13 @@ class RecentActivityTests(ServerApiTestCase):
         self.assertEqual(self.searched(("gap", 4, _HOUR), ("tides", 1, 2 * _HOUR)), [("gap", 4), ("tides", 1)])
         self.assertEqual(self.searched(("tides", 3, 0)), [("tides", 3), ("gap", 4)])
         self.assertEqual(self.searched(("tides", 9, _HOUR)), [("tides", 3), ("gap", 4)])
+
+    def test_the_same_words_among_the_paper_copies_are_another_search(self) -> None:
+        paper = _search("", mode="advanced", author="Ada", copy_kind="paper")
+        wanted = [paper, {**paper, "copy_place": "Home"}, {**paper, "copy_kind": ""}]
+        answer = self.ok(self.put(searched=[
+            {"search": one, "results": 1, "age_ms": age} for age, one in enumerate(wanted)]))
+        self.assertEqual([row["search"] for row in answer["searches"]], wanted)
 
     def test_clear_takes_the_searches_from_before_it(self) -> None:
         self.searched(("old", 1, 2 * _HOUR), ("new", 1, 0))
