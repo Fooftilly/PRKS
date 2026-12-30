@@ -178,6 +178,14 @@ describe('a link to a place', () => {
     expect(alert).not.toHaveBeenCalled()
     expectPlaceInFile(link('#/works/W-1', 'page=7'), 'tab-1')
     expect(takePlaceOnOpen('W-1', 'tab-1', 'other')).toBeNull()
+    expect(takePageOnOpen('W-1', 'tab-1')).toBeNull()
     expect(alert).toHaveBeenCalledExactlyOnceWith('The file has no PDF now. PRKS opened the file.', 'page 7 is not in this file')
+  })
+
+  it('opens a PDF at its start for a link to a time', () => {
+    expectPlaceInFile(link('#/works/W-1', 't=9'), 'tab-1')
+    expect(takePlaceOnOpen('W-1', 'tab-1', 'pdf')).toBeNull()
+    expect(alert).toHaveBeenCalledOnce()
+    expect(takePageOnOpen('W-1', 'tab-1')).toBe(1)
   })
 })

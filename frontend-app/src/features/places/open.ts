@@ -68,7 +68,11 @@ export function takePlaceOnOpen(workId: string, tabId: string, file: 'pdf' | 'vi
   const time = waiting.time.take(workId, tabId)?.place
   const page = file === 'pdf' ? undefined : waiting.page.take(workId, tabId)?.place
   const lost = page ?? (file === 'video' ? undefined : time)
-  if (lost) notInThisFile(lost)
+  if (lost) {
+    // Not the page that the reader left.
+    if (file === 'pdf') waiting.page.followed({ workId, place: { kind: 'page', page: 1 } }, tabId)
+    notInThisFile(lost)
+  }
   return file === 'video' ? time ?? null : null
 }
 
