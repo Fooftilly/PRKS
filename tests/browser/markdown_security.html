@@ -316,6 +316,12 @@
             '<a href="#" class="wiki-link-pdf-ann" data-pdf-ann-id="ann-9">Note</a>'
         ));
         assert('PRKS pdf wiki href', wikiPdf.querySelector('a.wiki-link-pdf-ann[href="#"]'));
+        var wikiPassage = asDom(sanitize(
+            '<a href="#" class="wiki-link-pdf-ann" data-passage-id="PS-1">p. 4</a>' +
+            '<a href="#" class="wiki-link-internal" data-passage-id="PS-1">y</a>'
+        ));
+        assert('PRKS passage link data-passage-id', wikiPassage.querySelector('a.wiki-link-pdf-ann[data-passage-id="PS-1"]'));
+        assert('strips data-passage-id on another link', !wikiPassage.querySelector('a.wiki-link-internal').hasAttribute('data-passage-id'));
         assert('PRKS pdf wiki data-pdf-ann-id', wikiPdf.querySelector('a[data-pdf-ann-id="ann-9"]'));
         assert('PRKS pdf wiki label', wikiPdf.querySelector('a').textContent === 'Note');
     }

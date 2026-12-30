@@ -1571,6 +1571,12 @@ export interface MessageParams {
   'passages.goToNamed': { name: string | number }
   'passages.hint': never
   'passages.less': never
+  'passages.link.missing': never
+  'passages.link.missingTitle': never
+  'passages.link.name': never
+  'passages.link.replaced': never
+  'passages.link.unavailable': never
+  'passages.link.unavailableTitle': never
   'passages.moveLinks.action': never
   'passages.moveLinks.actionNamed': { name: string | number }
   'passages.moveLinks.clearAll': never
@@ -1618,6 +1624,15 @@ export interface MessageParams {
   'passages.renameNamed': { name: string | number }
   'passages.replaced': never
   'passages.save': never
+  'passages.saved.appended': never
+  'passages.saved.insert': never
+  'passages.saved.inserted': never
+  'passages.saved.manyAuthors': { first: string | number }
+  'passages.saved.message': never
+  'passages.saved.notReady': never
+  'passages.saved.page': { page: string | number }
+  'passages.saved.pages': { first: string | number; last: string | number }
+  'passages.saved.twoAuthors': { first: string | number; second: string | number }
   'passages.saving': never
   'passages.stranded.copy': never
   'passages.stranded.discard': never
@@ -4125,6 +4140,7 @@ export interface MessageParams {
   'work.notes.help.openWork': { markup: string | number }
   'work.notes.help.openWorkLabel': { markup: string | number }
   'work.notes.help.outdent': { keys: string | number }
+  'work.notes.help.passage': { markup: string | number }
   'work.notes.help.pdf': never
   'work.notes.help.peopleLinks': never
   'work.notes.help.preview': never

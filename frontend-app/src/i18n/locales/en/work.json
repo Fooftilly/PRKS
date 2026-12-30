@@ -351,6 +351,7 @@
       "pdf": "PDF annotation links",
       "annotation": "{{markup}} goes to the annotation in the PDF viewer",
       "annotationLabel": "{{markup}} does the same and shows the label",
+      "passage": "{{markup}} opens the PDF at a saved Passage",
       "formatting": "Tasks, footnotes and formulas",
       "tasks": "{{markup}} makes a task. Click its box in the preview to change it.",
       "footnotes": "{{markup}} in the text and {{note}} on its own line make a footnote",

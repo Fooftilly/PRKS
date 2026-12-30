@@ -24,6 +24,7 @@ afterEach(() => {
   delete window.prksSavePassageTitleDurably
   delete window.prksDeletePassageDurably
   delete window.prksShowWorkPdfPage
+  delete window.prksPassageJumpSource
 })
 
 const capture = {
@@ -138,6 +139,10 @@ describe('Passage records', () => {
 
   it('asks the pane that owns the Work for the page', () => {
     const passage = row({ asset_id: 'AS-2', page_index_start: 6, source_sha256: 'hash' })
+    window.prksPassageJumpSource = (of) => {
+      const { source_sha256, base_document_version } = of as typeof passage
+      return { source_sha256, base_document_version }
+    }
     expect(showPage('tab-1', 4, WORK, passage)).toBe(false)
     window.prksShowWorkPdfPage = vi.fn(() => true)
     expect(showPage('tab-1', 4, WORK, passage)).toBe(true)

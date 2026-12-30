@@ -28,7 +28,7 @@
         ]),
         ALLOWED_ATTR: Object.freeze([
             'href', 'title', 'src', 'alt', 'target', 'rel', 'align',
-            'class', 'data-pdf-ann-id',
+            'class', 'data-pdf-ann-id', 'data-passage-id',
         ]),
         ALLOWED_NAMESPACES: Object.freeze(['http://www.w3.org/1999/xhtml']),
         ALLOW_DATA_ATTR: false,
@@ -198,10 +198,9 @@
             }
         }
 
-        if (node.hasAttribute('data-pdf-ann-id')) {
-            if (!(tag === 'a' && prksHasClass(node, 'wiki-link-pdf-ann'))) {
-                node.removeAttribute('data-pdf-ann-id');
-            }
+        if (!(tag === 'a' && prksHasClass(node, 'wiki-link-pdf-ann'))) {
+            node.removeAttribute('data-pdf-ann-id');
+            node.removeAttribute('data-passage-id');
         }
 
         if (tag === 'a' && node.hasAttribute('target')) {

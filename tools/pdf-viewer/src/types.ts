@@ -2,12 +2,12 @@ export type ViewerMode = 'work' | 'preview';
 export type InteractionMode = 'pointer' | 'pan';
 export type MarkupTool = 'highlight' | 'underline';
 
-import type { CaptureStart, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
+import type { CaptureNotice, CaptureStart, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
 import type { PageSpread } from './page-width';
 import type { PageColor, ToolbarLabels } from './toolbar-labels';
 import type { HighlightChoice } from './markup';
 
-export type { PrksPassageMarker, PrksPassageRegion, PrksPassageSelection };
+export type { CaptureNotice, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection };
 
 /** The host's choice of page color. `subscribe` tells when it can have changed, also from another reader. */
 export type PageColorChoice = {
@@ -171,8 +171,8 @@ export interface PrksPdfViewerHandle {
     fitPage(): void;
     setZoom(zoom: ReaderZoom): void;
     setSpread(spread: PageSpread): void;
-    /** With `jump`, the reader can go back to the place before it. */
-    goToPage(pageNumber: number, options?: { jump?: boolean }): void;
+    /** With `jump`, the reader can go back to the place before it. `rect` is a place of that page to show, as a Passage stores it. */
+    goToPage(pageNumber: number, options?: { jump?: boolean; rect?: readonly number[] }): void;
     getCurrentPage(): number;
     getPageCount(): number;
     setInteractionMode(mode: InteractionMode): void;
