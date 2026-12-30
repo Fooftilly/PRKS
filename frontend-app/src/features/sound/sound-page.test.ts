@@ -164,6 +164,37 @@ describe('the page of a recording', () => {
     expect(rows(pane)[0]).toBe('3:12Twenty ships')
   })
 
+  it('sends a name after a conflict only when the user presses Save, with what the other one changed', async () => {
+    const pane = show()
+    await press(pane, 'Edit mark Number of ships, 3:12')
+    await pane.get('[data-mark-name]').setValue('Twenty ships')
+    answer = () => json({ error: 'Changed.', code: 'MARK_CHANGED', mark: mark({ name: 'Theirs', at_ms: 300_000, revision: 4 }) }, 409)
+    await press(pane, 'Save')
+    expect((pane.get('[data-mark-time]').element as HTMLInputElement).value).toBe('5:00')
+    answer = (_method, path, body) => json({ id: path.split('/').pop(), ...body, revision: 5 })
+    await press(pane, 'Edit mark The Danica, 18:40')
+    await press(pane, 'Add mark')
+    expect(requests).toHaveLength(1)
+    expect((pane.get('[data-mark-name]').element as HTMLInputElement).value).toBe('Twenty ships')
+    // The first name is a change again, because the mark has another one now.
+    await pane.get('[data-mark-name]').setValue('Number of ships')
+    await press(pane, 'Save')
+    expect(requests.at(-1)!.body).toEqual({ at_ms: 300_000, name: 'Number of ships', revision: 4 })
+  })
+
+  it('takes no other time while a mark is saved', async () => {
+    const pane = show()
+    await press(pane, 'Edit mark Number of ships, 3:12')
+    await pane.get('[data-mark-name]').setValue('Ships')
+    let done = (_: Response) => {}
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { done = resolve }))
+    await press(pane, 'Save')
+    expect(pane.findAll('button').find((one) => one.text().startsWith('Use '))!.attributes('disabled')).toBe('')
+    done(json({ id: 'MK-A', at_ms: 192_000, name: 'Ships', revision: 2 }))
+    await flushPromises()
+    expect(rows(pane)[0]).toBe('3:12Ships')
+  })
+
   it('does not overwrite what another pane saved during the edit', async () => {
     const one = show()
     const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound: one.props('sound'), dated: '', permission: '' } })

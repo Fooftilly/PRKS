@@ -83,7 +83,7 @@ export function workCardCreditText(work: PrksWorkCardWork | null | undefined): s
   if (name) return work.doc_type === 'interview' ? name : t('components.workCard.author', { name })
   if (work.author_text != null) {
     const at = String(work.author_text).trim()
-    if (at) return t('components.workCard.author', { name: at })
+    if (at) return work.doc_type === 'interview' ? at : t('components.workCard.author', { name: at })
   }
   name = work.primary_editor != null ? String(work.primary_editor).trim() : ''
   if (name) return t('components.workCard.editor', { name })

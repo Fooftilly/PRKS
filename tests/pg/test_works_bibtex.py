@@ -90,6 +90,8 @@ class IsolationTests(BibtexTestCase):
         # Another Library's role rows on a Work with the same id would be a
         # key violation, so read the credits directly under the other scope.
         mine = self.book()
+        self.sql("UPDATE prks.roles SET role_type = 'Interviewee'")
+        self.assertIn("Lovelace", str(work_commands.bibtex(self.db, self.ctx, mine)))
         target = self.sql("SELECT primary_manifestation_id AS m FROM prks.works WHERE id = %s", (mine,))[0]["m"]
         other = self.other_actor()
         from backend.domain.identity.library_scope import library_query
