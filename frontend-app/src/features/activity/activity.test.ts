@@ -127,6 +127,20 @@ describe('what the account opened last', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('sends nothing while PRKS is offline, and all of it afterwards', async () => {
+    let state = 'offline'
+    window.prksOfflineRuntimeState = () => state
+    sent = []
+    own().opened('work', 'W-1', 'One')
+    await settled()
+    expect([sent, ids()]).toEqual([[], ['W-1']])
+    state = 'online'
+    goOnline(state)
+    await settled()
+    expect(sent.at(0)?.opened).toMatchObject([{ id: 'W-1' }])
+    delete window.prksOfflineRuntimeState
+  })
+
   it('keeps an entry that came while a request ran, and sends it next', async () => {
     let release = (_: Response) => {}
     answer = () => new Promise((resolve) => { release = resolve })

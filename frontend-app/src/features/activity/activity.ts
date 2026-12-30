@@ -175,7 +175,8 @@ export function registerActivity(target: Window): () => void {
   async function sync(): Promise<boolean> {
     const key = storage.key()
     const user = userId()
-    if (!key || !user) return false
+    // The list goes out when the connection is back.
+    if (!key || !user || target.prksOfflineRuntimeState?.() === 'offline') return false
     await readQueue()
     if (storage.key() !== key) return false
     const held = read()
