@@ -156,11 +156,20 @@ export function registerPins(target: Window): () => void {
 
   /** False: the queue could not be read, so a record can wait without our knowledge. */
   async function readQueue(): Promise<boolean> {
-    const operations = await target.prksSync?.store?.listOperations?.().catch(() => null) as
-      { operation: string, entity_id?: string, status?: string }[] | null | undefined
-    if (!operations) return false
-    waiting = new Set(operations
+    type Operation = { operation: string, entity_id?: string, status?: string, held_for?: string }
+    const store = target.prksSync?.store
+    let queued: Operation[] | undefined
+    // The changes of a Reader wait aside. Read on both sides of the queue: they can move between the two.
+    let aside: Operation[] = []
+    try {
+      aside = await store?.listRestored?.() as Operation[] ?? []
+      queued = await store?.listOperations?.() as Operation[] | undefined
+      aside = aside.concat(await store?.listRestored?.() as Operation[] ?? [])
+    } catch { /* below */ }
+    if (!queued) return false
+    waiting = new Set(queued
       .filter((op) => op.status !== 'acknowledged' && op.status !== 'conflict')
+      .concat(aside.filter((op) => op.held_for === 'role' && op.operation.startsWith('CREATE_')))
       .map((op) => `${op.operation}:${op.entity_id}`))
     show()
     return true

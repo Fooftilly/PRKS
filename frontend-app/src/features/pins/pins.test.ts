@@ -156,6 +156,19 @@ describe('the pinned places of an account', () => {
     expect(sent.at(-1)!.changes).toEqual([{ key: expect.any(String), type: 'folder', id: 'F-9', pinned: true, before: null }])
   })
 
+  it('holds the pin of a record that waits until the user can edit again', async () => {
+    let held = [{ operation: 'CREATE_FOLDER', entity_id: 'F-9', held_for: 'role' }]
+    window.prksSync!.store!.listRestored = async () => held
+    own().pin(place('folder', 'F-9'))
+    await settled()
+    expect(sent.at(-1)).toBeNull()
+    expect(ids()).toContain('F-9')
+    held = []
+    goOnline('online')
+    await settled()
+    expect(sent.at(-1)!.changes).toHaveLength(1)
+  })
+
   it('sends nothing while the queue cannot be read', async () => {
     queue = null
     own().pin(place('folder', 'F-9'))
