@@ -6,6 +6,8 @@ import { readOnly } from '../library-role/role'
 import { followPlaceLink, openPlaces } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { picturesOf } from './add'
+import { foundRegion } from './map-places'
+import OnMapsSection from './OnMapsSection.vue'
 import { picturesOfWork, putPages } from './pages'
 import type { PictureViewEvents } from './viewer'
 import WorkPicturesPane from './WorkPicturesPane.vue'
@@ -14,7 +16,7 @@ enableAutoUnmount(afterEach)
 
 const view = { open: vi.fn(), turn: vi.fn(), zoomBy: vi.fn(), fullSize: vi.fn(), fit: vi.fn(), move: vi.fn(), show: vi.fn(), destroy: vi.fn() }
 let tell: PictureViewEvents
-vi.mock('./viewer', () => ({ pictureView: async (_host: HTMLElement, on: PictureViewEvents) => { tell = on; return view } }))
+vi.mock('./viewer', () => ({ MOST_ZOOM: 8, pictureView: async (_host: HTMLElement, on: PictureViewEvents) => { tell = on; return view } }))
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 const page = (id: string, over: Partial<PicturePage> = {}): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, changed: ++time, regions: [], transcription_revision: 0, ...over })
@@ -232,12 +234,15 @@ describe('the page of a source of pictures', () => {
     tell.placed({ a: 100, b: 0, c: 0, d: 200, e: 0, f: 0 })
     tell.clicked({ x: 20, y: 40 })
     expect(openPlaces('t')).toEqual([expect.objectContaining({ place: { kind: 'page', page: 2, region: marked.id }, label: 'page 2, region 3', icon: 'square-dashed' })])
+    picturesOfWork({ id: workId, pictures: [page('A'), page('B', { regions: [{ ...marked, name: 'Customs Tower' }] })] })
+    await pane.vm.$nextTick()
+    expect(openPlaces('t')).toEqual([expect.objectContaining({ label: 'Customs Tower', icon: 'map-pin' })])
   })
 })
 
 const ID = (letter: string) => `RG-${letter.repeat(32)}`
 const region = (letter: string, over: Partial<PictureRegion> = {}): PictureRegion => ({
-  id: ID(letter), number: 1, shape: 'rect', points: [0.1, 0.1, 0.5, 0.3], color: '#ffcd45', comment: '', revision: 1, ...over,
+  id: ID(letter), number: 1, shape: 'rect', points: [0.1, 0.1, 0.5, 0.3], color: '#ffcd45', name: '', comment: '', revision: 1, links: [], same: [], ...over,
 })
 /** The picture is 100 pixels wide and 200 high, from the corner of the pane. */
 const placed = async () => {
@@ -258,7 +263,7 @@ describe('marked regions', () => {
   const keeps = (pages: () => PicturePage[]) => {
     answer = ({ method, path, body }) => {
       if (method !== 'PUT' || !path.includes('/regions/')) return null
-      const kept = { ...body, id: path.split('/').at(-1)!, number: 1, revision: Number(body.revision ?? 0) + 1 } as unknown as PictureRegion
+      const kept = { links: [], same: [], ...body, id: path.split('/').at(-1)!, number: 1, revision: Number(body.revision ?? 0) + 1 } as unknown as PictureRegion
       return json({ pages: pages().map((one, at) => (at ? one : { ...one, regions: [kept] })) })
     }
   }
@@ -273,7 +278,7 @@ describe('marked regions', () => {
     tell.dragged({ x: 20, y: 40 })
     tell.released()
     await flushPromises()
-    expect(written('/regions/')[0]!.body).toEqual({ shape: 'rect', points: [0.2, 0.2, 0.6, 0.6], color: '#ffcd45', comment: '', revision: null })
+    expect(written('/regions/')[0]!.body).toEqual({ shape: 'rect', points: [0.2, 0.2, 0.6, 0.6], color: '#ffcd45', name: '', comment: '', revision: null })
     expect(tell.draws()).toBe(false)
     const field = pane.get('[data-region-comment]')
     expect([document.activeElement, pane.get('[data-picture-panel]').isVisible()]).toEqual([field.element, true])
@@ -354,7 +359,7 @@ describe('marked regions', () => {
     const theirs = page('A', { regions: [region('A', { comment: 'Theirs', revision: 2 })] })
     answer = ({ method }) => (method === 'PUT' ? json({ error: 'The region changed.', code: 'REGION_CHANGED', pages: [theirs] }, 409) : null)
     await press(pane, '[data-region-retry]')
-    expect(pane.get('[role="alert"]').text()).toContain('Somebody changed this region')
+    expect(pane.get('[role="alert"]').text()).toContain('Somebody changed this mark')
     expect(pane.find('[data-region-draft]').exists()).toBe(true)
     keeps(() => [page('A')])
     await press(pane, '[data-region-retry]')
@@ -369,7 +374,7 @@ describe('marked regions', () => {
     answer = ({ method }) => (method === 'PUT' ? json({ error: 'The region changed.', code: 'REGION_CHANGED', pages: [page('A', { regions: [region('A', { comment: 'Theirs', color: '#93c5fd', revision: 2 })] })] }, 409) : null)
     await pane.get('.page-regions__form').trigger('submit')
     await flushPromises()
-    expect(pane.get('[role="alert"]').text()).toContain('Somebody changed this region')
+    expect(pane.get('[role="alert"]').text()).toContain('Somebody changed this mark')
     expect((pane.get('[data-region-comment]').element as HTMLTextAreaElement).value).toBe('Mine')
     answer = () => null
     await pane.get('.page-regions__form').trigger('submit')
@@ -438,7 +443,7 @@ describe('marked regions', () => {
     expect([now(pane), say.mock.calls.length]).toEqual(['B', 0])
     const other = await open([page('A'), page('B')], { place: { kind: 'page', page: 2, region: ID('C') } })
     expect(now(other)).toBe('B')
-    expect(say).toHaveBeenCalledWith('Somebody deleted the region. PRKS opened its page.', 'region on page 2 is not in this file')
+    expect(say).toHaveBeenCalledWith('Somebody deleted the mark. PRKS opened its page.', 'region on page 2 is not in this file')
   })
 
   it('gives a Reader the regions without a change', async () => {
@@ -446,6 +451,135 @@ describe('marked regions', () => {
     const pane = await open([page('A', { regions: [region('A', { comment: 'Seal' })], transcription_revision: 0 })])
     expect(pane.get('[data-region]').text()).toBe('1Seal')
     expect(pane.find('[data-mark], [data-write], [data-region-edit], [data-transcribe]').exists()).toBe(false)
+  })
+})
+
+describe('places on a map', () => {
+  const point = (letter: string, x: number, y: number, over: Partial<PictureRegion> = {}) =>
+    region(letter, { shape: 'point', points: [x, y], name: `Place ${letter}`, ...over })
+  const pins = (pane: Pane) => pane.findAll('[data-map-pin] text').map((one) => one.text())
+  const picks = (label: string) => vi.fn((options: { items: () => { id: string; label: string; kind: string; pickType: string }[]; onPick: (id: string, type: string) => void }) => {
+    const one = options.items().find((item) => item.label === label)!
+    options.onPick(one.id, one.pickType)
+  })
+
+  it('sets a pin with a click, and asks for the name', async () => {
+    const pane = await open([page('A')])
+    answer = ({ method, path, body }) => (method === 'PUT' && path.includes('/regions/')
+      ? json({ pages: [page('A', { regions: [{ ...point('A', 0, 0), ...body, id: path.split('/').at(-1)!, revision: Number(body.revision ?? 0) + 1 } as PictureRegion] })] }) : null)
+    await press(pane, '[data-add-place]')
+    tell.pressed({ x: 25, y: 100 })
+    tell.released()
+    await flushPromises()
+    expect(written('/regions/')[0]!.body).toMatchObject({ shape: 'point', points: [0.25, 0.5], name: 'New place', revision: null })
+    const name = pane.get('[data-place-name]')
+    expect([document.activeElement === name.element, (name.element as HTMLInputElement).selectionEnd]).toEqual([true, 9])
+    await name.setValue(' ')
+    await pane.get('.page-regions__form').trigger('submit')
+    await flushPromises()
+    expect([written('/regions/').length, pane.get('[role="alert"]').text()]).toEqual([1, 'A place needs a name.'])
+    await name.setValue('Customs Tower')
+    await pane.get('.page-regions__form').trigger('submit')
+    await flushPromises()
+    expect(written('/regions/')[1]!.body).toMatchObject({ name: 'Customs Tower', shape: 'point', revision: 1 })
+    expect(pane.findAll('[data-regions-heading]').map((one) => one.text())).toEqual(['Places on this map'])
+    expect(pane.get('[data-region]').attributes('aria-label')).toBe('Place 1, Customs Tower')
+  })
+
+  it('sets and moves a pin with the keyboard', async () => {
+    const pane = await open([page('A', { regions: [point('A', 0.5, 0.5, { revision: 3 })] })])
+    const stage = pane.get('[data-picture-view]')
+    await press(pane, '[data-region-edit]')
+    await press(pane, '[data-region-again]')
+    await stage.trigger('keydown', { key: 'ArrowRight' })
+    await stage.trigger('keydown', { key: 'ArrowDown', shiftKey: true })
+    expect(pane.get('.prks-sr-only[role="status"]').text()).toBe('60% from the left, 55% from the top')
+    await stage.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(written('/regions/')[0]!.body).toMatchObject({ shape: 'point', points: [0.6, 0.55], name: 'Place A', revision: 3 })
+  })
+
+  it('shows close places as one pin, which a click parts, and reaches each of those that stay together', async () => {
+    const regions = [point('A', 0.2, 0.2), point('B', 0.25, 0.2, { number: 2 }), point('C', 0.25, 0.2, { number: 3 }), point('D', 0.9, 0.9, { number: 4 })]
+    const pane = await open([page('A', { regions })])
+    tell.zoomed(1)
+    await flushPromises()
+    expect(pins(pane)).toEqual(['1 · 2 · 3', '4'])
+    tell.clicked({ x: 20, y: 30 })
+    await flushPromises()
+    expect([view.show.mock.lastCall, pane.find('[aria-current="true"][data-region]').exists()]).toEqual([[{ left: 0.2, top: 0.2, right: 0.25, bottom: 0.2 }], false])
+    tell.placed({ a: 800, b: 0, c: 0, d: 1600, e: 0, f: 0 })
+    tell.zoomed(8)
+    await flushPromises()
+    expect(pins(pane)).toEqual(['1', '2 · 3', '4'])
+    const chosen = []
+    for (let click = 0; click < 3; click++) {
+      tell.clicked({ x: 200, y: 310 })
+      await flushPromises()
+      chosen.push(pane.get('[data-region][aria-current="true"]').text())
+    }
+    expect(chosen).toEqual(['2Place B', '3Place C', '2Place B'])
+  })
+
+  it('links records, and takes a link away', async () => {
+    const letter = { kind: 'work', id: 'W-L', title: 'Letter' } as const
+    let links: PictureRegion['links'] = []
+    const now = () => json({ pages: [page('A', { regions: [point('A', 0.2, 0.2, { links })] })] })
+    answer = ({ method, path }) => {
+      if (!path.includes('/links/')) return null
+      links = method === 'PUT' ? [letter] : []
+      return now()
+    }
+    vi.stubGlobal('prksOfflineWorksBrowseFetch', async () => ({ value: [{ id: 'W-L', title: 'Letter' }] }))
+    vi.stubGlobal('prksOpenResearchPicker', picks('Letter'))
+    const pane = await open([page('A', { regions: [point('A', 0.2, 0.2)] })])
+    expect(pane.find('[data-place-link]').exists()).toBe(false)
+    await press(pane, '[data-region]')
+    await press(pane, '[data-place-link]')
+    await vi.waitFor(() => { expect(written('/links/').map(({ method, path }) => [method, path])).toEqual([['PUT', `/api/assets/A/regions/${ID('A')}/links/work/W-L`]]) })
+    await flushPromises()
+    expect([pane.get('[data-place-target]').text(), pane.get('[data-place-target]').attributes('href')]).toEqual(['Letter', '#/works/W-L'])
+    await press(pane, '[data-place-unlink]')
+    expect([written('/links/')[1]!.method, pane.find('[data-place-target]').exists()]).toEqual(['DELETE', false])
+  })
+
+  it('says that two places are the same one, the equal name first', async () => {
+    const other = { region_id: ID('B'), name: 'place a', comment: '', work_id: 'W-B', title: 'The Bay', page: 2 }
+    const far = { ...other, region_id: ID('C'), name: 'Harbour', title: 'Old map' }
+    answer = ({ method, path }) => (path === '/api/map-places' ? json({ places: [far, { ...far, region_id: ID('A') }, other] })
+      : method === 'PUT' ? json({ pages: [page('A', { regions: [point('A', 0.2, 0.2, { same: [other] })] })] }) : null)
+    const picker = picks('place a')
+    vi.stubGlobal('prksOpenResearchPicker', picker)
+    const pane = await open([page('A', { regions: [point('A', 0.2, 0.2)] })])
+    await press(pane, '[data-region]')
+    await press(pane, '[data-place-same]')
+    expect(picker.mock.calls[0]![0].items().map(({ label, kind }) => [label, kind])).toEqual([['place a', 'The Bay'], ['Harbour', 'Old map']])
+    expect(written('/same')[0]!.body).toEqual({ region_id: ID('B') })
+    const link = pane.get('[data-place-other]')
+    expect([link.text(), link.attributes('href'), link.attributes('data-prks-place')]).toEqual(['Also on The Bay: place a', '#/works/W-B', `page=2&region=${ID('B')}`])
+    await press(pane, '[data-place-part]')
+    expect(written('/same')[1]!.body).toEqual({ region_id: null })
+  })
+
+  it('gives a Reader the places and their links without a change', async () => {
+    readOnly.value = true
+    const pane = await open([page('A', { regions: [point('A', 0.2, 0.2, { links: [{ kind: 'person', id: 'P-1', title: 'Ana' }] })] })])
+    await press(pane, '[data-region]')
+    expect(pane.get('[data-place-target]').attributes('href')).toBe('#/people/P-1')
+    expect(pane.findAll('[data-prks-edit], [data-add-place]')).toHaveLength(0)
+  })
+
+  it('shows on the page of a record which maps have it', async () => {
+    answer = ({ path }) => (path === '/api/map-places' ? json({ places: [{ region_id: ID('B'), name: 'Customs Tower', comment: 'Lists', work_id: 'W-B', title: 'The Bay', page: 2 }] }) : null)
+    const section = mount(OnMapsSection, { props: { kind: 'person', id: 'P-1' } })
+    await vi.waitFor(() => { expect(section.find('a').exists()).toBe(true) })
+    expect(asked[0]!.query).toBe('kind=person&id=P-1')
+    expect([section.get('a').text(), section.get('a').attributes('data-prks-place')]).toEqual(['Customs TowerThe Bay, page 2Lists', `page=2&region=${ID('B')}`])
+  })
+
+  it('opens a map at the place that the search found', () => {
+    const pages = [page('A'), page('B', { regions: [point('A', 0, 0), point('B', 0, 0, { name: 'Šibenik' })] })]
+    expect([foundRegion(pages, ['sibenik tower', 'sibenik']), foundRegion(pages, ['Zadar'])]).toEqual([{ kind: 'page', page: 2, region: ID('B') }, null])
   })
 })
 

@@ -3,10 +3,13 @@
 import { computed } from 'vue'
 import type { PictureRegion } from '../../api/pictures'
 import { REGION_INKS } from './region-colors'
-import { pointsOf, screenBox, type Matrix, type RegionShape } from './region-shape'
+import type { Pin } from './pins'
+import { onScreen, pointsOf, screenBox, type Matrix, type RegionShape } from './region-shape'
 
 const props = defineProps<{
   regions: readonly PictureRegion[]
+  /** The points among them. */
+  pins: readonly Pin<PictureRegion>[]
   matrix: Matrix
   selected: string
   /** What the user draws now. */
@@ -18,15 +21,31 @@ const props = defineProps<{
 /** Browsers draw thin lines badly when the units are as large as the picture. */
 const UNITS = 10_000
 const path = (region: RegionShape) => pointsOf(region).map(({ x, y }) => `${x * UNITS},${y * UNITS}`).join(' ')
-const shapes = computed(() => props.regions.map((region) => ({ ...region, path: path(region), ink: REGION_INKS[region.color] })))
+const areas = computed(() => props.regions.filter(({ shape }) => shape !== 'point'))
+const shapes = computed(() => areas.value.map((region) => ({ ...region, path: path(region), ink: REGION_INKS[region.color] })))
 const place = computed(() => {
   const { a, b, c, d, e, f } = props.matrix
   return ['matrix(', [a / UNITS, b / UNITS, c / UNITS, d / UNITS, e, f].join(' '), ')'].join('')
 })
-const numbers = computed(() => props.regions.map((region) => {
+const numbers = computed(() => areas.value.map((region) => {
   const { left, top } = screenBox(props.matrix, region)
   return { id: region.id, number: region.number, ink: REGION_INKS[region.color], place: `translate(${left} ${top})` }
 }))
+
+/** The body of a pin `width` pixels wide, with its tip at 0 0. */
+const pinPath = (width: number) => {
+  const side = width / 2 - 12
+  return ['M0 0L-6 -9H', -side, 'A12 12 0 0 1', -side, '-33H', side, 'A12 12 0 0 1', side, '-9H6Z'].join(' ')
+}
+const marks = computed(() => props.pins.map(({ at, label, width, regions }) => ({
+  id: regions[0].id, label, path: pinPath(width), place: `translate(${at.x} ${at.y})`,
+  many: regions.length > 1, ids: regions.map(({ id }) => id).join(' '), ink: regions.length > 1 ? undefined : REGION_INKS[regions[0].color],
+})))
+const draftPin = computed(() => {
+  if (props.draft?.shape !== 'point') return null
+  const { x, y } = onScreen(props.matrix, pointsOf(props.draft)[0]!)
+  return { x, y }
+})
 </script>
 
 <template>
@@ -41,7 +60,18 @@ const numbers = computed(() => props.regions.map((region) => {
       <circle r="11" :fill="one.ink" />
       <text dy="0.36em">{{ one.number }}</text>
     </g>
-    <g v-if="draft" :transform="place" data-region-draft>
+    <g
+      v-for="one in marks" :key="`pin-${one.id}`" :transform="one.place" class="region-layer__pin" :data-map-pin="one.ids"
+      :class="{ 'region-layer__pin--many': one.many, 'region-layer__pin--selected': one.id === selected }"
+    >
+      <path :d="one.path" :fill="one.ink" />
+      <text dy="0.36em" y="-21">{{ one.label }}</text>
+    </g>
+    <g v-if="draftPin" :transform="`translate(${draftPin.x} ${draftPin.y})`" class="region-layer__pin" data-region-draft>
+      <path :d="pinPath(24)" :fill="REGION_INKS[draftColor]" />
+      <circle cy="-21" r="4" />
+    </g>
+    <g v-else-if="draft" :transform="place" data-region-draft>
       <polygon class="region-layer__edge" :points="path(draft)" />
       <polygon class="region-layer__shape region-layer__shape--draft" :points="path(draft)" :fill="draftColor" :stroke="REGION_INKS[draftColor]" />
     </g>
@@ -58,5 +88,9 @@ const numbers = computed(() => props.regions.map((region) => {
 .region-layer__shape--draft { stroke-dasharray: 6 4; }
 .region-layer--marking > g:not([data-region-draft]) { opacity: 0.5; }
 .region-layer circle { stroke: #fff; stroke-width: 1px; }
+.region-layer__pin path { stroke: #fff; stroke-width: 1.5px; stroke-linejoin: round; }
+.region-layer__pin--many path { fill: #334155; }
+.region-layer__pin--selected path { stroke-width: 3px; }
+.region-layer__pin circle { fill: #fff; }
 .region-layer text { fill: #fff; font-size: 12px; font-weight: var(--weight-semibold); text-anchor: middle; }
 </style>

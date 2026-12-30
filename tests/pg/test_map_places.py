@@ -141,6 +141,6 @@ class MapPlaceTests(RegionsTestCase):
         self.ok(self.put(self.first, tower["id"], 1, name="Salt House", **POINT))
         self.ok(self.delete(self.second, mark["id"], 1))
         self.assertEqual([self.found("customs"), self.found("margin"), self.found("salt")], [[], [], [(self.work, ["place"])]])
-        self.assertEqual([one["name"] for one in self.ok(self.get("/api/map-places?q=salt"))["places"]], ["Salt House"])
+        self.assertEqual([one["name"] for one in self.ok(self.get("/api/map-places"))["places"]], ["Salt House"])
         self.put_pages(self.second)
         self.assertEqual(self.found("salt"), [])

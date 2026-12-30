@@ -1375,7 +1375,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The places on maps that lead to one record, or that have a name */
+        /** The places on maps, or those that lead to one record */
         get: operations["listMapPlaces"];
         put?: never;
         post?: never;
@@ -17705,10 +17705,8 @@ export interface operations {
             query?: {
                 /** @description The record, with ``kind``. */
                 id?: string;
-                /** @description ``work``, ``person``, ``concept`` or ``project``. */
+                /** @description ``work``, ``person``, ``concept`` or ``project``. Without it: every place by name, at most 2000. */
                 kind?: string;
-                /** @description Without ``kind``: a part of the name of a place or of the title of its map. At most 100 answers. */
-                q?: string;
             };
             header?: never;
             path?: never;

@@ -8242,7 +8242,7 @@
     "/api/map-places": {
       "get": {
         "operationId": "listMapPlaces",
-        "summary": "The places on maps that lead to one record, or that have a name",
+        "summary": "The places on maps, or those that lead to one record",
         "tags": [
           "works"
         ],
@@ -8254,7 +8254,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "``work``, ``person``, ``concept`` or ``project``."
+            "description": "``work``, ``person``, ``concept`` or ``project``. Without it: every place by name, at most 2000."
           },
           {
             "name": "id",
@@ -8264,15 +8264,6 @@
               "type": "string"
             },
             "description": "The record, with ``kind``."
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Without ``kind``: a part of the name of a place or of the title of its map. At most 100 answers."
           }
         ],
         "responses": {

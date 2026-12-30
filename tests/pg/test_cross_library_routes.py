@@ -589,7 +589,7 @@ CASES.update({
         Case(query={"tag": "@tag.name"}, shows="@folder",
              setup=_link("POST", "/api/folders/@folder/tags", {"tag_id": "@tag"})),),
     "GET /api/map-places": (Case(query={"kind": "person", "id": "@picture.person"}, shows="@picture.name"),
-                            Case(query={"q": "@picture.name"}, shows="@picture.name")),
+                            Case(shows="@picture.name")),
     "GET /api/notes": (Case(query={"q": "@note.name"}, shows="@note"),),
     "GET /api/search": (
         Case(query={"q": "@work.name"}, shows="@work"),
@@ -805,7 +805,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "PUT /api/assets/{asset_id}/regions/{region_id}/same": {
         "path.asset_id": (404, "Place not found"), "path.region_id": (404, "Place not found"),
         "body.region_id": (404, "The Library has no such record.")},
-    "GET /api/map-places": {"query.id": (200, None), "query.q": (200, None)},
+    "GET /api/map-places": {"query.id": (200, None)},
     "PUT /api/assets/{asset_id}/transcription": {"path.asset_id": (404, "Picture not found")},
     "GET /api/works/{work_id}/transcriptions": {"path.work_id": (404, "Picture not found")},
     "PUT /api/works/{work_id}/pages": {"path.work_id": (404, "The Library has no such source of pictures."),
@@ -1017,7 +1017,7 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/saved-views": ("",), "/api/activity": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
     "/api/player-sites": ("",), "/api/player-sites/test-frame": ("?player=https://media.example.org/embed/1",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
-    "/api/members": ("",), "/api/works/copy-places": ("",), "/api/map-places": ("", "?q=Xlib"), "/api/backups": ("",),
+    "/api/members": ("",), "/api/works/copy-places": ("",), "/api/map-places": ("",), "/api/backups": ("",),
 }
 # This test's servers run no job worker and no readiness probe: those routes answer so.
 _UNSERVED = {"/api/diagnostics/jobs": 404, "/readyz": 503}

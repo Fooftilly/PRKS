@@ -197,7 +197,7 @@ def find_places(req: Request) -> Response:
 
     kind, target_id = req.query_value("kind"), req.query_value("id")
     if not kind:
-        return json_response(req, 200, {"places": map_places.named(*req.actor, (req.query_value("q") or "")[:200])})
+        return json_response(req, 200, {"places": map_places.every(*req.actor)})
     if kind not in map_places.KINDS or not target_id:
         return json_response(req, 400, {"error": "kind must be work, person, concept or project, with the id of one."})
     return json_response(req, 200, {"places": map_places.of_record(*req.actor, kind, target_id)})
@@ -254,11 +254,10 @@ ROUTES = (
         "putSamePlace", "Say that two places on maps are the same one, or that a place is no other", "works", _LINK_ANSWERS,
         request=body(SamePlace), description="Places that are the same have the links of all of them.")),
     route("GET", "/api/map-places", find_places, contract=Operation(
-        "listMapPlaces", "The places on maps that lead to one record, or that have a name", "works",
+        "listMapPlaces", "The places on maps, or those that lead to one record", "works",
         {200: ok(MapPlaces, "The places."), 400: error("An unknown kind, or no id.")},
-        params=(Param("kind", description="``work``, ``person``, ``concept`` or ``project``."),
-                Param("id", description="The record, with ``kind``."),
-                Param("q", description="Without ``kind``: a part of the name of a place or of the title of its map. At most 100 answers.")))),
+        params=(Param("kind", description="``work``, ``person``, ``concept`` or ``project``. Without it: every place by name, at most 2000."),
+                Param("id", description="The record, with ``kind``.")))),
     route("PUT", "/api/assets/{asset_id}/transcription", write_transcription, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putPictureTranscription", "Keep the text that a user typed from a picture", "works",
         {200: ok(PicturePages, "The pages as they are now."), 400: error("The text or the revision is not valid."), 404: _NOT_FOUND,

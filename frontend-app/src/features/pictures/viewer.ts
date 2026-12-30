@@ -63,6 +63,9 @@ function load(): Promise<PictureViewerLibrary> {
   return library
 }
 
+/** 1 is the full size of the picture. */
+export const MOST_ZOOM = 8
+
 export interface PictureView {
   open(assetId: string, size: PictureSize, turn: PageTurn): void
   turn(to: PageTurn): void
@@ -104,7 +107,7 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
     showNavigationControl: false,
     animationTime: still ? 0 : 0.35,
     blendTime: still ? 0 : 0.1,
-    maxZoomPixelRatio: 8,
+    maxZoomPixelRatio: MOST_ZOOM,
     minZoomImageRatio: 0.8,
     visibilityRatio: 0.3,
     zoomPerScroll: 1.25,

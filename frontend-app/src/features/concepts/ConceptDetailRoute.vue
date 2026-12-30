@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, inject, ref, watch } from 'vue'
+import OnMapsSection from '../pictures/OnMapsSection.vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
@@ -234,6 +235,7 @@ watch(
           <p v-else class="meta-row">{{ t('concepts.detail.noMentions') }}</p>
         </section>
         <ProjectReferencesSection target-type="concept" :target-id="concept.id" />
+        <OnMapsSection kind="concept" :id="concept.id" />
       </div>
     </template>
   </div>

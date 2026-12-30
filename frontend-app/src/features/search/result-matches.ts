@@ -16,6 +16,8 @@ const LABELS: Record<Named, PlainMessageKey> = {
   isbn: 'search.match.isbn',
   copy_place: 'search.match.copyPlace',
   archive: 'search.match.archive',
+  place: 'search.match.place',
+  region: 'search.match.region',
 }
 const PLACES: Record<Exclude<SearchMatch['field'], Named>, PlainMessageKey> = {
   abstract: 'search.match.abstract',

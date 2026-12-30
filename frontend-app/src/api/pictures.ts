@@ -7,6 +7,8 @@ export type PictureSize = components['schemas']['PictureSize']
 export type PageTurn = PicturePage['turn']
 export type PictureRegion = components['schemas']['PictureRegion']
 export type RegionDraft = components['schemas']['RegionDraft']
+export type PlaceLink = components['schemas']['PlaceLink']
+export type MapPlace = components['schemas']['MapPlace']
 export type PageTranscription = components['schemas']['PageTranscription']
 
 const asset = (assetId: string) => `/api/assets/${encodeURIComponent(assetId)}`
@@ -65,12 +67,35 @@ export function arrangePages(workId: string, base: readonly PicturePage[], pages
 export const newRegionId = (): string => `RG-${newRequestId().replace(/-/g, '').toUpperCase()}`
 
 /** `revision` is null for a new region. */
-export function saveRegion(assetId: string, { id, shape, points, color, comment, revision }: RegionDraft & { id: string }): Promise<PicturePage[]> {
-  return change(`${asset(assetId)}/regions/${id}`, { method: 'PUT', body: JSON.stringify({ shape, points, color, comment, revision }) })
+export function saveRegion(assetId: string, { id, shape, points, color, name, comment, revision }: RegionDraft & { id: string }): Promise<PicturePage[]> {
+  return change(`${asset(assetId)}/regions/${id}`, { method: 'PUT', body: JSON.stringify({ shape, points, color, name, comment, revision }) })
 }
 
 export function deleteRegion(assetId: string, { id, revision }: PictureRegion): Promise<PicturePage[]> {
   return change(`${asset(assetId)}/regions/${id}`, { method: 'DELETE', query: { revision: String(revision) } })
+}
+
+type PlaceTarget = Pick<PlaceLink, 'kind' | 'id'>
+const placeLink = (assetId: string, regionId: string, { kind, id }: PlaceTarget) =>
+  `${asset(assetId)}/regions/${regionId}/links/${kind}/${encodeURIComponent(id)}`
+
+/** Lets a place lead to a record. */
+export function addPlaceLink(assetId: string, regionId: string, target: PlaceTarget): Promise<PicturePage[]> {
+  return change(placeLink(assetId, regionId, target), { method: 'PUT' })
+}
+export function removePlaceLink(assetId: string, regionId: string, target: PlaceTarget): Promise<PicturePage[]> {
+  return change(placeLink(assetId, regionId, target), { method: 'DELETE' })
+}
+
+/** Says that the place is the same as `other`, or with null that no other is. */
+export function putSamePlace(assetId: string, regionId: string, other: string | null): Promise<PicturePage[]> {
+  return change(`${asset(assetId)}/regions/${regionId}/same`, { method: 'PUT', body: JSON.stringify({ region_id: other }) })
+}
+
+/** The places that lead to a record, or without one every place by name. */
+export async function readMapPlaces(of: PlaceTarget | null, signal?: AbortSignal): Promise<MapPlace[]> {
+  const query = of ? { kind: of.kind, id: of.id } : undefined
+  return (await prksApiRequest('/api/map-places', { query, signal }) as { places: MapPlace[] }).places
 }
 
 /** `revision` is 0 for the first text of a page. */

@@ -23,7 +23,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.works import revisions
 
 LINKS_MAX = 200
-FOUND_MAX = 100
+LISTED_MAX = 2000
 _LINK_PREFIX = "PK"
 _PLACE_PREFIX = "PL"
 
@@ -86,12 +86,10 @@ ORDER BY coalesce(m.title, w.title) COLLATE prks.name_order, r.name COLLATE prks
 """
     for kind, column in KINDS.items()
 }
-_NAMED_SQL: LiteralString = _WHERE_COLUMNS + """
+_ALL_SQL: LiteralString = _WHERE_COLUMNS + """
 FROM prks.picture_regions r
 """ + _WHERE_JOINS + """
 WHERE r.library_id = %(library_id)s AND r.place_id IS NOT NULL
-  AND prks.search_spellings(r.name || E'\\n' || coalesce(m.title, w.title))
-      LIKE '%%' || prks.like_escape(prks.search_norm(%(query)s)) || '%%' ESCAPE '\\'
 ORDER BY r.name COLLATE prks.name_order, coalesce(m.title, w.title) COLLATE prks.name_order, r.id COLLATE "C"
 LIMIT %(most)s
 """
@@ -183,10 +181,10 @@ def of_record(db: Database, ctx: RequestContext, kind: str, target_id: str) -> l
         _shown(row) for row in scope.execute(_OF_RECORD_SQL[kind], {"target_id": target_id})])
 
 
-def named(db: Database, ctx: RequestContext, query: str) -> list[dict[str, Any]]:
-    """The first :data:`FOUND_MAX` places whose name or map holds ``query``."""
+def every(db: Database, ctx: RequestContext) -> list[dict[str, Any]]:
+    """The places of the Library by name, at most :data:`LISTED_MAX`."""
     return library_query(db, ctx, lambda scope: [
-        _shown(row) for row in scope.execute(_NAMED_SQL, {"query": query.strip(), "most": FOUND_MAX})])
+        _shown(row) for row in scope.execute(_ALL_SQL, {"most": LISTED_MAX})])
 
 
 def _hold(scope: LibraryScope, asset_id: str, region_id: str, other: Optional[str] = None) -> tuple[Any, list[Any]]:

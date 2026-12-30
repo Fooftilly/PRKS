@@ -1,18 +1,19 @@
 import { computed, reactive, ref, shallowRef, watch, type Ref } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
 import {
-  deleteRegion, newRegionId, PagesChanged, saveRegion,
-  type PicturePage, type PictureRegion, type RegionDraft,
+  addPlaceLink, deleteRegion, newRegionId, PagesChanged, putSamePlace, removePlaceLink, saveRegion,
+  type PicturePage, type PictureRegion, type PlaceLink, type RegionDraft,
 } from '../../api/pictures'
 import { t, type LiveText } from '../../i18n'
 import { useDetailEditLeave } from '../detail-edit-leave'
+import { mapPlacesChanged } from './map-places'
 import { putPages } from './pages'
 import type { RegionShape } from './region-shape'
 
 export type RegionColor = PictureRegion['color']
 
 /** A mark that the server did not confirm. It may have it: only the same request is safe to send again. */
-type Unsaved = RegionDraft & { readonly id: string; readonly assetId: string }
+type Unsaved = Omit<RegionDraft, 'name'> & { readonly name: string } & { readonly id: string; readonly assetId: string }
 
 /** The regions of the page that a pane shows, and one form for a comment. A form that waits for Save stays when the pane shows another page. */
 export function useRegions(workId: string, pages: readonly PicturePage[], page: Readonly<Ref<PicturePage>>) {
@@ -22,12 +23,13 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   const color = ref<RegionColor>('#ffcd45')
   const unsaved = shallowRef<Unsaved | null>(null)
   /** `wasComment`, `wasColor` and `revision` are of the region that the form shows: another pane can change it meanwhile. */
-  const edit = reactive({ id: '', assetId: '', comment: '', color: color.value, wasComment: '', wasColor: color.value, revision: 0, conflict: false })
+  const edit = reactive({ id: '', assetId: '', name: '', comment: '', color: color.value, wasName: '', wasComment: '', wasColor: color.value, revision: 0, conflict: false })
 
   const regionsOf = (assetId: string) => pages.find((one) => one.asset_id === assetId)?.regions ?? []
   const find = (assetId: string, id: string) => regionsOf(assetId).find((one) => one.id === id)
-  const changed = () => !!edit.id && (edit.comment.trim() !== edit.wasComment || edit.color !== edit.wasColor)
-  /** Comments that were not saved, of regions that are gone now. */
+  const typed = () => edit.name.trim() !== edit.wasName || edit.comment.trim() !== edit.wasComment
+  const changed = () => !!edit.id && (typed() || edit.color !== edit.wasColor)
+  /** Names and comments that were not saved, of regions that are gone now. */
   const orphans = ref<{ id: string; comment: string }[]>([])
   const leave = useDetailEditLeave(null, () => changed() || !!unsaved.value || orphans.value.length > 0, () => t('pictures.region.discard'))
   watch([edit, unsaved, orphans], leave.sync)
@@ -40,8 +42,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
 
   watch(() => !!edit.id && !find(edit.assetId, edit.id), (gone) => { if (gone) closeLost() })
   function closeLost(): void {
-    const comment = edit.comment.trim()
-    if (comment !== edit.wasComment) orphans.value.push({ id: edit.id, comment })
+    if (typed()) orphans.value.push({ id: edit.id, comment: [edit.name, edit.comment].map((one) => one.trim()).filter(Boolean).join('\n') })
     edit.id = ''
   }
 
@@ -55,6 +56,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     refused = false
     try {
       putPages(workId, await run())
+      mapPlacesChanged()
       window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
       return true
     } catch (error) {
@@ -78,15 +80,16 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
 
   /** What the user did not touch shows the present value. What the user typed stays, and only Save sends it. */
   function takeNow(now: PictureRegion): void {
+    if (edit.name.trim() === edit.wasName) edit.name = now.name
     if (edit.comment.trim() === edit.wasComment) edit.comment = now.comment
     if (edit.color === edit.wasColor) edit.color = now.color
-    Object.assign(edit, { wasComment: now.comment, wasColor: now.color, revision: now.revision, conflict: true })
+    Object.assign(edit, { wasName: now.name, wasComment: now.comment, wasColor: now.color, revision: now.revision, conflict: true })
   }
 
   function openForm(assetId: string, region: PictureRegion): void {
     Object.assign(edit, {
-      id: region.id, assetId, comment: region.comment, color: region.color,
-      wasComment: region.comment, wasColor: region.color, revision: region.revision, conflict: false,
+      id: region.id, assetId, name: region.name, comment: region.comment, color: region.color,
+      wasName: region.name, wasComment: region.comment, wasColor: region.color, revision: region.revision, conflict: false,
     })
   }
 
@@ -98,9 +101,13 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
       problem.value = () => t('pictures.region.gone')
       return false
     }
-    const comment = edit.comment.trim()
+    const [name, comment] = [edit.name.trim(), edit.comment.trim()]
+    if (now.name && !name) {
+      problem.value = () => t('pictures.place.noName')
+      return false
+    }
     const { shape, points } = unsaved.value?.id === edit.id ? unsaved.value : now
-    const kept = await put({ id: edit.id, assetId: edit.assetId, shape, points, comment, color: edit.color, revision: edit.revision })
+    const kept = await put({ id: edit.id, assetId: edit.assetId, shape, points, name, comment, color: edit.color, revision: edit.revision })
     if (kept && unsaved.value?.id === edit.id) unsaved.value = null
     if (kept) color.value = edit.color
     return kept
@@ -134,9 +141,9 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     return true
   }
 
-  /** Keeps the mark at once and then asks for its comment, so a slow comment never loses the mark. */
-  async function add(shape: RegionShape): Promise<boolean> {
-    unsaved.value = { ...shape, id: newRegionId(), assetId: page.value.asset_id, color: color.value, comment: '', revision: null }
+  /** Keeps the mark at once and then asks for its name and comment, so a slow comment never loses the mark. */
+  async function add(shape: RegionShape, place: boolean): Promise<boolean> {
+    unsaved.value = { ...shape, id: newRegionId(), assetId: page.value.asset_id, color: color.value, name: place ? t('pictures.place.new') : '', comment: '', revision: null }
     return sendAgain()
   }
   async function sendAgain(): Promise<boolean> {
@@ -161,8 +168,8 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   }
 
   /** Gives a region another shape. */
-  async function reshape({ id, color: own, comment, revision }: PictureRegion, shape: RegionShape): Promise<boolean> {
-    unsaved.value = { ...shape, id, assetId: page.value.asset_id, color: own, comment, revision }
+  async function reshape({ id, color: own, name, comment, revision }: PictureRegion, shape: RegionShape): Promise<boolean> {
+    unsaved.value = { ...shape, id, assetId: page.value.asset_id, color: own, name, comment, revision }
     return sendAgain()
   }
   async function sendShape(one: Unsaved): Promise<boolean> {
@@ -174,7 +181,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     } else if (!refused) return false
     else if (now && !(now.shape === one.shape && now.points.join() === one.points.join())) {
       // Somebody changed the region. The new shape waits for the user's choice.
-      unsaved.value = { ...one, comment: now.comment, color: now.color, revision: now.revision }
+      unsaved.value = { ...one, name: now.name, comment: now.comment, color: now.color, revision: now.revision }
       return false
     }
     unsaved.value = null
@@ -189,7 +196,9 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   async function remove(region: PictureRegion): Promise<boolean> {
     const { asset_id: assetId } = page.value
     const confirmed = await window.prksConfirmDestructive?.({
-      title: t('pictures.region.deleteTitle', { number: region.number }), message: t('pictures.region.deleteMessage'), confirmLabel: t('pictures.region.delete'),
+      ...(region.name
+        ? { title: t('pictures.place.deleteTitle', { name: region.name }), message: t('pictures.place.deleteMessage'), confirmLabel: t('pictures.place.delete') }
+        : { title: t('pictures.region.deleteTitle', { number: region.number }), message: t('pictures.region.deleteMessage'), confirmLabel: t('pictures.region.delete') }),
     })
     if (!confirmed) return false
     const gone = await write(assetId, region.id, () => deleteRegion(assetId, region), () => t('pictures.region.notDeleted'))
@@ -198,9 +207,18 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     return gone
   }
 
+  function changePlace({ id }: PictureRegion, run: (assetId: string, id: string) => Promise<PicturePage[]>): Promise<boolean> {
+    const { asset_id: assetId } = page.value
+    return write(assetId, id, () => run(assetId, id), () => t('pictures.place.notLinked'))
+  }
+  const link = (region: PictureRegion, target: Pick<PlaceLink, 'kind' | 'id'>) => changePlace(region, (assetId, id) => addPlaceLink(assetId, id, target))
+  const unlink = (region: PictureRegion, target: Pick<PlaceLink, 'kind' | 'id'>) => changePlace(region, (assetId, id) => removePlaceLink(assetId, id, target))
+  /** `other` is the region of the same place on another map, or null when no other is the same. */
+  const same = (region: PictureRegion, other: string | null) => changePlace(region, (assetId, id) => putSamePlace(assetId, id, other))
+
   const chosen = computed(() => page.value.regions.find(({ id }) => id === selected.value) ?? null)
 
-  return { busy, problem, selected, chosen, color, unsaved, orphans, edit, change, submit, cancel, add, sendAgain, remind, forget, forgetOrphan, reshape, remove }
+  return { busy, problem, selected, chosen, color, unsaved, orphans, edit, change, submit, cancel, add, sendAgain, remind, forget, forgetOrphan, reshape, remove, link, unlink, same }
 }
 
 export type Regions = ReturnType<typeof useRegions>

@@ -30,6 +30,7 @@ import ProjectRefusedChanges from './ProjectRefusedChanges.vue'
 import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
 import { matchesProjectLink, projectBibliographyParts, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, questionTreeSize, targetTypeLabel } from './view'
+import OnMapsSection from '../pictures/OnMapsSection.vue'
 import { openLook } from '../looks/look-request'
 import { lookChanges, lookOf } from '../looks/looks'
 import { jumpToSection } from '../../components/sectionJump'
@@ -542,6 +543,7 @@ watch(project, refreshIcons, { flush: 'post' })
           </template>
           <p v-else class="meta-row">{{ t('projects.detail.noLinks') }}</p>
         </section>
+        <OnMapsSection kind="project" :id="project.id" />
       </div>
     </template>
   </div>
