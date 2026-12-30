@@ -105,6 +105,10 @@ class PinnedPlacesTests(unittest.TestCase):
         pinned = other.locator("#prks-command-palette").get_by_role("group", name="Pinned").locator("[role='option']")
         expect(pinned).to_have_count(3)
         expect(pinned.nth(0)).to_contain_text(FOLDER)
+        with self.saved(page):
+            page.locator(".prks-pin-button").locator("visible=true").first.click()
+        other.evaluate("() => prksPins.refresh()")
+        expect(pinned).to_have_count(2)
 
     def test_the_menu_and_a_drag_change_the_order(self):
         from playwright.sync_api import expect
@@ -148,6 +152,11 @@ class PinnedPlacesTests(unittest.TestCase):
         expect(self.rows(page)).to_have_count(0)
         page.locator(".prks-tile--main .prks-pin-button").first.click()
         expect(self.rows(page)).to_have_text([FOLDER])
+        self.rows(page).get_by_role("link").press("Shift+F10")
+        page.locator("[data-pin-menu='unpin']").press("Enter")
+        expect(self.rows(page)).to_have_count(0)
+        expect(page.locator("#sidebar .nav-menu .nav-link:not([data-pin] *)").first).to_be_focused()
+        page.locator(".prks-tile--main .prks-pin-button").first.click()
         page.locator(".prks-tile--main .prks-pin-button").first.click()
         with self.saved(page):
             page.context.set_offline(False)

@@ -2184,8 +2184,6 @@ class FolderPanelFilingTests(_BrowserE2E):
             page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
             # The server already holds a root "Tidal", so this create is refused TITLE_TAKEN.
             refused = page.evaluate("() => createFolder('Tidal', '')")
-            # The pinned places read the queue too, after each change of it.
-            page.evaluate("() => prksPins.refresh()")
             # Hold the editor's catalogue read: the list read that follows its strict queue read.
             page.evaluate(
                 """() => {

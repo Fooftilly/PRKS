@@ -61,12 +61,14 @@ export interface OwnPins {
   view(): readonly Pin[]
   /** False: the list is full. */
   pin(pin: Pin): boolean
-  unpin(place: PinPlace): void
+  unpin(pin: Pin): void
   move(pin: Pin, before: PinPlace | null): void
   /** A page shows the name that the record has now. */
   named(pin: Pin): void
   /** One text for each change that only this browser holds. */
   unsent(): string[]
+  /** The same changes in words. */
+  unsentText(): string[]
   /** Sends what waits, or reads the list of the server. */
   refresh(): Promise<void>
   subscribe(listener: () => void): () => void
@@ -154,7 +156,7 @@ export function registerPins(target: Window): () => void {
 
   /** False: the queue could not be read, so a record can wait without our knowledge. */
   async function readQueue(): Promise<boolean> {
-    const operations = await target.prksReadDurableOperations?.() as
+    const operations = await target.prksSync?.store?.listOperations?.().catch(() => null) as
       { operation: string, entity_id?: string, status?: string }[] | null | undefined
     if (!operations) return false
     waiting = new Set(operations
@@ -279,8 +281,8 @@ export function registerPins(target: Window): () => void {
       change({ type, id, title, pinned: true, before: null })
       return true
     },
-    unpin({ type, id }) {
-      change({ type, id, title: '', pinned: false })
+    unpin({ type, id, title }) {
+      change({ type, id, title, pinned: false })
     },
     move({ type, id, title }, before) {
       change({ type, id, title, pinned: true, before })
@@ -296,6 +298,7 @@ export function registerPins(target: Window): () => void {
       }
     },
     unsent: () => changes().map((waits) => JSON.stringify(waits)),
+    unsentText: () => changes().map(({ pinned: stays, title }) => `${t(stays ? 'pins.pin' : 'pins.unpin')}: ${title || t('pins.untitled')}`),
     refresh,
     subscribe(listener) {
       listeners.add(listener)

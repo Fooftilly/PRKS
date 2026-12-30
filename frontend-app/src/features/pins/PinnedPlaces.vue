@@ -30,10 +30,13 @@ function moveTo(pin: Pin, place: number): void {
 
 let toFocus: Pin | undefined
 let pointerLeft = false
+/** The list goes with its last pin, so the way to the rest of the sidebar is kept. */
+let sidebar: Element | null = null
 
 function openMenu(pin: Pin, at: HTMLElement): void {
   toFocus = pin
   pointerLeft = false
+  sidebar = at.closest('.nav-menu')
   menu.value = { pin, at }
 }
 
@@ -66,7 +69,7 @@ function onClosed(event: Event): void {
   if (pointerLeft) return
   const link = linkOf(toFocus)
   if (link) link.focus()
-  else list.value?.closest('.nav-menu')?.querySelector<HTMLElement>('.nav-link:not([data-pin] *)')?.focus()
+  else sidebar?.querySelector<HTMLElement>('.nav-link:not([data-pin] *)')?.focus()
 }
 
 const entries = [

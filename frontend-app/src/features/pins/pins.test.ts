@@ -41,13 +41,13 @@ beforeEach(async () => {
     verify: async () => 'same', subscribe: () => () => {} }
   window.prksScopeRemovalGeneration = () => 0
   window.prksOfflineRuntimeSubscribe = (listener) => { goOnline = listener; return () => {} }
-  window.prksSync = { subscribe: (listener: (event: unknown) => void) => { tellSync = listener; return () => {} } } as never
-  window.prksReadDurableOperations = async () => queue
+  window.prksSync = { subscribe: (listener: (event: unknown) => void) => { tellSync = listener; return () => {} },
+    store: { listOperations: async () => { if (!queue) throw new Error('no storage'); return queue } } } as never
   await start()
 })
 afterEach(() => {
   stop()
-  for (const name of ['prksBrowserScope', 'prksScopeRemovalGeneration', 'prksOfflineRuntimeSubscribe', 'prksSync', 'prksReadDurableOperations'] as const) {
+  for (const name of ['prksBrowserScope', 'prksScopeRemovalGeneration', 'prksOfflineRuntimeSubscribe', 'prksSync'] as const) {
     delete window[name]
   }
   vi.unstubAllGlobals()
@@ -71,23 +71,25 @@ describe('the pinned places of an account', () => {
 
   it('keeps the pin of a record that was made while the queue was read', async () => {
     let read: (rows: typeof queue) => void = () => {}
-    window.prksReadDurableOperations = () => new Promise((done) => { read = done })
+    window.prksSync!.store!.listOperations = () => new Promise((done) => { read = done })
     goOnline('online')
     const before = sent.length
     own().pin(place('folder', 'F-new'))
-    window.prksReadDurableOperations = async () => [{ operation: 'CREATE_FOLDER', entity_id: 'F-new', status: 'pending' }]
+    window.prksSync!.store!.listOperations = async () => [{ operation: 'CREATE_FOLDER', entity_id: 'F-new', status: 'pending' }]
     read([])
     await settled()
     expect(sent.slice(before).flatMap((request) => request?.changes ?? [])).toEqual([])
     expect(ids()).toContain('F-new')
     expect(own().unsent()).toHaveLength(1)
+    own().unpin(place('work', 'W-1'))
+    expect(own().unsentText()).toEqual([expect.stringMatching(/^Pin to the sidebar: /), 'Unpin from the sidebar: Title W-1'])
   })
 
   it('keeps changes offline and sends them later', async () => {
     offline()
     own().pin(place('project', 'R-1'))
     own().move(place('project', 'R-1'), { type: 'folder', id: 'F-1' })
-    own().unpin({ type: 'work', id: 'W-1' })
+    own().unpin(place('work', 'W-1'))
     await settled()
     expect(ids()).toEqual(['R-1', 'F-1'])
     stop()
@@ -121,9 +123,9 @@ describe('the pinned places of an account', () => {
 
   it('sends more changes than one request takes in their order', async () => {
     offline()
-    own().unpin({ type: 'work', id: 'W-1' })
+    own().unpin(place('work', 'W-1'))
     for (let n = 1; n < PINS_MAX; n += 1) own().pin(place('folder', `F-n${n}`))
-    own().unpin({ type: 'folder', id: 'F-1' })
+    own().unpin(place('folder', 'F-1'))
     own().pin(place('folder', 'F-last'))
     await settled()
     sent = []
@@ -215,7 +217,7 @@ describe('the pinned places of an account', () => {
     // The other tab: the first request is on its way, and nobody knows its answer.
     answer = () => Response.json(server)
     stop = registerPins(window)
-    own().unpin({ type: 'person', id: 'P-1' })
+    own().unpin(place('person', 'P-1'))
     await settled()
     expect(sent.filter((request) => request).at(-1)!.changes).toEqual([first, { key: expect.any(String), type: 'person', id: 'P-1', pinned: false }])
   })

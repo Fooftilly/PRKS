@@ -15,7 +15,7 @@ watch([() => props.type, () => props.id, () => props.title, isPinned], () => {
 
 function toggle(): void {
   const { type, id, title } = props
-  if (isPinned.value) window.prksPins?.unpin({ type, id })
+  if (isPinned.value) window.prksPins?.unpin({ type, id, title })
   else if (window.prksPins?.pin({ type, id, title }) === false) {
     void window.prksAlertDialog?.({ title: t('pins.pin'), message: t('pins.full', { max: PINS_MAX }) })
   }

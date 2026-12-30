@@ -2231,11 +2231,14 @@
     /** The copy of this browser shows at once; the list of the server takes its place when it comes. */
     function watchActivity() {
         const own = root.prksActivity;
-        if (!own || state.activityUnwatch) return;
-        state.activityUnwatch = own.subscribe(function () {
+        const pins = root.prksPins;
+        if (state.activityUnwatch) return;
+        const again = function () {
             if (state.open && !state.query.trim()) publish();
-        });
-        void own.refresh();
+        };
+        const stops = [own, pins].filter(Boolean).map(function (list) { return list.subscribe(again); });
+        state.activityUnwatch = function () { stops.forEach(function (stop) { stop(); }); };
+        if (own) void own.refresh();
     }
 
     function unwatchActivity() {
