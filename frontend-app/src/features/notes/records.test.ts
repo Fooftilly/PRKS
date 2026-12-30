@@ -172,6 +172,23 @@ it('tells its listeners once about a name that another device changed', async ()
   stop()
 })
 
+it('tells its listeners about the first list after a read that failed', async () => {
+  const answer = list.getMockImplementation()!
+  list.mockRejectedValue(new Error('offline'))
+  const records = noteRecords(client)
+  await expect(records.list()).rejects.toThrow()
+  const heard = vi.fn(() => void records.list())
+  const stop = records.onChange(heard)
+  await settle()
+  heard.mockClear()
+  list.mockImplementation(answer)
+  expect(await records.list()).toHaveLength(1)
+  await settle()
+  await settle()
+  expect(heard).toHaveBeenCalledOnce()
+  stop()
+})
+
 it('names a Note without a title by its text, for the pickers', async () => {
   list.mockResolvedValue({ source: 'server', value: [row(stored({ title: '', text: '# Moon\nmore' }))] })
   expect(await noteRecords(client).list()).toEqual([{ id: ID, title: 'Moon' }])

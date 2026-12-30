@@ -126,13 +126,16 @@ function tellNewNames(client: QueryClient): void {
     return rows && JSON.stringify(rows.map((row) => [row.id, window.prksNoteName?.(row) ?? row.title]).sort())
   }
   let told = names()
-  client.getQueryCache().subscribe(({ type, query }) => {
-    if (type !== 'updated' || query.queryHash !== hashKey(key)) return
+  /** A read without an answer: whoever asked is open without the names. */
+  let missed = false
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== 'updated' || event.query.queryHash !== hashKey(key)) return
+    if (event.action.type === 'error') missed = true
     const now = names()
     if (!now || now === told) return
-    const first = told === undefined
+    const news = told !== undefined || missed
     told = now
-    if (!first) for (const heard of listeners) heard()
+    if (news) for (const heard of listeners) heard()
   })
 }
 
