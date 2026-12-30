@@ -71,7 +71,7 @@ _HIERARCHY_LOCK_SQL: LiteralString = (
     "SELECT pg_advisory_xact_lock(hashtextextended('prks.folders:' || %(library_id)s, 0))"
 )
 _COLUMNS: LiteralString = """
-f.id, f.title, f.description, f.private_notes, f.parent_id,
+f.id, f.title, f.description, f.private_notes, f.parent_id, f.color, f.symbol,
 to_char(f.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
 to_char(f.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at
 """
@@ -102,14 +102,14 @@ _TAGGED_SQL: LiteralString = _CATALOG_SQL.replace(
     " AND EXISTS (SELECT 1 FROM prks.folder_tags ft WHERE ft.library_id = f.library_id"
     " AND ft.folder_id = f.id AND ft.tag_id = %(tag_id)s) ORDER BY ", 1)
 _CHILDREN_SQL: LiteralString = (
-    "SELECT f.id, f.title, f.parent_id, f.description,"
+    "SELECT f.id, f.title, f.parent_id, f.description, f.color, f.symbol,"
     " COALESCE(wc.n, 0) AS work_count, COALESCE(cc.n, 0) AS child_count"
     + _FROM_WITH_COUNTS
     + " WHERE f.library_id = %(library_id)s AND f.parent_id = %(folder_id)s"
     " ORDER BY " + TITLE_ORDER + ", f.id COLLATE \"C\""
 )
 _PARENT_SQL: LiteralString = """
-SELECT p.id, p.title FROM prks.folders f
+SELECT p.id, p.title, p.color, p.symbol FROM prks.folders f
 JOIN prks.folders p ON p.library_id = f.library_id AND p.id = f.parent_id
 WHERE f.library_id = %(library_id)s AND f.id = %(folder_id)s
 """
@@ -152,6 +152,10 @@ _SET_SQL: dict[str, LiteralString] = {
                      " WHERE library_id = %(library_id)s AND id = %(folder_id)s",
     "parent_id": "UPDATE prks.folders SET parent_id = %(value)s, updated_at = now()"
                  " WHERE library_id = %(library_id)s AND id = %(folder_id)s",
+    "color": "UPDATE prks.folders SET color = %(value)s, updated_at = now()"
+             " WHERE library_id = %(library_id)s AND id = %(folder_id)s",
+    "symbol": "UPDATE prks.folders SET symbol = %(value)s, updated_at = now()"
+              " WHERE library_id = %(library_id)s AND id = %(folder_id)s",
 }
 _FILE_COUNT_SQL: LiteralString = """
 SELECT count(*) AS n FROM prks.folder_files WHERE library_id = %(library_id)s AND folder_id = %(folder_id)s
@@ -362,7 +366,7 @@ def apply_create(scope: LibraryScope, folder_id: str, payload: dict[str, Any]) -
     row = folder_row(scope, folder_id)
     if row is None:  # pragma: no cover - held or inserted above, in this transaction
         raise RuntimeError("the folder vanished under its lock")
-    out = {key: row[key] for key in ("id", "title", "description", "parent_id", "private_notes")}
+    out = {key: row[key] for key in ("id", "title", "description", "parent_id", "private_notes", "color", "symbol")}
     out["work_count"] = _count(scope, _FILE_COUNT_SQL, folder_id) if existing else 0
     out["child_count"] = _count(scope, _CHILD_COUNT_SQL, folder_id)
     return 200, {"code": "ACKNOWLEDGED", "folder_id": folder_id, "changed": not existing, "folder": out}

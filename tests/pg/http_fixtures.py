@@ -200,6 +200,7 @@ class HttpAuthTestCase(IdentityTestCase):
         origin: Optional[str] = _SENTINEL,
         epoch: Any = None,
         host: Optional[str] = None,
+        content_type: Optional[str] = None,
     ) -> Response:
         conn: http.client.HTTPConnection
         if self.tls_cert:
@@ -216,7 +217,8 @@ class HttpAuthTestCase(IdentityTestCase):
             payload = b""
             if isinstance(body, bytes):
                 payload = body
-                conn.putheader("Content-Type", "application/pdf")
+                conn.putheader("Content-Type", content_type or (
+                    "image/png" if body.startswith(b"\x89PNG") else "application/pdf"))
             elif body is not None:
                 payload = json.dumps(body).encode("utf-8")
                 conn.putheader("Content-Type", "application/json")

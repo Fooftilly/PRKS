@@ -5,14 +5,12 @@
   "unavailable": "Tags not available offline",
   "empty": {
     "heading": "No tags yet.",
-    "message": "Tags group files and folders by subject. Open a file or a folder and add a tag in its Details.",
-    "openFolders": "Open Folders"
+    "message": "Tags group files and folders by subject. Make a tag here, or add one in the Details of a file or a folder."
   },
   "mergeNamed": "Merge {{name}} into another tag",
   "mergeInto": "Merge into another tag",
   "editTitle": "Edit tag",
-  "aliasHelp": "Aliases find the same files under alternate names.",
-  "renameHelp": "To rename a tag, give a file the new name as a tag, then merge this tag into it. The old name becomes an alias.",
+  "aliasHelp": "Searching for another name finds the same files. After a rename, the old name stays here if a file, a folder or a Saved View uses it.",
   "deleteTag": "Delete tag",
   "mergeTitle": "Merge tag",
   "merging": "Merge {{name}} into…",
@@ -32,13 +30,16 @@
   "error": {
     "merge": "Could not merge tags.",
     "delete": "Could not delete tag.",
-    "refresh": "Could not refresh tags."
+    "refresh": "Could not refresh tags.",
+    "create": "Could not make the tag.",
+    "change": "Could not change the tag."
   },
   "vocabulary": {
     "nameTaken": "A tag with that name already exists.",
     "deleted": "This tag is being deleted, so it cannot be used.",
     "merged": "This tag is being merged, so it cannot be used.",
     "busy": "Finish syncing changes that still use this tag before continuing.",
+    "pendingElsewhere": "Another tab on this device has an unsent change to this tag. Open the tag again to see it, then change it.",
     "invalid": "That is not a valid tag.",
     "createFailed": "Could not create this tag locally. Please retry.",
     "mergeFailed": "Could not merge these tags locally. Please retry.",
@@ -46,12 +47,32 @@
     "attachFailedTitle": "Could not attach Tag",
     "attachFailedWork": "Tag \"{{name}}\" was created locally but could not be attached to this Work. Select the existing Tag in the Tag picker to attach it.",
     "attachFailedFolder": "Tag \"{{name}}\" was created locally but could not be attached to this Folder. Select the existing Tag in the Tag picker to attach it.",
-    "deleteFailed": "Could not delete this tag locally. Please retry."
+    "deleteFailed": "Could not delete this tag locally. Please retry.",
+    "changeFailed": "Could not save this change on this device. Please retry."
   },
   "noResults": "No matching tags.",
   "files_one": "{{count}} file",
   "files_other": "{{count}} files",
   "folders_one": "{{count}} folder",
   "folders_other": "{{count}} folders",
-  "usage": "{{files}} · {{folders}}"
+  "usage": "{{files}} · {{folders}}",
+  "new": "New tag",
+  "newName": "New tag name",
+  "name": "Tag name",
+  "rename": "Rename",
+  "color": "Color",
+  "colors": {
+    "violet": "Violet",
+    "green": "Green",
+    "orange": "Orange",
+    "slate": "Slate",
+    "crimson": "Crimson",
+    "blue": "Blue",
+    "olive": "Olive",
+    "purple": "Purple",
+    "current": "Current color"
+  },
+  "otherNames": "Other names",
+  "nameTaken": "The tag “{{name}}” already has this name.",
+  "mergeWith": "Merge into “{{name}}”"
 }

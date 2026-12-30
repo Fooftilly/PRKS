@@ -6,7 +6,7 @@ export interface PrksPassageSelection {
 }
 
 type Box = { origin: { x: number; y: number }; size: { width: number; height: number } };
-type PageSelection = { pageIndex: number; rect: Box; segmentRects?: Box[] };
+export type PageSelection = { pageIndex: number; rect: Box; segmentRects?: Box[] };
 
 function corners(box: Box): number[] | null {
     const { x, y } = box.origin;
@@ -140,8 +140,14 @@ export function regionRect(
 
 type ReadText = (done: (text: unknown) => void, failed: () => void) => void;
 
-/** The host answers true once the capture waits in the durable queue. */
-export type CaptureAnswer = boolean | Promise<boolean> | void;
+/** What the menu shows at the selection after a capture, and after each action that answers with another one. */
+export interface CaptureNotice {
+    message: string;
+    actions: readonly { label: string; run: () => CaptureNotice | null | Promise<CaptureNotice | null> }[];
+}
+
+/** The host answers once the capture waits in the durable queue: true clears the selection, a notice stays at it. */
+export type CaptureAnswer = boolean | CaptureNotice | Promise<boolean | CaptureNotice> | void;
 
 /**
  * The host hears the activation before the text is read, so the capture keeps the state the host held then. The
@@ -168,7 +174,7 @@ export function oneCaptureAtATime(onBusy: (busy: boolean) => void = () => undefi
         read: ReadText,
         formatted: readonly PageSelection[],
         start: CaptureStart,
-        settle: (saved: boolean) => void = () => undefined,
+        settle: (saved: boolean | CaptureNotice) => void = () => undefined,
     ): boolean {
         if (busy) return false;
         const deliver = start();
@@ -178,7 +184,7 @@ export function oneCaptureAtATime(onBusy: (busy: boolean) => void = () => undefi
         const finish = (saved: unknown) => {
             busy = false;
             onBusy(false);
-            settle(saved === true);
+            settle(saved === true || (saved !== null && typeof saved === 'object' && (saved as CaptureNotice)));
         };
         const hand = (selection: PrksPassageSelection | null) => {
             let answer: CaptureAnswer;
@@ -207,20 +213,23 @@ export interface SelectionScope {
 
 /**
  * Hands the selection to the host through `capture`, so the menu runs one capture at a time. The selection clears
- * only once saved, and only while the user has not selected other text since.
+ * only once saved, and only while the user has not selected other text since. A notice keeps it: `noted` shows it.
  */
 export function captureSelection(
     capture: ReturnType<typeof oneCaptureAtATime>,
     scope: SelectionScope,
     formatted: readonly PageSelection[],
     start: CaptureStart,
+    noted: (notice: CaptureNotice) => void = () => undefined,
 ): boolean {
     return capture(
         (done, failed) => scope.getSelectedText().wait(done, failed),
         formatted,
         start,
         (saved) => {
-            if (saved && sameSelection(scope.getFormattedSelection() || [], formatted)) scope.clear();
+            if (!saved || !sameSelection(scope.getFormattedSelection() || [], formatted)) return;
+            if (saved === true) scope.clear();
+            else noted(saved);
         },
     );
 }

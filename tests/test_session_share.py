@@ -115,7 +115,7 @@ class SessionSharesTests(unittest.TestCase):
         for cost in (Cost.FETCH, Cost.RENDER):
             with self.subTest(cost=cost):
                 self.assertEqual([running(cost, n) for n in threads], [2, 2, 2, 4, 4, 6, 6, 6])
-        for cost in (Cost.SEARCH, Cost.LOOKUP):
+        for cost in (Cost.SEARCH, Cost.LOOKUP, Cost.PICTURE):
             with self.subTest(cost=cost):
                 self.assertEqual([running(cost, n) for n in threads], [2] * len(threads))
 
@@ -138,6 +138,8 @@ class RouteCostTests(unittest.TestCase):
             ("POST", "/api/processing-items"): Cost.RENDER,
             ("PUT", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("POST", "/api/works/{work_id}/pdf"): Cost.RENDER,
+            ("PUT", "/api/note-images/{picture_id}"): Cost.PICTURE,
+            ("PUT", "/api/persons/{person_id}/portrait"): Cost.RENDER,
             ("GET", "/api/works/{work_id}/pdf-copy"): Cost.RENDER,
             ("POST", "/api/works/{work_id}/pdf/repair"): Cost.RENDER,
             ("GET", "/api/remote-images"): Cost.FETCH,
@@ -154,7 +156,7 @@ class RouteCostTests(unittest.TestCase):
 # Calls that can start a restricted child, by file and calling function.
 # A request that starts one holds its thread while it waits for a child slot.
 _CHILD_CALLS = frozenset({
-    "render_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
+    "render_bounded", "transcode_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
     "is_pdf_linearized", "read_native", "read_upload", "of_asset", "extract_pdf", "extract_pdf_bounded",
     "repair_to", "make_tiles", "open_tiles",
 })
@@ -164,8 +166,11 @@ REVIEWED_CHILD_CALLS = {
     # Requests whose route declares a cost (ROUTES_THAT_START_A_CHILD).
     ("backend/api/persons.py", "_uncached"): "request",
     ("backend/api/persons.py", "profile_image"): "request",
+    ("backend/api/persons.py", "prepare"): "request",
+    ("backend/api/persons.py", "upload_portrait"): "request",
     ("backend/api/remote_images.py", "_prepare"): "request",
     ("backend/api/pictures.py", "_shown"): "request",
+    ("backend/api/remote_images.py", "paste_image"): "request",
     ("backend/api/thumbnails.py", "first_page"): "request",
     ("backend/api/thumbnails.py", "small_picture"): "request",
     ("backend/api/works.py", "_preview"): "request",
@@ -194,6 +199,7 @@ REVIEWED_CHILD_CALLS = {
 }
 ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/works/{work_id}/thumbnail"),
+    ("PUT", "/api/note-images/{picture_id}"),
     ("GET", "/api/processing-items/{item_id}/thumbnail"),
     ("GET", "/api/remote-images"),
     ("GET", "/api/persons/{person_id}/profile-image"),
@@ -202,6 +208,7 @@ ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/works/{work_id}/page-labels"),
     ("PUT", "/api/works/{work_id}/page-labels"),
     ("POST", "/api/works/{work_id}/pdf"),
+    ("PUT", "/api/persons/{person_id}/portrait"),
     ("GET", "/api/works/{work_id}/pdf-copy"),
     ("GET", "/api/assets/{asset_id}/picture"),
     ("GET", "/api/assets/{asset_id}/picture/small"),

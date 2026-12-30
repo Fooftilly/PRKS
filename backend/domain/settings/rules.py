@@ -31,6 +31,7 @@ PRKS_BIBTEX_EXPORT_FIELD_IDS: Tuple[str, ...] = (
     "doi",
     "url",
     "abstract",
+    "annotation",
 )
 
 

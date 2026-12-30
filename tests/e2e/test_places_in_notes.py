@@ -189,6 +189,31 @@ class PlacesInNotesTests(unittest.TestCase):
         menu.get_by_role("button", name="Lecture on tides 1:02:03").click()
         self.assertTrue(self.note().strip().endswith(f"[[work:{self.server.ids['video']}#t=3723|Lecture on tides, 1:02:03]]"), self.note())
 
+    def test_the_newest_link_wins_while_the_pdf_still_opens(self):
+        self.start(1700, 950)
+        self.open("work_a")
+        self.page.evaluate("""() => {
+            const resolve = window.prksResolvePdfAnnotationMutationCapability;
+            window.opening = new Promise(go => { window.goOn = go; });
+            window.prksResolvePdfAnnotationMutationCapability = async (...args) => {
+                await window.opening;
+                return resolve(...args);
+            };
+        }""")
+        self.preview().get_by_role("link", name="page 15").click()
+        self.page.wait_for_function("""work => {
+            prksForEachLiveTabContext(tab => {
+                const pdf = tab.getResource('pdf');
+                if (pdf?.viewer && String(pdf.workId) === work) window.beside = tab;
+            });
+            return !!window.beside;
+        }""", arg=self.server.ids["work_b"])
+        self.page.evaluate("() => { prksShowPdfPage(window.beside, 9); }")
+        self.page.evaluate("() => { window.goOn(); }")
+        # The mode is set in the same task in which the page of the first link would be shown.
+        self.page.wait_for_function("() => window.beside.getResource('pdf').mode === 'work'")
+        self.expect_page(9, ".prks-tile:not(.prks-tile--main)")
+
     def test_the_place_goes_with_a_merged_file_to_the_file_that_opens(self):
         from playwright.sync_api import expect
 

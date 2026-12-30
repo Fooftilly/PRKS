@@ -31,7 +31,7 @@ CHANGED_ELSEWHERE = ("revision_conflict",
 
 _TITLE_ORDER: LiteralString = 'p.title COLLATE prks.name_order, p.id COLLATE "C"'
 _COLUMNS: LiteralString = """
-p.id, p.title, p.purpose, p.description, p.scope, p.state, p.revision,
+p.id, p.title, p.purpose, p.description, p.scope, p.state, p.color, p.symbol, p.revision,
 to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
 to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at
 """
@@ -46,7 +46,7 @@ WITH q AS (
   SELECT project_id, count(*) AS link_count
   FROM prks.research_project_links WHERE library_id = %(library_id)s GROUP BY project_id
 )
-SELECT p.id, p.title, p.purpose, p.state, p.revision,
+SELECT p.id, p.title, p.purpose, p.state, p.color, p.symbol, p.revision,
        COALESCE(q.question_count, 0) AS question_count,
        COALESCE(q.open_question_count, 0) AS open_question_count,
        COALESCE(q.open_problem_count, 0) AS open_problem_count,
@@ -81,13 +81,13 @@ SELECT 1 AS found FROM prks.research_projects
 WHERE library_id = %(library_id)s AND id = %(project_id)s FOR KEY SHARE
 """
 _FIELDS_SQL: LiteralString = """
-SELECT title, purpose, description, scope, state FROM prks.research_projects
+SELECT title, purpose, description, scope, state, color, symbol FROM prks.research_projects
 WHERE library_id = %(library_id)s AND id = %(project_id)s
 """
 _UPDATE_SQL: LiteralString = """
 UPDATE prks.research_projects
 SET title = %(title)s, purpose = %(purpose)s, description = %(description)s, scope = %(scope)s,
-    state = %(state)s, revision = revision + 1, updated_at = now()
+    state = %(state)s, color = %(color)s, symbol = %(symbol)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(project_id)s
 """
 _DELETE_SQL: LiteralString = (
@@ -151,7 +151,7 @@ def detail_or_refuse(scope: LibraryScope, project_id: str) -> dict[str, Any]:
 
 def new_values(fields: dict[str, Any]) -> dict[str, str]:
     """The stored fields of a new Project from ``fields`` (``title`` required)."""
-    values = {name: rules.project_field(name, fields[name]) for name in rules.PROJECT_FIELDS if name in fields}
+    values = {name: rules.project_field(name, fields[name]) for name in rules.PROJECT_CREATE_FIELDS if name in fields}
     if "title" not in values:
         raise ProjectError("invalid_title", "Title is required.")
     return {"purpose": "", "description": "", "scope": "", "state": "active", **values}

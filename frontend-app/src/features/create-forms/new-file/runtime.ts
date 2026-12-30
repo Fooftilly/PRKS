@@ -21,6 +21,8 @@ export interface FolderRow {
   id: string
   title?: string
   parent_id?: string | null
+  color?: string
+  symbol?: string
   [key: string]: unknown
 }
 

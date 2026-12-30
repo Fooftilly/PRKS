@@ -2,6 +2,8 @@
 export interface DropTarget {
   /** The visible part of the page that the files are for. */
   readonly box: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
+  /** The tab of that page: a drag does not focus the pane it is over. */
+  readonly tabId: string
   readonly folderId: string
   readonly folder: string
   /** Files for Processing: every file goes there, a single one too. */
@@ -38,6 +40,7 @@ export function dropTarget(under: Element): DropTarget | null {
   const folder = folderId ? context?.getEntity?.('folder') : null
   return {
     box: visibleBox(pane.querySelector('.prks-folder-detail__main') ?? pane, pane),
+    tabId: (pane as HTMLElement).dataset.prksTabId ?? '',
     folderId,
     folder: folder && String(folder.id) === folderId ? String(folder.title ?? '') : '',
     queue: route.name === 'processing-files',

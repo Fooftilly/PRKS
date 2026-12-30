@@ -6,6 +6,7 @@
  * opens again. The newest page wins, and the server decides which one that is:
  * its clock and the clock of this device can differ.
  */
+import { accountStorage } from '../../api/account-storage'
 import { noteFinalPrksTransportFailure, PrksApiError } from '../../api/http'
 import { saveReadingPlace } from '../../api/reading-place'
 import type { ReadingPlace } from '../../api/generated/openapi'
@@ -26,8 +27,6 @@ interface Held extends ReadingView {
   unsent: boolean
   /** The `read_at` of the newest place of the server that this copy knows. */
   seen: string
-  /** The Library epoch of the page: a restored Library takes no place from before. */
-  epoch: string
 }
 
 export interface ReadingPlaces {
@@ -45,13 +44,8 @@ const isZoom = (value: unknown): value is ReadingView['zoom'] =>
 const isSpread = (value: unknown): value is ReadingView['spread'] => value === 'one' || value === 'two' || value === 'cover'
 const isPage = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1
 
-function readHeld(raw: string | null): Held | null {
-  let value: Partial<Record<keyof Held, unknown>> | null
-  try {
-    value = JSON.parse(raw ?? 'null') as typeof value
-  } catch {
-    return null
-  }
+function readHeld(raw: unknown): Held | null {
+  const value = raw as Partial<Record<keyof Held, unknown>> | null
   if (!value || !isPage(value.page)) return null
   return {
     page: value.page,
@@ -61,46 +55,13 @@ function readHeld(raw: string | null): Held | null {
     at: Number(value.at) || 0,
     unsent: value.unsent === true,
     seen: typeof value.seen === 'string' ? value.seen : '',
-    epoch: typeof value.epoch === 'string' ? value.epoch : '',
   }
 }
 
 export function registerReadingPlaces(target: Window): () => void {
-  /** Each account's removal count when this page first knew the account. */
-  const started = new Map<string, number | null | undefined>()
-
-  const scope = () => target.prksBrowserScope?.current?.() as { key?: unknown, userId?: unknown } | null | undefined
-
-  function account(): string | null {
-    const named = scope()?.key
-    const key = typeof named === 'string' ? named : null
-    if (key && !started.has(key)) started.set(key, target.prksScopeRemovalGeneration?.(key))
-    return key
-  }
-
-  /** Another tab can remove the account's data before this page hears that the session ended. */
-  const removed = (key: string) => target.prksScopeRemovalGeneration?.(key) !== started.get(key)
-  const epoch = () => target.prksBrowserScope?.pageEpoch?.() ?? ''
-  const nameOf = (key: string, assetId: string) => `${STORE_PREFIX}${key}:${assetId}`
-
-  function read(assetId: string): Held | null {
-    const key = account()
-    try {
-      const held = key ? readHeld(target.localStorage.getItem(nameOf(key, assetId))) : null
-      return held?.epoch === epoch() ? held : null
-    } catch {
-      return null
-    }
-  }
-
-  function write(assetId: string, held: Held): void {
-    const key = account()
-    if (!key || removed(key)) return
-    try {
-      target.localStorage.setItem(nameOf(key, assetId), JSON.stringify(held))
-      if (removed(key)) target.localStorage.removeItem(nameOf(key, assetId))
-    } catch { /* Storage is full or denied: the server still gets the page. */ }
-  }
+  const storage = accountStorage(target, STORE_PREFIX)
+  const account = storage.key
+  const read = (assetId: string) => readHeld(storage.read(assetId))
 
   /** The page that still waits for the running request of its file. */
   const next = new Map<string, { key: string | null, held: Held }>()
@@ -139,7 +100,7 @@ export function registerReadingPlaces(target: Window): () => void {
   }
 
   async function sendOne(assetId: string, held: Held, key: string | null, signal?: AbortSignal): Promise<void> {
-    const userId = scope()?.userId
+    const userId = (target.prksBrowserScope?.current?.() as { userId?: unknown } | null | undefined)?.userId
     if (typeof userId !== 'string' || account() !== key) return
     let answer: ReadingPlace | null = null
     try {
@@ -157,20 +118,13 @@ export function registerReadingPlaces(target: Window): () => void {
     const now = read(assetId)
     if (!now || now.at !== held.at || now.page !== held.page || now.picture !== held.picture) return
     // The answer can be a newer page of another device: the next opening starts there, also offline.
-    write(assetId, { ...now, ...(answer ? { page: answer.page, picture: undefined, seen: answer.read_at } : {}), unsent: false })
+    storage.write(assetId, { ...now, ...(answer ? { page: answer.page, picture: undefined, seen: answer.read_at } : {}), unsent: false })
   }
 
   function sendWaiting(): void {
     const key = account()
     if (!key || target.prksGetPdfRememberLastPageEnabled?.() === false) return
-    const prefix = nameOf(key, '')
-    let waiting: string[]
-    try {
-      waiting = Object.keys(target.localStorage).filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length))
-    } catch {
-      return
-    }
-    void waiting.reduce(async (before, assetId) => {
+    void storage.names().reduce(async (before, assetId) => {
       await before
       const held = read(assetId)
       if (held?.unsent) await send(assetId, held)
@@ -182,15 +136,15 @@ export function registerReadingPlaces(target: Window): () => void {
       const held = read(assetId)
       const newer = server && (!held || (!held.unsent && server.read_at > held.seen))
       if (!newer) return held
-      const taken = { ...held, page: server.page, picture: undefined, at: Date.parse(server.read_at), unsent: false, seen: server.read_at, epoch: epoch() }
-      write(assetId, taken)
+      const taken = { ...held, page: server.page, picture: undefined, at: Date.parse(server.read_at), unsent: false, seen: server.read_at }
+      storage.write(assetId, taken)
       return taken
     },
     save(assetId, view, turnedAt) {
       if (!isPage(view.page)) return
       const before = read(assetId)
       if (turnedAt === null) {
-        write(assetId, { at: 0, unsent: false, seen: '', epoch: epoch(), ...before, ...view, page: before?.page ?? view.page })
+        storage.write(assetId, { at: 0, unsent: false, seen: '', ...before, ...view, page: before?.page ?? view.page })
         return
       }
       // Another tab read on while this one waited for more turns.
@@ -198,12 +152,12 @@ export function registerReadingPlaces(target: Window): () => void {
         void send(assetId, before)
         return
       }
-      const held: Held = { ...view, at: turnedAt, unsent: true, seen: before?.seen ?? '', epoch: epoch() }
-      write(assetId, held)
+      const held: Held = { ...view, at: turnedAt, unsent: true, seen: before?.seen ?? '' }
+      storage.write(assetId, held)
       void send(assetId, held)
     },
   }
-  target.prksReadingPlaceStoredNames = (key) => ({ prefixes: [nameOf(key, '')] })
+  target.prksReadingPlaceStoredNames = storage.storedNames
 
   void target.prksBrowserScope?.resolve?.().then(sendWaiting, () => {})
   // In the capture phase: the reader saves its page in another listener of the same event.

@@ -4,7 +4,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import '../../../frontend/js/shortcut-letter.js'
 import engineSource from '../../../frontend/js/command-palette.js?raw'
-import { hashFromDefinition } from '../features/search/codec'
+import type { ActivityView } from '../features/activity/activity'
+import { hashFromDefinition, summaryText } from '../features/search/codec'
 import CommandPalette from './CommandPalette.vue'
 import type { PaletteRowView, PaletteView } from './types'
 
@@ -32,7 +33,6 @@ function view(partial: Partial<PaletteView> = {}): PaletteView {
     activeDescendant: '',
     rows: [],
     status: '',
-    hints: '',
     showHints: false,
     revision: 0,
     ...partial,
@@ -147,7 +147,7 @@ describe('command palette dialog', () => {
     expect(status?.hasAttribute('hidden')).toBe(false)
     expect(status?.textContent).toBe('')
     expect(status?.matches(':empty')).toBe(true)
-    expect(document.getElementById('prks-command-palette-results')?.getAttribute('role')).toBe('listbox')
+    expect(document.getElementById('prks-command-palette-listbox')?.getAttribute('role')).toBe('listbox')
     expect(document.querySelector('[role="option"]')).toBeNull()
   })
 
@@ -166,7 +166,7 @@ describe('command palette dialog', () => {
         activeIndex: 1,
         activeDescendant: 'prks-palette-opt-1',
         status: 'Searching library…',
-        hints: 'Here · Work A   ·   Enter  Open',
+        orientation: 'Here · Work A',
         showHints: true,
         rows: [
           row({ index: 0, id: 'navigate-folders', label: 'Folders', heading: 'Go to', icon: 'folder' }),
@@ -257,8 +257,7 @@ describe('command palette dialog', () => {
         revision: 3,
         status: 'No create command matches.',
         showHints: false,
-        hints: '',
-      }),
+          }),
     )
     await nextTick()
     const dialog = document.getElementById('prks-command-palette')
@@ -409,6 +408,115 @@ describe('command palette dialog with the real engine', () => {
     close.click()
     await nextTick()
     expect(opener.dispatchEvent(tab(false))).toBe(true)
+  })
+
+  const HOUR = 3_600_000
+  const recent = (type: 'work' | 'project', id: string, title: string, page: number | null, hours = 0) =>
+    ({ type, id, title, page, at: Date.now() - hours * HOUR })
+  const searched = (q: string, results: number) =>
+    ({ search: { mode: 'all' as const, q, tag: '', author: '', publisher: '', copy_kind: '' as const, copy_place: '' }, results, at: Date.now() })
+
+  function stubActivity(view: ActivityView): { clears: number, notify: () => void } {
+    const seen = { clears: 0, notify: () => {} }
+    vi.stubGlobal('prksActivity', {
+      view: () => view, refresh: async () => {}, clearSearches: () => { seen.clears += 1; view = { ...view, searches: [] }; seen.notify() },
+      subscribe: (listener: () => void) => { seen.notify = listener; return () => {} },
+    })
+    return seen
+  }
+  const options = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+  const press = (key: string) => document.getElementById('prks-command-palette-input')!
+    .dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+
+  it('starts with the last files, projects and searches, and Enter opens the first', async () => {
+    vi.stubGlobal('prksSearchQueryCodec', { hashFromDefinition, summaryText })
+    vi.stubGlobal('prksGetFocusedTabContext', () => ({ tabId: 't', getEntity: () => null, lastResolvedRoute: { name: 'work', canonicalHash: '#/works/open?view=read' } }))
+    const navigate = vi.fn()
+    vi.stubGlobal('prksNavigate', navigate)
+    stubActivity({
+      records: [recent('work', 'open', 'The open one', 3), recent('work', 'a', 'Tides', 12), recent('project', 'p', 'Shores', null, 24),
+        recent('work', 'b', 'Moons', null), recent('work', 'c', 'Four', null), recent('work', 'd', 'Five', null)],
+      searches: [searched('gap', 4), searched('one', 1), searched('two', 2), searched('three', 3)],
+      keepSearches: true,
+    })
+    await openFrom(launcher())
+    const groups = [...document.querySelectorAll('[role="group"]')]
+    const named = (group: Element) => document.getElementById(group.getAttribute('aria-labelledby')!)?.textContent
+    expect(groups.slice(0, 3).map(named)).toEqual(['Continue', 'Last searches', 'Create'])
+    const listbox = document.querySelector('[role="listbox"]')!
+    expect(listbox.getAttribute('aria-owns')).toBe(groups.map((group) => group.id).join(' '))
+    expect(options().slice(0, 7).map((option) => option.textContent)).toEqual([
+      'Tidespage 12 · today', 'ShoresProject · yesterday', 'Moonstoday', 'Fourtoday', 'gap4 results', 'one1 result', 'two2 results'])
+    press('Enter')
+    expect(navigate).toHaveBeenCalledWith('#/works/a', { target: 'current', tabId: 't' })
+  })
+
+  it('clears the last searches with a button beside their heading and gives the focus back', async () => {
+    vi.stubGlobal('prksSearchQueryCodec', { hashFromDefinition, summaryText })
+    const seen = stubActivity({ records: [], searches: [searched('gap', 4)], keepSearches: true })
+    await openFrom(launcher())
+    const clear = document.querySelector<HTMLButtonElement>('.palette-clear')!
+    expect(clear.closest('[role="group"], [role="listbox"]')).toBeNull()
+    clear.focus()
+    clear.click()
+    await settleFocus()
+    expect(seen.clears).toBe(1)
+    expect(document.querySelector('.palette-clear')).toBeNull()
+    expect(document.activeElement?.id).toBe('prks-command-palette-input')
+  })
+
+  it('names only the keys that do something with the highlighted row', async () => {
+    let narrow = false
+    let notify: (projection: { narrowFallback: boolean }) => void = () => {}
+    vi.stubGlobal('prksWorkspaceSubscribe', (listener: typeof notify) => { notify = listener; listener({ narrowFallback: narrow }); return () => {} })
+    vi.stubGlobal('prksRouteSupportsTile', (hash: string) => hash.startsWith('#/works/'))
+    stubActivity({ records: [recent('work', 'a', 'Tides', 12), recent('project', 'p', 'Shores', null)], searches: [], keepSearches: true })
+    await openFrom(launcher())
+    const hints = () => [...document.querySelectorAll('.palette-hint')].map((hint) => hint.textContent)
+    expect(hints()).toEqual(['↵EnterOpen', 'Ctrl↵EnterNew tab', 'Alt↵EnterSplit', '↑Arrow keys↓Move'])
+    narrow = true
+    notify({ narrowFallback: true })
+    await nextTick()
+    expect(hints()).not.toContain('Alt↵EnterSplit')
+    press('ArrowDown')
+    await nextTick()
+    expect(hints()).toEqual(['↵EnterOpen', 'Ctrl↵EnterNew tab', '↑Arrow keys↓Move'])
+    press('ArrowDown')
+    await nextTick()
+    expect(hints()).toEqual(['↵EnterOpen', '↑Arrow keys↓Move'])
+  })
+
+  it('lists an action that cannot run now with the reason, and Enter leaves it alone', async () => {
+    const run = vi.fn()
+    vi.stubGlobal('prksRunPaletteAction', run)
+    vi.stubGlobal('prksPaletteActions', () => [
+      { id: 'download-backup', label: 'Download backup', keywords: [], icon: 'download', unavailable: 'Needs a connection to PRKS' },
+      { id: 'theme-dark', label: 'Theme: Dark', keywords: ['night'], icon: 'moon' },
+    ])
+    await openFrom(launcher())
+    const type = async (query: string) => { window.prksCommandPaletteSetQuery!(query); await nextTick() }
+    await type('download')
+    expect(options()[0]?.textContent).toBe('Download backupNeeds a connection to PRKS')
+    expect(options()[0]?.getAttribute('aria-disabled')).toBe('true')
+    press('Enter')
+    expect(run).not.toHaveBeenCalled()
+    expect(engine.prksCommandPaletteIsOpen?.()).toBe(true)
+    await type('night')
+    press('Enter')
+    expect(run).toHaveBeenCalledWith('theme-dark')
+  })
+
+  it('puts the file opened last first when two titles fit equally well, and says how many results there are', async () => {
+    vi.stubGlobal('__prksPaletteDebounceMs', 0)
+    vi.stubGlobal('prksConsumeApiError', () => null)
+    vi.stubGlobal('fetchSearch', async () => ['x', 'y', 'z'].map((id) => ({ id, title: id === 'z' ? 'Low tides' : `Tides ${id}` })))
+    stubActivity({ records: [recent('work', 'z', 'Low tides', null), recent('work', 'y', 'Tides y', null)], searches: [], keepSearches: true })
+    await openFrom(launcher())
+    window.prksCommandPaletteSetQuery!('tides')
+    await flushPromises()
+    expect(options().map((option) => option.id && option.querySelector('.prks-command-palette__option-label')?.textContent))
+      .toEqual(['Tides y', 'Tides x', 'Low tides'])
+    expect(document.querySelector('.prks-command-palette__panel > .prks-sr-only[role="status"]')?.textContent).toBe('3 results')
   })
 
   it('keeps keyboard focus in the palette at either end of the toolbar', async () => {

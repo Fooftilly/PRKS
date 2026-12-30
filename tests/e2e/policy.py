@@ -172,6 +172,7 @@ FEATURES = {
             "tests.e2e.test_app.MarkdownFixtureTests",
             "tests.e2e.test_app.DesignSystemGalleryTests",
             "tests.e2e.test_page_states",
+            "tests.e2e.test_command_palette_start",
         ),
     },
     "tabs": {
@@ -245,12 +246,14 @@ FEATURES = {
         "selectors": (
             "tests.e2e.test_app.PersonProfileDraftOwnershipTests",
             "tests.e2e.test_app.DirtyNavigationGuardTests",
+            "tests.e2e.test_app.PeopleLettersTests",
             "tests.e2e.test_app.PeopleSearchEmptyRoleTests",
             "tests.e2e.test_app.PersonGroupPolishTests",
             "tests.e2e.test_offline.OfflinePeopleTests",
             "tests.e2e.test_offline.OfflinePeopleMutationTests",
             "tests.e2e.test_offline.OfflinePeopleCoherenceTests",
             "tests.e2e.test_person_create_offline",
+            "tests.e2e.test_new_person",
             "tests.e2e.test_person_edit_offline",
             "tests.e2e.test_work_people_offline",
         ),
@@ -294,6 +297,7 @@ FEATURES = {
         "selectors": (
             "tests.e2e.test_pdf_viewer_navigation",
             "tests.e2e.test_pdf_reading_aids",
+            "tests.e2e.test_comment_margin",
             "tests.e2e.test_highlight_meanings",
             "tests.e2e.test_pdf_page_labels",
             "tests.e2e.test_app.PdfTouchSelectionTests",
@@ -355,6 +359,7 @@ FEATURES = {
             "tests.e2e.test_folders_offline",
             "tests.e2e.test_folders_durable",
             "tests.e2e.test_folder_reminders",
+            "tests.e2e.test_looks",
             "tests.e2e.test_library_nav_folders",
             "tests.e2e.test_folder_library_route_surface",
         ),

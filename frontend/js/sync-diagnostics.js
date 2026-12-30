@@ -91,7 +91,7 @@
     const PROJECT_FIELD_KEYS = Object.freeze({
         project: Object.freeze({ title: 'projects.detail.title', purpose: 'projects.detail.purpose',
             description: 'projects.detail.description', scope: 'projects.detail.scope',
-            state: 'projects.detail.state' }),
+            state: 'projects.detail.state', color: 'fieldLabel.look.color', symbol: 'fieldLabel.look.symbol' }),
         'project-question': Object.freeze({ statement: 'projects.question.statement',
             notes: 'projects.question.notes', state: 'projects.question.state',
             resolution: 'projects.question.resolution', kind: 'projects.question.kind' }),
@@ -274,6 +274,10 @@
             return op.payload.playlist_id ? t('sync.op.addToPlaylist', { where }) : t('sync.op.removeFromPlaylist');
         }
         if (op.operation === 'CREATE_TAG') return t('sync.op.createTag', { name: bounded(op.payload.name) });
+        if (op.operation === 'SET_TAG_FIELD') {
+            return op.payload.field === 'name'
+                ? t('sync.op.renameTag', { name: bounded(op.payload.value) }) : t('sync.op.colorTag');
+        }
         if (op.operation === 'DELETE_TAG') return deletion(op, 'tag');
         if (op.operation === 'MERGE_TAG') return t('sync.op.mergeTag', { id: bounded(op.payload.target_tag_id) });
         if (op.operation === 'CREATE_WORK') {

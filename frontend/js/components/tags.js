@@ -4,8 +4,8 @@
  * The cloud, alias dialog, and merge dialog are painted by
  * `frontend-app/src/features/tags/`. This file keeps the writes: alias add
  * and remove stay raw HTTP because aliases live in `tag_aliases` and never
- * appear in a cached work.tags[] / folder.tags[]. Delete and merge stay on
- * the durable wrappers. `prksCloseTagsAliasModal` / `prksCloseTagsMergeModal`
+ * appear in a cached work.tags[] / folder.tags[]. Create, name, colour, delete
+ * and merge go through the durable wrappers. `prksCloseTagsAliasModal` / `prksCloseTagsMergeModal`
  * remain the names Escape and overlay dismissal already call. Escape passes
  * the dialog element so only that pane closes. A call with no element closes
  * every open Tags dialog. They do not own selection.
@@ -45,6 +45,16 @@ async function prksTagsRemoveAlias(tagId, alias) {
     return { ok: true };
 }
 
+async function prksTagsCreate(name, known) {
+    await prksCreateTagDurably({ name: name, color: '#6d6cf7' }, known);
+    return { ok: true };
+}
+
+async function prksTagsSetField(tagId, field, value, base, ownEdits) {
+    await prksSetTagFieldDurably(tagId, field, value, base, ownEdits);
+    return { ok: true };
+}
+
 async function prksTagsDelete(tagId, name) {
     await prksDeleteTagDurably(tagId, name);
     return { ok: true };
@@ -69,6 +79,8 @@ function prksCloseTagsMergeModal(modal) {
 
 window.prksTagsAddAlias = prksTagsAddAlias;
 window.prksTagsRemoveAlias = prksTagsRemoveAlias;
+window.prksTagsCreate = prksTagsCreate;
+window.prksTagsSetField = prksTagsSetField;
 window.prksTagsDelete = prksTagsDelete;
 window.prksTagsMerge = prksTagsMerge;
 window.prksCloseTagsAliasModal = prksCloseTagsAliasModal;

@@ -33,7 +33,7 @@ from backend.domain.works import note_rules
 from backend.domain.works import source_rules
 from backend.domain.annotations import store as annotation_store
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.objects import lifecycle, media_files
+from backend.domain.objects import lifecycle, media_files, pasted_pictures
 from backend.domain.organization import folders, playlists
 from backend.domain.people import roles
 from backend.domain.search import refresh as search_refresh
@@ -199,6 +199,7 @@ def create_work(scope: LibraryScope, new: NewWork, *, if_absent: bool = False,
     for kind, body in (("research", new.research_note), ("private", new.private_note)):
         if body:
             scope.execute(_INSERT_NOTE, {"work_id": new.work_id, "kind": kind, "body": body})
+            pasted_pictures.keep_named(scope, body)
     search_refresh.insert_created_work(scope, new.work_id, title=new.title, author_text=new.author_text,
                                        abstract=new.abstract, research_note=new.research_note,
                                        bibliographic=new.bibliographic)

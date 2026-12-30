@@ -698,7 +698,7 @@ class SchemaFileLoadingTests(unittest.TestCase):
              "140_annotations.sql", "145_page_labels.sql", "147_reading_places.sql", "148_recordings.sql", "149_pictures.sql",
              "150_objects.sql",
              "160_processing.sql", "170_backup.sql", "180_research_projects.sql", "190_passages.sql",
-             "195_passage_evidence.sql", "200_derived_search.sql", "210_notes.sql",
+             "195_passage_evidence.sql", "196_recent_activity.sql", "200_derived_search.sql", "210_notes.sql",
              "800_library_isolation.sql", "850_runtime_privileges.sql"],
         )
 

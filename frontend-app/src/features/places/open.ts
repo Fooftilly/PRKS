@@ -109,14 +109,22 @@ function filePanes(first?: string | null): { owner: PlaceOwner; workId: string }
   return found
 }
 
-function show(owner: PlaceOwner, place: SourcePlace): void {
+/** False for a file without a PDF. A PDF that still opens takes the page of the newest link. */
+function showPage(owner: PlaceOwner, workId: string, page: number): boolean {
+  if (window.prksShowPdfPage?.(owner, page)) return true
+  if (owner.getResource?.('pdf') || !pane(owner)?.querySelector('[data-prks-role="pdf-viewer"]')) return false
+  waiting.page.followed({ workId, place: { kind: 'page', page } }, String(owner.tabId))
+  return true
+}
+
+function show(owner: PlaceOwner, workId: string, place: SourcePlace): void {
   const video = videos.get(pane(owner)!)
   const pages = pictures.get(pane(owner)!)
   if (place.kind === 'time' && video) return video.show(place)
   if (place.kind === 'page' && pages) return pages.show(place.page)
-  if (place.kind === 'page' && window.prksShowPdfPage?.(owner, place.page)) return
+  if (place.kind === 'page' && showPage(owner, workId, place.page)) return
   if (video) video.show({ kind: 'time', from: 0 })
-  else window.prksShowPdfPage?.(owner, 1)
+  else showPage(owner, workId, 1)
   notInThisFile(place)
 }
 
@@ -126,7 +134,7 @@ export function followPlaceLink(link: HTMLElement, tabId?: string | null): 'show
   if (!target) return null
   const shown = filePanes(tabId).find((row) => row.workId === target.workId)
   if (!shown) return window.prksWorkspacePaneFits?.() ? 'beside' : 'here'
-  show(shown.owner, target.place)
+  show(shown.owner, shown.workId, target.place)
   return 'shown'
 }
 

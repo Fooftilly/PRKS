@@ -58,7 +58,7 @@ async function onDrop(event: DragEvent): Promise<void> {
   const files = [...event.dataTransfer?.files ?? []]
   if (!target || !files.length || !connected.value) return
   // Several pictures are the pages of one source.
-  if (target.queue || (files.length > 1 && (await picturesOf(files)).others.length)) return void sendToProcessing(files, target.folderId)
+  if (target.queue || (files.length > 1 && (await picturesOf(files)).others.length)) return void sendToProcessing(files, target.folderId, target.tabId)
   startNewFileWithFiles(files, target.folderId)
   window.openModal?.('work-modal')
 }

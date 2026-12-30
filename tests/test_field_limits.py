@@ -137,6 +137,7 @@ OPERATIONS = [
      {"name": 200, "description": 2000}, "bytes"),
     (create(tag_rules.validate_create, "CREATE_TAG", "T", {"name": "N", "color": "#123456"}),
      {"name": 200}, "bytes"),
+    (set_field(tag_rules.validate_field, "SET_TAG_FIELD", "T"), {"name": 200}, "bytes"),
     (create(concept_rules.validate_create, "CREATE_CONCEPT", "C", {"name": "N", "description": ""}),
      {"name": 160, "description": 100_000}, "chars"),
     (identity(), {"name": 160, "alias": 160}, "chars"),
@@ -260,7 +261,7 @@ class FieldLimitsTests(unittest.TestCase):
 
     def test_every_limited_text_field_is_a_server_field(self):
         limits = store_limits()
-        self.assertEqual(set(limits["folder"]), set(folder_rules.FIELDS) - {"parent_id"})
+        self.assertEqual(set(limits["folder"]), set(folder_rules.CREATE_FIELDS) - {"parent_id"})
         self.assertEqual(set(limits["playlist"]), set(playlist_rules.FIELDS))
         self.assertEqual(set(limits["group"]), set(group_rules.FIELDS) - {"parent_id"})
 

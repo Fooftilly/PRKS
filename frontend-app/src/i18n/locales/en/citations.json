@@ -21,5 +21,41 @@
     "harvard": "Harvard (Cite Them Right, 12th edition)",
     "ieee": "IEEE",
     "vancouver": "Vancouver (NLM)"
+  },
+  "button": "Citation",
+  "bibtexButton": "BibTeX",
+  "copied": "Citation copied.",
+  "bibtexCopied": "BibTeX copied.",
+  "offline": "The citation was not copied. It needs a connection to PRKS.",
+  "annotated": {
+    "title": "Annotated bibliography",
+    "open": "Annotated bibliography…",
+    "heading_one": "Annotated bibliography: {{count}} file",
+    "heading_other": "Annotated bibliography: {{count}} files",
+    "withEach": "With each entry",
+    "headings": "Questions as headings",
+    "documentTitle": "Title",
+    "orderLabel": "Order",
+    "order": {
+      "author": "Author, then year",
+      "year": "Year, then author",
+      "title": "Title",
+      "list": "As in the list"
+    },
+    "abstractLabel": "Abstract:",
+    "tagsLabel": "Tags:",
+    "without_one": "{{count}} of {{total}} files has no summary. Open it to write one:",
+    "without_other": "{{count}} of {{total}} files have no summary. Open one to write it:",
+    "write": "Open the file to write its summary",
+    "preview": "Preview",
+    "empty": "None of these files can be cited.",
+    "save": "Save as a document",
+    "copy": "Copy",
+    "copied": "Copied with its formatting.",
+    "copiedPlain": "Copied as plain text. The browser did not take the formatting.",
+    "saved": "The document was saved.",
+    "offline": "PRKS could not read the files. An annotated bibliography needs a connection.",
+    "failed": "PRKS could not make the bibliography. Try again.",
+    "tooMany": "An annotated bibliography can have at most {{max}} files."
   }
 }

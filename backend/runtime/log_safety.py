@@ -123,6 +123,7 @@ _STATIC_API_PATHS = frozenset(
         "/api/openapi.json",
         "/api/research-graph",
         "/api/remote-images",
+        "/api/activity",
     }
 )
 
@@ -135,6 +136,7 @@ _RESOURCE_SLOT = {
     "tags": ":id",
     "publishers": ":id",
     "processing-items": ":id",
+    "note-images": ":id",
     "saved-views": ":id",
     "citation-styles": ":id",
     "player-sites": ":id",
@@ -180,7 +182,7 @@ _NESTED_STATIC = {
     ),
     "playlists": frozenset({"items", "reorder"}),
     "assets": frozenset({"content", "marks", "pages", "picture", "reading-place", "recording", "transcripts"}),
-    "persons": frozenset({"profile-image", "note-mentions"}),
+    "persons": frozenset({"profile-image", "portrait", "note-mentions"}),
     "notes": frozenset({"note-mentions"}),
     "person-groups": frozenset({"members"}),
     "folders": frozenset({"works", "tags"}),

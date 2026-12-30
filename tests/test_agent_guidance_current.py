@@ -50,6 +50,7 @@ DURABLE_FAMILIES = (
     "ADD_WORK_TAG",
     "REMOVE_WORK_TAG",
     "CREATE_TAG",
+    "SET_TAG_FIELD",
     "DELETE_TAG",
     "MERGE_TAG",
     "CREATE_WORK",

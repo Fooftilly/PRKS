@@ -427,6 +427,8 @@ class IsolationTests(MutationTestCase):
         before = self.revisions_of(work_id)
         self.assertEqual(self.run_command(lambda scope: metadata.apply_field_operation(
             scope, work_id, "quote_permission", "Yes", 0), ctx)[1]["code"], "ENTITY_NOT_FOUND")
+        self.assertEqual(self.run_command(lambda scope: metadata.apply_field_operation(
+            scope, work_id, "my_summary", "Stolen", 0), ctx)[1]["code"], "ENTITY_NOT_FOUND")
         self.assertEqual(self.run_command(lambda scope: notes.apply_note_operation(
             scope, notes.rules.RESEARCH_OPERATION, work_id, "x", 0), ctx)[1]["code"], "ENTITY_NOT_FOUND")
         self.assertEqual(self.run_command(lambda scope: source.apply_source_operation(
@@ -436,11 +438,12 @@ class IsolationTests(MutationTestCase):
             (False, False, None))
         self.assertIsNone(self.run_command(lambda scope: commands.delete_work(scope, work_id), ctx))
         with facade_context.acting_as(ctx):
-            work_commands.update_metadata(self.db, self.ctx, work_id, {"title": "Stolen", "quote_permission": "Yes"})
+            work_commands.update_metadata(self.db, self.ctx, work_id,
+                                          {"title": "Stolen", "quote_permission": "Yes", "my_summary": "Stolen"})
             self.assertIsNone(work_commands.detail(self.db, self.ctx, work_id))
             self.assertIsNone(work_commands.metadata_state(self.db, self.ctx, work_id))
-        mine = require(work_commands.detail(self.db, self.ctx, work_id))
-        self.assertEqual((mine["title"], mine["quote_permission"]), ("Mine", "Ask first"))
+        kept = require(work_commands.detail(self.db, self.ctx, work_id))
+        self.assertEqual((kept["title"], kept["quote_permission"], kept["my_summary"] or ""), ("Mine", "Ask first", ""))
         self.assertEqual(self.revisions_of(work_id), before)
 
     def test_touch_works_moves_only_this_librarys_works(self) -> None:
