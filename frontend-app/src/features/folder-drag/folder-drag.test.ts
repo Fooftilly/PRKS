@@ -114,6 +114,30 @@ describe('files dragged to a folder of the tree', () => {
     expect(submit).not.toHaveBeenCalled()
   })
 
+  it('takes selected files of another page along to the folder of the dragged one', async () => {
+    const page = { tabId: 'T-1', root: document.body, lastResolvedRoute: { name: 'folder-detail', params: { folderId: 'here' } } }
+    window.prksContextFromElement = () => page
+    window.prksWorkListsIn = () => [{ works: () => [{ id: 'W-1' }] }] as unknown as ReturnType<NonNullable<typeof window.prksWorkListsIn>>
+    selected = ['W-1', 'W-2']
+    await hold('W-1', 'here')
+    expect(label()).toEqual(['2 files', 'Move to Philosophy'])
+    dropOn(row('here'), 30, 40)
+    await settled()
+    expect(submit).toHaveBeenCalledOnce()
+    dragEnd()
+    selected = ['W-1']
+    await hold('W-1', 'here')
+    expect(label()[1]).toBe('Already in this folder')
+    delete window.prksWorkListsIn
+  })
+
+  it('marks one row when two trees show the folder', async () => {
+    mount(FolderTree, { props: { variant: 'detail', folders, selectedId: 'here' }, attachTo: document.body })
+    await hold('W-1', 'there')
+    expect(document.querySelectorAll('.prks-folder-tree__row[data-folder-id="there"]')).toHaveLength(2)
+    expect([...document.querySelectorAll('.takes-files')]).toEqual([row('there')])
+  })
+
   it('changes nothing for a file that is in the folder already', async () => {
     window.prksContextFromElement = () => ({ tabId: 'T-1', lastResolvedRoute: { name: 'recent', params: {} } })
     await hold('W-1', 'here')

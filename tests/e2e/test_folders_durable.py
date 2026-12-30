@@ -463,7 +463,8 @@ def seed_drag(root):
         return folder_commands.create(db.database, ctx, title, '', parent)
 
     # The folders that take files stand in the middle, where the tree does not scroll under the pointer.
-    for title in ('Archive', 'Drafts', 'Epistemology', 'Ethics', *(f'Seminar {number:02d}' for number in range(30))):
+    ids['drafts'] = folder('Drafts')
+    for title in ('Archive', 'Epistemology', 'Ethics', *(f'Seminar {number:02d}' for number in range(30))):
         folder(title)
     ids['last'] = folder('Thesis')
     ids['home'] = folder('Philosophy of mind')
@@ -472,6 +473,8 @@ def seed_drag(root):
     for key, title in (('one', 'Harbour records'), ('two', 'Tide tables'), ('three', 'River survey')):
         ids[key] = works_fixtures.add_work(db.database, ctx, db.storage, title)
         folder_commands.move_work(db.database, ctx, ids[key], ids['home'])
+    ids['four'] = works_fixtures.add_work(db.database, ctx, db.storage, 'Lighthouse logs')
+    folder_commands.move_work(db.database, ctx, ids['four'], ids['drafts'])
     return ids
 
 
@@ -491,8 +494,8 @@ class DragFilesTests(unittest.TestCase):
         self.page.evaluate("id => prksNavigate('#/folders/' + id)", self.ids['home'])
         self.card('one').wait_for()
 
-    def card(self, key):
-        return self.page.locator(f'.prks-tile--main .project-card[data-work-id="{self.ids[key]}"]')
+    def card(self, key, pane='.prks-tile--main'):
+        return self.page.locator(f'{pane} .project-card[data-work-id="{self.ids[key]}"]')
 
     def row(self, key):
         return self.page.locator(f'.prks-tile--main .prks-folder-tree__row[data-folder-id="{self.ids[key]}"]')
@@ -501,8 +504,8 @@ class DragFilesTests(unittest.TestCase):
         box = locator.bounding_box()
         return box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
 
-    def lift(self, key):
-        x, y = self.center(self.card(key))
+    def lift(self, key, pane='.prks-tile--main'):
+        x, y = self.center(self.card(key, pane))
         self.page.mouse.move(x, y)
         self.page.mouse.down()
         self.page.mouse.move(x - 12, y, steps=3)
@@ -520,6 +523,7 @@ class DragFilesTests(unittest.TestCase):
         return self.page.locator('.prks-files-drag__text > div').all_inner_texts()
 
     def assertFolders(self, expected):
+        expected = {'four': 'drafts', **expected}
         rows = lambda: {row['work_id']: row['folder_id'] for row in library_for(self.server).query(
             postgres='SELECT work_id, folder_id FROM prks.folder_files')}
         wait_for_async(self.page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)", timeout=30000)
@@ -570,6 +574,29 @@ class DragFilesTests(unittest.TestCase):
         self.undo('2 files moved to Phonology')
         self.card('three').wait_for()
         self.assertFolders({'one': 'home', 'two': 'home', 'three': 'home'})
+
+    def test_files_from_both_panes_leave_both_pages_where_they_are(self):
+        page = self.page
+        other = '.prks-tile--secondary'
+        page.evaluate("id => { void prksNavigate('#/folders/' + id, {target: 'tile'}); }", self.ids['drafts'])
+        self.card('four', other).wait_for()
+        page.locator('.prks-tile--main').get_by_role('button', name='Select', exact=True).click()
+        self.card('one').click()
+        self.card('four', other).click()
+        routes = """() => { const all = [];
+            prksForEachLiveTabContext(tab => { all.push(`${tab.tabId} ${tab.lastResolvedRoute.canonicalHash}`); });
+            return all.sort(); }"""
+        before = page.evaluate(routes)
+        self.assertEqual(len(before), 2)
+        self.lift('four', other)
+        self.over('linguistics')
+        self.assertEqual(page.locator('.takes-files').count(), 1)
+        page.mouse.up()
+        self.card('one').wait_for(state='detached')
+        self.card('four', other).wait_for(state='detached')
+        self.card('two').wait_for()
+        self.assertFolders({'one': 'linguistics', 'two': 'home', 'three': 'home', 'four': 'linguistics'})
+        self.assertEqual(page.evaluate(routes), before)
 
     def test_the_tree_scrolls_near_its_edge(self):
         page = self.page

@@ -2,10 +2,11 @@
  * Moves files by dragging their cards to a Folder in the tree (#2277). It is a
  * second way to the moves that the Folder window makes, for a pointer only.
  */
-import { onMounted, onScopeDispose, reactive, readonly, watch, type Ref } from 'vue'
+import { computed, onMounted, onScopeDispose, reactive, readonly, watch, type ComputedRef, type Ref } from 'vue'
 import { draggable, dropTargetForElements, monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter'
 import { disableNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/element/disable-native-drag-preview'
 import { autoScrollForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element'
+import { newDomId } from '../../components/dom-id'
 import { t } from '../../i18n'
 import { readOnly } from '../library-role/role'
 import { showProblem, valueBefore } from '../undo/undo'
@@ -17,7 +18,7 @@ export interface DraggedFiles {
   readonly ids: readonly string[]
   /** The name of the one file. */
   readonly title: string
-  /** The Folder page that the files were taken from. */
+  /** The Folder page that the files were taken from, when it shows all of them. */
   readonly folderId: string | null
 }
 
@@ -28,7 +29,7 @@ export interface FolderTarget {
 
 const state = reactive({
   files: null as DraggedFiles | null,
-  target: null as FolderTarget | null,
+  target: null as (FolderTarget & { at: string }) | null,
   /** Why the Folder under the pointer does not take the files. */
   reason: '',
   x: 0,
@@ -42,15 +43,19 @@ const FOLDER = 'prks-folder'
 type Data = Record<string | symbol, unknown>
 const isFiles = ({ source }: { source: { data: Data } }) => source.data.type === FILES
 const targetOf = (targets: readonly { data: Data }[]) =>
-  (targets.find(({ data }) => data.type === FOLDER)?.data.folder ?? null) as FolderTarget | null
+  (targets.find(({ data }) => data.type === FOLDER)?.data.folder ?? null) as (FolderTarget & { at: string }) | null
 
 function filesOf(card: HTMLElement, id: string, title: string): DraggedFiles {
-  const route = window.prksContextFromElement?.(card)?.lastResolvedRoute
+  const page = window.prksContextFromElement?.(card)
+  const route = page?.lastResolvedRoute
   const selected = window.prksWorkSelectionIsActive?.() ? window.prksWorkSelectionGetIds?.() ?? [] : []
+  const ids = selected.includes(id) ? selected : [id]
+  const here = new Set(ids.length > 1 && page?.root
+    ? window.prksWorkListsIn?.(page.root).flatMap(list => list.works().map(work => work.id)) : ids)
   return {
-    ids: selected.includes(id) ? selected : [id],
+    ids,
     title,
-    folderId: route?.name === 'folder-detail' ? route.params?.folderId ?? null : null,
+    folderId: route?.name === 'folder-detail' && ids.every(one => here.has(one)) ? route.params?.folderId ?? null : null,
   }
 }
 
@@ -104,10 +109,11 @@ export function useFileDrag(link: Ref<HTMLElement | null>, file: () => { id: str
   }, { immediate: true, flush: 'post' })
 }
 
-/** A row of a Folder tree takes files. `open` shows its subfolders. */
+/** A row of a Folder tree takes files. `open` shows its subfolders. True while files are held over this row. */
 export function useFolderDrop(
   row: Ref<HTMLElement | null>, folder: () => FolderTarget & { closed: boolean }, open: () => void,
-): void {
+): ComputedRef<boolean> {
+  const at = newDomId()
   let opening: ReturnType<typeof setTimeout> | undefined
   const stopOpening = () => clearTimeout(opening)
   watch(row, (element, _before, onCleanup) => {
@@ -115,7 +121,7 @@ export function useFolderDrop(
     const stop = dropTargetForElements({
       element,
       canDrop: isFiles,
-      getData: () => ({ type: FOLDER, folder: { id: folder().id, title: folder().title } }),
+      getData: () => ({ type: FOLDER, folder: { id: folder().id, title: folder().title, at } }),
       getDropEffect: () => 'move',
       onDragEnter: () => {
         stopOpening()
@@ -129,6 +135,7 @@ export function useFolderDrop(
       stop()
     })
   }, { immediate: true, flush: 'post' })
+  return computed(() => state.target?.at === at && !state.reason)
 }
 
 function scroller(element: HTMLElement | null): HTMLElement | null {

@@ -567,12 +567,12 @@ const PRKS_UNDO_ROUTES = [
     'tags', 'progress', 'search', 'people', 'people-role', 'people-groups', 'person-group-detail', 'person',
 ];
 
-/** Open pages show what an undo restored. A page with an open form keeps it. */
-function prksRepaintAfterUndo() {
+/** Open pages show what an undo restored. A page with an open form keeps it. `except`: the tab that needs no repaint. */
+function prksRepaintAfterUndo(except) {
     if (typeof prksForEachLiveTabContext !== 'function') return;
     prksForEachLiveTabContext(function (ctx) {
         const route = ctx.lastResolvedRoute;
-        if (!route || !route.canonicalHash || PRKS_UNDO_ROUTES.indexOf(route.name) === -1) return;
+        if (ctx.tabId === except || !route || !route.canonicalHash || PRKS_UNDO_ROUTES.indexOf(route.name) === -1) return;
         const editing = Object.keys(ctx.ui || {}).filter(key => key.endsWith('Editing') && ctx.ui[key] === true);
         if (route.name === 'playlist-detail') void prksReloadPlaylistDetail(ctx, route.params.playlistId);
         else if (editing.some(key => key !== 'personGroupMembersEditing') || window.prksTabHasUnsavedEdit?.(String(ctx.tabId))) return;

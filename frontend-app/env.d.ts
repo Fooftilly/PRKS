@@ -75,7 +75,7 @@ interface PrksClassicGlobals {
   /** Open pages of a Work show the Folder or Playlist it has now. */
   prksShowPendingWorkPlacement?: (workId: string, part: string) => void
   /** Open pages without an open form show what an undo restored. */
-  prksRepaintAfterUndo?: () => void
+  prksRepaintAfterUndo?: (exceptTabId?: string) => void
   /** Open pages of a file take one field of it that a read of the server found. */
   prksShowWorkFieldValue?: (workId: string, field: string, value: string) => void
   prksCompareNames: (a: unknown, b: unknown) => number
@@ -651,6 +651,7 @@ interface PrksClassicGlobals {
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
   prksContextFromElement?: (element: Element | null) => {
     tabId: string
+    root?: HTMLElement
     lastResolvedRoute?: { name?: string; params?: Readonly<Record<string, string>>; canonicalHash?: string } | null
     getResource?: (name: string) => unknown
   } | null

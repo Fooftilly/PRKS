@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { t } from '../../i18n'
 import { useTreeTabStop } from '../../components/tree-keys'
 import PrksIcon from '../../components/PrksIcon.vue'
-import { folderDrag, useFolderDrop } from '../folder-drag/folder-drag'
+import { useFolderDrop } from '../folder-drag/folder-drag'
 import FolderIcon from './FolderIcon.vue'
 import type { FolderTreeNode } from './tree'
 
@@ -41,12 +41,11 @@ const treeItem = props.role === 'treeitem'
 const tabStop = useTreeTabStop()
 
 const row = ref<HTMLElement | null>(null)
-useFolderDrop(row, () => ({
+const takesFiles = useFolderDrop(row, () => ({
   id: props.node.id,
   title: props.node.title || t('folders.tree.fallbackTitle'),
   closed: treeItem && props.node.hasChildren && !!props.node.collapsed && !props.filtering,
 }), () => emit('toggle', props.node.id))
-const takesFiles = computed(() => folderDrag.target?.id === props.node.id && !folderDrag.reason)
 </script>
 
 <template>
