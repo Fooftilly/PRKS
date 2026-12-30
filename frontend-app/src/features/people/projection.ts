@@ -192,6 +192,7 @@ export function personWorkCredit(work: PersonWorkItem, personId: string): string
     primary_author: work.primaryAuthor,
     author_text: work.authorText,
     primary_editor: work.primaryEditor,
+    doc_type: work.docType,
   })
 }
 

@@ -52,6 +52,10 @@ class InterviewTests(unittest.TestCase):
         self.assertEqual(text, "@misc{Horvat2024,\n  title = {The port},\n  type = {Interview},\n"
                                "  titleaddon = {Interview by Jana Novak and Ivo R \\& D},\n"
                                "  author = {Horvat, Marija},\n  year = {2024},\n}")
+        for day, year, line in (("2024-05-03", "2024", ["  date = {2024-05-03},"]), ("2024-05-03", "", ["  date = {2024-05-03},"]),
+                                ("2024-05-03", "2023", []), ("2024-05", "2024", []), ("2024-02-31", "2024", [])):
+            dated = format_bibtex({**work, "year": year, "published_date": day}, self.CREDITS, {}, video=False)
+            self.assertEqual(field_lines(dated, "date"), line, (day, year))
         self.assertNotIn("titleaddon", format_bibtex(work, self.CREDITS, {"interviewer": False}, video=False))
         self.assertTrue(format_bibtex({**work, "doc_type": "audio"}, [], {}, video=False).startswith("@audio{"))
 

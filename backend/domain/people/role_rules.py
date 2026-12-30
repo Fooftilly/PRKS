@@ -32,6 +32,8 @@ acknowledged. A conflict exists only when the server's state and the desired
 state actually differ across a revision the device did not see.
 """
 import json
+from collections.abc import Iterable, Mapping
+from typing import Any, TypeVar
 from typing import Any
 
 SCOPE_TYPE = "work-person-role"
@@ -61,9 +63,10 @@ PEOPLE_ROLE_TYPE_SET = frozenset(PEOPLE_ROLE_TYPES)
 # and small enough that a terminal result carrying two of them still fits the
 # client's 2 KiB durable bound without truncation.
 MAX_CREDIT_NAME_BYTES = 500
+_Credit = TypeVar("_Credit", bound=Mapping[str, Any])
 
 
-def creators(credits):
+def creators(credits: Iterable[_Credit]) -> list[_Credit]:
     """Whom a Work is cited under: its Authors, else the people interviewed."""
     rows = list(credits)
     return ([row for row in rows if row["role_type"] == "Author"]

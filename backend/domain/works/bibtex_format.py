@@ -192,8 +192,8 @@ def _brace_name_part(part: str) -> str:
 _ACCESS_DATE_RE = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})")
 
 
-def _bibtex_access_date(value: Any) -> str:
-    """The stored access date as ``YYYY-MM-DD``; "" unless it is a whole calendar date.
+def _bibtex_whole_date(value: Any) -> str:
+    """A stored date as ``YYYY-MM-DD``; "" unless it is a whole calendar date.
 
     ``urldate`` is free text, and Biber drops a date field it cannot parse."""
     match = _ACCESS_DATE_RE.fullmatch(str(value or "").strip())
@@ -366,6 +366,10 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         bibtex += f"  afterword = {{{names(afterwords)}}},\n"
     if year and _export("year"):
         bibtex += f"  year = {{{number(year)}}},\n"
+        # Styles cite an interview by its day. Biber takes the date before the year, and BibTeX reads only the year.
+        day = _bibtex_whole_date(work.get("published_date")) if interview else ""
+        if day.startswith(f"{year}-"):
+            bibtex += f"  date = {{{day}}},\n"
     if work.get('publisher') and _export("publisher"):
         issuer_field = "institution" if entry_type in INSTITUTION_TYPES else "publisher"
         bibtex += f"  {issuer_field} = {{{esc(work['publisher'])}}},\n"
@@ -397,7 +401,7 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
             notes.append(invalid_doi)
     # BibLaTeX: url + urldate for @online; optional url for other types (e.g. PDF saved from web).
     url = _bibtex_verbatim(work.get("source_url"))
-    urldate = _bibtex_access_date(work.get("urldate"))
+    urldate = _bibtex_whole_date(work.get("urldate"))
     if _export("url"):
         if url:
             bibtex += f"  url = {{{url}}},\n"
