@@ -17411,6 +17411,39 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
     font-size: 0.95em;
 }
 
+/* A page or a moment of a file ([[work:W-…#page=12|page 12]]) */
+:is(.editor-preview, .editor-preview-side) .prks-place {
+    padding: 0 0.35em;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    text-decoration: none;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+
+:is(.editor-preview, .editor-preview-side) .prks-place:hover {
+    text-decoration: underline;
+}
+
+.prks-place::before {
+    content: "";
+    display: inline-block;
+    width: 0.95em;
+    height: 0.95em;
+    margin-inline-end: 0.3em;
+    vertical-align: -0.12em;
+    background: currentColor;
+    mask: var(--place-icon) center / contain no-repeat;
+}
+
+.prks-place--page {
+    --place-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3C/svg%3E");
+}
+
+.prks-place--time {
+    --place-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 3 14 9-14 9Z'/%3E%3C/svg%3E");
+}
+
 /* PDF annotation links from research notes ([[pdf:…]]) */
 .editor-preview-side .wiki-link-pdf-ann,
 .editor-preview .wiki-link-pdf-ann {

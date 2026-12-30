@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
+import type { SourcePlace } from '../places/place'
 import PrksDocType from '../../components/PrksDocType.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
@@ -18,6 +19,7 @@ const props = defineProps<{
   kind: 'pdf' | 'video' | 'empty'
   hasFile: boolean
   video: WorkVideoSource | null
+  place?: SourcePlace | null
 }>()
 const original = computed(() => (props.kind === 'video' && props.video ? youtubePage(props.video) : ''))
 
@@ -47,7 +49,7 @@ function showProblem(event: Event): void {
             <WorkPdfProblem v-if="problem" :key="problem.kind" :work-id="workId" :problem="problem" />
             <div data-prks-role="pdf-annotation-popup-host"></div>
           </div>
-          <WorkVideoPane v-else-if="kind === 'video'" :source="video" />
+          <WorkVideoPane v-else-if="kind === 'video'" :source="video" :place="place" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
             <WorkPdfEmpty :work-id="workId" />
           </div>

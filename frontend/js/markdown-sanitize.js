@@ -13,6 +13,9 @@
     var PRKS_WIKI_CLASS_A = Object.freeze({
         'wiki-link-internal': true,
         'wiki-link-pdf-ann': true,
+        'prks-place': true,
+        'prks-place--page': true,
+        'prks-place--time': true,
     });
     var PRKS_WIKI_CLASS_SPAN = Object.freeze({
         'wiki-link-unresolved': true,
@@ -28,7 +31,7 @@
         ]),
         ALLOWED_ATTR: Object.freeze([
             'href', 'title', 'src', 'alt', 'target', 'rel', 'align',
-            'class', 'data-pdf-ann-id',
+            'class', 'data-pdf-ann-id', 'data-prks-place',
         ]),
         ALLOWED_NAMESPACES: Object.freeze(['http://www.w3.org/1999/xhtml']),
         ALLOW_DATA_ATTR: false,
@@ -192,6 +195,12 @@
         if (node.hasAttribute('data-pdf-ann-id')) {
             if (!(tag === 'a' && prksHasClass(node, 'wiki-link-pdf-ann'))) {
                 node.removeAttribute('data-pdf-ann-id');
+            }
+        }
+
+        if (node.hasAttribute('data-prks-place')) {
+            if (!(tag === 'a' && prksHasClass(node, 'prks-place') && /^[\w=:.,]{1,64}$/.test(node.getAttribute('data-prks-place')))) {
+                node.removeAttribute('data-prks-place');
             }
         }
 

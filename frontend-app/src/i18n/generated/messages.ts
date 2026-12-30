@@ -1831,6 +1831,19 @@ export interface MessageParams {
   'personMerge.thisPerson': never
   'personMerge.title': never
   'personMerge.tryAgain': never
+  'places.gone': { place: string | number }
+  'places.insert': { keys: string | number }
+  'places.menu': never
+  'places.noPdf': never
+  'places.noTime': never
+  'places.noVideo': never
+  'places.none': never
+  'places.page': { page: string | number }
+  'places.shortPdf': { count: number }
+  'places.shortVideo': { length: string | number }
+  'places.thisFile': never
+  'places.titlePage': { title: string | number }
+  'places.titleTime': { title: string | number }
   'playlists.attach.current': { title: string | number }
   'playlists.attach.hint': never
   'playlists.attach.new': never
@@ -3163,6 +3176,7 @@ export interface MessageParams {
   'shortcuts.action.help': never
   'shortcuts.action.image': never
   'shortcuts.action.indent': never
+  'shortcuts.action.insertPlace': never
   'shortcuts.action.italic': never
   'shortcuts.action.layoutNext': never
   'shortcuts.action.layoutPrevious': never
@@ -3919,6 +3933,7 @@ export interface MessageParams {
   'work.notes.help.outdent': { keys: string | number }
   'work.notes.help.pdf': never
   'work.notes.help.peopleLinks': never
+  'work.notes.help.placeLink': { page: string | number; time: string | number }
   'work.notes.help.preview': never
   'work.notes.help.recordLink': { markup: string | number }
   'work.notes.help.replace': { keys: string | number }

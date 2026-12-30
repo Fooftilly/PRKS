@@ -1,0 +1,132 @@
+import { t } from '../../i18n'
+import { parseRoute } from '../../routing/route-model'
+import { ExpectedPlaces } from '../../route-surface/expected-places'
+import type { NoteOwner } from '../work/notes-freshness'
+import { clock, parsePlace, placeLabel, type SourcePlace } from './place'
+
+export interface PlaceInFile {
+  readonly workId: string
+  readonly place: SourcePlace
+}
+
+type Kind = SourcePlace['kind']
+type PlaceOwner = NoteOwner & { tabId?: unknown }
+
+/** A video on a page of PRKS, for the notes beside it. */
+export interface ShownVideo {
+  time(): number | null
+  show(from: number): void
+}
+
+const videos = new WeakMap<Element, ShownVideo>()
+const waiting: Record<Kind, ExpectedPlaces<PlaceInFile>> = { page: new ExpectedPlaces(), time: new ExpectedPlaces() }
+
+export function shownVideo(pane: Element, video: ShownVideo): void {
+  videos.set(pane, video)
+}
+
+export function placeOfLink(link: HTMLElement): PlaceInFile | null {
+  const place = parsePlace(link.dataset.prksPlace ?? '')
+  const route = place && parseRoute(link.getAttribute('href') ?? '')
+  return route?.name === 'work' ? { workId: route.params.workId, place } as PlaceInFile : null
+}
+
+/** The workspace follows a link, in this tab. `waits`: a tab in the background. */
+export function expectPlaceInFile(link: HTMLElement, tabId?: string | null, waits = false): void {
+  const target = placeOfLink(link)
+  for (const kind of ['page', 'time'] as const) {
+    waiting[kind].followed(target?.place.kind === kind ? target : null, tabId, waits)
+  }
+}
+
+export function sayPlaceGone(place: SourcePlace, reason: string): void {
+  void window.prksAlertMessage?.(reason, t('places.gone', { place: placeLabel(place) }))
+}
+
+function notInThisFile(place: SourcePlace): void {
+  sayPlaceGone(place, place.kind === 'page' ? t('places.noPdf') : t('places.noVideo'))
+}
+
+export function sayVideoShorter(place: SourcePlace, length: number): void {
+  sayPlaceGone(place, t('places.shortVideo', { length: clock(length) }))
+}
+
+/** For the PDF that opens in this tab: the page, from 1. */
+export function takePageOnOpen(workId: string, tabId: string): number | null {
+  const place = waiting.page.take(workId, tabId)?.place
+  return place?.kind === 'page' ? place.page : null
+}
+
+/** For a file that opens in this tab: where its video starts. A place that this file cannot have is told. */
+export function takePlaceOnOpen(workId: string, tabId: string, file: 'pdf' | 'video' | 'other'): SourcePlace | null {
+  const time = waiting.time.take(workId, tabId)?.place
+  const page = file === 'pdf' ? undefined : waiting.page.take(workId, tabId)?.place
+  const lost = page ?? (file === 'video' ? undefined : time)
+  if (lost) notInThisFile(lost)
+  return file === 'video' ? time ?? null : null
+}
+
+const pane = (owner: PlaceOwner) => {
+  const root = owner.root
+  return root && 'querySelector' in root ? (root as Element).querySelector<HTMLElement>('.work-pdf-pane') : null
+}
+const onScreen = (owner: PlaceOwner) => {
+  const root = owner.root
+  return root instanceof HTMLElement && root.getClientRects().length > 0
+}
+
+/** The panes that show a file, the one of `first` before the others. */
+function filePanes(first?: string | null): { owner: PlaceOwner; workId: string }[] {
+  const found: { owner: PlaceOwner; workId: string }[] = []
+  window.prksForEachLiveTabContext?.((owner: PlaceOwner) => {
+    const workId = owner.getEntity?.('work')?.id
+    if (workId == null || !pane(owner) || !onScreen(owner)) return
+    const row = { owner, workId: String(workId) }
+    if (first && String(owner.tabId) === first) found.unshift(row)
+    else found.push(row)
+  })
+  return found
+}
+
+function show(owner: PlaceOwner, place: SourcePlace): void {
+  const video = videos.get(pane(owner)!)
+  if (place.kind === 'time' && video) video.show(place.from)
+  else if (place.kind === 'time' || !window.prksShowPdfPage?.(owner, place.page)) notInThisFile(place)
+}
+
+/** How a click on a link to a place goes: `shown` when a pane has the file, `beside` when there is room, else in this tab. */
+export function followPlaceLink(link: HTMLElement, tabId?: string | null): 'shown' | 'beside' | 'here' | null {
+  const target = placeOfLink(link)
+  if (!target) return null
+  const shown = filePanes(tabId).find((row) => row.workId === target.workId)
+  if (!shown) return window.prksWorkspaceSplitFits?.() ? 'beside' : 'here'
+  show(shown.owner, target.place)
+  return 'shown'
+}
+
+export interface OpenPlace {
+  readonly workId: string
+  /** The name of the file; empty for the file of the note. */
+  readonly title: string
+  readonly place: SourcePlace | null
+  readonly label: string
+  readonly icon: string
+}
+
+/** Where each file on the screen stands now, the file of the note first. */
+export function openPlaces(tabId: string): OpenPlace[] {
+  return filePanes(tabId).flatMap(({ owner, workId }): OpenPlace[] => {
+    const own = String(owner.tabId) === tabId
+    const title = own ? '' : String((owner.getEntity?.('work') as { title?: unknown } | null)?.title ?? '')
+    const video = videos.get(pane(owner)!)
+    if (video) {
+      const time = video.time()
+      const place = time === null ? null : { kind: 'time', from: Math.floor(time) } as const
+      return [{ workId, title, place, label: place ? placeLabel(place) : t('places.noTime'), icon: 'play' }]
+    }
+    const page = window.prksPdfPageNow?.(owner)
+    if (page === undefined || page === null) return []
+    const place = { kind: 'page', page: page.page } as const
+    return [{ workId, title, place, label: placeLabel(place, page.label), icon: 'file' }]
+  })
+}

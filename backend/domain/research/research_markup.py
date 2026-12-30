@@ -275,7 +275,8 @@ def _find_fence_close(text: str, start: int, ch: str, flen: int) -> int:
 
 
 _OTHER_MARKER = re.compile(r"(?:concept|concept-encoded|argument|pdf):", re.IGNORECASE)
-_RECORD_ID = re.compile(r"(work|person):([WP]-[0-9A-Za-z-]{1,64})")
+# After the ``#`` stands a place in the file, such as ``page=12``.
+_RECORD_ID = re.compile(r"(work|person):([WP]-[0-9A-Za-z-]{1,64})(?:#.*)?")
 
 
 def _try_record_link(scan: _Scan, bracket: _NextOccurrence, opener: _NextOccurrence, start: int) -> Optional[RecordLink]:

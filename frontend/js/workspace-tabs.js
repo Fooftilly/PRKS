@@ -3291,7 +3291,7 @@
     function handleNavEvent(e) {
         if (!e || !e.target || !e.target.closest) return;
         if (isPdfWikiLink(e.target)) return;
-        const intent = prksWorkspaceNavigationIntent(e);
+        let intent = prksWorkspaceNavigationIntent(e);
         if (intent === 'ignore') return;
         const navEl = e.target.closest('[data-prks-route], a[href]');
         if (!navEl) return;
@@ -3323,6 +3323,10 @@
         e.stopPropagation();
         const ownerTabId = ownerTabIdFromEvent(e);
         const title = navEl.getAttribute('data-prks-record-title') || undefined;
+        // A place in a file shows in the pane that has the file, else beside the note.
+        const place = intent === 'current' && navEl.hasAttribute('data-prks-place') ? root.prksFollowPlaceLink?.(navEl, ownerTabId) : null;
+        if (place === 'shown') return;
+        if (place === 'beside') intent = 'tile';
         if (intent === 'background') {
             void prksWorkspaceNavigate(hash, { target: 'new-tab', activate: false, title: title }).then(function (tab) {
                 if (tab) root.prksExpectPlaceOfLink?.(navEl, tab.id, true);

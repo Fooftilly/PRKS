@@ -66,6 +66,7 @@
     "indent": "Move the list item or quote one level deeper",
     "outdent": "Move the list item or quote one level back",
     "quote": "Quote",
+    "insertPlace": "Insert the page or the time of an open file",
     "code": "Code",
     "image": "Insert an image",
     "plain": "Remove the formatting of the block",
