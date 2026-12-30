@@ -299,9 +299,10 @@ function renameTag(): void {
   void withBusy('rename', async () => {
     const outcome = await props.intents.setField(tag.id, 'name', name, nameBase.value ?? tag.base.name)
     if (aliasTagId.value !== tag.id) return
-    // The page shows what became of it: the next name starts from there.
-    nameBase.value = null
     changeError.value = outcome.status === 'error' ? outcome.message : NO_TEXT
+    // Not saved: the next try still starts from the name that the user saw.
+    if (outcome.status === 'error') return
+    nameBase.value = null
   })
 }
 

@@ -157,6 +157,21 @@
    "base_revision": null,
    "created_at": "2026-09-11T10:00:00Z",
    "depends_on": [],
+   "device_id": "a19357bc-5c46-4cf0-b9e6-54f80ee4b09a",
+   "entity_id": "N-5B0E7C1A9D3F4E62A8C47F1D0B9E2A36",
+   "entity_type": "note",
+   "occurred_at": "2026-09-11T10:00:00Z",
+   "op_id": "4a1f0c52-7a1e-4b38-9d0b-6c2f1e8a7d10",
+   "operation": "CREATE_NOTE",
+   "payload": {
+    "text": "See [[work:W-DBAF5627B9164D358B2457B7016E6BB7|File]]",
+    "title": "Free note"
+   }
+  },
+  {
+   "base_revision": null,
+   "created_at": "2026-09-11T10:00:00Z",
+   "depends_on": [],
    "device_id": "3f6f0c5e-58c6-4d0a-9d0b-6a8c7b3f2a11",
    "entity_id": "PS-5A0C3E1D7B9F4E2A8C6D0B1F3E5A7C9D",
    "entity_type": "passage",
@@ -518,6 +533,18 @@
    "occurred_at": "2026-09-11T10:00:00Z",
    "op_id": "9b6a010c-d671-429e-b13b-a4dc7eb55675",
    "operation": "DELETE_FOLDER",
+   "payload": {}
+  },
+  {
+   "base_revision": null,
+   "created_at": "2026-09-11T10:00:00Z",
+   "depends_on": [],
+   "device_id": "a19357bc-5c46-4cf0-b9e6-54f80ee4b09a",
+   "entity_id": "N-5B0E7C1A9D3F4E62A8C47F1D0B9E2A36",
+   "entity_type": "note",
+   "occurred_at": "2026-09-11T10:00:00Z",
+   "op_id": "5b2e1d63-8b2f-4c49-8e1c-7d3a2f9b8e21",
+   "operation": "DELETE_NOTE",
    "payload": {}
   },
   {
@@ -1044,6 +1071,21 @@
    "payload": {
     "field": "title",
     "value": "Stale"
+   }
+  },
+  {
+   "base_revision": 0,
+   "created_at": "2026-09-11T10:00:00Z",
+   "depends_on": [],
+   "device_id": "a19357bc-5c46-4cf0-b9e6-54f80ee4b09a",
+   "entity_id": "N-5B0E7C1A9D3F4E62A8C47F1D0B9E2A36",
+   "entity_type": "note",
+   "occurred_at": "2026-09-11T10:00:00Z",
+   "op_id": "6c3f2e74-9c3a-4d5a-9f2d-8e4b3a0c9f32",
+   "operation": "SET_NOTE_FIELD",
+   "payload": {
+    "field": "title",
+    "value": "New title"
    }
   },
   {

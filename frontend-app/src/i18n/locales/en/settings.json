@@ -296,6 +296,7 @@
       "position": "Position",
       "argument": "Argument",
       "project": "Project",
+      "note": "Note",
       "tag": "Tag"
     },
     "count": {
@@ -317,6 +318,8 @@
       "argument_other": "{{count}} arguments",
       "project_one": "{{count}} project",
       "project_other": "{{count}} projects",
+      "note_one": "{{count}} note",
+      "note_other": "{{count}} notes",
       "tag_one": "{{count}} tag",
       "tag_other": "{{count}} tags"
     },
@@ -331,6 +334,7 @@
   },
   "scope": {
     "thisDevice": "This device",
+    "yourAccount": "Your account",
     "libraryWide": "Library-wide",
     "installation": "Whole installation",
     "ownerChanges": "Only an owner of this Library can change this."
@@ -354,6 +358,11 @@
       "saved": "Name saved",
       "label": "Name for PDF annotations",
       "hint": "Leave blank to use “You”. Changes apply across devices the next time you open a PDF."
+    },
+    "searches": {
+      "heading": "Last searches",
+      "keep": "Keep my last searches",
+      "hint": "Search or jump shows them on all your devices. Other members never see them. Turning this off deletes them."
     },
     "help": {
       "heading": "Help",

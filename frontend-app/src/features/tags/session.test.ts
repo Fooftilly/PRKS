@@ -502,6 +502,7 @@ describe('Tags route bridge', () => {
     const pane = owner()
     const el = host()
     const setField = vi.fn(async () => ({ ok: true }))
+    setField.mockRejectedValueOnce(new Error('pending elsewhere'))
     window.prksTagsSetField = setField
     window.prksReloadTagsVocabulary = async () => true
     const show = async (name: string, revision: number) => {
@@ -514,6 +515,10 @@ describe('Tags route bridge', () => {
     await nextTick()
     type(el.querySelector<HTMLInputElement>('#tags-page-name-input')!, 'Mine')
     await show('Elsewhere', 4)
+    el.querySelector<HTMLButtonElement>('#tags-page-rename-btn')!.click()
+    await flush()
+    expect(setField).toHaveBeenLastCalledWith('t1', 'name', 'Mine', { value: 'Alpha', revision: 3 }, expect.any(Map))
+    // Not saved, so the next try has the same base.
     el.querySelector<HTMLButtonElement>('#tags-page-rename-btn')!.click()
     await flush()
     expect(setField).toHaveBeenLastCalledWith('t1', 'name', 'Mine', { value: 'Alpha', revision: 3 }, expect.any(Map))

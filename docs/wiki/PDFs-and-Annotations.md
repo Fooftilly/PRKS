@@ -35,7 +35,25 @@ opens the new file before you can annotate again. If you are writing a comment
 there, the old file stays until you close the comment, so you can copy it. If the new file cannot be
 loaded, the reader stays read-only, says so, and tries again.
 
-Text that you highlight twice stays one highlight. If the new selection is
+Each highlight color has a meaning: Claim, Evidence, Definition or Question.
+Select text and press a color, or the keys 1 to 4. The next Highlight uses the
+same color. To change it later, open the highlight and choose another meaning.
+The annotation list can show the highlights of one meaning. An owner changes the
+names, icons and colors in Settings, Reading & layout, Highlight colors. Older
+highlights, and highlights from other programs, keep their color and have no
+meaning. The saved PDF has the color and, as the subject of the annotation, the
+name of the meaning. Other programs can read both. A subject that another program
+wrote stays. When an owner changes a name, the subject changes the next time that
+you choose a meaning for the highlight.
+
+To see your comments while you read, press **Comments** above the notes beside
+the PDF. Each comment stands beside its text, with a thin line to it, and moves
+with the pages. Press a comment to find its highlight and to change the comment
+there. **Notes** brings your notes back. PRKS remembers the choice on this
+device. A narrow window or a phone has no room for this. There, press the
+highlight to read its comment.
+
+Text that you highlight twice in one color stays one highlight. If the new selection is
 longer, the highlight gets longer and keeps its comment. Undo takes this back.
 Underlines work in the same way. Highlights from other programs do not change.
 To start the new selection on highlighted text, choose Highlight in the toolbar

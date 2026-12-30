@@ -38,7 +38,7 @@ CONSTANT = "constant"
 # Parsed into an inert document and read as text.
 INERT = "inert"
 
-ESCAPED_COUNT = 50
+ESCAPED_COUNT = 49
 
 # Options rendered as HTML: `messageHtml` of the confirm and alert dialogs,
 # `extraHtml` of the research picker. Each line that names one is listed, in
@@ -118,9 +118,10 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('list.innerHTML = html;', ESCAPED),
         ("first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));", ICON),
         ('btn.innerHTML = btn.dataset.copyBibtexOriginal;', RESTORE),
-        ('if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
+        ('const html = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
+        ('preview.innerHTML = html;', SANITIZED),
         ('const easyMDE = new EasyMDE({', SANITIZED),
-        ('previewRender: (plainText) => {', SANITIZED),
+        ('previewRender: (plainText, preview) => {', SANITIZED),
         ('btn.innerHTML =', ESCAPED),
         ('btn.innerHTML =', ESCAPED),
     ),
@@ -164,9 +165,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "frontend/js/work-metadata-editor.js": (
         ('if (host.innerHTML !== rows) host.innerHTML = rows;', ESCAPED),
-    ),
-    "frontend/js/work-role-editor.js": (
-        ('if (host.innerHTML !== html) host.innerHTML = html;', ESCAPED),
     ),
     "frontend/js/work-selection.js": (
         ('bar.innerHTML =', ESCAPED),

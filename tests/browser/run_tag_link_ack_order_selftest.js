@@ -316,7 +316,35 @@ async function invalidRevisionStops(family) {
     }
 }
 
+/* An alias change moves no field revision: an equal name revision does not
+ * tell which list of aliases is the newer one. */
+async function renameKeepsNewerAliases() {
+    const row = (name, aliases, revision) =>
+        ({ id: tag.id, name, aliases, color: '', field_revisions: { name: revision, color: 0 } });
+    const ack = aliases => ({ code: 'ACKNOWLEDGED', tag_id: tag.id, field: 'name', changed: true, server_revision: 1,
+        tag: row('Renamed', aliases, 1), affected_work_ids: [], affected_folder_ids: [] });
+    const list = async cache => (await cache.getList('tags:index'))?.value[0];
+
+    const newer = setup();
+    const op = createdNow();
+    await newer.cache.putList('tags:index', [row('Renamed', ['Added'], 1)]);
+    assert.equal(await newer.offline.reconcileTagField(ack([]), op), true);
+    assert.notDeepEqual((await list(newer.cache))?.aliases, [], 'an older answer never removes a newer alias');
+
+    const same = setup();
+    const later = createdNow();
+    await same.cache.putList('tags:index', [row('Existing', ['Kept'], 0)]);
+    assert.equal(await same.offline.reconcileTagField(ack(['Kept']), later), true);
+    assert.equal((await list(same.cache)).name, 'Renamed', 'equal aliases keep the list on the device');
+
+    const older = setup();
+    await older.cache.putList('tags:index', [row('Existing', ['Renamed'], 0)]);
+    assert.equal(await older.offline.reconcileTagField(ack([]), createdNow()), true);
+    assert.deepEqual(await list(older.cache), row('Renamed', [], 1), 'a list read before the rename takes both');
+}
+
 async function main() {
+    await renameKeepsNewerAliases();
     for (const family of FAMILIES) await cacheOrdering(family);
     for (const family of FAMILIES) await invalidRevisionStops(family);
     await droppedWorkIsRefilled();

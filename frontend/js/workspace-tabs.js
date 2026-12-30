@@ -57,6 +57,7 @@
             historyIndex: tab.historyIndex,
             titleRouteGen: tab.titleRouteGen,
             titleBuiltIn: tab.titleBuiltIn || null,
+            surface: tab.surface || null,
         };
     }
 
@@ -289,6 +290,7 @@
                 if (old && old !== tab && tab.titleBuiltIn === undefined && old.title === tab.title) {
                     tab.titleBuiltIn = old.titleBuiltIn || null;
                 }
+                if (old && old !== tab && tab.surface === undefined && old.route === tab.route) tab.surface = old.surface;
             }
             state.version = next.version;
             state.mode = next.mode;
@@ -330,6 +332,7 @@
             tab.titleBuiltIn = 'loading';
             tab.icon = routeTabIcon(hash);
             tab.color = '';
+            tab.surface = null;
             tab.titleRouteGen = null;
         }
 
@@ -372,6 +375,7 @@
                 titleBuiltIn: titleBuiltIn,
                 icon: icon || routeTabIcon(route),
                 color: record && typeof record.color === 'string' && /^[a-z]{1,20}$/.test(record.color) ? record.color : '',
+                surface: (record && record.surface) || null,
                 history: [route],
                 historyIndex: 0,
                 titleRouteGen: null,
@@ -703,6 +707,7 @@
                 const live = getTab(snap.tabs[i].id);
                 snap.tabs[i].titleRouteGen = live && live.titleRouteGen != null ? live.titleRouteGen : null;
                 snap.tabs[i].titleBuiltIn = live ? live.titleBuiltIn || null : null;
+                snap.tabs[i].surface = live ? live.surface || null : null;
             }
             return snap;
         }
@@ -907,6 +912,7 @@
             tab.titleBuiltIn = 'loading';
             tab.icon = planned.icon;
             tab.color = '';
+            tab.surface = null;
             tab.history = planned.history;
             tab.historyIndex = planned.historyIndex;
             tab.titleRouteGen = null;
@@ -2253,7 +2259,8 @@
         }
 
         /** `builtIn`: the title is the route's own, not a record's, so a language change replaces it. */
-        function setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn) {
+        /** `surface`: what a file shows (`pdf`, `video` or `notes`), for the plan of a saved workspace. */
+        function setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn, surface) {
             const tab = getTab(tabId);
             if (!tab) return false;
             const want = canonical(hash);
@@ -2269,6 +2276,7 @@
             if (!text) return false;
             tab.title = text;
             tab.titleBuiltIn = builtIn ? 'route' : null;
+            tab.surface = surface || null;
             if (routeGen != null) tab.titleRouteGen = routeGen;
             paint();
             return true;
@@ -3294,8 +3302,9 @@
              * neither lookup above ever matches a click that originates inside it. It already
              * records its own owner (panel.dataset.prksOwnerTabId); use that recorded owner
              * instead of falling through to Main or the focused tab, which would misattribute
-             * a Secondary-owned panel link's navigation to whichever tab happens to be Main. */
-            const panel = e.target.closest('#panel-content');
+             * a Secondary-owned panel link's navigation to whichever tab happens to be Main.
+             * The link of a message at the bottom of the page names its owner itself. */
+            const panel = e.target.closest('#panel-content, a[data-prks-owner-tab-id]');
             if (panel) {
                 const ownerTabId = panel.dataset ? panel.dataset.prksOwnerTabId : '';
                 if (
@@ -3327,6 +3336,8 @@
         // and let that component's own handler give the feedback.
         if (navEl.getAttribute && navEl.getAttribute('aria-disabled') === 'true') return;
         if (nestedInteractive(e.target, navEl)) return;
+        // The browser opens it in a tab of its own, so a form in this one keeps what is typed.
+        if (navEl.target === '_blank') return;
         // This listener runs before the one of bulk selection.
         if (root.prksWorkSelectionTakesClick?.(e)) return;
         let hash = '';
@@ -3349,7 +3360,7 @@
         const title = navEl.getAttribute('data-prks-record-title') || undefined;
         if (intent === 'background') {
             void prksWorkspaceNavigate(hash, { target: 'new-tab', activate: false, title: title }).then(function (tab) {
-                if (tab) root.prksExpectNotePlaceOfLink?.(navEl, tab.id);
+                if (tab) root.prksExpectPlaceOfLink?.(navEl, tab.id, true);
             });
             return;
         }
@@ -3357,11 +3368,14 @@
         // Unsaved Settings changes ask first; the link stays put until they are settled.
         if (navEl.closest && navEl.closest('#settings-modal') &&
             typeof root.requestModalClose === 'function' && root.requestModalClose('navigate') === false) return;
-        root.prksExpectNotePlaceOfLink?.(navEl);
         if (intent === 'tile') {
-            void prksWorkspaceNavigate(hash, { target: 'tile', tabId: ownerTabId, title: title });
+            void prksWorkspaceNavigate(hash, {
+                target: 'tile', tabId: ownerTabId, title: title,
+                onTab: function (tabId) { root.prksExpectPlaceOfLink?.(navEl, tabId, true); }
+            });
             return;
         }
+        root.prksExpectPlaceOfLink?.(navEl, ownerTabId);
         void prksWorkspaceNavigate(hash, { target: 'current', tabId: ownerTabId });
     }
 
@@ -3688,9 +3702,9 @@
         return production.setResolvedTitle(hash, title, routeGen, builtIn);
     }
 
-    function prksWorkspaceSetResolvedTitleForTab(tabId, hash, title, routeGen, builtIn) {
+    function prksWorkspaceSetResolvedTitleForTab(tabId, hash, title, routeGen, builtIn, surface) {
         if (!production || typeof production.setResolvedTitleForTab !== 'function') return false;
-        return production.setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn);
+        return production.setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn, surface);
     }
 
     function prksWorkspaceLookRecords(prefix, rows) {

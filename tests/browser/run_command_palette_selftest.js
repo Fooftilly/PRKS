@@ -672,6 +672,12 @@ root.prksCommandPaletteHandleKey(keyEvent('ArrowUp'));
 assertEq('arrow up', root.prksCommandPaletteGetActiveIndex(), 0);
 navCalls.length = 0;
 root.prksCommandPaletteExecuteActive();
+assertEq('without a history the create commands come first', modalCalls.join(), 'work-modal');
+modalCalls.length = 0;
+document.getElementById('work-modal').classList.add('hidden');
+navCalls.length = 0;
+root.prksOpenCommandPalette({ navigationTarget: 'new-tab' });
+root.prksCommandPaletteExecuteActive();
 assert('enter navigates', navCalls.length === 1 && navCalls[0].hash === '#/recent');
 assert('enter closes', !root.prksCommandPaletteIsOpen());
 assert('navigate not replace', navCalls[0].replace !== true);
@@ -680,6 +686,7 @@ root.prksGetFocusedTabContext = function () {
     return { tabId: 'pane-secondary' };
 };
 root.prksOpenCommandPalette();
+root.prksCommandPaletteSetQuery('recent');
 navCalls.length = 0;
 root.prksCommandPaletteExecuteActive();
 assertEq('palette navigates the focused pane', navCalls[0] && navCalls[0].tabId, 'pane-secondary');
@@ -689,6 +696,7 @@ root.prksGetFocusedTabContext = function () {
     return { tabId: 'pane-main' };
 };
 root.prksOpenCommandPalette();
+root.prksCommandPaletteSetQuery('recent');
 navCalls.length = 0;
 root.prksCommandPaletteExecuteActive();
 assertEq('palette does not reuse the other pane', navCalls[0] && navCalls[0].tabId, 'pane-main');

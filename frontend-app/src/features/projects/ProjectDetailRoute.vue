@@ -44,6 +44,10 @@ const { project, loaded, loading, loadFailed, refreshFailed, retry } = useProjec
 // The page does not refetch on reconnect by itself: a copy read from this device's cache is replaced then.
 const connected = useConnected(retry)
 
+watch(() => project.value?.id, (id) => {
+  if (id) window.prksActivity?.opened('project', id, project.value?.title ?? '')
+}, { immediate: true })
+
 const rootEl = ref<HTMLElement | null>(null)
 
 const sections = [

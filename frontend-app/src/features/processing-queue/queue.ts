@@ -17,6 +17,7 @@ import { reactive } from 'vue'
 import type { Look } from '../looks/looks'
 import {
   deleteProcessingItem,
+  getProcessingItem,
   importProcessingItem,
   importProcessingItems,
   listProcessingItems,
@@ -34,10 +35,13 @@ import {
   type ProcessingItemUploaded,
 } from '../../api/processing-items'
 import { noteFinalPrksTransportFailure } from '../../api/http'
+import type { AlikeWork } from '../../api/works-alike'
+import { rememberAlike } from '../alike/added'
 
 /** The client calls the queue makes; tests pass fakes. */
 export interface ProcessingQueueApi {
   list(options: { cursor?: string | null }): Promise<ProcessingItemPage>
+  item(id: string): Promise<ProcessingItem>
   upload(file: File, key: string, onProgress: (sent: number, total: number) => void): Promise<ProcessingItemUploaded>
   update(id: string, revision: number, edit: ProcessingItemEdit): Promise<ProcessingItem>
   remove(id: string): Promise<ProcessingItem>
@@ -47,6 +51,7 @@ export interface ProcessingQueueApi {
 
 export const browserProcessingQueueApi: ProcessingQueueApi = {
   list: (options) => listProcessingItems(options),
+  item: (id) => getProcessingItem(id),
   upload: (file, key, onProgress) => uploadProcessingItem(file, key, { onProgress }),
   update: updateProcessingItem,
   remove: deleteProcessingItem,
@@ -65,6 +70,17 @@ export interface ProcessingQueueOption {
 /** One finished import, for the page to link to the Work. */
 export interface ProcessingImported {
   itemId: string
+  title: string
+  workId: string
+}
+
+/** An import told in the queue at the place of its file, until {@link ProcessingQueue.forget}. */
+export interface ProcessingDeparture {
+  id: string
+  /** The item it stands before; null at the end. */
+  before: string | null
+  /** 1 names the Work; more is a batch. */
+  count: number
   title: string
   workId: string
 }
@@ -102,6 +118,7 @@ export interface ProcessingQueueState {
   dirty: Set<string>
   errors: Record<string, LiveText>
   imported: ProcessingImported[]
+  departures: ProcessingDeparture[]
 }
 
 /** A server explanation shows as sent; a built-in fallback follows the language. */
@@ -118,6 +135,10 @@ const REMOVE_FAILURE = (): string => t('processing.queue.deleteFailed')
 export const PROCESSING_IMPORT_BATCH_LIMIT = 500
 /** Reads a write overtook before the queue keeps its own painted state. */
 const READ_ATTEMPTS = 3
+/** Waits before asking again for what the server read in a new PDF. News starts them again. */
+const FACT_DELAYS_MS = [700, 1000, 2000, 4000, 8000, 15000, 30000]
+/** Items asked for at a time: the server reads one PDF after another. */
+const FACT_BATCH = 6
 
 /**
  * Tell the offline caches an import may have changed the Library (Folders,
@@ -162,6 +183,11 @@ export class ProcessingQueue {
   /** Moves at every write's start and end; a read taken across a move is stale. */
   private epoch = 0
   private idle: (() => void)[] = []
+  private factTimer: ReturnType<typeof setTimeout> | null = null
+  private factWait = 0
+  private readonly factAsks = new Map<string, number>()
+  private closed = false
+  private readonly alike = new Map<string, readonly AlikeWork[]>()
 
   constructor(
     private readonly api: ProcessingQueueApi = browserProcessingQueueApi,
@@ -184,6 +210,7 @@ export class ProcessingQueue {
       dirty: new Set(),
       errors: {},
       imported: [],
+      departures: [],
     }) as ProcessingQueueState
   }
 
@@ -191,7 +218,15 @@ export class ProcessingQueue {
     this.onCount(this.state.items.length)
   }
 
+  /** The item after `id`: where a departure stands. */
+  private after(id: string): string | null {
+    const at = this.state.items.findIndex((one) => one.id === id)
+    return (at < 0 ? undefined : this.state.items[at + 1]?.id) ?? null
+  }
+
   private drop(id: string): void {
+    const next = this.after(id)
+    for (const one of this.state.departures) if (one.before === id) one.before = next
     this.state.items = this.state.items.filter((one) => one.id !== id)
     this.state.selected.delete(id)
     if (this.state.dirty.delete(id)) this.onDirty()
@@ -207,6 +242,72 @@ export class ProcessingQueue {
     const at = this.state.items.findIndex((one) => one.id === item.id)
     if (at === -1) this.state.items = [...this.state.items, item]
     else this.state.items.splice(at, 1, item)
+  }
+
+  private depart(departure: ProcessingDeparture): void {
+    this.state.departures = [...this.state.departures.filter((one) => one.id !== departure.id), departure]
+  }
+
+  /** The queue has shown the departure long enough. */
+  forget(id: string): void {
+    this.state.departures = this.state.departures.filter((one) => one.id !== id)
+  }
+
+  /** The page is gone: ask for nothing more. */
+  close(): void {
+    this.closed = true
+    if (this.factTimer) clearTimeout(this.factTimer)
+    this.factTimer = null
+  }
+
+  /**
+   * Ask for what the server reads in each new PDF, with growing waits. A
+   * server whose worker does not run answers nothing, so the page stops asking.
+   */
+  private watchFacts(): void {
+    this.factWait = 0
+    this.factAsks.clear()
+    if (this.factTimer) clearTimeout(this.factTimer)
+    this.scheduleFacts()
+  }
+
+  private scheduleFacts(): void {
+    this.factTimer = null
+    const open = this.openFacts()
+    // Every row is asked once, also after the waits are used up.
+    const delay = FACT_DELAYS_MS[this.factWait] ?? (open.some((id) => !this.factAsks.has(id)) ? FACT_DELAYS_MS.at(-1) : undefined)
+    if (this.closed || delay === undefined || !open.length) return
+    this.factWait += 1
+    this.factTimer = setTimeout(() => void this.askFacts(), delay)
+  }
+
+  /** The rows whose PDF details are still to come, those asked least first. */
+  private openFacts(): string[] {
+    const times = (id: string) => this.factAsks.get(id) ?? 0
+    return this.state.items.filter((one) => !one.pdf && times(one.id) < FACT_DELAYS_MS.length)
+      .map((one) => one.id).sort((a, b) => times(a) - times(b))
+  }
+
+  private async askFacts(): Promise<void> {
+    const wanted = this.openFacts().slice(0, FACT_BATCH)
+    for (const id of wanted) this.factAsks.set(id, (this.factAsks.get(id) ?? 0) + 1)
+    const answers = await Promise.allSettled(wanted.map((id) => this.api.item(id)))
+    if (this.closed) return
+    for (const answer of answers) {
+      if (answer.status === 'rejected') {
+        noteFinalPrksTransportFailure(answer.reason)
+        continue
+      }
+      const read = answer.value
+      const at = this.state.items.findIndex((one) => one.id === read.id)
+      const shown = this.state.items[at]
+      if (read.status !== 'ready') this.factAsks.set(read.id, FACT_DELAYS_MS.length)
+      if (!shown || shown.pdf || !read.pdf) continue
+      // The reader fills only a draft at the painted revision. A newer draft is another tab's.
+      this.state.items.splice(at, 1, read.revision === shown.revision ? read : { ...shown, pdf: read.pdf })
+      this.factWait = 0
+    }
+    this.scheduleFacts()
   }
 
   /** Run one write so that reads are fenced behind it. */
@@ -270,6 +371,7 @@ export class ProcessingQueue {
       this.state.loadError = NO_TEXT
       this.state.loaded = true
       this.count()
+      this.watchFacts()
     } catch (error) {
       noteFinalPrksTransportFailure(error)
       this.state.loadError = errorText(error, LOAD_FAILURE)
@@ -304,6 +406,7 @@ export class ProcessingQueue {
           note().percent = total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 0
         }))
         this.place(uploaded.item)
+        this.watchFacts()
         const dup = uploaded.duplicates
         const hasDup = dup.items.length > 0 || dup.works.length > 0
         Object.assign(note(), {
@@ -371,9 +474,35 @@ export class ProcessingQueue {
       return request.finally(markImportSent)
     })
     if (!done) return
+    this.depart({ id, before: this.after(id), count: 1, title: done.title, workId: done.workId })
     this.drop(id)
-    this.state.imported = [...this.state.imported, { itemId: id, title: done.title, workId: done.workId }]
+    this.state.imported = [...this.state.imported, this.importedAs(id, done.title, done.workId, this.state.imported)]
     this.count()
+  }
+
+  /** A card reports the files that look like its own. */
+  setAlike(id: string, works: readonly AlikeWork[]): void {
+    this.alike.set(id, works)
+  }
+
+  /** The files with the same bytes that waited beside this one and were imported before it. */
+  private sameImported(itemId: string, imported: readonly ProcessingImported[]): AlikeWork[] {
+    const same = new Set(this.state.uploads.flatMap(({ itemId: id, duplicates }) => {
+      const others = duplicates?.items.map(item => item.id) ?? []
+      if (id === itemId) return others
+      return id && others.includes(itemId) ? [id] : []
+    }))
+    return imported.filter(done => same.has(done.itemId))
+      .map((done): AlikeWork => ({ id: done.workId, title: done.title, author: '', year: '', folder: null, match: 'file' }))
+  }
+
+  private importedAs(itemId: string, title: string, workId: string, imported: readonly ProcessingImported[]): ProcessingImported {
+    // A card that was never open has not looked, but its upload named the files with the same bytes.
+    const same = this.state.uploads.filter(note => note.itemId === itemId).flatMap(note => note.duplicates?.works ?? [])
+      .map(({ id, title }): AlikeWork => ({ id, title, author: '', year: '', folder: null, match: 'file' }))
+    rememberAlike(workId, [...new Map([...same, ...this.sameImported(itemId, imported), ...this.alike.get(itemId) ?? []].map(work => [work.id, work])).values()])
+    this.alike.delete(itemId)
+    return { itemId, title, workId }
   }
 
   /** A card reports whether its draft has unsaved edits. */
@@ -408,12 +537,16 @@ export class ProcessingQueue {
       this.state.busy.set(id, 'batch')
       delete this.state.errors[id]
     }
+    const first = ids[0]!
+    let before = this.after(first)
+    while (before && ids.includes(before)) before = this.after(before)
+    const imported: ProcessingImported[] = []
     let at = 0
     try {
       for (; at < ids.length; at += PROCESSING_IMPORT_BATCH_LIMIT) {
         const chunk = ids.slice(at, at + PROCESSING_IMPORT_BATCH_LIMIT)
         const results = await this.write(() => this.api.importMany(chunk).finally(markImportSent))
-        this.applyImports(results)
+        imported.push(...this.applyImports(results))
       }
     } catch (error) {
       noteFinalPrksTransportFailure(error)
@@ -424,16 +557,18 @@ export class ProcessingQueue {
       for (const id of ids) {
         this.state.busy.delete(id)
       }
+      const last = imported.at(-1)
+      if (last) this.depart({ id: first, before, count: imported.length, title: last.title, workId: last.workId })
       this.count()
     }
   }
 
-  private applyImports(results: readonly ProcessingImportResult[]): void {
+  private applyImports(results: readonly ProcessingImportResult[]): ProcessingImported[] {
+    const imported: ProcessingImported[] = []
     for (const result of results) {
       if (result.ok && result.work_id) {
         this.drop(result.item_id)
-        this.state.imported = [...this.state.imported,
-          { itemId: result.item_id, title: result.title ?? '', workId: result.work_id }]
+        imported.push(this.importedAs(result.item_id, result.title ?? '', result.work_id, [...this.state.imported, ...imported]))
         continue
       }
       if (result.item) this.place(result.item)
@@ -441,5 +576,7 @@ export class ProcessingQueue {
         this.state.errors[result.item_id] = result.message ? () => String(result.message) : IMPORT_FAILURE
       }
     }
+    this.state.imported = [...this.state.imported, ...imported]
+    return imported
   }
 }

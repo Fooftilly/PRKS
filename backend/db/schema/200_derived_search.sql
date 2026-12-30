@@ -270,6 +270,7 @@ CREATE TABLE derived.asset_text (
   extractor_version integer  NOT NULL CHECK (extractor_version > 0),
   status            text     NOT NULL CHECK (status IN ('indexed', 'empty', 'failed')),
   truncated         boolean  NOT NULL DEFAULT false,
+  page_count        integer  CHECK (page_count >= 0),
   text              text     NOT NULL DEFAULT '',
   doc               tsvector NOT NULL,
   -- prks.asset_search_phrases: a quoted phrase must be in it.

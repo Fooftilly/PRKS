@@ -20,6 +20,8 @@
     const MAX_POSITIONS = 3;
     const MAX_ARGUMENTS = 4;
     const MAX_PROJECTS = 4;
+    const MAX_CONTINUE = 4;
+    const MAX_LAST_SEARCHES = 3;
 
     const ALLOWED_MODALS = {
         'work-modal': true,
@@ -75,6 +77,9 @@
     };
 
     const EMPTY_IDS = [
+        'new-file',
+        'new-folder',
+        'new-person',
         'navigate-recent',
         'navigate-progress-not-started',
         'navigate-progress-planned',
@@ -94,9 +99,6 @@
         'navigate-publishers',
         'navigate-types',
         'navigate-saved-views',
-        'new-file',
-        'new-folder',
-        'new-person',
         'settings',
     ];
 
@@ -476,7 +478,7 @@
             id: 'settings',
             kind: 'modal',
             get label() { return T('palette.command.settings'); },
-            keywords: ['preferences', 'theme', 'backup'],
+            keywords: ['preferences'],
             icon: 'settings',
             modalId: 'settings-modal',
             section: 'actions',
@@ -493,8 +495,7 @@
     ];
 
     const COMMAND_BY_ID = Object.create(null);
-    COMMANDS.forEach(function (c, i) {
-        c._index = i;
+    COMMANDS.forEach(function (c) {
         COMMAND_BY_ID[c.id] = c;
     });
 
@@ -502,6 +503,8 @@
         open: false,
         scope: 'all',
         query: '',
+        /** Where the "!" is whose list Escape closed. */
+        bangDismissed: null,
         activeIndex: 0,
         keyboardRowId: null,
         results: [],
@@ -524,6 +527,7 @@
         playlistPromise: null,
         savedViewPromise: null,
         savedViewUnwatch: null,
+        activityUnwatch: null,
         savedViewLoading: false,
         savedViewReloadDue: false,
         projectPromise: null,
@@ -626,10 +630,47 @@
         });
     }
 
+    /** `features/search/bangs.ts` through the classic bridge; null without it. */
+    function bangCodec() {
+        const codec = root.prksSearchQueryCodec;
+        return codec && typeof codec.parseBangs === 'function' ? codec : null;
+    }
+
+    /** The bangs that a "!" at the end of the text can become. */
+    function openBangs() {
+        const codec = state.open && state.scope !== 'create' ? bangCodec() : null;
+        const found = codec && codec.bangChoices(state.query);
+        return found && found.start !== state.bangDismissed ? found : null;
+    }
+
+    function hasBang(rawQuery) {
+        const codec = bangCodec();
+        return !!codec && codec.parseBangs(String(rawQuery || '')).clauses.length > 0;
+    }
+
+    function bangRows(found) {
+        return found.choices.map(function (bang) {
+            return {
+                id: 'bang-' + bang.kind,
+                kind: 'bang',
+                bang: bang,
+                start: found.start,
+                label: bang.names.map(function (name) { return '!' + name; }).join(' '),
+                subtitle: T(bang.about),
+                icon: bang.icon,
+                section: 'bangs',
+            };
+        });
+    }
+
+    function completeBangRow(row) {
+        applyQuery(bangCodec().completeBang(state.query, state.query.length, row.start, row.bang).text);
+    }
+
     function searchCommands(rawQuery) {
         const trimmed = String(rawQuery || '').trim();
         if (!trimmed) return [];
-        return [
+        const rows = [
             {
                 id: 'search-all',
                 kind: 'search',
@@ -673,6 +714,102 @@
         ].filter(function (row) {
             return row.hash != null;
         });
+        // The other scopes search one field, so a bang means nothing in them.
+        return hasBang(trimmed) ? rows.slice(0, 1) : rows;
+    }
+
+    /** The pages of Settings and the actions of `frontend-app/src/palette/actions.ts`. */
+    function appActions() {
+        const list = typeof root.prksPaletteActions === 'function' ? root.prksPaletteActions() : [];
+        return list.map(function (action) {
+            return {
+                id: action.id,
+                kind: 'action',
+                label: action.label,
+                keywords: action.keywords,
+                icon: action.icon,
+                subtitle: action.unavailable || '',
+                unavailable: !!action.unavailable,
+                edits: !!action.edits,
+                section: 'actions',
+            };
+        });
+    }
+
+    function ownActivity() {
+        const own = root.prksActivity;
+        return own ? own.view() : { records: [], searches: [] };
+    }
+
+    /** Position in the list of what was opened last; a record that is not in it comes after all. */
+    function recentRanks(type) {
+        const ranks = Object.create(null);
+        ownActivity().records.forEach(function (record, index) {
+            if (record.type === type) ranks[record.id] = index;
+        });
+        return function (id) { return id in ranks ? ranks[id] : Infinity; };
+    }
+
+    /** Of neighbours with an equally good title, the one opened last comes first. */
+    function recentFirst(works, q) {
+        const rank = recentRanks('work');
+        const rows = works.map(function (work, index) {
+            return { work: work, index: index, score: scoreText(work.title, q), rank: rank(work.id), run: 0 };
+        });
+        for (let i = 1; i < rows.length; i++) rows[i].run = rows[i - 1].run + (rows[i].score === rows[i - 1].score ? 0 : 1);
+        return rows.sort(function (a, b) {
+            return a.run - b.run || (a.rank === b.rank ? a.index - b.index : a.rank - b.rank);
+        }).map(function (row) { return row.work; });
+    }
+
+    /** The last files and projects, without the page that is open where the user works. */
+    function continueRows() {
+        const pane = typeof root.prksGetFocusedTabContext === 'function' ? root.prksGetFocusedTabContext() : null;
+        const route = pane && pane.lastResolvedRoute;
+        const here = String((route && route.canonicalHash) || (root.location ? root.location.hash : '')).split('?')[0];
+        const out = [];
+        ownActivity().records.forEach(function (record) {
+            const project = record.type === 'project';
+            const hash = (project ? '#/projects/' : '#/works/') + encodeURIComponent(record.id);
+            if (out.length === MAX_CONTINUE || hash === here) return;
+            if (!project && typeof root.prksIsLivePendingWorkDeletion === 'function' &&
+                root.prksIsLivePendingWorkDeletion(record.id)) return;
+            const shown = !project && typeof prksEffectiveWorkSync === 'function'
+                ? prksEffectiveWorkSync({ id: record.id, title: record.title }) : record;
+            out.push({
+                id: 'continue-' + record.type + '-' + record.id,
+                kind: 'open',
+                entity: record.type,
+                entityId: record.id,
+                label: String(shown.title || T('palette.untitledPage')),
+                detail: root.prksI18n.joinFacts([
+                    project ? T('palette.project') : record.page ? T('palette.page', { page: record.page }) : '',
+                    root.prksI18n.format.relativeDay(record.at),
+                ]),
+                icon: project ? 'telescope' : 'file-text',
+                hash: hash,
+                section: 'continue',
+            });
+        });
+        return out;
+    }
+
+    function lastSearchRows() {
+        const codec = root.prksSearchQueryCodec;
+        if (!codec) return [];
+        return ownActivity().searches.slice(0, MAX_LAST_SEARCHES).map(function (entry) {
+            const search = entry.search;
+            const hash = codec.hashFromDefinition(search);
+            return {
+                id: 'last-search-' + encodeURIComponent(hash),
+                kind: 'search',
+                label: search.mode === 'all' ? search.q : codec.summaryText(search),
+                detail: T('palette.count', { count: entry.results }),
+                icon: 'clock',
+                hash: hash,
+                section: 'searches',
+            };
+        }).filter(function (row) { return row.hash && row.label; });
     }
 
     function filterCommands(query, opts) {
@@ -689,11 +826,12 @@
             }
             return out;
         }
+        if (scope !== 'create') pool = pool.concat(appActions());
         const ranked = [];
         for (let i = 0; i < pool.length; i++) {
             if (pool[i].available && !pool[i].available()) continue;
             const score = scoreCommand(pool[i], q);
-            if (score > 0) ranked.push({ cmd: pool[i], score: score, index: pool[i]._index });
+            if (score > 0) ranked.push({ cmd: pool[i], score: score, index: i });
         }
         ranked.sort(function (a, b) {
             if (b.score !== a.score) return b.score - a.score;
@@ -759,7 +897,7 @@
             ? prksEffectiveWorkRoles(w) : w;
         const work = typeof prksEffectiveWorkSync === 'function'
             ? prksEffectiveWorkSync(linked) : linked;
-        const author = String(work.linked_authors || work.primary_author ||
+        const author = String(root.prksWholeAuthors(work) || work.linked_authors || work.primary_author ||
             work.author_text || work.primary_editor || '').trim();
         let year = String(work.year || '').trim();
         if (!year && work.published_date) {
@@ -770,6 +908,7 @@
     }
 
     function entityRows(list, q, kind, labelFn, hashFn, icon, limit) {
+        const rank = recentRanks(kind);
         const ranked = [];
         for (let i = 0; i < list.length; i++) {
             const item = list[i];
@@ -779,13 +918,13 @@
             if (score <= 0) continue;
             const label = labels[0] || String(item.title || item.name || item.id);
             const exact = !root.prksKeyIs(normalizeQuery(label), q) ? 0 : root.prksSameSpelling(label, state.query) ? 2 : 1;
-            ranked.push({ item: item, label: label, exact: exact, score: score, index: i });
+            ranked.push({ item: item, label: label, exact: exact, score: score, rank: rank(item.id), index: i });
         }
         // The exact display name, as spelled in the query first, must survive the per-kind limit so it can lead the results.
         ranked.sort(function (a, b) {
             if (a.exact !== b.exact) return b.exact - a.exact;
             if (b.score !== a.score) return b.score - a.score;
-            return a.index - b.index;
+            return a.rank === b.rank ? a.index - b.index : a.rank - b.rank;
         });
         const out = [];
         const n = Math.min(limit, ranked.length);
@@ -1023,6 +1162,9 @@
     }
 
     const SECTION_KEYS = {
+        continue: 'palette.section.continue',
+        searches: 'palette.section.searches',
+        bangs: 'search.bang.list',
         goto: 'palette.section.goto',
         now: 'shell.nav.now',
         research: 'shell.nav.research',
@@ -1223,13 +1365,26 @@
 
     function offered(command) {
         const readOnly = typeof root.prksLibraryReadOnly === 'function' && root.prksLibraryReadOnly();
-        return !readOnly || (command.create !== true && !EDIT_COMMANDS.has(command.actionId || command.id));
+        return !readOnly || (command.create !== true && command.edits !== true && !EDIT_COMMANDS.has(command.actionId || command.id));
     }
 
     function assembleResults() {
         const qRaw = state.query;
+        const bangs = openBangs();
+        if (bangs) {
+            state.emptyCreate = false;
+            return bangRows(bangs);
+        }
+        // A bang limits files: no other record has such a field.
+        if (state.scope !== 'create' && hasBang(qRaw)) {
+            const files = state.works.concat(searchCommands(qRaw));
+            return state.navigationTarget === 'tile' ? files.filter(rowCanBeSecondary) : files;
+        }
         const q = normalizeQuery(qRaw);
-        const staticCmds = filterCommands(qRaw, { scope: state.scope }).filter(offered);
+        const staticCmds = filterCommands(qRaw, { scope: state.scope }).filter(offered).filter(function (c) {
+            // Enter in an empty Open in new tab must not start a new record.
+            return q || state.navigationTarget !== 'new-tab' || !c.create;
+        });
         const ctx = contextCommands().filter(offered).filter(function (c) { return !q || scoreCommand(c, q) > 0; });
         const search = state.scope === 'create' ? [] : searchCommands(qRaw);
         let entities = [];
@@ -1361,6 +1516,7 @@
         function take(list, remaining) {
             for (let i = 0; i < list.length && combined.length < remaining; i++) combined.push(list[i]);
         }
+        if (!q && state.scope !== 'create') combined.push(...continueRows(), ...lastSearchRows());
         take(staticCmds, budget);
         take(workspaceRows(q), budget);
         // A Work can match in its notes or credits. Promote exact display names
@@ -1410,6 +1566,9 @@
         if (Object.keys(state.failedSources).length) return T('palette.status.fetchFailed');
         if (state.emptyCreate) return T('palette.status.noCreate');
         if (state.worksLoading) return T('palette.status.searching');
+        const codec = state.scope !== 'create' && !openBangs() ? bangCodec() : null;
+        const hints = codec ? codec.bangHints(state.query, true) : [];
+        if (hints.length) return hints.join(' ');
         if (!rows.length && state.navigationTarget === 'tile') return splitPaletteEmptyMessage();
         return '';
     }
@@ -1428,6 +1587,16 @@
         return T('components.palette.placeholder');
     }
 
+    /** What the keys do with this row. */
+    function rowHints(row) {
+        const goes = row.kind === 'navigate' || row.kind === 'open' || row.kind === 'search';
+        return {
+            enter: row.unavailable ? '' : goes || row.kind === 'modal' || row.kind === 'workspace' ? 'open' : 'choose',
+            newTab: goes && state.navigationTarget !== 'new-tab',
+            split: goes && state.navigationTarget !== 'tile' && routeSupportsTile(row.hash),
+        };
+    }
+
     function displayRows(rows) {
         const out = [];
         let lastSection = '';
@@ -1444,6 +1613,10 @@
                 label: String(row.label || ''),
                 shortLabel: row.shortLabel || '',
                 subtitle: row.subtitle ? String(row.subtitle) : family,
+                detail: row.detail || '',
+                unavailable: !!row.unavailable,
+                clears: sec === 'searches' && sec !== lastSection,
+                hints: rowHints(row),
                 icon: row.icon ? String(row.icon) : 'search',
                 color: row.color || '',
                 section: sec,
@@ -1460,7 +1633,7 @@
         const open = !!state.open;
         const rows = open ? state.results : [];
         const showHints = open && state.scope !== 'create';
-        const orientation = showHints ? paletteOrientationText() : '';
+        const counted = open && !!state.query.trim() && !state.worksLoading;
         const activeDescendant = open && rows.length ? 'prks-palette-opt-' + state.activeIndex : '';
         return {
             open: open,
@@ -1474,8 +1647,9 @@
             activeDescendant: activeDescendant,
             rows: displayRows(rows),
             status: open ? statusText(rows) : '',
-            hints: showHints ? paletteHintsText(orientation) : '',
-            orientation: orientation,
+            count: counted ? T('palette.count', { count: rows.length }) : '',
+            hints: open && openBangs() ? T('search.bang.keys') : '',
+            orientation: showHints ? paletteOrientationText() : '',
             showHints: showHints,
             revision: state.viewRevision,
         };
@@ -1523,8 +1697,12 @@
     }
 
     function executeRow(row, execOpts) {
-        if (!row) return;
+        if (!row || row.unavailable) return;
         const kind = row.kind;
+        if (kind === 'bang') {
+            completeBangRow(row);
+            return;
+        }
         if (kind === 'navigate' || kind === 'search' || kind === 'open') {
             const hash = String(row.hash || '');
             if (!hash || hash.charAt(0) !== '#') return;
@@ -1566,6 +1744,11 @@
             if (!ALLOWED_MODALS[modalId]) return;
             closePalette({ restoreFocus: false });
             if (typeof root.openModal === 'function') root.openModal(modalId);
+            return;
+        }
+        if (kind === 'action') {
+            closePalette({ restoreFocus: true });
+            if (typeof root.prksRunPaletteAction === 'function') root.prksRunPaletteAction(row.id);
             return;
         }
         if (kind === 'workspace') {
@@ -1778,10 +1961,10 @@
                 if (error) throw new Error(error.message);
                 const list = Array.isArray(data) ? data : [];
                 const works = [];
-                const n = Math.min(MAX_WORKS, list.length);
+                const found = recentFirst(list.filter(function (w) { return w && w.id; }), q);
+                const n = Math.min(MAX_WORKS, found.length);
                 for (let i = 0; i < n; i++) {
-                    const w = list[i];
-                    if (!w || !w.id) continue;
+                    const w = found[i];
                     works.push({
                         id: 'open-work-' + w.id,
                         kind: 'open',
@@ -1823,13 +2006,35 @@
 
     function applyQuery(raw) {
         state.query = String(raw || '');
+        const codec = bangCodec();
+        const found = codec && codec.bangChoices(state.query);
+        if (!found || found.start !== state.bangDismissed) state.bangDismissed = null;
+        runQuery();
+    }
+
+    function runQuery() {
         state.keyboardRowId = null;
         state.queryGen += 1;
         const gen = state.queryGen;
         state.works = [];
+        clearDebounce();
+        if (openBangs()) {
+            state.worksLoading = false;
+            publish();
+            return;
+        }
         ensureCatalogs();
         publish();
         scheduleWorks(state.query, gen);
+    }
+
+    /** Escape closes the list of bangs first, and shows the results for the text as typed. */
+    function dismissBangs() {
+        const found = openBangs();
+        if (!found) return false;
+        state.bangDismissed = found.start;
+        runQuery();
+        return true;
     }
 
     function isMacPlatform() {
@@ -1840,10 +2045,6 @@
         } catch (_e) {
             return false;
         }
-    }
-
-    function paletteHintText() {
-        return T(isMacPlatform() ? 'palette.keysMac' : 'palette.keys');
     }
 
     function paletteOrientationText() {
@@ -1860,11 +2061,6 @@
         } catch (_e) {
             return '';
         }
-    }
-
-    function paletteHintsText(here) {
-        const keys = paletteHintText();
-        return here ? here + '   ·   ' + keys : keys;
     }
 
     function onPaletteKeydown(e) {
@@ -1891,6 +2087,11 @@
             setActive(state.results.length - 1);
             return;
         }
+        if (key === 'Tab' && !e.shiftKey && openBangs()) {
+            e.preventDefault();
+            executeActive();
+            return;
+        }
         if (key === 'Enter') {
             e.preventDefault();
             executeActive({
@@ -1903,7 +2104,7 @@
             if (confirmLayerOpen()) return;
             e.preventDefault();
             e.stopPropagation();
-            closePalette({ restoreFocus: true });
+            if (!dismissBangs()) closePalette({ restoreFocus: true });
         }
     }
 
@@ -1915,7 +2116,7 @@
                 e.preventDefault();
                 e.stopPropagation();
                 if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
-                closePalette({ restoreFocus: true });
+                if (!dismissBangs()) closePalette({ restoreFocus: true });
                 return;
             }
             if (isOpenShortcut(e)) {
@@ -1954,14 +2155,31 @@
                 ? options.splitPlacement
                 : null;
         state.query = '';
+        state.bangDismissed = null;
         state.keyboardRowId = null;
         state.activeIndex = 0;
         state.queryGen += 1;
         clearDebounce();
         clearCaches();
         watchRecordWrites();
+        watchActivity();
         publish();
         return true;
+    }
+
+    /** The copy of this browser shows at once; the list of the server takes its place when it comes. */
+    function watchActivity() {
+        const own = root.prksActivity;
+        if (!own || state.activityUnwatch) return;
+        state.activityUnwatch = own.subscribe(function () {
+            if (state.open && !state.query.trim()) publish();
+        });
+        void own.refresh();
+    }
+
+    function unwatchActivity() {
+        if (state.activityUnwatch) state.activityUnwatch();
+        state.activityUnwatch = null;
     }
 
     function closePalette(opts) {
@@ -1973,6 +2191,7 @@
         state.navigationTarget = 'current';
         state.splitPlacement = null;
         state.query = '';
+        state.bangDismissed = null;
         state.keyboardRowId = null;
         state.activeIndex = 0;
         state.prevFocus = null;
@@ -1980,6 +2199,7 @@
         clearDebounce();
         clearCaches();
         unwatchRecordWrites();
+        unwatchActivity();
         publish({ assemble: false });
         if (restore && prev && typeof prev.focus === 'function') {
             try {
@@ -2062,6 +2282,9 @@
         },
         prksCommandPaletteSetQuery: applyQuery,
         prksCommandPaletteExecuteActive: executeActive,
+        prksCommandPaletteClearSearches: function () {
+            if (root.prksActivity) root.prksActivity.clearSearches();
+        },
         prksCommandPaletteHandleKey: onPaletteKeydown,
         prksCommandPaletteHandleDocumentKey: onDocumentKeydown,
         prksInitCommandPalette: init,

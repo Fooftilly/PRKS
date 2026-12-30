@@ -10,6 +10,8 @@ export interface WorkPreview {
   page: string
   /** The workspace tab whose list shows the card. Open file uses it. */
   tabId?: string
+  /** The card, which can name the place that a search found. */
+  card: HTMLElement
 }
 
 /** The file whose larger thumbnail the preview dialog shows. */

@@ -85,6 +85,9 @@ ROWS: tuple[Row, ...] = (
     Row("works", READ, "GET", "/api/works/{work}"),
     Row("works", EDIT, "PATCH", "/api/works/{work}", {"title": "Renamed by the matrix"}),
     Row("pdfs", READ, "GET", "/api/assets/{asset}/content"),  # streams a managed file
+    Row("pdfs", READ, "GET", "/api/works/{work}/pdf-copy", allowed=(409,)),  # the matrix file is no readable PDF
+    Row("pdfs", READ, "GET", "/api/works/{work}/pdf-details"),
+    Row("pdfs", READ, "GET", "/api/works/{work}/pdf-original"),
     Row("thumbnails", READ, "GET", "/api/works/{work}/thumbnail", allowed=(404,)),  # no PDF page to render
     Row("research_graph", READ, "GET", "/api/research-graph"),
     Row("research_notes", EDIT, "PATCH", "/api/works/{work}", {"text_content": "A note from the matrix {unique}"},
@@ -102,8 +105,12 @@ ROWS: tuple[Row, ...] = (
     # A row of the caller alone: every member may write it.
     Row("reading_places", READ, "PUT", "/api/assets/{asset}/reading-place", {"user_id": "{caller}", "page": 3, "age_ms": 0},
         verify="place_kept"),
+    Row("activity", READ, "GET", "/api/activity"),
+    Row("activity", READ, "PUT", "/api/activity",
+        {"user_id": "{caller}", "opened": [{"type": "work", "id": "{work}", "age_ms": 0}]}, verify="opened_kept"),
     Row("works", READ, "GET", "/api/works/{work}/note-mentions"),
     Row("persons", READ, "GET", "/api/persons/{person}/note-mentions"),
+    Row("notes", READ, "GET", "/api/notes"),
     Row("passages", EDIT, "POST", "/api/passages",
         {"asset_id": "{asset}", "base_document_version": "{document}", "page_index_start": 0, "page_index_end": 0, "quote": "Matrix quote {unique}",
          "geometry": [{"page_index": 0, "rects": [[10, 10, 90, 20]]}], "capture_method": "pdf_text"}),
@@ -131,6 +138,7 @@ ROWS: tuple[Row, ...] = (
     Row("publishers", EDIT, "POST", "/api/publishers", {"name": "Matrix press {unique}"}),
     Row("processing", READ, "GET", "/api/processing-items"),
     Row("processing", READ, "GET", "/api/processing-items/{item}/pdf"),  # streams the uploaded object
+    Row("processing", READ, "GET", "/api/processing-items/{item}/thumbnail", allowed=(404,)),  # no PDF page to render
     # ``{ready}`` is a ready item uploaded just before each request, so every permitted caller imports one.
     Row("processing", EDIT, "POST", "/api/processing-items/import", {"item_ids": ["{ready}"]}, verify="imported"),
     Row("search", READ, "GET", "/api/search?q=matrix"),
@@ -165,8 +173,9 @@ ROWS: tuple[Row, ...] = (
 _NOT_FAMILIES = frozenset({"__init__", "setup", "session", "common", "health", "identity", "csp_reports"})
 # Families with no mutating route. A saved remote image is written only by a
 # read (``GET /api/remote-images`` fills it, as the portrait route does).
-# A reading place is a write that every member has the right to.
-_READ_ONLY = frozenset({"reading_places", "search", "remote_images", "deployment", "pdfs", "thumbnails", "research_graph"})
+# A reading place and the own activity are writes that every member has the right to.
+_READ_ONLY = frozenset({"activity", "reading_places", "search", "remote_images", "deployment", "pdfs", "thumbnails",
+                        "research_graph", "notes"})
 
 
 class AuthorizationMatrixTests(HttpAuthTestCase):
@@ -281,6 +290,9 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
 
     def verify_place_kept(self, body: dict[str, Any], res: Response) -> None:
         self.assertEqual(res.body["page"], body["page"])
+
+    def verify_opened_kept(self, body: dict[str, Any], res: Response) -> None:
+        self.assertEqual([row["id"] for row in res.body["records"]], [body["opened"][0]["id"]])
 
     def verify_imported(self, body: dict[str, Any], res: Response) -> None:
         (result,) = res.body["results"]

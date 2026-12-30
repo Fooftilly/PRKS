@@ -3,7 +3,8 @@
 ``/api/persons`` (GET the catalog with an ETag, POST create),
 ``/api/persons/:id`` (GET with its Works and groups; PATCH profile fields
 and, with ``group_ids``, the exact group set in the same transaction;
-DELETE one no role names), ``GET /api/persons/:id/profile-image`` (the cached portrait), and
+DELETE one no role names), ``GET /api/persons/:id/profile-image`` (the portrait),
+``PUT``/``DELETE /api/persons/:id/portrait`` (a picture of the user's own), and
 the Person merge (``POST /api/persons/:id/merge-preview``,
 ``POST /api/persons/:id/merge``).
 An ``image_url`` that is not a public https URL of at most 2048 bytes is ``400 Invalid
@@ -23,11 +24,12 @@ PostgreSQL module at import time (``tests/test_e2e_policy.py``).
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Optional
 from urllib.parse import unquote
 
 from backend.api.common import objects, revalidated, typed_body
-from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, body, error, ok, plain
+from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, Param, body, error, ok, plain
 from backend.api_contract.operation import revalidated as revalidated_read
 from backend.api_contract.organization import Created, Done
 from backend.api_contract.research import NoteMentions
@@ -41,18 +43,33 @@ from backend.api_contract.people import (
     PersonMergeRefusal,
     PersonMergeRequest,
     PersonPatch,
+    PersonPortraitStored,
+    PersonProfile,
 )
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.media.person_image import (
     PersonImageUrlError,
     fetch_and_prepare,
+    PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES,
+    PortraitImage,
     identify_cached_portrait_subtype,
     normalize_person_image_url,
+    transcode_bounded,
 )
 from backend.web.http import Request, Response, attachment, bytes_response, error_response, json_response
-from backend.web.routing import Outcome, route
+from backend.web.routing import Body, Cost, Outcome, route
+from backend.web.upload_body import (
+    IMAGE_MEDIA_TYPES,
+    TimedBody,
+    UploadHeadRefused,
+    UploadTimedOut,
+    body_refused,
+    image_content_length,
+)
 
 LOGGER = logging.getLogger("prks.server")
+
+_REVISION = re.compile(r"[0-9]{1,15}")
 
 
 def image_response(body: bytes, subtype: str, *, etag: Optional[str] = None) -> Response:
@@ -146,6 +163,103 @@ def profile_image(req: Request) -> Response:
 def _uncached(url: str) -> Optional[dict[str, Any]]:
     prepared = fetch_and_prepare(url)
     return None if prepared is None else {"body": prepared.body, "subtype": prepared.subtype}
+
+
+_PORTRAIT_REFUSALS = {
+    "length_required": (411, "PORTRAIT_LENGTH_REQUIRED", "Send the picture with Content-Length."),
+    "invalid_base": (400, "invalid_request", "Name the image_url revision as base_revision."),
+    "invalid_length": (400, "invalid_request", "Invalid Content-Length."),
+    "not_image_media": (415, "unsupported_media_type", "Send a JPEG, PNG, WebP or GIF picture."),
+    "too_large": (413, "PORTRAIT_TOO_LARGE", "The picture is larger than 8 MB."),
+    "incomplete": (400, "PORTRAIT_INCOMPLETE", "The picture ended before Content-Length bytes."),
+    "changed": (409, "REVISION_CONFLICT", "The portrait changed since that revision."),
+    "timeout": (408, "PORTRAIT_UPLOAD_TIMEOUT", "The picture stalled or was too slow. Send it again."),
+    "unreadable": (422, "PORTRAIT_UNREADABLE",
+                   "PRKS cannot use this picture. Use a JPEG, PNG, WebP or GIF without animation, of at most "
+                   "25 megapixels and 12,000 pixels on a side."),
+}
+
+
+class _PortraitRefused(Exception):
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _portrait_refusal(req: Request, reason: str) -> Response:
+    status, code, message = _PORTRAIT_REFUSALS[reason]
+    return json_response(req, status, {"error": message, "code": code})
+
+
+def _read_picture(req: Request, length: int) -> bytes:
+    timed = TimedBody(req.body, length)
+    parts: list[bytes] = []
+    left = length
+    while left:
+        part = timed.read(min(left, 64 * 1024))
+        if not part:
+            raise _PortraitRefused("incomplete")
+        parts.append(part)
+        left -= len(part)
+    return b"".join(parts)
+
+
+def _portrait_base(req: Request) -> Optional[int]:
+    """The ``base_revision`` query value, or None when it is missing or malformed."""
+    raw = req.query.get("base_revision", [])
+    return int(raw[0]) if len(raw) == 1 and _REVISION.fullmatch(raw[0]) else None
+
+
+def upload_portrait(req: Request) -> Response:
+    """``PUT /api/persons/{id}/portrait``: the body is the picture. Only its re-encoded copy is kept."""
+    from backend.domain.people import person_commands
+    from backend.domain.people.errors import PortraitChangedError
+
+    base = _portrait_base(req)
+    if base is None:
+        return _portrait_refusal(req, "invalid_base")
+    try:
+        length = image_content_length(req)
+    except UploadHeadRefused as refused:
+        return _portrait_refusal(req, refused.reason)
+    if length > PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES:
+        body_refused(req, "request_too_large")
+        return _portrait_refusal(req, "too_large")
+
+    def prepare() -> Optional[PortraitImage]:
+        done = transcode_bounded(_read_picture(req, length))
+        return None if done is None else PortraitImage(*done)
+
+    previous_timeout = req.body.gettimeout()
+    try:
+        person = person_commands.upload_portrait(*req.actor, objects(req), unquote(req.params["person_id"]), base, prepare)
+    except UploadTimedOut:
+        return _portrait_refusal(req, "timeout")
+    except _PortraitRefused as refused:
+        return _portrait_refusal(req, refused.reason)
+    except PortraitChangedError:
+        return _portrait_refusal(req, "changed")
+    except LookupError:
+        return json_response(req, 404, {"error": "Person not found"})
+    finally:
+        req.body.settimeout(previous_timeout)
+    return _portrait_refusal(req, "unreadable") if person is None else json_response(req, 200, person)
+
+
+def remove_portrait(req: Request) -> Response:
+    from backend.domain.people import person_commands
+    from backend.domain.people.errors import PortraitChangedError
+
+    base = _portrait_base(req)
+    if base is None:
+        return _portrait_refusal(req, "invalid_base")
+    try:
+        return json_response(req, 200, person_commands.remove_uploaded_portrait(
+            *req.actor, unquote(req.params["person_id"]), base))
+    except PortraitChangedError:
+        return _portrait_refusal(req, "changed")
+    except LookupError:
+        return json_response(req, 404, {"error": "Person not found"})
 
 
 def update(req: Request) -> Response:
@@ -269,6 +383,10 @@ def merge_into(req: Request) -> Response:
 
 
 _TAG = "persons"
+_PORTRAIT_BASE = Param("base_revision", schema={"type": "integer", "minimum": 0}, required=True, description=(
+    "The `image_url` revision the user saw (`field_revisions` of the Person); 0 for a Person just created."))
+_PORTRAIT_CHANGED = ("The portrait or `image_url` changed since `base_revision`, and nothing was written "
+                     "(REVISION_CONFLICT). A request that is already carried out answers 200.")
 
 
 ROUTES = (
@@ -316,8 +434,34 @@ ROUTES = (
         request=body(PersonMergeRequest),
         description="One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations "
                     "that name this Person are refused PERSON_MERGED.")),
+    route("PUT", "/api/persons/{person_id}/portrait", upload_portrait, Body.STREAM, outcome=Outcome.IDEMPOTENT,
+          cost=Cost.RENDER, contract=Operation(
+              "putPersonPortrait", "Make a picture the Person's portrait", _TAG,
+              {200: ok(PersonPortraitStored, "Stored: the profile, with an empty image_url."),
+               400: error("A bad base_revision or Content-Length, or a body shorter than it (PORTRAIT_INCOMPLETE)."),
+               404: error("No Person with that id."),
+               409: error(_PORTRAIT_CHANGED),
+               408: error("The body stalled or was too slow (PORTRAIT_UPLOAD_TIMEOUT)."),
+               411: error("No Content-Length (PORTRAIT_LENGTH_REQUIRED)."),
+               413: error("Larger than 8 MB (PORTRAIT_TOO_LARGE)."),
+               415: error("Not sent as a JPEG, PNG, WebP or GIF (unsupported_media_type)."),
+               422: error("Not a picture PRKS can use: another format, animated, more than 25 megapixels or more "
+                          "than 12,000 pixels on a side (PORTRAIT_UNREADABLE).")},
+              request=body(BINARY, media_type=IMAGE_MEDIA_TYPES[0],
+                           alternatives=tuple((name, BINARY) for name in IMAGE_MEDIA_TYPES[1:])),
+              params=(_PORTRAIT_BASE,
+                      Param("Content-Length", "header", {"type": "integer", "minimum": 1}, required=True)),
+              description="PRKS keeps a copy of at most 512 pixels, encoded again without metadata, and never the "
+                          "file it was sent. The copy replaces any earlier portrait and clears `image_url`.")),
+    route("DELETE", "/api/persons/{person_id}/portrait", remove_portrait, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "deletePersonPortrait", "Take an uploaded portrait away", _TAG,
+        {200: ok(PersonPortraitStored, "The profile. A portrait made from `image_url` stays."),
+         400: error("A bad base_revision."),
+         404: error("No Person with that id."),
+         409: error(_PORTRAIT_CHANGED)},
+        params=(_PORTRAIT_BASE,))),
     route("GET", "/api/persons/{person_id}/profile-image", profile_image, fetches=True, contract=Operation(
-        "getPersonProfileImage", "A Person's cached portrait, fetched on a miss", _TAG,
+        "getPersonProfileImage", "A Person's portrait; the one of image_url is fetched on a miss", _TAG,
         {200: ok(BINARY, "The portrait.", media_type=("image/webp", "image/jpeg"), headers=ATTACHMENT),
          404: plain("No such Person, no image_url, a miss from another sender, or the image could not "
                     "be fetched.")},

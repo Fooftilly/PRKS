@@ -77,6 +77,7 @@ from backend.domain.maintenance.staging import STAGING_PREFIX, drop_staging, sta
 from backend.domain.objects import jobs as object_jobs
 from backend.domain.objects import remote_images
 from backend.domain.page_labels import materialize as page_labels
+from backend.domain.processing import facts as processing_facts
 from backend.domain.search import rebuild
 from backend.runtime.log_safety import safe_error_type
 from backend.storage.objects import ObjectExists, StorageBackend, StorageKey, WriteSink
@@ -481,6 +482,7 @@ def _replace(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id
         object_jobs.enqueue_sweep(tx)
         remote_images.enqueue_prune_for_host(tx, library_id, epoch)
         page_labels.enqueue_for_host(tx, library_id, epoch, actor=actor)
+        processing_facts.enqueue_for_host(tx, library_id, epoch, actor=actor)
     finally:
         tx.close()
     conn.execute(_FORGET_STAGED_SQL, (run_id,))

@@ -652,7 +652,29 @@ async function personField() {
     }
 }
 
+/* The answer to a portrait upload has no revision and no operation: the list
+ * must have been read before the upload was sent. */
+async function portraitKeepsANewerRead() {
+    const answer = { id: 'P', image_url: '', portrait: 'mine' };
+    const seed = (cache, cacheStart) => cache.putList('people:index',
+        [{ id: 'P', image_url: 'https://example.org/new.png', portrait: 'theirs' }], '', undefined, { cacheStart, start: null, page: 0 });
+
+    const newer = setup();
+    await newer.cache.putList('people:index', [{ id: 'P', image_url: '', portrait: null }], '');
+    const sent = await newer.offline.readMark();
+    await seed(newer.cache, await newer.cache.readClock());
+    assert.equal(await newer.offline.reconcilePersonPortrait(answer, sent), true);
+    const kept = await newer.cache.getList('people:index');
+    assert(!kept || kept.value[0].portrait === 'theirs', 'an older answer never replaces a newer row');
+
+    const older = setup();
+    await seed(older.cache, await older.cache.readClock());
+    assert.equal(await older.offline.reconcilePersonPortrait(answer, await older.offline.readMark()), true);
+    assert.deepEqual((await older.cache.getList('people:index')).value, [answer], 'a list read before the upload is patched');
+}
+
 async function main() {
+    await portraitKeepsANewerRead();
     await folderField();
     await workFiling();
     await groupField();

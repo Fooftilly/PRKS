@@ -70,6 +70,8 @@
     const DOMAIN_PROJECTS = 'projects';
     const DOMAIN_RESEARCH_GRAPH_PROJECTS = 'research-graph-projects';
     const POSITIONS_LIST_KEY = 'positions:index';
+    const DOMAIN_NOTES = 'notes';
+    const NOTES_LIST_KEY = 'notes:index';
     const DOMAIN_ARGUMENTS = 'arguments';
     const ARGUMENTS_LIST_KEY = 'arguments:index';
     const DOMAIN_PEOPLE = 'people';
@@ -1947,7 +1949,8 @@
                         result.canonical_name || '';
                     links.push({
                         person_id: result.person_id, role_type: result.role_type,
-                        order_index: previous ? previous.order_index : null,
+                        order_index: Number.isSafeInteger(result.order_index) ? result.order_index
+                            : (previous ? previous.order_index : null),
                         canonical_name: canonical,
                         first_name: (previous || result).first_name || '',
                         last_name: (previous || result).last_name || '',
@@ -2720,8 +2723,7 @@
                     value = String(person[field] == null ? '' : person[field]);
                     ackRevision = revisions[field];
                 } else if (person && revisions) {
-                    const next = Object.assign({}, person, {
-                        [field]: value,
+                    const next = Object.assign({}, root.prksWithPersonField(person, field, value), {
                         field_revisions: Object.assign({}, revisions, { [field]: ackRevision }),
                     });
                     if (!await cachePatchedEntity('person', id, next, token, snapshot)) return false;
@@ -2732,7 +2734,7 @@
                         if (typeof root.prksIsPeopleIndexShape === 'function' &&
                             !root.prksIsPeopleIndexShape(rows)) return UNSTATED_PATCH;
                         if (!rows.some(row => row && row.id === id)) return null;
-                        return rows.map(row => (row && row.id === id ? Object.assign({}, row, { [field]: value }) : row));
+                        return rows.map(row => (row && row.id === id ? root.prksWithPersonField(row, field, value) : row));
                     })) return false;
                 /* A cached Group detail embeds WHOLE People index rows, so ANY
                  * profile field stales it -- this reconciler patches the People
@@ -2750,6 +2752,33 @@
                     markFoldersChanged();
                 }
                 return true;
+            }
+
+            /**
+             * A portrait the server stored or took away. The answer has no
+             * field revisions, and the change moved the one of `image_url`, so
+             * the detail is read again and only the list row is patched, over a
+             * list read before the change was sent.
+             * @param {{ readonly id: string, readonly image_url?: string | null, readonly portrait?: string | null }} person
+             * @param {PrksServerRead | null} [sent] prksOfflineReadMark() taken before the request
+             */
+            async function reconcilePersonPortrait(person, sent) {
+                if (!store || !await store.isAvailable()) return false;
+                const cached = await store.getList(PEOPLE_LIST_KEY).catch(function () { return null; });
+                if (cached && isRows(cached.value)) {
+                    const token = advanceDomainGeneration(DOMAIN_PEOPLE);
+                    const cutoff = sent ? sent.cacheStart : null;
+                    const before = isSafeInteger(cached.readClock) && isSafeInteger(cutoff) && cached.readClock < cutoff;
+                    const held = cached.value.find(row => row && row.id === person.id);
+                    const shown = !!held && held.image_url === person.image_url && held.portrait === person.portrait;
+                    const rows = cached.value.map(row => (row && row.id === person.id
+                        ? Object.assign({}, row, { image_url: person.image_url, portrait: person.portrait }) : row));
+                    if (held && !before && !shown) {
+                        if (!await dropUnprovenList(PEOPLE_LIST_KEY)) return false;
+                    } else if (!await cachePatchedList(PEOPLE_LIST_KEY, rows, DOMAIN_PEOPLE, token, cached)) return false;
+                }
+                markPersonGroupsChanged();
+                return dropStaleEntities([['person', person.id]]);
             }
 
             /**
@@ -3312,6 +3341,116 @@
                  * list may still have been built when it existed. */
                 markArgumentsChanged();
                 markResearchGraphCoreChanged();
+                return dropped;
+            }
+
+            /* ---- Notes --------------------------------------------------------- */
+
+            /** The records that a Note names list it by its title, with the text around each link. */
+            function markNoteBacklinksChanged() {
+                markConceptsChanged();
+                markArgumentsChanged();
+                markNoteMentionsChanged();
+            }
+
+            /** A saved text also makes the Concepts that it names. */
+            function markNoteTextChanged() {
+                markNoteBacklinksChanged();
+                markResearchGraphCoreChanged();
+            }
+
+            async function cachedNoteRows() {
+                const cached = await requireStore().getList(NOTES_LIST_KEY).catch(function () { return null; });
+                return cached && isRows(cached.value) ? observeList(cached.value, cached) : null;
+            }
+
+            /** `from` as for writeFolderRows.
+             * @param {unknown[]} rows
+             * @param {unknown} from
+             */
+            function writeNoteRows(rows, from) {
+                const token = advanceDomainGeneration(DOMAIN_NOTES);
+                return cacheListForDomain(NOTES_LIST_KEY, rows, DOMAIN_NOTES, token,
+                    reconcileCore.observedOrder(from), undefined, listBasis(from));
+            }
+
+            /** A Note the server has accepted. The answer carries no record: the
+             * operation states the whole Note.
+             * @param {PrksNoteAck} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcileCreatedNote(result, op) {
+                if (!store || !await store.isAvailable()) return false;
+                const fromOperation = root.prksNoteFromOperation;
+                const note = typeof fromOperation === 'function' ? fromOperation(op) : null;
+                if (!note || note.id !== result.note_id) return false;
+                let row = root.prksNoteSummary(note);
+                const detail = await planProjectRecord('note', note.id, op, function (held) {
+                    if (held) row = root.prksNoteSummary(/** @type {PrksRow} */ (held));
+                    return held || !result.changed ? { action: 'keep', value: null } : { action: 'write', value: note };
+                });
+                if (!detail.ok) return false;
+                if (!await placeCreatedRow(await cachedNoteRows(), row, result, op, NOTES_LIST_KEY, DOMAIN_NOTES,
+                    current => writeNoteRows(root.prksSortNotes(current.concat([row])), current))) return false;
+                if (result.changed && note.text) markNoteTextChanged();
+                return true;
+            }
+
+            /** The title or the text of a Note the server has applied.
+             * @param {PrksRevisioned<PrksNoteAck>} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcileNoteField(result, op) {
+                if (!store || !await store.isAvailable()) return false;
+                const id = result.note_id;
+                const change = typeof root.prksNoteChange === 'function' ? root.prksNoteChange(op) : null;
+                if (!change || id !== op.entity_id || !reconcileCore.isRevision(result.server_revision)) return false;
+                const ackRevision = result.server_revision;
+                const { field, value } = change;
+                let { row: patch } = change;
+                let shownRevision = ackRevision;
+                const revisionKey = field + '_revision';
+                const shown = field === 'title' ? 'title' : 'excerpt';
+                const detail = await planProjectRecord('note', id, op, function (held) {
+                    if (!held) return { action: 'keep', value: null };
+                    const note = /** @type {Record<string, unknown>} */ (held);
+                    if (!reconcileCore.isRevision(note[revisionKey])) return { action: 'drop', value: null };
+                    if (superseded(ackRevision, note[revisionKey])) {
+                        /* A list from before the operation takes the newer value too. */
+                        const newer = root.prksNoteSummary(note);
+                        patch = { [shown]: newer[shown], updated_at: String(newer.updated_at) };
+                        shownRevision = Number(note[revisionKey]);
+                        return { action: 'keep', value: null };
+                    }
+                    return { action: 'write', value: Object.assign({}, note,
+                        { [field]: value, [revisionKey]: ackRevision, updated_at: patch.updated_at }) };
+                });
+                if (!detail.ok) return false;
+                if (!await patchProvenList(NOTES_LIST_KEY, DOMAIN_NOTES, shownRevision, op,
+                    rows => rows.every(row => !row || row.id !== id || row[shown] === patch[shown]),
+                    rows => (rows.some(row => row && row.id === id)
+                        ? reconcileCore.observe(root.prksSortNotes(rows.map(row => (row && row.id === id
+                            ? Object.assign({}, row, patch) : row))), reconcileCore.observedOrder(rows))
+                        : null))) return false;
+                const advanced = isSafeInteger(op.base_revision) && ackRevision > op.base_revision;
+                if (result.changed || advanced) {
+                    if (field === 'text') markNoteTextChanged();
+                    else markNoteBacklinksChanged();
+                }
+                return true;
+            }
+
+            /** A Note the server has removed.
+             * @param {PrksNoteAck} result
+             */
+            async function reconcileDeletedNote(result) {
+                if (!store || !await store.isAvailable()) return false;
+                const id = result.note_id;
+                const rows = await cachedNoteRows();
+                if (rows && !await writeNoteRows(rows.filter(row => row && row.id !== id), rows)) return false;
+                const dropped = await dropStaleEntity('note', id);
+                markNoteTextChanged();
+                markProjectReferencesChanged();
                 return dropped;
             }
 
@@ -4351,9 +4490,13 @@
             /**
              * A Tag's new name or colour. The answer names the Works and
              * Folders whose cached copies show the old one.
+             *
+             * An alias change moves no field revision, so aliases that differ
+             * are taken only over a catalogue read before the change.
              * @param {PrksTagAck} result
+             * @param {PrksSyncOperation} op
              */
-            async function reconcileTagField(result) {
+            async function reconcileTagField(result, op) {
                 if (!store || !await store.isAvailable()) return false;
                 const id = result.tag_id;
                 const field = result.field;
@@ -4362,7 +4505,14 @@
                 const cached = await store.getList(TAGS_LIST_KEY).catch(function () { return null; });
                 if (cached) {
                     const token = advanceDomainGeneration(DOMAIN_TAGS);
-                    const next = (isRows(cached.value) ? cached.value : []).map(function (row) {
+                    const rows = isRows(cached.value) ? cached.value : [];
+                    const held = rows.find(row => row && row.id === id);
+                    if (field === 'name' && held && !sameTexts(held.aliases, tag.aliases) &&
+                        !reconcileCore.readBefore(readOrderOf(cached), operationOrderOf(op))) {
+                        if (!await dropUnprovenList(TAGS_LIST_KEY)) return false;
+                        return settleTagField(result);
+                    }
+                    const next = rows.map(function (row) {
                         const revisions = row && row.field_revisions && typeof row.field_revisions === 'object'
                             ? /** @type {Record<string, unknown>} */ (row.field_revisions) : {};
                         if (!row || row.id !== id || superseded(result.server_revision, revisions[field])) return row;
@@ -4373,6 +4523,18 @@
                     });
                     if (!await cachePatchedList(TAGS_LIST_KEY, next, DOMAIN_TAGS, token, cached)) return false;
                 }
+                return settleTagField(result);
+            }
+
+            /** @param {unknown} held @param {unknown} sent */
+            function sameTexts(held, sent) {
+                const left = Array.isArray(held) ? held : [];
+                const right = Array.isArray(sent) ? sent : [];
+                return left.length === right.length && left.every(text => right.includes(text));
+            }
+
+            /** @param {PrksTagAck} result */
+            async function settleTagField(result) {
                 const works = isList(result.affected_work_ids) ? result.affected_work_ids : [];
                 const folders = isList(result.affected_folder_ids) ? result.affected_folder_ids : [];
                 const dropped = await dropStaleEntities([
@@ -5623,6 +5785,11 @@
                 });
             }
 
+            /** The cached Notes: the list and each open Note. */
+            function markNotesChanged() {
+                return markDomainChanged(DOMAIN_NOTES, { entityKinds: ['note'], listKeys: [NOTES_LIST_KEY] });
+            }
+
             /** The cached "In Research Projects" answers: a link change names no record to drop one by. */
             function markProjectReferencesChanged() {
                 return markDomainChanged(DOMAIN_PROJECT_REFERENCES, { entityKinds: ['project-references'] });
@@ -5745,6 +5912,7 @@
                     void markDomainChanged(domain, { entityKinds: [...entityKinds], listKeys: [...listKeys] });
                 }
                 markPositionsChanged();
+                markNotesChanged();
                 markProjectReferencesChanged();
                 markProjectsChanged();
                 markTagsChanged();
@@ -5823,7 +5991,8 @@
             /* What the cached read models lose when the user discards a durable
              * operation. Total over the durable operation types: a type missing
              * here is refused, never guessed. A Research Project cache holds
-             * acknowledged values only, so a discarded intent leaves it current. */
+             * acknowledged values only, so a discarded intent leaves it current; so does
+             * the cache of the Notes, where a refused edit asks for the newer read. */
             /** @type {Readonly<Record<string, (op: PrksSyncOperation) => void>>} */
             const DISCARD_CONSEQUENCES = Object.freeze({
                 MARK_WORK_OPENED: entityOf('work'),
@@ -5880,6 +6049,9 @@
                 CREATE_PASSAGE: passage,
                 SET_PASSAGE_FIELDS: passage,
                 DELETE_PASSAGE: passage,
+                CREATE_NOTE: unchanged,
+                SET_NOTE_FIELD: entityOf('note'),
+                DELETE_NOTE: unchanged,
                 CREATE_PROJECT: unchanged,
                 SET_PROJECT_FIELDS: unchanged,
                 DELETE_PROJECT: unchanged,
@@ -5925,6 +6097,7 @@
                 markPlaylistsChanged,
                 markPlaylistsIndexChanged,
                 markPositionsChanged,
+                markNotesChanged,
                 markProjectGraphChanged,
                 markProjectReferencesChanged,
                 markProjectsChanged,
@@ -5950,6 +6123,9 @@
                 reconcileCreatedPlaylist,
                 reconcileCreatedPassage,
                 reconcileCreatedPosition,
+                reconcileCreatedNote,
+                reconcileNoteField,
+                reconcileDeletedNote,
                 reconcileDeletedPassage,
                 reconcilePassageFields,
                 reconcileCreatedTag,
@@ -5957,6 +6133,7 @@
                 reconcileDeletedArgument,
                 reconcileDeletedConcept,
                 reconcileDeletedFolder,
+                reconcilePersonPortrait,
                 reconcileDeletedPerson,
                 reconcileDeletedPersonGroup,
                 reconcileDeletedPlaylist,
@@ -6207,6 +6384,7 @@
             markPlaylistsChanged,
             markPlaylistsIndexChanged,
             markPositionsChanged,
+            markNotesChanged,
             markProjectReferencesChanged,
             markProjectsChanged,
             markRecentChanged,
@@ -6231,6 +6409,9 @@
         const reconcileCreatedPersonGroup = inAckUnit(scope => scope.reconcileCreatedPersonGroup);
         const reconcileCreatedPlaylist = inAckUnit(scope => scope.reconcileCreatedPlaylist);
         const reconcileCreatedPosition = inAckUnit(scope => scope.reconcileCreatedPosition);
+        const reconcileCreatedNote = inAckUnit(scope => scope.reconcileCreatedNote);
+        const reconcileNoteField = inAckUnit(scope => scope.reconcileNoteField);
+        const reconcileDeletedNote = inAckUnit(scope => scope.reconcileDeletedNote);
         const reconcileCreatedPassage = inAckUnit(scope => scope.reconcileCreatedPassage);
         const reconcilePassageFields = inAckUnit(scope => scope.reconcilePassageFields);
         const reconcileDeletedPassage = inAckUnit(scope => scope.reconcileDeletedPassage);
@@ -6239,6 +6420,7 @@
         const reconcileDeletedArgument = inAckUnit(scope => scope.reconcileDeletedArgument);
         const reconcileDeletedConcept = inAckUnit(scope => scope.reconcileDeletedConcept);
         const reconcileDeletedFolder = inAckUnit(scope => scope.reconcileDeletedFolder);
+        const reconcilePersonPortrait = inAckUnit(scope => scope.reconcilePersonPortrait);
         const reconcileDeletedPerson = inAckUnit(scope => scope.reconcileDeletedPerson);
         const reconcileDeletedPersonGroup = inAckUnit(scope => scope.reconcileDeletedPersonGroup);
         const reconcileDeletedPlaylist = inAckUnit(scope => scope.reconcileDeletedPlaylist);
@@ -6959,6 +7141,9 @@
             reconcileConceptIdentity,
             reconcileConceptParents,
             reconcileDeletedConcept,
+            reconcileCreatedNote,
+            reconcileNoteField,
+            reconcileDeletedNote,
             reconcileCreatedPosition,
             reconcilePositionField,
             reconcileCreatedPassage,
@@ -6989,6 +7174,7 @@
             resolveMergeAttempt,
             reconcileCreatedPerson,
             reconcilePersonField,
+            reconcilePersonPortrait,
             reconcileDeletedPerson,
             /** @param {PrksMergeRepair} result */
             reconcileMergedPerson: result => { announceMerge(result); return reconcileMergedPerson(result); },
@@ -7013,6 +7199,7 @@
             markDomainChanged: markDomainChanged,
             discardOperation: discardOperation,
             markConceptsChanged,
+            markNotesChanged,
             markPositionsChanged,
             markProjectReferencesChanged,
             markProjectsChanged,
@@ -7226,6 +7413,9 @@
         prksOfflineReconcileConceptIdentity: production.reconcileConceptIdentity,
         prksOfflineReconcileConceptParents: production.reconcileConceptParents,
         prksOfflineReconcileDeletedConcept: production.reconcileDeletedConcept,
+        prksOfflineReconcileCreatedNote: production.reconcileCreatedNote,
+        prksOfflineReconcileNoteField: production.reconcileNoteField,
+        prksOfflineReconcileDeletedNote: production.reconcileDeletedNote,
         prksOfflineReconcileCreatedPosition: production.reconcileCreatedPosition,
         prksOfflineReconcileCreatedPassage: production.reconcileCreatedPassage,
         prksOfflineReconcilePassageFields: production.reconcilePassageFields,
@@ -7254,6 +7444,7 @@
         prksOfflineHoldMerge: production.holdMerge,
         prksOfflineReconcileCreatedPerson: production.reconcileCreatedPerson,
         prksOfflineReconcilePersonField: production.reconcilePersonField,
+        prksOfflineReconcilePersonPortrait: production.reconcilePersonPortrait,
         prksOfflineReconcileDeletedPerson: production.reconcileDeletedPerson,
         prksOfflineReconcileMergedPerson: production.reconcileMergedPerson,
         prksOfflineReconcileCreatedPersonGroup: production.reconcileCreatedPersonGroup,
@@ -7268,6 +7459,7 @@
         prksOfflineDomainGeneration: prksOfflineDomainGeneration,
         prksOfflineIsDomainBlocked: prksOfflineIsDomainBlocked,
         prksOfflineMarkConceptsChanged: production.markConceptsChanged,
+        prksOfflineMarkNotesChanged: production.markNotesChanged,
         prksOfflineMarkPositionsChanged: production.markPositionsChanged,
         prksOfflineMarkProjectReferencesChanged: production.markProjectReferencesChanged,
         prksOfflineMarkProjectsChanged: production.markProjectsChanged,
@@ -7287,10 +7479,12 @@
         },
         PRKS_OFFLINE_DOMAIN_CONCEPTS: DOMAIN_CONCEPTS,
         PRKS_OFFLINE_CONCEPTS_LIST_KEY: CONCEPTS_LIST_KEY,
+        PRKS_OFFLINE_DOMAIN_NOTES: DOMAIN_NOTES,
         PRKS_OFFLINE_DOMAIN_POSITIONS: DOMAIN_POSITIONS,
         PRKS_OFFLINE_DOMAIN_PROJECT_REFERENCES: DOMAIN_PROJECT_REFERENCES,
         PRKS_OFFLINE_DOMAIN_PROJECTS: DOMAIN_PROJECTS,
         PRKS_OFFLINE_DOMAIN_RESEARCH_GRAPH_PROJECTS: DOMAIN_RESEARCH_GRAPH_PROJECTS,
+        PRKS_OFFLINE_NOTES_LIST_KEY: NOTES_LIST_KEY,
         PRKS_OFFLINE_POSITIONS_LIST_KEY: POSITIONS_LIST_KEY,
         PRKS_OFFLINE_DOMAIN_ARGUMENTS: DOMAIN_ARGUMENTS,
         PRKS_OFFLINE_ARGUMENTS_LIST_KEY: ARGUMENTS_LIST_KEY,

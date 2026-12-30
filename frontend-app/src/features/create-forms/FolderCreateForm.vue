@@ -240,7 +240,8 @@ function onSave(): void {
     revalidate: () => applyChrome(),
     owner: () => w.prksGetFocusedTabContext?.() ?? null,
     pendingAttach: () => attachWindow().__prksPendingWorkFolderAttach ?? null,
-    afterCreate: finishFolderCreate,
+    afterCreate: (id, owner, still, pending, title) =>
+      finishFolderCreate(id, owner, still, pending, title.trim() || untitledTitle.value),
   })
 }
 

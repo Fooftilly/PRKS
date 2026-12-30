@@ -19,7 +19,7 @@ ProjectState = Literal["active", "paused", "completed", "archived"]
 QuestionKind = Literal["question", "open_problem"]
 QuestionState = Literal["open", "partly_answered", "resolved", "deferred"]
 LinkRole = Literal["related", "supports", "contrary", "answer"]
-TargetType = Literal["work", "person", "concept", "position", "argument", "question", "passage"]
+TargetType = Literal["work", "person", "concept", "position", "argument", "question", "passage", "note"]
 
 _REVISION = "Advanced by every change of this record's own fields; an edit sends it back as `base_revision`."
 
@@ -264,7 +264,7 @@ class QuestionOrderRequest(BaseModel):
 class LinkTargetInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    type: str = Field(..., description="`work`, `person`, `concept`, `position`, `argument`, `question` or `passage`.")
+    type: str = Field(..., description="`work`, `person`, `concept`, `position`, `argument`, `question`, `passage` or `note`.")
     id: str
 
 

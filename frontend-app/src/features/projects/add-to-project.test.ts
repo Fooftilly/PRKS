@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resetPrksQueryClientForTests } from '../../query/client'
-import { addPassageToProject } from './add-passage'
+import { addPassageToProject, addWorkToProject } from './add-to-project'
 import { ProjectCatalogUnavailable, type ProjectRecords } from './records'
 import { NOW, detail, fakeServer, flush } from './test-support/page'
 import { fakeQueue } from './test-support/queue'
@@ -131,5 +131,26 @@ describe('Add to Project from the reader', () => {
     const answer = await addPassageToProject(CAPTURE, 'Prisms', records(async () => [summary('RP-1', 'Late style')]), () => shown)
     expect(answer).toBe('cancelled')
     expect(queue.rows).toHaveLength(0)
+  })
+})
+
+describe('Add to a project from the menu of a file', () => {
+  it('queues one link and says when the Project already has it', async () => {
+    const queue = fakeQueue()
+    const held = detail(4)
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: held }) })
+    window.prksOpenResearchPicker = vi.fn((options) => options.onPick('RP-1', 'project'))
+    const list = records(async () => [summary('RP-1', 'Late style')])
+    expect(await addWorkToProject({ id: 'W-7', title: 'Prisms' }, list)).toEqual({ project: 'Late style', held: false })
+    expect(queue.last('CREATE_PROJECT_LINK')).toMatchObject({
+      payload: { project_id: 'RP-1', question_id: null, role: 'related', target: { type: 'work', id: 'W-7' } },
+      local_context: { label: 'Prisms' },
+    })
+    expect(await addWorkToProject({ id: 'W-7', title: 'Prisms' }, list)).toEqual({ project: 'Late style', held: true })
+    expect(queue.rows).toHaveLength(1)
+    const opened = vi.fn()
+    window.prksOpenResearchPicker = opened
+    expect(await addWorkToProject({ id: 'W-7', title: 'Prisms' }, list, () => false)).toBe('cancelled')
+    expect(opened).not.toHaveBeenCalled()
   })
 })

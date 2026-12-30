@@ -232,6 +232,11 @@ class World:
                                                             "description": ""}))
         return position_id
 
+    def note(self) -> str:
+        note_id = generate("N")
+        self.acked(self.op("CREATE_NOTE", note_id, _note_payload()))
+        return note_id
+
     def argument_op(self, argument_id: Optional[str] = None, *, sources: Optional[list[Any]] = None,
                     targets: Optional[list[Any]] = None, name: Optional[str] = None) -> Envelope:
         return self.op("CREATE_ARGUMENT", argument_id or generate("A"), {
@@ -554,6 +559,10 @@ def _position_payload() -> dict[str, Any]:
     return {"name": unique("Position"), "description": ""}
 
 
+def _note_payload() -> dict[str, Any]:
+    return {"title": unique("Note"), "text": "Text."}
+
+
 def _field(operation: str, entity: Callable[[World], str], field: str, *, kind: str) -> Builder:
     """A field edit: ``change``, ``same`` (resends the stored value) or ``stale`` (a base already passed)."""
 
@@ -855,6 +864,7 @@ def _argument_lists(operation: str) -> tuple[Builder, Builder, Builder]:
 
 
 _SEARCH = "derived.work_search"
+_NOTES = "derived.free_notes"
 # Everything a Work owns goes with it.
 _WORK_ROWS = _tables("works", "manifestations", "assets", "work_notes", "folder_files", "playlist_items",
                      "roles", "work_tags", "annotations", "argument_sources", "jobs", _SEARCH,
@@ -987,6 +997,12 @@ CASES: tuple[Case, ...] = (
          _tables("positions"), frozenset({"position-field"})),
     Case("DELETE_POSITION", _delete("DELETE_POSITION", World.position), _delete_missing("DELETE_POSITION", "P"),
          _delete_position_in_use, _tables("positions"), frozenset({"position-field"})),
+    Case("CREATE_NOTE", _create("CREATE_NOTE", "N", _note_payload), _create_again("CREATE_NOTE", "N", _note_payload),
+         None, _tables("notes", _NOTES)),
+    Case("SET_NOTE_FIELD", *_fields("SET_NOTE_FIELD", World.note, "text"), _tables("notes", _NOTES),
+         frozenset({"note-field"})),
+    Case("DELETE_NOTE", _delete("DELETE_NOTE", World.note), _delete_missing("DELETE_NOTE", "N"), None,
+         _tables("notes", _NOTES), frozenset({"note-field"})),
     Case("CREATE_ARGUMENT", _create_argument, _create_argument_again, _create_argument_citing_missing,
          _tables("arguments", "argument_sources", "argument_target_positions", "argument_target_arguments")),
     Case("SET_ARGUMENT_FIELD", *_fields("SET_ARGUMENT_FIELD", World.argument, "main_text"),
@@ -1069,6 +1085,7 @@ REFUSALS: dict[str, tuple[int, str]] = {
     "DELETE_CONCEPT": (409, "CONCEPT_IN_USE"),
     "SET_POSITION_FIELD": (409, "REVISION_CONFLICT"),
     "DELETE_POSITION": (409, "POSITION_IN_USE"),
+    "SET_NOTE_FIELD": (409, "REVISION_CONFLICT"),
     "CREATE_ARGUMENT": (404, "WORK_NOT_FOUND"),
     "SET_ARGUMENT_FIELD": (409, "REVISION_CONFLICT"),
     "SET_ARGUMENT_SOURCES": (404, "WORK_NOT_FOUND"),

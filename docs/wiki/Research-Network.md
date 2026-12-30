@@ -51,7 +51,9 @@ question, as related, supporting, contrary or answering material. A Work link
 can name pages or a section.
 
 On a question, choose **Add an answer** to link a record directly as an answer.
-Use **Link record** for related material. Adding an answer leaves the question
+Use **Link record** for related material. In the window, choose one or more
+records and press the button that links them all, or press Enter in the search
+to link the first match at once. **Passages** lists the passages of a file. Adding an answer leaves the question
 state unchanged. Choose **Edit** beside the overview
 or a question to select its state, or beside a question link to change its role.
 Choose **Save** to keep the selection or **Cancel** to leave it unchanged.

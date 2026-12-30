@@ -739,7 +739,7 @@ class PersonGraphFocusTests(_BrowserE2E):
         page.wait_for_function("() => location.hash === '#/people'")
         page.locator(".prks-people-library .prks-list-header .prks-btn", has_text="New Person").click()
         page.locator("#person-modal:not(.hidden)").wait_for()
-        self.assertTrue(page.locator("#person-modal #person-lname").count() >= 1)
+        self.assertTrue(page.locator("#person-modal #person-name").count() >= 1)
 
     def test_person_view_in_graph_includes_people_and_focus(self):
         server, page, _collector = self._start_app()
@@ -965,7 +965,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
         }"""))
         page.locator(".prks-tile--secondary #prks-people-header-new").click()
         page.wait_for_selector("#person-modal:not(.hidden)", timeout=10000)
-        page.fill("#person-lname", "Secondary Created")
+        page.fill("#person-name", "Secondary Created")
         page.click("#save-person-btn")
         page.wait_for_function(
             """(tabId) => {
@@ -1118,6 +1118,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
             "#pd-link-iep": "https://example.com/a-iep",
             "#pd-links-other": "[A](https://example.com/a)",
         }
+        page.get_by_role("button", name="Use image URL…").click()
         for selector, value in values.items():
             page.locator(selector).fill(value)
         page.locator("#pd-group-chips .pd-group-chip", has_text="Group Alpha").locator(
@@ -4407,7 +4408,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
     def test_work_tags_enter_prefers_exact_name(self):
         _server, page, _collector = self._start_app(seed_fn=self._seed_similar_tags)
         _open_work_from_home(page, WORK_A_TITLE)
-        page.locator("#panel-content").get_by_role("button", name="Manage tags", exact=True).click()
+        page.locator("#panel-content").get_by_role("button", name="Add tag", exact=True).click()
         search = page.locator("#work-tag-search")
         search.fill("STRASSE")
         first = page.locator("#work-tag-search-results .result-item").first
@@ -4425,12 +4426,13 @@ class WorkDetailsPolishTests(_BrowserE2E):
         search.press("Enter")
         page.locator("#work-tags-list .work-tag-chip__link", has_text=re.compile("^Marsh$")).wait_for()
 
-    def test_manage_tags_add_remove_existing_tag_stays_active_until_done(self):
+    def test_the_tag_field_stays_open_until_add_tag_closes_it(self):
         _server, page, _collector = self._start_app(seed_fn=seed_ux_tour_library)
         _open_work_from_home(page, WORK_A_TITLE)
 
         gamma = TAG_NAMES[2]
-        page.locator("#panel-content button", has_text="Manage tags").click()
+        add = page.locator("#panel-content").get_by_role("button", name="Add tag", exact=True)
+        add.click()
         page.locator("#work-tag-search").wait_for()
         self.assertEqual(
             page.locator("#work-tags-list .work-tag-chip", has_text=gamma).count(),
@@ -4448,54 +4450,28 @@ class WorkDetailsPolishTests(_BrowserE2E):
         gamma_chip = page.locator("#work-tags-list .work-tag-chip").filter(has_text=gamma)
         gamma_chip.wait_for()
         page.locator("#work-tag-search").wait_for()
-        done = page.locator("#panel-content").get_by_role("button", name="Done", exact=True)
-        done.wait_for()
 
         gamma_chip.locator(".work-tag-remove").click()
         gamma_chip.wait_for(state="detached")
         page.locator("#work-tag-search").wait_for()
-        done = page.locator("#panel-content").get_by_role("button", name="Done", exact=True)
-        done.wait_for()
-        done.click()
+        add.click()
+        page.locator("#work-tag-search").wait_for(state="hidden")
 
-        self.assertEqual(page.locator("#work-tag-search").count(), 0)
-        page.locator("#panel-content button", has_text="Manage tags").wait_for()
-
-    def test_section_shortcuts_focus_the_control_they_open_and_done_returns(self):
+    def test_the_opened_tag_field_takes_the_focus_when_its_tags_are_read(self):
         _server, page, _collector = self._start_app()
         _open_work_from_home(page, WORK_A_TITLE)
-        panel = page.locator("#panel-content")
-        panel.locator(".card-title", has_text=WORK_A_TITLE).wait_for()
-        focused = "sel => { const el = document.activeElement; return !!el && el.matches(sel); }"
-
-        people = panel.get_by_role("button", name="Manage relationships", exact=True)
-        people.click()
-        page.wait_for_function(focused, arg="#panel-content .work-link-person-btn:enabled")
-        panel.get_by_role("button", name="Done", exact=True).click()
-        page.wait_for_function(focused, arg='#panel-content [data-work-focus="people"]')
-
-        tags = panel.get_by_role("button", name="Manage tags", exact=True)
-        tags.click()
-        page.wait_for_function(focused, arg="#work-tag-search:enabled")
-        panel.get_by_role("button", name="Done", exact=True).click()
-        page.wait_for_function(focused, arg='#panel-content [data-work-focus="tags"]')
-
-    def test_a_section_waits_for_its_control_through_a_repaint_of_the_details(self):
-        _server, page, _collector = self._start_app()
-        _open_work_from_home(page, WORK_A_TITLE)
-        people = page.locator("#panel-content").get_by_role("button", name="Manage relationships", exact=True)
-        people.wait_for()
+        add = page.locator("#panel-content").get_by_role("button", name="Add tag", exact=True)
+        add.wait_for()
         held = []
-        page.route("**/people-state", held.append)
-        people.click()
-        page.wait_for_function("() => document.activeElement.matches('#panel-content .doc-meta-card')")
+        page.route("**/tag-options", held.append)
+        add.click()
+        page.locator("#work-tag-search:disabled").wait_for()
         page.evaluate("() => { updatePanelContent('details'); }")
-        page.wait_for_function("() => document.activeElement.matches('#panel-content .doc-meta-card')")
-        page.locator("#panel-content .work-link-person-btn:disabled").wait_for()
-        page.unroute("**/people-state")
+        page.locator("#work-tag-search:disabled").wait_for()
+        page.unroute("**/tag-options")
         for route in held:
             route.continue_()
-        page.wait_for_function("() => document.activeElement.matches('#panel-content .work-link-person-btn:enabled')")
+        page.wait_for_function("() => document.activeElement.matches('#work-tag-search:enabled')")
 
     def test_metadata_draft_isolated_to_its_work_context(self):
         server, page, _collector = self._start_app()
@@ -4518,18 +4494,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
         self.assertEqual(page.locator(".right-panel-work-actions").count(), 0)
         self.assertGreaterEqual(page.locator("#panel-content", has_text="Status").count(), 1)
         self.assertGreaterEqual(page.locator("#panel-content", has_text="Document type").count(), 1)
-        self.assertEqual(page.locator(".work-linked-persons__unlink").count(), 0)
-
-        page.locator("#panel-content button", has_text="Manage relationships").click()
         page.locator("#panel-content .work-link-person-btn", has_text="Link person").wait_for()
-        page.locator("#panel-content .work-linked-persons__unlink").wait_for()
-        page.locator("#panel-content button", has_text="Done").first.click()
-        self.assertEqual(page.locator(".work-linked-persons__unlink").count(), 0)
-
-        page.locator("#panel-content button", has_text="Manage tags").click()
-        page.locator("#work-tag-search").wait_for()
-        page.locator("#panel-content button", has_text="Done").last.click()
-        self.assertEqual(page.locator("#work-tag-search").count(), 0)
 
         page.locator("#panel-content button", has_text="Edit metadata").click()
         page.locator("#meta-title").fill("Unsaved Work Title")
@@ -7930,6 +7895,7 @@ def _managed_pdf_annotations(page, work_id):
             {
                 "name": a.info.get("id", ""),
                 "content": a.info.get("content", ""),
+                "subject": a.info.get("subject", ""),
                 "author": a.info.get("title", ""),
                 "created": a.info.get("creationDate", ""),
                 "flags": a.flags,
@@ -13993,7 +13959,6 @@ class WorkspaceTilingTests(_BrowserE2E):
         )
 
         _open_details_drawer_if_tiled(page)
-        page.locator("#panel-content button", has_text="Manage relationships").click()
         page.locator("#panel-content .work-link-person-btn", has_text="Link person").click()
         page.wait_for_selector("#role-modal:not(.hidden)")
         page.wait_for_function(
@@ -14055,7 +14020,7 @@ class WorkspaceTilingTests(_BrowserE2E):
         self.assertIn(WORK_B_TITLE, after["html"])
         self.assertNotIn(WORK_A_TITLE, after["html"])
         self.assertGreater(
-            page.locator("#panel-content button", has_text="Manage relationships").count(), 0
+            page.locator("#panel-content .work-link-person-btn").count(), 0
         )
 
         page.evaluate("id => window.prksWorkspaceFocusTab(id)", arg=ids["mainTabId"])
@@ -14067,11 +14032,6 @@ class WorkspaceTilingTests(_BrowserE2E):
             "id => document.getElementById('panel-content').dataset.prksOwnerTabId === id",
             arg=ids["mainTabId"],
         )
-        # The relationship editor was opened on Main before the delayed
-        # link, and it can remain expanded when focus returns. Requiring its
-        # collapsed "Manage relationships" opener here is incorrect; that
-        # button is absent while the editor is already open. Assert the
-        # actual refreshed role within Main's owned panel instead.
         editor_role = page.locator("#panel-content .work-linked-persons__role", has_text="Editor")
         editor_role.wait_for()
         self.assertIn(PERSON_DISPLAY, editor_role.inner_text())
@@ -19589,12 +19549,12 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         def hold_create(route):
             req = route.request
             path = urlparse(req.url).path
-            if req.method == "POST" and path == "/api/processing-items":
+            if req.method == "POST" and path.endswith("/import"):
                 held.append(route)
                 return
             route.fallback()
 
-        page.route("**/api/processing-items", hold_create)
+        page.route("**/api/processing-items/*/import", hold_create)
         try:
             page.locator("#save-work-btn").click()
             page.wait_for_function("() => document.getElementById('save-work-btn').disabled === true")
@@ -19607,7 +19567,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         finally:
             _continue_held_routes(held)
             try:
-                page.unroute("**/api/processing-items", hold_create)
+                page.unroute("**/api/processing-items/*/import", hold_create)
             except Exception:
                 pass
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
@@ -20990,10 +20950,8 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         before = page.evaluate(count)
         page.evaluate("() => { window.openModal('person-modal'); }")
         page.locator("#person-modal:not(.hidden)").wait_for()
-        page.fill("#person-fname", last)
-        page.fill("#person-lname", first)
-        page.click("#save-person-btn")
-        page.locator("#prks-modal-confirm-ok", has_text=PERSON_DISPLAY).click()
+        page.fill("#person-name", last + " " + first)
+        page.locator(".person-matches__row", has_text=PERSON_DISPLAY).get_by_role("button").click()
         page.wait_for_url("**/#/people/" + server.ids["person"])
         page.locator(".prks-tile--main .prks-page-title", has_text=PERSON_DISPLAY).wait_for()
         self.assertTrue(page.locator("#person-modal").is_hidden())
@@ -21213,12 +21171,15 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
         self.assertEqual(response.status, 200)
         self.assertEqual(response.headers.get("cache-control"), "no-store")
         self.assertEqual(info.value.status, 200)
-        page.locator("#prks-api-docs h3.opblock-tag", has_text="annotations").wait_for()
+        # The page draws only the sections in view.
+        page.locator("#prks-api-docs h3.opblock-tag").first.wait_for()
         self.assertEqual(page.title(), "PRKS API reference")
         # Try it out is offered on reads only: a mutation needs the Library epoch header.
         read = page.locator("#prks-api-docs .opblock-get").first
         read.locator(".opblock-summary").click()
         read.locator(".try-out__btn").wait_for()
+        # The page renders only the operations near the view, and an open one pushes the next out of it.
+        read.locator(".opblock-summary").click()
         write = page.locator("#prks-api-docs .opblock-post").first
         write.locator(".opblock-summary").click()
         write.locator(".opblock-section-header").first.wait_for()
