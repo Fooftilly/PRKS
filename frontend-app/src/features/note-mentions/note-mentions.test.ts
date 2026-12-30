@@ -1,3 +1,4 @@
+import '../../../../frontend/js/note-state.js'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NoteMentions } from '../../api/generated/openapi'
@@ -162,8 +163,9 @@ describe('Mentioned in notes', () => {
 
   it('lists the Notes that belong to no file beside the notes of files', async () => {
     answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))],
-      notes: [{ note_id: 'N-1', title: '', occurrences: [occurrence('See [[X]]', '[[X]]')] }] })
+      notes: [{ note_id: 'N-1', title: '', excerpt: '# Tides\nSee [[X]]', occurrences: [occurrence('See [[X]]', '[[X]]')] }] })
     const links = (await section()).findAll('a')
+    expect(links.map((link) => link.text()).join()).toContain('Tides')
     expect(links.map((link) => link.attributes('href')).sort()).toEqual(['#/notes/N-1', '#/works/W-2'])
   })
 

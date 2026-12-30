@@ -8,6 +8,7 @@ import { newDomId } from '../../components/dom-id'
 import { t } from '../../i18n'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
+import { noteName } from '../notes/view'
 import { writtenHref, type NotePlace } from './jump'
 import { onNoteMentionsChanged, readNoteMentions, type MentionedType } from './records'
 import { snippetParts } from './snippet'
@@ -70,7 +71,7 @@ const PAGES = { work: 'works', person: 'people', note: 'notes' } as const
 const href = computed(() => `#/${PAGES[props.type]}/${encodeURIComponent(props.id)}`)
 // The query keeps its last rows after a failed read, and they can be out of date.
 const mentions = computed(() => (query.isError.value || !query.data.value ? [] : [
-  ...query.data.value.notes.map((row) => ({ ...row, id: row.note_id, page: 'notes', title: row.title || t('notes.untitled') })),
+  ...query.data.value.notes.map((row) => ({ ...row, id: row.note_id, page: 'notes', title: noteName(row) })),
   ...query.data.value.mentions.map((row) => ({ ...row, id: row.work_id, page: 'works', title: row.title || row.work_id })),
 ]))
 const notes = computed(() => (all.value ? mentions.value : mentions.value.slice(0, FIRST)).map((note) => {

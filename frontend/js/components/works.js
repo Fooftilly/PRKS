@@ -315,7 +315,7 @@ async function prksPaintResearchNotesQueue(ctx, notes, generation) {
     const noteText = window.prksNoteSave.noteText;
     const shown = noteText(notes.editor.value());
     if (rows.length) {
-        const waiting = rows[rows.length - 1].payload.text;
+        const waiting = prksNoteBodyOf(rows[rows.length - 1]);
         if (noteText(waiting) !== shown) return;
         prksRememberQueuedResearchNote(ctx, notes.workId, waiting);
         prksSetResearchNotesStatus(statusEl, prksUnsentStatus(rows));

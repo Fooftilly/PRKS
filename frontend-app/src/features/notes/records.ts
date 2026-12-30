@@ -160,6 +160,7 @@ export function watchNotes(client: QueryClient = prksQueryClient()): void {
   void refreshNoteOperations()
 }
 
+const effectiveFields = (note: NoteRecord) => window.prksEffectiveNoteFields?.(note, operations.value) ?? note
 const effective = (rows: readonly NoteRow[]) => window.prksEffectiveNotes?.(rows, operations.value) ?? [...rows]
 
 export interface NoteRecords {
@@ -297,7 +298,12 @@ export function useNoteDetail(noteId: MaybeRefOrGetter<string>, client: QueryCli
   const query = useQuery({
     queryKey: computed(() => prksQueryKeys.notes.detail(toValue(noteId))),
     enabled: computed(() => !unsent.value),
-    queryFn: async ({ signal }) => (await readDetail(toValue(noteId), signal)).note,
+    queryFn: async ({ signal }) => {
+      const id = toValue(noteId)
+      const { note: read } = await readDetail(id, signal)
+      const held = client.getQueryData<NoteRecord | null>(prksQueryKeys.notes.detail(id))
+      return read && held ? newestNote(held, read) : read
+    },
     // The route read the same Note just before the page.
     staleTime: 2_000,
   }, client)
@@ -306,11 +312,8 @@ export function useNoteDetail(noteId: MaybeRefOrGetter<string>, client: QueryCli
     if (window.prksNoteIsGone?.(operations.value, id)) return null
     return query.data.value ?? unsent.value ?? query.data.value
   })
-  const title = computed(() => {
-    const held = note.value
-    return held ? window.prksEffectiveNoteTitle?.(held, operations.value) ?? held.title : ''
-  })
-  return { note, title }
+  const shown = computed(() => (note.value ? effectiveFields(note.value) : { title: '', text: '' }))
+  return { note, title: computed(() => shown.value.title), text: computed(() => shown.value.text) }
 }
 
 /** Reads one Note for its page; null when there is none. */
@@ -334,9 +337,9 @@ export async function readNoteForPage(
     return null
   }
   if (stored) client.setQueryData(key, stored)
-  const title = window.prksEffectiveNoteTitle?.(note, pending) ?? note.title
+  const shown = effectiveFields(note)
   return {
     note, source: read.source, pendingCreate: !stored,
-    name: window.prksNoteName?.({ title, text: note.text }) ?? title,
+    name: window.prksNoteName?.(shown) ?? shown.title,
   }
 }

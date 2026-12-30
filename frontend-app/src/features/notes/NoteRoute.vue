@@ -8,6 +8,8 @@ import { newDomId } from '../../components/dom-id'
 import { useConnected } from '../../components/use-connected'
 import { t, type PlainMessageKey } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
+import { useCopyFeedback } from '../copy-feedback'
+import { lockNotes } from '../library-role/notes-reading'
 import { readOnly } from '../library-role/role'
 import NoteMentionsSection from '../note-mentions/NoteMentionsSection.vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
@@ -28,12 +30,14 @@ const props = defineProps<{
   intents: NoteIntents
 }>()
 
-const { note, title } = useNoteDetail(toRef(props, 'noteId'))
+const { note, title, text } = useNoteDetail(toRef(props, 'noteId'))
 const { shown, error, type, finish } = useNoteTitle(note, title)
 const { actionBusy, withBusy } = usePendingAction()
 const connected = useConnected(() => undefined)
 const gone = computed(() => props.found && note.value === null)
-const name = computed(() => noteName({ title: shown.value, text: note.value?.text }))
+watch([gone, props.editor], ([now]) => { if (props.editor.value) lockNotes(props.owner, now) }, { immediate: true })
+const { copyText, result: copied } = useCopyFeedback()
+const name = computed(() => noteName({ title: shown.value, text: text.value }))
 
 watch(name, (now, before) => {
   if (props.found && note.value && now !== before) window.prksRetitleRecordRoute?.(noteHref(props.noteId), now, false)
@@ -110,9 +114,15 @@ function remove(): void {
           @click="remove"
         />
       </div>
-      <PrksInlineMessage v-if="gone" tone="error" status>{{ t('notes.detail.gone') }}</PrksInlineMessage>
+      <PrksInlineMessage v-if="gone" tone="error" status>
+        {{ t('notes.detail.gone') }}
+        <PrksButton v-if="editor.value" size="sm" @click="copyText('note', editor.value.value())">
+          {{ copied ? t(copied.ok ? 'common.status.copied' : 'common.status.copyFailed') : t('libraryRole.notes.copy') }}
+        </PrksButton>
+      </PrksInlineMessage>
       <PrksInlineMessage v-if="error" tone="error" status>{{ t('notes.detail.titleFailed', { reason: error }) }}</PrksInlineMessage>
-      <div ref="textEl" class="document-view document-view--work note-text">
+      <!-- The mark hides the tools that write. -->
+      <div ref="textEl" :data-prks-read-only="gone ? '' : undefined" class="document-view document-view--work note-text">
         <div class="work-main-column">
           <div class="work-workspace work-workspace--note">
             <div data-prks-role="work-research-notes-anchor"></div>

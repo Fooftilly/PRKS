@@ -145,10 +145,11 @@
         return root.prksI18n.t('notes.untitled');
     }
 
-    /** The title to show for a Note, with an unsent one. */
-    function effectiveNoteTitle(note, operations) {
-        const title = pendingChanges(operations, note.id).filter(change => change.field === 'title').pop();
-        return title ? title.value : note.title;
+    /** The title and the text to show for a Note, with the unsent ones. */
+    function effectiveNoteFields(note, operations) {
+        const shown = { title: note.title, text: note.text };
+        pendingChanges(operations, note.id).forEach(change => { shown[change.field] = change.value; });
+        return shown;
     }
 
     function isNoteShape(value, noteId) {
@@ -243,7 +244,7 @@
         prksPlainNoteText: plainText,
         prksSortNotes: sortNotes,
         prksEffectiveNotes: effectiveNotes,
-        prksEffectiveNoteTitle: effectiveNoteTitle,
+        prksEffectiveNoteFields: effectiveNoteFields,
         prksAcknowledgedNote: acknowledgedNote,
         prksNoteIsGone: noteIsGone,
         prksIsNoteShape: isNoteShape,

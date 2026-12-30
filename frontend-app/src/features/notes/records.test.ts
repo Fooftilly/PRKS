@@ -198,3 +198,26 @@ it('asks the server for the words of the whole text after a pause, and holds onl
   await nextTick()
   expect(found.value).toBeNull()
 })
+
+it('calls a Note without a title by the text that this device still sends', async () => {
+  entity.mockResolvedValue({ source: 'server', value: stored({ title: '', text: 'Old start' }) })
+  queue = [{ ...op('SET_NOTE_FIELD', ID, { field: 'text', value: 'New start' }), base_revision: 1 }]
+  await refreshNoteOperations()
+  expect(await readNoteForPage(ID, undefined, client)).toMatchObject({ name: 'New start', note: { text: 'Old start', text_revision: 1 } })
+  const { text } = scope.run(() => useNoteDetail(ID, client))!
+  await settle()
+  expect(text.value).toBe('New start')
+})
+
+it('keeps a newer title when an older read of the open Note ends later', async () => {
+  let answer: (value: unknown) => void = () => {}
+  entity.mockReturnValue(new Promise((done) => { answer = done }))
+  client.setQueryData(['notes', 'detail', ID], stored(), { updatedAt: 1 })
+  const { note } = scope.run(() => useNoteDetail(ID, client))!
+  await settle()
+  expect(entity).toHaveBeenCalledOnce()
+  takeServerNote(ID, stored({ title: 'Winds', title_revision: 2 }), client)
+  answer({ source: 'server', value: stored() })
+  await settle()
+  expect(note.value).toMatchObject({ title: 'Winds', title_revision: 2 })
+})

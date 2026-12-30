@@ -26354,6 +26354,11 @@
             "title": "Title",
             "type": "string"
           },
+          "excerpt": {
+            "description": "The start of the text, as written.",
+            "title": "Excerpt",
+            "type": "string"
+          },
           "occurrences": {
             "items": {
               "$ref": "#/components/schemas/MentionOccurrence"
@@ -26365,6 +26370,7 @@
         "required": [
           "note_id",
           "title",
+          "excerpt",
           "occurrences"
         ],
         "type": "object"

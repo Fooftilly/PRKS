@@ -372,7 +372,7 @@ const PRKS_WORKSPACE_RECORD_ROUTES = {
         param: 'noteId', path: '/api/notes/', create: 'CREATE_NOTE', kind: 'note',
         effective: (rows, ops, id) => {
             const note = prksNoteIsGone(ops, id) ? null : prksAcknowledgedNote(rows[0] || null, ops, id);
-            return note ? [{ id, title: prksNoteName(Object.assign({}, note, { title: prksEffectiveNoteTitle(note, ops) })) }] : [];
+            return note ? [{ id, title: prksNoteName(prksEffectiveNoteFields(note, ops)) }] : [];
         },
         read: id => ({ domain: PRKS_OFFLINE_DOMAIN_NOTES, validate: value => prksIsNoteShape(value, id) }),
     },

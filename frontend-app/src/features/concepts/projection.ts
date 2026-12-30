@@ -1,4 +1,4 @@
-import { t } from '../../i18n'
+import { noteName } from '../notes/view'
 import type {
   ConceptChildRef,
   ConceptDetail,
@@ -65,6 +65,7 @@ function asMentions(value: unknown, page: 'works' | 'notes'): ConceptMention[] {
         work_id?: unknown
         note_id?: unknown
         title?: unknown
+        excerpt?: unknown
         occurrences?: unknown
       }
       const id = asString(page === 'notes' ? row.note_id : row.work_id).trim()
@@ -84,7 +85,7 @@ function asMentions(value: unknown, page: 'works' | 'notes'): ConceptMention[] {
       const mention: ConceptMention = {
         id,
         href: `#/${page}/${encodeURIComponent(id)}`,
-        title: asString(row.title) || (page === 'notes' ? t('notes.untitled') : id),
+        title: page === 'notes' ? noteName({ title: asString(row.title), excerpt: asString(row.excerpt) }) : asString(row.title) || id,
         occurrences,
       }
       return mention

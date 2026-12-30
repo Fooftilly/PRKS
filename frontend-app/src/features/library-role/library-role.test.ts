@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import HeldChangesDialog from './HeldChangesDialog.vue'
 import LibraryRoleStatus from './LibraryRoleStatus.vue'
-import { applyNotesRole } from './notes-reading'
+import { applyNotesRole, lockNotes } from './notes-reading'
 
 const NOTE = { op_id: 'op-1', held_for: 'role', operation: 'SET_WORK_PRIVATE_NOTE', payload: { text: 'Mine' } }
 const RESTORED = { op_id: 'op-2', operation: 'SET_WORK_PRIVATE_NOTE' }
@@ -332,6 +332,19 @@ describe('Research Notes of a Reader', () => {
     expect(notice()).toBeNull()
     window.prksLibraryReadOnly = () => false
     applyNotesRole(at.pane)
+    expect(at.preview()).toBe(false)
+    expect(at.setOption).toHaveBeenLastCalledWith('readOnly', false)
+  })
+
+  it('stays closed for the text of a deleted record, whatever the role', () => {
+    const at = notes({ drafting: true })
+    window.prksLibraryReadOnly = () => false
+    lockNotes(at.pane, true)
+    expect(at.preview()).toBe(true)
+    applyNotesRole(at.pane)
+    expect(at.setOption).toHaveBeenLastCalledWith('readOnly', true)
+    expect(notice()).toBeNull()
+    lockNotes(at.pane, false)
     expect(at.preview()).toBe(false)
     expect(at.setOption).toHaveBeenLastCalledWith('readOnly', false)
   })

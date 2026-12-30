@@ -140,6 +140,7 @@ class NoteMentionTests(NoteTestCase):
         self.assertEqual(self.linking("persons", marx), [("Compare", 2)])
         self.assertEqual(self.linking("notes", plan), [("Compare", 1)])
         (shown,) = self.ok("GET", f"/api/persons/{marx}/note-mentions")["notes"]
+        self.assertEqual(shown["excerpt"], text)
         first = shown["occurrences"][0]
         self.assertEqual((shown["note_id"], text[first["start"]:first["end"]]), (compare, f"[[person:{marx}]]"))
         self.assertTrue(first["snippet"][first["snippet_start"]:].startswith("[[person:"))
