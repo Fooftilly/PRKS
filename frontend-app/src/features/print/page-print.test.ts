@@ -62,6 +62,18 @@ describe('registerPagePrint', () => {
     expect(printing()).toBeUndefined()
   })
 
+  it('gives paper the whole text of a Note under its name', () => {
+    root.innerHTML = '<div data-prks-note-page><h1>Plan</h1></div>'
+    notes = '<p>All of it</p>'
+    vi.stubGlobal('prksGetFocusedTabContext', () => ({
+      root, getEntity: (kind: string) => (kind === 'note' ? { updated_at: '2020-02-01 10:00:00' } : null),
+    }))
+    window.dispatchEvent(new Event('beforeprint'))
+    expect(root.querySelector('.work-print h1')?.textContent).toBe('Plan')
+    expect(root.querySelector('.work-print p')?.textContent).toContain('2020')
+    expect(root.querySelector('.work-print .research-md')?.innerHTML).toBe('<p>All of it</p>')
+  })
+
   it('prints the title and the people that still wait to be sent', () => {
     vi.stubGlobal('prksEffectiveWorkSync', (work: object) => ({ ...work, title: 'A title saved offline' }))
     vi.stubGlobal('prksEffectiveWorkDetailRoles', (work: object) => ({ ...work, roles: [] }))

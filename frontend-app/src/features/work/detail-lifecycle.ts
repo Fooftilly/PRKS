@@ -11,12 +11,16 @@ import { t } from '../../i18n'
 import { editIfAsked } from '../add-by-identifier/edit-next'
 import { describeWorkDetail } from './detail-model'
 import type { WorkMainSurfaceModel } from './main-surface'
-import {
-  failWorkResearchNotes,
-  presentWorkResearchNotes,
-  readyWorkResearchNotes,
-} from './research-note-session'
+import { startNotesEditor, type NotesEditorOwner } from './notes-editor'
+import { presentWorkResearchNotes } from './research-note-session'
 import { workVideoSourceFromWork } from './video-embed'
+
+type Classic = (...args: unknown[]) => unknown
+
+function classic(name: string): Classic | null {
+  const fn = (globalThis as Record<string, unknown>)[name]
+  return typeof fn === 'function' ? (fn as Classic) : null
+}
 
 export interface WorkDetailMountRequest {
   generation?: number
@@ -25,31 +29,13 @@ export interface WorkDetailMountRequest {
   workId?: string
 }
 
-type Classic = (...args: unknown[]) => unknown
-
-interface WorkDetailMountOwner {
-  tabId?: unknown
-  destroyed?: boolean
+interface WorkDetailMountOwner extends NotesEditorOwner {
   ui?: { rightPanelTab?: string } | null
-  root?: ParentNode | null
   generation?: number
   isCurrent?: (generation: number) => boolean
-  getEntity?: (type: string) => { id?: unknown } | null
-  registerCleanup?: (fn: () => void) => void
-  domId?: (name: string) => string
   setEntity?: (type: string, value: Record<string, unknown> | null) => void
   resourceTicket?: (generation?: number) => unknown
   query?: (selector: string) => Element | null
-  setResource?: (name: string, value: unknown) => unknown
-  setTimer?: (name: string, timerId: ReturnType<typeof setTimeout>) => unknown
-  clearTimer?: (name: string) => void
-  timers?: { get: (name: string) => unknown }
-  getResource?: (name: string) => unknown
-}
-
-function classic(name: string): Classic | null {
-  const fn = (globalThis as Record<string, unknown>)[name]
-  return typeof fn === 'function' ? (fn as Classic) : null
 }
 
 async function loadViewerModule(url: string): Promise<Record<string, unknown>> {
@@ -229,113 +215,15 @@ export async function mountWorkDetail(
     if (current.file_path && typeof initPdf === 'function' && isCurrent()) {
       initPdf(ctx, current)
     }
-    const notesText = () =>
-      String(classic('prksResearchNotesTextForWork')?.(current.id, current.text_content, ctx) || '')
-    const openNotes = async () => {
-      const fetchWorks = classic('fetchWorks')
-      try {
-        const works = fetchWorks ? await fetchWorks({ signal: routeSignal } as never) : []
-        if (!isCurrent()) return
-        const workMap = classic('prksBuildWikiWorkMap')
-        const wikiList = classic('prksBuildWikiAutocompleteWorkList')
-        if (ctx.setResource && workMap && wikiList) {
-          ctx.setResource('wikiWorkMap', workMap(works as never))
-          ctx.setResource('wikiWorkList', wikiList(works as never))
-        }
-      } catch {
-        if (!isCurrent()) return
-        if (ctx.setResource) ctx.setResource('wikiWorkList', [])
-      }
-      const fetchPeople = classic('prksOfflinePeopleFetch')
-      try {
-        const read = fetchPeople
-          ? await fetchPeople(routeSignal as never, { preferCacheWhenOffline: true } as never) as { value?: unknown } | null
-          : null
-        if (!isCurrent()) return
-        const persons = Array.isArray(read?.value) ? read.value : []
-        const personMap = classic('prksBuildWikiPersonMap')
-        const personList = classic('prksBuildWikiAutocompletePersonList')
-        if (ctx.setResource && personMap && personList) {
-          ctx.setResource('wikiPersonMap', personMap(persons as never))
-          ctx.setResource('wikiPersonList', personList(persons as never))
-        }
-      } catch {
-        // Without the People list, a name that no file has stays unresolved.
-        if (!isCurrent()) return
-      }
-      const fetchConcepts = classic('fetchConcepts')
-      try {
-        if (fetchConcepts) {
-          const concepts = await fetchConcepts({ signal: routeSignal } as never)
-          if (!isCurrent()) return
-          if (ctx.setResource) ctx.setResource('conceptHintList', concepts)
-        }
-      } catch {
-        if (!isCurrent()) return
-        if (ctx.setResource) ctx.setResource('conceptHintList', [])
-      }
-      const fetchArguments = classic('fetchArguments')
-      try {
-        if (fetchArguments) {
-          const argumentsList = await fetchArguments(undefined as never, { signal: routeSignal } as never)
-          if (!isCurrent()) return
-          if (ctx.setResource) ctx.setResource('argumentHintList', argumentsList)
-        }
-      } catch {
-        if (!isCurrent()) return
-        if (ctx.setResource) ctx.setResource('argumentHintList', [])
-      }
-      if (!isCurrent()) return
-      const refreshNotes = classic('prksRefreshPendingWorkNotes')
-      if (refreshNotes) {
-        await refreshNotes()
-        if (!isCurrent()) return
-      }
-      const ensureBase = classic('prksEnsureWorkNotesBase')
-      if (ensureBase) {
-        const canonical = ctx.getResource ? ctx.getResource('workNotesCanonical') : null
-        await ensureBase(ctx as never, (canonical || current) as never)
-        if (!isCurrent()) return
-      }
-      /* Browser-local recovery (#466): restore this pane's own unsaved text
-       * from before a reload, only where that cannot overwrite anything. */
-      const restoreNotes = classic('prksRestoreResearchNotesRecovery')
-      if (restoreNotes) {
-        await restoreNotes(ctx as never, current as never)
-        if (!isCurrent()) return
-      }
-      /* Work Reminders (#474) restore on the same base, without holding up the
-       * Research Notes editor: the Reminders field is already painted, and a
-       * restore that applies fills it only while it is still clean. */
-      const restoreReminders = classic('prksRestoreWorkPrivateNoteRecovery')
-      if (restoreReminders) void Promise.resolve(restoreReminders(ctx as never, current as never)).catch(() => undefined)
-      if (!(await readyWorkResearchNotes(ctx, notesText(), () => {
-        classic('initEasyMDE')?.(ctx, current, notesTicket)
-      }))) return
-      classic('prksRepaintPdfAnnotationSyncStatus')?.(ctx)
-    }
-    const startNotes = async (): Promise<void> => {
-      if (!isCurrent()) return
-      try {
-        await openNotes()
-      } catch (error) {
-        if (!isCurrent()) return
-        console.error('Research Notes editor did not start', error)
-        // A half-built editor could take text that nothing saves.
-        classic('prksDestroyWorkNotesEditor')?.(ctx)
-        presentWorkResearchNotes(ctx, current)
-        classic('setupWorkNotesCollapseToggle')?.(ctx, current.id)
-        classic('prksRepaintPdfAnnotationSyncStatus')?.(ctx)
-        failWorkResearchNotes(ctx, notesText(), startNotes)
-      }
-    }
-    const setupTimer = globalThis.setTimeout(() => {
-      if (ctx.timers && ctx.timers.get('workDeferredSetup') === setupTimer && ctx.clearTimer) {
-        ctx.clearTimer('workDeferredSetup')
-      }
-      void startNotes()
-    }, 200)
-    if (ctx.setTimer) ctx.setTimer('workDeferredSetup', setupTimer)
+    startNotesEditor({
+      ctx,
+      record: current,
+      ticket: notesTicket,
+      signal: routeSignal,
+      isCurrent,
+      restoreMore: () => classic('prksRestoreWorkPrivateNoteRecovery')?.(ctx, current),
+      onRepaint: () => { classic('setupWorkNotesCollapseToggle')?.(ctx, current.id) },
+    })
 
     const requestFn = classic('prksRequest')
     if (!requestFn) return

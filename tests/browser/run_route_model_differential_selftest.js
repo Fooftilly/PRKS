@@ -26,7 +26,7 @@ let failed = 0;
 
 // Routes added after the port. The oracle reads them as unknown, so each is
 // checked against its own expectation instead.
-const POST_PORT_ROUTES = new Set(['projects', 'project-detail']);
+const POST_PORT_ROUTES = new Set(['projects', 'project-detail', 'notes', 'note-detail']);
 const POST_PORT_EXPECTED = {
     '#/projects': {
         name: 'projects', hash: '#/projects', canonicalHash: '#/projects', params: {},
@@ -35,6 +35,14 @@ const POST_PORT_EXPECTED = {
     '#/projects/RP-2': {
         name: 'project-detail', hash: '#/projects/RP-2', canonicalHash: '#/projects/RP-2',
         params: { projectId: 'RP-2' }, parentSection: '#/projects', detail: true, canonicalize: false,
+    },
+    '#/notes': {
+        name: 'notes', hash: '#/notes', canonicalHash: '#/notes', params: {},
+        parentSection: '#/notes', detail: false, canonicalize: false,
+    },
+    '#/notes/N-2': {
+        name: 'note-detail', hash: '#/notes/N-2', canonicalHash: '#/notes/N-2',
+        params: { noteId: 'N-2' }, parentSection: '#/notes', detail: true, canonicalize: false,
     },
 };
 
