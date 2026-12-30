@@ -4,6 +4,7 @@ import { LINK_ROLES, type LinkRole, type ProjectSummary } from '../../api/projec
 import type { PassageRow } from '../passages/model'
 import type { ChangeStep } from '../undo/families'
 import { passageLabel, passagePlace, pickRecord } from './picker'
+import { lookOf } from '../looks/looks'
 import { readEffectiveProject, ProjectCatalogUnavailable, projectRecords, projectWrite, type ProjectRecords } from './records'
 
 const ROLE_ICONS = {
@@ -131,7 +132,7 @@ export async function pickPlace(
   const whole = { questionId: null as string | null, role: 'related' as LinkRole }
   const items = [
     ...projects.map((project) => ({
-      id: project.id, label: project.title, kind: t('projects.wholeProject'), pickType: 'project', haystack: project.title, ...whole,
+      id: project.id, label: project.title, kind: t('projects.wholeProject'), pickType: 'project', haystack: project.title, look: lookOf(project), ...whole,
     })),
     ...others.map((other) => ({ ...other, haystack: other.label, ...whole })),
   ]

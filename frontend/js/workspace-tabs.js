@@ -52,6 +52,7 @@
             route: tab.route,
             title: tab.title,
             icon: tab.icon,
+            color: tab.color || '',
             history: tab.history.slice(),
             historyIndex: tab.historyIndex,
             titleRouteGen: tab.titleRouteGen,
@@ -330,6 +331,7 @@
             tab.title = routeLoadingTitle(hash);
             tab.titleBuiltIn = 'loading';
             tab.icon = routeTabIcon(hash);
+            tab.color = '';
             tab.surface = null;
             tab.titleRouteGen = null;
         }
@@ -372,6 +374,7 @@
                 title: title,
                 titleBuiltIn: titleBuiltIn,
                 icon: icon || routeTabIcon(route),
+                color: record && typeof record.color === 'string' && /^[a-z]{1,20}$/.test(record.color) ? record.color : '',
                 surface: (record && record.surface) || null,
                 history: [route],
                 historyIndex: 0,
@@ -908,6 +911,7 @@
             tab.title = planned.title;
             tab.titleBuiltIn = 'loading';
             tab.icon = planned.icon;
+            tab.color = '';
             tab.surface = null;
             tab.history = planned.history;
             tab.historyIndex = planned.historyIndex;
@@ -2303,6 +2307,25 @@
             return changed;
         }
 
+        /** The own symbol and color of each record of `rows`, on every tab that shows it at `prefix` and its id. */
+        function lookRecords(prefix, rows) {
+            let changed = false;
+            state.tabs.forEach(function (tab) {
+                if (!tab.route.startsWith(prefix)) return;
+                // The query of a Project route names a place on the page.
+                const route = tab.route.split('?')[0];
+                const row = rows.find(row => row && prefix + encodeURIComponent(row.id) === route);
+                if (!row) return;
+                const icon = row.symbol || routeTabIcon(tab.route);
+                const color = row.color || '';
+                if (tab.icon === icon && (tab.color || '') === color) return;
+                tab.icon = icon;
+                tab.color = color;
+                changed = true;
+            });
+            if (changed) paint();
+        }
+
         /** Repaints built-in tab titles in the active language. Record titles stay. */
         function retitleBuiltIn() {
             let changed = false;
@@ -2570,6 +2593,7 @@
             setResolvedTitleForTab: setResolvedTitleForTab,
             retitleBuiltIn: retitleBuiltIn,
             retitleRecord: retitleRecord,
+            lookRecords: lookRecords,
             getMainSplitRatio: getMainSplitRatio,
             setMainSplitRatio: setMainSplitRatio,
             resetMainSplitRatio: resetMainSplitRatio,
@@ -3683,6 +3707,10 @@
         return production.setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn, surface);
     }
 
+    function prksWorkspaceLookRecords(prefix, rows) {
+        if (production && Array.isArray(rows)) production.lookRecords(prefix, rows);
+    }
+
     function prksWorkspaceRetitleRecord(hash, title) {
         return !!production && production.retitleRecord(hash, title);
     }
@@ -3825,6 +3853,7 @@
         prksWorkspaceSetResolvedTitle: prksWorkspaceSetResolvedTitle,
         prksWorkspaceSetResolvedTitleForTab: prksWorkspaceSetResolvedTitleForTab,
         prksWorkspaceRetitleRecord: prksWorkspaceRetitleRecord,
+        prksWorkspaceLookRecords: prksWorkspaceLookRecords,
         prksWorkspaceGetSplitRatio: prksWorkspaceGetSplitRatio,
         prksWorkspaceSetMainSplitRatio: prksWorkspaceSetMainSplitRatio,
         prksWorkspaceResetMainSplitRatio: prksWorkspaceResetMainSplitRatio,

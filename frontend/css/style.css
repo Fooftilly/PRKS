@@ -57,6 +57,16 @@
 
 /* 01 Tokens */
 :root {
+    /* The own colors of folders and Research Projects: the colors of tags, at least 3:1 in both themes. */
+    --look-lift: 0%;
+    --look-violet: #6d6cf7;
+    --look-green: #3d8f6e;
+    --look-orange: #c65d26;
+    --look-slate: #6b7c9f;
+    --look-crimson: #cb4a80;
+    --look-blue: #2f82a8;
+    --look-olive: #967824;
+    --look-purple: #8f64c8;
     --bg-color: #ffffff;
     --surface: #ffffff;
     --cover-mat: #f4f2eb;
@@ -188,6 +198,7 @@
         --surface-muted: #131d2b;
         --surface-inset: #101827;
         --surface-selected: color-mix(in srgb, var(--accent) 16%, var(--surface));
+        --look-lift: 16%;
         --panel-bg: #17212e;
         --nav-bg: var(--panel-bg);
         --nav-text: var(--text-primary);
@@ -227,6 +238,7 @@
     --surface-muted: #131d2b;
     --surface-inset: #101827;
     --surface-selected: color-mix(in srgb, var(--accent) 16%, var(--surface));
+    --look-lift: 16%;
     --panel-bg: #17212e;
     --nav-bg: var(--panel-bg);
     --nav-text: var(--text-primary);
@@ -1147,6 +1159,21 @@ body {
 .prks-workspace-tab__activate:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
+}
+
+[data-prks-color="violet"] { --own-color: color-mix(in srgb, white var(--look-lift), var(--look-violet)); }
+[data-prks-color="green"] { --own-color: color-mix(in srgb, white var(--look-lift), var(--look-green)); }
+[data-prks-color="orange"] { --own-color: color-mix(in srgb, white var(--look-lift), var(--look-orange)); }
+[data-prks-color="slate"] { --own-color: color-mix(in srgb, white var(--look-lift), var(--look-slate)); }
+[data-prks-color="crimson"] { --own-color: color-mix(in srgb, white var(--look-lift), var(--look-crimson)); }
+[data-prks-color="blue"] { --own-color: color-mix(in srgb, white var(--look-lift), var(--look-blue)); }
+[data-prks-color="olive"] { --own-color: color-mix(in srgb, white var(--look-lift), var(--look-olive)); }
+[data-prks-color="purple"] { --own-color: color-mix(in srgb, white var(--look-lift), var(--look-purple)); }
+
+span[data-prks-color],
+.prks-command-palette__option .prks-command-palette__option-icon[data-prks-color],
+.prks-folder-tree__row[data-prks-color] .prks-folder-tree__icon {
+    color: var(--own-color);
 }
 
 .prks-workspace-tab__icon {
@@ -8094,6 +8121,10 @@ body.prks-bulk-selection-active :is(.work-card__preview-btn, .work-card__menu-bt
     --prks-icon-size: 16px;
 }
 
+.prks-folder-tree__row[data-prks-color] {
+    box-shadow: inset 3px 0 0 var(--own-color);
+}
+
 /* The same tree appears in a full library pane and a narrow hierarchy rail. */
 .prks-folder-tree {
     container: folder-tree / inline-size;
@@ -8842,6 +8873,11 @@ button.prks-folder-nav__crumb:focus-visible {
     min-width: 0;
     overflow-wrap: anywhere;
     line-height: 1.35;
+}
+
+.prks-folder-nav__option-icon {
+    margin-right: var(--space-sm);
+    vertical-align: middle;
 }
 
 .prks-folder-nav__option-meta {
@@ -12060,6 +12096,9 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 
 .prks-parent-option > :first-child {
     flex: none;
+}
+
+.prks-parent-option > :first-child:not([data-prks-color]) {
     color: var(--text-secondary);
 }
 

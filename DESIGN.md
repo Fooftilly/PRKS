@@ -257,7 +257,7 @@ Do not use opacity hacks to manufacture a fourth hierarchy.
 
 Matching border/text tokens exist only where theme contrast requires separate values.
 
-Domain-specific colors are allowed for Progress states, document types, user-selected tag colors, and graph semantic categories. Those are data semantics, not general UI colors. Do not force them into the generic accent palette.
+Domain-specific colors are allowed for Progress states, document types, user-selected colors of tags, folders and Research Projects, and graph semantic categories. Those are data semantics, not general UI colors. Do not force them into the generic accent palette.
 
 ### Borders and focus
 

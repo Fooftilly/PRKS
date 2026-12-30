@@ -149,7 +149,6 @@ class RouteCostTests(unittest.TestCase):
 _CHILD_CALLS = frozenset({
     "render_bounded", "transcode_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
     "is_pdf_linearized", "read_native", "read_upload", "of_asset", "extract_pdf", "extract_pdf_bounded",
-    "transcode_bounded",
     "repair_to",
 })
 _CHILD_MODULES = frozenset({"pdf_details", "pdf_facts", "pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text",

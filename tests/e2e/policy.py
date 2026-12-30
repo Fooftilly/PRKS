@@ -357,6 +357,7 @@ FEATURES = {
             "tests.e2e.test_folders_offline",
             "tests.e2e.test_folders_durable",
             "tests.e2e.test_folder_reminders",
+            "tests.e2e.test_looks",
             "tests.e2e.test_library_nav_folders",
             "tests.e2e.test_folder_library_route_surface",
         ),

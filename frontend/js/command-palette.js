@@ -940,7 +940,8 @@
                 entityId: item.id,
                 label: ranked[i].label,
                 subtitle: kind === 'work' ? workSubtitle(item) : '',
-                icon: icon,
+                icon: (kind === 'folder' && item.symbol) || icon,
+                color: kind === 'folder' ? item.color : '',
                 hash: hashFn(item),
                 section: 'open',
             });
@@ -1316,6 +1317,7 @@
                 kind: 'open',
                 label: tab.title || T('palette.untitledPage'),
                 icon: tab.icon || 'file-text',
+                color: tab.color,
                 hash: tab.route,
                 section: 'open-tabs',
                 workspaceTabId: tab.id,
@@ -1655,6 +1657,7 @@
                 clears: sec === 'searches' && sec !== lastSection,
                 hints: rowHints(row),
                 icon: row.icon ? String(row.icon) : 'search',
+                color: row.color || '',
                 section: sec,
                 canSplit: state.navigationTarget === 'current' &&
                     ['navigate', 'open', 'search'].includes(row.kind) && routeSupportsTile(row.hash),

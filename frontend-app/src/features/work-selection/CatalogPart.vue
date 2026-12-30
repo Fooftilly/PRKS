@@ -3,6 +3,8 @@
 import { computed, nextTick, onMounted, reactive, ref, shallowRef, useTemplateRef } from 'vue'
 import { t } from '../../i18n'
 import PrksButton from '../../components/PrksButton.vue'
+import LookIcon from '../looks/LookIcon.vue'
+import { lookOf, type Look } from '../looks/looks'
 import { nameFilterKey, nameMatches, nameRank, sameSpelling } from '../name-filter'
 import ChoiceSearch from './ChoiceSearch.vue'
 import { filesText, selection, targetIds, type BulkTag, type SheetPart } from './selection'
@@ -21,6 +23,7 @@ interface Choice {
   readonly path: string
   readonly pathKey: string
   readonly parent: string
+  readonly look: Look | null
   readonly aliases: readonly { readonly text: string; readonly key: string }[]
 }
 
@@ -50,6 +53,7 @@ function choice(row: CatalogRow, byId: ReadonlyMap<string, CatalogRow>): Choice 
   return {
     id: String(row.id), title, key: nameFilterKey(title), path, pathKey: nameFilterKey(path),
     parent: folders && row.parent_id && byId.has(row.parent_id) ? pathOf(row.parent_id) : '',
+    look: folders ? lookOf(row) : null,
     aliases: (row.aliases ?? []).map((text) => ({ text, key: nameFilterKey(text) })),
   }
 }
@@ -238,6 +242,7 @@ defineExpose<SheetPart>({
             :checked="chosen.has(row.id)"
             @change="mark(row.id, ($event.target as HTMLInputElement).checked)"
           >
+          <LookIcon v-if="row.look" :color="row.look.color" :symbol="row.look.symbol" fallback="folder" size="nav" />
           <span>
             <span :class="folders ? 'prks-bulk-folder-label' : 'prks-bulk-tag-label'">{{ row.title }}</span>
             <span v-if="row.parent" class="prks-bulk-choice-detail">{{ row.parent }}</span>

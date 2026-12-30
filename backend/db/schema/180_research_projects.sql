@@ -30,6 +30,14 @@ CREATE TABLE prks.research_projects (
   scope       text NOT NULL DEFAULT '' CHECK (char_length(scope) <= 20000
                                               AND scope !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
   state       text NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'paused', 'completed', 'archived')),
+  -- The names of backend/domain/looks.py; '' is none.
+  color       text NOT NULL DEFAULT '' CHECK (color IN (
+    '', 'violet', 'green', 'orange', 'slate', 'crimson', 'blue', 'olive', 'purple')),
+  symbol      text NOT NULL DEFAULT '' CHECK (symbol IN (
+    '', 'archive', 'atom', 'book-open', 'brain', 'calculator', 'camera', 'code', 'coins',
+    'dna', 'feather', 'flask-conical', 'globe', 'graduation-cap', 'heart', 'landmark',
+    'leaf', 'lightbulb', 'map', 'message-square', 'mic', 'microscope', 'music', 'pen-line',
+    'scale')),
   revision    bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now(),
