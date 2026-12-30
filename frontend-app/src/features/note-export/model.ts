@@ -43,7 +43,7 @@ export interface TableCell {
 }
 
 export type Block =
-  | { readonly kind: 'paragraph'; readonly inlines: readonly Inline[]; readonly role?: 'title' | 'bibliography' }
+  | { readonly kind: 'paragraph'; readonly inlines: readonly Inline[]; readonly role?: 'title' | 'bibliography' | 'annotation' }
   | { readonly kind: 'heading'; readonly level: number; readonly inlines: readonly Inline[] }
   | { readonly kind: 'code'; readonly text: string }
   | { readonly kind: 'quote'; readonly blocks: readonly Block[] }
@@ -58,6 +58,10 @@ export interface ExportDocument {
 }
 
 export const plain = (text: string, marks: Marks = {}): TextRun => ({ kind: 'text', text, marks })
+
+/** The title as the first line; a document can have none. */
+export const titleOf = ({ title }: ExportDocument): Block[] =>
+  title ? [{ kind: 'paragraph', role: 'title', inlines: [plain(title)] }] : []
 
 export interface InlinePlace {
   readonly heading: boolean

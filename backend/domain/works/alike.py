@@ -36,20 +36,18 @@ Match = Literal["file", "same", "similar"]
 
 _WORK: LiteralString = """
 SELECT w.id, coalesce(m.title, w.title) AS title, w.author_text, m.year, m.published_date,
-       m.doi, m.isbn, m.doc_type, m.volume, m.issue, a.name AS linked_author, a.shown AS shown_author,
+       m.doi, m.isbn, m.doc_type, m.volume, m.issue, a.names AS linked_authors,
        f.id AS folder_id, f.title AS folder_title
 FROM prks.works w
 JOIN prks.manifestations m
   ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.work_id = w.id
 LEFT JOIN LATERAL (
-  SELECT coalesce(r.credit_name, nullif(p.last_name, ''), p.first_name) AS name,
-         coalesce(r.credit_name, concat_ws(' ', nullif(p.first_name, ''), nullif(p.last_name, ''))) AS shown
+  SELECT array_agg(coalesce(r.credit_name, concat_ws(' ', nullif(p.first_name, ''), nullif(p.last_name, '')))
+                   ORDER BY r.order_index, r.seq) AS names
   FROM prks.roles r
   JOIN prks.persons p ON p.library_id = r.library_id AND p.id = r.person_id
   WHERE r.library_id = w.library_id AND r.work_id = w.id AND r.role_type = 'Author'
     AND (r.manifestation_id IS NULL OR r.manifestation_id = m.id)
-  ORDER BY r.order_index, r.seq
-  LIMIT 1
 ) a ON true
 LEFT JOIN prks.folder_files ff ON ff.library_id = w.library_id AND ff.work_id = w.id
 LEFT JOIN prks.folders f ON f.library_id = ff.library_id AND f.id = ff.folder_id
@@ -192,7 +190,7 @@ def alike(ours: Citation, theirs: Citation) -> Optional[Match]:
 def _answer(row: dict[str, Any], match: Match) -> dict[str, Any]:
     folder = None if row["folder_id"] is None else {"id": row["folder_id"], "title": row["folder_title"]}
     typed = (row["author_text"] or "").split(";")[0].strip()
-    return {"id": row["id"], "title": row["title"] or "", "author": (row["shown_author"] or typed).strip(),
+    return {"id": row["id"], "title": row["title"] or "", "author": ((row["linked_authors"] or [typed])[0]).strip(),
             "year": str(row["year"] or ""), "folder": folder, "match": match}
 
 
@@ -233,7 +231,7 @@ def find(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
                 "title": probe.title, "authors": sorted(ours.authors), "year": ours.year,
                 "short": len(ours.title) < _SHORT_TITLE, "candidates": _CANDIDATES}):
             row = dict(raw)
-            match = alike(ours, Citation.read(row["title"], row, row["linked_author"]))
+            match = alike(ours, Citation.read(row["title"], row, row["linked_authors"] or []))
             if match == "same":
                 found.setdefault(row["id"], _answer(row, match))
             elif match is not None:

@@ -13,7 +13,7 @@ projection, and is proven by focused E2E coverage.
 | Domain | Operations | Notes |
 | --- | --- | --- |
 | Work tags | `ADD_WORK_TAG`, `REMOVE_WORK_TAG` | element conflict unit `(work, tag)` |
-| Tag vocabulary | `CREATE_TAG`, `DELETE_TAG`, `MERGE_TAG` | client-minted `T-` id; deletion is a tombstone; merge is an identity transform (null base; refuse while source is named in the queue) |
+| Tag vocabulary | `CREATE_TAG`, `SET_TAG_FIELD`, `DELETE_TAG`, `MERGE_TAG` | client-minted `T-` id; name and color each have a revision; deletion is a tombstone; merge is an identity transform (null base; refuse while source is named in the queue) |
 | Work creation (video) | `CREATE_WORK` | client-minted `W-` id; any known video site; PDF binary stays online-only |
 | Work deletion | `DELETE_WORK` | destruction; cascade like the ordinary DELETE; absence is convergence |
 | Work opens | `MARK_WORK_OPENED` | coalesced per Work |
@@ -83,7 +83,7 @@ the server — not a claim that the rest of PRKS is read-only offline.
   PDF text index). Offline routes refuse explicitly; CRUD is guarded. Do not
   approximate search over browse cards.
 * **Tag aliases.** Add/remove alternate Tag names stays server-backed; guarded
-  offline. Identity transform for names is `MERGE_TAG`.
+  offline. A rename is `SET_TAG_FIELD`; the identity transform is `MERGE_TAG`.
 * **Formatted citations and citation export (#41).** `POST /api/citations`
   serves the Work panel citation, the selection bar's Cite… sheet (copy a
   bibliography or BibTeX, download .bib or CSL-JSON) and reads the saved
@@ -135,6 +135,9 @@ the server — not a claim that the rest of PRKS is read-only offline.
 * **Bulk Organize.** `POST /api/works/bulk` (status / folder / tags) stays
   server-backed and guarded; per-Work durable paths cover the same decisions
   one file at a time.
+* **Download PDF (#2247).** `GET /api/works/:id/pdf-copy`,
+  `GET /api/works/:id/pdf-details` and `GET /api/works/:id/pdf-original` need a connection. The browser does not
+  cache the files they answer.
 * **PDF page labels (#446).** `GET /api/works/:id/page-labels` and
   `PUT /api/works/:id/page-labels` need a connection. The browser does not
   cache labels. A Work opened while PRKS is unreachable shows PDF page
@@ -155,16 +158,6 @@ _(none)_
 ### Implemented, but with no control in the app
 
 _(none — `DELETE_PLAYLIST` is offered from Playlist detail via Delete playlist.)_
-
-### Deliberately not built, because it would be new product semantics
-
-* **Renaming a Tag, and editing a Tag's colour.** PRKS has neither today:
-  `POST /api/tags` either creates a Tag or hands back the existing one, every
-  caller sends the same default colour, and no UI offers either action. Adding
-  a rename means deciding what happens to the old name — does it become an
-  alias, as a merge would make it, or simply disappear? — and that is a product
-  decision rather than a synchronization one. `CREATE_TAG` and `DELETE_TAG` are
-  the vocabulary's whole surface until that decision is made.
 
 ## Standing invariants the rollout must not trade away
 

@@ -24,14 +24,14 @@ interface CiteprocSys {
 interface CiteprocEngine {
   setOutputFormat(format: 'html' | 'text'): void
   updateItems(ids: string[]): void
-  makeBibliography(): [unknown, string[]] | false
+  makeBibliography(): [{ readonly entry_ids?: readonly (readonly string[])[] }, string[]] | false
   rebuildProcessorState(citations: CiteprocCitation[], mode: 'html', uncited: string[]): [string, number, string][]
   readonly opt: { readonly xclass?: string }
 }
 
 interface CiteprocCitation {
   citationID: string
-  citationItems: { id: string, locator?: string, label?: 'page' }[]
+  citationItems: { id: string, locator?: string, label?: 'page' | 'timestamp' }[]
   /** The number of the footnote that holds the citation; 0 in the text. */
   properties: { noteIndex: number }
 }
@@ -172,6 +172,8 @@ function sysOf(items: readonly CslItem[], resources: CitationResources): Citepro
 export interface TextCitation {
   readonly id: string
   readonly page?: string
+  /** The moment of a video or a recording. */
+  readonly time?: string
   /** The number of the footnote that holds it; 0 in the text. */
   readonly note: number
 }
@@ -184,9 +186,9 @@ export function citationsInText(items: readonly CslItem[], resources: CitationRe
     inNotes: engine.opt.xclass === 'note',
     /** HTML of each citation, and of each entry; `uncited` works are only in the bibliography. */
     format(citations: readonly TextCitation[], uncited: readonly string[]): { citations: string[], bibliography: string[] } {
-      const written = engine.rebuildProcessorState(citations.map(({ id, page, note }, at) => ({
+      const written = engine.rebuildProcessorState(citations.map(({ id, page, time, note }, at) => ({
         citationID: `c${at}`,
-        citationItems: [page ? { id, locator: page, label: 'page' as const } : { id }],
+        citationItems: [page ? { id, locator: page, label: 'page' as const } : time ? { id, locator: time, label: 'timestamp' as const } : { id }],
         properties: { noteIndex: note },
       })), 'html', [...uncited])
       const byId = new Map(written.map(([id, , html]) => [id, html]))
@@ -223,6 +225,21 @@ export function formatBibliography(items: readonly CslItem[], resources: Citatio
     html: entries.map((entry) => entry.html).join('\n'),
     text: entries.map((entry) => entry.text).join('\n'),
   }
+}
+
+/**
+ * The HTML of each item's own entry. A numbered style numbers the items as they
+ * come. No entry gets a dash for the author of the one before it, because the
+ * caller chooses what stands before it.
+ */
+export function entriesById(items: readonly CslItem[], resources: CitationResources): Map<string, string> {
+  const style = resources.style.replace(/\ssubsequent-author-substitute(?:-rule)?="[^"]*"/g, '')
+  const engine = new resources.csl.Engine(sysOf(items, resources), style, LOCALE)
+  engine.updateItems(items.map(({ id }) => id))
+  const made = engine.makeBibliography()
+  if (!made) return new Map()
+  const [{ entry_ids: ids = [] }, entries] = made
+  return new Map(entries.map((entry, at) => [ids[at]?.[0] ?? '', entry.trim()]))
 }
 
 /** Load what the style needs, then format. */

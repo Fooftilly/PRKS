@@ -3,6 +3,7 @@
  * The pdf runtime owns the session. This module only mounts the overlay
  * and forwards intents.
  */
+import { followCommentViewer } from './comment-margin'
 import { h, reactive, render } from 'vue'
 import {
   intentCloseWorkPdfAnnotationDrawer,
@@ -86,6 +87,7 @@ export function dismissWorkPdfAnnotationDrawer(ctx?: { tabId?: unknown }): void 
     sessions.delete(tabId)
     owners.delete(tabId)
     unmount(session)
+    followCommentViewer(tabId, null)
     return
   }
   for (const session of sessions.values()) unmount(session)
@@ -124,6 +126,7 @@ export function syncWorkPdfAnnotationDrawer(ctx: AnnotationDrawerOwner | null | 
   const host = ensureHost(ctx)
   if (!host) return false
   owners.set(tabId, ctx)
+  followCommentViewer(tabId, (ctx.getResource?.('pdf') as { viewer?: unknown } | null | undefined)?.viewer)
   let session = sessions.get(tabId)
   if (!session || session.host !== host) {
     unmount(session)

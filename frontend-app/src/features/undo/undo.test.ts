@@ -1,7 +1,7 @@
 import '../../../../frontend/js/playlist-state.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChangeStep } from './families'
-import { canUndo, hideMessage, message, registerUndo, showChange, showProblem, undoLast, valueBefore } from './undo'
+import { canUndo, hideMessage, message, registerUndo, showChange, showCreated, showMessage, undoLast, valueBefore } from './undo'
 
 interface Row {
   op_id: string
@@ -17,7 +17,7 @@ const target = window as unknown as Record<string, unknown>
 const NAMES = [
   'prksSync', 'prksDurableOperationsOrNone', 'prksObservedWorkField', 'prksReadWorkTagOptions', 'prksWorkTagBase', 'prksAcknowledgedWorkPlaylist',
   'prksSetWorkPlaylistDurably', 'prksAcknowledgedPlaylistOrder', 'prksReorderPlaylistItemsDurably',
-  'prksRepaintAfterUndo', 'prksShowChange', 'prksValueBeforeChange',
+  'prksRepaintAfterUndo', 'prksShowChange', 'prksValueBeforeChange', 'prksWorkPersonRoleBase',
 ]
 
 interface Write { holds: (rows: readonly Row[]) => boolean; order?: unknown; ordinary?: boolean }
@@ -120,6 +120,75 @@ it('offers nothing for a change that changed nothing', () => {
   showChange({ text: 'same', steps: [status('A', 'Paused', 'Paused')] })
   expect(message.text).toBe('')
   expect(canUndo()).toBe(false)
+})
+
+describe('another role', () => {
+  const role = (name: string, before: string | null, after: string | null): ChangeStep =>
+    ({ kind: 'role', id: 'W', part: 'P', role: name, before, after, revision: 1 })
+  const change = { text: 'New role', steps: [role('Translator', null, ''), role('Editor', '', null)] }
+  let save: (link: { role_type: string }) => Promise<unknown>
+
+  beforeEach(() => {
+    target.prksWorkPersonRoleBase = async (_work: string, _person: string, name: string) =>
+      ({ state: name === 'Editor' ? null : '', revision: 1 })
+    save = async (link) => ({ op_id: `undo-${link.role_type}` })
+    const { store } = target.prksSync as { store: Record<string, unknown> }
+    store.saveWorkPersonRole = (_work: string, link: { role_type: string; state: unknown }, ...rest: unknown[]) => {
+      writes.push([link.role_type, link.state, rest[3]])
+      return save(link)
+    }
+  })
+
+  it('brings the old link back before the new one goes, and the removal waits for it', async () => {
+    showChange(change)
+    await undoLast()
+    expect(writes).toEqual([['Editor', '', null], ['Translator', null, 'undo-Editor']])
+  })
+
+  it.each([
+    ['refused', { undoRefused: { op_id: 'undo-Editor' } }, [], '1 item was changed somewhere else'],
+    ['accepted', { acknowledged: { server_revision: 4, changed: true }, op: { op_id: 'undo-Editor', payload: {} } }, [['Translator', null, null]], 'Undone'],
+  ] as const)('takes the new link away only when the old one was not refused: %s', async (_name, answer, after, said) => {
+    const waits = save
+    save = async (link) => {
+      if (link.role_type !== 'Translator' || writes.at(-1)?.[2] === null) return waits(link)
+      setTimeout(() => emit(answer))
+      throw Object.assign(new Error('gone'), { prksLocalStoreCode: 'prior_unknown' })
+    }
+    showChange(change)
+    await undoLast()
+    expect(writes).toEqual([['Editor', '', null], ['Translator', null, 'undo-Editor'], ...after])
+    expect(message.text).toContain(said)
+  })
+
+  it('names the place that the old link had', async () => {
+    const { store } = target.prksSync as { store: Record<string, unknown> }
+    const save = vi.fn(async (..._args: unknown[]) => ({ op_id: 'undo' }))
+    store.saveWorkPersonRole = save
+    showChange({ text: 'Unlinked', steps: [{ ...role('Editor', '', null), before: 'E. D.', place: 2 }] })
+    await undoLast()
+    expect(save.mock.calls[0]?.[1]).toEqual({ person_id: 'P', role_type: 'Editor', state: 'E. D.', order_index: 2 })
+  })
+
+  it('takes the place of a link that still waits, before an unlink cancels it', async () => {
+    target.prksDurableOperationsOrNone = async () => [{ op_id: 'op-1', operation: 'ADD_WORK_PERSON_ROLE', entity_id: 'W',
+      status: 'pending', payload: { person_id: 'P', role_type: 'Editor', credit_name: '', order_index: 0 } }]
+    expect(await valueBefore(role('Editor', null, null), null)).toEqual({ before: '', waiting: true, place: 0 })
+  })
+
+  it('keeps the new link when the old one cannot come back, and tries both again', async () => {
+    const works = save
+    save = async () => { throw new Error('no storage') }
+    showChange(change)
+    await undoLast()
+    expect(writes).toEqual([['Editor', '', null]])
+    expect(canUndo()).toBe(true)
+
+    save = works
+    writes = []
+    await undoLast()
+    expect(writes).toEqual([['Editor', '', null], ['Translator', null, 'undo-Editor']])
+  })
 })
 
 it('undoes only the last change', async () => {
@@ -302,6 +371,14 @@ it('leaves the equal change of another device', async () => {
   expect(message.text).toBe('1 item was changed somewhere else and stays as it is')
 })
 
+it('says that a new link stays when the server kept it', async () => {
+  showChange({ text: 'one', steps: [status('A', 'Paused', 'Planned', 5)] })
+  await undoLast()
+  expect(message.text).toBe('Undone: one')
+  emit({ relayed: { acknowledged: { changed: false, link_kept: true }, op: { op_id: 'undo-1', operation: 'DELETE_PROJECT_LINK', payload: {} } } })
+  expect(message.text).toBe('1 item was changed somewhere else and stays as it is')
+})
+
 it('waits for the answer to a change that left the queue', async () => {
   showChange({ text: 'one', steps: [saved('own', 'A', 'Paused', 'Planned')] })
   const undone = undoLast()
@@ -323,10 +400,22 @@ it('tries again when the change is sent while its base is read', async () => {
   expect(writes).toEqual([['A', { status: 'Paused' }, { status: { value: 'Planned', revision: 4 } }]])
 })
 
+it('leads to what was made while an undo ran', async () => {
+  showChange({ text: 'one', steps: [status('A', 'Paused', 'Planned', 5)] })
+  const undone = undoLast()
+  const open = { label: 'Open folder', href: '#/folders/F-1', tabId: 'tab-2' }
+  showCreated('Folder Ethics created', 'Ethics', open)
+  expect(message).toMatchObject({ busy: true, open: null })
+  await undone
+  expect(message).toMatchObject({ text: 'Undone: one', note: 'Folder Ethics created', open })
+  showChange({ text: 'two', steps: [status('A', 'Paused', 'Planned', 7)] })
+  expect(message.open).toBeNull()
+})
+
 it('shows a problem that came while an undo ran with its result', async () => {
   showChange({ text: 'one', steps: [status('A', 'Paused', 'Planned', 5)] })
   const undone = undoLast()
-  showProblem('Not saved')
+  showMessage('Not saved')
   await undone
   expect(message).toMatchObject({ text: 'Undone: one', note: 'Not saved' })
 })

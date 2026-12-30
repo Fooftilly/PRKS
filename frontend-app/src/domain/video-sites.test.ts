@@ -24,6 +24,15 @@ describe('the video sites', () => {
     expect(videoPlayer({ provider: 'vimeo', id: '1-abcdef' }, true)).toBe('https://player.vimeo.com/video/1?h=abcdef&autoplay=1')
   })
 
+  it.each([
+    ['youtube', 'abc', 'https://www.youtube.com/embed/abc?start=75&autoplay=1'],
+    ['vimeo', '1', 'https://player.vimeo.com/video/1?autoplay=1#t=75s'],
+    ['dailymotion', 'x1', 'https://geo.dailymotion.com/player.html?video=x1&startTime=75'],
+    ['ted', 'talk', 'https://embed.ted.com/talks/talk'],
+  ] as const)('starts a video of %s at a second, where its player can', (provider, id, player) => {
+    expect(videoPlayer({ provider, id }, true, 75.4)).toBe(player)
+  })
+
   it('bounds an identifier and knows only its own sites', () => {
     expect(isVideoId('youtube', 'B'.repeat(MAX_PROVIDER_ID_CHARS))).toBe(true)
     expect(isVideoId('youtube', 'B'.repeat(MAX_PROVIDER_ID_CHARS + 1))).toBe(false)

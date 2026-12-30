@@ -4,8 +4,8 @@ Four shapes, and the split is a reading of the schema:
 
   * `CREATE_FOLDER` is construction -- a client-minted id, no base revision.
   * `SET_FOLDER_FIELD` is scalar mutation with a conflict unit of one FIELD.
-    `title`, `description`, `private_notes` and `parent_id` are independent
-    decisions; two devices that renamed a folder and moved it have not
+    `title`, `description`, `private_notes`, `parent_id`, `color` and `symbol`
+    are independent decisions; two devices that renamed a folder and moved it have not
     disagreed. Moving IS one of those fields: the hierarchy is a parent pointer
     on one row, so a move changes exactly one value.
   * `SET_WORK_FOLDER` is scalar mutation of the WORK. A Work is in at most one
@@ -26,11 +26,13 @@ helpers, so a folder can never change without its revision.
 import json
 from typing import Any
 
+from backend.domain import looks
 from backend.domain.entity_ids import is_distributed
 
 # The editable columns on `folders`. `id`, `created_at` and `updated_at` are not
 # user-editable and are absent by construction rather than by filtering.
-FIELDS = ("title", "description", "private_notes", "parent_id")
+CREATE_FIELDS = ("title", "description", "private_notes", "parent_id")
+FIELDS = (*CREATE_FIELDS, *looks.FIELDS)
 FIELD_SET = frozenset(FIELDS)
 
 FIELD_SCOPE_TYPE = "folder-field"
@@ -73,6 +75,8 @@ def validate_field_value(field, value):
     if not isinstance(value, str):
         raise FolderRuleError("INVALID_ENVELOPE", "field values are strings")
     text = canonical_wire(field, value)
+    if field in looks.FIELDS and not looks.is_look(field, text):
+        raise FolderRuleError("INVALID_ENVELOPE", "unknown %s" % field)
     limit = MAX_TITLE_BYTES if field in ("title", "parent_id") else MAX_TEXT_BYTES
     if len(text.encode("utf-8")) > limit:
         raise FolderRuleError("INVALID_ENVELOPE",
@@ -89,9 +93,9 @@ def validate_create(op: dict[str, Any]) -> None:
     if not is_distributed(op["entity_id"], "F"):
         raise ValueError("INVALID_ENVELOPE")
     payload = op["payload"]
-    if set(payload) != FIELD_SET:
+    if set(payload) != set(CREATE_FIELDS):
         raise ValueError("INVALID_ENVELOPE")
-    for field in FIELDS:
+    for field in CREATE_FIELDS:
         try:
             validate_field_value(field, payload[field])
         except FolderRuleError:

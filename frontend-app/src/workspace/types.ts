@@ -56,6 +56,8 @@ export interface WorkspaceTab {
   readonly route: string
   readonly title: string
   readonly icon: string
+  /** The color a record on this tab got, as a name of `features/looks`. */
+  readonly color?: string
   readonly history: readonly string[]
   readonly historyIndex: number
 }

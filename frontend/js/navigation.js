@@ -1070,7 +1070,9 @@
         const builtInTitle = !opts.notFound && !(opts.entityTitle != null && String(opts.entityTitle).trim());
         const routeHash = route ? route.canonicalHash || route.hash : '';
         if (typeof root.prksWorkspaceSetResolvedTitleForTab === 'function') {
-            root.prksWorkspaceSetResolvedTitleForTab(ctx.tabId, routeHash, resolvedTitle, generation, builtInTitle);
+            const work = !builtInTitle && route && route.name === 'work' ? ctx.getEntity?.('work') : null;
+            const surface = work ? root.prksInferWorkSourceKind?.(work) || 'notes' : null;
+            root.prksWorkspaceSetResolvedTitleForTab(ctx.tabId, routeHash, resolvedTitle, generation, builtInTitle, surface);
         } else if (typeof root.prksWorkspaceSetResolvedTitle === 'function') {
             root.prksWorkspaceSetResolvedTitle(routeHash, resolvedTitle, generation, builtInTitle);
         }

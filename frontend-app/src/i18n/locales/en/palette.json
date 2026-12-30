@@ -1,4 +1,41 @@
 {
+  "clear": "Clear",
+  "clearSearches": "Clear last searches",
+  "count_one": "{{count}} result",
+  "count_other": "{{count}} results",
+  "page": "page {{page}}",
+  "project": "Project",
+  "settingsPage": "Settings › {{page}}",
+  "needsConnection": "Needs a connection to PRKS",
+  "action": {
+    "downloadBackup": "Download backup",
+    "import": "Import PDFs or citations"
+  },
+  "theme": {
+    "dark": "Theme: Dark",
+    "light": "Theme: Light",
+    "system": "Theme: Follow the system"
+  },
+  "words": {
+    "theme": "dark, light, night, appearance, colours, colors, mode, system theme",
+    "general": "appearance, theme, dark, light, language, animations, motion, annotation author, help, last searches",
+    "account": "password, passkey, sign in, login, signed-in devices, sessions, security",
+    "reading": "page layout, pdf, last page, notes beside, phone, mobile",
+    "export": "citations, citation style, bibtex, references, lookup, doi, isbn",
+    "members": "people, invite, roles, users, share",
+    "backup": "export, save, copy, restore, download",
+    "storage": "disk, space, files, folder, database",
+    "maintenance": "repair, search index, linearize, pdf",
+    "diagnostics": "offline copy, sync, performance, recovered text, errors, about, license",
+    "deployment": "server, version, api, address",
+    "import": "add, upload, bibtex, ris, drop",
+    "signOut": "log out, logout, leave, account"
+  },
+  "hint": {
+    "open": "Open",
+    "choose": "Choose",
+    "move": "Move"
+  },
   "splitAction": "Split",
   "tabAction": "New tab",
   "command": {
@@ -58,6 +95,8 @@
     "setStatusHint": "This file"
   },
   "section": {
+    "continue": "Continue",
+    "searches": "Last searches",
     "goto": "Go to",
     "create": "Create",
     "progress": "Progress",
@@ -84,7 +123,5 @@
   "splitTitle": "Open in split view",
   "newTabPlaceholder": "Find a page…",
   "splitPlaceholder": "Find a detail page…",
-  "keys": "Enter  Open   Ctrl+Enter  New tab   Alt+Enter  Split",
-  "keysMac": "Enter  Open   ⌘+Enter  New tab   Alt+Enter  Split",
   "here": "Here · {{title}}"
 }

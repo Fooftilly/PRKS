@@ -618,7 +618,6 @@ class WorkPdfTourTest(_UXTour):
             page.locator("#panel-content .card-title", has_text="Saved UX Tour Title").wait_for()
 
             tour.step("Link and unlink Second UX Author")
-            page.locator("#panel-content button", has_text="Manage relationships").click()
             page.locator(
                 "#panel-content .work-link-person-btn",
                 has_text="Link person",
@@ -649,28 +648,17 @@ class WorkPdfTourTest(_UXTour):
                 has_text=PERSON2_DISPLAY
             )
             linked_person.wait_for()
-            linked_person.locator(".work-linked-persons__unlink").wait_for()
+            linked_person.locator(".work-linked-persons__menu").wait_for()
             page.locator("#panel-content .work-link-person-btn", has_text="Link person").wait_for()
-            relationship_done = page.locator(
-                "#panel-content button", has_text=re.compile("^Done$")
-            )
-            relationship_done.wait_for()
             tour.checkpoint(page, "relationship-linked")
 
-            linked_person.locator(".work-linked-persons__unlink").click()
-            page.wait_for_selector("#prks-modal-confirm:not(.hidden)")
-            remove_link = page.locator("#prks-modal-confirm-ok", has_text="Remove")
-            remove_link.wait_for()
-            remove_link.click()
+            linked_person.locator(".work-linked-persons__menu").click()
+            page.locator('[data-person-action="unlink"]').click()
             linked_person.wait_for(state="detached")
-            relationship_done = page.locator(
-                "#panel-content button", has_text=re.compile("^Done$")
-            )
-            relationship_done.wait_for()
-            relationship_done.click()
 
             tour.step("Add and remove UX Tag Gamma")
-            page.locator("#panel-content button", has_text="Manage tags").click()
+            add_tag = page.locator("#panel-content").get_by_role("button", name="Add tag", exact=True)
+            add_tag.click()
             page.locator("#work-tag-search").wait_for()
             gamma = TAG_NAMES[2]
             self.assertEqual(
@@ -687,16 +675,12 @@ class WorkPdfTourTest(_UXTour):
             gamma_chip = page.locator("#work-tags-list .work-tag-chip").filter(has_text=gamma)
             gamma_chip.wait_for()
             page.locator("#work-tag-search").wait_for()
-            tag_done = page.locator("#panel-content button", has_text=re.compile("^Done$"))
-            tag_done.wait_for()
             tour.checkpoint(page, "tag-added")
 
             gamma_chip.locator(".work-tag-remove").click()
             gamma_chip.wait_for(state="detached")
             page.locator("#work-tag-search").wait_for()
-            tag_done = page.locator("#panel-content button", has_text=re.compile("^Done$"))
-            tag_done.wait_for()
-            tag_done.click()
+            add_tag.click()
 
             tour.step("Open the PDF Annotations drawer")
             _open_focused_pdf_annotation_drawer(page)

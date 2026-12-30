@@ -20,6 +20,12 @@ export class ExpectedPlaces<Place extends { readonly workId: string }> {
     else this.inTabs.delete(tabId)
   }
 
+  /** Work `from` was merged into `to`, which opens in its place. */
+  moved(from: string, to: string, tabId: string): void {
+    const place = this.take(from, tabId)
+    if (place) this.followed({ ...place, workId: to }, tabId)
+  }
+
   take(workId: string, tabId: string): Place | null {
     const ofTab = this.inTabs.get(tabId)
     this.inTabs.delete(tabId)
