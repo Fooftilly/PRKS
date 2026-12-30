@@ -16,7 +16,8 @@ same rules:
   (``/api/assets/<asset id>/content?v=<sha256 head>``, #1427), else ``""``.
   It is a projection: the Asset id is the identity, never the storage key.
 - ``source_kind``: ``"video"`` for a stream, ``"pdf"`` for a managed file,
-  else ``None``.
+  ``"audio"`` for a sound file, else ``None``. A sound file has no
+  ``file_path``, which only names a PDF: the detail's ``recording`` has it.
 - ``source_mime``, ``provider``, ``provider_id``, ``thumb_*`` and the two
   annotation revisions: the primary Asset's, or ``None``/``0`` without one.
 - ``text_content`` and ``private_notes``: the Work's notes (``""`` and
@@ -126,6 +127,7 @@ SELECT
   a.byte_size,
   a.url AS asset_url,
   a.media_type,
+  a.media_format,
   a.provider,
   a.provider_id,
   a.thumb_page,
@@ -201,6 +203,7 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
     kind = row["asset_kind"]
     managed = kind == "managed_file"
     stream = kind == "external_stream"
+    media_format = row["media_format"]
     title = row["manifestation_title"]
     abstract = row["manifestation_abstract"]
     research = row["research_note"]
@@ -213,8 +216,8 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         "text_content": research if research is not None else "",
         "private_notes": row["private_note"],
         "file_path": asset_content_url(row["primary_asset_id"], row["content_sha256"]) if managed else "",
-        "file_size_bytes": int(row["byte_size"]) if managed and row["byte_size"] is not None else None,
-        "source_kind": "video" if stream else "pdf" if managed else None,
+        "file_size_bytes": int(row["byte_size"]) if row["byte_size"] is not None else None,
+        "source_kind": "video" if stream else "pdf" if managed else "audio" if media_format is not None else None,
         "source_url": row["asset_url"] if stream else row["manifestation_url"],
         "source_mime": _asset_value(row, "media_type", None),
         "provider": _asset_value(row, "provider", None),
@@ -239,6 +242,10 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         "primary_asset_id": row["primary_asset_id"],
         # The storage key, for the routes that read the bytes; no Work shape picks it.
         "storage_locator": row["storage_locator"] if managed else None,
+        # For ``recordings.of_work``.
+        "media_format": media_format,
+        "content_sha256": row["content_sha256"],
+        "byte_size": row["byte_size"],
         "manifestation_count": int(row["manifestation_count"]),
         "asset_count": int(row["asset_count"]),
         "folder_id": row["folder_id"],

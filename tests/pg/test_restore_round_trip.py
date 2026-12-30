@@ -170,6 +170,17 @@ class EveryTableRoundTripTests(RestoreTestCase):
                      " %s::jsonb, 'pdf_text', %s, %s, 'Kept', 2 FROM prks.assets WHERE work_id = %s",
                      (passage_id, "Quoted\ntext", '[{"page_index":3,"rects":[[1,2,3,4]]},'
                       '{"page_index":4,"rects":[[1,2,3,4]]}]', annotation, corrects, first))
+        # A recording, measured, with a mark.
+        sound = b"ID3\x04" + b"\0" * 60
+        talk = processing.upload(self.db, self.actor.context, self.objects, upload_key=uuid.uuid4().hex,
+                                 filename="talk.mp3", body=io.BytesIO(sound), content_length=len(sound),
+                                 max_bytes=1024, media_format="mp3").item
+        recorded = processing.import_one(self.db, self.actor.context, self.objects, talk["id"]).work_id
+        self.sql("INSERT INTO prks.recordings (library_id, asset_id, duration_ms, bars) "
+                 "SELECT library_id, id, 3012000, '\\x000cff' FROM prks.assets WHERE work_id = %s", (recorded,))
+        self.sql("INSERT INTO prks.time_marks (library_id, id, asset_id, at_ms, name, revision) "
+                 "SELECT library_id, %s, id, 754000, 'The question', 2 FROM prks.assets WHERE work_id = %s",
+                 ("MK-" + "1" * 32, recorded))
         # Processing: a ready item whose draft has roles and tags.
         data = b"%PDF-1.4\n% queued\n%%EOF\n"
         item = processing.upload(self.db, self.actor.context, self.objects, upload_key=uuid.uuid4().hex,
@@ -178,7 +189,8 @@ class EveryTableRoundTripTests(RestoreTestCase):
         processing.edit(self.db, self.actor.context, item["id"], 0, {
             "title": "Queued", "roles": [{"person_id": ada, "role_type": "Author"}], "tags": [{"id": tag}]})
         self.ledger_row(self.actor, first)
-        return {"first": first, "second": second, "tag": tag, "ada": ada, "project": project, "note": note}
+        return {"first": first, "second": second, "tag": tag, "ada": ada, "project": project, "note": note,
+                "recorded": recorded}
 
     def columns(self, table: str) -> list[str]:
         schema, name = table.split(".")

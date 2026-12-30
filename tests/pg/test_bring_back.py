@@ -66,7 +66,7 @@ class BringBackTests(EveryTableRoundTripTests):
         before = self.snapshot()
         archive = self.backup()
         self.assertEqual({entry["state"] for entry in self.contents(archive.path).values()}, {"same"})
-        works, arguments = [ids["first"], ids["second"]], self.sql("SELECT id, name FROM prks.arguments")
+        works, arguments = [ids["first"], ids["second"], ids["recorded"]], self.sql("SELECT id, name FROM prks.arguments")
         project_commands.delete(self.db, self.ctx, ids["project"])
         for work in works:
             work_commands.delete(self.db, self.ctx, work)
@@ -222,7 +222,7 @@ class BringBackTests(EveryTableRoundTripTests):
         self.bring(archive.path, project)
         linked = {row["work_id"] for row in self.sql("SELECT work_id FROM prks.research_project_links")}
         self.assertIn(target, linked)
-        self.assertEqual(self.ids("works"), sorted([target, ids["second"]]))
+        self.assertEqual(self.ids("works"), sorted([target, ids["second"], ids["recorded"]]))
         self.assertEqual((work_commands.detail(self.db, self.ctx, source, follow=True) or {}).get("id"), target)
 
     def test_a_credit_on_a_version_that_is_gone_does_not_come_back(self) -> None:

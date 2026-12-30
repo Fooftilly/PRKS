@@ -164,6 +164,7 @@
     "140_annotations.sql",
     "145_page_labels.sql",
     "147_reading_places.sql",
+    "148_recordings.sql",
     "150_objects.sql",
     "160_processing.sql",
     "170_backup.sql",
@@ -1304,6 +1305,11 @@
           "type": "text"
         },
         {
+          "name": "media_format",
+          "not_null": false,
+          "type": "text"
+        },
+        {
           "name": "byte_size",
           "not_null": false,
           "type": "bigint"
@@ -1417,9 +1423,10 @@
         "assets_id_check": "CHECK (id ~ '^AS-[0-9A-F]{32}$'::text)",
         "assets_id_not_null": "NOT NULL id",
         "assets_ingest_sha256_check": "CHECK (ingest_sha256 ~ '^[0-9a-f]{64}$'::text)",
-        "assets_kind_check": "CHECK (kind = ANY (ARRAY['managed_file'::text, 'external_stream'::text]))",
+        "assets_kind_check": "CHECK (kind = ANY (ARRAY['managed_file'::text, 'media_file'::text, 'external_stream'::text]))",
+        "assets_kind_format_check": "CHECK ((kind = 'media_file'::text) = (media_format IS NOT NULL))",
         "assets_kind_not_null": "NOT NULL kind",
-        "assets_kind_storage_check": "CHECK (\nCASE kind\n    WHEN 'managed_file'::text THEN storage_locator IS NOT NULL AND content_sha256 IS NOT NULL AND origin IS NOT NULL AND provider IS NULL AND provider_id IS NULL AND url IS NULL\n    ELSE storage_locator IS NULL AND source_locator IS NULL AND origin IS NULL AND byte_size IS NULL AND ingest_sha256 IS NULL AND content_sha256 IS NULL AND repaired_sha256 IS NULL AND origin_url IS NULL AND origin_ref IS NULL AND COALESCE(length(provider) > 0 AND length(provider_id) > 0 AND length(url) > 0, false)\nEND)",
+        "assets_kind_storage_check": "CHECK (\nCASE kind\n    WHEN 'managed_file'::text THEN storage_locator IS NOT NULL AND content_sha256 IS NOT NULL AND origin IS NOT NULL AND provider IS NULL AND provider_id IS NULL AND url IS NULL\n    WHEN 'media_file'::text THEN storage_locator IS NOT NULL AND content_sha256 IS NOT NULL AND origin IS NOT NULL AND source_locator IS NULL AND provider IS NULL AND provider_id IS NULL AND url IS NULL\n    ELSE storage_locator IS NULL AND source_locator IS NULL AND origin IS NULL AND byte_size IS NULL AND ingest_sha256 IS NULL AND content_sha256 IS NULL AND repaired_sha256 IS NULL AND origin_url IS NULL AND origin_ref IS NULL AND COALESCE(length(provider) > 0 AND length(provider_id) > 0 AND length(url) > 0, false)\nEND)",
         "assets_library_id_id_key": "UNIQUE (library_id, id)",
         "assets_library_id_id_manifestation_id_key": "UNIQUE (library_id, id, manifestation_id)",
         "assets_library_id_id_work_id_key": "UNIQUE (library_id, id, work_id)",
@@ -1428,6 +1435,7 @@
         "assets_manifestation_id_not_null": "NOT NULL manifestation_id",
         "assets_materialized_pdf_annotation_revision_check": "CHECK (materialized_pdf_annotation_revision >= 0)",
         "assets_materialized_pdf_annotation_revision_not_null": "NOT NULL materialized_pdf_annotation_revision",
+        "assets_media_format_check": "CHECK (media_format = ANY (ARRAY['mp3'::text, 'm4a'::text, 'ogg'::text, 'flac'::text, 'wav'::text]))",
         "assets_origin_check": "CHECK (origin = ANY (ARRAY['upload'::text, 'processing_import'::text, 'adopted'::text, 'web_capture'::text]))",
         "assets_pdf_missing_annotation_ids_check": "CHECK (jsonb_typeof(pdf_missing_annotation_ids) = 'array'::text)",
         "assets_pdf_missing_annotation_ids_not_null": "NOT NULL pdf_missing_annotation_ids",
@@ -4498,6 +4506,11 @@
           "type": "bigint"
         },
         {
+          "name": "media_format",
+          "not_null": false,
+          "type": "text"
+        },
+        {
           "default": "'ready'::text",
           "name": "status",
           "not_null": true,
@@ -4570,6 +4583,7 @@
         "processing_items_library_id_id_status_key": "UNIQUE (library_id, id, status)",
         "processing_items_library_id_not_null": "NOT NULL library_id",
         "processing_items_library_id_upload_key_key": "UNIQUE (library_id, upload_key)",
+        "processing_items_media_format_check": "CHECK (media_format = ANY (ARRAY['mp3'::text, 'm4a'::text, 'ogg'::text, 'flac'::text, 'wav'::text]))",
         "processing_items_object_locator_check": "CHECK (object_locator ~ '^[^/\\\\]+$'::text AND object_locator !~ '^\\s|\\s$'::text AND (object_locator <> ALL (ARRAY['.'::text, '..'::text])) AND octet_length(object_locator) <= 255 AND \"left\"(object_locator, 6) <> '.prks-'::text AND \"left\"(object_locator, 12) <> '.linearized_'::text)",
         "processing_items_original_filename_check": "CHECK (octet_length(original_filename) <= 1024)",
         "processing_items_original_filename_not_null": "NOT NULL original_filename",
@@ -4846,6 +4860,54 @@
       "indexes": {
         "reading_places_library": "CREATE INDEX reading_places_library ON prks.reading_places USING btree (library_id, asset_id)",
         "reading_places_pkey": "CREATE UNIQUE INDEX reading_places_pkey ON prks.reading_places USING btree (asset_id, user_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.recordings": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "asset_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "duration_ms",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "name": "bars",
+          "not_null": false,
+          "type": "bytea"
+        }
+      ],
+      "constraints": {
+        "recordings_asset_fkey": "FOREIGN KEY (library_id, asset_id) REFERENCES prks.assets(library_id, id) ON DELETE CASCADE",
+        "recordings_asset_id_not_null": "NOT NULL asset_id",
+        "recordings_bars_check": "CHECK (octet_length(bars) >= 1 AND octet_length(bars) <= 2000)",
+        "recordings_duration_ms_check": "CHECK (duration_ms > 0)",
+        "recordings_duration_ms_not_null": "NOT NULL duration_ms",
+        "recordings_library_id_not_null": "NOT NULL library_id",
+        "recordings_pkey": "PRIMARY KEY (asset_id)"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "recordings_library": "CREATE INDEX recordings_library ON prks.recordings USING btree (library_id, asset_id)",
+        "recordings_pkey": "CREATE UNIQUE INDEX recordings_pkey ON prks.recordings USING btree (asset_id)"
       },
       "policies": {
         "library_isolation": [
@@ -6352,6 +6414,77 @@
       "indexes": {
         "tags_library_id_id_key": "CREATE UNIQUE INDEX tags_library_id_id_key ON prks.tags USING btree (library_id, id)",
         "tags_pkey": "CREATE UNIQUE INDEX tags_pkey ON prks.tags USING btree (id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.time_marks": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "asset_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "at_ms",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "name": "name",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "1",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "time_marks_asset_fkey": "FOREIGN KEY (library_id, asset_id) REFERENCES prks.assets(library_id, id) ON DELETE CASCADE",
+        "time_marks_asset_id_not_null": "NOT NULL asset_id",
+        "time_marks_at_ms_check": "CHECK (at_ms >= 0)",
+        "time_marks_at_ms_not_null": "NOT NULL at_ms",
+        "time_marks_id_check": "CHECK (id ~ '^MK-[0-9A-F]{32}$'::text)",
+        "time_marks_id_not_null": "NOT NULL id",
+        "time_marks_library_id_not_null": "NOT NULL library_id",
+        "time_marks_name_check": "CHECK (char_length(name) <= 200 AND name = btrim(name) AND name !~ '[\\x01-\\x1f\\x7f]'::text)",
+        "time_marks_name_not_null": "NOT NULL name",
+        "time_marks_pkey": "PRIMARY KEY (id)",
+        "time_marks_revision_check": "CHECK (revision > 0)",
+        "time_marks_revision_not_null": "NOT NULL revision",
+        "time_marks_updated_at_not_null": "NOT NULL updated_at"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "time_marks_asset": "CREATE INDEX time_marks_asset ON prks.time_marks USING btree (library_id, asset_id, at_ms)",
+        "time_marks_pkey": "CREATE UNIQUE INDEX time_marks_pkey ON prks.time_marks USING btree (id)"
       },
       "policies": {
         "library_isolation": [

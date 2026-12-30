@@ -2538,7 +2538,7 @@
       ],
       "get": {
         "operationId": "getAssetContent",
-        "summary": "A managed Asset's bytes in this Library, with Range support",
+        "summary": "A stored Asset's bytes in this Library, with Range support",
         "tags": [
           "works"
         ],
@@ -2559,7 +2559,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The content version a Work's `file_path` names: the first 16 hex digits of the bytes' SHA-256. A version that no longer names the Asset's bytes is 404."
+            "description": "The content version that the Work names: the first 16 hex digits of the bytes' SHA-256. A version that no longer names the Asset's bytes is 404."
           }
         ],
         "responses": {
@@ -2595,6 +2595,36 @@
             },
             "content": {
               "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/ogg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/flac": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/wav": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -2645,6 +2675,36 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/ogg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/flac": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -2655,7 +2715,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "No managed Asset of this Library by that id, or `v` no longer names its bytes.",
+            "description": "No stored Asset of this Library by that id, or `v` no longer names its bytes.",
             "content": {
               "text/plain": {
                 "schema": {
@@ -2691,7 +2751,7 @@
       },
       "head": {
         "operationId": "getAssetContentHead",
-        "summary": "A managed Asset's bytes in this Library, with Range support (headers only)",
+        "summary": "A stored Asset's bytes in this Library, with Range support (headers only)",
         "tags": [
           "works"
         ],
@@ -2712,7 +2772,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The content version a Work's `file_path` names: the first 16 hex digits of the bytes' SHA-256. A version that no longer names the Asset's bytes is 404."
+            "description": "The content version that the Work names: the first 16 hex digits of the bytes' SHA-256. A version that no longer names the Asset's bytes is 404."
           }
         ],
         "responses": {
@@ -2792,7 +2852,7 @@
             "description": "The session's role lacks the route's capability, or the Origin is not allowed."
           },
           "404": {
-            "description": "No managed Asset of this Library by that id, or `v` no longer names its bytes."
+            "description": "No stored Asset of this Library by that id, or `v` no longer names its bytes."
           },
           "416": {
             "description": "The range is outside the file.",
@@ -2808,6 +2868,229 @@
           },
           "503": {
             "description": "The Library is unavailable (unavailable)."
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/marks/{mark_id}": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "mark_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "deleteTimeMark",
+        "summary": "Delete a named moment of a recording; deleting it again changes nothing",
+        "tags": [
+          "works"
+        ],
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The revision that the client shows."
+          },
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "It is gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingKept"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad revision. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such sound file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The mark was changed since that revision. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TimeMarkConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "putTimeMark",
+        "summary": "Make or change a named moment of a recording",
+        "tags": [
+          "works"
+        ],
+        "description": "The client names the id, so a request whose answer was lost can be sent again.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeMarkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The mark as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeMark"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad id, time or name. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such sound file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another write came first (`MARK_CHANGED`), or the recording has too many marks (`TOO_MANY_MARKS`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TimeMarkConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
           }
         },
         "security": [
@@ -2901,7 +3184,7 @@
       ],
       "put": {
         "operationId": "saveReadingPlace",
-        "summary": "Keep the page where the signed-in user stopped in a PDF",
+        "summary": "Keep where the signed-in user stopped in a PDF or a recording",
         "tags": [
           "works"
         ],
@@ -2958,7 +3241,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The Library has no such PDF.",
+            "description": "The Library has no such PDF or recording.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2976,6 +3259,111 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/recording": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "put": {
+        "operationId": "measureRecording",
+        "summary": "Keep the length and the sound shape of a recording",
+        "tags": [
+          "works"
+        ],
+        "description": "A browser measures the file, because it can decode what it plays. Without ``bars``, the ones that are kept stay.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingMeasureRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingKept"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A number out of range. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such sound file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
           },
           "411": {
             "$ref": "#/components/responses/LengthRequired"
@@ -11190,11 +11578,11 @@
       },
       "post": {
         "operationId": "uploadProcessingItem",
-        "summary": "Upload one PDF into the queue",
+        "summary": "Upload one PDF or sound file into the queue",
         "tags": [
           "processing-items"
         ],
-        "description": "The body is the PDF. A used `Idempotency-Key` answers with its item without reading the body. Any answer sent before the whole body was read carries `Connection: close`. Duplicates by content are a warning only.",
+        "description": "The body is the file. A used `Idempotency-Key` answers with its item without reading the body. Any answer sent before the whole body was read carries `Connection: close`. Duplicates by content are a warning only.",
         "x-prks-outcome": "unprotected",
         "parameters": [
           {
@@ -11250,6 +11638,36 @@
           "required": true,
           "content": {
             "application/pdf": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/mpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/mp4": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/ogg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/flac": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/wav": {
               "schema": {
                 "type": "string",
                 "format": "binary"
@@ -11349,7 +11767,7 @@
             }
           },
           "415": {
-            "description": "Not sent as application/pdf (unsupported_media_type), or the body does not start with %PDF- (PROCESSING_NOT_A_PDF).",
+            "description": "Not sent as application/pdf or as a sound (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12337,6 +12755,331 @@
           },
           "404": {
             "description": "No ready item with that id (ENTITY_NOT_FOUND)."
+          },
+          "416": {
+            "description": "The range is outside the file.",
+            "headers": {
+              "Content-Range": {
+                "description": "The file size, as `bytes */<size>`.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
+          "503": {
+            "description": "The Library is unavailable (unavailable)."
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/processing-items/{item_id}/sound": {
+      "parameters": [
+        {
+          "name": "item_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getProcessingItemSound",
+        "summary": "A ready item's sound file as uploaded, with Range support",
+        "tags": [
+          "processing-items"
+        ],
+        "parameters": [
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One byte range: `bytes=<first>-[<last>]`, or `bytes=-<suffix length>` for the last bytes."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file.",
+            "headers": {
+              "Accept-Ranges": {
+                "description": "Always `bytes`.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "bytes"
+                  ]
+                },
+                "required": true
+              },
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              },
+              "Content-Length": {
+                "description": "The bytes in this answer.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/ogg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/flac": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested range.",
+            "headers": {
+              "Accept-Ranges": {
+                "description": "Always `bytes`.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "bytes"
+                  ]
+                },
+                "required": true
+              },
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              },
+              "Content-Length": {
+                "description": "The bytes in this answer.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "required": true
+              },
+              "Content-Range": {
+                "description": "The range sent, as `bytes <first>-<last>/<size>`.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/ogg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/flac": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No ready item with a sound file by that id (ENTITY_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range is outside the file.",
+            "headers": {
+              "Content-Range": {
+                "description": "The file size, as `bytes */<size>`.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "head": {
+        "operationId": "getProcessingItemSoundHead",
+        "summary": "A ready item's sound file as uploaded, with Range support (headers only)",
+        "tags": [
+          "processing-items"
+        ],
+        "parameters": [
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One byte range: `bytes=<first>-[<last>]`, or `bytes=-<suffix length>` for the last bytes."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file.",
+            "headers": {
+              "Accept-Ranges": {
+                "description": "Always `bytes`.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "bytes"
+                  ]
+                },
+                "required": true
+              },
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              },
+              "Content-Length": {
+                "description": "The bytes in this answer.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "required": true
+              }
+            }
+          },
+          "206": {
+            "description": "The requested range.",
+            "headers": {
+              "Accept-Ranges": {
+                "description": "Always `bytes`.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "bytes"
+                  ]
+                },
+                "required": true
+              },
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              },
+              "Content-Length": {
+                "description": "The bytes in this answer.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "required": true
+              },
+              "Content-Range": {
+                "description": "The range sent, as `bytes <first>-<last>/<size>`.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated)."
+          },
+          "403": {
+            "description": "The session's role lacks the route's capability, or the Origin is not allowed."
+          },
+          "404": {
+            "description": "No ready item with a sound file by that id (ENTITY_NOT_FOUND)."
           },
           "416": {
             "description": "The range is outside the file.",
@@ -30567,7 +31310,8 @@
               {
                 "enum": [
                   "pdf",
-                  "video"
+                  "video",
+                  "audio"
                 ],
                 "type": "string"
               },
@@ -31428,7 +32172,8 @@
               {
                 "enum": [
                   "pdf",
-                  "video"
+                  "video",
+                  "audio"
                 ],
                 "type": "string"
               },
@@ -32596,6 +33341,25 @@
             "title": "Byte Size",
             "type": "integer"
           },
+          "media_format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mp3",
+                  "m4a",
+                  "ogg",
+                  "flac",
+                  "wav"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The format of a sound file; null for a PDF.",
+            "title": "Media Format"
+          },
           "status": {
             "enum": [
               "ready",
@@ -32676,6 +33440,7 @@
           "original_filename",
           "sha256",
           "byte_size",
+          "media_format",
           "status",
           "revision",
           "created_at",
@@ -34782,10 +35547,10 @@
       },
       "ReadingPlace": {
         "additionalProperties": false,
-        "description": "Where the signed-in user stopped in one PDF.",
+        "description": "Where the signed-in user stopped in one PDF or recording.",
         "properties": {
           "page": {
-            "description": "The position of the page in the file, counted from 1.",
+            "description": "The position of the page in the file, or the second of a recording, counted from 1.",
             "minimum": 1,
             "title": "Page",
             "type": "integer"
@@ -34865,7 +35630,8 @@
               {
                 "enum": [
                   "pdf",
-                  "video"
+                  "video",
+                  "audio"
                 ],
                 "type": "string"
               },
@@ -35131,7 +35897,8 @@
               {
                 "enum": [
                   "pdf",
-                  "video"
+                  "video",
+                  "audio"
                 ],
                 "type": "string"
               },
@@ -35381,6 +36148,125 @@
           "file_size_bytes",
           "publisher",
           "folder_id"
+        ],
+        "type": "object"
+      },
+      "Recording": {
+        "additionalProperties": false,
+        "description": "The sound file of a Work, and what PRKS knows of it.",
+        "properties": {
+          "url": {
+            "description": "Where its bytes are, with `Range` support. It changes with the bytes.",
+            "title": "Url",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "mp3",
+              "m4a",
+              "ogg",
+              "flac",
+              "wav"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "byte_size": {
+            "title": "Byte Size",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until a browser has measured the file.",
+            "title": "Duration Ms"
+          },
+          "bars": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The loudness of equal parts of the recording, 0 to 255 each. Null when no browser could read it.",
+            "title": "Bars"
+          },
+          "marks": {
+            "description": "In the order of their times.",
+            "items": {
+              "$ref": "#/components/schemas/TimeMark"
+            },
+            "title": "Marks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "url",
+          "format",
+          "content_type",
+          "byte_size",
+          "duration_ms",
+          "bars",
+          "marks"
+        ],
+        "type": "object"
+      },
+      "RecordingKept": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "RecordingMeasureRequest": {
+        "properties": {
+          "duration_ms": {
+            "minimum": 1,
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "bars": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 2000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Bars"
+          }
+        },
+        "required": [
+          "duration_ms"
         ],
         "type": "object"
       },
@@ -36078,7 +36964,8 @@
               {
                 "enum": [
                   "pdf",
-                  "video"
+                  "video",
+                  "audio"
                 ],
                 "type": "string"
               },
@@ -37953,6 +38840,105 @@
         },
         "type": "object"
       },
+      "TimeMark": {
+        "additionalProperties": false,
+        "description": "A named moment of a recording.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "at_ms": {
+            "minimum": 0,
+            "title": "At Ms",
+            "type": "integer"
+          },
+          "name": {
+            "description": "One line; empty when the mark has only its time.",
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "at_ms",
+          "name",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "TimeMarkConflict": {
+        "additionalProperties": false,
+        "description": "The mark was not kept. After ``MARK_CHANGED``, ``mark`` is what it is now, or null when it is gone.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "MARK_CHANGED",
+              "TOO_MANY_MARKS"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "mark": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimeMark"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "mark"
+        ],
+        "type": "object"
+      },
+      "TimeMarkRequest": {
+        "properties": {
+          "at_ms": {
+            "minimum": 0,
+            "title": "At Ms",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The revision that the client changed; null for a new mark.",
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "at_ms",
+          "name"
+        ],
+        "type": "object"
+      },
       "Verdict": {
         "additionalProperties": false,
         "description": "An enabled verdict, in its order.",
@@ -38084,7 +39070,8 @@
               {
                 "enum": [
                   "pdf",
-                  "video"
+                  "video",
+                  "audio"
                 ],
                 "type": "string"
               },
@@ -38614,7 +39601,8 @@
               {
                 "enum": [
                   "pdf",
-                  "video"
+                  "video",
+                  "audio"
                 ],
                 "type": "string"
               },
@@ -38935,7 +39923,18 @@
                 "type": "null"
               }
             ],
-            "description": "Where the signed-in user stopped in the PDF. Null when they opened no page yet, or without a managed PDF."
+            "description": "Where the signed-in user stopped in the PDF or recording. Null when they opened no page yet, or without a stored file."
+          },
+          "recording": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Recording"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sound file of the Work, or null."
           },
           "folder_id": {
             "anyOf": [
@@ -39075,6 +40074,7 @@
           "manifestation_count",
           "asset_count",
           "reading_place",
+          "recording",
           "folder_id",
           "folder_title",
           "playlist_id",
@@ -40128,6 +41128,7 @@
             "enum": [
               "pdf",
               "video",
+              "audio",
               ""
             ],
             "title": "Source Kind",
@@ -40240,7 +41241,8 @@
               {
                 "enum": [
                   "pdf",
-                  "video"
+                  "video",
+                  "audio"
                 ],
                 "type": "string"
               },

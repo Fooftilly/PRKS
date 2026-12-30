@@ -10,6 +10,7 @@ from its declared length.
 from __future__ import annotations
 
 import time
+from collections.abc import Collection
 from typing import TYPE_CHECKING, Optional
 
 from backend.runtime import security_events
@@ -24,7 +25,7 @@ UPLOAD_IDLE_SECONDS = 30.0
 # so a trickle cannot hold a request thread forever.
 UPLOAD_GRACE_SECONDS = 60.0
 UPLOAD_MIN_BYTES_PER_SECOND = 256 * 1024
-# The largest PDF one upload may carry.
+# The largest file one upload may carry.
 MAX_PDF_BYTES = 2 * 1024 * 1024 * 1024
 
 
@@ -84,14 +85,19 @@ _PDF_HEAD_EVENTS = {"length_required": "length_required", "invalid_length": "inv
 
 def pdf_content_length(req: Request) -> int:
     """The declared length of a PDF body sent as ``application/pdf`` with ``Content-Length``."""
+    return file_head(req, ("application/pdf",))[0]
+
+
+def file_head(req: Request, accepted: Collection[str]) -> tuple[int, str]:
+    """The declared length and media type of a file body sent as one of ``accepted`` with ``Content-Length``."""
     try:
-        return _pdf_content_length(req)
+        return _file_head(req, accepted)
     except PdfHeadRefused as refused:
         body_refused(req, _PDF_HEAD_EVENTS[refused.reason])
         raise
 
 
-def _pdf_content_length(req: Request) -> int:
+def _file_head(req: Request, accepted: Collection[str]) -> tuple[int, str]:
     from email.message import Message
 
     if req.headers.get_all("Transfer-Encoding"):
@@ -104,6 +110,6 @@ def _pdf_content_length(req: Request) -> int:
     content_type = single_header(req, "Content-Type")
     parsed = Message()
     parsed["content-type"] = content_type or ""
-    if content_type is None or parsed.get_content_type() != "application/pdf":
+    if content_type is None or parsed.get_content_type() not in accepted:
         raise PdfHeadRefused("not_pdf_media")
-    return int(raw_length)
+    return int(raw_length), parsed.get_content_type()

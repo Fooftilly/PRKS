@@ -25,9 +25,9 @@ import os
 import shutil
 import tempfile
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Callable, Optional, Protocol
 
-from backend.domain.objects import malware_scan
+from backend.domain.objects import malware_scan, media_files
 from backend.domain.objects.lifecycle import StoredObject
 from backend.runtime.log_safety import safe_error_type, safe_log_label
 from backend.pdf.pdf_linearize import is_pdf_linearized, linearize_pdf_to
@@ -79,7 +79,8 @@ class PdfBody(Protocol):
 
 
 class PdfBodyRefused(Exception):
-    """A streamed PDF refused before anything was published: ``reason`` is ``not_a_pdf``, ``too_large`` or ``incomplete``."""
+    """A streamed PDF refused before anything was published: ``reason`` is ``not_a_pdf`` (or not the
+    sound that was declared), ``too_large`` or ``incomplete``."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -94,19 +95,26 @@ def check_pdf_length(content_length: int, max_bytes: int) -> None:
         raise PdfBodyRefused("too_large")
 
 
-def pdf_body_writer(body: PdfBody, content_length: int, max_bytes: int) -> Writer:
+def pdf_body_writer(body: PdfBody, content_length: int, max_bytes: int, *,
+                    media_format: Optional[str] = None) -> Writer:
     """A :data:`Writer` of exactly ``content_length`` bytes of ``body``.
 
     Reads no byte past ``content_length``. Refuses a declared size over
     ``max_bytes`` at once, and while writing a body that does not start with
-    ``%PDF-`` or ends early.
+    ``%PDF-``, or as a file of ``media_format`` starts, or that ends early.
     """
     check_pdf_length(content_length, max_bytes)
+    head_bytes = len(PDF_MAGIC) if media_format is None else media_files.HEAD_BYTES
+    starts_well: Callable[[bytes], bool] = (
+        PDF_MAGIC.__eq__ if media_format is None else lambda head: media_files.holds(media_format, head))
 
     def write(sink: WriteSink) -> None:
-        head = _read_exactly(body, len(PDF_MAGIC))
-        if head != PDF_MAGIC:
-            raise PdfBodyRefused("not_a_pdf" if len(head) == len(PDF_MAGIC) else "incomplete")
+        wanted = min(head_bytes, content_length)
+        head = _read_exactly(body, wanted)
+        if len(head) < wanted:
+            raise PdfBodyRefused("incomplete")
+        if not starts_well(head):
+            raise PdfBodyRefused("not_a_pdf")
         sink.write(head)
         remaining = content_length - len(head)
         while remaining:

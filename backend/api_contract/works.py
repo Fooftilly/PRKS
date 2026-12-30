@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api_contract.boundary import omittable
 from backend.api_contract.reading_places import ReadingPlace
+from backend.api_contract.recordings import Recording
 from backend.domain.works.rules import PRKS_BULK_WORK_MAX
 
 _FORBID = ConfigDict(extra="forbid")
@@ -46,7 +47,7 @@ class _WorkCard(BaseModel):
     status: str
     doc_type: Optional[str]
     file_path: str = Field(description="``/api/assets/<id>/content?v=<version>`` for a managed PDF, else empty.")
-    source_kind: Optional[Literal["pdf", "video"]]
+    source_kind: Optional[Literal["pdf", "video", "audio"]]
     source_url: Optional[str]
     thumb_url: Optional[str]
     thumb_page: Optional[int]
@@ -215,7 +216,7 @@ class WorkDetail(BaseModel):
     file_size_bytes: Optional[int]
     pdf_without_text: bool = Field(description=(
         "True when PRKS read the managed PDF and found no text, as in a scan; false until it was read."))
-    source_kind: Optional[Literal["pdf", "video"]]
+    source_kind: Optional[Literal["pdf", "video", "audio"]]
     source_url: Optional[str]
     source_mime: Optional[str]
     thumb_url: Optional[str]
@@ -251,7 +252,8 @@ class WorkDetail(BaseModel):
     manifestation_count: int
     asset_count: int
     reading_place: Optional[ReadingPlace] = Field(
-        description="Where the signed-in user stopped in the PDF. Null when they opened no page yet, or without a managed PDF.")
+        description="Where the signed-in user stopped in the PDF or recording. Null when they opened no page yet, or without a stored file.")
+    recording: Optional[Recording] = Field(description="The sound file of the Work, or null.")
     folder_id: Optional[str]
     folder_title: Optional[str]
     playlist_id: Optional[str]
@@ -318,7 +320,7 @@ class WorkSourceState(BaseModel):
 
     work_id: str
     revision: int
-    source_kind: Literal["pdf", "video", ""] = Field(description="Empty: the Work has no Asset.")
+    source_kind: Literal["pdf", "video", "audio", ""] = Field(description="Empty: the Work has no Asset.")
     provider: str = Field(description="Empty unless a video.")
     provider_id: str = Field(description="Empty unless a video.")
     source_url: str = Field(description="Empty when unset.")

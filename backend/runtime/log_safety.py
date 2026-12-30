@@ -178,14 +178,14 @@ _NESTED_STATIC = {
         }
     ),
     "playlists": frozenset({"items", "reorder"}),
-    "assets": frozenset({"content", "pages", "reading-place"}),
+    "assets": frozenset({"content", "marks", "pages", "reading-place", "recording"}),
     "persons": frozenset({"profile-image", "note-mentions"}),
     "notes": frozenset({"note-mentions"}),
     "person-groups": frozenset({"members"}),
     "folders": frozenset({"works", "tags"}),
     "tags": frozenset({"aliases"}),
     "publishers": frozenset({"aliases"}),
-    "processing-items": frozenset({"pdf", "import", "thumbnail"}),
+    "processing-items": frozenset({"pdf", "sound", "import", "thumbnail"}),
     "concepts": frozenset({"parents", "aliases"}),
     "arguments": frozenset({"sources", "targets"}),
     "projects": frozenset({"questions", "links"}),
@@ -198,6 +198,7 @@ _NESTED_ID_AFTER = {
     ("folders", "tags"): ":id",
     ("projects", "questions"): ":id",
     ("projects", "links"): ":id",
+    ("assets", "marks"): ":id",
 }
 
 # Static action after a nested collection, e.g. /api/works/:id/annotations/adopt

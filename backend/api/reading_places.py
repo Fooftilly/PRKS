@@ -24,16 +24,16 @@ def save(req: Request) -> Response:
     except reading_places.OtherReader:
         return json_response(req, 409, {"error": "Another account read this page."})
     except reading_places.NoSuchPdf:
-        return json_response(req, 404, {"error": "PDF not found"})
+        return json_response(req, 404, {"error": "File not found"})
     return json_response(req, 200, kept)
 
 
 ROUTES = (
     route("PUT", "/api/assets/{asset_id}/reading-place", save, outcome=Outcome.IDEMPOTENT, contract=Operation(
-        "saveReadingPlace", "Keep the page where the signed-in user stopped in a PDF", "works",
+        "saveReadingPlace", "Keep where the signed-in user stopped in a PDF or a recording", "works",
         {200: ok(ReadingPlace, "The place that is kept now. It is another one when a newer place was saved before."),
          400: error("A page or an age that is no whole number, or out of range."),
-         404: error("The Library has no such PDF."),
+         404: error("The Library has no such PDF or recording."),
          409: error("Another account than the signed-in one read the page. Nothing is kept.")},
         request=body(ReadingPlaceSaveRequest),
         description="Every member of the Library may keep a place, also a reader. No route shows it to "

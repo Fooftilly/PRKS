@@ -1,0 +1,189 @@
+"""What PRKS keeps of a recording: its length, the shape of its sound and its marks (#2370).
+
+The browser that adds a file measures it, because it can decode every format
+that it plays; the server decodes no sound. A mark is a named moment of one
+Asset. A client writes a mark whole and names the revision that it changed, so
+a repeated request changes nothing and an edit never replaces another person's.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, LiteralString, Mapping, Optional
+
+from backend.db.database import Database
+from backend.domain.entity_ids import is_distributed
+from backend.domain.identity.authorization import Capability
+from backend.domain.identity.library_scope import LibraryScope, library_command
+from backend.domain.identity.request_context import RequestContext
+from backend.domain.objects import media_files
+from backend.domain.objects.content_url import asset_content_url
+from backend.domain.works import revisions
+
+MARK_PREFIX = "MK"
+# The largest value of the columns.
+TIME_MAX_MS = 2**31 - 1
+BARS_MAX = 2000
+NAME_MAX = 200
+MARKS_MAX = 1000
+
+_CONTROL = re.compile("[\x00-\x1f\x7f\ud800-\udfff]")
+
+_KNOWN_SQL: LiteralString = """
+SELECT duration_ms, bars FROM prks.recordings WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
+"""
+_MARKS_SQL: LiteralString = """
+SELECT id, at_ms, name, revision FROM prks.time_marks
+WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
+ORDER BY at_ms, id COLLATE "C"
+"""
+# The Work first, as every Works command locks. Two new marks wait for each other here, so MARKS_MAX holds.
+_LOCK_WORK_SQL: LiteralString = """
+SELECT w.id AS work_id FROM prks.works w
+JOIN prks.assets a ON a.library_id = w.library_id AND a.work_id = w.id
+WHERE w.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'media_file'
+FOR NO KEY UPDATE OF w
+"""
+_MEASURE_SQL: LiteralString = """
+INSERT INTO prks.recordings AS held (library_id, asset_id, duration_ms, bars)
+VALUES (%(library_id)s, %(asset_id)s, %(duration_ms)s, %(bars)s)
+ON CONFLICT (asset_id) DO UPDATE SET duration_ms = EXCLUDED.duration_ms, bars = coalesce(EXCLUDED.bars, held.bars)
+WHERE held.library_id = %(library_id)s
+"""
+_MARK_SQL: LiteralString = """
+SELECT id, at_ms, name, revision FROM prks.time_marks
+WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND id = %(mark_id)s
+"""
+_ADD_MARK_SQL: LiteralString = """
+INSERT INTO prks.time_marks (library_id, id, asset_id, at_ms, name)
+SELECT %(library_id)s, %(mark_id)s, %(asset_id)s, %(at_ms)s, %(name)s
+WHERE (SELECT count(*) FROM prks.time_marks WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s) < %(most)s
+ON CONFLICT (id) DO NOTHING
+RETURNING id, at_ms, name, revision
+"""
+_CHANGE_MARK_SQL: LiteralString = """
+UPDATE prks.time_marks SET at_ms = %(at_ms)s, name = %(name)s, revision = revision + 1, updated_at = now()
+WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND id = %(mark_id)s
+RETURNING id, at_ms, name, revision
+"""
+_DELETE_MARK_SQL: LiteralString = """
+DELETE FROM prks.time_marks WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND id = %(mark_id)s
+"""
+
+
+class Invalid(ValueError):
+    """A length, a loudness, a time or a name that PRKS cannot keep."""
+
+
+class NoSuchRecording(LookupError):
+    """The Library has no such sound file."""
+
+
+class TooManyMarks(Exception):
+    """The file has :data:`MARKS_MAX` marks."""
+
+
+class MarkChanged(Exception):
+    """The mark is not the one that the client changed; ``now`` is what it is, or None when it is gone."""
+
+    def __init__(self, now: Optional[dict[str, Any]]) -> None:
+        super().__init__("the mark changed")
+        self.now = now
+
+
+def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[dict[str, Any]]:
+    """The recording of a Work's core row (``projection.work_core``), with its marks; None for another file."""
+    media_format = core["media_format"]
+    if media_format is None:
+        return None
+    asset = {"asset_id": core["primary_asset_id"]}
+    known = scope.execute(_KNOWN_SQL, asset).fetchone()
+    return {
+        "url": asset_content_url(core["primary_asset_id"], core["content_sha256"]),
+        "format": media_format,
+        "content_type": media_files.CONTENT_TYPES[media_format],
+        "byte_size": int(core["byte_size"]),
+        "duration_ms": known["duration_ms"] if known else None,
+        "bars": list(bytes(known["bars"])) if known and known["bars"] is not None else None,
+        "marks": [dict(row) for row in scope.execute(_MARKS_SQL, asset)],
+    }
+
+
+def _whole(value: Any, name: str, least: int, most: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not least <= value <= most:
+        raise Invalid(f"{name} must be a whole number from {least} to {most}.")
+    return value
+
+
+def _hold(scope: LibraryScope, asset_id: str) -> str:
+    row = scope.execute(_LOCK_WORK_SQL, {"asset_id": asset_id}).fetchone()
+    if row is None:
+        raise NoSuchRecording
+    return str(row["work_id"])
+
+
+def measure(db: Database, ctx: RequestContext, asset_id: str, duration_ms: Any, bars: Any) -> None:
+    """Keep the length and, when the browser could read it, the loudness of a recording."""
+    length = _whole(duration_ms, "duration_ms", 1, TIME_MAX_MS)
+    if bars is not None and not (isinstance(bars, list) and 1 <= len(bars) <= BARS_MAX):
+        raise Invalid(f"bars must be a list of 1 to {BARS_MAX} numbers.")
+    shape = None if bars is None else bytes(_whole(bar, "A bar", 0, 255) for bar in bars)
+
+    def run(scope: LibraryScope) -> None:
+        work_id = _hold(scope, asset_id)
+        scope.execute(_MEASURE_SQL, {"asset_id": asset_id, "duration_ms": length, "bars": shape})
+        revisions.touch_works(scope, [work_id])
+
+    library_command(db, ctx, Capability.EDIT_LIBRARY, run)
+
+
+def _mark_name(value: Any) -> str:
+    name = value.strip() if isinstance(value, str) else None
+    if name is None or len(name) > NAME_MAX or _CONTROL.search(name):
+        raise Invalid(f"name must be one line of at most {NAME_MAX} characters.")
+    return name
+
+
+def put_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, at_ms: Any, name: Any,
+             revision: Any) -> dict[str, Any]:
+    """Make the mark, or change the one that is at ``revision``; ``revision`` is None for a new mark."""
+    if not is_distributed(mark_id, MARK_PREFIX):
+        raise Invalid("The id of a mark is MK- and 32 hexadecimal digits.")
+    values = {"asset_id": asset_id, "mark_id": mark_id, "at_ms": _whole(at_ms, "at_ms", 0, TIME_MAX_MS),
+              "name": _mark_name(name), "most": MARKS_MAX}
+    base = None if revision is None else _whole(revision, "revision", 1, 2**53)
+
+    def run(scope: LibraryScope) -> dict[str, Any]:
+        work_id = _hold(scope, asset_id)
+        now = scope.execute(_MARK_SQL, values).fetchone()
+        if now is not None and (now["at_ms"], now["name"]) == (values["at_ms"], values["name"]):
+            return dict(now)
+        if (None if now is None else now["revision"]) != base:
+            raise MarkChanged(None if now is None else dict(now))
+        kept = scope.execute(_ADD_MARK_SQL if now is None else _CHANGE_MARK_SQL, values).fetchone()
+        if kept is None:
+            if len(scope.execute(_MARKS_SQL, values).fetchall()) >= MARKS_MAX:
+                raise TooManyMarks
+            # Another file has a mark with this id.
+            raise MarkChanged(None)
+        revisions.touch_works(scope, [work_id])
+        return dict(kept)
+
+    return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
+
+
+def delete_mark(db: Database, ctx: RequestContext, asset_id: str, mark_id: str, revision: int) -> None:
+    """Delete the mark that is at ``revision``. One that is gone already changes nothing."""
+
+    def run(scope: LibraryScope) -> None:
+        work_id = _hold(scope, asset_id)
+        values = {"asset_id": asset_id, "mark_id": mark_id}
+        now = scope.execute(_MARK_SQL, values).fetchone()
+        if now is None:
+            return
+        if now["revision"] != revision:
+            raise MarkChanged(dict(now))
+        scope.execute(_DELETE_MARK_SQL, values)
+        revisions.touch_works(scope, [work_id])
+
+    library_command(db, ctx, Capability.EDIT_LIBRARY, run)

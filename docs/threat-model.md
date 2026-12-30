@@ -323,6 +323,7 @@ updates this table.
 | Request head | Anyone | 64 KiB, 100 headers, 15 s to arrive | h11 | `asgi.py` |
 | Search query (`GET /api/search`) | Reader | 500 characters, 100 tokens, 50 pieces per token split at punctuation, then 400 | | `split_query` in `backend/domain/search/queries.py` |
 | PDF upload (Processing, Work PDF) | Editor | 2 GiB, `Content-Length` required, idle 30 s, minimum rate 256 KiB/s | `application/pdf` and `%PDF-` | Stored as is; parsed later (below) |
+| Sound file upload (Processing) | Editor | As a PDF upload | The type is one of five sound types and the first bytes are of that format (`media_files.py`) | Stored as is; never decoded on the server. Only the browser that plays it decodes it. Served under the type of its format with `nosniff` |
 | Backup restore upload | Owner | 64 GiB (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | ZIP structure, manifest, hashes; each object's name and first bytes match its declared type (T-DOC-9) | `archive.py` `Limits`: entries, uncompressed size, ratio, free space; never extracted |
 | CSL style import | Owner | 1 MiB, 50 styles | XML, DTD refused, CSL 1.0 | `custom_citation_styles.py` |
 | BibTeX and RIS import | Editor | Field limits (#370) | Parser | `backend/domain/works/` |

@@ -42,7 +42,7 @@ from backend.domain.maintenance import staging
 from backend.domain.maintenance.archive import ArchiveRefused, Limits
 from backend.domain.entity_ids import generate
 from backend.domain.maintenance.connection import maintenance_connection
-from backend.storage.objects import LocalFilesystemStorage, StorageKey
+from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
 from tests.pg.facade_context import provision_actor
 from tests.pg.harness import fixture_rows
 from tests.pg.test_backup_export import BackupTestCase
@@ -691,6 +691,12 @@ class StagingTests(StagingTestCase):
                     self.stage(archive)
                 self.assertEqual(caught.exception.reason, "object_type")
                 self.assertEqual([k for k in (pdf.key, portrait, saved) if self.objects.stat(k) is not None], [])
+
+    def test_a_sound_file_is_what_its_name_says(self) -> None:
+        for name, head, holds in (("1_ab_talk.mp3", b"ID3\x04" + b"\0" * 8, True), ("1_ab_talk.mp3", b"<html><body>", False),
+                                  ("1_ab_talk.flac", b"ID3\x04" + b"\0" * 8, False), ("1_ab_talk.exe", b"ID3\x04" + b"\0" * 8, False)):
+            with self.subTest(name=name, head=head):
+                self.assertIs(staging._declared_type_holds(StorageKey(NAMESPACE_ASSET_OBJECTS, name), head), holds)
 
     def test_role_tiebreaks_are_renumbered_from_the_live_sequence_in_order(self) -> None:
         work_id = self.create(self.put())

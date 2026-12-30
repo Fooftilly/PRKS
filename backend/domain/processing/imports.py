@@ -36,7 +36,7 @@ FROM prks.processing_item_drafts WHERE library_id = %(library_id)s AND item_id =
 """
 _WORK_TITLE_SQL: LiteralString = "SELECT title FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 _ITEM_SQL: LiteralString = """
-SELECT original_filename, object_locator, sha256, byte_size FROM prks.processing_items
+SELECT original_filename, object_locator, sha256, byte_size, media_format FROM prks.processing_items
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
 _ROLES_SQL: LiteralString = """
@@ -159,12 +159,12 @@ def _file_of(row: dict[str, Any]) -> Any:
 
     return commands.ManagedFile(
         storage_locator=str(row["object_locator"]), sha256=str(row["sha256"]), byte_size=int(row["byte_size"]),
-        origin="processing_import", ingest_sha256=str(row["sha256"]))
+        origin="processing_import", ingest_sha256=str(row["sha256"]), media_format=row["media_format"])
 
 
 def _give_to_work(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds, row: dict[str, Any],
                   work_id: str, choice: Optional[str]) -> Imported:
-    """Make the item's file the PDF of a Work that has none; the Work's details stay, the draft's are dropped."""
+    """Make the item's file the file of a Work that has none; the Work's details stay, the draft's are dropped."""
     from backend.domain.works import commands
 
     refused = commands.add_file(scope, work_id, ids.asset_id, _file_of(row), storage)

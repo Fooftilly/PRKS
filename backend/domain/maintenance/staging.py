@@ -65,7 +65,7 @@ from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Member
 from backend.domain.maintenance.format import IO_CHUNK_SIZE, object_references
 from backend.domain.maintenance.connection import pin_interchange_settings
-from backend.domain.objects import portraits, remote_images
+from backend.domain.objects import media_files, portraits, remote_images
 from backend.domain.objects.ingest import PDF_MAGIC
 from backend.domain.objects.lifecycle import OBJECT_LOCK_SQL, held_by_another_library
 from backend.media.person_image import identify_cached_portrait_subtype
@@ -245,6 +245,9 @@ _HEAD_BYTES = 12
 def _declared_type_holds(obj_key: StorageKey, head: bytes) -> bool:
     """Whether ``head`` starts the type the key's namespace and name declare, as PRKS writes it."""
     if obj_key.namespace == NAMESPACE_ASSET_OBJECTS:
+        media_format = media_files.format_of_name(obj_key.name)
+        if media_format is not None:
+            return media_files.holds(media_format, head)
         return obj_key.name.endswith(".pdf") and head.startswith(PDF_MAGIC)
     suffixes = _IMAGE_SUFFIXES[obj_key.namespace]
     subtype = next((subtype for suffix, subtype in suffixes.items() if obj_key.name.endswith(suffix)), None)

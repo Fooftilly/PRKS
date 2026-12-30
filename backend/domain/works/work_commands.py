@@ -90,7 +90,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     from backend.domain.organization import links
     from backend.domain.research import reindex
     from backend.domain.search import text as search_text
-    from backend.domain.works import lifecycle, metadata, notes, reading_places, wiki_links
+    from backend.domain.works import lifecycle, metadata, notes, reading_places, recordings, wiki_links
 
     merged_from: list[str] = []
 
@@ -111,6 +111,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
         asset_id = found["primary_asset_id"]
         found["pdf_without_text"] = asset_id is not None and search_text.without_text(scope, asset_id)
         found["reading_place"] = None if asset_id is None else reading_places.place_of(scope, asset_id)
+        found["recording"] = recordings.of_work(scope, found)
         refs = reindex.research_refs(scope, shown) or {"concepts": [], "arguments": [], "pending": False}
         return (found, links.tags_of(scope, links.WORK, shown), html_content,
                 annotation_store.work_annotations(scope, shown), refs,
@@ -123,6 +124,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     work = projection.work_detail(core)
     work["pdf_without_text"] = core["pdf_without_text"]
     work["reading_place"] = core["reading_place"]
+    work["recording"] = core["recording"]
     work["field_revisions"] = field_revisions
     work.update(note_revisions)
     work["tags"] = tags
@@ -305,8 +307,9 @@ def citations(db: Database, ctx: RequestContext, data: Any) -> dict:
     return {"format": fmt, "text": "\n\n".join(entries), "missing": missing}
 
 
-def asset_object(db: Database, ctx: RequestContext, asset_id: str, version: Optional[str] = None) -> Optional[str]:
-    """The storage key name the acting Library's managed Asset ``asset_id`` names now.
+def asset_file(db: Database, ctx: RequestContext, asset_id: str,
+               version: Optional[str] = None) -> Optional[tuple[str, Optional[str]]]:
+    """The storage key name and ``media_format`` (None: a PDF) of the acting Library's stored Asset ``asset_id``.
 
     One data root serves every Library, so the content route serves bytes
     only through an Asset of the acting Library: an id from another Library,
@@ -314,17 +317,23 @@ def asset_object(db: Database, ctx: RequestContext, asset_id: str, version: Opti
     ``version`` (a content URL's ``v``) that no longer names the Asset's bytes.
     """
 
-    def read(scope: LibraryScope) -> Optional[str]:
+    def read(scope: LibraryScope) -> Optional[tuple[str, Optional[str]]]:
         row = scope.execute(
-            "SELECT storage_locator, content_sha256 FROM prks.assets WHERE library_id = %(library_id)s"
-            " AND id = %(asset_id)s AND kind = 'managed_file'",
+            "SELECT storage_locator, content_sha256, media_format FROM prks.assets WHERE library_id = %(library_id)s"
+            " AND id = %(asset_id)s AND storage_locator IS NOT NULL",
             {"asset_id": asset_id},
         ).fetchone()
         if row is None or not is_current_version(version, row["content_sha256"]):
             return None
-        return str(row["storage_locator"])
+        return str(row["storage_locator"]), row["media_format"]
 
     return library_query(db, ctx, read)
+
+
+def asset_object(db: Database, ctx: RequestContext, asset_id: str, version: Optional[str] = None) -> Optional[str]:
+    """The storage key name of :func:`asset_file`, for a PDF only."""
+    found = asset_file(db, ctx, asset_id, version)
+    return found[0] if found is not None and found[1] is None else None
 
 
 # -- writes -----------------------------------------------------------------------

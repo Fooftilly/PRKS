@@ -77,6 +77,7 @@
  "tests.pg.test_processing_queue": 7.8,
  "tests.pg.test_read_snapshots": 9.0,
  "tests.pg.test_readiness": 17.1,
+ "tests.pg.test_recordings": 9.0,
  "tests.pg.test_request_outcomes": 7.0,
  "tests.pg.test_research_graph": 6.9,
  "tests.pg.test_research_index": 5.1,

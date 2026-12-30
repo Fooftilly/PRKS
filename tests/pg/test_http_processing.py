@@ -355,7 +355,7 @@ class FromArchiveTests(ProcessingHttpTestCase):
 
     def test_a_download_that_breaks_leaves_nothing_and_the_same_key_repeats_it(self) -> None:
         data = pdf("archive")
-        stalled = mock.Mock(read=mock.Mock(side_effect=[data[:9], TimeoutError()]))
+        stalled = mock.Mock(read=mock.Mock(side_effect=[data[:5], TimeoutError()]))
         for sent, length in ((data[:20], len(data)), (stalled, len(data)), (internet_archive.Unavailable(), None)):
             with self.subTest(sent=sent), self.archive(sent, length):
                 self.refused(self.take("k2"), 502, "ARCHIVE_UNAVAILABLE")

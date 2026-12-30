@@ -664,6 +664,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Annotations | `annotations` L | `geometry jsonb`; primary key `(asset_id, id)` because the viewer mints the ID (global uniqueness of a client-minted viewer ID is not something PRKS controls) |
 | Page labels | `asset_page_labels` L | One row per Asset (#446, §11.2 "Page labels"): the labels of the uploaded file, the user's mapping as `/PageLabels` ranges, its revision, and which revision the working bytes embed |
 | Reading places | `reading_places` L | One row per member and Asset (#730): the page where the member stopped, and when. The newest place wins; a merge of Works moves it with its Asset; it is in a backup |
+| Recordings | `recordings` L, `time_marks` L | What PRKS knows of a sound file besides its bytes (#2370): its length and sound shape, measured by a browser, and its named moments. Both follow the Asset through a merge and are in a backup |
 | Passages | `passages` L | One row per source-anchored quotation (#50, `docs/passages.md`): written once but for `title`; belongs to its Asset and follows it through a Work merge; deleted with the Asset |
 | People | `persons` L, `person_aliases` L, `roles` L, `person_groups` L, `person_group_members` L, `person_merges` L, `publishers` L, `publisher_aliases` L | Aliases become rows with keys; `roles` replaces the `rowid` tiebreak with an explicit identity `seq` (`ORDER BY order_index, seq`); publisher names and aliases share one `UNIQUE (library_id, key)` namespace through a `publisher_keys` table (§8.1); group names unique by identity key |
 | Organization | `tags` L, `tag_aliases` L, `work_tags` L, `folders` L, `folder_files` L, `folder_tags` L, `playlists` L, `playlist_items` L, `saved_views` L, `sync_tag_lifecycle` L | `folders` identity is `UNIQUE NULLS NOT DISTINCT (library_id, parent_id, title_key)`, so root folders (`parent_id IS NULL`) share one scope; `folder_files` stays the scalar Work-to-folder membership table (`work-folder` in `docs/work-identity-model.md`), now with `UNIQUE (library_id, work_id)` so the one-folder-per-Work rule (I8) is a constraint; `playlist_items` keeps one playlist per Work; tag names and aliases share one `UNIQUE (library_id, key)` namespace through a `tag_keys` table (§8.1) |
@@ -2169,7 +2170,8 @@ rows.
 
 **Object types.** Before R1 writes any object, every archive object must be
 the type its key declares, as PRKS writes it: an `asset-objects` name ends in
-`.pdf` and its bytes start with `%PDF-`; a `portraits` or `remote-images`
+`.pdf` and its bytes start with `%PDF-`, or it ends in the name of a sound
+format and its bytes start as that format does (`media_files.py`); a `portraits` or `remote-images`
 name ends in `.webp` or `.jpg` and its bytes start with that format's
 signature. One mismatch refuses the restore (`object_type`). The check reads
 only each object's first bytes; the bytes are never decoded here, and a
@@ -2599,7 +2601,8 @@ the `processing-items` operations of `docs/api/openapi.json`.
    deleted marker as `PROCESSING_ITEM_DELETED`. A replay never recreates
    an item the user removed or imported.
 3. Otherwise stream the body into a fresh key through `put_new` with a
-   bounded buffer: the first bytes must be `%PDF-`, the body must match
+   bounded buffer: the first bytes must be `%PDF-`, or those of the sound
+   format that `Content-Type` names (`media_files.py`), the body must match
    `Content-Length` and stay under the upload cap, and the backend hashes
    and syncs it before publishing (§11.2). Nothing is linearized.
 4. One Library command adopts the key (§11.2) and inserts the item and its
