@@ -1117,6 +1117,9 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   transcript queues `text.extract`, which locks the Asset row
   `FOR NO KEY UPDATE` and reads the transcripts again, so the last job writes
   what the last change kept. `matches` names it `transcript`, not `pdf`.
+  The text of a source of pictures is what users typed from its pages
+  (`prks.picture_texts`), in their order, under the hash of the first page and
+  with the same job. `matches` names it `transcription`.
 - **Ranking** (#638). The found set is the union of FTS hits, the
   title/abstract substring, the per-token fallback and people; it is ordered
   by one score. Each token weighs the best field it matches in,

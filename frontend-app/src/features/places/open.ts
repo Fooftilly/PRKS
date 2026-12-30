@@ -10,6 +10,7 @@ export interface PlaceInFile {
 }
 
 type Kind = SourcePlace['kind']
+export type PagePlace = Extract<SourcePlace, { kind: 'page' }>
 export type TimePlace = Extract<SourcePlace, { kind: 'time' }>
 type PlaceOwner = NoteOwner & { tabId?: unknown }
 
@@ -21,8 +22,9 @@ export interface ShownVideo {
 
 /** The same for the pages of a source of pictures. */
 export interface ShownPages {
-  page(): number
-  show(page: number): void
+  /** The open page, with the region that is selected on it and its number. */
+  place(): { readonly place: PagePlace; readonly region: number }
+  show(place: PagePlace): void
 }
 
 const videos = new WeakMap<Element, ShownVideo>()
@@ -121,7 +123,7 @@ function show(owner: PlaceOwner, workId: string, place: SourcePlace): void {
   const video = videos.get(pane(owner)!)
   const pages = pictures.get(pane(owner)!)
   if (place.kind === 'time' && video) return video.show(place)
-  if (place.kind === 'page' && pages) return pages.show(place.page)
+  if (place.kind === 'page' && pages) return pages.show(place)
   if (place.kind === 'page' && showPage(owner, workId, place.page)) return
   if (video) video.show({ kind: 'time', from: 0 })
   else showPage(owner, workId, 1)
@@ -159,7 +161,11 @@ export function openPlaces(tabId: string): OpenPlace[] {
       return [{ workId, title, place, label: place ? placeLabel(place) : t('places.noTime'), icon: 'play' }]
     }
     const shown = pictures.get(pane(owner)!)
-    const page = shown ? { page: shown.page(), label: '' } : window.prksPdfPageNow?.(owner)
+    if (shown) {
+      const { place, region } = shown.place()
+      return [{ workId, title, place, label: placeLabel(place, '', region), icon: place.region ? 'square-dashed' : 'file' }]
+    }
+    const page = window.prksPdfPageNow?.(owner)
     if (page === undefined || page === null) return []
     const place = { kind: 'page', page: page.page } as const
     return [{ workId, title, place, label: placeLabel(place, page.label), icon: 'file' }]

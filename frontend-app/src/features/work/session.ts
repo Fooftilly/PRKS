@@ -11,7 +11,7 @@ import {
   resetRouteSurfaceForTests,
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
-import { takeFoundInTranscript } from '../note-mentions/jump'
+import { takeFoundInText } from '../note-mentions/jump'
 import type { EditOwner } from '../detail-edit-leave'
 import { takePlaceOnOpen } from '../places/open'
 import { mountWorkDetail, refreshWorkHeader, type WorkDetailMountRequest } from './detail-lifecycle'
@@ -94,7 +94,8 @@ export function presentWorkDetail(input: WorkDetailPresentInput): boolean {
   const availability = input.availability
   const file = surface?.kind === 'video' || surface?.kind === 'audio' ? 'video' : surface?.kind === 'pictures' ? 'pictures' : surface?.hasFile ? 'pdf' : 'other'
   const place = availability === 'ready' && surface ? takePlaceOnOpen(workId, String(owner.tabId ?? ''), file) : null
-  const found = place === null && surface?.kind === 'audio' ? takeFoundInTranscript(workId, String(owner.tabId ?? '')) : null
+  const written = surface?.kind === 'audio' ? 'transcript' : surface?.kind === 'pictures' ? 'transcription' : null
+  const found = place === null && written ? takeFoundInText(written, workId, String(owner.tabId ?? '')) : null
   const painted = presentRouteSurface({
     owner,
     host: input.host,

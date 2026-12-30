@@ -81,7 +81,7 @@ export function bangOf(kind: BangKind): Bang {
 }
 
 /** What the search looked for in one place of a file: the clauses for that place, else the text. */
-export function textToFindIn(written: string, place: 'notes' | 'pdf' | 'transcript'): string {
+export function textToFindIn(written: string, place: 'notes' | 'pdf' | 'transcript' | 'transcription'): string {
   const { text, clauses } = parseBangs(written)
   return clauses.filter(({ kind }) => kind === place).map(({ value }) => value).join(' ') || text
 }

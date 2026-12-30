@@ -18,7 +18,8 @@ const HIT = 'notes-find-hit'
 
 const notePlaces = new ExpectedPlaces<NotePlace>()
 const foundPlaces = {
-  pdf: new ExpectedPlaces<FoundPlace>(), transcript: new ExpectedPlaces<FoundPlace>(), notes: new ExpectedPlaces<FoundPlace>(),
+  pdf: new ExpectedPlaces<FoundPlace>(), transcript: new ExpectedPlaces<FoundPlace>(),
+  transcription: new ExpectedPlaces<FoundPlace>(), notes: new ExpectedPlaces<FoundPlace>(),
 }
 
 /** The address that the preview gives a link. It keeps the id as written, also one of a merged record. */
@@ -44,9 +45,9 @@ export function takeFoundInPdf(workId: string, tabId: string): readonly string[]
   return foundPlaces.pdf.take(workId, tabId)?.texts ?? null
 }
 
-/** The same for the transcript of a recording. */
-export function takeFoundInTranscript(workId: string, tabId: string): readonly string[] | null {
-  return foundPlaces.transcript.take(workId, tabId)?.texts ?? null
+/** The same for the transcript of a recording, or the transcription of pictures. */
+export function takeFoundInText(field: 'transcript' | 'transcription', workId: string, tabId: string): readonly string[] | null {
+  return foundPlaces[field].take(workId, tabId)?.texts ?? null
 }
 
 /** Where the marker stands now: the one nearest to its old place, since the note can have changed. */

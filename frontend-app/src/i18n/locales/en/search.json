@@ -75,7 +75,8 @@
     "summary": "In My summary",
     "notes": "In the Research Notes",
     "pdf": "In the text of the PDF",
-    "transcript": "In the transcript"
+    "transcript": "In the transcript",
+    "transcription": "In the transcription"
   },
   "unsavable": "This search combination cannot be saved as a view.",
   "noMatch": {

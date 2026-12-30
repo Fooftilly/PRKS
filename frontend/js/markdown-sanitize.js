@@ -15,6 +15,7 @@
         'wiki-link-pdf-ann': true,
         'prks-place': true,
         'prks-place--page': true,
+        'prks-place--region': true,
         'prks-place--time': true,
     });
     var PRKS_WIKI_CLASS_SPAN = Object.freeze({
@@ -207,7 +208,7 @@
         }
 
         if (node.hasAttribute('data-prks-place')) {
-            if (!(tag === 'a' && prksHasClass(node, 'prks-place') && /^[\w=:.,]{1,64}$/.test(node.getAttribute('data-prks-place')))) {
+            if (!(tag === 'a' && prksHasClass(node, 'prks-place') && /^[\w=:.,&-]{1,64}$/.test(node.getAttribute('data-prks-place')))) {
                 node.removeAttribute('data-prks-place');
             }
         }
