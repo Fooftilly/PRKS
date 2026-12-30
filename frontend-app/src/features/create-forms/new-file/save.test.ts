@@ -23,12 +23,14 @@ import {
   type NewFileDraft,
   type NewFileSaveDeps,
 } from './save'
+import { ArchivePdf } from '../../../api/archive-item'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 
 function draft(overrides: Partial<NewFileDraft> = {}): NewFileDraft {
   return {
     kind: 'pdf',
     pdf: new File(['%PDF'], 'paper.pdf', { type: 'application/pdf' }),
+    player: null,
     title: 'Paper',
     status: 'Not Started',
     docType: 'article',
@@ -438,6 +440,41 @@ describe('saveNewFile', () => {
     expect(r.durable[0].fields).toMatchObject({
       title: 'Tide tables', doc_type: 'book', source: null, isbn: '9780195117899', publisher: 'Coast Press', published_date: '1974-02-01', urldate: '',
     })
+  })
+
+  it('creates an item of the Internet Archive that plays at its site with its publication fields', async () => {
+    const url = 'https://archive.org/details/harbour'
+    const kept = { kind: 'archive' as const, pdf: null, title: 'Harbour books', docType: 'book', publisher: 'Coast Press', pdfSourceUrl: url }
+    const r = recorder({}, draft({ ...kept, player: { url, picture: 'https://archive.org/services/img/harbour' } }))
+    await saveNewFile(r.deps)
+    expect(r.durable[0].fields).toMatchObject({
+      title: 'Harbour books', doc_type: 'book', source: { kind: 'video', url }, publisher: 'Coast Press', urldate: '2026-11-17',
+      thumb_url: 'https://archive.org/services/img/harbour',
+    })
+    expect(r.durable[0].fields).not.toHaveProperty('source_url')
+
+    const entry = recorder({}, draft(kept))
+    await saveNewFile(entry.deps)
+    expect(entry.durable[0].fields).toMatchObject({ source: null, source_url: url, doc_type: 'book', thumb_url: '' })
+
+    const untitled = recorder({}, draft({ ...kept, title: '' }))
+    await saveNewFile(untitled.deps)
+    expect(untitled.focused).toEqual(['title'])
+  })
+
+  it('says how large the PDF of the Internet Archive is, and why it did not come', async () => {
+    const pdf = new ArchivePdf('harbour', 'harbour.pdf', '', 48 * 1024 * 1024)
+    for (const [status, code, said] of [
+      [502, 'ARCHIVE_UNAVAILABLE', 'did not send the PDF'], [409, 'ARCHIVE_FILE_NOT_FREE', 'does not offer this PDF'],
+    ] as const) {
+      const r = recorder({}, draft({ kind: 'archive', pdf }))
+      fakeQueue(r, async () => json(status, { error: code, code }))
+      await saveNewFile(r.deps)
+      expect(r.status.some((text) => text.includes('Getting the PDF from the Internet Archive (48 MB)'))).toBe(true)
+      expect(r.status.at(-1)).toContain(said)
+      expect(r.opened).toEqual([])
+      expect(r.requests.map(({ url }) => url)).toEqual(['/api/processing-items/from-archive'])
+    }
   })
 
   it('uses the fetched video title when Create was pressed before the preview filled it', async () => {

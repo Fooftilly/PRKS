@@ -10,7 +10,8 @@ function changesRows(operation: unknown): boolean {
   return typeof operation === 'string' && CHANGES_ROWS.test(operation)
 }
 
-function acknowledgedOperation(event: unknown): unknown {
+/** The kind of operation the server took, here or in another tab, or null for any other sync event. */
+export function acknowledgedOperation(event: unknown): unknown {
   const own = event as { acknowledged?: unknown; operation?: unknown; relayed?: typeof own } | undefined
   const ack = own?.relayed ?? own
   return ack?.acknowledged ? ack.operation : null

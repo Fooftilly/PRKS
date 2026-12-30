@@ -210,7 +210,10 @@
     "newTab": "(new tab)",
     "videoOffline": "The video needs a connection",
     "videoOfflineText": "Your notes still work. The player comes back when PRKS is online.",
-    "videoRetry": "Try again"
+    "videoRetry": "Try again",
+    "openFrom": "Open from {{host}}",
+    "openNotice": "Nothing is loaded from the {{site}} until you open it. It can then see your address and what you open.",
+    "alwaysOpen": "Always open the {{site}} here"
   },
   "annotations": {
     "drawer": "PDF annotations",

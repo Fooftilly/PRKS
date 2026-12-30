@@ -89,3 +89,29 @@ describe('WorkVideoPane before Play', () => {
     expect(pane.find('[data-prks-video-play]').exists()).toBe(true)
   })
 })
+
+describe('WorkVideoPane of the Internet Archive', () => {
+  it('opens a book in the height of the pane, and says what the archive sees', async () => {
+    localStorage.clear()
+    allowPlayer('archive', false)
+    const pane = mount(WorkVideoPane, { props: { source: { provider: 'archive', providerId: 'goody', sourceUrl: '' } } })
+    expect(pane.text()).toContain('Nothing is loaded from the Internet Archive until you open it.')
+    expect(pane.text()).toContain('Always open the Internet Archive here')
+    await pane.get('[data-prks-video-play]').trigger('click')
+    expect(pane.get('iframe').attributes('src')).toBe('https://archive.org/embed/goody?playlist=1&autoplay=1')
+    expect(pane.get('.prks-work-video-frame').classes()).toContain('prks-work-video-frame--fill')
+  })
+
+  it('asks for the picture again when the server has the file', async () => {
+    let tellSync: (event: unknown) => void = () => {}
+    vi.stubGlobal('prksSync', { subscribe: (fn: typeof tellSync) => { tellSync = fn; return () => {} } })
+    vi.stubGlobal('prksSafeWorkThumbSrc', (src: string) => src)
+    allowPlayer('archive', false)
+    const pane = mount(WorkVideoPane, { props: { source: { provider: 'archive', providerId: 'goody', sourceUrl: '', picture: '/p.jpg' } } })
+    await pane.get('img').trigger('error')
+    expect(pane.find('img').exists()).toBe(false)
+    tellSync({ relayed: { acknowledged: 'op', operation: 'CREATE_WORK' } })
+    await nextTick()
+    expect(pane.find('img').exists()).toBe(true)
+  })
+})

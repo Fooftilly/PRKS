@@ -2850,6 +2850,14 @@ body.prks-workspace-dragging * {
     background: var(--surface);
 }
 
+.prks-work-video-frame--fill {
+    flex: 1 1 auto;
+}
+
+.prks-work-video-frame--fill iframe {
+    aspect-ratio: auto;
+}
+
 .work-video-pane__offline {
     padding-inline: var(--space-md);
     overflow: auto;
@@ -9445,7 +9453,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     font-size: var(--text-sm);
     color: var(--text-secondary);
 }
-.modal-footer .upload-status:not(.hidden) {
+.modal-footer .upload-status:not(.hidden, .upload-status--working) {
     color: var(--text-danger);
 }
 .modal-helper {
@@ -14160,6 +14168,11 @@ textarea,
 /* A video leaves room, so expanded Notes stand under it instead of over it. */
 .document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .work-pdf-pane.work-video-pane {
     flex: 0 1 auto;
+}
+
+/* A book or a list of recordings has no shape of its own. */
+.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .work-pdf-pane.work-video-pane:has(.prks-work-video-frame--fill) {
+    flex: 1 0 50%;
 }
 
 .document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed):has(.work-video-pane) .work-notes-pane:not([data-notes-keyboard]) {

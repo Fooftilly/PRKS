@@ -118,6 +118,23 @@ class AlikeWorkTests(AlikeTestCase):
         self.assertEqual(self.find(ctx=other, video_url="https://vimeo.com/12"), [(theirs, "same")])
         self.assertEqual(self.find(video_url="https://vimeo.com/12/abcdef"), [])
 
+    def test_an_item_of_the_internet_archive_is_found_by_its_page_and_its_recordings(self) -> None:
+        def add(ctx: Any, **source: str) -> str:
+            return works_fixtures.add_work(self.db, ctx, self.storage, "Talks", **source)
+
+        page = "https://archive.org/details/talks"
+        other = self.other_actor().context
+        add(other, source_kind="video", source_url=page + "/a1.mp3")
+        add(other, doc_type="book", source_url=page)
+        self.without_row_security()
+        self.assertEqual(self.find(video_url=page), [])
+        entry = add(self.ctx, doc_type="book", source_url=page)
+        first = add(self.ctx, source_kind="video", source_url=page + "/a1.mp3")
+        add(self.ctx, source_kind="video", source_url="https://archive.org/details/talks-2")
+        self.assertEqual(self.find(video_url=page + "?q=x"), [(entry, "same"), (first, "same")])
+        self.assertEqual(self.find(video_url=page + "/a1.mp3"), [(entry, "same"), (first, "same")])
+        self.assertEqual(self.find(video_url=page + "/b.mp3"), [(entry, "same")])
+
     def test_another_library_is_never_searched(self) -> None:
         other = self.other_actor().context
         data = pdf(1)

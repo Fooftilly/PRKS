@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ArchivePdf } from './archive-item'
 import { processingItemRow } from './processing-items.fixtures'
 import type { ProcessingDraftFill } from './processing-items'
 import { createWorkFromPdf, dropPdfUpload, pdfUploadKeys, startPdfUpload } from './works-create'
@@ -89,5 +90,18 @@ describe('an upload that begins when the PDF is chosen', () => {
     expect(asked.slice(0, 3)).toEqual(['POST /api/processing-items', 'GET /api/processing-items/I', 'POST /api/processing-items'])
     await dropPdfUpload(keys)
     expect(asked.some(one => one.startsWith('DELETE'))).toBe(false)
+  })
+})
+
+describe('a PDF of the Internet Archive', () => {
+  it('is downloaded by the server under the same rules as an upload', async () => {
+    const asked = server()
+    const pdf = new ArchivePdf('goody', 'goody.pdf', '', 9)
+    const keys = pdfUploadKeys(() => 'key')('1', pdf)
+    await expect(createWorkFromPdf(pdf, keys, DRAFT)).resolves.toBe('W')
+    expect(asked).toEqual(['POST /api/processing-items/from-archive', 'PATCH /api/processing-items/I', 'POST /api/processing-items/I/import'])
+    const [, init] = vi.mocked(fetch).mock.calls[0]!
+    expect(JSON.parse(String(init!.body))).toEqual({ identifier: 'goody', file: 'goody.pdf' })
+    expect(new Headers(init!.headers).get('Idempotency-Key')).toBe('key')
   })
 })

@@ -288,6 +288,15 @@ class ProcessingItemImportRequest(BaseModel):
         "is dropped."))
 
 
+class ProcessingArchiveRequest(BaseModel):
+    """POST /api/processing-items/from-archive: one PDF of an item of the Internet Archive."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    identifier: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", description="The item, as in its address.")
+    file: str = Field(min_length=1, max_length=1000, description="The PDF's name inside the item.")
+
+
 class ProcessingImportRequest(BaseModel):
     """POST /api/processing-items/import: the items to import, each in its own transaction, in order."""
 

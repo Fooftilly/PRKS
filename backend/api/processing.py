@@ -4,6 +4,7 @@ Routes, served by the PostgreSQL (``PRKS_AUTH``) runtime alone:
 
 - ``GET /api/processing-items?limit=&cursor=``: one page of ``ready`` items.
 - ``POST /api/processing-items``: upload one PDF (raw body, below).
+- ``POST /api/processing-items/from-archive``: take one PDF of the Internet Archive.
 - ``GET /api/processing-items/{id}``: the item or marker.
 - ``PATCH /api/processing-items/{id}``: edit the draft at ``revision``.
 - ``DELETE /api/processing-items/{id}``: remove a ``ready`` item.
@@ -42,6 +43,7 @@ from backend.api.pdfs import PDF_RANGE_REPLIES, RANGE
 from backend.api_contract.boundary import parse_request
 from backend.api_contract.operation import ATTACHMENT, BINARY, PDF, Header, Operation, Param, Reply, body, error, ok
 from backend.api_contract.processing_items import (
+    ProcessingArchiveRequest,
     ProcessingImportRequest,
     ProcessingImportResults,
     ProcessingItem,
@@ -67,6 +69,7 @@ LOGGER = logging.getLogger("prks.api.processing")
 
 COLLECTION = "/api/processing-items"
 BATCH_IMPORT = COLLECTION + "/import"
+FROM_ARCHIVE = COLLECTION + "/from-archive"
 MAX_BATCH = 500
 FILENAME_HEADER = "PRKS-Filename"
 FOLDER_HEADER = "PRKS-Folder-Id"
@@ -277,6 +280,55 @@ def upload(req: Request) -> Response:
                          {"item": uploaded.item, "created": uploaded.created, "duplicates": uploaded.duplicates})
 
 
+def from_archive(req: Request) -> Response:
+    """``POST /api/processing-items/from-archive``: a PDF of the Internet Archive into the queue (#2368).
+
+    The same item as an upload of that file, under the same kind of key: a
+    used key is answered without another download, and a download that
+    breaks registers nothing.
+    """
+    from backend.domain.objects import malware_scan
+    from backend.domain.objects.lifecycle import ObjectMissing
+    from backend.domain.processing import commands, items, uploads
+    from backend.domain.works import internet_archive
+    from backend.runtime.outbound import DownloadBroken
+
+    wanted, _refusal = parse_request(ProcessingArchiveRequest, req.data)
+    if wanted is None:
+        return _invalid(req, "The request is not valid.")
+    library = _library(req)
+    upload_key = single_header(req, IDEMPOTENCY_HEADER) or ""
+    try:
+        found = commands.uploaded(library.database, req.ctx, upload_key)
+        if found is None:
+            with internet_archive.open_pdf(wanted.identifier, wanted.file) as (body, length):
+                found = commands.upload(
+                    library.database, req.ctx, _storage(library), upload_key=upload_key, filename=wanted.file,
+                    body=body, content_length=length, max_bytes=MAX_PDF_BYTES)
+    except internet_archive.NotFree:
+        return _error(req, 409, "ARCHIVE_FILE_NOT_FREE", "The Internet Archive does not offer this PDF for download.")
+    except (internet_archive.Unavailable, DownloadBroken):
+        LOGGER.warning("processing_archive_download_failed")
+        return _archive_unavailable(req)
+    except uploads.UploadRefused as exc:
+        return _archive_unavailable(req) if exc.code == uploads.INCOMPLETE else _error(req, _UPLOAD_STATUS[exc.code], exc.code)
+    except malware_scan.MalwareRefused as exc:
+        return _error(req, exc.status, exc.code, exc.message)
+    except items.Refused as exc:
+        return _refused(req, exc)
+    except ObjectMissing:
+        return _error(req, 409, "PROCESSING_OBJECT_MISSING")
+    except ValueError as exc:
+        return _invalid(req, str(exc))
+    LOGGER.info("processing_item_from_archive created=%s", safe_log_label("true" if found.created else "false"))
+    return json_response(req, 201 if found.created else 200,
+                         {"item": found.item, "created": found.created, "duplicates": found.duplicates})
+
+
+def _archive_unavailable(req: Request) -> Response:
+    return _error(req, 502, "ARCHIVE_UNAVAILABLE", "The Internet Archive did not send the PDF. Nothing was saved.")
+
+
 # -- edit, delete, import -----------------------------------------------------------
 
 
@@ -412,6 +464,23 @@ ROUTES = (
         description="The body is the PDF. A used `Idempotency-Key` answers with its item without reading "
                     "the body. Any answer sent before the whole body was read carries "
                     "`Connection: close`. Duplicates by content are a warning only.")),
+    route("POST", FROM_ARCHIVE, from_archive, outcome=Outcome.IDEMPOTENT, fetches=True, cost=Cost.LOOKUP, contract=Operation(
+        "takeArchivePdf", "Download one PDF of the Internet Archive into the queue", _TAG,
+        {200: ok(ProcessingItemUploaded, "The key was used: its item."),
+         201: ok(ProcessingItemUploaded, "The item was created."),
+         400: _refusal("A bad Idempotency-Key, identifier or file name (VALIDATION_ERROR)."),
+         409: _refusal("The archive has no such PDF or only lends it (ARCHIVE_FILE_NOT_FREE), the key's item was "
+                       "deleted (PROCESSING_ITEM_DELETED), or the stored bytes are missing (PROCESSING_OBJECT_MISSING)."),
+         413: _refusal("Larger than the upload limit (PROCESSING_UPLOAD_TOO_LARGE)."),
+         415: _refusal("The file does not start with %PDF- (PROCESSING_NOT_A_PDF)."),
+         422: _refusal("The malware scanner detected the file; no item was registered (MALWARE_DETECTED)."),
+         502: _refusal("The archive did not answer or the download broke; no item was registered (ARCHIVE_UNAVAILABLE)."),
+         503: _refusal("Scanning is required and the file got no clean verdict; no item was registered "
+                       "(MALWARE_SCAN_INCOMPLETE).")},
+        request=body(ProcessingArchiveRequest),
+        params=(Param("Idempotency-Key", "header", {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"},
+                      required=True, description="As for an upload: send it again to repeat a download that failed."),),
+        description="The answer comes when the whole file is stored, which can take minutes.")),
     route("POST", BATCH_IMPORT, import_batch, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "importProcessingItems", "Import several items, each in its own transaction", _TAG,
         {200: ok(ProcessingImportResults, "A result per item, in order."),

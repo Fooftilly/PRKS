@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import urlsplit
 
+from backend.domain.works import internet_archive
 from backend.domain.works.lifecycle_rules import MAX_THUMB_URL_BYTES
 from backend.domain.works.video_sites import SITES, oembed_url, read_video
 from backend.runtime import outbound, security_events
@@ -24,7 +25,7 @@ SERVICES = {
     provider: outbound.Service(f"{site.name} oEmbed", hosts=(str(urlsplit(site.oembed).hostname),), timeout_seconds=6,
                                max_answer_bytes=64 * 1024, concurrency=4, accept="application/json",
                                user_agent="PRKS/1.0 (oEmbed metadata fetch)")
-    for provider, site in SITES.items()
+    for provider, site in SITES.items() if site.oembed
 }
 
 
@@ -47,12 +48,29 @@ def _picture(value: object) -> str:
     return text if fits else ""
 
 
+def _archive_details(video_id: str) -> Optional[VideoDetails]:
+    identifier = video_id.split("/", 1)[0]
+    try:
+        found = internet_archive.item(identifier)
+    except internet_archive.Unavailable:
+        return None
+    if found is None:
+        return None
+    one = next((file for file in found.recordings
+                if internet_archive.recording_id(identifier, file.name) == video_id), None)
+    title = (one.title if one else "") or found.fields.get("title", "")
+    return VideoDetails(title, found.fields.get("author_text", ""), internet_archive.picture_url(identifier),
+                        one.seconds if one else None)
+
+
 def video_details(url: str) -> Optional[VideoDetails]:
     """What the site of ``url`` says about its video, or None: no known video, no answer, or no video there."""
     video = read_video(url)
     if video is None:
         return None
     provider, video_id = video
+    if provider == "archive":
+        return _archive_details(video_id)
     try:
         body = outbound.fetch(SERVICES[provider], oembed_url(provider, video_id))
         data = json.loads(body.decode("utf-8", errors="replace")) if body is not None else None

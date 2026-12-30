@@ -190,8 +190,22 @@ export async function uploadProcessingItem(
     readError: readRefusal,
     onUploadProgress: options.onProgress,
   }))
+  return uploadedAnswer(payload)
+}
+
+function uploadedAnswer(payload: Record<string, unknown> | null): ProcessingItemUploaded {
   if (!payload || typeof payload.created !== 'boolean') throw new ProcessingItemsResponseError('upload answer')
   return { item: requireItem(payload.item), created: payload.created, duplicates: parseDuplicates(payload.duplicates) }
+}
+
+/** The server downloads a PDF of the Internet Archive into the queue. `key` is as for an upload. */
+export async function takeArchivePdf(pdf: { identifier: string; name: string }, key: string): Promise<ProcessingItemUploaded> {
+  return uploadedAnswer(record(await prksApiRequest(`${PROCESSING_ITEMS_PATH}/from-archive`, {
+    method: 'POST',
+    body: JSON.stringify({ identifier: pdf.identifier, file: pdf.name }),
+    headers: { 'Idempotency-Key': key },
+    readError: readRefusal,
+  })))
 }
 
 /** Edit a ready item's draft at `revision`. A changed item is refused with the item as it now is. */

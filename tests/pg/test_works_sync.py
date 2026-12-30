@@ -289,6 +289,24 @@ class CreateWorkTests(SyncTestCase):
         self.assertEqual(self.send(self.envelope("CREATE_WORK", bare, create_payload(source=None)))[0], 200)
         self.assertEqual(require(work_commands.detail(self.db, self.ctx, bare))["doc_type"], "article")
 
+    def test_a_book_of_the_internet_archive_keeps_its_bibliographic_fields(self) -> None:
+        source = {"kind": "video", "url": "https://archive.org/details/harbour"}
+        work_id = "W-" + uuid.uuid4().hex.upper()
+        given = {"publisher": "Harbour Press", "location": "Split", "isbn": "9780199279463"}
+        payload = create_payload(source=source, doc_type="book", **given)
+        self.assertEqual(self.send(self.envelope("CREATE_WORK", work_id, payload))[1]["changed"], True)
+        work = require(work_commands.detail(self.db, self.ctx, work_id))
+        self.assertEqual({name: work[name] for name in given}, given)
+        self.assertEqual((work["doc_type"], work["source_kind"], work["provider"], work["provider_id"]),
+                         ("book", "video", "archive", "harbour"))
+        bare = "W-" + uuid.uuid4().hex.upper()
+        self.assertEqual(self.send(self.envelope("CREATE_WORK", bare, create_payload(source=source)))[0], 200)
+        self.assertEqual(require(work_commands.detail(self.db, self.ctx, bare))["doc_type"], "online")
+        for refused in ({"source_url": "https://example.org"}, {"copy_kind": "paper"}):
+            with self.subTest(refused=refused):
+                self.assertEqual(self.send(self.envelope("CREATE_WORK", "W-" + uuid.uuid4().hex.upper(),
+                                                         create_payload(source=source, **refused)))[0], 400)
+
     def test_concurrent_creates_of_one_id_make_one_work(self) -> None:
         work_id = "W-" + uuid.uuid4().hex.upper()
         results = self.concurrently([

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { fileSizeText } from '../../../domain/labels'
 import { formatters, t } from '../../../i18n'
 import { joinFacts } from '../../../i18n/bidi'
+import { readArchiveItem, type ArchiveItem } from '../../../api/archive-item'
+import { PrksApiError } from '../../../api/http'
 import { readVideoDetails, type VideoDetailsResult } from '../../../api/video-details'
 import { readVideo, videoSiteName } from '../../../domain/video-sites'
 import { computed, nextTick, ref } from 'vue'
@@ -12,6 +13,8 @@ import { fileKind } from '../../add-source/file-kind'
 import { refusal } from '../../add-source/refusal'
 import { fieldValue, setFieldValue } from '../dom'
 import { captureDialogBaseline, isDialogDirty, isDialogOpen } from '../../../modal/dialogs'
+import { formatByteSize } from './byte-size'
+import NewFileArchive from './NewFileArchive.vue'
 import NewFileChoose from './NewFileChoose.vue'
 import { BAD_VIDEO_URL, type SourceKind } from './save'
 import { alertMessage } from './runtime'
@@ -31,6 +34,8 @@ const props = defineProps<{
   onIdentifier: (identifier: Identifier) => void
   /** A PDF was chosen, or the chosen one was given up. */
   onPdf: (file: File | null) => void
+  /** What the Internet Archive says about its item, or null when it is no longer the source. */
+  onArchive: (fields: Record<string, string> | null) => void
   /** Several files were given. */
   onFiles: (files: File[]) => void
 }>()
@@ -40,16 +45,6 @@ const state = useNewFileState()
 const siteName = ref('')
 const choose = ref<InstanceType<typeof NewFileChoose> | null>(null)
 const withoutFile = computed(() => state.kind.value === 'reference' || state.kind.value === 'paper')
-
-function formatByteSize(n: number): string {
-  const bytes = Number(n)
-  if (!Number.isFinite(bytes) || bytes < 0) return ''
-  const digits = (value: number) => ({ maximumFractionDigits: value >= 10 ? 0 : 1 })
-  if (bytes < 1024) return fileSizeText(Math.round(bytes), 'B')
-  if (bytes < 1024 * 1024) return fileSizeText(bytes / 1024, 'KB', digits(bytes / 1024))
-  const mb = bytes / (1024 * 1024)
-  return fileSizeText(mb, 'MB', digits(mb))
-}
 
 const fileName = computed(() => (state.pdf.value ? String(state.pdf.value.name || 'PDF') : ''))
 const fileSize = computed(() => (state.pdf.value ? formatByteSize(state.pdf.value.size) : ''))
@@ -99,6 +94,58 @@ function clearVideo(): void {
   siteName.value = ''
 }
 
+let archiveUrl = ''
+let archiveQuestions = 0
+
+function clearArchive(): void {
+  archiveQuestions += 1
+  if (!state.archive.value) return
+  state.archive.value = state.archivePdf.value = null
+  state.recording.value = archiveUrl = ''
+  state.keep.value = 'entry'
+  props.onArchive(null)
+  clearAddress()
+}
+
+const archive = computed(() => (typeof state.archive.value === 'object' ? state.archive.value : null))
+
+function fillFromArchive(item: ArchiveItem): void {
+  const one = item.recordings.find(({ url }) => url === state.recording.value)
+  props.onArchive({ ...item.fields, ...(one?.title ? { title: one.title } : {}) })
+}
+
+/** The recording an address names, as the item lists it. */
+function recordingAt(item: ArchiveItem, url: string): string {
+  const wanted = readVideo(url)?.id
+  return item.recordings.length > 1 ? item.recordings.find((one) => readVideo(one.url)?.id === wanted)?.url ?? '' : ''
+}
+
+async function askArchive(): Promise<void> {
+  const url = archiveUrl
+  const opening = state.currentOpening()
+  const question = ++archiveQuestions
+  state.archive.value = 'asking'
+  let found: ArchiveItem | 'missing' | 'silent'
+  try {
+    found = await readArchiveItem(url)
+  } catch (error) {
+    found = error instanceof PrksApiError && error.status === 404 ? 'missing' : 'silent'
+  }
+  if (question !== archiveQuestions || !state.isOpening(opening)) return
+  if (typeof found === 'object') {
+    state.recording.value = recordingAt(found, url)
+    state.archivePdf.value = found.pdfs[0] ?? null
+    state.keep.value = found.medium === 'book' && found.pdfs.length ? 'pdf' : found.medium === 'other' ? (found.pdfs.length ? 'pdf' : 'entry') : 'player'
+  }
+  state.archive.value = found
+  if (typeof found !== 'object') return
+  if (fieldValue('work-pdf-source-url') === ownAddress) {
+    ownAddress = found.url
+    setFieldValue('work-pdf-source-url', found.url)
+  }
+  fillFromArchive(found)
+}
+
 /** Counts the choices of a source, so that a slow read of an older file is dropped. */
 let sourceChanges = 0
 
@@ -111,6 +158,7 @@ function setKind(next: SourceKind | null): void {
   if (next !== prev) {
     if (prev === 'pdf') clearPdf()
     else if (prev === 'video') clearVideo()
+    else if (prev === 'archive') clearArchive()
     else if (prev && next !== 'reference' && next !== 'paper') {
       props.onIdentifierGone()
       clearAddress()
@@ -153,6 +201,13 @@ function takeVideo(url: string): void {
   goOn('video')
   setFieldValue('work-video-url', url)
   void previewVideo(url)
+}
+
+function takeArchive(url: string): void {
+  goOn('archive')
+  archiveUrl = ownAddress = url
+  setFieldValue('work-pdf-source-url', url)
+  void askArchive()
 }
 
 function takeIdentifier(identifier: Identifier): void {
@@ -254,6 +309,15 @@ const videoFacts = computed(() => {
   ])
 })
 
+const archiveFacts = computed(() => {
+  const item = archive.value
+  return item ? joinFacts([
+    item.fields.author_text ?? '', item.fields.year ?? '', item.pages ? t('addSource.archive.pages', { count: item.pages }) : '',
+    item.rights === 'public' ? t('addSource.archive.publicDomain') : item.rights,
+  ]) : ''
+})
+const picture = computed(() => details.value?.picture ?? archive.value?.picture)
+
 /** Where the person goes on: the first field the source leaves open. */
 function initialControl(): HTMLElement | null {
   if (!state.kind.value) return choose.value?.zone ?? null
@@ -272,6 +336,7 @@ function stop(): void {
 function reset(): void {
   clearPdf()
   clearVideo()
+  clearArchive()
   ownTitle = ''
   choose.value?.reset()
   setKind(null)
@@ -281,6 +346,7 @@ const chosen = computed(() => {
   switch (state.kind.value) {
     case 'pdf': return { icon: 'file-text', kind: t('createForms.source.pdf') }
     case 'video': return { icon: 'play', kind: siteName.value ? t('addSource.chosen.video', { site: siteName.value }) : t('addSource.kind.video') }
+    case 'archive': return { icon: 'landmark', kind: t('addSource.archive.from') }
     case 'paper': return { icon: 'book', kind: t('addSource.chosen.paper') }
     case 'reference': return { icon: 'file-plus', kind: t('addSource.chosen.reference') }
     default: return null
@@ -297,14 +363,14 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
 
     <NewFileChoose
       v-show="!state.kind.value" ref="choose"
-      @pdf="takePdf" @files="props.onFiles" @video="takeVideo" @identifier="takeIdentifier" @entry="takeEntry" @paper="goOn('paper')"
+      @pdf="takePdf" @files="props.onFiles" @video="takeVideo" @archive="takeArchive" @identifier="takeIdentifier" @entry="takeEntry" @paper="goOn('paper')"
     />
 
     <div v-if="chosen" id="upload-selected-file" class="upload-selected-file" @dragover.prevent @drop.prevent="onDrop">
-      <img v-if="details?.picture" class="new-file-video-picture" :src="details.picture" alt="">
+      <img v-if="picture" class="new-file-video-picture" :class="{ 'new-file-archive-picture': archive }" :src="picture" alt="">
       <span v-else class="upload-selected-file__icon" aria-hidden="true"><PrksIcon :name="chosen.icon" /></span>
       <div class="upload-selected-file__meta">
-        <p v-if="!details" class="upload-selected-file__kind">{{ chosen.kind }}</p>
+        <p v-if="!details && !archive" class="upload-selected-file__kind">{{ chosen.kind }}</p>
         <template v-if="state.kind.value === 'pdf'">
           <p id="upload-selected-file-name" class="upload-selected-file__name">{{ fileName }}</p>
           <p id="upload-selected-file-size" class="upload-selected-file__size">{{ fileSize }}</p>
@@ -319,9 +385,18 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
             {{ t(state.videoMeta.value === 'asking' ? 'createForms.source.videoLooking' : 'createForms.source.videoSilent', { site: siteName }) }}
           </p>
         </div>
+        <div v-else-if="state.kind.value === 'archive'" data-prks-archive-details role="status">
+          <template v-if="archive">
+            <p class="upload-selected-file__name new-file-video-title">{{ archive.fields.title || archive.identifier }}</p>
+            <p v-if="archiveFacts" class="upload-selected-file__size">{{ archiveFacts }}</p>
+            <p class="upload-selected-file__size">{{ chosen.kind }}</p>
+          </template>
+          <p v-else-if="state.archive.value === 'asking'" class="upload-selected-file__size">{{ t('addSource.archive.asking') }}</p>
+        </div>
       </div>
       <PrksButton id="upload-pdf-change-btn" size="sm" :title="t('addSource.changeTitle')" :disabled="state.busy.value" @click="giveUp">{{ t('addSource.change') }}</PrksButton>
     </div>
+    <NewFileArchive v-if="state.kind.value === 'archive'" @again="askArchive" @recording="archive && fillFromArchive(archive)" />
     <template v-if="state.kind.value === 'pdf'">
       <PrksPdfNotice :source="state.pdf.value" />
       <p v-if="state.pdfProblem.value" class="prks-field__help" role="status">
@@ -383,7 +458,9 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
   aspect-ratio: 16 / 9;
   object-fit: cover;
 }
+/* A page or a record sleeve is shown whole. */
+.new-file-archive-picture { width: 4.5rem; max-height: 6rem; aspect-ratio: auto; object-fit: contain; }
 @media (max-width: 600px) {
-  .new-file-video-picture { width: 5rem; }
+  .new-file-video-picture:not(.new-file-archive-picture) { width: 5rem; }
 }
 </style>

@@ -37,9 +37,10 @@ import base64
 import logging
 import time
 from typing import TYPE_CHECKING, Any, Optional
+from urllib.parse import quote
 
 from backend.domain.objects.content_url import parse_content_url
-from backend.domain.works import source_rules, video_details, video_sites
+from backend.domain.works import internet_archive, source_rules, video_details, video_sites
 from backend.api.common import objects, revalidated, text_field, typed_body
 from backend.api_contract.citations import CitationsRequest, CitationsResult
 from backend.api_contract.errors import NotPortedEnvelope
@@ -63,6 +64,8 @@ from backend.api_contract.works import (
     CopyPlaces,
     RecentlyAddedWork,
     RecentWork,
+    ArchiveItemRequest,
+    ArchiveItemResult,
     VideoDetailsRequest,
     VideoDetailsResult,
     WorkCatalog,
@@ -504,14 +507,50 @@ def lookup(req: Request) -> Response:
     return json_response(req, 200, found)
 
 
+def _preview(url: str) -> Optional[str]:
+    """A small copy of a picture as a ``data:`` URL: the page itself loads nothing from the site."""
+    from backend.media.person_image import fetch_and_prepare
+
+    picture = fetch_and_prepare(url, _PREVIEW_EDGE) if url else None
+    return None if picture is None else \
+        f"data:image/{picture.subtype};base64,{base64.b64encode(picture.body).decode('ascii')}"
+
+
+def describe_archive_item(req: Request) -> Response:
+    """``POST /api/works/archive-item``: what the Internet Archive says about one item; changes nothing."""
+    sent, refusal = typed_body(req, ArchiveItemRequest)
+    if refusal is not None:
+        return refusal
+    identifier = internet_archive.identifier_of(sent["url"])
+    if identifier is None:
+        return json_response(req, 400, {"error": "Invalid Internet Archive URL", "code": "ARCHIVE_URL_INVALID"})
+    try:
+        found = internet_archive.item(identifier)
+    except internet_archive.Unavailable:
+        LOGGER.info("works_archive_item outcome=unavailable")
+        return json_response(req, 502, {"error": "The Internet Archive did not answer.", "code": "ARCHIVE_UNAVAILABLE"})
+    LOGGER.info("works_archive_item outcome=%s", "found" if found else "none")
+    if found is None:
+        return json_response(req, 404, {"error": "The Internet Archive has no such public item.",
+                                        "code": "ARCHIVE_ITEM_NOT_FOUND"})
+    page = video_sites.SITES["archive"].page(identifier)
+    picture_url = internet_archive.picture_url(identifier)
+    return json_response(req, 200, {
+        "identifier": identifier, "url": page, "medium": found.medium, "fields": found.fields,
+        "rights": found.rights, "lend_only": found.lend_only, "pages": found.pages,
+        "pdfs": [{"name": one.name, "title": one.title, "size": one.size} for one in found.pdfs],
+        "recordings": [{"url": f"{page}/{quote(one.name, safe='/')}", "name": one.name, "title": one.title,
+                        "seconds": one.seconds} for one in found.recordings],
+        "picture_url": picture_url, "picture": _preview(picture_url),
+    })
+
+
 def describe_video(req: Request) -> Response:
     """``POST /api/works/video-details``: what the site says about one video; changes nothing.
 
     Admitted like an edit, as :func:`lookup` is. The picture comes with the
     answer, because no Work names it yet and the page loads none from the site.
     """
-    from backend.media.person_image import fetch_and_prepare
-
     sent, refusal = typed_body(req, VideoDetailsRequest)
     if refusal is not None:
         return refusal
@@ -523,12 +562,9 @@ def describe_video(req: Request) -> Response:
     if details is None:
         return json_response(req, 502, {"error": "The site says nothing about this video.",
                                         "code": "VIDEO_DETAILS_UNAVAILABLE"})
-    picture = fetch_and_prepare(details.picture_url, _PREVIEW_EDGE) if details.picture_url else None
     return json_response(req, 200, {
         "title": details.title, "author": details.author, "seconds": details.seconds,
-        "picture_url": details.picture_url,
-        "picture": None if picture is None else
-        f"data:image/{picture.subtype};base64,{base64.b64encode(picture.body).decode('ascii')}",
+        "picture_url": details.picture_url, "picture": _preview(details.picture_url),
     })
 
 
@@ -711,6 +747,15 @@ ROUTES = (
          502: error("The service could not be reached or answered badly (LOOKUP_UNAVAILABLE).")},
         request=body(LookupRequest),
         description="Sends exactly one request from the server to the service. Needs the right to edit.")),
+    route("POST", COLLECTION + "/archive-item", describe_archive_item, outcome=Outcome.NO_EFFECT, fetches=True, cost=Cost.LOOKUP, contract=Operation(
+        "describeArchiveItem", "What the Internet Archive says about one item", _TAG,
+        {200: ok(ArchiveItemResult, "The record, the rights, the PDFs and the recordings. Nothing was saved."),
+         400: error("No address of an item of archive.org (ARCHIVE_URL_INVALID)."),
+         404: error("The archive has no such public item (ARCHIVE_ITEM_NOT_FOUND)."),
+         502: error("The archive did not answer (ARCHIVE_UNAVAILABLE).")},
+        request=body(ArchiveItemRequest),
+        description="Sends one request from the server to the archive, and one for the picture. Needs the right to "
+                    "edit.")),
     route("POST", COLLECTION + "/video-details", describe_video, outcome=Outcome.NO_EFFECT, fetches=True, cost=Cost.LOOKUP, contract=Operation(
         "describeVideo", "What a video site says about one video", _TAG,
         {200: ok(VideoDetailsResult, "The title, channel, length and picture. Nothing was saved."),

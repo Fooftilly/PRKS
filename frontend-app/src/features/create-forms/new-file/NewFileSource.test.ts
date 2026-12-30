@@ -12,7 +12,7 @@ function setup() {
   document.body.innerHTML = '<div id="work-modal"></div>'
   const wrapper = mount(NewFileSource, {
     attachTo: '#work-modal',
-    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onIdentifierGone: vi.fn(), onIdentifier: vi.fn(), onFiles: vi.fn() },
+    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onArchive: vi.fn(), onIdentifierGone: vi.fn(), onIdentifier: vi.fn(), onFiles: vi.fn() },
     global: { provide: { [NEW_FILE_STATE]: state } },
   })
   unmount = () => wrapper.unmount()
@@ -23,6 +23,79 @@ afterEach(() => {
   unmount?.()
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
+})
+
+const talks = {
+  identifier: 'talks', url: 'https://archive.org/details/talks', medium: 'audio', fields: { title: 'Talks', author_text: 'Sun Tzu', year: '2006' },
+  rights: 'public', lend_only: false, pages: null, picture_url: 'https://archive.org/services/img/talks', picture: null,
+  pdfs: [{ name: 'a.pdf', title: '', size: 1024 }, { name: 'b.pdf', title: 'Notes', size: 5 * 1024 * 1024 }],
+  recordings: [
+    { url: 'https://archive.org/details/talks/a1.mp3', name: 'a1.mp3', title: 'First', seconds: 507 },
+    { url: 'https://archive.org/details/talks/b%202.shn', name: 'b 2.shn', title: '', seconds: null },
+  ],
+}
+
+async function chooseArchive(address: string, answer: () => Response) {
+  vi.stubGlobal('fetch', async () => answer())
+  const { state, wrapper } = setup()
+  await wrapper.get('#work-source-address').setValue(address)
+  await wrapper.get('[data-look-up-source]').trigger('click')
+  await flushPromises()
+  const onArchive = wrapper.props('onArchive') as unknown as ReturnType<typeof vi.fn>
+  return { state, wrapper, onArchive, choices: () => wrapper.findAll<HTMLInputElement>('[name="new-file-archive-keep"]').map(({ element }) => [element.value, element.checked]) }
+}
+
+describe('an item of the Internet Archive', () => {
+  const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status })
+
+  it('says what it is, and offers the PDF, the player or only the entry', async () => {
+    const { state, wrapper, onArchive, choices } = await chooseArchive('https://archive.org/details/talks', json(talks))
+    expect(wrapper.get('[data-prks-archive-details]').text()).toContain('Sun Tzu · 2006 · Public domain')
+    expect(choices()).toEqual([['pdf', false], ['player', true], ['entry', false]])
+    expect(onArchive).toHaveBeenLastCalledWith(talks.fields)
+    const recordings = wrapper.get('#new-file-archive-recording')
+    expect(recordings.findAll('option').map((one) => one.text())).toEqual(['All 2 recordings', 'First · 8 min', 'b 2.shn'])
+    await recordings.setValue(talks.recordings[0]!.url)
+    expect(onArchive).toHaveBeenLastCalledWith({ ...talks.fields, title: 'First' })
+    await wrapper.get('[value="pdf"]').setValue(true)
+    expect(wrapper.find('#new-file-archive-recording').exists()).toBe(false)
+    await wrapper.get('#new-file-archive-pdf').setValue('1')
+    expect(state.archivePdf.value).toMatchObject({ identifier: 'talks', name: 'b.pdf' })
+    expect(wrapper.get('.new-file-archive__choice--chosen').text()).toContain('5 MB')
+    await wrapper.get('#upload-pdf-change-btn').trigger('click')
+    expect(onArchive).toHaveBeenLastCalledWith(null)
+    expect(state.archive.value).toBeNull()
+  })
+
+  it('chooses the recording that the address names', async () => {
+    const { state, onArchive } = await chooseArchive('https://archive.org/details/talks/b%202.shn', json(talks))
+    expect(state.recording.value).toBe(talks.recordings[1]!.url)
+    expect(onArchive).toHaveBeenLastCalledWith(talks.fields)
+  })
+
+  it('never offers to save a book that is only lent', async () => {
+    const { wrapper, choices } = await chooseArchive('https://archive.org/details/lent',
+      json({ ...talks, medium: 'book', lend_only: true, pdfs: [], recordings: [] }))
+    expect(choices()).toEqual([['player', true], ['entry', false]])
+    expect(wrapper.text()).toContain('only lends this book')
+  })
+
+  it('keeps an entry possible when the archive does not answer, and asks again', async () => {
+    let answer = json({ code: 'ARCHIVE_UNAVAILABLE' }, 502)
+    const { state, wrapper, choices } = await chooseArchive('https://archive.org/details/talks', () => answer())
+    expect(wrapper.get('[data-archive-problem]').text()).toContain('does not answer')
+    expect([state.kind.value, state.keep.value]).toEqual(['archive', 'entry'])
+    answer = json(talks)
+    await wrapper.get('[data-archive-again]').trigger('click')
+    await flushPromises()
+    expect(choices()).toHaveLength(3)
+  })
+
+  it('names an address without a public item', async () => {
+    const { wrapper } = await chooseArchive('https://archive.org/details/gone', json({ code: 'ARCHIVE_ITEM_NOT_FOUND' }, 404))
+    expect(wrapper.get('[data-archive-problem]').text()).toContain('no public item')
+    expect(wrapper.find('[data-archive-again]').exists()).toBe(false)
+  })
 })
 
 describe('New File source', () => {

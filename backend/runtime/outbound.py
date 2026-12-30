@@ -1,9 +1,11 @@
 """Outbound requests from the PRKS server: each service's limits and the fixed-provider client.
 
 Two clients send every outbound HTTP request. :func:`fetch` reaches a fixed
-provider (DOI and ISBN lookup, the oEmbed answers of video sites) at a host that PRKS names.
+provider (DOI and ISBN lookup, the oEmbed answers of video sites, the
+Internet Archive) at a host that PRKS names, and :func:`download` streams a file of one.
 ``backend/media/person_image.py`` reaches a user-named public image URL at a
-checked and pinned address. Both refuse redirects, bound the answer in size
+checked and pinned address. Both refuse redirects (a download follows its
+service's own to a machine of the same domain), bound the answer in size
 and in total time, send no credential and no cookie, and take a slot of their
 :class:`Service` first. ``docs/threat-model.md`` (Outbound communication)
 lists each service with its numbers.
@@ -25,7 +27,7 @@ from collections import deque
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, cast
 
 from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context, remaining
 
@@ -260,8 +262,10 @@ class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
                 super().__init__(*args, **kwargs)
                 self._tls_host: Optional[str] = None
 
-                def watched(address: tuple[str, int], *args: Any, **kwargs: Any) -> socket.socket:
-                    sock = _open_socket(address, deadline)
+                def watched(address: tuple[str, int], timeout: float, *args: Any, **kwargs: Any) -> socket.socket:
+                    # `timeout` bounds the connection, then each wait for bytes: a download's deadline is far away.
+                    sock = _open_socket(address, min(deadline, time.monotonic() + timeout))
+                    sock.settimeout(timeout)
                     if not watchdog.arm(sock):
                         raise OSError("request timed out")
                     return sock
@@ -275,7 +279,7 @@ class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
 
             def connect(self) -> None:
                 http.client.HTTPConnection.connect(self)
-                self.sock = watchdog.start_tls(self._tls, self.sock, self._tls_host or self.host)
+                self.sock = watchdog.start_tls(self._tls, self.sock, self._tls_host or self.host, self.timeout)
 
         return self.do_open(Connection, req)
 
@@ -319,3 +323,82 @@ def fetch(service: Service, url: str) -> Optional[bytes]:
     if len(body) > service.max_answer_bytes:
         raise OSError(f"{service.name} answer too large")
     return body
+
+
+#: The longest silence of a download.
+DOWNLOAD_IDLE_SECONDS = 30
+_DOWNLOAD_HOPS = 2
+
+
+class DownloadBroken(OSError):
+    """A download that stopped on the way: the service or the network, not PRKS's own disk."""
+
+
+class Download:
+    """The body of a download, of exactly ``length`` bytes unless it breaks."""
+
+    def __init__(self, answer: Any, length: int, name: str) -> None:
+        self._answer = answer
+        self._name = name
+        self._left = length
+        self.length = length
+
+    def read(self, size: int, /) -> bytes:
+        try:
+            data = cast(bytes, self._answer.read(size))
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            raise DownloadBroken(f"{self._name} broken: {type(error).__name__}") from None
+        self._left -= len(data)
+        if not data and size and self._left > 0:
+            raise DownloadBroken(f"{self._name} ended early")
+        return data
+
+
+def _hop(service: Service, url: str, redirect_to: str) -> str:
+    """``url`` when the service may send it as a redirect of its own, else ``OSError``."""
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname or ""
+    if parts.scheme != "https" or not host.endswith(redirect_to) or parts.port not in (None, 443) \
+            or parts.username is not None or not url_fits(url):
+        raise OSError(f"{service.name} sent a redirect elsewhere")
+    return url
+
+
+@contextmanager
+def download(service: Service, url: str, *, redirect_to: str) -> Iterator[Download]:
+    """GET ``url`` on one of ``service``'s hosts as a stream; the caller bounds :attr:`Download.length`.
+
+    Follows at most two redirects, each to a host that ends in
+    ``redirect_to``. Raises ``ValueError`` for a URL the service may not
+    send and ``OSError`` for anything else: no connection, another status or
+    content type, no ``Content-Length``. The slot is held, and the whole
+    deadline runs, until the block ends; :data:`DOWNLOAD_IDLE_SECONDS`
+    bounds each wait. Certificates are verified as in :func:`fetch`.
+    """
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in service.hosts or parts.port not in (None, 443) \
+            or parts.username is not None or not url_fits(url):
+        raise ValueError(f"not a {service.name} URL")
+    with service.slot() as deadline:
+        for hop in range(_DOWNLOAD_HOPS + 1):
+            watchdog = SocketDeadlineWatchdog(deadline)
+            opener = urllib.request.build_opener(_NoRedirect(), _DeadlineHTTPSHandler(watchdog, deadline))
+            request = urllib.request.Request(url, headers={
+                "User-Agent": service.user_agent, "Accept": service.accept, "Accept-Encoding": "identity"})
+            try:
+                with opener.open(request, timeout=DOWNLOAD_IDLE_SECONDS) as answer:
+                    length = answer.headers.get("Content-Length") or ""
+                    if answer.headers.get_content_type() != service.accept or not (length.isascii() and length.isdigit()):
+                        raise OSError(f"{service.name} answered without a file")
+                    yield Download(answer, int(length), service.name)
+                    return
+            except urllib.error.HTTPError as error:
+                location = error.headers.get("Location") or ""
+                error.close()
+                if error.code not in (301, 302, 303, 307, 308) or not location or hop == _DOWNLOAD_HOPS:
+                    raise OSError(f"{service.name} answered {error.code}") from None
+                url = _hop(service, urllib.parse.urljoin(url, location), redirect_to)
+            except http.client.HTTPException as error:
+                raise OSError(f"{service.name} answer broken: {type(error).__name__}") from None
+            finally:
+                watchdog.cancel()

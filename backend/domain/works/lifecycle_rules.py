@@ -50,6 +50,8 @@ CREATE_FIELD_SET = frozenset(CREATE_FIELDS)
 #: What only a Work without a file may name as well.
 REFERENCE_FIELDS = ("publisher", "location", "edition", "journal", "volume", "issue", "pages", "isbn", "doi",
                     "copy_kind", "copy_place", "borrowed_until", "source_url")
+#: Of these, what a Work played from the Internet Archive may name too: it can be a book.
+PUBLICATION_FIELDS = REFERENCE_FIELDS[:9]
 
 # Scalar fields stored as strings (empty allowed).
 _STRING_FIELDS = (
@@ -84,7 +86,12 @@ def canonical_create_payload(payload: object) -> dict[str, Any]:
     if not isinstance(payload, dict) or not CREATE_FIELD_SET <= set(payload):
         raise ValueError("INVALID_ENVELOPE")
     without_file = payload["source"] is None
-    if not set(payload) - CREATE_FIELD_SET <= (set(REFERENCE_FIELDS) if without_file else set()):
+    source = None if without_file else source_rules.canonical_source(payload["source"])
+    if source is None and not without_file:
+        raise ValueError("INVALID_ENVELOPE")
+    archived = source is not None and source["provider"] == "archive"
+    if not set(payload) - CREATE_FIELD_SET <= set(
+            REFERENCE_FIELDS if without_file else PUBLICATION_FIELDS if archived else ()):
         raise ValueError("INVALID_ENVELOPE")
     out: dict[str, Any] = {}
     strings = (*_STRING_FIELDS, *(name for name in REFERENCE_FIELDS if name in payload))
@@ -94,9 +101,6 @@ def canonical_create_payload(payload: object) -> dict[str, Any]:
         new_work.check({name: out[name].strip() for name in strings if name != "status"})
     except ValueError:
         raise ValueError("INVALID_ENVELOPE") from None
-    source = None if without_file else source_rules.canonical_source(payload["source"])
-    if source is None and not without_file:
-        raise ValueError("INVALID_ENVELOPE")
     out["source"] = {"kind": "video", "url": source["source_url"]} if source else None
     # Persist-ready identity columns for insert (derived, not client-asserted).
     out["_identity"] = source
@@ -105,7 +109,7 @@ def canonical_create_payload(payload: object) -> dict[str, Any]:
         raise ValueError("INVALID_ENVELOPE")
     out["status"] = status
     out["doc_type"] = normalize_doc_type(out["doc_type"] or ("article" if without_file else "online"))
-    if not without_file and out["doc_type"] != "online":
+    if not without_file and not archived and out["doc_type"] != "online":
         # Video construction always stores online; refuse other claims rather
         # than silently rewriting a deliberate non-video doc_type.
         if (payload.get("doc_type") or "").strip() and normalize_doc_type(

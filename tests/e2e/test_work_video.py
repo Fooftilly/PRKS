@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import unittest
 
-from tests.e2e.fixtures import seed_playlists_library
+from tests.e2e.fixtures import MINIMAL_PDF, seed_playlists_library
 from tests.e2e.harness import AppServer, choose_video, describe_videos, open_app_page, require_chromium
 
 
@@ -213,3 +213,117 @@ class VideoSiteTests(unittest.TestCase):
         self._add("https://youtu.be/e2e0000001", title="Another title")
         expect(self.page.locator("[data-prks-alike] [data-alike-match='same']")).to_have_count(1)
         self.assertEqual(self.asked, [])
+
+
+_PAGE = "https://archive.org/details/harbour"
+_ITEM = {
+    "identifier": "harbour", "url": _PAGE, "medium": "book", "rights": "public", "lend_only": False, "pages": 214,
+    "fields": {"title": "Harbour books", "doc_type": "book", "author_text": "Ada Harbour", "year": "1892", "publisher": "Coast Press"},
+    "pdfs": [{"name": "harbour books.pdf", "title": "", "size": 50331648}], "recordings": [],
+    "picture_url": "https://archive.org/services/img/harbour", "picture": _PICTURE,
+}
+
+
+class InternetArchiveTests(unittest.TestCase):
+    """An item of the Internet Archive (#2368): its PDF, its player, or only the entry."""
+
+    def setUp(self):
+        self.server = AppServer(seed_fn=seed_playlists_library)
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        self.page, self.context, collector = open_app_page(_BROWSER, self.server.origin)
+        self.addCleanup(self.context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        self.asked: list[str] = []
+
+        def answer(route):
+            self.asked.append(route.request.url)
+            route.fulfill(content_type="text/html", body="<p>book</p>")
+
+        self.context.route("https://archive.org/**", answer)
+
+    def _choose(self, item, url=_PAGE):
+        self.page.route("**/api/works/archive-item", lambda route: route.fulfill(json=item))
+        self.page.locator("#prks-ribbon-new-file").click()
+        self.page.locator("#work-source-address").fill(url)
+        self.page.locator("[data-look-up-source]").click()
+        self.page.locator("[data-prks-archive-details]", has_text=item["fields"]["title"]).wait_for()
+
+    def test_a_download_that_failed_is_repeated_and_gives_one_file_with_its_pdf(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        keys = []
+
+        def take(route):
+            headers = {name: value for name, value in route.request.headers.items() if name != "content-length"}
+            keys.append((headers["idempotency-key"], route.request.post_data_json))
+            if len(keys) == 1:
+                route.fulfill(status=502, json={"error": "ARCHIVE_UNAVAILABLE", "code": "ARCHIVE_UNAVAILABLE", "message": "No.", "item": None})
+            else:
+                route.continue_(url=f"{self.server.origin}/api/processing-items", post_data=MINIMAL_PDF.read_bytes(), headers={
+                    **headers, "content-type": "application/pdf", "prks-filename": "harbour%20books.pdf"})
+
+        page.route("**/api/processing-items/from-archive", take)
+        self._choose(_ITEM)
+        expect(page.locator("#upload-selected-file")).to_contain_text("Ada Harbour \u00b7 1892 \u00b7 214 pages \u00b7 Public domain")
+        expect(page.get_by_role("radio", name="Save the PDF in PRKS")).to_be_checked()
+        expect(page.locator(".new-file-archive__choice--chosen")).to_contain_text("48 MB")
+        expect(page.locator("#work-title")).to_have_value("Harbour books")
+        expect(page.locator("#work-doc-type")).to_have_value("book")
+        page.locator("#save-work-btn").click()
+        expect(page.locator("#upload-status-msg")).to_contain_text("The Internet Archive did not send the PDF.")
+        page.locator("#save-work-btn").click()
+        page.locator(".work-pdf-pane").wait_for()
+        self.assertEqual([key for key, _body in keys], [keys[0][0]] * 2)
+        self.assertEqual(keys[1][1], {"identifier": "harbour", "file": "harbour books.pdf"})
+        work = page.evaluate("() => prksFocusedEntity('work')")
+        self.assertEqual([work[name] for name in ("title", "doc_type", "source_kind", "source_url", "publisher")],
+                         ["Harbour books", "book", "pdf", _PAGE, "Coast Press"])
+        self.assertEqual(self.asked, [])
+
+    def test_a_book_is_read_at_the_archive_only_after_it_is_opened(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        self._choose({**_ITEM, "lend_only": True, "pdfs": []})
+        expect(page.get_by_role("radio", name="Save the PDF in PRKS")).to_have_count(0)
+        expect(page.locator(".new-file-archive")).to_contain_text("only lends this book")
+        read = page.get_by_role("radio", name="Read it at archive.org, inside PRKS")
+        read.focus()
+        page.keyboard.press("ArrowDown")
+        expect(page.get_by_role("radio", name="Only the entry")).to_be_checked()
+        page.keyboard.press("ArrowUp")
+        expect(read).to_be_checked()
+        page.locator("#save-work-btn").click()
+        page.get_by_role("button", name="Open from archive.org").wait_for()
+        self.assertEqual(self.asked, [])
+        page.get_by_role("button", name="Open from archive.org").click()
+        frame = page.locator(".work-video-pane iframe")
+        expect(frame).to_have_attribute("src", "https://archive.org/embed/harbour?playlist=1&autoplay=1")
+        # A book needs the height of the pane, not the shape of a film.
+        self.assertTrue(page.evaluate("""() => {
+            const pane = document.querySelector('.work-video-pane').getBoundingClientRect();
+            return document.querySelector('.work-video-pane iframe').getBoundingClientRect().height > pane.height * 0.8;
+        }"""))
+        expect(page.get_by_role("link", name="Open on Internet Archive")).to_have_attribute("href", _PAGE)
+
+        page.goto(f"{self.server.origin}/#/folders")
+        self._choose(_ITEM)
+        expect(page.locator("[data-prks-alike] [data-alike-match='same']")).to_have_count(1)
+
+    def test_without_a_connection_the_entry_with_the_link_is_kept(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        page.locator("#prks-ribbon-new-file").click()
+        page.locator("#work-source-address").wait_for()
+        self.context.set_offline(True)
+        page.evaluate("() => prksOfflineNoteRequestFailure()")
+        page.locator("#work-source-address").fill(_PAGE)
+        page.locator("[data-look-up-source]").click()
+        expect(page.locator("[data-archive-problem]")).to_contain_text("The Internet Archive does not answer.")
+        page.locator("#work-title").fill("Harbour books")
+        page.locator("#save-work-btn").click()
+        page.wait_for_function("() => prksFocusedEntity('work')?.title === 'Harbour books'")
+        self.assertEqual(page.evaluate("() => prksFocusedEntity('work').source_url"), _PAGE)

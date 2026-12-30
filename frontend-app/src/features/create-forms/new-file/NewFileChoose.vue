@@ -17,6 +17,8 @@ const emit = defineEmits<{
   /** Several files: they go to Files for Processing. */
   files: [files: File[]]
   video: [url: string]
+  /** An item of the Internet Archive. */
+  archive: [url: string]
   identifier: [identifier: Identifier]
   /** An entry without a file. */
   entry: [url: string]
@@ -38,6 +40,7 @@ let picks = 0
 const KINDS = [
   { icon: 'file-text', label: 'addSource.kind.pdf' },
   { icon: 'play', label: 'addSource.kind.video' },
+  { icon: 'landmark', label: 'addSource.kind.archive' },
   { icon: 'scan-barcode', label: 'addSource.kind.identifier' },
 ] as const
 
@@ -62,6 +65,7 @@ function look(): void {
     field.value?.focus()
   } else if (source.kind === 'identifier') emit('identifier', source.identifier)
   else if (source.kind === 'video') emit('video', source.url)
+  else if (source.kind === 'archive') emit('archive', source.url)
   else link.value = source
 }
 
@@ -105,7 +109,7 @@ function onPaste(event: ClipboardEvent): void {
   forget()
   typed.value = text
   field.value?.focus()
-  if (readTypedSource(text)?.kind === 'video') look()
+  if (['video', 'archive'].includes(readTypedSource(text)?.kind ?? '')) look()
 }
 
 function reset(): void {

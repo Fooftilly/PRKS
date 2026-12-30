@@ -74,6 +74,13 @@ def _answer(found: uploads.Registered, body_read: bool) -> Uploaded:
     return Uploaded(found.item, found.created, found.duplicates, body_read)
 
 
+def uploaded(db: Database, ctx: RequestContext, upload_key: str) -> Optional[Uploaded]:
+    """The answer for an upload key that was used, or None; the actor's edit right is checked as for an upload."""
+    upload_key = uploads.check_upload_key(upload_key)
+    found = _command(db, ctx, lambda scope: uploads.existing(scope, upload_key))
+    return None if found is None else _answer(found, False)
+
+
 def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload_key: str, filename: str,
            body: ingest.PdfBody, content_length: int, max_bytes: int, item_id: Optional[str] = None,
            folder_id: str = "") -> Uploaded:

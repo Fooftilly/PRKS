@@ -1843,6 +1843,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/processing-items/from-archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download one PDF of the Internet Archive into the queue
+         * @description The answer comes when the whole file is stored, which can take minutes.
+         */
+        post: operations["takeArchivePdf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/processing-items/import": {
         parameters: {
             query?: never;
@@ -3041,6 +3061,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/archive-item": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What the Internet Archive says about one item
+         * @description Sends one request from the server to the archive, and one for the picture. Needs the right to edit.
+         */
+        post: operations["describeArchiveItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/bulk": {
         parameters: {
             query?: never;
@@ -3662,6 +3702,90 @@ export interface components {
              * @description The whole list, 1 to 8 meanings, each with its own id and color.
              */
             highlight_meanings?: components["schemas"]["HighlightMeaning"][];
+        };
+        ArchiveItemRequest: {
+            /**
+             * Url
+             * @description The address of an item of archive.org.
+             */
+            url: string;
+        };
+        ArchiveItemResult: {
+            /**
+             * Fields
+             * @description Work fields the record fills, as a lookup answers them.
+             */
+            fields: {
+                [key: string]: string;
+            };
+            /** Identifier */
+            identifier: string;
+            /**
+             * Lend Only
+             * @description The archive only lends this book: there is no PDF to save.
+             */
+            lend_only: boolean;
+            /**
+             * Medium
+             * @enum {string}
+             */
+            medium: "book" | "video" | "audio" | "other";
+            /** Pages */
+            pages: number | null;
+            /**
+             * Pdfs
+             * @description The PDFs anyone may download.
+             */
+            pdfs: components["schemas"]["ArchivePdf"][];
+            /**
+             * Picture
+             * @description A small copy of the picture as a ``data:`` URL.
+             */
+            picture: string | null;
+            /**
+             * Picture Url
+             * @description The picture's address, for ``thumb_url``.
+             */
+            picture_url: string;
+            /** Recordings */
+            recordings: components["schemas"]["ArchiveRecording"][];
+            /**
+             * Rights
+             * @description ``public``, a Creative Commons licence such as ``CC BY 4.0``, the archive's own words, or empty when it says nothing.
+             */
+            rights: string;
+            /**
+             * Url
+             * @description The item's page.
+             */
+            url: string;
+        };
+        ArchivePdf: {
+            /**
+             * Name
+             * @description The name inside the item, for ``POST /api/processing-items/from-archive``.
+             */
+            name: string;
+            /**
+             * Size
+             * @description In bytes.
+             */
+            size: number;
+            /** Title */
+            title: string;
+        };
+        ArchiveRecording: {
+            /** Name */
+            name: string;
+            /** Seconds */
+            seconds: number | null;
+            /** Title */
+            title: string;
+            /**
+             * Url
+             * @description The address of this one recording, for a video Work.
+             */
+            url: string;
         };
         /** @description ``GET /api/arguments``: an Argument with its lists and counts, by name. */
         ArgumentCard: {
@@ -7423,6 +7547,19 @@ export interface components {
              */
             name?: string;
         };
+        /** @description POST /api/processing-items/from-archive: one PDF of an item of the Internet Archive. */
+        ProcessingArchiveRequest: {
+            /**
+             * File
+             * @description The PDF's name inside the item.
+             */
+            file: string;
+            /**
+             * Identifier
+             * @description The item, as in its address.
+             */
+            identifier: string;
+        };
         /**
          * @description Other ``ready`` items and Works of this Library with the same bytes: a warning only.
          *
@@ -10570,6 +10707,10 @@ export type AnnotationsState = components['schemas']['AnnotationsState'];
 export type ApiErrorEnvelope = components['schemas']['ApiErrorEnvelope'];
 export type AppSettings = components['schemas']['AppSettings'];
 export type AppSettingsPatch = components['schemas']['AppSettingsPatch'];
+export type ArchiveItemRequest = components['schemas']['ArchiveItemRequest'];
+export type ArchiveItemResult = components['schemas']['ArchiveItemResult'];
+export type ArchivePdf = components['schemas']['ArchivePdf'];
+export type ArchiveRecording = components['schemas']['ArchiveRecording'];
 export type ArgumentCard = components['schemas']['ArgumentCard'];
 export type ArgumentCreateRequest = components['schemas']['ArgumentCreateRequest'];
 export type ArgumentDetail = components['schemas']['ArgumentDetail'];
@@ -10811,6 +10952,7 @@ export type PositionSyncFields = components['schemas']['PositionSyncFields'];
 export type PositionSyncFieldState = components['schemas']['PositionSyncFieldState'];
 export type PositionSyncState = components['schemas']['PositionSyncState'];
 export type PositionUpdateRequest = components['schemas']['PositionUpdateRequest'];
+export type ProcessingArchiveRequest = components['schemas']['ProcessingArchiveRequest'];
 export type ProcessingDuplicates = components['schemas']['ProcessingDuplicates'];
 export type ProcessingFileRole = components['schemas']['ProcessingFileRole'];
 export type ProcessingFileRoleInput = components['schemas']['ProcessingFileRoleInput'];
@@ -17468,6 +17610,110 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
+    takeArchivePdf: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description As for an upload: send it again to repeat a download that failed. */
+                "Idempotency-Key": string;
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProcessingArchiveRequest"];
+            };
+        };
+        responses: {
+            /** @description The key was used: its item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemUploaded"];
+                };
+            };
+            /** @description The item was created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemUploaded"];
+                };
+            };
+            /** @description A bad Idempotency-Key, identifier or file name (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The archive has no such PDF or only lends it (ARCHIVE_FILE_NOT_FREE), the key's item was deleted (PROCESSING_ITEM_DELETED), or the stored bytes are missing (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            /** @description Larger than the upload limit (PROCESSING_UPLOAD_TOO_LARGE). Also: The body is larger than the JSON body limit (request_too_large). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The file does not start with %PDF- (PROCESSING_NOT_A_PDF). Also: No or another Content-Type than application/json (unsupported_media_type). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The malware scanner detected the file; no item was registered (MALWARE_DETECTED). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            /** @description The archive did not answer or the download broke; no item was registered (ARCHIVE_UNAVAILABLE). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            /** @description Scanning is required and the file got no clean verdict; no item was registered (MALWARE_SCAN_INCOMPLETE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
     importProcessingItems: {
         parameters: {
             query?: never;
@@ -21442,6 +21688,67 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    describeArchiveItem: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveItemRequest"];
+            };
+        };
+        responses: {
+            /** @description The record, the rights, the PDFs and the recordings. Nothing was saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveItemResult"];
+                };
+            };
+            /** @description No address of an item of archive.org (ARCHIVE_URL_INVALID). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The archive has no such public item (ARCHIVE_ITEM_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The archive did not answer (ARCHIVE_UNAVAILABLE). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };

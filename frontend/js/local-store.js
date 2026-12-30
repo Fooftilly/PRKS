@@ -1165,6 +1165,8 @@
         'publisher', 'location', 'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi',
         'copy_kind', 'copy_place', 'borrowed_until', 'source_url',
     ]);
+    /** Of these, what a new Work from the Internet Archive names too: it can be a book. */
+    const WORK_PUBLICATION_FIELDS = Object.freeze(WORK_REFERENCE_FIELDS.slice(0, 9));
 
     /** @type {Readonly<Record<string, Readonly<Record<string, PrksFieldRule>>>>} */
     const FIELD_LIMITS = Object.freeze({
@@ -4169,12 +4171,14 @@
                 throw localStoreError('invalid_envelope', 'A video file needs the address of a video.');
             }
             let canonicalSource = null;
+            let archived = false;
             if (!sourceIn) {
                 /* no source to read */
             } else if (typeof root.prksCanonicalWorkSource === 'function') {
                 const parsed = root.prksCanonicalWorkSource(sourceIn.url);
                 if (parsed && parsed.source_url) {
                     canonicalSource = { kind: 'video', url: parsed.source_url };
+                    archived = parsed.provider === 'archive';
                 }
             }
             if (!withoutFile && !canonicalSource) {
@@ -4210,7 +4214,7 @@
             const payload = {
                 title: str('title'),
                 status: status,
-                doc_type: withoutFile ? str('doc_type') || 'article' : 'online',
+                doc_type: withoutFile ? str('doc_type') || 'article' : archived && str('doc_type') || 'online',
                 abstract: str('abstract'),
                 author_text: str('author_text'),
                 year: str('year'),
@@ -4223,8 +4227,8 @@
                 playlist_id: str('playlist_id').trim(),
                 roles: roles,
             };
-            if (!withoutFile) return payload;
-            return Object.assign(payload, Object.fromEntries(WORK_REFERENCE_FIELDS.map(name => [name, str(name)])));
+            const more = withoutFile ? WORK_REFERENCE_FIELDS : archived ? WORK_PUBLICATION_FIELDS : [];
+            return Object.assign(payload, Object.fromEntries(more.map(name => [name, str(name)])));
         }
 
         /**

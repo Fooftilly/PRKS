@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
 import { videoPlayer, videoSiteHost, videoSiteName } from '../../domain/video-sites'
+import { acknowledgedOperation } from '../arguments/work-arguments'
 import { allowPlayer, playerAllowed } from './allowed-players'
 import {
   resolveWorkVideoEmbed,
@@ -23,6 +24,8 @@ const presentation = computed(() =>
   resolveWorkVideoEmbed(props.source ?? { provider: '', providerId: '', sourceUrl: '' }),
 )
 const video = computed(() => (presentation.value.state === 'embed' ? presentation.value.video : null))
+/** The Internet Archive has books and sound too, and its player lists the recordings under it. */
+const archived = computed(() => video.value?.provider === 'archive')
 const linkHref = computed(() => (presentation.value.state === 'link' ? presentation.value.href : ''))
 const site = computed(() => (video.value ? videoSiteName(video.value.provider) : ''))
 const host = computed(() => (video.value ? videoSiteHost(video.value.provider) : ''))
@@ -47,6 +50,10 @@ function setAlways(event: Event): void {
 
 const picture = computed(() => (props.source?.picture && window.prksSafeWorkThumbSrc?.(props.source.picture)) || '')
 const brokenPicture = ref('')
+// The server gives a picture only when a file it has names it: a file created just now is still on its way.
+onScopeDispose(window.prksSync?.subscribe?.((event) => {
+  if (acknowledgedOperation(event) === 'CREATE_WORK') brokenPicture.value = ''
+}) ?? (() => {}))
 
 // PRKS can lose its own server while the site still answers, so a player that is there stays.
 const connected = useConnected()
@@ -65,7 +72,7 @@ const lead = computed(() => t('work.surface.noEmbed'))
       <PrksButton @click="retry">{{ t('work.surface.videoRetry') }}</PrksButton>
     </PrksPictureState>
     <template v-else>
-      <div class="prks-work-video-frame">
+      <div class="prks-work-video-frame" :class="{ 'prks-work-video-frame--fill': archived }">
         <iframe
           v-if="playerSrc"
           :src="playerSrc"
@@ -78,14 +85,14 @@ const lead = computed(() => t('work.surface.noEmbed'))
           <img v-if="picture && picture !== brokenPicture" :src="picture" alt="" @error="brokenPicture = picture">
           <button type="button" class="work-video-poster__play" data-prks-video-play aria-describedby="work-video-notice" @click="play">
             <span class="work-video-poster__symbol" aria-hidden="true"><PrksIcon name="play" /></span>
-            {{ t('work.surface.playFrom', { host }) }}
+            {{ t(archived ? 'work.surface.openFrom' : 'work.surface.playFrom', { host }) }}
           </button>
-          <p id="work-video-notice" class="work-video-poster__notice">{{ t('work.surface.playNotice', { site }) }}</p>
+          <p id="work-video-notice" class="work-video-poster__notice">{{ t(archived ? 'work.surface.openNotice' : 'work.surface.playNotice', { site }) }}</p>
         </div>
       </div>
       <label class="work-video-always">
         <input type="checkbox" :checked="allowed" @change="setAlways">
-        {{ t('work.surface.alwaysPlay', { site }) }}
+        {{ t(archived ? 'work.surface.alwaysOpen' : 'work.surface.alwaysPlay', { site }) }}
       </label>
     </template>
   </div>

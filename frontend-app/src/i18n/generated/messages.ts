@@ -42,6 +42,28 @@ export interface MessageParams {
   'account.recoveryCodes.warning': never
   'addSource.address': never
   'addSource.addressPlaceholder': never
+  'addSource.archive.again': never
+  'addSource.archive.all': { count: number }
+  'addSource.archive.asking': never
+  'addSource.archive.entry': never
+  'addSource.archive.entryHint': never
+  'addSource.archive.from': never
+  'addSource.archive.getting': { size: string | number }
+  'addSource.archive.keep': never
+  'addSource.archive.lendOnly': never
+  'addSource.archive.missing': never
+  'addSource.archive.notFree': never
+  'addSource.archive.pages': { count: number }
+  'addSource.archive.pdf': never
+  'addSource.archive.pdfHint': never
+  'addSource.archive.play': never
+  'addSource.archive.playerHint': never
+  'addSource.archive.publicDomain': never
+  'addSource.archive.read': never
+  'addSource.archive.silent': never
+  'addSource.archive.unavailable': never
+  'addSource.archive.whichPdf': never
+  'addSource.archive.whichRecording': never
   'addSource.canAdd': never
   'addSource.change': never
   'addSource.changeTitle': never
@@ -63,6 +85,7 @@ export interface MessageParams {
   'addSource.entry': never
   'addSource.entryWithLink': never
   'addSource.folderNotSet': never
+  'addSource.kind.archive': never
   'addSource.kind.identifier': never
   'addSource.kind.pdf': never
   'addSource.kind.video': never
@@ -4195,6 +4218,7 @@ export interface MessageParams {
   'work.pdfSearch.position': { current: string | number; total: string | number }
   'work.pdfSearch.searching': never
   'work.surface.aboutReminders': never
+  'work.surface.alwaysOpen': { site: string | number }
   'work.surface.alwaysPlay': { site: string | number }
   'work.surface.collapse': never
   'work.surface.collapseTitle': never
@@ -4203,7 +4227,9 @@ export interface MessageParams {
   'work.surface.noEmbed': never
   'work.surface.notFound': never
   'work.surface.notesOnly': never
+  'work.surface.openFrom': { host: string | number }
   'work.surface.openLink': never
+  'work.surface.openNotice': { site: string | number }
   'work.surface.openOnSite': { site: string | number }
   'work.surface.playFrom': { host: string | number }
   'work.surface.playNotice': { site: string | number }

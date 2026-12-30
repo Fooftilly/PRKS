@@ -1,6 +1,7 @@
 import { inject, reactive, ref, shallowRef, type InjectionKey } from 'vue'
 import type { NewPerson } from '../person-options'
 import type { NewFileField, SourceKind } from './save'
+import type { ArchiveItem, ArchivePdf } from '../../../api/archive-item'
 import type { VideoDetailsResult } from '../../../api/video-details'
 import type { FolderRow, PersonRow, RoleLink } from './runtime'
 
@@ -13,6 +14,9 @@ export interface UploadRole extends RoleLink {
   /** Set while the row stands as the PDF or a lookup gave it. */
   found?: boolean
 }
+
+/** What somebody keeps of an item of the Internet Archive. */
+export type ArchiveKeep = 'pdf' | 'player' | 'entry'
 
 export interface UploadTag {
   id: string
@@ -69,6 +73,12 @@ export function createNewFileState() {
   const playlistId = ref('')
   /** What the site says about the video, `asking` while it is asked, `silent` when it says nothing. */
   const videoMeta = shallowRef<VideoDetailsResult | 'asking' | 'silent' | null>(null)
+  /** The item of the Internet Archive, `asking` while it is asked, or why there is none. */
+  const archive = shallowRef<ArchiveItem | 'asking' | 'missing' | 'silent' | null>(null)
+  const keep = ref<ArchiveKeep>('entry')
+  const archivePdf = shallowRef<ArchivePdf | null>(null)
+  /** The address of one recording of the item, or '' for all of it. */
+  const recording = ref('')
   const counts = reactive({ biblio: 0, more: 0 })
   /** The People row whose "Name on file" editor is open, or -1. */
   const creditIdx = ref(-1)
@@ -164,6 +174,7 @@ export function createNewFileState() {
     counts.more = 0
     personLocked.value = false
     videoMeta.value = null
+    archive.value = null
     lastPreviewUrl = ''
     // A quick-create still running for the previous form no longer concerns
     // this one: Create must not wait on it.
@@ -185,6 +196,10 @@ export function createNewFileState() {
     folderDefault,
     playlistId,
     videoMeta,
+    archive,
+    keep,
+    archivePdf,
+    recording,
     counts,
     creditIdx,
     personLocked,

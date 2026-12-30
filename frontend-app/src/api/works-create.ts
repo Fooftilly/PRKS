@@ -7,6 +7,7 @@
  * online-only. What a refusal means for the form stays with the New File
  * submit coordinator.
  */
+import { ArchivePdf } from './archive-item'
 import { PrksApiError, noteFinalPrksTransportFailure } from './http'
 import {
   deleteProcessingItem,
@@ -14,12 +15,19 @@ import {
   getProcessingItem,
   importProcessingItem,
   processingRefusal,
+  takeArchivePdf,
   uploadProcessingItem,
   type ProcessingDraftFill,
   type ProcessingImportChoice,
   type ProcessingItem,
   type ProcessingNewPerson,
 } from './processing-items'
+
+/** Where the bytes come from: this device, or the Internet Archive through the server. */
+export type PdfOrigin = File | ArchivePdf
+
+const send = (origin: PdfOrigin, key: string) =>
+  origin instanceof ArchivePdf ? takeArchivePdf(origin, key) : uploadProcessingItem(origin, key)
 
 /** What one press creates: the queue draft, and the people who come into being with the Work. */
 interface Wanted {
@@ -56,7 +64,7 @@ export interface PdfEarlyUpload {
 
 interface UploadRecord {
   opening: string
-  file: File
+  file: PdfOrigin
   key: string
   drafted: PdfDrafted | null
   early: PdfEarlyUpload | null
@@ -67,7 +75,7 @@ interface UploadRecord {
  * PDF. A press's keys write only to the record they were made for, so a late
  * answer to an earlier opening never changes a later opening's key.
  */
-export function pdfUploadKeys(newKey: () => string): (opening: string, file: File) => PdfUploadKeys {
+export function pdfUploadKeys(newKey: () => string): (opening: string, file: PdfOrigin) => PdfUploadKeys {
   let latest: UploadRecord | null = null
   return (opening, file) => {
     if (!latest || latest.opening !== opening || latest.file !== file) {
@@ -186,18 +194,18 @@ async function sentEarly(keys: PdfUploadKeys): Promise<ProcessingItem | null> {
   return item.status === 'ready' || importedWork(item) ? item : null
 }
 
-async function upload(file: File, keys: PdfUploadKeys): Promise<ProcessingItem> {
+async function upload(file: PdfOrigin, keys: PdfUploadKeys): Promise<ProcessingItem> {
   const sent = await sentEarly(keys)
   if (sent) return sent
   try {
-    const { item } = await uploadProcessingItem(file, keys.current())
+    const { item } = await send(file, keys.current())
     if (item.status !== 'imported' || item.imported_work_id) return item
   } catch (error) {
     if (!(error instanceof PrksApiError) || error.code !== 'PROCESSING_ITEM_DELETED') throw error
   }
   // The item this key named was deleted from the queue, or its Work was:
   // nothing of this submit is left, so the PDF goes in again.
-  return (await uploadProcessingItem(file, keys.renew())).item
+  return (await send(file, keys.renew())).item
 }
 
 function refusedItem(error: unknown, code: string): ProcessingItem | null {
@@ -227,7 +235,7 @@ async function fill(item: ProcessingItem, keys: PdfUploadKeys, wanted: Wanted): 
  * uploaded, writes the draft again and gets the Work the first import made.
  */
 export async function createWorkFromPdf(
-  file: File, keys: PdfUploadKeys, draft: ProcessingDraftFill, people: readonly ProcessingNewPerson[] = [],
+  file: PdfOrigin, keys: PdfUploadKeys, draft: ProcessingDraftFill, people: readonly ProcessingNewPerson[] = [],
 ): Promise<string> {
   const wanted: Wanted = { draft, people }
   let uploaded = false

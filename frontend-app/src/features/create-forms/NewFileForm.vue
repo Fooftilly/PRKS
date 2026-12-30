@@ -36,6 +36,7 @@ import { defaultFolderId } from './new-file/folder'
 import { loadList, runtime } from './new-file/runtime'
 import { createWorkFromPdf, pdfUploadKeys } from '../../api/works-create'
 import { newUploadKey, type ProcessingItemPdf } from '../../api/processing-items'
+import type { PdfOrigin } from '../../api/works-create'
 import type { LookupField, LookupResult } from '../../api/metadata-lookup'
 import { animationsReduced } from '../../motion'
 import { BAD_DATE, saveNewFile, type NewFileDraft, type NewFileField, type SourceKind } from './new-file/save'
@@ -145,8 +146,14 @@ function lookForAlike(): void {
     volume: value('work-volume'),
     issue: value('work-issue'),
     processing_item_id: uploadedItem,
-    video_url: video ? value('work-video-url') : '',
+    video_url: video ? value('work-video-url') : state.kind.value === 'archive' ? archiveAddress() : '',
   })
+}
+
+/** The page of the item, or of the one recording that was chosen. */
+function archiveAddress(): string {
+  const item = state.archive.value
+  return item && typeof item === 'object' ? state.keep.value === 'player' && (state.recording.value || (item.recordings.length === 1 && item.recordings[0]!.url)) || item.url : ''
 }
 
 let countFrame = 0
@@ -160,7 +167,7 @@ function scheduleCounts(): void {
 
 // Tags and the playlist also change without a form event (a quick-create
 // settling): the section counts follow them.
-watch([() => state.tags.value, () => state.playlistId.value, () => state.roles.value], scheduleCounts)
+watch([state.keep, state.recording, state.archive, () => state.tags.value, () => state.playlistId.value, () => state.roles.value], scheduleCounts)
 
 /** Points at a field: the submit is over, and a control in a closed disclosure opens it first. */
 function focusControl(el: HTMLElement | null): void {
@@ -228,9 +235,11 @@ function onKindChanged(kind: SourceKind | null): void {
 }
 
 function readDraft(): NewFileDraft {
+  const archive = state.kind.value === 'archive' && typeof state.archive.value === 'object' ? state.archive.value : null
   return {
     kind: state.kind.value,
-    pdf: state.kind.value === 'pdf' ? state.pdf.value : null,
+    pdf: archive ? (state.keep.value === 'pdf' ? state.archivePdf.value : null) : state.kind.value === 'pdf' ? state.pdf.value : null,
+    player: archive && state.keep.value === 'player' ? { url: archiveAddress(), picture: archive.picture_url } : null,
     title: fieldValue('work-title'),
     status: fieldValue('work-status') || 'Not Started',
     docType: fieldValue('work-doc-type') || 'article',
@@ -384,6 +393,16 @@ function fillFromLookup(fields: Partial<LookupResult['fields']>): void {
   refreshCounts()
 }
 
+function onArchive(fields: Record<string, string> | null): void {
+  fillFromLookup(fields ?? {})
+  const isbn = fields?.isbn ?? ''
+  const now = fieldValue('work-isbn')
+  if (!now || now === ownIdentifiers.isbn) setFieldValue('work-isbn', isbn)
+  ownIdentifiers = isbn ? { isbn } : {}
+  state.errors.title = ''
+  refreshCounts()
+}
+
 /** The DOI and ISBN that came from the source field or its look-up. */
 let ownIdentifiers: Partial<Record<Identifier['kind'], string>> = {}
 
@@ -426,7 +445,7 @@ function onFound(result: LookupResult): void {
 }
 
 async function onSave(): Promise<void> {
-  if (state.busy.value) return
+  if (state.busy.value || state.archive.value === 'asking') return
   details.hold()
   const opening = state.currentOpening()
   const w = runtime()
@@ -463,7 +482,7 @@ async function onSave(): Promise<void> {
       offlineRefused: (message) => w.prksOfflineGuardMutation?.(message) === true,
       waitForPeople: (ids) => (typeof w.prksWaitForPeopleOnServer === 'function' ? w.prksWaitForPeopleOnServer(ids) : Promise.resolve(true)),
       waitForTags: (ids) => (typeof w.prksWaitForTagsOnServer === 'function' ? w.prksWaitForTagsOnServer(ids) : Promise.resolve(true)),
-      uploadKeys: (file) => uploadKeys(opening, file),
+      uploadKeys: (file: PdfOrigin) => uploadKeys(opening, file),
       createPdfWork: createWorkFromPdf,
       markCreated: (changes) => {
         if (changes.people) {
@@ -616,7 +635,7 @@ useDialogLifecycle({
     @change="scheduleCounts"
     @click="scheduleCounts"
   >
-    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')" :on-identifier="onSourceIdentifier" :on-files="onFiles">
+    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')" :on-identifier="onSourceIdentifier" :on-archive="onArchive" :on-files="onFiles">
       <template #file-note><AlikeNotice :works="sameFile" /></template>
       <template #identifier>
         <NewFileIdentifier ref="identifier" :book="state.kind.value === 'paper'" :disabled="state.busy.value" @changed="onIdentifier" @found="onFound" @known="alike.show" />
@@ -630,7 +649,7 @@ useDialogLifecycle({
 
       <div class="prks-field">
         <label for="work-title">{{ t('createForms.newFile.title') }}</label>
-        <input id="work-title" type="text" :placeholder="t('createForms.newFile.titlePlaceholder')" autocomplete="off" aria-describedby="work-title-from-pdf work-title-error" @input="state.fromPdf.title = false; state.errors.title = ''" :aria-required="withoutFile ? 'true' : undefined" :aria-invalid="state.errors.title ? 'true' : undefined">
+        <input id="work-title" type="text" :placeholder="t('createForms.newFile.titlePlaceholder')" autocomplete="off" aria-describedby="work-title-from-pdf work-title-error" @input="state.fromPdf.title = false; state.errors.title = ''" :aria-required="withoutFile || state.kind.value === 'archive' ? 'true' : undefined" :aria-invalid="state.errors.title ? 'true' : undefined">
         <p v-if="state.fromPdf.title" id="work-title-from-pdf" class="prks-field__help" data-from-pdf="title">{{ t('common.fromPdf') }}</p>
         <p id="work-title-error" class="folder-field-error" :class="{ hidden: !state.errors.title }" data-prks-field-error="work-title" role="alert">{{ state.errors.title }}</p>
         <AlikeNotice :works="sameTitle" />
@@ -808,7 +827,7 @@ useDialogLifecycle({
   </div>
 
   <Teleport defer to="#work-modal-footer">
-    <p id="upload-status-msg" class="upload-status" :class="{ hidden: !state.status.value }" role="status">{{ state.status.value }}</p>
+    <p id="upload-status-msg" class="upload-status" :class="{ hidden: !state.status.value, 'upload-status--working': state.busy.value }" role="status">{{ state.status.value }}</p>
     <!--
       Native button on purpose, like New Folder Save. PrksButton ignores a
       click while its last rendered busy prop is still set, and a same-turn
@@ -821,7 +840,7 @@ useDialogLifecycle({
       class="prks-btn prks-btn--primary"
       :title="t('createForms.newFile.saveTitle')"
       aria-keyshortcuts="Control+Enter Meta+Enter"
-      :disabled="state.busy.value"
+      :disabled="state.busy.value || state.archive.value === 'asking'"
       :aria-busy="state.busy.value ? 'true' : 'false'"
       @click="onSave"
       @keydown="onKeydown"

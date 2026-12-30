@@ -588,6 +588,46 @@ class CopyPlaces(BaseModel):
     places: list[str]
 
 
+class ArchiveItemRequest(BaseModel):
+    model_config = _IGNORE
+
+    url: str = Field(description="The address of an item of archive.org.")
+
+
+class ArchivePdf(BaseModel):
+    model_config = _FORBID
+
+    name: str = Field(description="The name inside the item, for ``POST /api/processing-items/from-archive``.")
+    title: str
+    size: int = Field(description="In bytes.")
+
+
+class ArchiveRecording(BaseModel):
+    model_config = _FORBID
+
+    url: str = Field(description="The address of this one recording, for a video Work.")
+    name: str
+    title: str
+    seconds: Optional[int]
+
+
+class ArchiveItemResult(BaseModel):
+    model_config = _FORBID
+
+    identifier: str
+    url: str = Field(description="The item's page.")
+    medium: Literal["book", "video", "audio", "other"]
+    fields: dict[str, str] = Field(description="Work fields the record fills, as a lookup answers them.")
+    rights: str = Field(description="``public``, a Creative Commons licence such as ``CC BY 4.0``, the archive's own "
+                                    "words, or empty when it says nothing.")
+    lend_only: bool = Field(description="The archive only lends this book: there is no PDF to save.")
+    pages: Optional[int]
+    pdfs: list[ArchivePdf] = Field(description="The PDFs anyone may download.")
+    recordings: list[ArchiveRecording]
+    picture_url: str = Field(description="The picture's address, for ``thumb_url``.")
+    picture: Optional[str] = Field(description="A small copy of the picture as a ``data:`` URL.")
+
+
 class VideoDetailsRequest(BaseModel):
     model_config = _IGNORE
 

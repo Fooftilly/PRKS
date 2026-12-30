@@ -10561,6 +10561,194 @@
         ]
       }
     },
+    "/api/processing-items/from-archive": {
+      "post": {
+        "operationId": "takeArchivePdf",
+        "summary": "Download one PDF of the Internet Archive into the queue",
+        "tags": [
+          "processing-items"
+        ],
+        "description": "The answer comes when the whole file is stored, which can take minutes.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            },
+            "description": "As for an upload: send it again to repeat a download that failed."
+          },
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessingArchiveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The key was used: its item.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemUploaded"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The item was created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemUploaded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad Idempotency-Key, identifier or file name (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessingItemRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The archive has no such PDF or only lends it (ARCHIVE_FILE_NOT_FREE), the key's item was deleted (PROCESSING_ITEM_DELETED), or the stored bytes are missing (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessingItemRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "description": "Larger than the upload limit (PROCESSING_UPLOAD_TOO_LARGE). Also: The body is larger than the JSON body limit (request_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessingItemRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The file does not start with %PDF- (PROCESSING_NOT_A_PDF). Also: No or another Content-Type than application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessingItemRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The malware scanner detected the file; no item was registered (MALWARE_DETECTED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The archive did not answer or the download broke; no item was registered (ARCHIVE_UNAVAILABLE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Scanning is required and the file got no clean verdict; no item was registered (MALWARE_SCAN_INCOMPLETE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcessingItemRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/processing-items/import": {
       "post": {
         "operationId": "importProcessingItems",
@@ -15582,6 +15770,111 @@
         ]
       }
     },
+    "/api/works/archive-item": {
+      "post": {
+        "operationId": "describeArchiveItem",
+        "summary": "What the Internet Archive says about one item",
+        "tags": [
+          "works"
+        ],
+        "description": "Sends one request from the server to the archive, and one for the picture. Needs the right to edit.",
+        "x-prks-outcome": "no_effect",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveItemRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The record, the rights, the PDFs and the recordings. Nothing was saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveItemResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No address of an item of archive.org (ARCHIVE_URL_INVALID). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The archive has no such public item (ARCHIVE_ITEM_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "502": {
+            "description": "The archive did not answer (ARCHIVE_UNAVAILABLE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/works/bulk": {
       "post": {
         "operationId": "bulkUpdateWorks",
@@ -20386,6 +20679,179 @@
             "type": "array"
           }
         },
+        "type": "object"
+      },
+      "ArchiveItemRequest": {
+        "properties": {
+          "url": {
+            "description": "The address of an item of archive.org.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "ArchiveItemResult": {
+        "additionalProperties": false,
+        "properties": {
+          "identifier": {
+            "title": "Identifier",
+            "type": "string"
+          },
+          "url": {
+            "description": "The item's page.",
+            "title": "Url",
+            "type": "string"
+          },
+          "medium": {
+            "enum": [
+              "book",
+              "video",
+              "audio",
+              "other"
+            ],
+            "title": "Medium",
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Work fields the record fills, as a lookup answers them.",
+            "title": "Fields",
+            "type": "object"
+          },
+          "rights": {
+            "description": "``public``, a Creative Commons licence such as ``CC BY 4.0``, the archive's own words, or empty when it says nothing.",
+            "title": "Rights",
+            "type": "string"
+          },
+          "lend_only": {
+            "description": "The archive only lends this book: there is no PDF to save.",
+            "title": "Lend Only",
+            "type": "boolean"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "pdfs": {
+            "description": "The PDFs anyone may download.",
+            "items": {
+              "$ref": "#/components/schemas/ArchivePdf"
+            },
+            "title": "Pdfs",
+            "type": "array"
+          },
+          "recordings": {
+            "items": {
+              "$ref": "#/components/schemas/ArchiveRecording"
+            },
+            "title": "Recordings",
+            "type": "array"
+          },
+          "picture_url": {
+            "description": "The picture's address, for ``thumb_url``.",
+            "title": "Picture Url",
+            "type": "string"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A small copy of the picture as a ``data:`` URL.",
+            "title": "Picture"
+          }
+        },
+        "required": [
+          "identifier",
+          "url",
+          "medium",
+          "fields",
+          "rights",
+          "lend_only",
+          "pages",
+          "pdfs",
+          "recordings",
+          "picture_url",
+          "picture"
+        ],
+        "type": "object"
+      },
+      "ArchivePdf": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The name inside the item, for ``POST /api/processing-items/from-archive``.",
+            "title": "Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "size": {
+            "description": "In bytes.",
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "size"
+        ],
+        "type": "object"
+      },
+      "ArchiveRecording": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "description": "The address of this one recording, for a video Work.",
+            "title": "Url",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          }
+        },
+        "required": [
+          "url",
+          "name",
+          "title",
+          "seconds"
+        ],
         "type": "object"
       },
       "ArgumentCard": {
@@ -30251,6 +30717,30 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "ProcessingArchiveRequest": {
+        "additionalProperties": false,
+        "description": "POST /api/processing-items/from-archive: one PDF of an item of the Internet Archive.",
+        "properties": {
+          "identifier": {
+            "description": "The item, as in its address.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
+            "title": "Identifier",
+            "type": "string"
+          },
+          "file": {
+            "description": "The PDF's name inside the item.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "identifier",
+          "file"
+        ],
         "type": "object"
       },
       "ProcessingDuplicates": {

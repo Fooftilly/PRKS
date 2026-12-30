@@ -12,6 +12,7 @@ import socket
 import ssl
 import threading
 import time
+from typing import Optional
 
 
 def client_tls_context(cafile: str | None = None) -> ssl.SSLContext:
@@ -93,8 +94,11 @@ class SocketDeadlineWatchdog:
             interrupt_socket(sock)
         return not fired
 
-    def start_tls(self, context: ssl.SSLContext, sock: socket.socket, server_hostname: str) -> ssl.SSLSocket:
+    def start_tls(self, context: ssl.SSLContext, sock: socket.socket, server_hostname: str,
+                  wait: Optional[float] = None) -> ssl.SSLSocket:
         """``sock`` in TLS, the handshake inside the deadline; raises ``TimeoutError`` past it.
+
+        ``wait`` bounds each wait for bytes, in the handshake and after it.
 
         Wrapping detaches ``sock``, so the watchdog must watch the TLS socket
         before the handshake starts.
@@ -111,7 +115,7 @@ class SocketDeadlineWatchdog:
             interrupt_socket(wrapped)
             raise TimeoutError("deadline passed before the TLS handshake")
         try:
-            wrapped.settimeout(left)
+            wrapped.settimeout(left if wait is None else min(left, wait))
             wrapped.do_handshake()
         except BaseException:
             close_socket(wrapped)

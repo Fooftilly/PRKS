@@ -1,4 +1,4 @@
-"""``POST /api/works/lookup`` (#1597) and ``/video-details`` (#2366) over HTTP, with recorded answers.
+"""``POST /api/works/lookup`` (#1597) ``/video-details`` (#2366) and ``/archive-item`` (#2368) over HTTP.
 
 The route sends one request per call, saves nothing, and is admitted like an
 edit. No test reaches the service: :func:`backend.domain.works.lookup.fetch`
@@ -17,6 +17,7 @@ from backend.domain.works import lookup
 from backend.media import person_image
 from backend.runtime import outbound
 from tests.pg.server_api_fixtures import ServerApiTestCase
+from tests.test_internet_archive import TALKS
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "metadata_lookup"
 
@@ -89,6 +90,42 @@ class VideoDetailsRouteTests(ServerApiTestCase):
         self.user("Reader", library=self.lib, role="reader")
         with mock.patch.object(outbound, "fetch") as fetch:
             res = self.call("POST", "/api/works/video-details", body={"url": "https://vimeo.com/12"},
+                            cookies=self.session_cookie("Reader"), epoch=self.library_epoch())
+        self.assertEqual(res.status, 403, res.raw)
+        fetch.assert_not_called()
+
+
+class ArchiveItemRouteTests(ServerApiTestCase):
+    PATH = "/api/works/archive-item"
+
+    def test_an_item_is_described_and_nothing_is_saved(self) -> None:
+        picture = SimpleNamespace(body=b"abc", subtype="webp")
+        with mock.patch.object(outbound, "fetch", return_value=json.dumps(TALKS).encode()) as fetch, \
+                mock.patch.object(person_image, "fetch_and_prepare", return_value=picture) as image, \
+                self.assertLogs("prks.server", "INFO") as logs:
+            answer = self.ok(self.send("POST", self.PATH, {"url": "https://archive.org/details/talks/a1.mp3?x=1"}))
+        self.assertEqual((answer["identifier"], answer["url"], answer["medium"], answer["rights"], answer["pdfs"]),
+                         ("talks", "https://archive.org/details/talks", "audio", "CC BY-NC 4.0", []))
+        self.assertEqual(answer["recordings"][1], {"url": "https://archive.org/details/talks/b%202.shn", "name": "b 2.shn",
+                                                   "title": "Second", "seconds": 4334})
+        self.assertEqual((answer["picture_url"], answer["picture"]),
+                         ("https://archive.org/services/img/talks", "data:image/webp;base64,YWJj"))
+        fetch.assert_called_once()
+        image.assert_called_once_with("https://archive.org/services/img/talks", 320)
+        self.assertEqual(int(self.sql("SELECT count(*) AS n FROM prks.works")[0]["n"]), 0)
+        self.assertNotIn("talks", "\n".join(logs.output))
+
+    def test_refusals(self) -> None:
+        for url, answer, status, code in (("https://vimeo.com/12", b"{}", 400, "ARCHIVE_URL_INVALID"),
+                                          ("https://archive.org/details/gone", b"{}", 404, "ARCHIVE_ITEM_NOT_FOUND"),
+                                          ("https://archive.org/details/gone", b"<html>", 502, "ARCHIVE_UNAVAILABLE")):
+            with self.subTest(code=code), mock.patch.object(outbound, "fetch", return_value=answer):
+                self.assertEqual(self.refused(self.send("POST", self.PATH, {"url": url}), status)["code"], code)
+
+    def test_a_reader_asks_nothing(self) -> None:
+        self.user("Reader", library=self.lib, role="reader")
+        with mock.patch.object(outbound, "fetch") as fetch:
+            res = self.call("POST", self.PATH, body={"url": "https://archive.org/details/talks"},
                             cookies=self.session_cookie("Reader"), epoch=self.library_epoch())
         self.assertEqual(res.status, 403, res.raw)
         fetch.assert_not_called()

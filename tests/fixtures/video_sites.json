@@ -70,6 +70,30 @@
     "https://embed.ted.com/talks/lang/sr/ada_example_how_clocks_work",
     "https://www.ted.com/talks/ada_example_how_clocks_work/transcript"
    ]
+  },
+  {
+   "provider": "archive",
+   "id": "goody",
+   "page": "https://archive.org/details/goody",
+   "player": "https://archive.org/embed/goody?playlist=1",
+   "addresses": [
+    "https://archive.org/details/goody",
+    "http://www.archive.org/details/goody/",
+    "https://archive.org/details/goody/page/n5/mode/2up?q=shoes",
+    "https://archive.org/stream/goody/goody_djvu.txt",
+    "https://archive.org/download/goody/goody.pdf",
+    "https://archive.org/embed/goody?autoplay=1"
+   ]
+  },
+  {
+   "provider": "archive",
+   "id": "art_of_war.x-1/disc%201/01%20-%20Plans%20%28a%29.mp3",
+   "page": "https://archive.org/details/art_of_war.x-1/disc%201/01%20-%20Plans%20%28a%29.mp3",
+   "player": "https://archive.org/embed/art_of_war.x-1/disc%201/01%20-%20Plans%20%28a%29.mp3",
+   "addresses": [
+    "https://archive.org/details/art_of_war.x-1/disc 1/01 - Plans (a).mp3",
+    "https://archive.org/details/art_of_war.x-1/disc%201/%30%31%20-%20Plans%20(a).mp3"
+   ]
   }
  ],
  "others": [
@@ -101,6 +125,15 @@
   "https://www.ted.com/talks",
   "https://www.ted.com/speakers/ada_example",
   "https://www.ted.com/talks/ada%2Fexample",
-  "https://www.ted.com/playlists/12/talks"
+  "https://www.ted.com/playlists/12/talks",
+  "https://archive.org/",
+  "https://archive.org/details/",
+  "https://archive.org/search?query=goody",
+  "https://archive.org/details/@somebody",
+  "https://archive.org/details/good%20y",
+  "https://archive.org/details/goody/%ff",
+  "https://archive.org/details/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "https://web.archive.org/details/goody",
+  "https://blog.archive.org/details/goody"
  ]
 }

@@ -9,6 +9,7 @@
   "kind": {
     "pdf": "PDF",
     "video": "Video",
+    "archive": "Internet Archive",
     "identifier": "DOI, ISBN"
   },
   "withoutFile": "Nothing to choose?",
@@ -58,5 +59,31 @@
     "title": "Add several files?",
     "message": "They go to Files for Processing. The details in this form are not kept.",
     "confirm": "Add files"
+  },
+  "archive": {
+    "from": "From the Internet Archive",
+    "asking": "Asking the Internet Archive about this item…",
+    "missing": "The Internet Archive has no public item at this address. You can keep an entry with the link.",
+    "silent": "The Internet Archive does not answer. Try again, or keep an entry with the link.",
+    "again": "Try again",
+    "publicDomain": "Public domain",
+    "pages_one": "{{count}} page",
+    "pages_other": "{{count}} pages",
+    "keep": "What do you want to keep?",
+    "pdf": "Save the PDF in PRKS",
+    "pdfHint": "With highlights, notes, search and offline reading",
+    "read": "Read it at archive.org, inside PRKS",
+    "play": "Play it at archive.org, inside PRKS",
+    "playerHint": "Nothing is stored. Needs a connection",
+    "entry": "Only the entry",
+    "entryHint": "For citing. A link leads to archive.org",
+    "lendOnly": "The Internet Archive only lends this book, so PRKS cannot save it. To read it, borrow it at archive.org with your account there.",
+    "whichPdf": "Which PDF",
+    "whichRecording": "What to play",
+    "all_one": "{{count}} recording",
+    "all_other": "All {{count}} recordings",
+    "getting": "Getting the PDF from the Internet Archive ({{size}}). This can take some minutes…",
+    "unavailable": "The Internet Archive did not send the PDF. Press Create File to try again.",
+    "notFree": "The Internet Archive does not offer this PDF for download. Choose something else to keep."
   }
 }

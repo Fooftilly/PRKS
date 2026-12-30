@@ -25,7 +25,7 @@ from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.works.publication import Citation, identifier_keys
-from backend.domain.works.video_sites import read_video
+from backend.domain.works.video_sites import SITES, read_video
 
 LIMIT = 3
 _CANDIDATES = 50
@@ -84,7 +84,11 @@ _SAME_VIDEO: LiteralString = _WORK + """
   AND EXISTS (
     SELECT 1 FROM prks.assets s
     WHERE s.library_id = w.library_id AND s.work_id = w.id AND s.kind = 'external_stream'
-      AND s.provider = %(provider)s AND s.provider_id = %(provider_id)s)
+      AND s.provider = %(provider)s
+      AND (s.provider_id = ANY(%(provider_ids)s::text[]) OR starts_with(s.provider_id, %(inside)s::text))
+    UNION ALL
+    SELECT 1 FROM prks.manifestations v
+    WHERE v.library_id = w.library_id AND v.work_id = w.id AND v.url = ANY(%(pages)s::text[]))
 ORDER BY w.created_at, w.id
 LIMIT %(limit)s
 """
@@ -222,7 +226,13 @@ def find(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
             found[row["id"]] = _answer(dict(row), "file")
     video = read_video(probe.video_url)
     if video is not None:
-        for row in scope.execute(_SAME_VIDEO, {"provider": video[0], "provider_id": video[1], "limit": LIMIT}):
+        provider, video_id = video
+        # An item of the Internet Archive holds its recordings: either stands for the other.
+        whole = video_id.split("/", 1)[0]
+        ids = list({video_id, whole})
+        for row in scope.execute(_SAME_VIDEO, {
+                "provider": provider, "provider_ids": ids, "inside": f"{whole}/" if video_id == whole else None,
+                "pages": [SITES[provider].page(one) for one in ids], "limit": LIMIT}):
             found[row["id"]] = _answer(dict(row), "same")
     for row in _identified(scope, probe):
         found.setdefault(row["id"], _answer(row, "same"))

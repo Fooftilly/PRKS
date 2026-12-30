@@ -9,7 +9,7 @@
  * classic scripts.
  */
 
-export type VideoProvider = 'youtube' | 'vimeo' | 'dailymotion' | 'ted'
+export type VideoProvider = 'youtube' | 'vimeo' | 'dailymotion' | 'ted' | 'archive'
 
 export interface Video {
   readonly provider: VideoProvider
@@ -18,6 +18,7 @@ export interface Video {
 
 interface Address {
   readonly host: string
+  readonly parts: readonly string[]
   readonly part: (index: number) => string
   readonly value: (name: string) => string
 }
@@ -99,6 +100,35 @@ const SITES: Readonly<Record<VideoProvider, VideoSite>> = {
     origin: 'https://embed.ted.com',
     player: (id) => `/talks/${id}`,
   },
+  // Also books and sound. `internet_archive.py` reads its records.
+  archive: {
+    name: 'Internet Archive',
+    hosts: ['archive.org', 'www.archive.org'],
+    // `<item>`, or `<item>/<file>` for one recording of several.
+    read: ({ parts, part }) => {
+      if (!['details', 'embed', 'download', 'stream'].includes(part(0))) return ''
+      const names = parts.slice(2).map(name)
+      // `/details/<item>/page/n5` is a place in a book, and a download names a file, not a recording to play.
+      if (!names.length || names[0] === 'page' || ['download', 'stream'].includes(part(0))) return part(1)
+      return names.every(Boolean) ? [part(1), ...names].join('/') : ''
+    },
+    pattern: new RegExp(`^(?=.{1,${MAX_PROVIDER_ID_CHARS}}$)(?!.*/\\.{1,2}(?:/|$))[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:/(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+)*$`),
+    page: (id) => `https://archive.org/details/${id}`,
+    origin: 'https://archive.org',
+    player: (id, autoplay) => {
+      const query = [id.includes('/') ? '' : 'playlist=1', autoplay ? 'autoplay=1' : ''].filter(Boolean).join('&')
+      return `/embed/${id}${query ? `?${query}` : ''}`
+    },
+  },
+}
+
+/** One part of a path in the one spelling both parsers use, or ''. */
+function name(part: string): string {
+  try {
+    return encodeURIComponent(decodeURIComponent(part)).replace(/[!'()*]/g, (sign) => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`)
+  } catch {
+    return ''
+  }
 }
 
 const siteOf = (provider: unknown): VideoSite | undefined =>
@@ -121,6 +151,7 @@ export function readVideo(address: unknown): Video | null {
   const parts = url.pathname.split('/').filter(Boolean)
   const at: Address = {
     host: url.hostname,
+    parts,
     part: (index) => (parts[index] ?? '').trim(),
     value: (name) => (url.searchParams.get(name) ?? '').trim(),
   }
@@ -147,6 +178,6 @@ export const videoPlayer = ({ provider, id }: Video, autoplay = false): string =
 /** Whether an address is a player without the page around it. */
 export function isPlayerAddress(address: string): boolean {
   const url = new URL(address)
-  return Object.values(SITES).some(({ origin }) => origin === url.origin && origin !== SITES.youtube.origin) ||
-    url.pathname.startsWith('/embed/')
+  return url.pathname.startsWith('/embed/') ||
+    Object.values(SITES).some(({ origin, page }) => origin === url.origin && origin !== new URL(page('')).origin)
 }
