@@ -253,6 +253,27 @@ class HighlightsPanelTests(unittest.TestCase):
         self.assertFalse(page.locator("#panel-highlights").is_visible())
         page.wait_for_function("() => document.activeElement?.id === 'prks-concept-edit-def'")
 
+    def test_a_closed_page_keeps_the_drawer_that_shows_another_pane(self):
+        page = self.start()
+        page.evaluate("(id) => { prksNavigate('#/concepts/' + id); }", self.server.ids["concept"])
+        page.locator("#prks-concept-edit-def").wait_for()
+        concept = page.evaluate("() => prksGetFocusedTabContext().tabId")
+        for at, work in enumerate(("work_a", "work_b")):
+            page.evaluate("(id) => { void prksNavigate('#/works/' + id, { target: 'tile' }); }", self.server.ids[work])
+            page.locator(".prks-tile--secondary .document-view--work").nth(at).wait_for()
+        page.evaluate("(id) => prksWorkspaceFocusTab(id)", concept)
+        page.locator("#prks-concept-edit-def").click()
+        page.get_by_role("button", name="Insert a highlight").click()
+        page.get_by_role("heading", name="Highlights for “Definition”").wait_for()
+        page.locator(".prks-tile--secondary").last.focus()
+        page.evaluate("() => prksShowHighlightsTab(prksGetFocusedTabContext())")
+        self.cards(page).first.wait_for()
+        self.assertTrue(page.evaluate("() => document.body.classList.contains('prks-right-panel-open')"))
+        self.assertTrue(page.evaluate("(id) => window.prksWorkspaceCloseTab(id)", concept))
+        page.locator("#prks-concept-edit-def").wait_for(state="detached")
+        self.assertTrue(page.evaluate("() => document.body.classList.contains('prks-right-panel-open')"))
+        self.assertTrue(page.locator("#panel-highlights").is_visible())
+
     def test_a_project_text_takes_a_highlight_from_a_drawer(self):
         page = self.start(size=(390, 844))
         page.evaluate("(id) => { prksNavigate('#/projects/' + id); }", self.server.ids["project"])

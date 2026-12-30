@@ -1701,7 +1701,8 @@ window.prksShowHighlightsTab = function (ctx) {
 
 /** The highlights for a text field of a page whose tab is `tabId`; `null` ends them. */
 window.prksShowHighlightsForField = function (tabId) {
-    const drawer = document.body.classList.contains('prks-right-panel-open');
+    // The drawer can show another pane by now.
+    const drawer = document.body.classList.contains('prks-right-panel-open') && !!prksHighlightsFieldOwner();
     prksHighlightsFieldTab = tabId === null ? null : String(tabId);
     if (tabId !== null && typeof prksWorkspaceFocusTab === 'function') prksWorkspaceFocusTab(tabId);
     const ctx = prksGetFocusedTabContext();
