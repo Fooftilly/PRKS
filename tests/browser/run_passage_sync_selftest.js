@@ -250,6 +250,14 @@ async function anArgumentKeepsItsSourceWhenAnUnsentCaptureGoes() {
     await store.setArgumentSources(other, [{ work_id: WORK, pages: "iii" }, more], { sources: [cited], revision: 2 });
     const kept = await store.setArgumentSources(other, [{ work_id: WORK, pages: "iii" }], { sources: [cited, more], revision: 2 });
     assert.deepEqual([kept.payload.sources, kept.depends_on], [[cited], [made.op_id]]);
+
+    const pair = [await store.createPassage(capture()), await store.createPassage(capture())];
+    const [one, twin] = pair.map(row => ({ work_id: WORK, pages: "iii", passage_id: row.entity_id }));
+    const both = "A-" + "9".repeat(32);
+    await store.setArgumentSources(both, [one, twin], { sources: [], revision: 1 });
+    for (const row of pair) await store.deletePassage(row.entity_id, { work_id: WORK, label: "y" });
+    const two = await store.setArgumentSources(both, [{ work_id: WORK, pages: "iii" }, more], { sources: [], revision: 1 });
+    assert.deepEqual(two.payload.sources, [one, twin, more], "the quotes can be of two Versions");
 }
 
 async function aPassageGoesAfterTheListsThatCiteOrDropIt() {
