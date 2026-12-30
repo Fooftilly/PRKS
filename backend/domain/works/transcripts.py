@@ -21,7 +21,7 @@ from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.search import text as search_text
-from backend.domain.works.recordings import TIME_MAX_MS, Invalid, NoSuchRecording, changed, hold, stamp
+from backend.domain.works.recordings import TIME_MAX_MS, Invalid, NoSuchRecording, changed, hold, state
 
 TRANSCRIPT_PREFIX = "TR"
 TRANSCRIPTS_MAX = 20
@@ -33,11 +33,6 @@ TEXT_MAX = search_text.MAX_CHARS
 _CONTROL = re.compile("[\x00-\x1f\x7f\ud800-\udfff]")
 _CONTROL_IN_TEXT = re.compile("[\x00-\x09\x0b-\x1f\x7f\ud800-\udfff]")
 
-_LIST_SQL: LiteralString = """
-SELECT id, name, revision FROM prks.transcripts
-WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
-ORDER BY created_at, id COLLATE "C"
-"""
 _READ_SQL: LiteralString = """
 SELECT id, name, revision, cues FROM prks.transcripts
 WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND id = %(transcript_id)s
@@ -73,16 +68,11 @@ class NoSuchTranscript(LookupError):
 
 
 class TranscriptChanged(Exception):
-    """Another write came first; ``now`` is the transcript without its text, or None when it is gone."""
+    """The transcript is not the one that the client changed; ``recording`` tells what it is now."""
 
-    def __init__(self, now: Optional[dict[str, Any]]) -> None:
+    def __init__(self, recording: dict[str, Any]) -> None:
         super().__init__("the transcript changed")
-        self.now = now
-
-
-def names_of(scope: LibraryScope, asset_id: str) -> list[dict[str, Any]]:
-    """The transcripts of a file, without their text."""
-    return [dict(row) for row in scope.execute(_LIST_SQL, {"asset_id": asset_id})]
+        self.recording = recording
 
 
 def _time(value: Any, least: int) -> Optional[int]:
@@ -132,7 +122,7 @@ def put(db: Database, ctx: RequestContext, asset_id: str, transcript_id: str, na
         revision: Any) -> dict[str, Any]:
     """Add the transcript, or replace the one that is at ``revision``; ``revision`` is None for a new one.
 
-    The answer has its name and revision, and ``changed`` of the recording."""
+    The answer is :func:`recordings.state`."""
     if not is_distributed(transcript_id, TRANSCRIPT_PREFIX):
         raise Invalid("The id of a transcript is TR- and 32 hexadecimal digits.")
     if revision is not None and (isinstance(revision, bool) or not isinstance(revision, int)):
@@ -143,44 +133,47 @@ def put(db: Database, ctx: RequestContext, asset_id: str, transcript_id: str, na
     def run(scope: LibraryScope) -> dict[str, Any]:
         work_id = hold(scope, asset_id)
         row = scope.execute(_NOW_SQL, values).fetchone()
-        now = None if row is None else {"id": row["id"], "name": row["name"], "revision": row["revision"]}
-        if now is not None and row is not None and row["same"]:
-            return {"transcript": now, "changed": stamp(scope, asset_id)}
-        if (None if now is None else now["revision"]) != revision:
-            raise TranscriptChanged(now)
-        if now is None and not request_outcomes.first_time(scope, ctx, transcript_id):
-            raise TranscriptChanged(None)
-        kept = scope.execute(_ADD_SQL if now is None else _CHANGE_SQL, values).fetchone()
+        if row is not None and row["same"]:
+            return state(scope, asset_id)
+        if (None if row is None else row["revision"]) != revision:
+            raise TranscriptChanged(state(scope, asset_id))
+        if row is None and not request_outcomes.first_time(scope, ctx, transcript_id):
+            raise TranscriptChanged(state(scope, asset_id))
+        kept = scope.execute(_ADD_SQL if row is None else _CHANGE_SQL, values).fetchone()
         if kept is None:
-            if len(names_of(scope, asset_id)) >= TRANSCRIPTS_MAX:
+            shown = state(scope, asset_id)
+            if len(shown["transcripts"]) >= TRANSCRIPTS_MAX:
                 raise TooManyTranscripts
             # Another file has a transcript with this id.
-            raise TranscriptChanged(None)
-        return {"transcript": dict(kept), "changed": _changed(scope, work_id, asset_id)}
+            raise TranscriptChanged(shown)
+        return _changed(scope, work_id, asset_id)
 
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
 
-def delete(db: Database, ctx: RequestContext, asset_id: str, transcript_id: str, revision: int) -> int:
-    """Delete the transcript that is at ``revision``. One that is gone already changes nothing. When the recording changed."""
+def delete(db: Database, ctx: RequestContext, asset_id: str, transcript_id: str, revision: int) -> dict[str, Any]:
+    """Delete the transcript that is at ``revision``; one that is gone already changes nothing.
 
-    def run(scope: LibraryScope) -> int:
+    The answer is :func:`recordings.state`."""
+
+    def run(scope: LibraryScope) -> dict[str, Any]:
         work_id = hold(scope, asset_id)
-        now = next((one for one in names_of(scope, asset_id) if one["id"] == transcript_id), None)
+        shown = state(scope, asset_id)
+        now = next((one for one in shown["transcripts"] if one["id"] == transcript_id), None)
         if now is None:
-            return stamp(scope, asset_id)
+            return shown
         if now["revision"] != revision:
-            raise TranscriptChanged(now)
+            raise TranscriptChanged(shown)
         scope.execute(_DELETE_SQL, {"asset_id": asset_id, "transcript_id": transcript_id})
         return _changed(scope, work_id, asset_id)
 
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
 
-def _changed(scope: LibraryScope, work_id: str, asset_id: str) -> int:
+def _changed(scope: LibraryScope, work_id: str, asset_id: str) -> dict[str, Any]:
     search_text.transcripts_changed(scope, asset_id)
     return changed(scope, work_id, asset_id)
 
 
 __all__ = ["Invalid", "NoSuchRecording", "NoSuchTranscript", "TooManyTranscripts", "TranscriptChanged",
-           "delete", "names_of", "put", "read"]
+           "delete", "put", "read"]

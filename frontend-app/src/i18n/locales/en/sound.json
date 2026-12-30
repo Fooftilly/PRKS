@@ -44,6 +44,7 @@
   "stop": "Stop the recording",
   "transcript": {
     "title": "Transcript",
+    "discard": "The transcript that was not saved will be discarded.",
     "none": "No transcript yet. Add an SRT, VTT or text file to read and search what is said.",
     "add": "Add transcript",
     "addAnother": "Add another",

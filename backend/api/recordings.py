@@ -10,14 +10,12 @@ from typing import Any, Callable
 
 from backend.api_contract.operation import Operation, Param, body, error, ok
 from backend.api_contract.recordings import (
-    RecordingKept,
     RecordingMeasureRequest,
+    RecordingState,
     TimeMarkConflict,
-    TimeMarkKept,
     TimeMarkRequest,
     Transcript,
     TranscriptConflict,
-    TranscriptKept,
     TranscriptRequest,
 )
 from backend.web.http import Request, Response, json_response
@@ -35,25 +33,26 @@ def _answer(req: Request, run: Callable[[], Any]) -> Response:
         return json_response(req, 404, {"error": "Recording not found"})
     except recordings.TooManyMarks:
         return json_response(req, 409, {"error": f"A recording has at most {recordings.MARKS_MAX} marks.",
-                                        "code": "TOO_MANY_MARKS", "mark": None})
+                                        "code": "TOO_MANY_MARKS", "recording": None})
     except recordings.MarkChanged as changed:
-        return json_response(req, 409, {"error": "The mark changed.", "code": "MARK_CHANGED", "mark": changed.now})
+        return json_response(req, 409, {"error": "The mark changed.", "code": "MARK_CHANGED",
+                                        "recording": changed.recording})
     except transcripts.NoSuchTranscript:
         return json_response(req, 404, {"error": "Transcript not found"})
     except transcripts.TooManyTranscripts:
         return json_response(req, 409, {
             "error": f"A recording has at most {transcripts.TRANSCRIPTS_MAX} transcripts.",
-            "code": "TOO_MANY_TRANSCRIPTS", "transcript": None})
+            "code": "TOO_MANY_TRANSCRIPTS", "recording": None})
     except transcripts.TranscriptChanged as changed:
         return json_response(req, 409, {"error": "The transcript changed.", "code": "TRANSCRIPT_CHANGED",
-                                        "transcript": changed.now})
+                                        "recording": changed.recording})
 
 
 def measure(req: Request) -> Response:
     from backend.domain.works import recordings
 
-    return _answer(req, lambda: {"changed": recordings.measure(
-        *req.actor, req.params["asset_id"], req.data.get("duration_ms"), req.data.get("bars"))})
+    return _answer(req, lambda: recordings.measure(
+        *req.actor, req.params["asset_id"], req.data.get("duration_ms"), req.data.get("bars")))
 
 
 def put_mark(req: Request) -> Response:
@@ -64,12 +63,12 @@ def put_mark(req: Request) -> Response:
         req.data.get("revision")))
 
 
-def _delete(req: Request, run: Callable[[int], int]) -> Response:
+def _delete(req: Request, run: Callable[[int], dict[str, Any]]) -> Response:
     revision = req.query_value("revision") or ""
     if not (revision.isascii() and revision.isdigit() and len(revision) < 16):
         return json_response(req, 400, {"error": "The revision is not valid."})
 
-    return _answer(req, lambda: {"changed": run(int(revision))})
+    return _answer(req, lambda: run(int(revision)))
 
 
 def delete_mark(req: Request) -> Response:
@@ -108,13 +107,13 @@ _REVISION = (Param("revision", required=True, description="The revision that the
 ROUTES = (
     route("PUT", "/api/assets/{asset_id}/recording", measure, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "measureRecording", "Keep the length and the sound shape of a recording", "works",
-        {200: ok(RecordingKept, "Kept."), 400: error("A number out of range."), 404: _NOT_FOUND},
+        {200: ok(RecordingState, "Kept."), 400: error("A number out of range."), 404: _NOT_FOUND},
         request=body(RecordingMeasureRequest),
         description="A browser measures the file, because it can decode what it plays. Without ``bars``, the ones that "
                     "are kept stay.")),
     route("PUT", _MARK, put_mark, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putTimeMark", "Make or change a named moment of a recording", "works",
-        {200: ok(TimeMarkKept, "The mark as it is now."), 400: error("A bad id, time or name."), 404: _NOT_FOUND,
+        {200: ok(RecordingState, "Kept."), 400: error("A bad id, time or name."), 404: _NOT_FOUND,
          409: error("Another write came first (`MARK_CHANGED`), or the recording has too many marks "
                     "(`TOO_MANY_MARKS`).", TimeMarkConflict)},
         request=body(TimeMarkRequest),
@@ -122,7 +121,7 @@ ROUTES = (
                     "deleted mark is never used again (`MARK_CHANGED`).")),
     route("DELETE", _MARK, delete_mark, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteTimeMark", "Delete a named moment of a recording; deleting it again changes nothing", "works",
-        {200: ok(RecordingKept, "It is gone."), 400: error("A bad revision."), 404: _NOT_FOUND,
+        {200: ok(RecordingState, "It is gone."), 400: error("A bad revision."), 404: _NOT_FOUND,
          409: error("The mark was changed since that revision.", TimeMarkConflict)},
         params=_REVISION)),
     route("GET", _TRANSCRIPT, read_transcript, contract=Operation(
@@ -130,7 +129,7 @@ ROUTES = (
         {200: ok(Transcript, "The transcript."), 404: error("The file has no such transcript.")})),
     route("PUT", _TRANSCRIPT, put_transcript, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putTranscript", "Add or replace a transcript of a recording", "works",
-        {200: ok(TranscriptKept, "The transcript as it is now."), 400: error("A bad id, name, time or text."),
+        {200: ok(RecordingState, "Kept."), 400: error("A bad id, name, time or text."),
          404: _NOT_FOUND,
          409: error("Another write came first (`TRANSCRIPT_CHANGED`), or the recording has too many transcripts "
                     "(`TOO_MANY_TRANSCRIPTS`).", TranscriptConflict)},
@@ -139,6 +138,6 @@ ROUTES = (
                     "can be sent again. The text comes into the search a moment later.")),
     route("DELETE", _TRANSCRIPT, delete_transcript, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteTranscript", "Delete a transcript of a recording; deleting it again changes nothing", "works",
-        {200: ok(RecordingKept, "It is gone."), 400: error("A bad revision."), 404: _NOT_FOUND,
+        {200: ok(RecordingState, "It is gone."), 400: error("A bad revision."), 404: _NOT_FOUND,
          409: error("The transcript was changed since that revision.", TranscriptConflict)}, params=_REVISION)),
 )

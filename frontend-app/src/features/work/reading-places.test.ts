@@ -104,6 +104,12 @@ describe('the page where a PDF opens', () => {
     expect(open({ page: 7, read_at: at(0) })).toMatchObject({ page: 31 })
   })
 
+  it('gets its new number when only the order of the pictures changed', async () => {
+    save(3)
+    await settled()
+    expect(open({ page: 2, read_at: at(0).replace('000Z', '001Z') })!.page).toBe(2)
+  })
+
   it('is not moved by opening the file or by a change of the zoom', async () => {
     save(1, null)
     await settled()

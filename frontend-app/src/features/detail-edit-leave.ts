@@ -11,7 +11,7 @@ export interface EditOwner {
 export const detailEditOwnerKey: InjectionKey<EditOwner> = Symbol('detail-edit-owner')
 
 const feature = 'detail-edit'
-const editors = new WeakMap<object, Editor>()
+const editors = new WeakMap<object, Set<Editor>>()
 
 export interface DetailEditLeave {
   /** Mirrors the draft's dirty state into the page-leave guard. */
@@ -26,10 +26,10 @@ type Editor = { dirty: () => boolean; message: () => string }
 async function discardConfirmed(owner: object, editor: Editor): Promise<boolean> {
   if (!editor.dirty()) return true
   const discard = await window.prksConfirmUnsavedRouteLeave?.({ message: editor.message() })
-  return !!discard && editors.get(owner) === editor
+  return !!discard && !!editors.get(owner)?.has(editor)
 }
 
-/** Only the mounted editor in the departing pane may prompt. Read its live
+/** Only the mounted editors in the departing pane may prompt. Read their live
  * fields again when leaving, including changes made by the group picker.
  * `field` is null for an editor whose pane keeps no editing flag. */
 export function useDetailEditLeave(
@@ -42,15 +42,17 @@ export function useDetailEditLeave(
   const key = feature + ':' + String(owner.tabId ?? '')
   const dirty = (): boolean => !owner.destroyed && (!field || owner.ui?.[field] === true) && changed()
   const editor = { dirty, message }
-  editors.set(owner, editor)
+  const all = editors.get(owner) ?? new Set<Editor>()
+  editors.set(owner, all.add(editor))
+  const anyDirty = (): boolean => [...all].some((one) => one.dirty())
   onBeforeUnmount(() => {
-    if (editors.get(owner) !== editor) return
-    editors.delete(owner)
-    pageLeaveGuard().release(key)
+    all.delete(editor)
+    if (all.size) pageLeaveGuard().sync(key, anyDirty(), anyDirty)
+    else pageLeaveGuard().release(key)
   })
   return {
     sync: () => {
-      if (editors.get(owner) === editor) pageLeaveGuard().sync(key, dirty(), dirty)
+      if (all.has(editor)) pageLeaveGuard().sync(key, anyDirty(), anyDirty)
     },
     dirty,
     confirmDiscard: () => discardConfirmed(owner, editor),
@@ -59,9 +61,10 @@ export function useDetailEditLeave(
 
 export async function assessDetailEditLeave(ctx: unknown): Promise<LeaveAssessResult> {
   if (!ctx || typeof ctx !== 'object') return null
-  const editor = editors.get(ctx)
-  if (!editor) return null
-  return await discardConfirmed(ctx, editor) ? null : { status: 'rejected-unsaved-edit', feature }
+  for (const editor of [...editors.get(ctx) ?? []]) {
+    if (!await discardConfirmed(ctx, editor)) return { status: 'rejected-unsaved-edit', feature }
+  }
+  return null
 }
 
 export function registerDetailEditLeave(target: Window): void {

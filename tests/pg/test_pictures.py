@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+from datetime import timedelta
 from typing import Any, Optional
 from unittest import mock
 
@@ -138,10 +139,15 @@ class PagesTests(PicturesTestCase):
         place(first, 1)
         # A device that did not know the new first page yet.
         place(second, 3)
+        steps: list[Any] = []
+        read_at = lambda: self.sql("SELECT max(read_at) AS at FROM prks.reading_places")[0]["at"]
         for now, wanted, kept in ((base, [second, third, first], (second, 3)), ([second, third, first], [second, first, third], (second, 2)),
                                   ([second, first, third], [first, third], (first, 1)), ([first, third], [third], (third, 1))):
             self.ok(self.arrange(work, now, wanted))
             self.assertEqual(places(), [(kept[0]["asset_id"], kept[1])])
+            # A browser that knows the old number takes the new one.
+            steps.append(read_at())
+        self.assertEqual([after - before for before, after in zip(steps, steps[1:])], [timedelta(microseconds=1)] * 3)
 
     def test_an_answer_tells_that_it_is_newer(self) -> None:
         work = self.add(RED, GREEN)

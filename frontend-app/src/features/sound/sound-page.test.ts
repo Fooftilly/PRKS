@@ -16,7 +16,19 @@ enableAutoUnmount(afterEach)
 const mark = (over: Partial<TimeMark> = {}): TimeMark => ({ id: 'MK-A', at_ms: 192_000, name: 'Number of ships', revision: 1, ...over })
 /** The server's `changed`, which only grows. */
 let time = 0
-const kept = (over: Partial<TimeMark>) => ({ mark: mark(over), changed: ++time })
+/** The marks that the server holds. */
+let held: TimeMark[] = []
+const state = () => ({ changed: ++time, duration_ms: 3_012_000, marks: held, transcripts: [] })
+function kept(over: Partial<TimeMark>) {
+  const one = mark(over)
+  held = [...held.filter(({ id }) => id !== one.id), one].sort((a, b) => a.at_ms - b.at_ms)
+  return state()
+}
+function dropped(path: string) {
+  held = held.filter(({ id }) => id !== path.split('/').pop())
+  return state()
+}
+const conflict = (recording: ReturnType<typeof state>) => json({ error: 'Changed.', code: 'MARK_CHANGED', recording }, 409)
 const requests: { method: string; path: string; body: Record<string, unknown> }[] = []
 let answer: (method: string, path: string, body: Record<string, unknown>) => Response
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
@@ -35,7 +47,7 @@ beforeEach(() => {
     observe() { watched.add(this.tell) }
     disconnect() { watched.delete(this.tell) }
   })
-  answer = (_method, path, body) => json(kept({ id: path.split('/').pop()!, at_ms: Number(body.at_ms), name: String(body.name), revision: Number(body.revision ?? 0) + 1 }))
+  answer = (method, path, body) => json(method === 'DELETE' ? dropped(path) : kept({ id: path.split('/').pop()!, at_ms: Number(body.at_ms), name: String(body.name), revision: Number(body.revision ?? 0) + 1 }))
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {}
     const path = String(url)
@@ -54,6 +66,7 @@ function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number
     url: `/api/assets/${assetId}/content?v=1`, format: 'mp3', content_type: 'audio/mpeg', byte_size: 48_234_496,
     duration_ms: 3_012_000, bars: Array(100).fill(100), marks: [mark(), mark({ id: 'MK-B', at_ms: 1_120_000, name: 'The Danica' })], transcripts: [], changed: 0, ...over,
   } })!
+  held = [...sound.recording.marks]
   return mount(WorkSoundPane, { attachTo: document.body, global: { provide: owner ? { [detailEditOwnerKey as symbol]: owner } : {} }, props: { workId: 'W-1', title: 'Interview', sound, dated: '2026-06-08', permission: '', place } })
 }
 type Pane = ReturnType<typeof show>
@@ -139,7 +152,6 @@ describe('the page of a recording', () => {
   })
 
   it('deletes a mark, and Undo brings it back', async () => {
-    answer = (method, path, body) => method === 'DELETE' ? json({ changed: ++time }) : json(kept({ id: path.split('/').pop()!, ...body, revision: 1 }))
     const pane = show()
     await press(pane, 'Delete mark The Danica, 18:40')
     expect(rows(pane)).toEqual(['3:12Number of ships', 'Deleted: The Danica, 18:40Undo'])
@@ -155,7 +167,7 @@ describe('the page of a recording', () => {
     const pane = show()
     await press(pane, 'Edit mark Number of ships, 3:12')
     await pane.get('[data-mark-name]').setValue('Twenty ships')
-    answer = () => json({ error: 'Changed.', code: 'MARK_CHANGED', mark: mark({ name: 'Thirty ships', revision: 4 }) }, 409)
+    answer = () => conflict(kept({ name: 'Thirty ships', revision: 4 }))
     await pane.get('.sound-marks__form').trigger('submit')
     await flushPromises()
     expect(pane.get('[role="alert"]').text()).toContain('changed in another window')
@@ -171,7 +183,7 @@ describe('the page of a recording', () => {
     const pane = show()
     await press(pane, 'Edit mark Number of ships, 3:12')
     await pane.get('[data-mark-name]').setValue('Twenty ships')
-    answer = () => json({ error: 'Changed.', code: 'MARK_CHANGED', mark: mark({ name: 'Theirs', at_ms: 300_000, revision: 4 }) }, 409)
+    answer = () => conflict(kept({ name: 'Theirs', at_ms: 300_000, revision: 4 }))
     await press(pane, 'Save')
     expect((pane.get('[data-mark-time]').element as HTMLInputElement).value).toBe('5:00')
     answer = (_method, path, body) => json(kept({ id: path.split('/').pop()!, ...body, revision: 5 }))
@@ -240,7 +252,7 @@ describe('the page of a recording', () => {
     await press(pane, 'Edit mark Number of ships, 3:12')
     await pane.get('[data-mark-name]').setValue('Ships')
     const usual = answer
-    answer = () => json({ error: 'Changed.', code: 'MARK_CHANGED', mark: null }, 409)
+    answer = (_method, path) => conflict(dropped(path))
     await press(pane, 'Add mark')
     expect(pane.get('[role="alert"]').text()).toContain('deleted in another window')
     answer = usual
@@ -251,7 +263,7 @@ describe('the page of a recording', () => {
 
   it('takes away a mark that is gone', async () => {
     const pane = show()
-    answer = () => json({ error: 'Changed.', code: 'MARK_CHANGED', mark: null }, 409)
+    answer = (_method, path) => conflict(dropped(path))
     await press(pane, 'Delete mark The Danica, 18:40')
     expect(rows(pane)).toEqual(['3:12Number of ships'])
     expect(pane.get('[role="alert"]').text()).toContain('deleted in another window')
@@ -281,7 +293,7 @@ describe('the page of a recording', () => {
     const pane = show({ marks: [] })
     answer = () => json({ error: 'Lost.' }, 500)
     await press(pane, 'Add mark')
-    answer = () => json({ error: 'Changed.', code: 'MARK_CHANGED', mark: null }, 409)
+    answer = (_method, path) => conflict(dropped(path))
     await press(pane, 'Retry')
     expect(pane.findAll('button').map((button) => button.text())).not.toContain('Retry')
     expect(rows(pane)).toEqual([])
@@ -299,6 +311,21 @@ describe('the page of a recording', () => {
     soundOfWork({ ...older, recording: { ...older.recording, marks: [], changed: ++time } })
     expect(recording.marks).toEqual([])
     delete window.prksOfflineMarkEntityChanged
+  })
+
+  it('never puts a mark of an older answer over a newer one', async () => {
+    const pane = show()
+    await press(pane, 'Edit mark Number of ships, 3:12')
+    await pane.get('[data-mark-name]').setValue('Ships')
+    let done = (_: Response) => {}
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { done = resolve }))
+    await press(pane, 'Save')
+    const late = json(kept({ name: 'Ships', revision: 2 }))
+    const { recording } = pane.props('sound')
+    soundOfWork({ id: 'W-1', recording: { ...recording, ...dropped('/MK-A') } })
+    done(late)
+    await flushPromises()
+    expect(rows(pane)).toEqual(['18:40The Danica'])
   })
 
   it('asks before the pane drops a changed mark, or a new one that was not kept', async () => {
@@ -325,7 +352,6 @@ describe('the page of a recording', () => {
     const one = show()
     const sound = one.props('sound')
     const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound, dated: '', permission: '' } })
-    answer = () => json({ changed: ++time })
     await press(one, 'Delete mark The Danica, 18:40')
     expect(two.findAll('.sound-marks__row')).toHaveLength(1)
   })

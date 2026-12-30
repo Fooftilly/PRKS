@@ -44,7 +44,18 @@ class Transcript(TranscriptName):
     cues: list[TranscriptCue] = Field(description="In the order of their times.")
 
 
-class Recording(BaseModel):
+class RecordingState(BaseModel):
+    """What can change of a recording. A client shows the state with the highest ``changed`` that it got."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    changed: int = Field(description="When the measures, the marks or the transcripts changed last. 0 before the first change.")
+    duration_ms: Optional[int] = Field(description="Null until a browser has measured the file.")
+    marks: list[TimeMark] = Field(description="In the order of their times.")
+    transcripts: list[TranscriptName] = Field(description="The first added comes first.")
+
+
+class Recording(RecordingState):
     """The sound file of a Work, and what PRKS knows of it."""
 
     model_config = ConfigDict(extra="forbid")
@@ -53,13 +64,8 @@ class Recording(BaseModel):
     format: MediaFormat
     content_type: str
     byte_size: int
-    duration_ms: Optional[int] = Field(description="Null until a browser has measured the file.")
     bars: Optional[list[int]] = Field(
         description="The loudness of equal parts of the recording, 0 to 255 each. Null when no browser could read it.")
-    marks: list[TimeMark] = Field(description="In the order of their times.")
-    transcripts: list[TranscriptName] = Field(description="The first added comes first.")
-    changed: int = Field(description="When its measures, marks or transcripts changed last. Of two answers, the one with the higher "
-                                     "number is newer. 0 before the first change.")
 
 
 class RecordingMeasureRequest(BaseModel):
@@ -77,28 +83,14 @@ class TimeMarkRequest(BaseModel):
     revision: Optional[int] = Field(None, ge=1, description="The revision that the client changed; null for a new mark.")
 
 
-class RecordingKept(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    changed: int = Field(description="`changed` of the recording, as it is now.")
-
-
-class TimeMarkKept(RecordingKept):
-    mark: TimeMark
-
-
-class TranscriptKept(RecordingKept):
-    transcript: TranscriptName
-
-
 class TimeMarkConflict(BaseModel):
-    """The mark was not kept. After ``MARK_CHANGED``, ``mark`` is what it is now, or null when it is gone."""
+    """The mark was not kept. ``recording`` has the marks as they are after ``MARK_CHANGED``, and is null otherwise."""
 
     model_config = ConfigDict(extra="forbid")
 
     error: str
     code: Literal["MARK_CHANGED", "TOO_MANY_MARKS"]
-    mark: Optional[TimeMark]
+    recording: Optional[RecordingState]
 
 
 class TranscriptRequest(BaseModel):
@@ -110,10 +102,10 @@ class TranscriptRequest(BaseModel):
 
 
 class TranscriptConflict(BaseModel):
-    """Not kept. After ``TRANSCRIPT_CHANGED``, ``transcript`` is what it is now, or null when it is gone."""
+    """Not kept. ``recording`` has the transcripts as they are after ``TRANSCRIPT_CHANGED``, and is null otherwise."""
 
     model_config = ConfigDict(extra="forbid")
 
     error: str
     code: Literal["TRANSCRIPT_CHANGED", "TOO_MANY_TRANSCRIPTS"]
-    transcript: Optional[TranscriptName]
+    recording: Optional[RecordingState]

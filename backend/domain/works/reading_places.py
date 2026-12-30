@@ -48,9 +48,11 @@ DELETE FROM prks.reading_places p USING prks.reading_places o
 WHERE p.library_id = %(library_id)s AND p.asset_id = %(after)s
   AND o.library_id = p.library_id AND o.asset_id = %(before)s AND o.user_id = p.user_id
 """
+# A browser takes a place only when its time is later than the one it knows. The smallest step tells it the
+# new number, and any page that was really read later still wins.
 _FOLLOW_SQL: LiteralString = """
 UPDATE prks.reading_places
-SET asset_id = %(after)s, page = coalesce((%(numbers)s::int[])[page], 1)
+SET asset_id = %(after)s, page = coalesce((%(numbers)s::int[])[page], 1), read_at = read_at + interval '1 microsecond'
 WHERE library_id = %(library_id)s AND asset_id = %(before)s
 """
 
