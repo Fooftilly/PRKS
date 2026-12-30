@@ -55,6 +55,8 @@ interface PrksWorkPersonLink {
 }
 
 interface PrksClassicGlobals {
+  /** Where PRKS serves its copy of a web picture; '' for an address that it does not load. */
+  prksRemoteImageSrc?: (url: string) => string
   prksReadWorkMetadataState?: (workId: string) => Promise<unknown>
   prksObservedWorkField?: (workId: string, field: string) => Promise<{ value: string; revision: number } | null>
   prksAcknowledgedWorkFolder?: (workId: string) => Promise<{ folder_id: string; revision: number } | null>
