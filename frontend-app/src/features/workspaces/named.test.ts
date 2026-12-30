@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { makeNamedWorkspace, serializePersistedWorkspace, type PersistedWorkspace } from '../../workspace/persisted'
 import {
+  backToSavedLayout,
   browserSwitchDeps,
   cycleNamedWorkspace,
   cycleShortcutDirection,
@@ -46,6 +47,7 @@ function deps(overrides: Partial<SwitchDeps> = {}, startActive: string | null = 
     applied,
     active,
     activeId: () => active[active.length - 1] ?? null,
+    changed: () => false,
     setActive: async (id) => {
       active.push(id)
       return true
@@ -408,7 +410,7 @@ describe('overlapping switches', () => {
   it('opens nothing archived during the check', async () => {
     let archived = false
     const d = deps({
-      read: async (id) => makeNamedWorkspace(id, 'Thesis', layout, 1, archived),
+      read: async (id) => makeNamedWorkspace(id, 'Thesis', layout, 1, { archived }),
       missingRoutes: async () => {
         archived = true
         return []
@@ -701,8 +703,62 @@ describe('named workspace copy', () => {
 })
 
 function summary(id: string, extra: Partial<NamedWorkspaceSummary> = {}): NamedWorkspaceSummary {
-  return { id, name: id, savedAt: 1, tabCount: 1, archived: false, active: false, ...extra }
+  return { id, name: id, savedAt: 1, archived: false, active: false, locked: false, changed: false, layout, ...extra }
 }
+
+describe('backToSavedLayout', () => {
+  const other: PersistedWorkspace = { ...layout, tabs: layout.tabs.map((tab, i) => (i ? tab : { ...tab, route: '#/people' })) }
+
+  it('opens the layout that the workspace started from, without the deleted records', async () => {
+    const d = deps({
+      read: async (id) => makeNamedWorkspace(id, 'Thesis', other, 1, { start: layout }),
+      missingRoutes: async () => ['#/works/W-1'],
+    }, 'ws-abcd12')
+    expect(await backToSavedLayout('ws-abcd12', d)).toEqual({ status: 'switched', skipped: ['Deleted paper'] })
+    expect(d.applied.map(({ tabs }) => tabs.map(({ route }) => route))).toEqual([['#/folders', '#/people/P-1']])
+    expect(d.notices).toEqual(['Back to the saved layout of “Thesis”. Skipped 1 tab whose item was deleted: Deleted paper.'])
+    expect(d.active).toEqual(['ws-abcd12', null, 'ws-abcd12'])
+  })
+
+  it('opens the one layout of a locked workspace, and nothing for one that is not open', async () => {
+    const d = deps({ read: async (id) => makeNamedWorkspace(id, 'Thesis', layout, 1, { locked: true }) }, 'ws-abcd12')
+    await backToSavedLayout('ws-abcd12', d)
+    expect(d.applied).toEqual([layout])
+    expect(await backToSavedLayout('ws-zzzzzz', d)).toEqual({ status: 'superseded' })
+    expect(d.applied).toHaveLength(1)
+  })
+
+  it('puts the panes of a locked workspace back when it is opened again, and leaves unchanged ones', async () => {
+    const read = async (id: string) => makeNamedWorkspace(id, 'Thesis', layout, 1, { locked: true })
+    const changed = deps({ read, changed: (id) => id === 'ws-abcd12' }, 'ws-abcd12')
+    expect(await switchToNamedWorkspace('ws-abcd12', changed)).toEqual({ status: 'switched', skipped: [] })
+    expect(changed.applied).toEqual([layout])
+    expect(changed.notices).toEqual(['Back to the saved layout of “Thesis”.'])
+    const same = deps({ read }, 'ws-abcd12')
+    expect(await switchToNamedWorkspace('ws-abcd12', same)).toEqual({ status: 'already-open' })
+    expect(same.applied).toEqual([])
+  })
+
+  it.each([
+    ['opened the workspace again', {}],
+    ['locked it', { locked: true }],
+  ])('does not go back to a layout that is no longer offered: another tab %s', async (_what, extra) => {
+    let stored = makeNamedWorkspace('ws-abcd12', 'Thesis', other, 1, { start: layout })
+    const applied: PersistedWorkspace[] = []
+    const d = deps({
+      read: async () => stored,
+      apply: async (next, current) => {
+        stored = makeNamedWorkspace('ws-abcd12', 'Thesis', other, 1, extra)
+        if (!(await current())) return false
+        applied.push(next)
+        return true
+      },
+    }, 'ws-abcd12')
+    expect(await backToSavedLayout('ws-abcd12', d)).toEqual({ status: 'cancelled' })
+    expect(applied).toEqual([])
+    expect(d.notices).toEqual(['Workspace “Thesis” changed in another tab while it was opening. Open it again.'])
+  })
+})
 
 describe('cycling saved workspaces', () => {
   const items = [summary('ws-aaaaaa'), summary('ws-bbbbbb', { archived: true }), summary('ws-cccccc'), summary('ws-dddddd')]

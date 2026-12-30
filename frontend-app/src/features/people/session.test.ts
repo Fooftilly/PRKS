@@ -275,7 +275,7 @@ describe('People route surface', () => {
       await flushView()
       expect(status()).toBeUndefined()
       expect(last.hasAttribute('aria-invalid')).toBe(false)
-      expect(unlink()).toBe('Remove link to Untitled (Author)')
+      expect(unlink()).toBe('Unlink Untitled (Author)')
       expect(window.savePersonProfileDraft).not.toHaveBeenCalled()
     } finally {
       window.prksI18n!.setPreference('en')
@@ -698,8 +698,8 @@ describe('People route surface', () => {
       generation: 1,
     })
     await flushView()
-    expect(el.querySelector('[aria-label="Remove link to Notes (Author)"]')).not.toBeNull()
-    expect(el.querySelector('[aria-label="Remove link to Notes (Editor)"]')).not.toBeNull()
+    expect(el.querySelector('[aria-label="Unlink Notes (Author)"]')).not.toBeNull()
+    expect(el.querySelector('[aria-label="Unlink Notes (Editor)"]')).not.toBeNull()
     const subtitles = Array.from(el.querySelectorAll('.work-card__context')).map((node) => node.textContent)
     expect(subtitles).toEqual(['Author', 'Editor'])
     expect(el.querySelectorAll('[data-prks-route^="#/works/"]').length).toBe(2)

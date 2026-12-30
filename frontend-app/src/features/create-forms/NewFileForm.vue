@@ -23,6 +23,9 @@ import NewFileSource from './new-file/NewFileSource.vue'
 import NewFileTags from './new-file/NewFileTags.vue'
 import { pdfDetails } from './new-file/pdf-details'
 import MetadataLookup from '../work/MetadataLookup.vue'
+import AlikeNotice from '../alike/AlikeNotice.vue'
+import { rememberAlike } from '../alike/added'
+import { useAlikeCheck } from '../alike/check'
 import { defaultFolderId } from './new-file/folder'
 import { loadList, runtime } from './new-file/runtime'
 import { createWorkFromPdf, pdfUploadKeys } from '../../api/works-create'
@@ -106,6 +109,31 @@ function refreshCounts(): void {
   state.counts.biblio = count('work-upload-biblio-details')
   state.counts.more = count('work-upload-more-details')
   readLookupFields()
+  lookForAlike()
+}
+
+const alike = useAlikeCheck()
+/** The chosen PDF in Files for Processing, once it is up. */
+let uploadedItem = ''
+const sameFile = computed(() => alike.works.value.filter(work => work.match === 'file'))
+const sameRecord = computed(() => alike.works.value.filter(work => work.match !== 'file'))
+
+function lookForAlike(): void {
+  if (state.busy.value) return
+  const video = state.kind.value === 'video'
+  const author = state.roles.value.find(role => role.role_type === 'Author')?.person_name
+  const value = (id: string) => fieldValue(id).trim()
+  alike.look({
+    title: value('work-title'),
+    author: author ?? (video ? value('work-video-channel') : ''),
+    year: value('work-year') || (/\d{4}/.exec(value(video ? 'work-video-published-date' : 'work-date'))?.[0] ?? ''),
+    doi: value('work-doi'),
+    isbn: value('work-isbn'),
+    doc_type: value('work-doc-type'),
+    volume: value('work-volume'),
+    issue: value('work-issue'),
+    processing_item_id: uploadedItem,
+  })
 }
 
 let countFrame = 0
@@ -119,7 +147,7 @@ function scheduleCounts(): void {
 
 // Tags and the playlist also change without a form event (a quick-create
 // settling): the section counts follow them.
-watch([() => state.tags.value, () => state.playlistId.value], scheduleCounts)
+watch([() => state.tags.value, () => state.playlistId.value, () => state.roles.value], scheduleCounts)
 
 /** Points at a field: the submit is over, and a control in a closed disclosure opens it first. */
 function focusControl(el: HTMLElement | null): void {
@@ -251,10 +279,14 @@ function fillFromPdf(pdf: ProcessingItemPdf): void {
 const details = pdfDetails((pdf) => {
   if (state.busy.value || state.kind.value !== 'pdf') return
   fillFromPdf(pdf)
+}, (itemId) => {
+  uploadedItem = itemId
+  lookForAlike()
 })
 
 function onPdf(file: File | null): void {
   details.drop()
+  uploadedItem = ''
   if (state.fromPdf.title) setFieldValue('work-title', '')
   if (state.fromPdf.year) setFieldValue('work-year', '')
   if (state.fromPdf.doi) setFieldValue('work-doi', '')
@@ -262,6 +294,7 @@ function onPdf(file: File | null): void {
   state.clearFromPdf()
   typed.clear()
   if (file) details.start(file, uploadKeys(state.currentOpening(), file))
+  lookForAlike()
 }
 
 /** The form's control for each field a lookup can answer. Authors become people. */
@@ -357,6 +390,7 @@ async function onSave(): Promise<void> {
       failureText: (errText) =>
         typeof w.prksWorkCreateFailureText === 'function' ? w.prksWorkCreateFailureText(errText) : errText,
       closeAndOpen: (workId) => {
+        rememberAlike(workId, alike.works.value)
         w.closeModals?.()
         if (workId && typeof w.prksNavigate === 'function') w.prksNavigate(`#/works/${encodeURIComponent(workId)}`)
       },
@@ -453,7 +487,11 @@ onBeforeUnmount(() => {
 useDialogLifecycle({
   opened: (opening) => prepare(opening.isCurrent),
   focusInitial,
-  closed: () => details.drop(),
+  closed: () => {
+    details.drop()
+    uploadedItem = ''
+    alike.drop()
+  },
   dismissInnerLayer: closeOpenList,
 })
 </script>
@@ -468,7 +506,9 @@ useDialogLifecycle({
     @change="scheduleCounts"
     @click="scheduleCounts"
   >
-    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" />
+    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf">
+      <template #file-note><AlikeNotice :works="sameFile" /></template>
+    </NewFileSource>
 
     <section class="prks-create-section" aria-labelledby="work-create-basic-heading">
       <h4 id="work-create-basic-heading" class="prks-create-section__title">{{ t('createForms.newFile.basic') }}</h4>
@@ -478,6 +518,7 @@ useDialogLifecycle({
         <input id="work-title" type="text" :placeholder="t('createForms.newFile.titlePlaceholder')" autocomplete="off" aria-describedby="work-title-from-pdf work-title-error" @input="state.fromPdf.title = false">
         <p v-if="state.fromPdf.title" id="work-title-from-pdf" class="prks-field__help" data-from-pdf="title">{{ t('common.fromPdf') }}</p>
         <p id="work-title-error" class="folder-field-error hidden" data-prks-field-error="work-title" role="alert"></p>
+        <AlikeNotice :works="sameRecord" />
       </div>
 
       <div v-if="state.fromPdf.doi" class="prks-field" data-from-pdf="doi">

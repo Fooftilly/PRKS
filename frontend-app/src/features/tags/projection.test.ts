@@ -3,7 +3,6 @@ import { filterNames } from '../name-filter'
 import { describe, expect, it } from 'vitest'
 import {
   acceptTagRows,
-  buildTagsProjection,
   safeTagCssColor,
   tagCloudScale,
   tagSearchHash,
@@ -50,42 +49,5 @@ describe('Tags projection', () => {
     expect(filterNames(rows, '', '1').matches.map(({ row }) => row.id)).toEqual(['2', '3'])
     expect(filterNames(rows, 'ALP', '1').matches.map(({ row }) => row.id)).toEqual(['3'])
     expect(filterNames(rows, 'nope', '1').matches).toEqual([])
-  })
-
-  it('reopens the alias dialog only for a tag that is still in the list', () => {
-    const open = buildTagsProjection({
-      tags: [{ id: 't1', name: 'Alpha', work_count: 1, folder_count: 0 }],
-      generation: 4,
-      resume: { aliasTagId: 't1' },
-    })
-    expect(open.openAliasTagId).toBe('t1')
-    const closed = buildTagsProjection({
-      tags: [{ id: 't1', name: 'Alpha', work_count: 1, folder_count: 0 }],
-      generation: 4,
-      resume: { aliasTagId: 'missing' },
-    })
-    expect(closed.openAliasTagId).toBeNull()
-    expect(closed.openMergeSourceId).toBeNull()
-  })
-
-  it('reopens the merge dialog that is still current, including its target', () => {
-    const open = buildTagsProjection({
-      tags: [
-        { id: 't1', name: 'Alpha', work_count: 1, folder_count: 0 },
-        { id: 't2', name: 'Beta', work_count: 1, folder_count: 0 },
-      ],
-      generation: 5,
-      resume: { mergeSourceId: 't2', mergeTargetId: 't1' },
-    })
-    expect(open.openMergeSourceId).toBe('t2')
-    expect(open.openMergeTargetId).toBe('t1')
-    expect(open.openAliasTagId).toBeNull()
-    const gone = buildTagsProjection({
-      tags: [{ id: 't2', name: 'Beta', work_count: 1, folder_count: 0 }],
-      generation: 5,
-      resume: { mergeSourceId: 't1', aliasTagId: 't2' },
-    })
-    expect(gone.openMergeSourceId).toBeNull()
-    expect(gone.openAliasTagId).toBe('t2')
   })
 })

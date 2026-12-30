@@ -86,7 +86,7 @@ SUFFIXES = {"webp": ".webp", "jpeg": ".jpg"}
 
 # The Library names a URL when an Asset's thumbnail is that URL (with or
 # without a ``#fragment``: the page asks for the URL without one), or Markdown
-# the Library renders contains it: a Work's notes, a Concept's or Position's
+# the Library renders contains it: a Work's notes, a Note, a Concept's or Position's
 # description, an Argument's main text. ``strpos`` is a plain substring match.
 # The Markdown renderer percent-encodes what the text left raw (a space,
 # non-ASCII) and keeps the escapes it found, so a figure's text holds the
@@ -103,6 +103,7 @@ SUFFIXES = {"webp": ".webp", "jpeg": ".jpg"}
 _NAMED: LiteralString = r"""
 WITH texts AS (
   SELECT body AS text FROM prks.work_notes WHERE library_id = %(library_id)s
+  UNION ALL SELECT body FROM prks.notes WHERE library_id = %(library_id)s
   UNION ALL SELECT description FROM prks.concepts WHERE library_id = %(library_id)s
   UNION ALL SELECT description FROM prks.positions WHERE library_id = %(library_id)s
   UNION ALL SELECT main_text FROM prks.arguments WHERE library_id = %(library_id)s

@@ -3,15 +3,14 @@ import { computed } from 'vue'
 import { t, type PlainMessageKey } from '../../i18n'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import SettingsSwitch from '../settings/SettingsSwitch.vue'
+import PrksKey from '../../components/PrksKey.vue'
 import { useBracketSigns } from './key-signs'
+import { ALT_KEY as ALT, isMac as mac, MOD_KEY as MOD } from './platform-keys'
 import { setSingleKeyShortcuts, singleKeyShortcuts } from './shortcuts'
 
 const SWITCH_ID = 'prks-setting-single-key-shortcuts'
 useDialogLifecycle({ focusInitial: () => document.getElementById(SWITCH_ID)?.focus() })
 
-const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
-const MOD = mac ? '⌘' : 'Ctrl'
-const ALT = mac ? '⌥' : 'Alt'
 const SHIFT = t('shortcuts.key.shift')
 const LEVEL = mac ? [MOD, '⌃'] : [SHIFT, ALT]
 const enter = t('shortcuts.key.enter')
@@ -36,6 +35,7 @@ const groups = computed((): { name: PlainMessageKey; rows: Shortcut[]; hint?: st
       { keys: [[t('shortcuts.key.escape')]], action: 'shortcuts.action.escape' },
       { keys: [[MOD, enter]], action: 'shortcuts.action.save' },
       { keys: [['P']], action: 'shortcuts.action.preview' },
+      { keys: [[SHIFT, 'F10']], action: 'shortcuts.action.fileMenu' },
       { keys: [[SHIFT, click], [SHIFT, t('shortcuts.key.arrows')]], action: 'shortcuts.action.selectRange' },
       { keys: [[MOD, ALT, brackets.value.right]], action: 'shortcuts.action.workspaceNext' },
       { keys: [[MOD, ALT, brackets.value.left]], action: 'shortcuts.action.workspacePrevious' },
@@ -120,7 +120,7 @@ const groups = computed((): { name: PlainMessageKey; rows: Shortcut[]; hint?: st
         <dd>
           <template v-for="(combo, at) in row.keys" :key="at">
             <span v-if="at > 0" class="meta-row">{{ t('shortcuts.or') }}</span>
-            <span class="shortcuts__combo"><kbd v-for="key in combo" :key="key">{{ key }}</kbd></span>
+            <span class="shortcuts__combo"><PrksKey v-for="key in combo" :key="key" :sign="key" /></span>
           </template>
         </dd>
       </div>
@@ -160,16 +160,5 @@ const groups = computed((): { name: PlainMessageKey; rows: Shortcut[]; hint?: st
 .shortcuts__combo {
   display: inline-flex;
   gap: 2px;
-}
-
-.shortcuts kbd {
-  padding: 2px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-family: var(--font-family);
-  font-size: 0.75rem;
-  font-weight: 600;
 }
 </style>

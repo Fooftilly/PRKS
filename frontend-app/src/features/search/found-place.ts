@@ -1,5 +1,6 @@
 import type { SearchMatch } from '../../api/generated/openapi'
 import { serbianCyrillic, serbianLatin } from '../../serbian-script'
+import { PHRASE, textToFindIn } from './bangs'
 import type { SearchResultRow } from './types'
 
 /** Where the page of a file shows what the search found: the first of `texts` that this field holds. */
@@ -8,8 +9,6 @@ export interface FoundPlace {
   readonly field: 'pdf' | 'notes'
   readonly texts: readonly string[]
 }
-
-const PHRASE = /"([^"]+)"|[“”„‟]([^“”„‟"]+)[“”‟"]|«([^«»]+)»|»([^«»]+)«|「([^「」]+)」/gu
 
 /** The other spellings that the server's search finds for a text: Serbian Cyrillic in Latin, "đ" and "dj" for each other. */
 function spellings(text: string): string[] {
@@ -39,7 +38,7 @@ export function textsToFind(query: string): string[] {
 export function foundPlace(work: SearchResultRow, query: string): string | undefined {
   const matches = Array.isArray(work.matches) ? work.matches as SearchMatch[] : []
   const field = matches.map((match) => match.field).find((name) => name === 'pdf' || name === 'notes')
-  const texts = textsToFind(query)
+  const texts = field ? textsToFind(textToFindIn(query, field)) : []
   if (!field || !texts.length || typeof work.id !== 'string') return undefined
   return JSON.stringify({ workId: work.id, field, texts } satisfies FoundPlace)
 }
