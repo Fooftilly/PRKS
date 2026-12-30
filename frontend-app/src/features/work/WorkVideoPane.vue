@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, ref, watch } from 'vue'
+import { newDomId } from '../../components/dom-id'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
@@ -40,8 +41,6 @@ function play(): void {
 }
 function setAlways(event: Event): void {
   if (!video.value) return
-  // A player that is there stays when the box is cleared.
-  if (playerSrc.value) askedFor.value = key.value
   allowPlayer(video.value.provider, (event.target as HTMLInputElement).checked)
 }
 
@@ -51,11 +50,14 @@ const brokenPicture = ref('')
 // PRKS can lose its own server while the site still answers, so a player that is there stays.
 const connected = useConnected()
 const loadedFor = ref('')
+// Clearing the permission, here, in another pane or in another tab, keeps a player that is there.
+watch(allowed, (now) => { if (!now && loadedFor.value === key.value) askedFor.value = key.value })
 watch([connected, playerSrc], ([now, src]) => { if (now && src) loadedFor.value = key.value }, { immediate: true })
 const offline = computed(() => !connected.value && loadedFor.value !== key.value)
 function retry(): void {
-  loadedFor.value = askedFor.value = key.value
+  loadedFor.value = key.value
 }
+const noticeId = newDomId()
 const lead = computed(() => t('work.surface.noEmbed'))
 </script>
 
@@ -76,11 +78,11 @@ const lead = computed(() => t('work.surface.noEmbed'))
         ></iframe>
         <div v-else class="work-video-poster">
           <img v-if="picture && picture !== brokenPicture" :src="picture" alt="" @error="brokenPicture = picture">
-          <button type="button" class="work-video-poster__play" data-prks-video-play aria-describedby="work-video-notice" @click="play">
+          <button type="button" class="work-video-poster__play" data-prks-video-play :aria-describedby="noticeId" @click="play">
             <span class="work-video-poster__symbol" aria-hidden="true"><PrksIcon name="play" /></span>
             {{ t('work.surface.playFrom', { host }) }}
           </button>
-          <p id="work-video-notice" class="work-video-poster__notice">{{ t('work.surface.playNotice', { site }) }}</p>
+          <p :id="noticeId" class="work-video-poster__notice">{{ t('work.surface.playNotice', { site }) }}</p>
         </div>
       </div>
       <label class="work-video-always">

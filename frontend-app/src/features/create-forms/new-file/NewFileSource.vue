@@ -198,6 +198,10 @@ function onVideoInput(): void {
   if (fieldValue('work-video-url').trim() === state.getLastPreviewUrl() && details.value) return
   state.setLastPreviewUrl('')
   state.videoMeta.value = null
+  // What the old video gave is not for the next one.
+  dropTitle()
+  if (ownChannel && fieldValue('work-video-channel') === ownChannel) setFieldValue('work-video-channel', '')
+  ownChannel = ''
 }
 
 const details = computed(() => (typeof state.videoMeta.value === 'object' ? state.videoMeta.value : null))
