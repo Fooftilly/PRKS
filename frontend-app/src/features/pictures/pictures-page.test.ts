@@ -377,6 +377,38 @@ describe('marked regions', () => {
     expect(written('/regions/').at(-1)!.body).toMatchObject({ comment: 'Mine', color: '#93c5fd', revision: 2 })
   })
 
+  it('keeps the typed comment when its page or its region is deleted, until the user discards it', async () => {
+    const pages = [page('A', { regions: [region('A'), region('B', { number: 2 })] }), page('B', { regions: [region('C')] })]
+    const pane = await open(pages)
+    const leaves = () => [...pane.findAll('[data-region-orphan] blockquote')].map((one) => one.text())
+    await press(pane, '[data-region-edit]')
+    await pane.get('[data-region-comment]').setValue('Of a region')
+    putPages(`W-${number}`, [page('A', { regions: [region('B', { number: 2 })] }), pages[1]!])
+    await flushPromises()
+    expect([leaves(), pane.find('[data-region-comment]').exists()]).toEqual([['Of a region'], false])
+    await press(pane, '[data-region-edit]')
+    await pane.get('[data-region-comment]').setValue('Of a page')
+    await press(pane, '[data-panel]')
+    putPages(`W-${number}`, [page('B', { regions: [region('C')] })])
+    await flushPromises()
+    expect([now(pane), leaves(), pane.get('[data-panel]').attributes('aria-expanded')]).toEqual(['B', ['Of a region', 'Of a page'], 'true'])
+    await press(pane, '[data-region-orphan] button')
+    expect(leaves()).toEqual(['Of a page'])
+  })
+
+  it('tells that a mark is gone with its page', async () => {
+    const pane = await open([page('A'), page('B')])
+    answer = ({ method }) => { if (method === 'PUT') throw new TypeError('offline'); return null }
+    await press(pane, '[data-mark]')
+    tell.pressed({ x: 10, y: 10 })
+    tell.dragged({ x: 60, y: 60 })
+    tell.released()
+    await flushPromises()
+    putPages(`W-${number}`, [page('B')])
+    await flushPromises()
+    expect([pane.get('[role="alert"]').text(), pane.find('[data-region-retry]').exists()]).toEqual(['The page is deleted, and the mark that was not saved is gone with it.', false])
+  })
+
   it('deletes a region when the user confirms', async () => {
     const confirm = vi.fn(async () => true)
     vi.stubGlobal('prksConfirmDestructive', confirm)
@@ -468,6 +500,26 @@ describe('the transcription', () => {
     reply(mine)
     await flushPromises()
     expect(pane.get('[data-transcription]').text()).toBe('Theirs')
+  })
+
+  it('offers the newest text when an older conflict arrives after it', async () => {
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'First', 1]) : null)
+    const pane = await open([page('A', { transcription_revision: 1 })])
+    await press(pane, '[data-transcribe]')
+    await field(pane).setValue('Mine')
+    let reply = (_: Response) => undefined as void
+    answer = ({ path }) => (path.endsWith('/transcription') ? new Promise<Response>((resolve) => { reply = resolve }) as never
+      : path.endsWith('/transcriptions') ? texts(['A', 'Third', 3]) : null)
+    await pane.get('.page-text form').trigger('submit')
+    const second = json({ error: 'changed', code: 'TRANSCRIPTION_CHANGED', text: 'Second', revision: 2, pages: [page('A', { transcription_revision: 2 })] }, 409)
+    putPages(`W-${number}`, [page('A', { transcription_revision: 3 })])
+    await flushPromises()
+    reply(second)
+    await flushPromises()
+    expect(pane.get('[data-transcription-clash] blockquote').text()).toBe('Third')
+    await pane.findAll('[data-transcription-clash] button')[1]!.trigger('click')
+    await flushPromises()
+    expect(pane.get('[data-transcription]').text()).toBe('Third')
   })
 
   it('keeps the text of a page that somebody deleted, until the user discards it', async () => {
