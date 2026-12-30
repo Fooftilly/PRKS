@@ -29,6 +29,8 @@ export const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const
 const SAVE_EVERY_MS = 10_000
 
 let audio: HTMLAudioElement | null = null
+/** A player with its own controls, in Files for Processing. */
+let preview: HTMLMediaElement | null = null
 /** Where the file starts once the browser knows it. */
 let startAt = 0
 let savedAt = 0
@@ -110,6 +112,7 @@ async function resume(): Promise<void> {
     sound.load()
   }
   sound.playbackRate = state.rate
+  preview?.pause()
   try {
     await sound.play()
   } catch { /* The error event tells why, and a pause that came first is no error. */ }
@@ -133,6 +136,13 @@ export function play(sound: PlayableSound, at: number): void {
 
 export function pause(): void {
   audio?.pause()
+}
+
+/** `started` plays now, so every other sound of this page stops. */
+export function previewPlays(started: HTMLMediaElement): void {
+  if (preview !== started) preview?.pause()
+  preview = started
+  pause()
 }
 
 export function toggle(): void {

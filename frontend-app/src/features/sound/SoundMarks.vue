@@ -26,8 +26,9 @@ const busy = ref(false)
 const problem = ref<LiveText | null>(null)
 /** A new mark that the server did not get. */
 const unsaved = ref<{ id: string; at_ms: number } | null>(null)
-const edit = reactive({ id: '', name: '', time: '', at: 0 })
-/** The mark that Undo brings back, in the place of its row. */
+/** `was`, `at` and `revision` are of the mark that the form shows: another pane can change the mark meanwhile. */
+const edit = reactive({ id: '', name: '', time: '', was: '', at: 0, revision: 0 })
+/** The mark that Undo makes again, under a new id: an old request must not reach it. */
 const deleted = ref<TimeMark | null>(null)
 
 const nameOf = (mark: TimeMark) => mark.name || t('sound.unnamed')
@@ -49,6 +50,10 @@ async function change(id: string, run: () => Promise<void>, failed: LiveText): P
     if (error instanceof MarkChanged) {
       if (error.now) putMark(props.recording, error.now)
       else dropMark(props.recording, id)
+      if (edit.id === id) {
+        if (error.now) edit.revision = error.now.revision
+        else edit.id = ''
+      }
       problem.value = () => t(error.now ? 'sound.markChanged' : 'sound.markGone')
     } else problem.value = requestFailureText(error, failed)
     return false
@@ -59,7 +64,7 @@ async function change(id: string, run: () => Promise<void>, failed: LiveText): P
 
 function open(mark: TimeMark): void {
   problem.value = null
-  Object.assign(edit, { id: mark.id, name: mark.name, time: clock(mark.at_ms / 1000), at: mark.at_ms })
+  Object.assign(edit, { id: mark.id, name: mark.name, time: clock(mark.at_ms / 1000), was: mark.name, at: mark.at_ms, revision: mark.revision })
   void focus('[data-mark-name]')
 }
 
@@ -71,7 +76,6 @@ function typedTime(): number | null {
 }
 
 async function save(): Promise<boolean> {
-  const mark = props.recording.marks.find((one) => one.id === edit.id)
   const at = typedTime()
   if (at === null) {
     problem.value = () => t('sound.badTime', { length: clock(props.length) })
@@ -79,9 +83,9 @@ async function save(): Promise<boolean> {
     return false
   }
   const name = edit.name.replace(/\s+/g, ' ').trim()
-  if (mark && mark.name === name && mark.at_ms === at) return true
+  if (edit.was === name && edit.at === at) return true
   return change(edit.id, async () => {
-    putMark(props.recording, await saveMark(props.assetId, { id: edit.id, at_ms: at, name, revision: mark?.revision ?? null }))
+    putMark(props.recording, await saveMark(props.assetId, { id: edit.id, at_ms: at, name, revision: edit.revision }))
   }, () => t('sound.markNotSaved'))
 }
 
@@ -115,7 +119,7 @@ async function add(mark = { id: newMarkId(), at_ms: Math.round(props.time * 1000
 async function remove(mark: TimeMark): Promise<void> {
   if (await change(mark.id, async () => {
     await deleteMark(props.assetId, mark)
-    deleted.value = mark
+    deleted.value = { ...mark, id: newMarkId() }
     dropMark(props.recording, mark.id)
   }, () => t('sound.markNotDeleted'))) void focus('[data-mark-undo]')
 }
@@ -141,11 +145,11 @@ defineExpose({ add: () => add() })
         <form v-if="edit.id === mark.id" class="sound-marks__form" @submit.prevent="submit" @keydown.esc.stop.prevent="cancel">
           <label class="sound-marks__field sound-marks__field--time">
             <span>{{ t('sound.time') }}</span>
-            <input v-model="edit.time" data-mark-time autocomplete="off" inputmode="numeric" dir="ltr" :aria-describedby="problem ? problemId : undefined">
+            <input v-model="edit.time" :readonly="busy" data-mark-time autocomplete="off" inputmode="numeric" dir="ltr" :aria-describedby="problem ? problemId : undefined">
           </label>
           <label class="sound-marks__field">
             <span>{{ t('sound.name') }}</span>
-            <input v-model="edit.name" data-mark-name maxlength="200" autocomplete="off" dir="auto" :aria-describedby="problem ? problemId : undefined">
+            <input v-model="edit.name" :readonly="busy" data-mark-name maxlength="200" autocomplete="off" dir="auto" :aria-describedby="problem ? problemId : undefined">
           </label>
           <span class="sound-marks__actions">
             <PrksButton size="sm" type="submit" variant="primary" :busy="busy">{{ t('common.action.save') }}</PrksButton>
@@ -156,7 +160,7 @@ defineExpose({ add: () => add() })
         <template v-else>
           <button type="button" class="sound-marks__time" :aria-label="t('sound.playFrom', { time: clock(mark.at_ms / 1000), name: nameOf(mark) })" @click="emit('play', mark.at_ms / 1000)">{{ clock(mark.at_ms / 1000) }}</button>
           <span class="sound-marks__name" :class="{ 'sound-marks__name--none': !mark.name }" dir="auto">{{ nameOf(mark) }}</span>
-          <PrksIconButton variant="ghost" data-prks-edit :data-mark-edit="mark.id" :label="t('sound.editMark', { name: nameOf(mark), time: clock(mark.at_ms / 1000) })" :title="t('common.action.edit')" @click="open(mark)">
+          <PrksIconButton variant="ghost" data-prks-edit :data-mark-edit="mark.id" :disabled="busy" :label="t('sound.editMark', { name: nameOf(mark), time: clock(mark.at_ms / 1000) })" :title="t('common.action.edit')" @click="open(mark)">
             <PrksIcon name="pencil" size="sm" />
           </PrksIconButton>
           <PrksIconButton variant="ghost" data-prks-edit :disabled="busy" :label="t('sound.deleteMark', { name: nameOf(mark), time: clock(mark.at_ms / 1000) })" :title="t('common.action.delete')" @click="remove(mark)">

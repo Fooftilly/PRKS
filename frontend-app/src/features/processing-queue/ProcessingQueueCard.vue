@@ -17,6 +17,7 @@ import type { AlikeWork } from '../../api/works-alike'
 import ProcessingFolderPicker from './ProcessingFolderPicker.vue'
 import MetadataLookup from '../work/MetadataLookup.vue'
 import { formatName } from '../sound/formats'
+import { previewPlays } from '../sound/player'
 import { repaintDraft, titleFromFilename, type ProcessingQueueOption, type QueueAction } from './queue'
 
 const props = defineProps<{
@@ -394,7 +395,7 @@ watch(draft, () => {
       >
         <p class="meta-row" :class="{ 'prks-sr-only': beside || !taken() }" role="status" data-processing-taken>{{ taken() }}</p>
         <PrksInlineMessage v-if="previewError()" tone="error" status data-processing-preview-error>{{ previewError() }}</PrksInlineMessage>
-        <audio v-if="item.media_format" class="prks-processing-card__sound" controls preload="metadata" :src="processingItemSoundUrl(item.id)" :aria-label="item.original_filename" data-processing-sound></audio>
+        <audio v-if="item.media_format" class="prks-processing-card__sound" controls preload="metadata" :src="processingItemSoundUrl(item.id)" :aria-label="item.original_filename" data-processing-sound @play="previewPlays($event.target as HTMLMediaElement)"></audio>
         <div v-else ref="previewHost" class="prks-processing-card__preview" data-processing-preview-host></div>
       </div>
     </div>

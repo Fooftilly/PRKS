@@ -4,8 +4,8 @@
  */
 /** The parts of Mediabunny that are used here (`frontend/vendor/mediabunny/`). */
 interface Sample {
-  allocationSize(options: { planeIndex: number; format: 'f32-planar' }): number
-  copyTo(to: Float32Array, options: { planeIndex: number; format: 'f32-planar' }): void
+  allocationSize(options: { planeIndex: number; format: 'f32' }): number
+  copyTo(to: Float32Array, options: { planeIndex: number; format: 'f32' }): void
   close(): void
 }
 interface Track {
@@ -84,8 +84,9 @@ export async function readShape(url: string, signal: AbortSignal): Promise<Sound
     for await (const sample of new AudioSampleSink(track).samplesAtTimestamps(looks)) {
       signal.throwIfAborted()
       if (sample) {
-        const values = new Float32Array(sample.allocationSize({ planeIndex: 0, format: 'f32-planar' }) / 4)
-        sample.copyTo(values, { planeIndex: 0, format: 'f32-planar' })
+        // `f32` holds every channel: two speakers can be on one channel each.
+        const values = new Float32Array(sample.allocationSize({ planeIndex: 0, format: 'f32' }) / 4)
+        sample.copyTo(values, { planeIndex: 0, format: 'f32' })
         sample.close()
         const bar = Math.floor(look / LOOKS)
         powers[bar] = Math.max(powers[bar]!, powerOf(values))
