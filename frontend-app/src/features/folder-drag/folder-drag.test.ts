@@ -18,7 +18,8 @@ const folders = [
   { id: 'child', title: 'Phonology', parent_id: 'there', child_count: 0, work_count: 0 },
 ]
 const toggle = vi.fn()
-const move = vi.fn(async () => undefined)
+const move = vi.fn(async (): Promise<unknown> => undefined)
+const exit = vi.fn()
 const submit = vi.fn(async (): Promise<{ ok: boolean, stale: boolean, error?: string }> => ({ ok: true, stale: false }))
 let selected: string[] | null
 let state: string
@@ -32,7 +33,7 @@ beforeEach(() => {
     prksWorkSelectionIsActive: () => !!selected,
     prksWorkSelectionGetIds: () => selected ?? [],
     prksWorkSelectionSubmitPayload: submit,
-    prksAcknowledgedWorkFolder: async () => ({ folder_id: 'here', revision: 1 }),
+    prksWorkSelectionExit: exit,
     patchWorkFolder: move,
     prksOfflineRuntimeState: () => state,
     prksRepaintAfterUndo: vi.fn(),
@@ -53,7 +54,7 @@ afterEach(() => {
   readOnly.value = false
   hideMessage()
   for (const name of ['prksContextFromElement', 'prksWorkSelectionIsActive', 'prksWorkSelectionGetIds', 'prksWorkSelectionSubmitPayload',
-    'prksAcknowledgedWorkFolder', 'patchWorkFolder', 'prksOfflineRuntimeState', 'prksRepaintAfterUndo'] as const) delete window[name]
+    'prksWorkSelectionExit', 'patchWorkFolder', 'prksOfflineRuntimeState', 'prksRepaintAfterUndo'] as const) delete window[name]
 })
 
 const link = (id: string) => document.querySelector<HTMLElement>(`[data-work-id="${id}"] .work-card__link`)!
@@ -78,7 +79,7 @@ describe('files dragged to a folder of the tree', () => {
     expect(row('there').classList.contains('takes-files')).toBe(true)
     dropOn(row('there'), 30, 40)
     await settled()
-    expect(move).toHaveBeenCalledExactlyOnceWith('W-1', 'there', expect.any(Function), 'Linguistics')
+    expect(move).toHaveBeenCalledExactlyOnceWith('W-1', 'there', expect.any(Function), 'Linguistics', true)
     expect(submit).not.toHaveBeenCalled()
     expect([label(), dimmed(), document.querySelector('.takes-files')]).toEqual([[], [], null])
   })
@@ -142,9 +143,24 @@ describe('files dragged to a folder of the tree', () => {
     window.prksContextFromElement = () => ({ tabId: 'T-1', lastResolvedRoute: { name: 'recent', params: {} } })
     await hold('W-1', 'here')
     expect(label()[1]).toBe('Move to Philosophy')
+    move.mockResolvedValueOnce(false)
     dropOn(row('here'), 30, 40)
     await settled()
-    expect(move).not.toHaveBeenCalled()
+    expect(window.prksRepaintAfterUndo).not.toHaveBeenCalled()
+  })
+
+  it('ends the selection when its one file moved, and keeps that of other files', async () => {
+    selected = ['W-1']
+    await hold('W-2', 'there')
+    dropOn(row('there'), 30, 40)
+    await settled()
+    expect(exit).not.toHaveBeenCalled()
+    dragEnd()
+    await hold('W-1', 'there')
+    dropOn(row('there'), 30, 40)
+    await settled()
+    expect(move).toHaveBeenCalledTimes(2)
+    expect(exit).toHaveBeenCalledOnce()
   })
 
   it('opens a closed folder after a short rest', async () => {

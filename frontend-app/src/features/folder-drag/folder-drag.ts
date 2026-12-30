@@ -9,7 +9,7 @@ import { autoScrollForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-sc
 import { newDomId } from '../../components/dom-id'
 import { t } from '../../i18n'
 import { readOnly } from '../library-role/role'
-import { showProblem, valueBefore } from '../undo/undo'
+import { showProblem } from '../undo/undo'
 
 /** The pointer rests on a closed Folder this long before it opens. */
 export const OPEN_FOLDER_MS = 600
@@ -66,9 +66,9 @@ function reasonAgainst(files: DraggedFiles, folder: FolderTarget): string {
 }
 
 async function moveOne(id: string, folder: FolderTarget): Promise<void> {
-  const held = await window.prksAcknowledgedWorkFolder?.(id)
-  if (held && (await valueBefore({ kind: 'folder', id }, held.folder_id)).before === folder.id) return
-  await window.patchWorkFolder?.(id, folder.id, () => true, folder.title)
+  if (await window.patchWorkFolder?.(id, folder.id, () => true, folder.title, true) === false) return
+  // The card leaves the page, and a later change of the selection must not take it along.
+  if (window.prksWorkSelectionIsActive?.() && window.prksWorkSelectionGetIds?.().includes(id)) window.prksWorkSelectionExit?.()
   window.prksRepaintAfterUndo?.()
 }
 

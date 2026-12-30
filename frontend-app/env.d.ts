@@ -490,6 +490,7 @@ interface PrksClassicGlobals {
   /** The URL when a Work thumbnail may load from it, else ''. */
   prksSafeWorkThumbSrc?: (raw: string) => string
   prksWorkSelectionIsActive?: () => boolean
+  prksWorkSelectionExit?: () => void
   prksWorkSelectionGetIds?: () => string[]
   /** Saves a change of several files, tells it with Undo and ends Select mode. `names`: what the message calls the target. */
   prksWorkSelectionSubmitPayload?: (
@@ -816,7 +817,7 @@ interface PrksClassicGlobals {
   jumpToPdfAnnotationFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
   openPdfAnnotationEditorFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
   parsePersonBirthDeathField?: (text: string) => string | null
-  patchWorkFolder?: (workId: string, folderId: string, still: () => boolean, title?: string) => Promise<unknown>
+  patchWorkFolder?: (workId: string, folderId: string, still: () => boolean, title?: string, unlessThere?: boolean) => Promise<unknown>
   personDisplayName?: unknown
   prksApplyOwnedWorkEntity?: unknown
   prksAutosizeTextarea?: (el: HTMLTextAreaElement) => void
