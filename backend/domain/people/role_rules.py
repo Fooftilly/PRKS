@@ -34,7 +34,6 @@ state actually differ across a revision the device did not see.
 import json
 from collections.abc import Iterable, Mapping
 from typing import Any, TypeVar
-from typing import Any
 
 SCOPE_TYPE = "work-person-role"
 

@@ -164,7 +164,7 @@ describe('the page of a recording', () => {
 
   it('does not overwrite what another pane saved during the edit', async () => {
     const one = show()
-    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound: one.props('sound'), dated: '' } })
+    const two = mount(WorkSoundPane, { props: { workId: 'W-1', title: 'Interview', sound: one.props('sound'), dated: '', permission: '' } })
     for (const pane of [one, two]) await press(pane, 'Edit mark Number of ships, 3:12')
     await two.get('[data-mark-time]').setValue('5:00')
     await two.get('.sound-marks__form').trigger('submit')
