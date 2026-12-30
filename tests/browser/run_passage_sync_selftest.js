@@ -223,12 +223,19 @@ async function anArgumentKeepsItsSourceWhenAnUnsentCaptureGoes() {
     const listed = await store.setArgumentSources(known, [{ work_id: WORK, pages: "iii" }, cited],
         { sources: [], revision: 3 });
     assert.deepEqual(listed.depends_on, [made.op_id]);
-    assert.equal(await store.deletePassage(made.entity_id, { work_id: WORK, label: "x" }), null);
+    const removal = await store.deletePassage(made.entity_id, { work_id: WORK, label: "x" });
+    assert.deepEqual(removal.depends_on, [made.op_id]);
     const rows = await store.listOperations();
-    assert.deepEqual(rows.map(row => [row.operation, row.payload.sources, row.depends_on]), [
-        ["CREATE_ARGUMENT", [{ work_id: WORK, pages: "iii" }], []],
-        ["SET_ARGUMENT_SOURCES", [{ work_id: WORK, pages: "iii" }], []],
-    ], "each citation keeps its Work and pages, once, and waits for nothing");
+    assert.deepEqual(rows.map(row => [row.operation, row.payload.sources]), [
+        ["CREATE_PASSAGE", undefined],
+        ["CREATE_ARGUMENT", [cited]],
+        ["SET_ARGUMENT_SOURCES", [{ work_id: WORK, pages: "iii" }, cited]],
+        ["DELETE_PASSAGE", undefined],
+    ], "only the server knows the Version of a citation, so it gets the lists before the deletion");
+    const ready = settled => globalThis.prksPassageDeleteSyncHandler.readyToSend(removal, new Map(rows.map(row =>
+        [row.op_id, settled.includes(row.op_id) ? Object.assign({}, row, { status: "acknowledged" }) : row])));
+    assert.equal(ready([made.op_id, created.op_id]), false);
+    assert.equal(ready([made.op_id, created.op_id, listed.op_id]), true);
 }
 
 async function aPassageGoesAfterTheListsThatCiteOrDropIt() {

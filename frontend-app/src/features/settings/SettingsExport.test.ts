@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CitationExportError, exportCitations } from '../citations/export'
-import { citationsBridge } from '../citations/session'
+import { settleBibtexProfile } from '../citations/bibtex-profile'
 import { CITATION_STYLE_EVENT, resetImportedStylesForTests } from '../citations/styles'
 import { openSettingsToLastCategory, settingsActiveCategory } from './navigation'
 import SettingsExport from './SettingsExport.vue'
@@ -162,6 +162,15 @@ describe('SettingsExport BibTeX toggles', () => {
     wrapper.unmount()
   })
 
+  it('takes the name of a field from the message catalog', async () => {
+    bib.PRKS_BIBTEX_EXPORT_FIELD_DEFS = [['annotation', 'Not this'], ['url', 'URL']]
+    const wrapper = mount(SettingsExport)
+    await flushPromises()
+    expect(wrapper.get('#prks-bibtex-export-fields').text()).toContain('My summary')
+    expect(wrapper.get('#prks-bibtex-export-fields').text()).not.toContain('Not this')
+    wrapper.unmount()
+  })
+
   it('sends a toggle still waiting for its debounce when the page closes', async () => {
     const wrapper = mount(SettingsExport)
     await flushPromises()
@@ -309,7 +318,7 @@ describe('SettingsExport BibTeX toggles', () => {
     await wrapper.get('[data-bibtex-field="doi"]').trigger('click')
     wrapper.unmount()
     let settled: boolean | null = null
-    void citationsBridge().settleBibtexProfile().then((ok) => { settled = ok })
+    void settleBibtexProfile().then((ok) => { settled = ok })
     await flushPromises()
     expect(held).toHaveLength(1)
     expect(settled).toBeNull()

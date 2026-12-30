@@ -24,7 +24,16 @@ interface CiteprocSys {
 interface CiteprocEngine {
   setOutputFormat(format: 'html' | 'text'): void
   updateItems(ids: string[]): void
-  makeBibliography(): [unknown, string[]] | false
+  makeBibliography(): [{ readonly entry_ids?: readonly (readonly string[])[] }, string[]] | false
+  rebuildProcessorState(citations: CiteprocCitation[], mode: 'html', uncited: string[]): [string, number, string][]
+  readonly opt: { readonly xclass?: string }
+}
+
+interface CiteprocCitation {
+  citationID: string
+  citationItems: { id: string, locator?: string, label?: 'page' }[]
+  /** The number of the footnote that holds the citation; 0 in the text. */
+  properties: { noteIndex: number }
 }
 
 export interface CiteprocModule {
@@ -148,11 +157,9 @@ export function entryRuns(html: string): CitationRun[] {
   return trimmed.filter((run) => run.text)
 }
 
-/** The items as a bibliography in the style, in the style's order. */
-export function formatBibliography(items: readonly CslItem[], resources: CitationResources): FormattedBibliography {
-  if (!items.length) return { entries: [], html: '', text: '' }
+function sysOf(items: readonly CslItem[], resources: CitationResources): CiteprocSys {
   const byId = new Map(items.map((item) => [item.id, item]))
-  const sys: CiteprocSys = {
+  return {
     retrieveLocale: () => resources.locale,
     retrieveItem: (id) => {
       const item = byId.get(id)
@@ -160,6 +167,42 @@ export function formatBibliography(items: readonly CslItem[], resources: Citatio
       return item
     },
   }
+}
+
+export interface TextCitation {
+  readonly id: string
+  readonly page?: string
+  /** The number of the footnote that holds it; 0 in the text. */
+  readonly note: number
+}
+
+/** The citations of one text, and the bibliography that belongs to them. */
+export function citationsInText(items: readonly CslItem[], resources: CitationResources) {
+  const engine = new resources.csl.Engine(sysOf(items, resources), resources.style, LOCALE)
+  return {
+    /** Whether the style cites in footnotes. */
+    inNotes: engine.opt.xclass === 'note',
+    /** HTML of each citation, and of each entry; `uncited` works are only in the bibliography. */
+    format(citations: readonly TextCitation[], uncited: readonly string[]): { citations: string[], bibliography: string[] } {
+      const written = engine.rebuildProcessorState(citations.map(({ id, page, note }, at) => ({
+        citationID: `c${at}`,
+        citationItems: [page ? { id, locator: page, label: 'page' as const } : { id }],
+        properties: { noteIndex: note },
+      })), 'html', [...uncited])
+      const byId = new Map(written.map(([id, , html]) => [id, html]))
+      const bibliography = engine.makeBibliography()
+      return {
+        citations: citations.map((_citation, at) => byId.get(`c${at}`) ?? ''),
+        bibliography: bibliography ? bibliography[1].map((entry) => entry.trim()) : [],
+      }
+    },
+  }
+}
+
+/** The items as a bibliography in the style, in the style's order. */
+export function formatBibliography(items: readonly CslItem[], resources: CitationResources): FormattedBibliography {
+  if (!items.length) return { entries: [], html: '', text: '' }
+  const sys = sysOf(items, resources)
   const ids = items.map((item) => item.id)
   const render = (format: 'html' | 'text'): string[] => {
     const engine = new resources.csl.Engine(sys, resources.style, LOCALE)
@@ -180,6 +223,21 @@ export function formatBibliography(items: readonly CslItem[], resources: Citatio
     html: entries.map((entry) => entry.html).join('\n'),
     text: entries.map((entry) => entry.text).join('\n'),
   }
+}
+
+/**
+ * The HTML of each item's own entry. A numbered style numbers the items as they
+ * come. No entry gets a dash for the author of the one before it, because the
+ * caller chooses what stands before it.
+ */
+export function entriesById(items: readonly CslItem[], resources: CitationResources): Map<string, string> {
+  const style = resources.style.replace(/\ssubsequent-author-substitute(?:-rule)?="[^"]*"/g, '')
+  const engine = new resources.csl.Engine(sysOf(items, resources), style, LOCALE)
+  engine.updateItems(items.map(({ id }) => id))
+  const made = engine.makeBibliography()
+  if (!made) return new Map()
+  const [{ entry_ids: ids = [] }, entries] = made
+  return new Map(entries.map((entry, at) => [ids[at]?.[0] ?? '', entry.trim()]))
 }
 
 /** Load what the style needs, then format. */

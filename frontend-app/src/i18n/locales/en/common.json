@@ -1,4 +1,5 @@
 {
+  "fromPdf": "Taken from the PDF. Check it.",
   "workStatus": {
     "notStarted": "Not Started",
     "planned": "Planned",
@@ -97,6 +98,10 @@
   "mergeReview": {
     "title": "Merge preview",
     "change": "Change target",
+    "swap": "Swap",
+    "here": "This file",
+    "details": "Details",
+    "id": "ID: {{id}}",
     "kept": "Keep",
     "removed": "Remove"
   }

@@ -28,7 +28,7 @@ For shared protocol/coordinator changes whose behavior can affect every durable 
 | Work source identity and Work Tags | `offline-work-sync.md` |
 | Work lifecycle (`CREATE_WORK` / `DELETE_WORK`) | `offline-browse-protocol.md` + `offline-folder-tag-coherence.md` + `offline-entity-coherence.md` + `offline-entity-surfaces.md` |
 | Work-Person roles | `offline-entity-coherence.md` + `offline-entity-surfaces.md` + `offline-folder-tag-coherence.md` + `offline-browse-protocol.md` |
-| Tag vocabulary (`CREATE_TAG` / `DELETE_TAG` / `MERGE_TAG`) | `offline-work-sync.md` + `offline-folder-tag-coherence.md` + `offline-browse-protocol.md` |
+| Tag vocabulary (`CREATE_TAG` / `SET_TAG_FIELD` / `DELETE_TAG` / `MERGE_TAG`) | `offline-work-sync.md` + `offline-folder-tag-coherence.md` + `offline-browse-protocol.md` |
 
 ## Cross-domain cases
 

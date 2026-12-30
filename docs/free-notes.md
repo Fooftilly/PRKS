@@ -1,0 +1,38 @@
+# Notes
+
+A Note is a text that belongs to no file. It has a title, which can be empty,
+and Markdown text. The text a Work owns is its Research Note, not a Note.
+
+Schema: `backend/db/schema/210_notes.sql`. Domain: `backend/domain/notes/`.
+Reads: `backend/api/notes.py`. Writes: `backend/sync/handlers/note.py`.
+
+## Links
+
+A Note uses the link syntax of Research Notes
+(`backend/domain/research/research_markup.py`), and `[[note:N-…]]` links to a
+Note from both kinds of notes. Saving a Note creates the Concepts that its
+text names and that do not exist, as saving a Research Note does.
+
+`GET /api/works/{id}/note-mentions`, `GET /api/persons/{id}/note-mentions` and
+`GET /api/notes/{id}/note-mentions` answer the notes that link to the record:
+Research Notes in `mentions`, Notes in `notes`. The detail reads of a Concept
+and an Argument answer Notes in `notes`.
+
+## Projects
+
+A Project link of type `note` puts a Note into a Research Project
+(`docs/research-projects.md`). The link holds no copy of the Note. When the
+Note is deleted, the link is deleted.
+
+## Search
+
+`GET /api/notes` lists the Notes, the one changed last first. With `q`, it
+answers the Notes that hold each word of the query, title matches first.
+`derived.free_notes` holds the folded text that this read uses.
+
+## Concurrency and offline
+
+Each field has its own revision, so two devices that change the title and the
+text of one Note do not conflict. Two changes of one field from the same
+revision do: the second is refused as `revision_conflict`
+(`docs/local-first-sync.md`, "Notes").

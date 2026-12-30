@@ -20,10 +20,10 @@ and further requests get an immediate 503 with `Retry-After`. Compose passes
 
 A route with a `cost` (`backend.web.routing.Cost`: search; a PDF read in a
 restricted child, as a thumbnail, page labels or a PDF write; image fetch;
-metadata lookup) is also bounded per session
+metadata lookup; a pasted picture) is also bounded per session
 (`backend.web.session_share`). One session runs at most half the threads, two to six (a
 browser's connections to one host), of image fetches and of PDF reads, and two
-searches and two lookups at a time; the others wait, without a thread, in the
+searches, two lookups and two pasted pictures at a time; the others wait, without a thread, in the
 order they came. Passage routes and passage sync operations read page labels
 without a cost. The labels of one stored object, or its failure to open, come
 from one child, however large the file and however many requests ask at once
@@ -300,7 +300,7 @@ Everything below was read from master 02845f1, before the request layer
   - backup download.
 - **Streaming request bodies:**
   - Processing upload (`POST /api/processing-items`, up to 2 GiB);
-  - a Work's PDF (`POST /api/works/{id}/pdf`, replace or annotated rendering, up to 2 GiB);
+  - a Work's PDF (`POST /api/works/{id}/pdf`, first PDF, replacement or annotated rendering, up to 2 GiB);
   - backup stage (`POST /api/backups/stage`, up to 64 GiB by default).
 
   Each reads the socket directly through `backend.web.upload_body.TimedBody`, with a 30 s idle timeout and a deadline. A stalled client still holds its request thread until one of them ends the read. On Uvicorn, enough stalled uploads can fill the bounded `PRKS_HTTP_THREADS` pool for that long; the timeouts bound the hold, they do not prevent it.

@@ -262,7 +262,8 @@ def _link_to(kind: str) -> Builder:
     def build(w: World) -> Envelope:
         project_id, question_id = w.question()
         targets = {"work": w.work, "person": w.person, "concept": w.concept, "position": w.position,
-                   "argument": w.argument, "question": lambda: w.question()[1], "passage": w.passage}
+                   "argument": w.argument, "question": lambda: w.question()[1], "passage": w.passage,
+                   "note": w.note}
         payload = link_payload(project_id, targets[kind](), question_id)
         payload["target"]["type"] = kind
         return w.op("CREATE_PROJECT_LINK", generate("RL"), payload)
@@ -324,6 +325,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "SET_WORK_FOLDER": {"entity_id": (404, "ENTITY_NOT_FOUND"), "payload.folder_id": (404, "FOLDER_NOT_FOUND")},
     "SET_WORK_PLAYLIST": {"entity_id": (404, "ENTITY_NOT_FOUND"), "payload.playlist_id": (404, "PLAYLIST_NOT_FOUND")},
     "CREATE_TAG": {"entity_id": FORBIDDEN},
+    "SET_TAG_FIELD": {"entity_id": (404, "ENTITY_NOT_FOUND")},
     "DELETE_TAG": {"entity_id": _UNCHANGED},
     "MERGE_TAG": {"entity_id": (404, "ENTITY_NOT_FOUND"), "payload.target_tag_id": (404, "ENTITY_NOT_FOUND")},
     "CREATE_FOLDER": {"entity_id": FORBIDDEN, "payload.parent_id": (404, "PARENT_NOT_FOUND")},
@@ -358,6 +360,9 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "CREATE_POSITION": {"entity_id": FORBIDDEN},
     "SET_POSITION_FIELD": {"entity_id": (404, "ENTITY_NOT_FOUND")},
     "DELETE_POSITION": {"entity_id": _UNCHANGED},
+    "CREATE_NOTE": {"entity_id": FORBIDDEN},
+    "SET_NOTE_FIELD": {"entity_id": (404, "ENTITY_NOT_FOUND")},
+    "DELETE_NOTE": {"entity_id": _UNCHANGED},
     "CREATE_ARGUMENT": {"entity_id": FORBIDDEN, "payload.sources[].work_id": (404, "WORK_NOT_FOUND"),
                         "payload.sources[].passage_id": (404, "ARGUMENT_SOURCE_PASSAGE_NOT_FOUND"),
                         "payload.targets[].id(position)": (404, "POSITION_NOT_FOUND"),

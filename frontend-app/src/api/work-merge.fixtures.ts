@@ -1,8 +1,16 @@
+/** The facts of a file with nothing in it. */
+export function factsPayload(id: string, more: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id, created_at: '2026-12-26 19:59:00', folder: null, pages: null, note_words: 0, highlights: 0, other_marks: 0, tags: 0,
+    ...more,
+  }
+}
+
 /** A merge preview as the server answers it. */
 export function previewPayload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    source: { id: 'W-AAAAAAAA', title: 'Draft copy' },
-    target: { id: 'W-BBBBBBBB', title: 'Ethics' },
+    source: { ...factsPayload('W-AAAAAAAA'), title: 'Draft copy' },
+    target: { ...factsPayload('W-BBBBBBBB'), title: 'Ethics' },
     plan_token: 'a'.repeat(64),
     choices: ['folder', 'note:research'],
     blocked: [],

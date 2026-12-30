@@ -12,6 +12,8 @@ export interface WorkPanelTag {
   readonly id: string
   readonly name: string
   readonly color: string
+  /** A change of this tag waits for a new try or an answer, so another one cannot start. */
+  readonly waiting: boolean
 }
 
 export interface WorkPanelPerson {
@@ -30,8 +32,6 @@ export interface WorkPanelLink {
 export interface WorkPanelDocType {
   readonly value: string
   readonly label: string
-  readonly color: string
-  readonly border: string
 }
 
 /** Acknowledged Work plus source and placement. Not the pending overlay. */
@@ -64,6 +64,8 @@ export interface WorkPanelDisplay {
   readonly isbn: string
   readonly doi: string
   readonly abstract: string
+  /** The user's own words, never the author's. */
+  readonly mySummary: string
   readonly authorText: string
   readonly thumbPage: string
   readonly sourceUrl: string
@@ -122,6 +124,7 @@ export const WORK_PANEL_EDITOR_FIELDS = [
   'thumb_page',
   'author_text',
   'citation_style',
+  'my_summary',
 ] as const
 
 const BIB_FIELDS = [
@@ -231,7 +234,7 @@ function tagsFrom(rows: readonly unknown[] | null | undefined): WorkPanelTag[] {
     const name = text(tag.name).trim()
     const id = text(tag.id).trim()
     if (!id && !name) continue
-    tags.push(Object.freeze({ id, name, color: safeTagColorCss(text(tag.color)) }))
+    tags.push(Object.freeze({ id, name, color: safeTagColorCss(text(tag.color)), waiting: tag.waiting === true }))
   }
   return tags
 }
@@ -242,8 +245,6 @@ function docTypeOf(input: WorkPanelReadInput, raw: string): WorkPanelDocType {
   return Object.freeze({
     value,
     label: text(supplied?.label || value),
-    color: text(supplied?.color),
-    border: text(supplied?.border),
   })
 }
 
@@ -307,6 +308,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     isbn,
     doi,
     abstract,
+    mySummary: text(effective?.my_summary).trim(),
     authorText,
     thumbPage,
     sourceUrl,
@@ -402,6 +404,7 @@ function displayRecord(current: WorkPanelReadModel): Record<string, unknown> {
     thumb_page: display.thumbPage,
     source_url: display.sourceUrl,
     citation_style: display.citationStyle,
+    my_summary: display.mySummary,
     roles: current.display.people.map(personToRole),
   }
 }

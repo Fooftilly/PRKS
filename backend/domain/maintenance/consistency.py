@@ -25,7 +25,10 @@ The invariants:
 - ``research_index_orphaned``: Research Note index rows of no Work;
 - ``research_index_stale``: a Work whose index state is not its current
   note's hash, or that has mention rows and no index state. The check does
-  not parse a note: mention rows under a current hash are taken as correct.
+  not parse a note: mention rows under a current hash are taken as correct;
+- ``note_row_orphaned``, ``note_row_stale``: a ``derived.free_notes`` row of
+  no Note; a Note without a row, or with the search text of another title or
+  text.
 
 Findings carry ids only, never titles, notes, names or paths.
 """
@@ -38,6 +41,7 @@ from typing import LiteralString
 
 from backend.db.database import Database, Transaction
 from backend.db.library_isolation import enter_library
+from backend.domain.notes import index
 from backend.domain.research import reindex
 from backend.domain.search import rebuild, refresh
 from backend.domain.works.integrity import INTEGRITY_SQL
@@ -51,7 +55,7 @@ _ACTIVE_JOB: LiteralString = """
 _DONE: LiteralString = "coalesce(j.payload->'done', '[]'::jsonb)"
 
 
-# The next start of a rebuild of both folding scopes that kept another folding
+# The next start of a rebuild of all folding scopes that kept another folding
 # walks every scope again. A run that holds its lease has started already.
 _STARTS_AGAIN_REFOLDING: LiteralString = (
     "((j.state = 'queued' OR j.locked_until < now()) AND j.payload->'scopes' ?& ARRAY["
@@ -122,12 +126,16 @@ FROM (SELECT library_id, work_id FROM derived.concept_mentions WHERE library_id 
       UNION
       SELECT library_id, work_id FROM derived.argument_mentions WHERE library_id = %(library_id)s
       UNION
+      SELECT library_id, work_id FROM derived.note_links WHERE library_id = %(library_id)s
+      UNION
       SELECT library_id, work_id FROM derived.work_note_state WHERE library_id = %(library_id)s) d
 WHERE NOT EXISTS (SELECT 1 FROM prks.works w WHERE w.library_id = d.library_id AND w.id = d.work_id)
 """
 _MENTIONED: LiteralString = """(EXISTS (SELECT 1 FROM derived.concept_mentions m
                  WHERE m.library_id = w.library_id AND m.work_id = w.id)
          OR EXISTS (SELECT 1 FROM derived.argument_mentions m
+                    WHERE m.library_id = w.library_id AND m.work_id = w.id)
+         OR EXISTS (SELECT 1 FROM derived.note_links m
                     WHERE m.library_id = w.library_id AND m.work_id = w.id))"""
 _RESEARCH_STALE: LiteralString = """
 SELECT d.work_id AS entity_id, (""" + _rebuild_reaches("research", "d.work_id") + " OR " + _REINDEX_OF_WORK + """) AS pending
@@ -138,6 +146,16 @@ FROM (SELECT w.id AS work_id, (""" + reindex.PENDING_EXPRESSION + """ OR (s.work
       WHERE w.library_id = %(library_id)s) d
 WHERE d.behind
 """
+_NOTE_ORPHANED: LiteralString = """
+SELECT f.note_id AS entity_id, """ + _rebuild_reaches("notes") + """ AS pending
+FROM derived.free_notes f
+WHERE f.library_id = %(library_id)s
+  AND NOT EXISTS (SELECT 1 FROM prks.notes n WHERE n.library_id = f.library_id AND n.id = f.note_id)
+"""
+_NOTE_STALE: LiteralString = (
+    "SELECT stale.id AS entity_id, " + _rebuild_reaches("notes", "stale.id") + " AS pending FROM ("
+    + index.STALE_SQL + ") stale"
+)
 _WORKS_INTEGRITY: LiteralString = "SELECT entity_id, rule FROM (" + INTEGRITY_SQL + ") broken"
 
 _CHECKS: tuple[tuple[str, LiteralString], ...] = (
@@ -148,6 +166,8 @@ _CHECKS: tuple[tuple[str, LiteralString], ...] = (
     ("asset_text_orphaned", _TEXT_ORPHANED),
     ("research_index_orphaned", _RESEARCH_ORPHANED),
     ("research_index_stale", _RESEARCH_STALE),
+    ("note_row_orphaned", _NOTE_ORPHANED),
+    ("note_row_stale", _NOTE_STALE),
 )
 WORKS_INVARIANTS = ("work_without_primary_manifestation", "active_assets_without_primary_asset",
                     "primary_asset_not_active")

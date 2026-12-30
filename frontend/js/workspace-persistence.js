@@ -392,7 +392,7 @@
         return text.length + ':' + (hash >>> 0).toString(16);
     }
 
-    /** The layout without its tab ids: opening a workspace gives its tabs fresh runtime ids. */
+    /** The layout without its tab ids: opening a workspace gives its tabs fresh runtime ids. What a file shows is known only after it loads. */
     function layoutShape(layout) {
         const index = Object.create(null);
         layout.tabs.forEach(function (tab, i) {
@@ -405,7 +405,7 @@
         }
         return JSON.stringify(Object.assign({}, layout, {
             tabs: layout.tabs.map(function (tab) {
-                return Object.assign({}, tab, { id: null });
+                return Object.assign({}, tab, { id: null, surface: undefined });
             }),
             mainTabId: index[layout.mainTabId],
             focusedTabId: layout.focusedTabId == null ? layout.focusedTabId : index[layout.focusedTabId],
@@ -639,13 +639,19 @@
     /** `classify`'s answer as the workspace model's decisions read it. */
     function stored(state) {
         if (state.kind !== 'live' && state.kind !== 'archived') return { kind: state.kind };
-        return { kind: state.kind, archives: generationOf(state.record), writer: state.writer, rev: state.rev };
+        return { kind: state.kind, archives: generationOf(state.record), writer: state.writer, rev: state.rev, locked: !!state.record.locked };
     }
 
     /** A stored obligation as a change, or null when it is unusable. */
     function owedChange(o, id) {
         if (!validObligation(o, id)) return null;
         return { archives: o.archives, base: o.base, writer: { page: o.writer.page, seq: o.writer.seq } };
+    }
+
+    /** `r` with `changes`; a changed layout keeps the one that the workspace was last opened or named with. */
+    function changedRecord(r, changes) {
+        const next = Object.assign({ start: r.start || r.workspace }, r, changes);
+        return model.makeNamedWorkspace(next.id, next.name, next.workspace, next.savedAt, next);
     }
 
     /** Reads record `id`, first applying a change a damaged record could not take once the record reads again. */
@@ -659,7 +665,8 @@
             await t.delete('obligations', id);
             return state;
         }
-        const record = model.makeNamedWorkspace(id, state.record.name, layout, nextSavedAt(state.record), false, o.archives);
+        const start = prksValidateWorkspaceSnapshot(o.start);
+        const record = changedRecord(state.record, Object.assign({ workspace: layout, savedAt: nextSavedAt(state.record) }, start && { start: start }));
         const writer = { page: o.writer.page, seq: o.writer.seq };
         t.wroteForeign();
         await t.put('records', row(record, writer, state.rev + 1));
@@ -668,7 +675,7 @@
     }
 
     /**
-     * Decides change `c` (`{ id, archives, base, page, seq, layout }`). It applies while the record is readable,
+     * Decides change `c` (`{ id, archives, base, page, seq, layout }`, with `start` after the workspace was opened). It applies while the record is readable,
      * unarchived, of the change's archive count, and nobody else saved since revision `base`.
      * A replay leaves a change to a damaged record in place; its own page stores it as the record's obligation.
      */
@@ -677,15 +684,18 @@
         const change = { archives: c.archives, base: c.base, writer: { page: c.page, seq: c.seq } };
         let decision;
         if (state.kind === 'damaged') {
-            const owed = replay ? null : owedChange(await t.get('obligations', c.id), c.id);
+            const o = replay ? null : await t.get('obligations', c.id);
+            const owed = owedChange(o, c.id);
             decision = model.decideDamagedChange(change, owed, replay);
             if (decision.outcome === 'owed' && decision.store) {
-                await t.put('obligations', { id: c.id, archives: c.archives, base: c.base, writer: change.writer, workspace: c.layout });
+                /* The opening may have come with an earlier change that this one replaces. */
+                const start = c.start || (owed && owed.archives === c.archives && o.start) || undefined;
+                await t.put('obligations', { id: c.id, archives: c.archives, base: c.base, writer: change.writer, workspace: c.layout, start: start });
             }
         } else {
             decision = model.decideChange(stored(state), change);
             if (decision.outcome === 'saved' && decision.write) {
-                const record = model.makeNamedWorkspace(c.id, state.record.name, c.layout, nextSavedAt(state.record), false, c.archives);
+                const record = changedRecord(state.record, Object.assign({ workspace: c.layout, savedAt: nextSavedAt(state.record) }, c.start && { start: c.start }));
                 if (replay) t.wroteForeign();
                 await t.put('records', row(record, change.writer, decision.rev));
                 return { outcome: 'saved', rev: decision.rev, wrote: true };
@@ -695,13 +705,18 @@
     }
 
     function summary(record) {
+        const active = !!link && record.id === link.id;
+        const live = active ? liveLayout() : null;
+        const kept = record.locked ? record.workspace : record.start || record.workspace;
         return {
             id: record.id,
             name: record.name,
             savedAt: record.savedAt,
-            tabCount: record.workspace.tabs.length,
             archived: !!record.archived,
-            active: !!link && record.id === link.id,
+            active: active,
+            locked: !!record.locked,
+            changed: !!live && !model.samePanes(live, kept),
+            layout: record.workspace,
         };
     }
 
@@ -957,12 +972,16 @@
         return scoped(UNSAVED_KEY_PREFIX) + ':' + page + ':' + n;
     }
 
-    /** Records change `layout` to the linked workspace, write-ahead first, and queues it. */
-    function stage(store, layout) {
+    /**
+     * Records change `layout` to the linked workspace, write-ahead first, and queues it.
+     * `start`: the layout that the workspace was just opened with.
+     */
+    function stage(store, layout, start) {
         seq += 1;
-        const c = { id: link.id, archives: link.archives, base: link.rev, page: pageId, seq: seq, layout: layout, key: null };
+        const undecided = queue.get(link.id);
+        const c = { id: link.id, archives: link.archives, base: link.rev, page: pageId, seq: seq, layout: layout, start: start || (undecided && undecided.start) || null, key: null };
         writeEntry(store, c);
-        trace({ type: 'change', id: c.id, archives: c.archives, base: c.base, page: c.page, seq: c.seq, staged: !!c.key, layout: layout });
+        trace({ type: 'change', id: c.id, archives: c.archives, base: c.base, page: c.page, seq: c.seq, staged: !!c.key, layout: layout, start: c.start });
         queue.set(c.id, c);
     }
 
@@ -970,7 +989,7 @@
     function writeEntry(store, c) {
         const key = unsavedKey(c.page, c.seq);
         try {
-            store.setItem(key, JSON.stringify({ version: 1, id: c.id, archives: c.archives, base: c.base, page: c.page, seq: c.seq, workspace: c.layout }));
+            store.setItem(key, JSON.stringify({ version: 1, id: c.id, archives: c.archives, base: c.base, page: c.page, seq: c.seq, workspace: c.layout, start: c.start || undefined }));
         } catch (_e) {
             warnPersist('unsaved_write_failed');
             return;
@@ -1088,8 +1107,9 @@
         if (typeof raw.page !== 'string' || !Number.isSafeInteger(raw.seq) || raw.seq < 1 || key !== unsavedKey(raw.page, raw.seq)) return null;
         if (!Number.isSafeInteger(raw.archives) || raw.archives < 0 || !Number.isSafeInteger(raw.base) || raw.base < 0) return null;
         const layout = prksValidateWorkspaceSnapshot(raw.workspace);
+        const start = raw.start === undefined ? null : prksValidateWorkspaceSnapshot(raw.start);
         if (!layout) return null;
-        return { id: raw.id, archives: raw.archives, base: raw.base, page: raw.page, seq: raw.seq, layout: layout, key: key };
+        return { id: raw.id, archives: raw.archives, base: raw.base, page: raw.page, seq: raw.seq, layout: layout, start: start, key: key };
     }
 
     /* ---- Startup ---- */
@@ -1308,10 +1328,11 @@
         } catch (_e) {}
     }
 
-    /** A reload links its workspace only while that workspace holds the restored layout: a reload never links an older one. */
+    /** A reload links its workspace only while that workspace holds the restored layout: a reload never links an older one. A locked one takes no layout. */
     function adoptRestored(restored, state, text) {
         const layout = parseLayout(text);
-        if (state.kind !== 'live' || generationOf(state.record) !== restored.archives || !layout || !sameLayout(layout, state.record.workspace)) return;
+        if (state.kind !== 'live' || generationOf(state.record) !== restored.archives || !layout) return;
+        if (!state.record.locked && !sameLayout(layout, state.record.workspace)) return;
         link = { id: restored.id, archives: restored.archives, rev: state.rev };
         const store = getStorage();
         if (!store) return;
@@ -1498,12 +1519,12 @@
 
     /**
      * Takes `layout` as the page's layout, staged into the linked workspace when `stageIt`.
-     * With `autosave`, the autosave takes it now too. The link is stored only beside an autosave that holds it.
+     * `start` is the layout that the workspace was just opened with. With `autosave`, the autosave takes it now too. The link is stored only beside an autosave that holds it.
      */
-    function adopt(store, layout, stageIt, autosave) {
+    function adopt(store, layout, stageIt, autosave, start) {
         const text = JSON.stringify(layout);
         lastSeen = text;
-        if (stageIt && link) stage(store, layout);
+        if (stageIt && link) stage(store, layout, start);
         if (autosave) {
             let stored = null;
             try {
@@ -1550,7 +1571,8 @@
                     if (existing.kind === 'missing' || existing.kind === 'damaged') return { ok: false, error: 'not_found' };
                     /* Only Restore unarchives; an Update confirmed after an archive elsewhere is refused. */
                     if (existing.kind === 'archived') return { ok: false, error: 'archived' };
-                    const record = model.makeNamedWorkspace(updateId, existing.record.name, layout, nextSavedAt(existing.record), false, generationOf(existing.record));
+                    if (existing.record.locked) return { ok: false, error: 'locked' };
+                    const record = changedRecord(existing.record, { workspace: layout, savedAt: nextSavedAt(existing.record), start: null });
                     await t.put('records', row(record, writer, existing.rev + 1));
                     await t.delete('obligations', updateId);
                     return { ok: true, record: record, rev: existing.rev + 1 };
@@ -1604,7 +1626,7 @@
                 if (!existing.record) return { ok: false, error: 'not_found' };
                 if (nameTaken(readable(await t.getAll('records')), clean, id)) return { ok: false, error: 'name_taken' };
                 const r = existing.record;
-                const record = model.makeNamedWorkspace(id, clean, r.workspace, r.savedAt, !!r.archived, generationOf(r));
+                const record = changedRecord(r, { name: clean });
                 await t.put('records', row(record, existing.writer, existing.rev));
                 return { ok: true, record: record };
             });
@@ -1717,7 +1739,7 @@
                     if (!existing.record) return { ok: false, error: 'not_found' };
                     const r = existing.record;
                     const archives = model.archivesAfter(generationOf(r), !!r.archived, !!archived);
-                    const record = model.makeNamedWorkspace(id, r.name, r.workspace, r.savedAt, !!archived, archives);
+                    const record = changedRecord(r, { archived: !!archived, archives: archives });
                     await t.put('records', row(record, existing.writer, existing.rev));
                     if (archived) await t.delete('obligations', id);
                     return { ok: true, record: record };
@@ -1732,6 +1754,42 @@
         if (archived) endedHere(id);
         announce();
         await refresh();
+        return { ok: true, workspace: summary(result.record) };
+    }
+
+    /**
+     * A locked workspace opens the same way every time: the open layout is not saved into it.
+     * It is locked with the newest layout owed to it. Unlocked while open, it takes the open layout.
+     */
+    async function prksSetNamedWorkspaceLocked(id, locked) {
+        if (!model.isNamedWorkspaceId(id)) return { ok: false, error: 'not_found' };
+        if (locked && !(await prksSettleNamedWorkspace(id))) return { ok: false, error: 'write_failed' };
+        let result;
+        try {
+            await ready();
+            result = await run('readwrite', async function (t) {
+                const existing = await settled(t, id);
+                if (!existing.record) return { ok: false, error: 'not_found' };
+                const record = changedRecord(existing.record, Object.assign({ locked: !!locked }, locked && { start: null }));
+                await t.put('records', row(record, existing.writer, existing.rev));
+                return { ok: true, record: record };
+            });
+        } catch (e) {
+            warnPersist('named_write_failed');
+            return failure(e);
+        }
+        if (!result.ok) return result;
+        const store = getStorage();
+        let unsaved = false;
+        const live = !locked && store && link && link.id === id ? liveLayout() : null;
+        if (live) {
+            stage(store, live);
+            unsaved = !(await kick()) && queue.has(id);
+        }
+        announce();
+        await refresh();
+        /* It is unlocked, but the open layout still waits for a write. */
+        if (unsaved) return { ok: false, error: 'write_failed' };
         return { ok: true, workspace: summary(result.record) };
     }
 
@@ -1796,7 +1854,9 @@
         const decision = model.decideSwitchLink(state && stored(state), aside, checked, live ? layoutShape(live) : null, held);
         if (decision.linked) {
             link = { id: next, archives: decision.archives, rev: decision.rev };
-            if (live) adopt(store, live, decision.stage, true);
+            /* Opened: the workspace now starts from this layout. */
+            const opened = !restore && live && !!state && !!state.record && !!state.record.start;
+            if (live) adopt(store, live, decision.stage || opened, true, restore ? null : live);
         }
         notifyNamed();
         kick();
@@ -1832,6 +1892,7 @@
         prksDuplicateNamedWorkspace: prksDuplicateNamedWorkspace,
         prksDeleteNamedWorkspace: prksDeleteNamedWorkspace,
         prksSetNamedWorkspaceArchived: prksSetNamedWorkspaceArchived,
+        prksSetNamedWorkspaceLocked: prksSetNamedWorkspaceLocked,
         prksActiveNamedWorkspaceId: prksActiveNamedWorkspaceId,
         prksSetActiveNamedWorkspace: prksSetActiveNamedWorkspace,
         prksSubscribeNamedWorkspaces: prksSubscribeNamedWorkspaces,

@@ -5,6 +5,7 @@ let sequence = 0
 
 <script setup lang="ts">
 import { t } from '../i18n'
+import { focusFirstCard } from './use-collection-filter'
 import PrksInlineMessage from './PrksInlineMessage.vue'
 import PrksNameFilter from './PrksNameFilter.vue'
 import PrksScopeLine from './PrksScopeLine.vue'
@@ -12,19 +13,6 @@ import PrksScopeLine from './PrksScopeLine.vue'
 defineProps<{ total: number; shown?: number; collection: HTMLElement | null }>()
 const query = defineModel<string>({ required: true })
 const inputId = `prks-collection-filter-${++sequence}`
-
-function focusFirst(collection: HTMLElement | null): void {
-  if (!query.value.trim()) return
-  const cards = collection?.querySelectorAll<HTMLElement>('.project-card--work-card') ?? []
-  for (const card of cards) {
-    if (!card.getClientRects().length) continue
-    const control = card.querySelector<HTMLElement>('.work-card__checkbox') ??
-      card.querySelector<HTMLElement>('.work-card__link')
-    if (!control) continue
-    control.focus()
-    return
-  }
-}
 </script>
 
 <template>
@@ -34,7 +22,7 @@ function focusFirst(collection: HTMLElement | null): void {
       :input-id="inputId"
       :label="t('components.workCard.filter')"
       :placeholder="t('components.workCard.filter')"
-      @submit="focusFirst(collection)"
+      @submit="query.trim() && focusFirstCard(collection)"
     />
     <PrksScopeLine :shown="shown" :total="shown == null ? null : total" :filter="query" />
   </div>

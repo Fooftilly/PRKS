@@ -48,7 +48,7 @@ _COLUMNS: tuple[LiteralString, ...] = (
 _PERSON_SQL: LiteralString = """
 SELECT p.id, p.first_name, p.last_name, COALESCE(al.aliases, '') AS aliases, p.about, p.image_url,
        p.link_wikipedia, p.link_stanford_encyclopedia, p.link_iep, p.links_other,
-       p.birth_date, p.death_date,
+       p.birth_date, p.death_date, left(p.portrait_sha256, 16) AS portrait,
        to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
        to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at
 FROM prks.persons p
@@ -59,9 +59,12 @@ WHERE p.library_id = %(library_id)s
 """
 _BY_ID_SQL: LiteralString = " AND p.id = %(person_id)s"
 _BY_IDS_SQL: LiteralString = " AND p.id = ANY(%(person_ids)s)"
-_BY_LAST_NAME_SQL: LiteralString = (
-    " ORDER BY p.last_name COLLATE prks.name_order, p.first_name COLLATE prks.name_order, p.id COLLATE \"C\""
+# A Person with only a first name, such as Plato, stands under that name.
+NAME_ORDER: LiteralString = (
+    "COALESCE(NULLIF(p.last_name, ''), p.first_name) COLLATE prks.name_order,"
+    " p.first_name COLLATE prks.name_order, p.id COLLATE \"C\""
 )
+_BY_LAST_NAME_SQL: LiteralString = " ORDER BY " + NAME_ORDER
 
 _INSERT_SQL: LiteralString = """
 INSERT INTO prks.persons (library_id, id, first_name, last_name, about, image_url, link_wikipedia,
@@ -214,6 +217,12 @@ def field_revisions(scope: LibraryScope, person_id: str) -> dict[str, int]:
     return {field: by_scope[scope_id(person_id, field)] for field in fields}
 
 
+def image_url_revision(scope: LibraryScope, person_id: str) -> int:
+    """The revision that ``image_url`` and an uploaded portrait share."""
+    key = scope_id(person_id, "image_url")
+    return revisions.read(scope, SCOPE_TYPE, [key])[key]
+
+
 # -- commands -------------------------------------------------------------------
 
 
@@ -289,6 +298,24 @@ def set_field(scope: LibraryScope, person_id: str, field: str, value: str) -> tu
         # the caller's row lock comes before the Works are collected.
         search_refresh.refresh_person_works(scope, person_id)
     return True, revisions.advance(scope, SCOPE_TYPE, scope_id(person_id, field))
+
+
+def portrait_uploaded(row: Mapping[str, Any]) -> bool:
+    """Whether the profile row's portrait is an uploaded picture, not the image its ``image_url`` names."""
+    return bool(row["portrait"]) and not row["image_url"]
+
+
+def advance_portrait(scope: LibraryScope, person_id: str) -> None:
+    """Clear ``image_url`` and advance its revision for a change of the uploaded portrait.
+
+    The revision moves also when the URL was empty, so a URL queued offline
+    before the upload is a conflict and does not replace the picture. The
+    caller holds the Person row lock.
+    """
+    changed, _revision = set_field(scope, person_id, "image_url", "")
+    if not changed:
+        scope.execute(_TOUCH_SQL, {"person_id": person_id, "value": ""})
+        revisions.advance(scope, SCOPE_TYPE, scope_id(person_id, "image_url"))
 
 
 def apply_field_operation(scope: LibraryScope, person_id: str, field: str, value: str,

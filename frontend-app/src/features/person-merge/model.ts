@@ -74,6 +74,8 @@ export function mergeSummary(preview: PersonMergePreview): string[] {
   for (const entry of preview.fields.filled) {
     lines.push(t('personMerge.summary.filled', { target, field: fieldLabel(entry.field), value: quoted(entry.value) }))
   }
+  if (preview.portrait === 'moved') lines.push(t('personMerge.summary.portraitMoved', { target }))
+  if (preview.portrait === 'dropped') lines.push(t('personMerge.summary.portraitDropped', { target }))
   if (preview.drafts) lines.push(t('personMerge.summary.drafts', { count: preview.drafts, target }))
   lines.push(t('personMerge.summary.links', { source: quoted(preview.source.name), target }))
   return lines

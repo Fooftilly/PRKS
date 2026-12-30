@@ -38,6 +38,7 @@ from unittest import mock
 from backend.domain.objects import ingest
 from backend.domain.annotations import marked_text
 from backend.domain.page_labels import materialize as page_labels
+from backend.domain.processing import facts as processing_facts
 from backend.domain.search import text as search_text
 from backend.pdf.pdf_linearize import is_pdf_linearized
 from backend.pdf.pdf_text import same_pages_bounded
@@ -147,6 +148,7 @@ class AdversarialPdfCorpusTests(ProcessingHttpTestCase):
         search_text.attach(registry, self.objects)
         marked_text.attach(registry, self.objects)
         page_labels.attach(registry, self.objects)
+        processing_facts.attach(registry, self.objects)
         outcomes = []
         while (job := queue.claim(self.db, "corpus-worker", lease=LEASE)) is not None:
             outcomes.append(run_job(self.db, job, registry=registry, lease=LEASE))

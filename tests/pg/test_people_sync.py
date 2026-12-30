@@ -154,7 +154,7 @@ class IsolationDeclarationTests(unittest.TestCase):
         # and the merge itself, which moves Work credits. A Research Project
         # link's twin check reads the Project's links as a set.
         self.assertEqual(serializable, {"DELETE_PERSON", "ADD_WORK_PERSON_ROLE", "ADD_PERSON_GROUP_MEMBER",
-                                        "CREATE_WORK", "CREATE_TAG", "MERGE_TAG", "ADD_WORK_TAG",
+                                        "CREATE_WORK", "CREATE_TAG", "SET_TAG_FIELD", "MERGE_TAG", "ADD_WORK_TAG",
                                         "ADD_FOLDER_TAG", "SET_WORK_FOLDER", "SET_WORK_PLAYLIST",
                                         "SET_WORK_RESEARCH_NOTE", "SET_WORK_PRIVATE_NOTE",
                                         "CREATE_ARGUMENT", "SET_ARGUMENT_SOURCES", "MERGE_WORKS",
@@ -992,7 +992,8 @@ class AnswerTests(PeopleSyncTestCase):
         ann = self.create_person(first_name="Ann", last_name="Lee")
         work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Essay")
         role = {"person_id": ann, "role_type": "Author", "work_id": work_id}
-        ack = {**role, "code": "ACKNOWLEDGED", "first_name": "Ann", "last_name": "Lee"}
+        ack = {**role, "code": "ACKNOWLEDGED", "first_name": "Ann", "last_name": "Lee", "order_index": 0}
+        gone = {key: value for key, value in ack.items() if key != "order_index"}
         stale = {**role, "current": {"credit_name": "A. Lee", "present": True}, "current_revision": 1,
                  "requested": {"credit_name": "Ann L.", "present": True}}
         for operation, base, credit, answer in (
@@ -1009,9 +1010,9 @@ class AnswerTests(PeopleSyncTestCase):
                 ("SET_WORK_PERSON_ROLE_CREDIT", 7, "Ann L.", (400, {**stale, "code": "FUTURE_REVISION"})),
                 ("SET_WORK_PERSON_ROLE_CREDIT", 1, "", (200, {**ack, "changed": True, "credit_name": "",
                                                               "present": True, "server_revision": 2})),
-                ("REMOVE_WORK_PERSON_ROLE", 2, None, (200, {**ack, "changed": True, "credit_name": "",
+                ("REMOVE_WORK_PERSON_ROLE", 2, None, (200, {**gone, "changed": True, "credit_name": "",
                                                             "present": False, "server_revision": 3})),
-                ("REMOVE_WORK_PERSON_ROLE", 3, None, (200, {**ack, "changed": False, "credit_name": "",
+                ("REMOVE_WORK_PERSON_ROLE", 3, None, (200, {**gone, "changed": False, "credit_name": "",
                                                             "present": False, "server_revision": 3}))):
             with self.subTest(operation=operation, base=base):
                 self.assertEqual(self.send(self.role(operation, work_id, ann, base, credit=credit)), answer)

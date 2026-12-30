@@ -172,6 +172,7 @@ FEATURES = {
             "tests.e2e.test_app.MarkdownFixtureTests",
             "tests.e2e.test_app.DesignSystemGalleryTests",
             "tests.e2e.test_page_states",
+            "tests.e2e.test_command_palette_start",
         ),
     },
     "tabs": {
@@ -245,12 +246,14 @@ FEATURES = {
         "selectors": (
             "tests.e2e.test_app.PersonProfileDraftOwnershipTests",
             "tests.e2e.test_app.DirtyNavigationGuardTests",
+            "tests.e2e.test_app.PeopleLettersTests",
             "tests.e2e.test_app.PeopleSearchEmptyRoleTests",
             "tests.e2e.test_app.PersonGroupPolishTests",
             "tests.e2e.test_offline.OfflinePeopleTests",
             "tests.e2e.test_offline.OfflinePeopleMutationTests",
             "tests.e2e.test_offline.OfflinePeopleCoherenceTests",
             "tests.e2e.test_person_create_offline",
+            "tests.e2e.test_new_person",
             "tests.e2e.test_person_edit_offline",
             "tests.e2e.test_work_people_offline",
         ),
@@ -264,7 +267,11 @@ FEATURES = {
     },
     "notes": {
         "description": "Research Notes / Reminders offline (Work note aggregates)",
-        "selectors": ("tests.e2e.test_work_notes_offline", "tests.e2e.test_folder_reminders"),
+        "selectors": (
+            "tests.e2e.test_work_notes_offline",
+            "tests.e2e.test_note_markdown",
+            "tests.e2e.test_folder_reminders",
+        ),
     },
     "pdf-annotations": {
         "description": (
@@ -312,15 +319,18 @@ FEATURES = {
             "Work detail UI: metadata, PDF/video viewer, people panel, notes chrome"
         ),
         "selectors": (
+            "tests.e2e.test_work_layout",
             "tests.e2e.test_work_video",
             "tests.e2e.test_app.WorkDetailsPolishTests",
             "tests.e2e.test_app.RightPanelNavigationOwnershipTests",
             "tests.e2e.test_app.PdfPersistenceTests",
+            "tests.e2e.test_work_metadata_form",
             "tests.e2e.test_work_metadata_offline",
             "tests.e2e.test_work_people_offline",
             "tests.e2e.test_work_notes_offline",
             "tests.e2e.test_work_tags_offline",
             "tests.e2e.test_work_source_offline",
+            "tests.e2e.test_work_file_states",
         ),
     },
     "work-create": {
@@ -365,7 +375,10 @@ FEATURES = {
         "selectors": (
             "tests.e2e.test_browse_offline",
             "tests.e2e.test_work_browsing",
+            "tests.e2e.test_list_headers",
             "tests.e2e.test_progress_route_surface",
+            "tests.e2e.test_search_bangs",
+            "tests.e2e.test_search_opens_at_match",
             "tests.e2e.test_search_saved_views_route_surface",
             "tests.e2e.test_undo_changes",
             "tests.e2e.test_work_status",
@@ -666,6 +679,7 @@ AFFECTED_RULES = (
             "frontend-app/src/api/page-labels.ts",
             "backend/domain/page_labels/**",
             "backend/pdf/pdf_page_labels.py",
+            "backend/pdf/pdf_details.py",
             "backend/api/page_labels.py",
         ),
         "features": ("pdf-viewer",),

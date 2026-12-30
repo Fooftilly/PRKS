@@ -16,10 +16,9 @@ const work = (more: Fields = {}) => ({ id, title: 'Old', status: 'Planned', doc_
 const store = () => page.prksSync.store as Record<string, (...args: unknown[]) => Promise<unknown>>
 const edit = (fields: Fields) => store().saveWorkMetadataFields!(
   id, fields, Object.fromEntries(Object.keys(fields).map((name) => [name, { value: String(work()[name as 'title'] ?? ''), revision: 1 }])))
-const open = async (more: Fields = {}, mode = 'view') => {
+const open = async (more: Fields = {}) => {
   answers.set(`/api/works/${id}`, work(more))
   await page.prksRenderTabRoute(ctx, `#/works/${id}`, { leaveApproved: true })
-  ctx.ui.workDetailsMode = mode
   ;(page.updatePanelContent as (tab: string) => void)('details')
 }
 
@@ -83,7 +82,7 @@ describe('the panel of a file', () => {
     expect(fields().at(-1)!.effectiveWork).not.toHaveProperty('roles')
     await store().coalesceWorkTag!(id, 'T1', true, false, 0, { id: 'T1', name: 'Marsh', color: '#abc' })
     queueChanged()
-    await vi.waitFor(() => expect(refresh.mock.calls.flatMap(([request]) => (request as Fields).tags ?? [])).toContainEqual({ id: 'T1', name: 'Marsh', color: '#abc' }))
+    await vi.waitFor(() => expect(refresh.mock.calls.flatMap(([request]) => (request as Fields).tags ?? [])).toContainEqual({ id: 'T1', name: 'Marsh', color: '#abc', waiting: false }))
     refresh.mockClear()
     vi.spyOn(store() as { listOperations: () => Promise<unknown> }, 'listOperations').mockRejectedValue(new Error('No storage'))
     queueChanged()
@@ -100,14 +99,20 @@ describe('the panel of a file', () => {
     await vi.waitFor(async () => expect(JSON.stringify(await store().listOperations!())).toContain('Read the last chapter'))
   })
 
-  it('opens each form from its own card', async () => {
+  it('opens the metadata form and the tag field from their own cards', async () => {
     await open()
-    for (const mode of ['metadata', 'people', 'tags']) {
-      click(`[data-prks-action="work-details-mode"][data-prks-action-arg="${mode}"]`)
-      expect(ctx.ui.workDetailsMode).toBe(mode)
-      ctx.ui.workDetailsMode = 'view'
-      show()
+    const add = () => panel().querySelector<HTMLElement>('[data-prks-action="work-tag-picker"]')!
+    const field = () => panel().querySelector<HTMLElement>('#work-tag-picker')!
+    expect(field().hidden).toBe(true)
+    for (const opened of [true, false, true]) {
+      add().click()
+      expect(field().hidden).toBe(!opened)
+      expect(add().getAttribute('aria-expanded')).toBe(String(opened))
     }
+    show()
+    expect(field().hidden).toBe(false)
+    click('[data-prks-action="work-details-mode"]')
+    expect(ctx.ui.workDetailsMode).toBe('metadata')
   })
 
   it('moves a video to another folder or playlist from its own cards', async () => {
@@ -125,8 +130,8 @@ describe('the panel of a file', () => {
     await open()
     const stop = (event: Event) => event.stopPropagation()
     for (const type of ['click', 'keydown']) panel().addEventListener(type, stop)
-    click('[data-prks-action="work-details-mode"][data-prks-action-arg="people"]')
-    expect(ctx.ui.workDetailsMode).toBe('people')
+    click('[data-prks-action="work-tag-picker"]')
+    expect(ctx.ui.workTagPicker).toBe(true)
     panel().insertAdjacentHTML('beforeend', '<span role="button" data-prks-key-activate></span>')
     const chip = panel().querySelector<HTMLElement>('[data-prks-key-activate]')!
     const run = vi.fn()
@@ -136,8 +141,8 @@ describe('the panel of a file', () => {
     for (const type of ['click', 'keydown']) panel().removeEventListener(type, stop)
   })
 
-  it.each(['view', 'tags'])('links a web address only (%s)', async (mode) => {
-    await open({ source_url: 'https://example.test/a?b=1&c=2' }, mode)
+  it('links a web address only', async () => {
+    await open({ source_url: 'https://example.test/a?b=1&c=2' })
     expect(links()).toContain('https://example.test/a?b=1&c=2')
     for (const address of ['javascript:alert(1)', 'data:text/html,<b>x</b>', 'file:///a.pdf', 'a.pdf']) {
       ctx.setEntity('work', work({ source_url: address }))
@@ -151,7 +156,6 @@ describe('the panel of a file', () => {
 
 it('the panel of a file has a place for each part that Vue writes, and its own buttons', async () => {
   registerWorkPanelReadBridge(window)
-  const copy = vi.spyOn(page as unknown as { copyBibTeX: () => void }, 'copyBibTeX').mockReturnValue()
   const remove = vi.spyOn(page as unknown as { deleteWork: () => void }, 'deleteWork').mockReturnValue()
   try {
     await credit()
@@ -167,8 +171,7 @@ it('the panel of a file has a place for each part that Vue writes, and its own b
     expect(text('work-folder-read')).toContain('Surveys')
     expect(text('work-playlist-read')).toContain('Course')
     expect(panel().querySelector('[data-prks-role="work-panel-citation"]')!.childElementCount).toBeGreaterThan(0)
-    click('.copy-bibtex-btn')
-    expect(copy).toHaveBeenCalledWith(id, panel().querySelector('.copy-bibtex-btn'))
+    expect([...panel().querySelectorAll('[data-prks-cite]')].map((button) => button.getAttribute('data-prks-cite'))).toEqual(['formatted', 'bibtex'])
     click('.delete-work-btn')
     expect(remove).toHaveBeenCalledWith(id, ctx)
   } finally {
@@ -200,7 +203,8 @@ describe.each([
     const options = `/api/${kind}s/${id}/tag-options`
     if (kind === 'work') {
       answers.set(options, { work_id: id, assigned: [], known_absent: {} })
-      await open({}, 'tags')
+      await open()
+      click('[data-prks-action="work-tag-picker"]')
     } else {
       answers.set(options, { folder_id: id, assigned: [], known_absent: {} })
       ctx.beginRoute({ name: 'folder-detail', hash: `#/folders/${id}`, canonicalHash: `#/folders/${id}`, params: { folderId: id } })
@@ -210,6 +214,7 @@ describe.each([
     const input = panel().querySelector<HTMLInputElement>(`#${kind}-tag-search`)!
     expect(input.disabled).toBe(true)
     await vi.waitFor(() => expect(input.disabled).toBe(false))
+    if (kind === 'work') expect(document.activeElement).toBe(input)
     input.focus()
     input.value = 'Reeds'
     input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -220,17 +225,4 @@ describe.each([
       expect(queued.map(({ operation }) => operation)).toEqual(expect.arrayContaining(['CREATE_TAG', `ADD_${kind.toUpperCase()}_TAG`]))
     })
   })
-})
-
-it('the panel of a playlist links a web address only', () => {
-  ctx.beginRoute({ name: 'playlist-detail', hash: '#/playlists/L1', canonicalHash: '#/playlists/L1', params: { playlistId: 'L1' } })
-  const playlist = (address: string) => {
-    ctx.setEntity('playlist', { id: 'L1', title: 'Course', original_url: address, items: [] })
-    show()
-  }
-  playlist('https://example.test/list')
-  expect(links()).toContain('https://example.test/list')
-  playlist('javascript:alert(1)')
-  expect(links()).toEqual([])
-  expect(panel().textContent).toContain('javascript:alert(1)')
 })

@@ -9,6 +9,7 @@ import pathlib
 import subprocess
 import unittest
 
+from backend.domain.notes import rules as free_note_rules
 from backend.domain.organization import folder_rules, playlist_rules, tag_rules
 from backend.domain.people import group_rules, role_rules
 from backend.domain.projects import rules as project_rules
@@ -132,6 +133,7 @@ OPERATIONS = [
      {"name": 200, "description": 2000}, "bytes"),
     (create(tag_rules.validate_create, "CREATE_TAG", "T", {"name": "N", "color": "#123456"}),
      {"name": 200}, "bytes"),
+    (set_field(tag_rules.validate_field, "SET_TAG_FIELD", "T"), {"name": 200}, "bytes"),
     (create(concept_rules.validate_create, "CREATE_CONCEPT", "C", {"name": "N", "description": ""}),
      {"name": 160, "description": 100_000}, "chars"),
     (identity(), {"name": 160, "alias": 160}, "chars"),
@@ -165,6 +167,9 @@ OPERATIONS = [
      {"year": 50, "published_date": 40, "urldate": 0}, "chars"),
     (create(lambda op: lifecycle_rules.canonical_create_payload(op["payload"]), "CREATE_WORK", "W", WORK_CREATE),
      {"thumb_url": lifecycle_rules.MAX_THUMB_URL_BYTES}, "bytes"),
+    (create(lambda op: lifecycle_rules.canonical_create_payload(op["payload"]), "CREATE_WORK", "W",
+            dict(WORK_CREATE, source=None)),
+     {field: metadata_rules.SYNCED_FIELDS[field] for field in lifecycle_rules.REFERENCE_FIELDS}, "chars"),
     (credit(), {"credit_name": role_rules.MAX_CREDIT_NAME_BYTES}, "bytes"),
 ]
 
@@ -239,9 +244,12 @@ class FieldLimitsTests(unittest.TestCase):
             | {field: rule(QUESTION_TEXT[field], "chars", "raw", plain=True) for field in ("notes", "resolution")},
             "project-link": {"locator": rule(project_rules.LOCATOR_MAX, "chars", "words", plain=True),
                              "note": rule(project_rules.LINK_NOTE_MAX, "chars", "raw", plain=True)},
+            "note": {"title": rule(free_note_rules.TITLE_MAX, "chars", "words", plain=True),
+                     "text": rule(note_rules.MAX_RESEARCH_NOTE_UTF8_BYTES, "bytes", "raw", plain=True)},
             "work": {field: rule(metadata_rules.SYNCED_FIELDS[field],
                                  "bytes" if field in metadata_rules.BYTE_LIMITED_FIELDS else "chars", "strip")
-                     for field in ("title", "abstract", "author_text", "year", "published_date")}
+                     for field in ("title", "abstract", "author_text", "year", "published_date",
+                                   *lifecycle_rules.REFERENCE_FIELDS)}
             | {"thumb_url": rule(lifecycle_rules.MAX_THUMB_URL_BYTES, "bytes", "raw"),
                "credit_name": rule(role_rules.MAX_CREDIT_NAME_BYTES, "bytes", "raw"),
                "private_notes": rule(note_rules.MAX_PRIVATE_NOTE_UTF8_BYTES, "bytes", "strip")},

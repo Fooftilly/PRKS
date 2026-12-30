@@ -355,7 +355,7 @@
     /** The filter fields of a page. The fields of the search form belong to its address. */
     function prksPageFilterFields(ctx) {
         const fields = ctx.root && ctx.root.querySelectorAll
-            ? Array.from(ctx.root.querySelectorAll('input[type="search"], input[data-prks-page-filter]'))
+            ? Array.from(ctx.root.querySelectorAll('input[type="search"]'))
             : [];
         return fields.filter(function (field) { return !field.closest('[role="search"]'); });
     }
@@ -456,6 +456,9 @@
                 if (!lists.length) prksAwaitListPlace(ctx, key, generation, saved, draw);
             });
         }
+        if (ctx && ctx.root && ctx.root.querySelector && ctx.root.querySelector('[data-prks-rows-loading]')) {
+            prksAwaitRows(ctx, key, generation, tops);
+        }
         prksSetScrollTops(ctx, tops);
         if (typeof root.requestAnimationFrame === 'function') {
             root.requestAnimationFrame(function () {
@@ -483,6 +486,17 @@
                 prksFocusRouteArrival(ctx, generation);
             });
         });
+    }
+
+    /** The rows of the page still load. The page goes to the saved place once they are there. */
+    function prksAwaitRows(ctx, key, generation, tops) {
+        ctx.awaitedPlace = key;
+        ctx.root.addEventListener('prks-rows-ready', function () {
+            if (!ctx.isCurrent(generation)) return;
+            ctx.awaitedPlace = '';
+            prksSetScrollTops(ctx, tops);
+            prksFocusRouteArrival(ctx, generation);
+        }, { once: true });
     }
 
     /** One folder or person follows another in the same boxes, which keep the scroll place of the first. */
@@ -1056,7 +1070,9 @@
         const builtInTitle = !opts.notFound && !(opts.entityTitle != null && String(opts.entityTitle).trim());
         const routeHash = route ? route.canonicalHash || route.hash : '';
         if (typeof root.prksWorkspaceSetResolvedTitleForTab === 'function') {
-            root.prksWorkspaceSetResolvedTitleForTab(ctx.tabId, routeHash, resolvedTitle, generation, builtInTitle);
+            const work = !builtInTitle && route && route.name === 'work' ? ctx.getEntity?.('work') : null;
+            const surface = work ? root.prksInferWorkSourceKind?.(work) || 'notes' : null;
+            root.prksWorkspaceSetResolvedTitleForTab(ctx.tabId, routeHash, resolvedTitle, generation, builtInTitle, surface);
         } else if (typeof root.prksWorkspaceSetResolvedTitle === 'function') {
             root.prksWorkspaceSetResolvedTitle(routeHash, resolvedTitle, generation, builtInTitle);
         }

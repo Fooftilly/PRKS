@@ -441,12 +441,13 @@
 
     /* Operations that remove a record a Project link names: the server cascades or moves the links. */
     const LINK_TARGET_REMOVALS = Object.freeze(['DELETE_WORK', 'DELETE_PERSON', 'DELETE_CONCEPT', 'DELETE_POSITION',
-        'DELETE_ARGUMENT', 'MERGE_WORKS', 'DELETE_PASSAGE']);
+        'DELETE_ARGUMENT', 'MERGE_WORKS', 'DELETE_PASSAGE', 'DELETE_NOTE']);
     /* Field operations that change the label or kind a Project link shows for its record. */
     const LINK_LABEL_FIELDS = Object.freeze({
         SET_WORK_METADATA_FIELD: ['title'],
         SET_PERSON_METADATA_FIELD: ['first_name', 'last_name'],
         SET_POSITION_FIELD: ['name'],
+        SET_NOTE_FIELD: ['title'],
         SET_ARGUMENT_FIELD: ['name', 'kind'],
     });
 
@@ -565,6 +566,7 @@
                  * the deletion. The answer names the question only. */
                 return record ? unproven() : keep;
             case 'DELETE_PROJECT_LINK':
+                if (answer.link_kept === true) return { action: DROP, value: held, before: null };
                 return record ? write() : keep;
             case 'MOVE_PROJECT_LINK':
                 if (!record || isNewer(record, answer)) return keep;

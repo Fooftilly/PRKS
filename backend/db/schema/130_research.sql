@@ -257,7 +257,7 @@ CREATE INDEX argument_sources_work ON prks.argument_sources (library_id, work_id
 CREATE INDEX argument_sources_manifestation ON prks.argument_sources (library_id, manifestation_id)
   WHERE manifestation_id IS NOT NULL;
 
--- Derived research index (§8.4): Concept and Argument mentions parsed from a
+-- Derived research index (§8.4): the mentions and record links parsed from a
 -- Work's Research Note, and the hash of the note they were parsed from.
 -- Rebuildable and excluded from backup. Only `research.reindex_work` writes
 -- them, under the per-Work reindex lock, and it deletes a gone Work's rows
@@ -293,3 +293,19 @@ CREATE TABLE derived.argument_mentions (
   CONSTRAINT argument_mentions_offsets_check CHECK (start_offset >= 0 AND end_offset > start_offset)
 );
 CREATE INDEX argument_mentions_argument ON derived.argument_mentions (library_id, argument_id);
+
+-- The `[[…]]` links of a Research Note to Works, Persons and Notes, as written: an id
+-- of its kind, or a lower-case name. What a name opens depends on every title
+-- and Person name of the Library, so the reader resolves it, not the index.
+CREATE TABLE derived.note_links (
+  library_id   text    NOT NULL,
+  work_id      text    NOT NULL,
+  target_kind  text    NOT NULL CHECK (target_kind IN ('work', 'person', 'note', 'name')),
+  target       text    NOT NULL CHECK (target <> ''),
+  start_offset integer NOT NULL,
+  end_offset   integer NOT NULL,
+  PRIMARY KEY (work_id, start_offset),
+  CONSTRAINT note_links_offsets_check CHECK (start_offset >= 0 AND end_offset > start_offset)
+);
+-- By digest: a name can be longer than an index row holds.
+CREATE INDEX note_links_target ON derived.note_links (library_id, target_kind, md5(target));

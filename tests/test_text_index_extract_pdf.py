@@ -102,7 +102,7 @@ class ExtractPdfLinearBookkeepingTests(unittest.TestCase):
         self.assertEqual(doc.pages_yielded, 3)
         self.assertEqual([p.get_text_calls for p in pages[:3]], [["text"]] * 3)
         self.assertEqual(pages[3].get_text_calls, [])
-        self.assertEqual(result, PDFTextExtraction(text="abc\nabc", empty=False, truncated=True))
+        self.assertEqual(result, PDFTextExtraction(text="abc\nabc", empty=False, truncated=True, pages=10))
 
 
 class ExtractPdfResultTests(unittest.TestCase):
@@ -110,29 +110,29 @@ class ExtractPdfResultTests(unittest.TestCase):
         return _run(texts, max_chars)[0]
 
     def test_empty_document(self):
-        self.assertEqual(self.extract([], 10), PDFTextExtraction("", True, False))
+        self.assertEqual(self.extract([], 10), PDFTextExtraction("", True, False, 0))
 
     def test_pages_below_the_limit(self):
-        self.assertEqual(self.extract(["hello"], 10), PDFTextExtraction("hello", False, False))
-        self.assertEqual(self.extract(["ab", "cd", "ef"], 10), PDFTextExtraction("ab\ncd\nef", False, False))
+        self.assertEqual(self.extract(["hello"], 10), PDFTextExtraction("hello", False, False, 1))
+        self.assertEqual(self.extract(["ab", "cd", "ef"], 10), PDFTextExtraction("ab\ncd\nef", False, False, 3))
 
     def test_a_page_at_the_limit_with_pages_left_is_truncated(self):
-        self.assertEqual(self.extract(["abcde", "zzz"], 5), PDFTextExtraction("abcde", False, True))
+        self.assertEqual(self.extract(["abcde", "zzz"], 5), PDFTextExtraction("abcde", False, True, 2))
 
     def test_a_last_page_ending_at_the_limit_is_complete(self):
-        self.assertEqual(self.extract(["abcde"], 5), PDFTextExtraction("abcde", False, False))
-        self.assertEqual(self.extract(["ab", "cde"], 5), PDFTextExtraction("ab\ncd", False, True))
+        self.assertEqual(self.extract(["abcde"], 5), PDFTextExtraction("abcde", False, False, 1))
+        self.assertEqual(self.extract(["ab", "cde"], 5), PDFTextExtraction("ab\ncd", False, True, 2))
 
     def test_a_blank_prefix_with_pages_left_is_empty_and_truncated(self):
-        self.assertEqual(self.extract(["     ", "text"], 5), PDFTextExtraction("", True, True))
-        self.assertEqual(self.extract(["     "], 5), PDFTextExtraction("", True, False))
+        self.assertEqual(self.extract(["     ", "text"], 5), PDFTextExtraction("", True, True, 2))
+        self.assertEqual(self.extract(["     "], 5), PDFTextExtraction("", True, False, 1))
 
     def test_the_limit_reached_by_page_text_with_separators_past_it(self):
         # Page text sums to exactly 6 (stop); the separators push the join to 7.
-        self.assertEqual(self.extract(["abc", "def", "never"], 6), PDFTextExtraction("abc\nde", False, True))
+        self.assertEqual(self.extract(["abc", "def", "never"], 6), PDFTextExtraction("abc\nde", False, True, 3))
 
     def test_the_limit_exceeded_on_a_later_page(self):
-        self.assertEqual(self.extract(["ab", "cd", "efghij", "never"], 7), PDFTextExtraction("ab\ncd\ne", False, True))
+        self.assertEqual(self.extract(["ab", "cd", "efghij", "never"], 7), PDFTextExtraction("ab\ncd\ne", False, True, 4))
 
     def test_separators_do_not_count_toward_the_stop(self):
         # The join exceeds max_chars long before page text does; all pages are
@@ -140,20 +140,20 @@ class ExtractPdfResultTests(unittest.TestCase):
         texts = ["a"] * 6
         result, doc, _pages = _run(texts, max_chars=6)
         self.assertEqual(doc.pages_yielded, 6)
-        self.assertEqual(result, PDFTextExtraction("a\na\na\n", False, True))
+        self.assertEqual(result, PDFTextExtraction("a\na\na\n", False, True, 6))
 
     def test_many_short_pages(self):
         texts = ["p%d" % i for i in range(500)]
-        self.assertEqual(self.extract(texts, 10**6), PDFTextExtraction("\n".join(texts), False, False))
-        self.assertEqual(self.extract(texts, 777), PDFTextExtraction("\n".join(texts)[:777], False, True))
+        self.assertEqual(self.extract(texts, 10**6), PDFTextExtraction("\n".join(texts), False, False, len(texts)))
+        self.assertEqual(self.extract(texts, 777), PDFTextExtraction("\n".join(texts)[:777], False, True, len(texts)))
 
     def test_empty_and_none_pages(self):
         texts: List[Optional[str]] = [None, ""] * 200
-        self.assertEqual(self.extract(texts, 5), PDFTextExtraction("", True, False))
-        self.assertEqual(self.extract(texts + ["tail"], 5), PDFTextExtraction("", True, True))
+        self.assertEqual(self.extract(texts, 5), PDFTextExtraction("", True, False, len(texts)))
+        self.assertEqual(self.extract(texts + ["tail"], 5), PDFTextExtraction("", True, True, len(texts + ["tail"])))
 
     def test_whitespace_only_text_is_empty(self):
-        self.assertEqual(self.extract([" ", "\n", "\t"], 100), PDFTextExtraction("", True, False))
+        self.assertEqual(self.extract([" ", "\n", "\t"], 100), PDFTextExtraction("", True, False, 3))
 
 
 class ExtractPdfErrorMappingTests(unittest.TestCase):
@@ -182,7 +182,7 @@ class ExtractPdfErrorMappingTests(unittest.TestCase):
         doc = DamagedTail([_FakePage("abc"), _FakePage("def"), _FakePage("never")])
         with patch.dict(sys.modules, {"pymupdf": _fake_pymupdf(doc)}):
             result = extract_pdf("synthetic.pdf", max_chars=6)
-        self.assertEqual(result, PDFTextExtraction("abc\nde", False, True))
+        self.assertEqual(result, PDFTextExtraction("abc\nde", False, True, 3))
 
 
 if __name__ == "__main__":

@@ -50,6 +50,7 @@ from backend.domain.research import reindex
 from backend.domain.research import rules as research_rules
 from backend.domain.research.research_markup import canonical_concept_name
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.objects import pasted_pictures
 from backend.domain import field_revisions
 from backend.domain.works import revisions
 from backend.domain.entity_ids import generate as generate_id
@@ -216,6 +217,9 @@ WHERE library_id = %(library_id)s AND (child_concept_id = %(concept_id)s OR pare
 _RESEARCH_NOTES_SQL: LiteralString = """
 SELECT body FROM prks.work_notes
 WHERE library_id = %(library_id)s AND kind = 'research'
+  AND (strpos(body, '[[concept:') > 0 OR strpos(body, '[[concept-encoded:') > 0)
+UNION ALL SELECT body FROM prks.notes
+WHERE library_id = %(library_id)s
   AND (strpos(body, '[[concept:') > 0 OR strpos(body, '[[concept-encoded:') > 0)
 """
 _SHARE_REFERENCED_SQL: LiteralString = """
@@ -444,6 +448,7 @@ def _insert(scope: LibraryScope, concept_id: str, name: Any, description: Any = 
             continue
         taken = scope.execute(_INSERT_NAME_KEY_SQL, {"concept_id": concept_id}).fetchone()
         if taken is not None:
+            pasted_pictures.keep_named(scope, text)
             return str(taken["key"])
         # Another Concept holds the key (a concurrent writer may have committed
         # it while this insert waited): give the Concept up.
@@ -494,6 +499,7 @@ def set_field(scope: LibraryScope, concept_id: str, field: str, value: Any) -> t
         return False, _revision(scope, FIELD_SCOPE_TYPE, scope_id)
     revisions.lock(scope, FIELD_SCOPE_TYPE, scope_id)
     scope.execute(_SET_DESCRIPTION_SQL, {"concept_id": concept_id, "value": desired})
+    pasted_pictures.keep_named(scope, desired)
     return True, revisions.advance(scope, FIELD_SCOPE_TYPE, scope_id)
 
 
@@ -745,7 +751,7 @@ def ensure_referenced(scope: LibraryScope, text: str) -> None:
 
 
 def _referenced_by_notes(scope: LibraryScope, concept_id: str) -> bool:
-    """``_canonical_notes_reference_concept``: a Research Note names it by name or alias.
+    """``_canonical_notes_reference_concept``: a Research Note or a Note names it by name or alias.
 
     Read from the notes themselves, never the derived mentions (§8.4). The
     references a note holds are resolved by the key index in one query.
@@ -762,7 +768,7 @@ def _referenced_by_notes(scope: LibraryScope, concept_id: str) -> bool:
 def delete(scope: LibraryScope, concept_id: str) -> tuple[bool, Optional[str]]:
     """``delete_concept_on_conn``: remove the Concept, or refuse; ``(deleted, refusal_code)``.
 
-    A Concept a Research Note still names is ``CONCEPT_IN_USE``. Otherwise
+    A Concept a Research Note or a Note still names is ``CONCEPT_IN_USE``. Otherwise
     its edges go first (its children are not reparented), every scope it
     owns and the ``concept-parents`` of each child advance once, and the
     Concept, its aliases and its keys go.

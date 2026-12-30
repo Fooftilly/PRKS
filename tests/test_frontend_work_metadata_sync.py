@@ -5,7 +5,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SYNCED = ('title', 'status', 'doc_type', 'thumb_page', 'author_text', 'year',
           'published_date', 'abstract', 'publisher', 'location', 'edition', 'journal',
-          'volume', 'issue', 'pages', 'isbn', 'doi', 'source_url', 'citation_style')
+          'volume', 'issue', 'pages', 'isbn', 'doi', 'source_url', 'citation_style', 'my_summary')
 # Nothing user-editable remains outside the registry. `provider`, `provider_id`
 # and `source_kind` are canonical VIDEO IDENTITY, which is an aggregate rather
 # than a set of field-scoped scalars -- see work-source-identity.md.
@@ -159,7 +159,7 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
         client = client_registries()
         server = dict(metadata_rules.BYTE_LIMITS)
         self.assertEqual(server, {'abstract': 1024 * 1024, 'author_text': 64 * 1024,
-                                  'title': 64 * 1024, 'source_url': 64 * 1024})
+                                  'title': 64 * 1024, 'source_url': 64 * 1024, 'my_summary': 64 * 1024})
         self.assertEqual(client['byteLimits'], server, 'client registry drifted')
         self.assertEqual(client['storeLimits'], server, 'durable store registry drifted')
         # The byte-limited SET is derived from the registry, never listed twice.

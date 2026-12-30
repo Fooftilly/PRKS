@@ -20,3 +20,8 @@ it.each([
 ])('%s: %s on %s is "%s"', (_layout, key, code, expected) => {
   expect(letter(key, code)).toBe(expected)
 })
+
+it('reads the place of the key when Option types another letter on a Mac', () => {
+  const press = new KeyboardEvent('keydown', { key: 'ƒ', code: 'KeyF', altKey: true, metaKey: true })
+  expect(window.prksShortcutLetter?.(press)).toBe('f')
+})

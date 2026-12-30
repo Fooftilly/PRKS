@@ -8,6 +8,7 @@ Routes, served by the PostgreSQL (``PRKS_AUTH``) runtime alone:
 - ``PATCH /api/processing-items/{id}``: edit the draft at ``revision``.
 - ``DELETE /api/processing-items/{id}``: remove a ``ready`` item.
 - ``GET``/``HEAD /api/processing-items/{id}/pdf``: the uploaded bytes, with ``Range``.
+- ``GET /api/processing-items/{id}/thumbnail``: a picture of its first page.
 - ``POST /api/processing-items/{id}/import``: import one item.
 - ``POST /api/processing-items/import`` ``{"item_ids": [...]}``: a result per item.
 
@@ -33,12 +34,13 @@ modules are imported when a route runs.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import parse_qs, unquote
 
 from backend.api.pdfs import PDF_RANGE_REPLIES, RANGE
 from backend.api_contract.boundary import parse_request
-from backend.api_contract.operation import BINARY, PDF, Header, Operation, Param, Reply, body, error, ok
+from backend.api_contract.operation import ATTACHMENT, BINARY, PDF, Header, Operation, Param, Reply, body, error, ok
 from backend.api_contract.processing_items import (
     ProcessingImportRequest,
     ProcessingImportResults,
@@ -52,7 +54,7 @@ from backend.api_contract.processing_items import (
 )
 from backend.runtime.log_safety import safe_log_label
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import Body, Outcome, route
+from backend.web.routing import Body, Cost, Outcome, route
 from backend.web.upload_body import (
     MAX_PDF_BYTES, PdfHeadRefused, TimedBody, UploadTimedOut, body_refused, pdf_content_length, single_header,
 )
@@ -78,10 +80,13 @@ _MESSAGES = {
     "FOLDER_NOT_FOUND": "The chosen folder no longer exists.",
     "PERSON_NOT_FOUND": "A person on this file no longer exists.",
     "TAG_NOT_FOUND": "A tag on this file no longer exists.",
+    "WORK_NOT_FOUND": "That file no longer exists.",
+    "WORK_HAS_FILE": "That file has a PDF or a video already.",
     "PROCESSING_NOT_A_PDF": "The upload is not a PDF.",
     "PROCESSING_UPLOAD_TOO_LARGE": "The upload is larger than the upload limit.",
     "PROCESSING_UPLOAD_INCOMPLETE": "The upload ended before Content-Length bytes.",
     "PROCESSING_UPLOAD_TIMEOUT": "The upload stalled or was too slow; send it again.",
+    "THUMBNAIL_UNAVAILABLE": "The first page cannot be shown.",
     "PROCESSING_OBJECT_MISSING": "The item's stored file is missing.",
     "PROCESSING_OBJECT_UNREADABLE": "The item's stored file could not be read. Import it again later.",
 }
@@ -190,6 +195,31 @@ def pdf(req: Request) -> Response:
     return pdf_response(req, int(size), stream)
 
 
+def thumbnail(req: Request) -> Response:
+    """``GET``: a card-sized picture of page 1 of a ``ready`` item; 404 for a marker or no item."""
+    from backend.api import thumbnails
+    from backend.domain.processing import commands
+
+    library, item_id = _library(req), _item_id(req)
+
+    def found() -> Any:
+        return commands.preview(library.database, req.ctx, item_id)
+
+    held = found()
+    if held is None:
+        return _error(req, 404, "ENTITY_NOT_FOUND")
+    shown = thumbnails.first_page(req, item_id, held[0], lambda: found() is not None)
+    return shown or _error(req, 404, "THUMBNAIL_UNAVAILABLE")
+
+
+def _drop_thumbnails(req: Request, item_ids: Iterable[str]) -> None:
+    """An imported or deleted item's picture goes; the Work renders its own."""
+    from backend.media.derived_caches import prks_delete_pdf_thumbnails_for_work_id
+
+    for item_id in item_ids:
+        prks_delete_pdf_thumbnails_for_work_id(item_id, req.app.thumbs_dir)
+
+
 # -- upload -------------------------------------------------------------------------
 
 
@@ -265,10 +295,14 @@ def edit(req: Request) -> Response:
 def delete(req: Request) -> Response:
     from backend.domain.processing import commands, items
 
+    raw_revision = req.query_value("revision")
+    if raw_revision and not (raw_revision.isascii() and raw_revision.isdigit() and len(raw_revision) < 10):
+        return _invalid(req, "The revision is not valid.")
     try:
-        marker = commands.delete(_library(req).database, req.ctx, _item_id(req))
+        marker = commands.delete(_library(req).database, req.ctx, _item_id(req), int(raw_revision) if raw_revision else None)
     except items.Refused as exc:
         return _refused(req, exc)
+    _drop_thumbnails(req, [marker["id"]])
     return json_response(req, 200, marker)
 
 
@@ -285,7 +319,7 @@ def import_one(req: Request) -> Response:
         tuple(wanted.tag_ids), tuple(
             imports.NewPerson(one.first_name.strip(), one.last_name.strip(), tuple(
                 imports.NewCredit(credit.position, credit.role_type, credit.credit_name) for credit in one.credits))
-            for one in wanted.new_people))
+            for one in wanted.new_people), wanted.work_id)
     library = _library(req)
     try:
         done = commands.import_one(library.database, req.ctx, _storage(library), _item_id(req), chosen)
@@ -295,6 +329,7 @@ def import_one(req: Request) -> Response:
         return _error(req, 409, "PROCESSING_OBJECT_MISSING")
     except ValueError as exc:
         return _invalid(req, str(exc))
+    _drop_thumbnails(req, [done.item_id])
     return json_response(req, 201 if done.created else 200,
                          {"item_id": done.item_id, "work_id": done.work_id, "title": done.title,
                           "created": done.created})
@@ -314,6 +349,7 @@ def import_batch(req: Request) -> Response:
         return _invalid(req, f"At most {MAX_BATCH} items per import.")
     library = _library(req)
     results = commands.import_many(library.database, req.ctx, _storage(library), ids)
+    _drop_thumbnails(req, [one.item_id for one in results if one.ok])
     return json_response(req, 200, {"results": [
         {"item_id": one.item_id, "ok": one.ok, "work_id": one.work_id, "title": one.title, "created": one.created,
          "code": one.code, "message": one.message or (None if one.ok else _MESSAGES.get(one.code or "", one.code)),
@@ -393,9 +429,18 @@ ROUTES = (
     route("DELETE", COLLECTION + "/{item_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteProcessingItem", "Remove a ready item; deleting it again changes nothing", _TAG,
         {200: ok(ProcessingItem, "The deleted marker."), 404: _NOT_FOUND,
-         409: _refusal("The item was imported (PROCESSING_ITEM_IMPORTED).")})),
+         400: _refusal("A bad revision (VALIDATION_ERROR)."),
+         409: _refusal("The item was imported (PROCESSING_ITEM_IMPORTED), or edited since the revision "
+                       "(REVISION_CONFLICT).")},
+        params=(Param("revision", description="Remove it only when it is still at this revision."),))),
     route("GET", COLLECTION + "/{item_id}/pdf", pdf, contract=_PDF),
     route("HEAD", COLLECTION + "/{item_id}/pdf", pdf, contract=_PDF.head()),
+    route("GET", COLLECTION + "/{item_id}/thumbnail", thumbnail, cost=Cost.RENDER, contract=Operation(
+        "getProcessingItemThumbnail", "A card-sized picture of the first page of a ready item's PDF", _TAG,
+        {200: ok(BINARY, "The page as WebP (JPEG or PNG when WebP encoding is unavailable).",
+                 media_type=("image/webp", "image/jpeg", "image/png"), headers=ATTACHMENT),
+         404: _refusal("No ready item with that id (ENTITY_NOT_FOUND), or a page that cannot be rendered "
+                       "(THUMBNAIL_UNAVAILABLE).")})),
     route("POST", COLLECTION + "/{item_id}/import", import_one, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "importProcessingItem", "Turn a ready item into a Work, in one transaction", _TAG,
         {200: ok(ProcessingItemImported, "Imported before: its Work."),
@@ -406,6 +451,8 @@ ROUTES = (
          409: _refusal("A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted "
                        "(IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a "
                        "named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a "
+                       "chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE), an item that "
+                       "another Work got (PROCESSING_ITEM_IMPORTED), a "
                        "draft changed since the named revision (REVISION_CONFLICT), or missing bytes "
                        "(PROCESSING_OBJECT_MISSING).")},
         request=body(ProcessingItemImportRequest, "A JSON object; may be left out.", required=False),

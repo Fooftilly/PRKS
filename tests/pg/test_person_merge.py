@@ -11,12 +11,16 @@ from backend.domain.request_outcomes import RequestKey
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.entity_ids import generate
 from backend.domain.identity.library_scope import LibraryScope
+from backend.media.person_image import PortraitImage, decode_and_transcode
+from backend.storage.objects import LocalFilesystemStorage
 from backend.domain.people import group_commands, merge, person_commands, persons, role_commands, roles
 from backend.sync.handlers.work_role import RoleFiling
 from tests import people_fixtures, works_fixtures
 from tests.pg.test_people_facade import PeopleFacadeTestCase
 from tests.pg.statements import scoped_statements
+from tests.narrowing import require
 from tests.pg.test_people_sync import PeopleSyncTestCase
+from tests.pg.test_server_api_people import portrait_png
 from tests.request_keys import test_key
 from tests.route_calls import call_route
 
@@ -34,6 +38,14 @@ class PersonMergeTestCase(PeopleSyncTestCase):
 
     def preview(self, source: str, target: str) -> dict[str, Any]:
         return person_commands.merge_preview(self.db, self.ctx, source, target)
+
+    def upload_portrait(self, person_id: str, color: tuple[int, int, int]) -> str:
+        encoded = require(decode_and_transcode(portrait_png(color)))
+        base = self.revision("person-field", persons.scope_id(person_id, "image_url"))
+        row = require(person_commands.upload_portrait(
+            self.db, self.ctx, LocalFilesystemStorage.for_config(self.storage), person_id, base,
+            lambda: PortraitImage(*encoded)))
+        return str(row["portrait"])
 
     def merge(self, source: str, target: str, plan_token: Optional[str] = None) -> dict[str, Any]:
         token = plan_token or self.preview(source, target)["plan_token"]
@@ -137,6 +149,50 @@ class MergeTests(PersonMergeTestCase):
         self.assertEqual(preview["aliases"], {"added": [], "after": ""})
         self.merge(twin_source, twin_target)
         self.assertEqual(self.profile(twin_target)["aliases"], "")
+
+    def test_an_uploaded_portrait_moves_only_to_a_person_without_one(self) -> None:
+        source, target = self.person("Ada", "L"), self.person("Ada", "Lovelace")
+        picture = self.upload_portrait(source, (1, 2, 3))
+        self.assertEqual(self.preview(source, target)["portrait"], "moved")
+        revision = self.revision("person-field", persons.scope_id(target, "image_url"))
+        self.merge(source, target)
+        self.assertEqual(self.profile(target)["portrait"], picture)
+        self.assertEqual(self.revision("person-field", persons.scope_id(target, "image_url")), revision + 1)
+
+        # A URL of the merged Person does not replace the picture of the one kept.
+        linked = self.person("Ada", "Byron", image_url="https://example.org/ada.png")
+        preview = self.preview(linked, target)
+        self.assertEqual((preview["portrait"], preview["fields"]["filled"]), ("dropped", []))
+        self.merge(linked, target)
+        self.assertEqual((self.profile(target)["portrait"], self.profile(target)["image_url"]), (picture, ""))
+
+    def test_another_library_reaches_no_portrait_and_merges_none(self) -> None:
+        source, target = self.person("Ada", "L"), self.person("Ada", "Lovelace")
+        self.upload_portrait(source, (1, 2, 3))
+        self.upload_portrait(target, (3, 2, 1))
+        other = self.other_actor().context
+        theirs = people_fixtures.add_person(self.db, other, "Ada", "Byron")
+        objects = LocalFilesystemStorage.for_config(self.storage)
+        encoded = require(decode_and_transcode(portrait_png((9, 9, 9))))
+
+        def rows() -> tuple[Any, ...]:
+            return (self.sql("SELECT * FROM prks.persons ORDER BY id"), self.revisions("person-field"),
+                    self.sql("SELECT * FROM prks.object_cleanup_claims"), self.count("person_merges"))
+
+        before = rows()
+        self.assertIsNone(person_commands.detail(self.db, other, source))
+        with self.assertRaises(LookupError):
+            person_commands.upload_portrait(self.db, other, objects, source, 0, lambda: PortraitImage(*encoded))
+        with self.assertRaises(LookupError):
+            person_commands.remove_uploaded_portrait(self.db, other, source, 1)
+        for ctx in (self.ctx, other):
+            for pair in ((source, theirs), (theirs, target)):
+                with self.subTest(mine=ctx is self.ctx, pair=pair), self.assertRaises(merge.MergeRefused) as caught:
+                    person_commands.merge_persons(self.db, ctx, *pair, "0" * 64, merge_key())
+                self.assertEqual(caught.exception.status, 404)
+        with self.assertRaises(merge.MergeRefused):
+            person_commands.merge_preview(self.db, other, source, target)
+        self.assertEqual(rows(), before)
 
     def test_a_name_with_a_comma_is_not_an_alias(self) -> None:
         source, target = self.person("Smith,", "John"), self.person("John", "Smith")
