@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
 import { takeStart } from '../add-by-identifier/start'
@@ -70,6 +70,22 @@ it('opens New File for several pictures: they are one source', async () => {
   route = { name: 'processing-files' }
   await send('dragover', pictures)
   expect(said()).toEqual(['Drop to add 2 files', 'They go to Files for Processing.'])
+})
+
+it('leaves the New File alone that opened while several files were read', async () => {
+  const pictures = ['1.png', '2.png'].map((name) => new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47)], name, { type: 'image/png' }))
+  await send('drop', pictures)
+  await send('drop', [PDF])
+  await flushPromises()
+  expect(openModal).toHaveBeenCalledOnce()
+  expect(takeStart()).toEqual({ files: [PDF], folderId: 'F-1' })
+
+  vi.stubGlobal('prksAnyModalOpen', () => true)
+  await send('drop', pictures)
+  await send('drop', [TEXT, PDF])
+  await flushPromises()
+  expect(openModal).toHaveBeenCalledOnce()
+  expect(take).not.toHaveBeenCalled()
 })
 
 it('queues a single file on Files for Processing', async () => {

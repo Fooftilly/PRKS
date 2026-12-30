@@ -24,6 +24,7 @@ const connected = useConnected()
 const shown = shallowRef<Shown | null>(null)
 /** A picture of this page counts as a file in some browsers. */
 let ownDrag = false
+let drops = 0
 
 function targetOf(event: DragEvent): DropTarget | null {
   if (readOnly.value || ownDrag || !(event.target instanceof Element)) return null
@@ -57,8 +58,14 @@ async function onDrop(event: DragEvent): Promise<void> {
   const target = targetOf(event)
   const files = [...event.dataTransfer?.files ?? []]
   if (!target || !files.length || !connected.value) return
-  // Several pictures are the pages of one source.
-  if (target.queue || (files.length > 1 && (await picturesOf(files)).others.length)) return void sendToProcessing(files, target.folderId, target.tabId)
+  const mine = ++drops
+  if (!target.queue && files.length > 1) {
+    // Several pictures are the pages of one source.
+    const { others } = await picturesOf(files)
+    // The user went on: a second New File would empty the first.
+    if (mine !== drops || window.prksAnyModalOpen?.()) return
+    if (others.length) return void sendToProcessing(files, target.folderId, target.tabId)
+  } else if (target.queue) return void sendToProcessing(files, target.folderId, target.tabId)
   startNewFileWithFiles(files, target.folderId)
   window.openModal?.('work-modal')
 }

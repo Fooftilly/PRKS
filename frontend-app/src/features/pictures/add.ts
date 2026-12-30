@@ -1,6 +1,6 @@
 import type { PicturePage } from '../../api/pictures'
 import { readPages } from '../../api/pictures'
-import { deleteProcessingItem, getProcessingItem, importPages, newUploadKey, uploadProcessingItem } from '../../api/processing-items'
+import { deleteProcessingItem, getProcessingItem, importPages, newUploadKey, uploadProcessingItem, type ProcessingItem } from '../../api/processing-items'
 import { asKnown, fileKind } from '../add-source/file-kind'
 import { isPictureType } from './formats'
 
@@ -20,18 +20,19 @@ export class PagesNotRead extends Error {}
 
 /** Adds pages at the end of a source of pictures: all of them, or none. */
 export async function addPages(workId: string, files: readonly File[], sending: (number: number) => void): Promise<PicturePage[]> {
-  const sent: string[] = []
+  const sent: ProcessingItem[] = []
   try {
     for (const file of files) {
       sending(sent.length + 1)
-      sent.push((await uploadProcessingItem(file, newUploadKey())).item.id)
+      sent.push((await uploadProcessingItem(file, newUploadKey())).item)
     }
-    await importPages(workId, sent)
+    await importPages(workId, sent.map(({ id }) => id))
   } catch (error) {
     // The answer of an import that went well can get lost. Another member can also have taken one of the pictures.
-    const now = sent.length === files.length ? await Promise.all(sent.map((id) => getProcessingItem(id).catch(() => null))) : []
+    const now = sent.length === files.length ? await Promise.all(sent.map(({ id }) => getProcessingItem(id).catch(() => null))) : []
     if (!now.length || !now.every((item) => item?.status === 'imported' && item.imported_work_id === workId)) {
-      await Promise.all(sent.map((id) => deleteProcessingItem(id).catch(() => undefined)))
+      // A revision: another member can have worked on one of them in Files for Processing.
+      await Promise.all(sent.map(({ id, revision }) => deleteProcessingItem(id, revision).catch(() => undefined)))
       throw error
     }
   }

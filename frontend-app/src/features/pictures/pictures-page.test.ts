@@ -16,7 +16,7 @@ vi.mock('./viewer', () => ({ pictureView: async (_host: HTMLElement, on: Picture
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 const page = (id: string, over: Partial<PicturePage> = {}): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, placed: ++time, ...over })
-interface Asked { method: string; path: string; body: Record<string, unknown> }
+interface Asked { method: string; path: string; query: string; body: Record<string, unknown> }
 let asked: Asked[]
 let answer: (one: Asked) => Response | null
 let frames = 1
@@ -31,7 +31,7 @@ beforeEach(() => {
   answer = () => null
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const one = {
-      method: init.method ?? 'GET', path: String(url).split('?')[0]!,
+      method: init.method ?? 'GET', path: String(url).split('?')[0]!, query: String(url).split('?')[1] ?? '',
       body: typeof init.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {},
     }
     asked.push(one)
@@ -295,14 +295,14 @@ describe('adding pages', () => {
     const pane = await show(['A'])
     const deleted: string[] = []
     let sent = 0
-    answer = ({ method, path }) => {
-      if (method === 'DELETE') { deleted.push(path); return json({}) }
+    answer = ({ method, path, query }) => {
+      if (method === 'DELETE') { deleted.push(`${path}?${query}`); return json({}) }
       if (method === 'POST' && path === '/api/processing-items' && ++sent === 2) return json({ error: 'PROCESSING_PICTURE_UNREADABLE', code: 'PROCESSING_PICTURE_UNREADABLE', message: 'PRKS cannot read this picture.' }, 422)
-      if (method === 'POST') return json({ item: { ...item('PI-1'), status: 'deleted' }, created: true, duplicates: null }, 201)
+      if (method === 'POST') return json({ item: { ...item('PI-1'), status: 'deleted', revision: 3 }, created: true, duplicates: null }, 201)
       return path.endsWith('/PI-1') ? json({ ...item('PI-1'), status: 'deleted' }) : null
     }
     await pick(pane, [file('1.jpg'), file('2.jpg')])
-    expect(deleted).toEqual(['/api/processing-items/PI-1'])
+    expect(deleted).toEqual(['/api/processing-items/PI-1?revision=3'])
     expect(pane.get('[role="alert"]').text()).toBe('“2.jpg”: PRKS cannot read this picture. Leave it out, or choose another copy.')
     expect(order(pane)).toEqual(['A'])
   })
