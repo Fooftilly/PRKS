@@ -136,7 +136,7 @@ function nextSyncEvent(ms: number): Promise<void> {
 }
 
 interface Acknowledged {
-  readonly acknowledged: { readonly server_revision?: unknown; readonly changed?: unknown }
+  readonly acknowledged: { readonly server_revision?: unknown; readonly changed?: unknown; readonly link_kept?: unknown }
   readonly op: QueuedOperation
 }
 
@@ -338,12 +338,16 @@ function onSyncEvent(event: unknown): void {
   if (answer?.acknowledged && answer.op) {
     remember(answer as Acknowledged)
     // A page that read the server and then the queue, with the answer between the two, still shows the value before the undo.
-    if (sent.delete(answer.op.op_id) && !sent.size) void window.prksRepaintAfterUndo?.()
+    if (answer.acknowledged.link_kept === true) stays(answer.op.op_id)
+    else if (sent.delete(answer.op.op_id) && !sent.size) void window.prksRepaintAfterUndo?.()
   }
   // A file that was there already has the place that another device gave it.
   if (heard?.acknowledged?.changed === true && heard.op?.operation === 'SET_WORK_PLAYLIST') void restoreOrder(heard.op)
-  const refused = heard?.undoRefused
-  if (!refused || !sent.delete(String(refused.op_id))) return
+  if (heard?.undoRefused) stays(String(heard.undoRefused.op_id))
+}
+
+function stays(op: string): void {
+  if (!sent.delete(op)) return
   kept += 1
   void window.prksRepaintAfterUndo?.()
   if (!state.busy && !last && finished) showResult(finished)
