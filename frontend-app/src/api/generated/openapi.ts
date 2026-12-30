@@ -272,6 +272,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the signed-in user opened and searched last */
+        get: operations["getActivity"];
+        /**
+         * Keep what the signed-in user opened and searched
+         * @description Every member may keep their own, also a reader. Each age counts from the moment of the request, so a client that sends an entry again names the age it has then.
+         */
+        put: operations["updateActivity"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/annotations/{annotation_id}": {
         parameters: {
             query?: never;
@@ -3487,6 +3508,61 @@ export interface components {
             /** Sessions */
             sessions: components["schemas"]["AccountSession"][];
         };
+        /** @description What the signed-in user did last, the newest first. */
+        Activity: {
+            /**
+             * Changed At
+             * @description The last change of the list. Of two answers, the later one is current.
+             */
+            changed_at: string;
+            /** Keep Searches */
+            keep_searches: boolean;
+            /** Records */
+            records: components["schemas"]["OpenedRecord"][];
+            /** Searches */
+            searches: components["schemas"]["DoneSearch"][];
+            /**
+             * User Id
+             * @description The account that did it.
+             */
+            user_id: string;
+        };
+        ActivityUpdateRequest: {
+            /**
+             * Cleared Age Ms
+             * @description Deletes every search that is at least this old, and keeps none that arrives later.
+             * @default null
+             */
+            cleared_age_ms?: number | null;
+            /**
+             * Keep Age Ms
+             * @description How many milliseconds ago `keep_searches` was chosen; now without it. A search from before the switch went back on is not kept.
+             * @default null
+             */
+            keep_age_ms?: number | null;
+            /**
+             * Keep Searches
+             * @description False deletes the kept searches and keeps no other.
+             * @default null
+             */
+            keep_searches?: boolean | null;
+            /**
+             * Opened
+             * @description A record that is gone is left out.
+             * @default []
+             */
+            opened?: components["schemas"]["OpenedRecordInput"][];
+            /**
+             * Searched
+             * @default []
+             */
+            searched?: components["schemas"]["DoneSearchInput"][];
+            /**
+             * User Id
+             * @description The account that did it. The server refuses it for another one.
+             */
+            user_id: string;
+        };
         AddPasskeyRequest: {
             credential: components["schemas"]["PasskeyCredential"];
             /**
@@ -4743,6 +4819,29 @@ export interface components {
              * @enum {string}
              */
             status: "added" | "removed" | "deleted" | "updated" | "reordered";
+        };
+        DoneSearch: {
+            /**
+             * At
+             * @description UTC with a fixed width, so two of them compare as text.
+             */
+            at: string;
+            /**
+             * Results
+             * @description How many files the search found then.
+             */
+            results: number;
+            search: components["schemas"]["SavedViewSearch"];
+        };
+        DoneSearchInput: {
+            /**
+             * Age Ms
+             * @description How many milliseconds ago it happened, by the clock of the device.
+             */
+            age_ms: number;
+            /** Results */
+            results: number;
+            search: components["schemas"]["SavedViewSearch"];
         };
         DuplicateItem: {
             /** Id */
@@ -6195,6 +6294,41 @@ export interface components {
             error: string;
             /** Request Id */
             request_id: string;
+        };
+        OpenedRecord: {
+            /**
+             * At
+             * @description UTC with a fixed width, so two of them compare as text.
+             */
+            at: string;
+            /** Id */
+            id: string;
+            /**
+             * Page
+             * @description Where the user stopped in the PDF, counted from 1.
+             */
+            page: number | null;
+            /** Title */
+            title: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "work" | "project";
+        };
+        OpenedRecordInput: {
+            /**
+             * Age Ms
+             * @description How many milliseconds ago it happened, by the clock of the device.
+             */
+            age_ms: number;
+            /** Id */
+            id: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "work" | "project";
         };
         /** @description One numbering rule: it labels its page and every later page up to the next range. */
         PageLabelRange: {
@@ -10769,6 +10903,8 @@ export type AccountNotices = components['schemas']['AccountNotices'];
 export type AccountPasskey = components['schemas']['AccountPasskey'];
 export type AccountSession = components['schemas']['AccountSession'];
 export type AccountSessions = components['schemas']['AccountSessions'];
+export type Activity = components['schemas']['Activity'];
+export type ActivityUpdateRequest = components['schemas']['ActivityUpdateRequest'];
 export type AddPasskeyRequest = components['schemas']['AddPasskeyRequest'];
 export type Adopted = components['schemas']['Adopted'];
 export type AdoptRequest = components['schemas']['AdoptRequest'];
@@ -10854,6 +10990,8 @@ export type DeploymentSetting = components['schemas']['DeploymentSetting'];
 export type DeploymentSettings = components['schemas']['DeploymentSettings'];
 export type DismissNoticesRequest = components['schemas']['DismissNoticesRequest'];
 export type Done = components['schemas']['Done'];
+export type DoneSearch = components['schemas']['DoneSearch'];
+export type DoneSearchInput = components['schemas']['DoneSearchInput'];
 export type DuplicateItem = components['schemas']['DuplicateItem'];
 export type DuplicateWork = components['schemas']['DuplicateWork'];
 export type EmbeddedJobWorker = components['schemas']['EmbeddedJobWorker'];
@@ -10959,6 +11097,8 @@ export type NoteMentions = components['schemas']['NoteMentions'];
 export type NoteSummary = components['schemas']['NoteSummary'];
 export type NoticesDismissed = components['schemas']['NoticesDismissed'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
+export type OpenedRecord = components['schemas']['OpenedRecord'];
+export type OpenedRecordInput = components['schemas']['OpenedRecordInput'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
 export type PageLabels = components['schemas']['PageLabels'];
 export type PageLabelsRefused = components['schemas']['PageLabelsRefused'];
@@ -12334,6 +12474,80 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+        };
+    };
+    getActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The newest first. No route shows it to another member, and no backup holds it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updateActivity: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivityUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The list as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
+                };
+            };
+            /** @description A value that PRKS cannot keep. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Another account than the signed-in one did it. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
     getAnnotationLocations: {

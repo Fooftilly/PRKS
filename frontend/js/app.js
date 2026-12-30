@@ -4325,6 +4325,10 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const { rows, folders, error: searchError } = await prksEffectiveSearchResults(
                     query, tag, { author, publisher, any }, routeSignal, stale);
                 if (stale()) return;
+                if (!internalRefresh && !searchError) {
+                    const made = prksSearchQueryCodec.definitionFromRoute(route);
+                    if (made.ok) window.prksActivity?.searched(made.definition, rows.length + folders.length);
+                }
                 publishSidebar({
                     query,
                     tag,
@@ -4636,6 +4640,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 if (!offlineWork.value && offlineWork.source === 'server' &&
                     typeof prksForgetWorkOpened === 'function') {
                     void prksForgetWorkOpened(workId);
+                    window.prksActivity?.forget('work', workId);
                 }
                 /* Where this file has been FILED and which PLAYLIST it is in,
                  * as the user last decided -- the acknowledged record plus any
@@ -4656,6 +4661,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         op => op.entity_id === workId);
                     work = prksPlacePendingWork(prksPendingWorkDetail(createOp));
                 }
+                if (work && !internalRefresh) window.prksActivity?.opened('work', workId, String(work.title || ''));
                 if (work && typeof prksRememberWorkNotesCanonical === 'function') {
                     /* A cached Work body is never verified against the server's revision. */
                     prksRememberWorkNotesCanonical(ctx, work,

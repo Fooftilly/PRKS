@@ -1393,6 +1393,10 @@ export interface MessageParams {
   'pageLabels.tryAgain': never
   'pageLabels.usePdf': never
   'pageLabels.writeNote': never
+  'palette.action.downloadBackup': never
+  'palette.action.import': never
+  'palette.clear': never
+  'palette.clearSearches': never
   'palette.command.arguments': never
   'palette.command.concepts': never
   'palette.command.folders': never
@@ -1438,26 +1442,34 @@ export interface MessageParams {
   'palette.context.setStatus': { status: string | number }
   'palette.context.setStatusHint': never
   'palette.context.viewInGraph': never
+  'palette.count': { count: number }
   'palette.createPlaceholder': never
   'palette.createTitle': never
   'palette.here': { title: string | number }
-  'palette.keys': never
-  'palette.keysMac': never
+  'palette.hint.choose': never
+  'palette.hint.move': never
+  'palette.hint.open': never
+  'palette.needsConnection': never
   'palette.newTabPlaceholder': never
   'palette.newTabTitle': never
+  'palette.page': { page: string | number }
+  'palette.project': never
   'palette.savedWorkspace': never
   'palette.search.all': { query: string | number }
   'palette.search.keywords': { query: string | number }
   'palette.search.people': { query: string | number }
   'palette.search.publishers': { query: string | number }
   'palette.section.actions': never
+  'palette.section.continue': never
   'palette.section.create': never
   'palette.section.goto': never
   'palette.section.open': never
   'palette.section.openTabs': never
   'palette.section.progress': never
   'palette.section.search': never
+  'palette.section.searches': never
   'palette.section.workspaces': never
+  'palette.settingsPage': { page: string | number }
   'palette.split.blocked': { label: string | number }
   'palette.split.empty': never
   'palette.split.noMatch': never
@@ -1468,7 +1480,23 @@ export interface MessageParams {
   'palette.status.noCreate': never
   'palette.status.searching': never
   'palette.tabAction': never
+  'palette.theme.dark': never
+  'palette.theme.light': never
+  'palette.theme.system': never
   'palette.untitledPage': never
+  'palette.words.account': never
+  'palette.words.backup': never
+  'palette.words.deployment': never
+  'palette.words.diagnostics': never
+  'palette.words.export': never
+  'palette.words.general': never
+  'palette.words.import': never
+  'palette.words.maintenance': never
+  'palette.words.members': never
+  'palette.words.reading': never
+  'palette.words.signOut': never
+  'palette.words.storage': never
+  'palette.words.theme': never
   'panel.folderAbove': never
   'panel.metadata.discardWork': never
   'panel.personUnavailable': never
@@ -2809,6 +2837,9 @@ export interface MessageParams {
   'settings.general.chooseTheme': never
   'settings.general.help.heading': never
   'settings.general.help.hints': never
+  'settings.general.searches.heading': never
+  'settings.general.searches.hint': never
+  'settings.general.searches.keep': never
   'settings.general.theme.dark': never
   'settings.general.theme.darkTitle': never
   'settings.general.theme.light': never
@@ -2999,6 +3030,7 @@ export interface MessageParams {
   'settings.scope.libraryWide': never
   'settings.scope.ownerChanges': never
   'settings.scope.thisDevice': never
+  'settings.scope.yourAccount': never
   'settings.sessionDevice.browserOnSystem': { browser: string | number; system: string | number }
   'settings.sessionDevice.name': never
   'settings.sessionDevice.nameFailed': never
