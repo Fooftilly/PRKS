@@ -86,6 +86,7 @@ export function presentWorkResearchNotes(
   render(
     h(WorkResearchNotes, {
       opening,
+      tabId,
       editorRegionId,
       freeNote: !ctx.getEntity?.('work'),
       currentEditor: () => {
