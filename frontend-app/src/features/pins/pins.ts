@@ -265,7 +265,10 @@ export function registerPins(target: Window): () => void {
     const at = Math.max(Date.now(), Number(readChanges().at(-1)?.name.split(':')[0] ?? 0) + 1)
     keepChange(`${String(at).padStart(15, '0')}:${key}`, { ...next, key })
     show()
-    void refresh()
+    void refresh().then(() => {
+      if (!unstoredChanges.some((row) => row.change.key === key && row.account === account())) return
+      void target.prksAlertDialog?.({ title: t('pins.section'), message: t('pins.notStored') })
+    })
   }
 
   target.prksPins = {

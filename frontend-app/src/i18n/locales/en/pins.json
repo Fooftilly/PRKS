@@ -3,6 +3,7 @@
   "unpin": "Unpin from the sidebar",
   "full": "The sidebar holds at most {{max}} pinned places.",
   "notPinned": "Not pinned: {{titles}}.",
+  "notStored": "This change is only in this tab: PRKS cannot reach the server, and this browser cannot store it. Keep the tab open until you are online again, or the change is lost.",
   "section": "Pinned",
   "menu": "Actions for {{title}}",
   "newTab": "Open in a new tab",

@@ -1936,6 +1936,7 @@ export interface MessageParams {
   'pins.moved': { count: string | number; place: string | number; title: string | number }
   'pins.newTab': never
   'pins.notPinned': { titles: string | number }
+  'pins.notStored': never
   'pins.pin': never
   'pins.section': never
   'pins.unpin': never

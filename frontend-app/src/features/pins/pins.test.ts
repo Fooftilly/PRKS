@@ -301,6 +301,25 @@ describe('the pin beside a title', () => {
     expect(ids()).not.toContain('F-7')
   })
 
+  it('says that a change is only in this tab when neither the server nor the browser took it', async () => {
+    const alert = vi.fn(async (_options: { message?: string }) => {})
+    vi.stubGlobal('prksAlertDialog', alert)
+    offline()
+    own().pin(place('folder', 'F-7'))
+    await settled()
+    expect(alert).not.toHaveBeenCalled()
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+    own().pin(place('folder', 'F-8'))
+    await settled()
+    expect(alert).toHaveBeenCalledOnce()
+    expect(alert.mock.calls[0]![0].message).toContain('only in this tab')
+    answer = () => Response.json(server)
+    own().pin(place('folder', 'F-9'))
+    await settled()
+    expect(alert).toHaveBeenCalledOnce()
+    full.mockRestore()
+  })
+
   it('says that the list is full', async () => {
     server = { ...server, pins: Array.from({ length: PINS_MAX }, (_, n) => place('work', `W-${n}`)), changed_at: at(3) }
     goOnline('online')
