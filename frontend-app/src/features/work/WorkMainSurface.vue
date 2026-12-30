@@ -3,10 +3,10 @@ import { t } from '../../i18n'
 import PrksDocType from '../../components/PrksDocType.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
-import { computed, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { videoSiteName } from '../../domain/video-sites'
 import { usePlayerSites } from '../player-sites/sites'
-import { addedPlayer, originalPage, type WorkVideoSource } from './video-embed'
+import { originalPage, playerOfPage, type WorkVideoSource } from './video-embed'
 import WorkPdfEmpty from './pdf-file/WorkPdfEmpty.vue'
 import WorkPdfProblem, { type PdfProblem } from './pdf-file/WorkPdfProblem.vue'
 import WorkVideoPane from './WorkVideoPane.vue'
@@ -26,8 +26,12 @@ const props = defineProps<{
   webPage: string
 }>()
 const sites = usePlayerSites(() => props.kind === 'empty' && !!props.webPage)
-/** The address of a file without a PDF can be a video of a site that the Owner added. */
-const added = computed(() => (props.kind === 'empty' && props.webPage ? addedPlayer(props.webPage, sites.value) : null))
+const added = computed(() => playerOfPage(props.kind, props.webPage, sites.value))
+const root = ref<HTMLElement | null>(null)
+// The sites can come after the file is open, and Notes start as beside any other video.
+watch(added, (now, before) => {
+  if (now && !before && root.value) window.prksWorkNotesStartAsVideo?.(root.value, props.workId)
+}, { flush: 'post' })
 const original = computed(() => {
   if (added.value) return { href: props.webPage, name: added.value.name }
   const page = props.kind === 'video' && props.video ? originalPage(props.video) : null
@@ -42,7 +46,7 @@ function showProblem(event: Event): void {
 </script>
 
 <template>
-  <div class="work-detail">
+  <div ref="root" class="work-detail">
     <div v-if="showHeader" class="prks-page-header page-header page-header--work">
       <div class="card-heading-row card-heading-row--wrap">
         <h1 class="page-header--work-title">{{ title }}</h1>

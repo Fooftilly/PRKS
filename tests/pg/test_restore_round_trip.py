@@ -120,8 +120,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("INSERT INTO prks.citation_styles (library_id, id, title, csl) VALUES (%s, %s, 'House', '<style/>')",
                  (self.actor.library_id, "custom-" + "a" * 32))
         player_sites.added(lib.database, current_context(), player_sites.Learned(
-            "tube.example.org", "/w/{id}", "https://tube.example.org/videos/embed/{id}", "https://tube.example.org/videos/embed/1"),
-            own_network=False)
+            "tube.example.org", "/w/{id}", "https://tube.example.org/videos/embed/{id}", "https://tube.example.org/videos/embed/1"))
         player_sites.switched(lib.database, current_context(), "ted", False)
         # Research.
         engines = concept_commands.create(lib.database, current_context(), "Engines")["id"]

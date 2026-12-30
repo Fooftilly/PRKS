@@ -314,7 +314,7 @@ CREATE TABLE prks.player_sites (
   page_host   text NOT NULL CHECK (page_host ~ '^[a-z0-9.-]{3,253}$'),
   page_form   text NOT NULL CHECK (page_form LIKE '/%{id}%' AND char_length(page_form) <= 2048),
   player_form text NOT NULL CHECK (player_form ~ '^https://[a-z0-9.-]{3,253}/' AND char_length(player_form) <= 2048),
-  own_network boolean NOT NULL,          -- PRKS may ask this host in a private network
+  own_host    text NOT NULL DEFAULT '' CHECK (own_host IN ('', page_host, 'www.' || page_host)),  -- the one host PRKS may ask in a private network
   enabled     boolean NOT NULL DEFAULT true,
   updated_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (library_id, id),

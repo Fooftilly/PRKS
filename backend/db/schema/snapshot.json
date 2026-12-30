@@ -3752,9 +3752,10 @@
           "type": "text"
         },
         {
-          "name": "own_network",
+          "default": "''::text",
+          "name": "own_host",
           "not_null": true,
-          "type": "boolean"
+          "type": "text"
         },
         {
           "default": "true",
@@ -3770,13 +3771,14 @@
         }
       ],
       "constraints": {
+        "player_sites_check": "CHECK (own_host = ''::text OR own_host = page_host OR own_host = ('www.'::text || page_host))",
         "player_sites_enabled_not_null": "NOT NULL enabled",
         "player_sites_id_check": "CHECK (id ~ '^site-[0-9a-f]{32}$'::text)",
         "player_sites_id_not_null": "NOT NULL id",
         "player_sites_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
         "player_sites_library_id_not_null": "NOT NULL library_id",
         "player_sites_library_id_page_host_page_form_key": "UNIQUE (library_id, page_host, page_form)",
-        "player_sites_own_network_not_null": "NOT NULL own_network",
+        "player_sites_own_host_not_null": "NOT NULL own_host",
         "player_sites_page_form_check": "CHECK (page_form ~~ '/%{id}%'::text AND char_length(page_form) <= 2048)",
         "player_sites_page_form_not_null": "NOT NULL page_form",
         "player_sites_page_host_check": "CHECK (page_host ~ '^[a-z0-9.-]{3,253}$'::text)",

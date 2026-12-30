@@ -70,6 +70,8 @@ class Learned:
     page_form: str
     player_form: str
     player: str
+    #: The host as the Owner wrote it when PRKS may ask it in a private network, else ''.
+    own_host: str = ""
 
     @property
     def player_host(self) -> str:
@@ -246,7 +248,7 @@ def learn(url: str, *, own_network: bool, origin: str) -> Learned:
         # A player that does not answer PRKS can still answer a browser: the test shows it.
         if refused.code != "PLAYER_SITE_UNREACHABLE":
             raise
-    return Learned(host.removeprefix("www."), forms[0], forms[1], player)
+    return Learned(host.removeprefix("www."), forms[0], forms[1], player, private)
 
 
 # --- the frame ---------------------------------------------------------------------------
@@ -282,7 +284,7 @@ def frame_page(player: str) -> FramePage:
 # --- the Library's sites -----------------------------------------------------------------
 
 _LIST_SQL: LiteralString = """
-SELECT id, page_host, page_form, player_form, own_network, enabled FROM prks.player_sites
+SELECT id, page_host, page_form, player_form, own_host, enabled FROM prks.player_sites
 WHERE library_id = %(library_id)s ORDER BY page_host COLLATE "C", page_form COLLATE "C"
 """
 _OFF_SQL: LiteralString = """
@@ -292,7 +294,7 @@ _GET_SQL: LiteralString = """
 SELECT player_form FROM prks.player_sites WHERE library_id = %(library_id)s AND id = %(id)s AND enabled
 """
 _BY_HOST_SQL: LiteralString = """
-SELECT bool_and(own_network) AS own_network FROM prks.player_sites
+SELECT bool_or(own_host = %(host)s) AS own_network FROM prks.player_sites
 WHERE library_id = %(library_id)s AND page_host = %(page_host)s AND enabled HAVING count(*) > 0
 """
 # Serializes additions to one Library, so two at once cannot pass the limit together.
@@ -304,10 +306,10 @@ SELECT count(*) AS n FROM prks.player_sites
 WHERE library_id = %(library_id)s AND NOT (page_host = %(page_host)s AND page_form = %(page_form)s)
 """
 _ADD_SQL: LiteralString = """
-INSERT INTO prks.player_sites (library_id, id, page_host, page_form, player_form, own_network)
-VALUES (%(library_id)s, %(id)s, %(page_host)s, %(page_form)s, %(player_form)s, %(own_network)s)
+INSERT INTO prks.player_sites (library_id, id, page_host, page_form, player_form, own_host)
+VALUES (%(library_id)s, %(id)s, %(page_host)s, %(page_form)s, %(player_form)s, %(own_host)s)
 ON CONFLICT (library_id, page_host, page_form)
-DO UPDATE SET player_form = excluded.player_form, own_network = excluded.own_network, enabled = true, updated_at = now()
+DO UPDATE SET player_form = excluded.player_form, own_host = excluded.own_host, enabled = true, updated_at = now()
 RETURNING id
 """
 _ENABLE_SQL: LiteralString = """
@@ -334,7 +336,7 @@ def listed(db: Database, ctx: RequestContext) -> dict[str, object]:
             "player_host": str(urlsplit(str(row["player_form"])).hostname),
             "page_forms": list(_PEERTUBE_FORMS) if _is_peertube(str(row["player_form"])) else [str(row["page_form"])],
             "peertube": _is_peertube(str(row["player_form"])),
-            "own_network": bool(row["own_network"]), "enabled": bool(row["enabled"]),
+            "own_network": bool(row["own_host"]), "enabled": bool(row["enabled"]),
         } for row in scope.execute(_LIST_SQL).fetchall()]}
     return library_query(db, ctx, read)
 
@@ -344,10 +346,10 @@ def _changed(ctx: RequestContext, reason: str, target: str) -> None:
                            library=ctx.library_id)
 
 
-def added(db: Database, ctx: RequestContext, site: Learned, *, own_network: bool) -> str:
+def added(db: Database, ctx: RequestContext, site: Learned) -> str:
     """Allow a site; its id. The same site again is the same row."""
     row = {"page_host": site.page_host, "page_form": site.page_form, "player_form": site.player_form,
-           "own_network": own_network, "id": "site-" + uuid.uuid4().hex}
+           "own_host": site.own_host, "id": "site-" + uuid.uuid4().hex}
 
     def add(scope: LibraryScope) -> str:
         scope.execute(_LOCK_SQL)
@@ -403,7 +405,7 @@ def details(db: Database, ctx: RequestContext, url: str) -> Optional[VideoDetail
     except ValueError:
         raise SiteRefused("VIDEO_URL_INVALID") from None
     row = library_query(db, ctx, lambda scope: scope.execute(
-        _BY_HOST_SQL, {"page_host": host.removeprefix("www.")}).fetchone())
+        _BY_HOST_SQL, {"page_host": host.removeprefix("www."), "host": host}).fetchone())
     if row is None:
         raise SiteRefused("VIDEO_URL_INVALID")
     own_network = host if row["own_network"] else ""

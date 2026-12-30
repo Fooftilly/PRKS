@@ -86,12 +86,11 @@ def add(req: Request) -> Response:
     sent, refusal = typed_body(req, PlayerSiteAddRequest)
     if refusal is not None:
         return refusal
-    own_network = sent.get("own_network", False)
     try:
-        site = player_sites.learn(sent["url"], own_network=own_network, origin=_origin(req))
+        site = player_sites.learn(sent["url"], own_network=sent.get("own_network", False), origin=_origin(req))
         if site.player_host != sent["player_host"]:
             return _refused(req, "PLAYER_SITE_CHANGED")
-        player_sites.added(*req.actor, site, own_network=own_network)
+        player_sites.added(*req.actor, site)
     except player_sites.SiteRefused as refused:
         return _refused(req, refused.code)
     return list_sites(req)

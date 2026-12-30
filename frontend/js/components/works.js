@@ -2840,6 +2840,17 @@ function prksWorkNotesStartCollapsed(workId, kind) {
 }
 window.prksWorkNotesStartCollapsed = prksWorkNotesStartCollapsed;
 
+/** The file turned out to be a video after its page was built. */
+window.prksWorkNotesStartAsVideo = function (el, workId) {
+    const ctx = window.prksContextFromElement(el);
+    const ws = el.querySelector('.work-workspace');
+    if (!ctx || !ws) return;
+    ws.classList.toggle('work-workspace--notes-collapsed', prksWorkNotesStartCollapsed(workId, 'video'));
+    prksReapplyWorkNotesSplitLayout(ctx);
+    ctx.getResource('workNotesCollapseSync')?.();
+    prksSyncMobileToggleButtons();
+};
+
 function prksFocusedWorkWorkspace() {
     const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     return ctx && typeof ctx.query === 'function' ? ctx.query('.work-workspace[data-work-id]') : null;

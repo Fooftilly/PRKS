@@ -5,7 +5,7 @@ import os
 import unittest
 
 from tests.e2e.fixtures import MINIMAL_PDF, seed_playlists_library
-from tests.e2e.harness import AppServer, choose_video, describe_videos, open_app_page, require_chromium
+from tests.e2e.harness import AppServer, choose_video, describe_videos, open_app_page, require_chromium, wait_for_async
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -355,7 +355,7 @@ class PlayerSiteTests(unittest.TestCase):
         store = library_for(self.server)
         site = player_sites.Learned("tube.example.org", "/w/{id}", "https://tube.example.org/videos/embed/{id}",
                                     "https://tube.example.org/videos/embed/kLm4NoPqRsTuVwXy")
-        store.run(player_sites.added, site, own_network=False)
+        store.run(player_sites.added, site)
         return store.run(player_sites.listed)
 
     def _settings(self):
@@ -409,6 +409,20 @@ class PlayerSiteTests(unittest.TestCase):
         expect(page.locator(".work-video-pane iframe")).to_have_count(0)
         expect(page.get_by_role("link", name="Open the web page")).to_have_attribute("href", _TUBE)
         self.assertEqual(page.evaluate("() => prksFocusedEntity('work').doc_type"), "online")
+
+    def test_notes_stand_open_beside_such_a_video_on_a_phone(self):
+        self._allow()
+        self._add_entry()
+        self.page.get_by_role("button", name="Play from tube.example.org").wait_for()
+        work = self.page.evaluate("() => prksFocusedEntity('work').id")
+        wait_for_async(self.page, "async () => !(await prksSync.store.listOperations()).length")
+        phone = _BROWSER.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+        self.addCleanup(phone.close)
+        page = phone.new_page()
+        page.goto(f"{self.server.origin}/#/works/{work}")
+        page.get_by_role("button", name="Play from tube.example.org").wait_for()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed)").wait_for()
+        self.assertEqual(page.locator('[data-prks-role="work-notes-collapse-btn"]').get_attribute("aria-expanded"), "true")
 
     def test_a_reader_sees_which_sites_play_and_changes_nothing(self):
         from playwright.sync_api import expect

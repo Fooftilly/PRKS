@@ -9,7 +9,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { VIDEO_PROVIDERS, videoPlayerHost, videoSiteName } from '../../domain/video-sites'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
-import { playerSites, readPlayerSites, takePlayerSites } from '../player-sites/sites'
+import { playerSites, readChangedPlayerSites, readPlayerSites, takePlayerSites } from '../player-sites/sites'
 import { allowEveryPlayer, everyPlayerAllowed } from '../work/allowed-players'
 import { VIDEO_IFRAME_ALLOW, VIDEO_IFRAME_REFERRER_POLICY } from '../work/video-embed'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
@@ -81,7 +81,7 @@ async function change(id: string, send: () => Promise<PlayerSites | void>): Prom
   try {
     const next = await send()
     if (next) takePlayerSites(next)
-    else await readPlayerSites()
+    else await readChangedPlayerSites()
     return true
   } catch (caught) {
     failure.value = reason(caught)
@@ -167,11 +167,14 @@ async function allow(): Promise<void> {
   if (!site) return
   const url = address.value.trim()
   const done = await change('add', () => allowPlayerSite(/^[a-z]+:/i.test(url) ? url : `https://${url}`, ownNetwork.value, site.player_host))
+  // The form is for another address by now, or Settings is closed. The list has the site all the same.
+  const here = checked.value === site
   if (!done) {
-    refusal.value = failure.value
+    if (here) refusal.value = failure.value
     failure.value = NO_TEXT
     return
   }
+  if (!here) return
   address.value = ''
   typed()
   status.value = () => t('settings.players.allowed', { host: site.host })

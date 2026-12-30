@@ -1,5 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readPlayerSites } from '../player-sites/sites'
 import { allowEveryPlayer, everyPlayerAllowed } from '../work/allowed-players'
 import { activateSettingsCategory, resetSettingsNavigationForTests } from './navigation'
 import SettingsPlayers from './SettingsPlayers.vue'
@@ -78,6 +79,46 @@ describe('Settings, Players', () => {
     expect(sites.added).toHaveLength(1)
     confirm.mockResolvedValue(true)
     await remove()
+    await flushPromises()
+    expect(panel.find('[data-prks-player-site="site-1"]').exists()).toBe(false)
+  })
+
+  it('leaves a form that changed while a site was being allowed', async () => {
+    const panel = await open()
+    await check(panel)
+    const answer = globalThis.fetch
+    let go = () => {}
+    const gate = new Promise<void>((resolve) => { go = resolve })
+    vi.stubGlobal('fetch', async (...asked: Parameters<typeof fetch>) => { await gate; return answer(...asked) })
+    await panel.get('[data-prks-player-allow]').trigger('click')
+    const field = panel.get<HTMLInputElement>('#prks-player-address')
+    await field.setValue('https://other.example/w/1')
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    go()
+    await flushPromises()
+    expect(field.element.value).toBe('https://other.example/w/1')
+    expect(document.activeElement).toBe(document.body)
+    expect(panel.find('[data-prks-player-site="site-1"]').exists()).toBe(true)
+  })
+
+  it('does not bring a removed site back from an older read', async () => {
+    sites = { off: [], added: [TUBE] }
+    const panel = await open()
+    const answer = globalThis.fetch
+    const old = new Response(JSON.stringify(sites))
+    let go = () => {}
+    const gate = new Promise<void>((resolve) => { go = resolve })
+    let first = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (first && (init?.method ?? 'GET') === 'GET') { first = false; await gate; return old }
+      return answer(url, init)
+    })
+    void readPlayerSites()
+    await flushPromises()
+    vi.stubGlobal('prksConfirmDestructive', async () => true)
+    await panel.get('[data-prks-player-site="site-1"] .prks-btn').trigger('click')
+    await flushPromises()
+    go()
     await flushPromises()
     expect(panel.find('[data-prks-player-site="site-1"]').exists()).toBe(false)
   })

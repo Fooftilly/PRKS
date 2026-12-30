@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 from unittest import mock
 
@@ -14,6 +15,7 @@ from tests.pg.server_api_fixtures import ServerApiTestCase
 
 HOST = "tube.example.org"
 TUBE = Learned(HOST, "/w/{id}", f"https://{HOST}/videos/embed/{{id}}", f"https://{HOST}/videos/embed/abc")
+OWN = replace(TUBE, own_host=HOST)
 PAGE = f"https://{HOST}/w/abc"
 
 
@@ -36,7 +38,7 @@ class PlayerSiteRouteTests(ServerApiTestCase):
         self.assertEqual(first["added"], [{
             "id": first["added"][0]["id"], "host": HOST, "player_host": HOST, "peertube": True, "own_network": False,
             "page_forms": ["/w/{id}", "/videos/watch/{id}"], "enabled": True}])
-        again = self.allow(own_network=True)
+        again = self.allow(OWN, own_network=True)
         self.assertEqual([(site["id"], site["own_network"]) for site in again["added"]], [(first["added"][0]["id"], True)])
         self.assertEqual(self.ok(self.get("/api/player-sites")), again)
 
@@ -141,10 +143,14 @@ class PlayerSiteRouteTests(ServerApiTestCase):
             refused = self.send("POST", "/api/works/video-details", {"url": PAGE})
             self.assertEqual((refused.status, refused.body["code"]), (400, "VIDEO_URL_INVALID"))
             asked.assert_not_called()
-            site = self.allow(own_network=True)["added"][0]["id"]
+            site = self.allow(OWN, own_network=True)["added"][0]["id"]
             answer = self.ok(self.send("POST", "/api/works/video-details", {"url": PAGE}))
             self.assertEqual((answer["title"], answer["author"], answer["seconds"]), ("Clocks", "Ada", 61))
             self.assertEqual({call.kwargs["own_network"] for call in asked.call_args_list}, {HOST})
+            # The Owner's word was for this host, and another spelling can be another server.
+            asked.reset_mock()
+            self.ok(self.send("POST", "/api/works/video-details", {"url": PAGE.replace("//", "//www.")}))
+            self.assertEqual({call.kwargs["own_network"] for call in asked.call_args_list}, {""})
             self.ok(self.send("PATCH", f"/api/player-sites/{site}", {"enabled": False}))
             asked.reset_mock()
             self.refused(self.send("POST", "/api/works/video-details", {"url": PAGE}), 400)

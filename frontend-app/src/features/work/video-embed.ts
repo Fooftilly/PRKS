@@ -95,6 +95,10 @@ export function addedPlayer(address: string, sites: PlayerSites | null): WorkPla
   return { site: site.id, name: site.host, host: site.host, key: `${site.id} ${video}`, src: (autoplay) => siteFrame(found, autoplay) }
 }
 
+/** A file without a PDF plays when its address is a video of a site that the Owner added. */
+export const playerOfPage = (kind: string, webPage: string, sites: PlayerSites | null): WorkPlayer | null =>
+  kind === 'empty' && webPage ? addedPlayer(webPage, sites) : null
+
 /** The video to play; else an external http(s) link, or nothing. */
 export function resolveWorkVideoEmbed(source: WorkVideoSource, sites: PlayerSites | null = null): WorkVideoPresentation {
   const video = videoOf(source)
