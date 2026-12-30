@@ -102,6 +102,16 @@ export function resetImportedStylesForTests(): void {
   importedGeneration += 1
 }
 
+/** An imported style is used only once the Library's list says it exists. */
+export async function readStyleOf(workStyle: string): Promise<void> {
+  if (!isImportedStyleId(workStyle) && !isImportedStyleId(libraryCitationStyle())) return
+  try {
+    await loadImportedStyles()
+  } catch {
+    /* Cited in a style PRKS ships until the list can be read. */
+  }
+}
+
 /** A style a citation can use now: shipped, or imported and still listed. */
 export function isCitationStyle(id: unknown): id is string {
   return isShippedStyle(id) || (isImportedStyleId(id) && importedStyles.value.some((style) => style.id === id))

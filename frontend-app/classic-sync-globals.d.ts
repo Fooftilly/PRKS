@@ -26,6 +26,7 @@ declare var prksSharedResponseStart: ((response: unknown) => unknown) | undefine
 declare var prksIsRecentIndexShape: ((value: unknown) => value is PrksRow[]) | undefined
 declare var prksMergeCreatedPerson: ((rows: unknown, ack: PrksPersonAck) => PrksRow[] | null) | undefined
 declare var prksIsPeopleIndexShape: ((value: unknown) => value is PrksRow[]) | undefined
+declare var prksWithPersonField: (person: PrksRow, field: string, value: string) => PrksRow
 declare var prksIsPersonShape: ((value: unknown, personId: string) => boolean) | undefined
 declare var prksPersonFieldRevisions: ((person: unknown) => Record<string, number> | null) | undefined
 declare var prksApplyPlaylistOrder: ((items: unknown, workIds: readonly unknown[]) => PrksRow[]) | undefined
@@ -82,6 +83,7 @@ declare var prksCanonicalArgumentFieldValue: ((field: string, value: string) => 
 declare var prksCanonicalPlaylistFieldValue: ((field: string, value: string) => string) | undefined
 declare var prksCanonicalPersonGroupFieldValue: ((field: string, value: string) => string) | undefined
 declare var prksIsSupportedFolderField: ((field: unknown) => field is string) | undefined
+declare var PRKS_FOLDER_SUMMARY_FIELDS: readonly string[] | undefined
 declare var prksIsSupportedPositionField: ((field: unknown) => field is string) | undefined
 declare var prksIsSupportedArgumentField: ((field: unknown) => field is string) | undefined
 declare var prksIsSupportedConceptField: ((field: unknown) => field is string) | undefined

@@ -82,6 +82,8 @@ export interface PersonDetail {
   readonly aliases: readonly string[]
   readonly about: string
   readonly imageUrl: string
+  /** The version of the portrait PRKS holds; empty for none. Without `imageUrl` it is the user's own picture. */
+  readonly portrait: string
   readonly links: readonly { label: LiveText; href: string }[]
   readonly otherLinks: string
   readonly groups: readonly PersonGroupChip[]

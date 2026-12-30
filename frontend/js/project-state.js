@@ -65,7 +65,7 @@
         const at = stamp(op);
         return {
             id: op.entity_id, title: text(p.title), purpose: text(p.purpose), description: text(p.description),
-            scope: text(p.scope), state: text(p.state) || 'active', revision: 0,
+            scope: text(p.scope), state: text(p.state) || 'active', color: '', symbol: '', revision: 0,
             created_at: at, updated_at: at, questions: [], links: [],
         };
     }
@@ -300,6 +300,7 @@
         const questions = detail.questions.filter(q => q.kind === 'question');
         return {
             id: detail.id, title: detail.title, purpose: detail.purpose, state: detail.state,
+            color: detail.color, symbol: detail.symbol,
             revision: detail.revision, question_count: questions.length,
             open_question_count: questions.filter(q => q.state === 'open' || q.state === 'partly_answered').length,
             open_problem_count: detail.questions.length - questions.length,
@@ -318,7 +319,7 @@
     /* The edited fields a list row shows. */
     function summaryFields(fields) {
         const out = {};
-        ['title', 'purpose', 'state'].forEach(function (name) {
+        ['title', 'purpose', 'state', 'color', 'symbol'].forEach(function (name) {
             if (fields && typeof fields[name] === 'string') out[name] = fields[name];
         });
         return out;
@@ -566,6 +567,7 @@
                  * the deletion. The answer names the question only. */
                 return record ? unproven() : keep;
             case 'DELETE_PROJECT_LINK':
+                if (answer.link_kept === true) return { action: DROP, value: held, before: null };
                 return record ? write() : keep;
             case 'MOVE_PROJECT_LINK':
                 if (!record || isNewer(record, answer)) return keep;

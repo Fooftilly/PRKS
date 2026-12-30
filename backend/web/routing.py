@@ -60,6 +60,8 @@ class Cost(enum.Enum):
     FETCH = "fetch"
     LOOKUP = "lookup"
     """An outbound fetch that a person waits for: background image fetches never hold its places."""
+    PICTURE = "picture"
+    """A picture that a person pastes: each holds megabytes, and many pixels while it is written again."""
 
 
 class Outcome(enum.Enum):

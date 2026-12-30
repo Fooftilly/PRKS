@@ -77,7 +77,7 @@ loadFrontendFunctions('js/api.js',
         'prksFolderSaveMessage', 'prksFileWorkInFolder', 'createFolder', 'deleteFolderCanonical',
         'prksConceptSaveMessage', 'prksConceptBaseUnavailable', 'updateConcept', 'putConceptAliases']);
 loadFrontendFunctions('js/components/playlists.js',
-    ['prksPlaylistSaveMessage', 'prksPlaylistBaseUnavailable', 'prksSetWorkPlaylist', 'createPlaylist',
+    ['prksPlaylistSaveMessage', 'prksPlaylistBaseUnavailable', 'prksSetWorkPlaylist', 'prksMoveWorkToPlaylist', 'createPlaylist',
         'deletePlaylistCanonical']);
 
 const WORK = 'W-1';
@@ -841,7 +841,7 @@ async function read(device, part) {
         await cache.putEntity('folder-tag-options', FOLDER, options('folder', 'folder_id', FOLDER));
         await cache.putEntity('folder-state', FOLDER, { folder_id: FOLDER, fields: {
             title: { revision: field('title').revision }, description: { revision: field('description').revision },
-            private_notes: { revision: 0 }, parent_id: { revision: 0 } } });
+            private_notes: { revision: 0 }, parent_id: { revision: 0 }, color: { revision: 0 }, symbol: { revision: 0 } } });
         await cache.putEntity('playlist-state', PLAYLIST, { playlist_id: PLAYLIST, fields: {
             title: { revision: server.playlist.get('title').revision },
             description: { revision: server.playlist.get('description').revision },
@@ -849,7 +849,8 @@ async function read(device, part) {
         /* The revisions of the Folders and Playlists this device created and the server holds. */
         for (const id of device.createdFolders.filter(created => server.folders.has(created))) {
             await cache.putEntity('folder-state', id, { folder_id: id, fields: { title: { revision: 0 },
-                description: { revision: 0 }, private_notes: { revision: 0 }, parent_id: { revision: 0 } } });
+                description: { revision: 0 }, private_notes: { revision: 0 }, parent_id: { revision: 0 },
+                color: { revision: 0 }, symbol: { revision: 0 } } });
         }
         for (const id of device.createdPlaylists.filter(created => server.orders.has(created))) {
             await cache.putEntity('playlist-state', id, { playlist_id: id, fields: { title: { revision: 0 },

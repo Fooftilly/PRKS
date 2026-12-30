@@ -89,6 +89,11 @@
   "workPreview": {
     "page": "PDF page {{page}}",
     "open": "Open file",
-    "failed": "The preview could not load."
+    "failed": "The preview could not load.",
+    "picture": "Picture",
+    "full": "Full size",
+    "fit": "Fit to width",
+    "enlarge": "Show the picture large",
+    "enlargeNamed": "Show the picture “{{name}}” large"
   }
 }

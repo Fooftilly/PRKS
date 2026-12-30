@@ -45,6 +45,7 @@ import {
     subjectFor,
     subjectOf,
     subtypeName,
+    subtypeCode,
     toDraft,
     toPatch,
     toPrks,
@@ -52,6 +53,8 @@ import {
     type EngineRecord,
     type Written,
 } from './annotation-model';
+import { layLines, type TextRow } from './comment-lines';
+import { drawCommentLines, firstLine, placesOf, takesComment, type Commented } from './comment-places';
 import { HighlightMeanings } from './markup';
 import { PrksTextToken } from './text-plugin';
 import { SelectionClipboard } from './selection-clipboard';
@@ -106,6 +109,8 @@ function isNarrowViewer(inside: Element | null) {
  * fields the engine record has no place for (`custom`) and values it spells
  * otherwise read back as written.
  */
+const NO_ROWS: readonly TextRow[] = [];
+
 function ApiBinder({
     controller,
     ids,
@@ -175,6 +180,7 @@ function ApiBinder({
     };
     const find = (id: string) => records().find((record) => remember(record) === id) || null;
     const pageIndexOf = (record: Record_) => documents.getPageIndex(record.page);
+    const annotationOf = (record: Record_) => normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(remember(record)), idOf));
     meanings.meaningOf = (record) => meaningOf(toPrks(record, 0, written.get(remember(record as Record_)), idOf));
     const expectEcho = (id: string) => echoes.set(id, (echoes.get(id) || 0) + 1);
     const takeEcho = (id: string) => {
@@ -361,6 +367,101 @@ function ApiBinder({
         };
     }, [controller, stage, annotation, documents, sync, fit]);
 
+    // A stored annotation changes no text, so a page is read once. The lines start again with each comment box.
+    const pageRows = useRef({ id: null as string | null, rows: new Map<number, readonly TextRow[]>() });
+    const showRows = useRef(() => {});
+    useEffect(() => controller.bindCommentPlaces((tell) => {
+        let listed: Commented<Record_['page']>[] = [];
+        let queued = false;
+        let ended = false;
+        const { id, rows } = pageRows.current;
+        const file = documents.getActiveId();
+        if (id !== file) {
+            pageRows.current.id = file;
+            rows.clear();
+        }
+        const readRows = (page: Record_['page']) => {
+            const index = documents.getPageIndex(page);
+            const known = rows.get(index);
+            if (known) return known;
+            rows.set(index, NO_ROWS);
+            text.readRows(index).then((read) => {
+                rows.set(index, read);
+                if (read.length) showRows.current();
+            }, () => rows.delete(index));
+            return NO_ROWS;
+        };
+        const toViewport = (page: Record_['page'], rect: { x: number; y: number; width: number; height: number }) =>
+            stage.pageRectToViewport(page, rect);
+        /** On a page that is turned the rows stand upright, and no line can follow them. */
+        const isUpright = (page: Record_['page']) => {
+            const wide = toViewport(page, { x: 0, y: 0, width: 2, height: 1 });
+            return !!wide && wide.width > wide.height;
+        };
+        /** A line crosses the page beside its own in a spread. */
+        const rowsInView = () => {
+            const near = new Set(listed.filter(({ page }) => stage.isPageVisible(page))
+                .flatMap(({ page }) => [-1, 0, 1].map((step) => documents.getPageIndex(page) + step)));
+            return [...near].flatMap((index) => {
+                const page = index < 0 ? null : documents.getPage(index)?.ref;
+                if (!page || !stage.isPageVisible(page) || !isUpright(page)) return [];
+                return readRows(page).flatMap(({ left, top, right, bottom }) => {
+                    const at = toViewport(page, { x: left, y: top, width: right - left, height: bottom - top });
+                    return at ? [{ left: at.x, top: at.y, right: at.x + at.width, bottom: at.y + at.height }] : [];
+                });
+            });
+        };
+        const show = () => {
+            const selected = selectedRecord();
+            const next = {
+                places: layLines(placesOf(listed, controller.writtenComment, {
+                    isVisible: (page) => stage.isPageVisible(page),
+                    toViewport,
+                }), rowsInView()),
+                selectedId: selected ? remember(selected) : '',
+                currentPage: stage.getCurrentPageIndex() + 1,
+            };
+            const lines = controller.host?.querySelector<SVGSVGElement>('.prks-pdf-comment-lines');
+            if (lines) drawCommentLines(lines, next);
+            tell(next);
+        };
+        const list = () => {
+            listed = records()
+                .filter((record) => takesComment(subtypeCode(record.subtype)))
+                .map((record) => ({ page: record.page, line: firstLine(record), rect: record.rect, annotation: annotationOf(record) }));
+            show();
+        };
+        // Loading a file changes many annotations in one turn.
+        const listSoon = () => {
+            if (queued) return;
+            queued = true;
+            queueMicrotask(() => {
+                queued = false;
+                if (!ended) list();
+            });
+        };
+        const stops = [
+            stage.onCameraChanged(show),
+            stage.onViewportChanged(show),
+            stage.onSettingsChanged(show),
+            annotation.onCreated(listSoon),
+            annotation.onUpdated(listSoon),
+            annotation.onDeleted(listSoon),
+            annotation.onResynced(listSoon),
+            annotation.onSelectionChanged(show),
+            controller.onAnnotation(listSoon),
+        ];
+        showRows.current = () => {
+            if (!ended) show();
+        };
+        list();
+        return () => {
+            ended = true;
+            stops.forEach((stop) => stop());
+            controller.host?.querySelector('.prks-pdf-comment-lines')?.replaceChildren();
+        };
+    }), [controller, stage, annotation, documents, text, annotationStatus]);
+
     useEffect(() => fit.attach(stage, initialZoom, initialSpread), [fit, stage]);
 
     useEffect(() => {
@@ -500,7 +601,16 @@ function ApiBinder({
                 },
                 setSpread: (spread) => fit.setSpread(spread),
                 goToPage: (pageNumber, options) => {
-                    const go = () => stage.goToPage(pageNumber - 1, { behavior: 'instant' });
+                    const [x0, y0, x1, y1] = options?.rect ?? [];
+                    const go = () =>
+                        y1 === undefined
+                            ? stage.goToPage(pageNumber - 1, { behavior: 'instant' })
+                            : stage.reveal(pageNumber - 1, {
+                                  behavior: 'instant',
+                                  rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+                                  zoom: 'keep',
+                                  align: { x: 0.5, y: 0.22 },
+                              });
                     if (options?.jump) places.jump(go);
                     else go();
                 },
@@ -522,14 +632,10 @@ function ApiBinder({
                 redo: () => {
                     if (controller.allowsUserAnnotationMutation()) void history.redo();
                 },
-                getAnnotations: () =>
-                    records().map((record) => {
-                        const id = remember(record);
-                        return normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf));
-                    }),
+                getAnnotations: () => records().map(annotationOf),
                 getAnnotation: (id) => {
                     const record = find(id);
-                    return record ? normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf)) : null;
+                    return record ? annotationOf(record) : null;
                 },
                 canLoadAnnotation: (object) => toDraft(object) !== null,
                 jumpToAnnotation: (id, pageIndex) => {
@@ -578,6 +684,7 @@ function ApiBinder({
                     annotation.selection.clear();
                     settleSelection(null);
                 },
+                scrollBy: (dx, dy) => stage.panBy(-dx, -dy),
                 saveCopy: async () => {
                     const bytes = await savedBytes();
                     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
@@ -647,28 +754,28 @@ function Overlay({
 }) {
     return (
         <>
-            {mode === 'work' ? (
-                <>
-                    <SelectionMenu>
-                        <SelectionActions
-                            controller={controller}
-                            meanings={meanings}
-                            onPassageCaptureRequest={options.onPassageCaptureRequest}
-                            passageCaptureLabel={options.passageCaptureLabel}
-                            passageCaptureBusyLabel={options.passageCaptureBusyLabel}
-                            onPassageProjectRequest={options.onPassageProjectRequest}
-                            passageProjectLabel={options.passageProjectLabel}
-                            labels={options.toolbarLabels}
-                        />
-                    </SelectionMenu>
-                    <AnnotationMenu>
-                        <AnnotationActions onDeleteRequest={options.onAnnotationDeleteRequest} />
-                    </AnnotationMenu>
-                </>
-            ) : options.selectionUses?.length ? (
-                <SelectionMenu>
+            <svg className="prks-pdf-comment-lines" aria-hidden="true" />
+            <SelectionMenu>
+                {options.selectionUses?.length ? (
                     <SelectionUses uses={options.selectionUses} controller={controller} />
-                </SelectionMenu>
+                ) : (
+                    <SelectionActions
+                        controller={controller}
+                        editing={mode === 'work'}
+                        meanings={meanings}
+                        onPassageCaptureRequest={options.onPassageCaptureRequest}
+                        passageCaptureLabel={options.passageCaptureLabel}
+                        passageCaptureBusyLabel={options.passageCaptureBusyLabel}
+                        onPassageProjectRequest={options.onPassageProjectRequest}
+                        passageProjectLabel={options.passageProjectLabel}
+                        labels={options.toolbarLabels}
+                    />
+                )}
+            </SelectionMenu>
+            {mode === 'work' ? (
+                <AnnotationMenu>
+                    <AnnotationActions onDeleteRequest={options.onAnnotationDeleteRequest} />
+                </AnnotationMenu>
             ) : null}
             <SelectionHandles />
             <PassageRegionCover />

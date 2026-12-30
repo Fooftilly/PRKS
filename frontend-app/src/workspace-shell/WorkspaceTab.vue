@@ -113,7 +113,7 @@ const statusLabel = computed(() => {
       @click="activate"
       @keydown="onKeydown"
     >
-      <WorkspaceIcon class="prks-workspace-tab__icon" :name="tab.icon || 'file-text'" svg-class="prks-workspace-tab__icon-svg" />
+      <WorkspaceIcon class="prks-workspace-tab__icon" :name="tab.icon || 'file-text'" :data-prks-color="tab.color" svg-class="prks-workspace-tab__icon-svg" />
       <span class="prks-workspace-tab__title">{{ tab.title }}</span>
       <span v-if="statusLabel" class="prks-sr-only prks-workspace-tab__status-text">, {{ statusLabel }}</span>
     </button>

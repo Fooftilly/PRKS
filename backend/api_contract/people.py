@@ -91,8 +91,17 @@ class PersonProfile(BaseModel):
     links_other: Optional[str]
     birth_date: Optional[str]
     death_date: Optional[str]
+    portrait: Optional[str] = Field(
+        description="The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty "
+                    "`image_url` it is an uploaded picture.")
     created_at: str
     updated_at: str
+
+
+class PersonPortraitStored(PersonProfile):
+    """The profile after a change of the portrait."""
+
+    image_url_revision: int = Field(description="The revision to name in the next change.")
 
 
 class GroupChip(BaseModel):
@@ -236,6 +245,8 @@ class PersonMergePreview(BaseModel):
     groups: MergeGroups
     aliases: MergeAliases
     fields: MergeFields
+    portrait: Literal["none", "moved", "dropped"] = Field(
+        description="An uploaded portrait: the kept Person takes it (`moved`), or keeps its own (`dropped`).")
     drafts: int = Field(description="Processing drafts that credit this Person.")
 
 

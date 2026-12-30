@@ -154,13 +154,15 @@ def _limited(scope: LibraryScope, q: str, limits: list[Clause], filters: Filters
     allowed = bangs.work_ids(scope, limits)
     if q:
         return [row for row in _found(scope, q, "", filters, any_mode, allowed) if row["id"] in allowed]
-    ids = _allowed(scope, filters)
-    return summaries(scope, queries.by_recency(scope, sorted(allowed if ids is None else allowed & ids)))
+    filtered = _allowed(scope, filters)
+    if filtered is not None:
+        allowed &= filtered
+    return summaries(scope, queries.by_recency(scope, sorted(allowed)))
 
 
 def _found(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bool,
-           limited: Optional[set[str]] = None) -> List[dict]:
-    """The Works of a search. The PDF matches are cut to a number after ``limited`` and the filters, not before."""
+           among: Optional[set[str]] = None) -> List[dict]:
+    """The Works of a search. The PDF matches are cut to a number after ``among`` and the filters, not before."""
     from backend.domain.search import text
 
     if not (tag or any_mode):
@@ -169,12 +171,17 @@ def _found(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bo
     if tag:
         return [row for row in tagged_rows(scope, tag) if allowed is None or row.get("id") in allowed]
     rows = any_rows(scope, (q or filters.author or filters.publisher or "").strip())
+    paper = _allowed(scope, Filters(copy_kind=filters.copy_kind, copy_place=filters.copy_place))
+    if paper is not None:
+        rows = [row for row in rows if row["id"] in paper]
     if not q.strip():
         return rows
+    if among is not None:
+        allowed = among if allowed is None else allowed & among
     existing = {str(row["id"]) for row in rows}
-    text_ids = text.pdf_text_work_ids(scope, q, PDF_TEXT_LIMIT if allowed is None and limited is None else None)
-    extra = [wid for wid in text_ids if wid not in existing and all(ids is None or wid in ids for ids in (allowed, limited))]
-    in_text = summaries(scope, extra[:PDF_TEXT_LIMIT])
+    extra = [wid for wid in text.pdf_text_work_ids(scope, q, None if allowed is not None else PDF_TEXT_LIMIT)
+             if wid not in existing and (allowed is None or wid in allowed)][:PDF_TEXT_LIMIT]
+    in_text = summaries(scope, extra)
     return rows + [{**row, "matches": [{"field": "pdf", "text": None, "alias": None}]} for row in in_text]
 
 
@@ -184,7 +191,8 @@ def search(db: Database, ctx: RequestContext, *, q: str = "", tag: str = "", fil
 
     ``tag`` selects the Tag filter, narrowed by ``filters``. Otherwise
     ``any_mode`` ORs one term (``q``, else the author, else the publisher)
-    across the keyword, author, publisher and place matches, and adds the
+    across the keyword, author, publisher and place matches, only on paper
+    where the filters say so, and adds the
     Works whose PDF text matches ``q`` (after the filters); without it, ``q``
     is the keyword search ANDed with the filters.
     Each row's ``matches`` names the fields that hold a word of ``q``, besides

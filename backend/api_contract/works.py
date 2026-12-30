@@ -113,9 +113,9 @@ class WorkSummary(_WorkCard):
 class SearchMatch(BaseModel):
     """A field that holds a word of the query."""
 
-    field: Literal["journal", "tag", "subtitle", "publisher", "location", "year", "doi", "isbn", "abstract", "notes",
-                   "pdf", "copy_place"]
-    text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``notes`` and ``pdf``.")
+    field: Literal["journal", "tag", "subtitle", "publisher", "location", "year", "doi", "isbn", "abstract", "summary",
+                   "notes", "pdf", "copy_place"]
+    text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``summary``, ``notes`` and ``pdf``.")
     alias: Optional[str] = Field(description="The aliases that hold a word, for a ``tag`` whose name does not hold it.")
 
 
@@ -155,6 +155,7 @@ class WorkRole(BaseModel):
     link_stanford_encyclopedia: Optional[str]
     link_iep: Optional[str]
     links_other: Optional[str]
+    portrait: Optional[str] = Field(description="The version of the portrait PRKS holds; null for none.")
     created_at: str
     updated_at: str
     role_type: str
@@ -196,6 +197,7 @@ class WorkByteLimitedRevisions(BaseModel):
 
     abstract: int
     author_text: int
+    my_summary: int
     source_url: int
     title: int
 
@@ -209,6 +211,7 @@ class WorkDetail(BaseModel):
     title: str
     status: str
     abstract: Optional[str]
+    my_summary: str = Field(description="The user's own words about the file; empty when none.")
     text_content: str = Field(description="The Research Note (Markdown); empty when none.")
     html_content: str = omittable("The Research Note with its wiki links resolved; left out when empty.")
     private_notes: Optional[str]
@@ -408,6 +411,7 @@ class WorkPatch(BaseModel):
     title: str = omittable()
     status: str = omittable()
     abstract: Optional[str] = omittable()
+    my_summary: Optional[str] = omittable("The user's own words about the file: at most 64 KiB.")
     text_content: str = omittable("The Research Note (Markdown).")
     private_notes: Optional[str] = omittable()
     author_text: Optional[str] = omittable()
@@ -534,7 +538,8 @@ class MergePlace(BaseModel):
     title: str
 
 
-MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "note:research", "note:private"]
+MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "paper", "note:research",
+                          "note:private"]
 
 
 class WorkMergePreviewRequest(BaseModel):
@@ -792,6 +797,22 @@ class MergeSides(BaseModel):
     target: str
 
 
+class MergePaperCopy(BaseModel):
+    model_config = _FORBID
+
+    copy_place: str
+    borrowed_until: str
+
+
+class MergePaper(BaseModel):
+    """The paper copy of each Work; null for a Work that has none."""
+
+    model_config = _FORBID
+
+    source: Optional[MergePaperCopy]
+    target: Optional[MergePaperCopy]
+
+
 class WorkMergePreview(BaseModel):
     """What merging the source into the target changes, as the user confirms it."""
 
@@ -811,6 +832,7 @@ class WorkMergePreview(BaseModel):
     notes: dict[Literal["research", "private"], MergeNotes]
     status: MergeSides
     author_text: MergeSides
+    paper: MergePaper
     declined_duplicates: int
     imported_items: int
 

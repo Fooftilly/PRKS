@@ -16,8 +16,12 @@ export interface Formatters {
   time(value: unknown, options?: { seconds?: boolean }): string
   number(value: number, options?: Intl.NumberFormatOptions): string
   relativeTime(value: unknown, now?: number): string
+  /** The calendar day: today, yesterday, a number of days ago, or the date after a week. */
+  relativeDay(value: unknown, now?: number): string
   list(items: readonly string[], type?: 'conjunction' | 'disjunction' | 'unit'): string
   languageName(code: string): string
+  /** The name of a writing system, from its ISO 15924 code: "Cyrl" gives "Cyrillic". */
+  scriptName(code: string): string
 }
 
 /** A Date for a Date, epoch milliseconds or an ISO string; null when it does not name a real instant. */
@@ -88,6 +92,14 @@ export function createFormatters(locale: string): Formatters {
       }
       return ''
     },
+    relativeDay(value, now = Date.now()) {
+      const date = toInstant(value)
+      if (!date) return ''
+      const dayOf = (at: Date) => Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) / (24 * 3600 * 1000)
+      const days = dayOf(date) - dayOf(new Date(now))
+      if (Math.abs(days) > 6) return dateTimeFormat({ dateStyle: 'medium' }).format(date)
+      return cached('rt', () => new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })).format(days, 'day')
+    },
     list(items, type = 'conjunction') {
       return cached(`l:${type}`, () => new Intl.ListFormat(locale, { type })).format(items)
     },
@@ -97,6 +109,9 @@ export function createFormatters(locale: string): Formatters {
       } catch {
         return code
       }
+    },
+    scriptName(code) {
+      return cached('sn', () => new Intl.DisplayNames([locale], { type: 'script' })).of(code) ?? code
     },
   }
 }

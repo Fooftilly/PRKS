@@ -634,6 +634,7 @@ _MERGE_MESSAGES = {
     "MERGE_PLAN_CHANGED": "The Works changed since the preview. Review the merge again.",
     "MERGE_CHOICE_REQUIRED": "Choose what to keep for every difference.",
     "MERGE_NOTE_TOO_LONG": "The joined notes are too long. Keep one of them.",
+    "MERGE_SUMMARY_TOO_LONG": "The two summaries are too long together. Shorten one of them first.",
     "MERGE_LINK_NOTE_TOO_LONG": "A Research Project link would get a note that is too long. Shorten one of the two notes first.",
 }
 
@@ -738,9 +739,10 @@ ROUTES = (
         description="Changes nothing. Needs the right to edit, as an import does.")),
     route("POST", COLLECTION + "/import", import_works, outcome=Outcome.KEYED, contract=Operation(
         "importWorks", "Create the chosen entries of a BibTeX or RIS file as Works", _TAG,
-        {200: ok(ImportResult, "Created and filed in Uncategorized."),
-         400: error("Not an object, an unknown format, no entry chosen, or a chosen entry that failed "
-                    "to parse or is not in the file. Nothing was created."),
+        {200: ok(ImportResult, "Created and filed in one Folder."),
+         400: error("Not an object, an unknown format, no entry chosen, a chosen entry that failed "
+                    "to parse or is not in the file, or a Folder that is gone or whose title is taken "
+                    "(IMPORT_FOLDER). Nothing was created."),
          409: error("A chosen entry matches a Work of this Library or another chosen entry "
                     "(IMPORT_DUPLICATE). Nothing was created.", ImportConflictRefusal),
          413: error("The file is too large or holds too many entries.")},
@@ -815,7 +817,7 @@ ROUTES = (
         "mergeWork", "Merge this Work into another", _TAG,
         {200: ok(WorkMerged, "Merged: the target owns everything this Work owned, and this id reads as the target."),
          400: error("Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join "
-                    "(MERGE_NOTE_TOO_LONG), Research Project link notes too long to join "
+                    "(MERGE_NOTE_TOO_LONG), summaries too long to join (MERGE_SUMMARY_TOO_LONG), Research Project link notes too long to join "
                     "(MERGE_LINK_NOTE_TOO_LONG) or a malformed body.", WorkMergeRefusal),
          404: error("Either Work is not in this Library (ENTITY_NOT_FOUND).", WorkMergeRefusal),
          409: error("Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, "

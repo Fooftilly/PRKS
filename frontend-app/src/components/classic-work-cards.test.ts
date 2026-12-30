@@ -13,7 +13,7 @@ import { resetRouteSurfaceForTests, type RouteSurfaceOwner } from '../route-surf
 /** Every page that lists files, with the page's own Work card script. */
 
 const rows = [{ id: 'W1', title: 'One', status: 'Paused', file_path: '/api/assets/one.pdf' }]
-const search = { mode: 'all' as const, q: 'x', tag: '', author: '', publisher: '' }
+const search = { mode: 'all' as const, q: 'x', tag: '', author: '', publisher: '', copy_kind: '' as const, copy_place: '' }
 const view = { id: 'V1', name: 'View', search, revision: 1, created_at: '', updated_at: '' }
 type Owner = RouteSurfaceOwner & { tabId: string; isCurrent: () => boolean; ui?: undefined }
 const PAGES: Record<string, (target: { owner: Owner; host: HTMLElement }) => void> = {

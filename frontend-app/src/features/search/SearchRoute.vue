@@ -58,7 +58,7 @@ interface Criterion {
   readonly label: string
   readonly value: string
   /** The filter it is, or the free text that stays without it. */
-  readonly field?: SearchCriterion
+  readonly field?: Exclude<SearchCriterion, 'q'>
   readonly q?: string
 }
 

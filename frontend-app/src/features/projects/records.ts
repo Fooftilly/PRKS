@@ -29,6 +29,7 @@ export interface ProjectOperation {
   readonly entity_id: string
   readonly status: string
   readonly sequence?: number
+  readonly attempt_count?: number
   readonly payload?: Readonly<Record<string, unknown>> | null
   readonly server_result?: Readonly<Record<string, unknown>> | null
   readonly local_context?: Readonly<Record<string, unknown>> | null
@@ -56,6 +57,11 @@ export interface ProjectStore {
     link: Record<string, unknown>,
     context: Record<string, unknown>,
   ): Promise<ProjectOperation>
+  /** The links of one choice. All are queued, or none. */
+  createProjectLinks(
+    projectId: string,
+    links: readonly { link: Record<string, unknown>; context: Record<string, unknown> }[],
+  ): Promise<ProjectOperation[]>
   /** The server moves a link only to a Passage that corrects the link's Passage. All are queued, or none. */
   moveProjectLinks(
     moves: readonly { project_id: string; link_id: string; passage_id: string; context: Record<string, unknown> }[],
@@ -75,6 +81,8 @@ export interface ProjectStore {
     projectId: string,
     entityId: string,
     label: string,
+    /** For a link: the server keeps one that has another revision. */
+    base?: number,
   ): Promise<ProjectOperation | null>
   resolveConflict(opId: string, apply: boolean): Promise<unknown>
   /** A server read found no such Project: a creation that waits for its answer records it. */
@@ -335,11 +343,13 @@ export function watchProjects(queryClient: QueryClient = prksQueryClient()): voi
       if (key.length !== 3 || key[0] !== family || key[1] !== kind || typeof key[2] !== 'string') return
       const read = event.query.state.data as ProjectDetail | null | undefined
       const id = key[2]
-      const title = effectiveProjectDetail(read ?? null, id, operations.value)?.title ?? null
+      const project = effectiveProjectDetail(read ?? null, id, operations.value)
+      const title = project?.title ?? null
       const renamed = readTitles.has(id) && readTitles.get(id) !== title
       readTitles.set(id, title)
       // The listeners read through this cache: they run after it settled.
       queueMicrotask(() => {
+        if (project) window.prksWorkspaceLookRecords?.('#/projects/', [project])
         for (const listener of [...titleListeners]) listener(id, title)
         if (renamed) notifyChanged([id])
       })
@@ -680,6 +690,13 @@ async function readQueueNow(): Promise<boolean> {
   return false
 }
 
+/** The changes of one record that the server has not confirmed. Rejects when the queue cannot be read. */
+export async function waitingChanges(recordId: string): Promise<ProjectOperation[]> {
+  const rows = await window.prksProjectOperations?.()
+  if (!rows) throw new ProjectUnavailable()
+  return rows.filter((op) => op.entity_id === recordId && op.status !== 'acknowledged')
+}
+
 /** The Project as this device knows it, with its waiting changes: null when it has not read it. */
 function knownProject(
   projectId: string,
@@ -802,7 +819,9 @@ export async function readProjectTitle(
   signal?: AbortSignal,
   queryClient: QueryClient = prksQueryClient(),
 ): Promise<string | null> {
-  return (await readEffectiveProject(projectId, signal, queryClient))?.title ?? null
+  const project = await readEffectiveProject(projectId, signal, queryClient)
+  if (project) window.prksWorkspaceLookRecords?.('#/projects/', [project])
+  return project?.title ?? null
 }
 
 export function readEffectiveProject(

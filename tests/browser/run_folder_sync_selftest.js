@@ -627,6 +627,9 @@ async function theCanonicalWrappersQueueTheirIntentAndSendNothing() {
     assert.deepEqual(await globalThis.deleteFolderCanonical(empty), { status: "deleted" });
     await globalThis.addWorkToFolder(parent, workB);
     await globalThis.patchWorkFolder(workA, child);
+    globalThis.window.prksValueBeforeChange = async () => ({ before: child });
+    assert.equal(await globalThis.patchWorkFolder(workA, child, undefined, "", true), false, "the file is there already");
+    delete globalThis.window.prksValueBeforeChange;
     assert.deepEqual(await globalThis.addTagToFolder(child, tag), { status: "added" });
     assert.deepEqual(await globalThis.removeTagFromFolder(parent, tag), { status: "removed" });
     await settle();
