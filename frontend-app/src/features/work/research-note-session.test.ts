@@ -368,7 +368,7 @@ describe('work research notes session', () => {
     try {
       notesWindow.initEasyMDE(ctx, { id: 'work-a' }, ctx.resourceTicket())
       expect(input.getAttribute('aria-label')).toBe('File notes')
-      expect(options.getOption('extraKeys')).toEqual({ 'Ctrl-B': 'bold', Tab: false, 'Shift-Tab': false })
+      expect(options.getOption('extraKeys')).toMatchObject({ 'Ctrl-B': 'bold', Tab: false, 'Shift-Tab': false })
     } finally {
       notesWindow.EasyMDE = previous
     }

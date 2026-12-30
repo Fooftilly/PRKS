@@ -320,6 +320,14 @@ describe('Settings surface', () => {
     }
   })
 
+  it('finds the highlight colors', async () => {
+    installMatchMedia(true)
+    const wrapper = mountSurface()
+    await nextTick()
+    await wrapper.get('.prks-settings-search input').setValue('highlight colors')
+    expect(wrapper.get('.prks-settings-results button').text()).toContain('Highlight colors')
+  })
+
   it('focuses the theme chosen while the search result stays open without applying it twice', async () => {
     installMatchMedia(true)
     const commit = vi.fn()

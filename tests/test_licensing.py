@@ -266,7 +266,7 @@ assert.throws(() => renderLicenseInventory(source, pkg, future), /Unreviewed SPD
     def test_vendor_notices_remain_present(self):
         for name in (
             "citeproc", "codemirror", "csl", "cytoscape", "dompurify", "easymde",
-            "idb", "inter", "lucide",
+            "idb", "inter", "katex", "lucide",
         ):
             with self.subTest(vendor=name):
                 self.assertTrue((ROOT / "frontend" / "vendor" / name / "LICENSE").is_file())

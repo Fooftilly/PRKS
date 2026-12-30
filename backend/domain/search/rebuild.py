@@ -13,7 +13,7 @@ so a failed, retried or reclaimed run resumes after the last committed batch:
   path of ``derived.work_search`` (§8.3). A Work created during the rebuild
   gets its row from its own create command.
 - **text** keeps the extracted text. One ``UPDATE`` per batch recomputes
-  ``asset_text.doc`` from the same row's stored ``text`` (a concurrent
+  ``asset_text.doc`` and ``phrases`` from the same row's stored ``text`` (a concurrent
   ``text.extract`` that rewrites the row is re-read before the update
   applies). An Asset without a row for its current bytes and extractor
   version is extracted again through the ``text.extract`` write path
@@ -152,7 +152,8 @@ LIMIT %(batch)s
 """
 _REFOLD: LiteralString = """
 UPDATE derived.asset_text
-SET doc = strip(to_tsvector('prks.prks_search'::regconfig, prks.search_words(text))), updated_at = now()
+SET doc = prks.asset_search_doc(text), phrases = prks.asset_search_phrases(text),
+    updated_at = now()
 WHERE library_id = %(library_id)s AND asset_id = ANY(%(asset_ids)s::text[])
 """
 _TEXT_ORPHANS: LiteralString = """

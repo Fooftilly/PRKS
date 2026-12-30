@@ -77,7 +77,8 @@ class InventoryTests(unittest.TestCase):
     def test_the_library_settings_are_the_ones_the_api_has(self) -> None:
         from backend.domain.settings import app_settings
 
-        api = {app_settings.ANNOTATION_AUTHOR, app_settings.BIBTEX_EXPORT_FIELDS, app_settings.CITATION_STYLE}
+        api = {app_settings.ANNOTATION_AUTHOR, app_settings.BIBTEX_EXPORT_FIELDS, app_settings.CITATION_STYLE,
+               app_settings.HIGHLIGHT_MEANINGS}
         self.assertEqual({s.key for s in config_reference.in_scope(Scope.LIBRARY)}, api)
         self.assertTrue(all(s.editable_in_browser and not s.restart for s in config_reference.in_scope(Scope.LIBRARY)))
         self.assertFalse(any(s.editable_in_browser for s in config_reference.in_scope(Scope.DEPLOYMENT)))

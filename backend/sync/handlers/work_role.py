@@ -32,7 +32,7 @@ def apply(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env: E
     payload = op["payload"]
     role = roles.Role(op["entity_id"], payload["person_id"], payload["role_type"])
     return roles.apply_role_operation(scope, role, op["operation"], payload.get("credit_name"),
-                                      op["base_revision"])
+                                      op["base_revision"], payload.get("order_index"))
 
 
 _REFUSALS = STALE | {"PERSON_NOT_FOUND", "ROLE_NOT_PRESENT"}

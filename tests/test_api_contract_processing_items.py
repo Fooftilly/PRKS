@@ -20,7 +20,7 @@ def _item(**overrides):
     item = {
         "id": _ID, "original_filename": "a.pdf", "sha256": "0" * 64, "byte_size": 10, "status": "deleted",
         "revision": 1, "created_at": "2026-10-30 12:00:00", "updated_at": "2026-10-30 12:00:00",
-        "imported_at": None, "imported_work_id": None, "deleted_at": "2026-10-30 12:00:00", "draft": None,
+        "imported_at": None, "imported_work_id": None, "deleted_at": "2026-10-30 12:00:00", "pdf": None, "draft": None,
     }
     item.update(overrides)
     return item
@@ -34,6 +34,7 @@ class ProcessingItemsContractTests(unittest.TestCase):
             "/api/processing-items",
             "/api/processing-items/{item_id}",
             "/api/processing-items/{item_id}/pdf",
+            "/api/processing-items/{item_id}/thumbnail",
             "/api/processing-items/{item_id}/import",
             "/api/processing-items/import",
         }, set(document["paths"]))
@@ -60,6 +61,7 @@ class ProcessingItemsContractTests(unittest.TestCase):
             ("/api/processing-items/import", "/api/processing-items/import"),
             (f"/api/processing-items/{_ID}", "/api/processing-items/:id"),
             (f"/api/processing-items/{_ID}/pdf", "/api/processing-items/:id/pdf"),
+            (f"/api/processing-items/{_ID}/thumbnail", "/api/processing-items/:id/thumbnail"),
             (f"/api/processing-items/{_ID}/import", "/api/processing-items/:id/import"),
             ("/api/openapi.json", "/api/openapi.json"),
         ):

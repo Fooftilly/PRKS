@@ -31,9 +31,9 @@ The DOI and ISBN lookup (`POST /api/works/lookup`) is sent by the server, once p
 
 These controls reduce accidental/cross-origin access and DNS-rebinding risk; they complement sign-in rather than replace it. Exposure to the public Internet without HTTPS is still unsafe.
 
-File notes (`works.text_content`) are stored as raw Markdown, including literal `[[concept:Name]]` and `[[argument:A-ID|Label]]` markup. A preprocessor turns recognized references into internal hash links, then EasyMDE/Marked renders Markdown, then a pinned local DOMPurify allowlist sanitizes the preview (`frontend/vendor/dompurify`, `frontend/js/markdown-sanitize.js`). Markup inside code spans/fences or escaped as `\[[` is not a semantic reference. Arbitrary or active HTML is not a supported contract: unsafe tags, attributes, and URL schemes are stripped from the preview only. Sanitization never rewrites saved Markdown.
+File notes (`works.text_content`) are stored as raw Markdown, including literal `[[concept:Name]]` and `[[argument:A-ID|Label]]` markup. A preprocessor turns recognized references into internal hash links, then Marked renders Markdown, then a pinned local DOMPurify allowlist sanitizes the preview (`frontend/vendor/dompurify`, `frontend/js/markdown-sanitize.js`). After the sanitizer PRKS adds its own elements: task boxes, footnote buttons and formulas. KaTeX (`frontend/vendor/katex`) draws formulas with `trust` off, so a formula cannot make a link or load a file. Markup inside code spans/fences or escaped as `\[[` is not a semantic reference. Arbitrary or active HTML is not a supported contract: unsafe tags, attributes, and URL schemes are stripped from the preview only. Sanitization never rewrites saved Markdown.
 
-Frontend libraries (Inter, EasyMDE, CodeMirror, Lucide, DOMPurify, Cytoscape, the PDF viewer) are local files under `frontend/vendor/`. Node is not a runtime dependency. The Docker builder stage builds these files from their lockfiles. The runtime image has no Node or npm.
+Frontend libraries (Inter, EasyMDE, CodeMirror, Lucide, DOMPurify, KaTeX, Cytoscape, the PDF viewer) are local files under `frontend/vendor/`. Node is not a runtime dependency. The Docker builder stage builds these files from their lockfiles. The runtime image has no Node or npm.
 
 ## Remote person images
 

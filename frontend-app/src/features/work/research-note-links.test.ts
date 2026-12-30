@@ -14,6 +14,7 @@ const page = window as unknown as {
   prksLoadConceptsNamedByNote: (ctx: object, notes: object, work: object, generation: number) => Promise<void>
   prksPreviewResearchRefs: (ctx: object, work: object) => object
   prksRenderResearchNotesLinks: (text: string, refs: object, works?: unknown, persons?: unknown) => string
+  prksNoteForDocument: (ctx: object) => { title: string; text: string; link: (inner: string) => object } | null
 }
 
 const people = [
@@ -117,5 +118,33 @@ describe('a [[name]] link in Research Notes', () => {
 
   it('offers each Person by name after "[["', () => {
     expect(page.prksBuildWikiAutocompletePersonList(people).map((row) => [row.title, row.person])).toContainEqual(['Hannah Arendt', true])
+  })
+})
+
+describe('a [[name]] link in a document', () => {
+  const held: Record<string, unknown> = {
+    workNotes: { editor: { value: () => 'Text' } },
+    argumentHintList: [{ id: 'A-1', name: 'The knowledge argument' }],
+  }
+  const ctx = { getEntity: () => ({ id: 'W-own', title: 'My file' }), getResource: (name: string) => held[name] }
+
+  it.each([
+    ['a file by its id, with the old title in the note only for a file that is gone', 'work:W-1|Old', { text: '', oldTitle: 'Old', work: 'W-1' }],
+    ['a file by its title, with the words of the writer', 'What Mary|the paper', { text: 'the paper', work: 'W-1' }],
+    ['a person by the present name', 'person:P-1|H. A.', { text: 'Hannah Arendt' }],
+    ['a Concept', 'concept:Care', { text: 'Care' }],
+    ['a Concept with signs in its name', 'concept-encoded:a%5Bb', { text: 'a[b' }],
+    ['an Argument', 'argument:A-1', { text: 'The knowledge argument' }],
+    ['a highlight of this file with its page', 'pdf:AN-1|A quote - p. xii', { text: 'A quote', annotation: 'AN-1', work: 'W-own', pageIndex: 3 }],
+    ['a highlight that only the server knows', 'pdf:AN-2|Far - p. 9', { text: 'Far', annotation: 'AN-2' }],
+    ['a page of this file', 'pdf:page=12', { text: '', work: 'W-own', pageIndex: 11 }],
+    ['a name that nothing has', 'Nobody|this one', { text: 'this one' }],
+  ])('names %s', (_case, inner, named) => {
+    held.wikiWorkMap = page.prksBuildWikiWorkMap([{ id: 'W-1', title: 'What Mary' }])
+    held.wikiPersonMap = page.prksBuildWikiPersonMap([{ id: 'P-1', first_name: 'Hannah', last_name: 'Arendt' }])
+    vi.stubGlobal('prksGetPdfAnnotationHintList', () => [{ id: 'AN-1', pageIndex: 3 }])
+    const source = page.prksNoteForDocument(ctx)!
+    expect([source.title, source.text]).toEqual(['My file', 'Text'])
+    expect(source.link(inner)).toEqual(named)
   })
 })

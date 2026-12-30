@@ -5,6 +5,7 @@ export type MarkupTool = 'highlight' | 'underline';
 import type { CaptureStart, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
 import type { PageSpread } from './page-width';
 import type { PageColor, ToolbarLabels } from './toolbar-labels';
+import type { HighlightChoice } from './markup';
 
 export type { PrksPassageMarker, PrksPassageRegion, PrksPassageSelection };
 
@@ -19,6 +20,19 @@ export type PageColorChoice = {
 export type ReaderZoom = 'auto' | 'fit-width' | 'fit-page' | number;
 
 export type ViewerSrc = string | Blob | ArrayBuffer;
+
+export type SelectionUse = {
+    /** The name of the control, in the interface language. */
+    label: string;
+    take: (text: string) => void;
+};
+
+/** A PDF that asks for its password. The viewer waits until `unlock` succeeds or `close` ends it. */
+export interface LockedPdf {
+    /** False for a wrong password. The password goes only to the PDF engine of this tab. */
+    unlock: (password: string) => Promise<boolean>;
+    close: () => void;
+}
 
 export interface PrksPdfViewerOptions {
     target: HTMLElement;
@@ -40,6 +54,8 @@ export interface PrksPdfViewerOptions {
     ownerGeneration?: number | string;
     assetBaseUrl?: string;
     onReady?: (viewer: PrksPdfViewerHandle) => void;
+    /** Without it a PDF with a password does not open. */
+    onLocked?: (locked: LockedPdf) => void;
     onPageChange?: (info: { pageNumber: number; pageCount: number }) => void;
     /** The reader chose another zoom. A fit that only follows a new size is not told. */
     onZoomChange?: (zoom: ReaderZoom) => void;
@@ -65,18 +81,24 @@ export interface PrksPdfViewerOptions {
     onPassageProjectRequest?: CaptureStart;
     /** The name of that control, in the interface language. Without it the control is absent. */
     passageProjectLabel?: string;
+    /** What the selected text of a preview can be used for, such as the title of a form. The reader sends the text; the host owns the form. */
+    selectionUses?: SelectionUse[];
     /** Names of the toolbar controls, in the interface language. */
     toolbarLabels?: ToolbarLabels;
     /** The Latin letter of a shortcut on any keyboard layout. Without it the viewer has no shortcut for Find. */
     shortcutLetter?: (event: KeyboardEvent) => string;
     /** Without it the pages are white and the zoom menu offers no color. */
     pageColor?: PageColorChoice;
+    /** The colors of the highlighter with their meanings. Without it there is one color, and it means nothing. */
+    highlights?: HighlightChoice;
     /** Toolbar control. Does not own the drawer session. */
     onAnnotationDrawerToggle?: () => void;
     /** The toolbar has a size, or a new one: its controls can wrap. */
     onToolbarResize?: (toolbar: HTMLElement) => void;
     /** Toolbar control. The host owns the page numbering editor. */
     onPageLabelsRequest?: (info: { pageNumber: number; pageCount: number }) => void;
+    /** Toolbar control. The host makes the file; `from` is the control to give the focus back to. */
+    onDownloadRequest?: (from: HTMLElement) => void;
     onError?: (error: Error) => void;
 }
 
@@ -95,6 +117,29 @@ export interface PrksAnnotationEvent {
     annotationId: string;
     documentId: string;
     committed: boolean;
+}
+
+/** The comments beside the pages, in pixels from the upper left corner of the page area. */
+export interface PrksCommentPlaces {
+    places: readonly {
+        annotation: PrksAnnotation;
+        /** The first line that the annotation marks. */
+        top: number;
+        bottom: number;
+        /** Where all that the annotation marks ends. */
+        end: number;
+        right: number;
+        /** Where the line gets to the margin. No two lines lie on each other. */
+        lane: number;
+        /** The way of the line over the pages. */
+        path: string;
+        /** The dark form of the annotation's color. */
+        ink: string;
+    }[];
+    /** The selected annotation, or ''. */
+    selectedId: string;
+    /** 1-based. */
+    currentPage: number;
 }
 
 export interface PrksPdfViewerHandle {
@@ -153,6 +198,16 @@ export interface PrksPdfViewerHandle {
     deleteAnnotation(annotationId: string): Promise<void>;
     selectAnnotation(annotationId: string): void;
     deselectAnnotation(): void;
+    /**
+     * Tells where the comments of the pages in view stand, now and in the same
+     * frame as each move of the pages. While somebody listens, thin lines lead
+     * from the marked text to the right edge.
+     */
+    onCommentPlaces(callback: (places: PrksCommentPlaces) => void): () => void;
+    /** The annotation whose comment is being written, or '': it has a place on every page and without a comment too. */
+    writeComment(id: string): void;
+    /** Moves the pages as a wheel does. */
+    scrollBy(dx: number, dy: number): void;
     onAnnotationEvent(callback: (event: PrksAnnotationEvent) => void): () => void;
     saveCopy(): Promise<ArrayBuffer>;
     /**
@@ -167,9 +222,11 @@ export interface PrksPdfViewerHandle {
      * In-document search on this viewer instance. These do not reload the
      * document or create another viewer.
      */
-    openSearch(): void;
+    /** `focus: false` leaves the focus where it is. */
+    openSearch(options?: { focus?: boolean }): void;
     closeSearch(): void;
-    commitSearch(query: string, epoch: number): void;
+    /** `fromStart` shows the first match of the document, not the first one from the page in view. */
+    commitSearch(query: string, epoch: number, options?: { fromStart?: boolean }): void;
     clearSearchMatches(): void;
     searchNext(): number;
     searchPrevious(): number;

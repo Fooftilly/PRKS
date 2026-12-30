@@ -1,4 +1,3 @@
-import { t } from '../../i18n'
 import { verdictLabelFor } from './verdicts'
 import type {
   ArgumentDetail,
@@ -18,6 +17,7 @@ import type {
   ArgumentTargetRef,
   ArgumentVerdict,
 } from './types'
+import { noteName } from '../notes/view'
 import { normalizeArgumentKindFilter } from './match'
 
 /**
@@ -186,10 +186,11 @@ function asMentions(value: unknown, page: 'works' | 'notes'): ArgumentMentionRef
   return value
     .map((entry) => {
       if (!entry || typeof entry !== 'object') return null
-      const row = entry as { work_id?: unknown; note_id?: unknown; title?: unknown }
+      const row = entry as { work_id?: unknown; note_id?: unknown; title?: unknown; excerpt?: unknown }
       const id = asString(page === 'notes' ? row.note_id : row.work_id).trim()
       if (!id) return null
-      const title = asString(row.title).trim() || (page === 'notes' ? t('notes.untitled') : id)
+      const title = page === 'notes'
+        ? noteName({ title: asString(row.title), excerpt: asString(row.excerpt) }) : asString(row.title).trim() || id
       return { id, href: `#/${page}/${encodeURIComponent(id)}`, title }
     })
     .filter((entry): entry is ArgumentMentionRef => entry != null)

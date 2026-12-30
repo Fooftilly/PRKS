@@ -33,7 +33,7 @@ const requestFor = (ownerTabId: string, generation: number, workId: string, titl
   effectiveWork: { id: workId, title },
   tags: [{ id: 't', name: `${title} tag`, color: '#abc' }],
   sourceKind: 'pdf',
-  docType: { value: 'article', label: 'Article', color: '#3b82f6', border: '#1d4ed8' },
+  docType: { value: 'article', label: 'Article' },
 })
 
 afterEach(() => {

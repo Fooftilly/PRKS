@@ -11,6 +11,7 @@ const preview: PersonMergePreview = {
   aliases: { added: [], after: '' },
   fields: { filled: [{ field: 'first_name', value: 'Ann' }], dropped: [] },
   drafts: 2,
+  portrait: 'none',
 }
 
 describe('Person merge model', () => {
@@ -20,6 +21,12 @@ describe('Person merge model', () => {
       '2 Processing drafts credit (no name) instead.',
       'Links to “Ann Lee” will open (no name).',
     ])
+  })
+
+  it('says what happens to an uploaded portrait', () => {
+    expect(mergeSummary({ ...preview, portrait: 'moved' })).toContain('The portrait moves to (no name).')
+    expect(mergeSummary({ ...preview, portrait: 'dropped' }))
+      .toContain('(no name) keeps its own portrait, so the other one is removed.')
   })
 
   it('tells two Persons apart by aliases and roles, else by id', () => {

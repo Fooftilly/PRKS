@@ -16,7 +16,7 @@ const playlistPage = (id: string, title: string, items: Row[] = []) => ({ id, ti
 const work = (id: string, title: string, more: object = {}): Row => ({ id, title, doc_type: 'book', abstract_excerpt: '', ...more })
 
 let ctx: ClassicContext
-const queue = () => page.prksSync.store as Record<string, (...args: unknown[]) => Promise<{ entity_id: string }>>
+const queue = () => page.prksSync.store as Record<string, (...args: unknown[]) => Promise<{ entity_id: string; op_id: string }>>
 const was = (value: string) => ({ value, revision: 1 })
 const banner = () => ctx.root.querySelector('[data-prks-role="offline-provenance-banner"]')
 const rename = {
@@ -292,17 +292,19 @@ describe('the Types pages', () => {
 })
 
 describe('the Tags page', () => {
-  it('leaves out a tag that was deleted, merged or created on this device', async () => {
+  it('shows the tags as this device left them, before the server has the changes', async () => {
     answers.set('/api/tags?usage=1', [{ id: 'T1', name: 'one' }, { id: 'T2', name: 'two' }, { id: 'T3', name: 'three' }])
     await queue().deleteTag!('T1', 'one')
     await queue().mergeTag!('T2', 'T3')
+    await queue().setTagField!('T3', 'name', 'drei', { value: 'three', revision: 0 })
     await queue().createTag!({ name: 'four' })
-    expect(await render(ctx, '#/tags')).toMatchObject({ feature: 'tags', tags: [{ id: 'T3' }] })
+    expect(await render(ctx, '#/tags')).toMatchObject({
+      feature: 'tags', tags: [{ id: 'T3', name: 'drei' }, { name: 'four', work_count: 0, folder_count: 0 }],
+    })
   })
 
   describe('after a change of an alias', () => {
     const report = vi.fn()
-    const resume = { aliasTagId: 'T1' }
     beforeEach(async () => {
       page.prksVueReportTagsRefreshFailure = report.mockClear()
       answers.set('/api/tags?usage=1', [{ id: 'T1', name: 'one' }])
@@ -311,15 +313,28 @@ describe('the Tags page', () => {
       requests.length = 0
     })
 
-    it('reads the tags again and keeps the open dialog', async () => {
+    it('reads the tags again', async () => {
       answers.set('/api/tags?usage=1', [{ id: 'T1', name: 'one', aliases: ['uno'] }])
-      expect(await page.prksReloadTagsVocabulary(ctx, ctx.generation, resume)).toBe(true)
-      expect(presented).toMatchObject([{ feature: 'tags', generation: ctx.generation, tags: [{ aliases: ['uno'] }], resume }])
+      expect(await page.prksReloadTagsVocabulary(ctx, ctx.generation)).toBe(true)
+      expect(presented).toMatchObject([{ feature: 'tags', generation: ctx.generation, tags: [{ aliases: ['uno'] }] }])
+    })
+
+    it('paints a change over the last read when it is queued, and reads again when it is gone', async () => {
+      const edit = await queue().setTagField!('T1', 'name', 'uno', { value: 'one', revision: 0 })
+      await page.prksTagsQueueChanged(ctx, ctx.generation)
+      expect(requests).toEqual([])
+      expect(presented.splice(0)).toMatchObject([{ tags: [{ id: 'T1', name: 'uno', base: { name: { value: 'one', revision: 0 } } }] }])
+      await page.prksTagsQueueChanged(ctx, ctx.generation)
+      expect(presented).toEqual([])
+      await queue().setTagField!('T1', 'name', 'one', { value: 'one', revision: 0, pendingOp: edit.op_id })
+      await page.prksTagsQueueChanged(ctx, ctx.generation)
+      expect(requests).toHaveLength(1)
+      expect(presented).toMatchObject([{ tags: [{ id: 'T1', name: 'one' }] }])
     })
 
     it('keeps the list and tells the user when the read fails', async () => {
       answers.set('/api/tags?usage=1', 500)
-      expect(await page.prksReloadTagsVocabulary(ctx, ctx.generation, resume)).toBe(false)
+      expect(await page.prksReloadTagsVocabulary(ctx, ctx.generation)).toBe(false)
       expect(presented).toEqual([])
       expect(report).toHaveBeenCalledExactlyOnceWith(ctx, 'Request failed (500)')
     })
@@ -331,7 +346,7 @@ describe('the Tags page', () => {
         opened = render(ctx, '#/tags')
         return status === 200 ? [] : status
       })
-      expect(await page.prksReloadTagsVocabulary(ctx, generation, resume)).toBe(false)
+      expect(await page.prksReloadTagsVocabulary(ctx, generation)).toBe(false)
       await opened
       expect(presented.filter((request) => request.generation === generation)).toEqual([])
       expect(report).not.toHaveBeenCalled()
@@ -341,8 +356,8 @@ describe('the Tags page', () => {
       const left = ctx.generation
       await render(ctx, '#/types')
       requests.length = 0
-      expect(await page.prksReloadTagsVocabulary(ctx, left, resume)).toBe(false)
-      expect(await page.prksReloadTagsVocabulary(ctx, ctx.generation, resume)).toBe(false)
+      expect(await page.prksReloadTagsVocabulary(ctx, left)).toBe(false)
+      expect(await page.prksReloadTagsVocabulary(ctx, ctx.generation)).toBe(false)
       expect(requests).toEqual([])
     })
   })

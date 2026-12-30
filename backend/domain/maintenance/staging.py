@@ -269,8 +269,8 @@ def _check_object_types(archive: Archive, renew: Callable[[], None]) -> None:
 # -- 2. identities ----------------------------------------------------------------------------
 
 
-def _load_identities(conn: psycopg.Connection[Any], archive: Archive, schema: str, owner_user_id: str,
-                     renew: Callable[[], None]) -> int:
+def _load_identities(conn: psycopg.Connection[Any], archive: Archive, schema: str, library_id: str,
+                     owner_user_id: str, renew: Callable[[], None]) -> int:
     users = sql.Identifier(schema, "_archive_users")
     devices = sql.Identifier(schema, "_archive_devices")
     conn.execute(sql.SQL("CREATE TABLE {} (archive_user_id text PRIMARY KEY, display_name text)").format(users))
@@ -315,6 +315,13 @@ def _load_identities(conn: psycopg.Connection[Any], archive: Archive, schema: st
         if unmapped:
             raise StagingRefused("identity", f"The backup's {fk.table}.{child['id']} names an identity the "
                                              "backup does not carry.")
+    # Archive users that map to one user here may each have a place in one file: the newest stays.
+    conn.execute(sql.SQL(
+        "DELETE FROM {t} s USING {m} m, {t} newer, {m} n "
+        "WHERE m.archive_user_id = s.user_id AND n.archive_user_id = newer.user_id AND n.user_id = m.user_id "
+        "AND s.library_id = {library} AND newer.library_id = s.library_id "
+        "AND newer.asset_id = s.asset_id AND (newer.read_at, newer.user_id) > (s.read_at, s.user_id)").format(
+            t=sql.Identifier(schema, "reading_places"), m=map_users, library=sql.Literal(library_id)))
     for fk in found["prks.users"]:
         _, name = tables.split_name(fk.table)
         (column,) = fk.columns
@@ -524,7 +531,7 @@ def stage(conn: psycopg.Connection[Any], archive: Archive, *, run_id: uuid.UUID,
         _renumber_identities(conn, schema)
         _check_object_references(conn, archive, schema, target_library_id)
         _check_object_types(archive, renew)
-        new_devices = _load_identities(conn, archive, schema, owner_user_id, renew)
+        new_devices = _load_identities(conn, archive, schema, target_library_id, owner_user_id, renew)
         _check_foreign_library_ids(conn, schema, target_library_id)
         _check_foreign_keys(conn, schema)
         _check_hierarchies(conn, schema)

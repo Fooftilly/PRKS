@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { parseWorkMergePreview } from '../../api/work-merge'
-import { previewPayload } from '../../api/work-merge.fixtures'
+import { parseWorkMergePreview, type WorkFacts } from '../../api/work-merge'
+import { factsPayload, previewPayload } from '../../api/work-merge.fixtures'
 import {
-  mergeAnswers, mergeDecisions, mergeRefusalMessage, mergeSummary, mergeVersionChoices, workDetail,
+  mergeAnswers, mergeDecisions, mergeRefusalMessage, mergeSummary, mergeVersionChoices, sourceHoldsMore, workDetail,
 } from './model'
 
 /** A cached `i18n.js` from an older build: it answers every key under `prefix` with the key itself. */
@@ -99,6 +99,17 @@ describe('Work merge model', () => {
     expect(workDetail({ id: 'W-1', title: 'Ethics', linked_authors: 'Ada Lovelace', year: '1843', doc_type: 'book',
       manifestation_count: 2 })).toBe('Ada Lovelace · 1843 · book · 2 Versions · W-1')
     expect(workDetail({ id: 'W-2', title: 'Ethics', author_text: 'Anon' })).toBe('Anon · W-2')
+  })
+
+  it('suggests the swap only when the file to remove holds more and nothing less', () => {
+    const work = (more: Record<string, number>) => ({ ...factsPayload('W-1', more) as unknown as WorkFacts, title: '' })
+    const holds = (source: Record<string, number>, target: Record<string, number>) =>
+      sourceHoldsMore({ source: work(source), target: work(target) })
+    expect(holds({ highlights: 1 }, {})).toBe(true)
+    expect(holds({ note_words: 4, other_marks: 1 }, { note_words: 4 })).toBe(true)
+    expect(holds({}, {})).toBe(false)
+    expect(holds({ highlights: 5 }, { note_words: 3 })).toBe(false)
+    expect(holds({ tags: 5 }, {})).toBe(false)
   })
 
   it('shows each citation the merge drops, with its Argument and pages', () => {

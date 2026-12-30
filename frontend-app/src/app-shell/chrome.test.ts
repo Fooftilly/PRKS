@@ -641,7 +641,7 @@ describe('app chrome presentation', () => {
     const brand = document.querySelector('.sidebar-brand')!
     expect(brand.hasAttribute('aria-label')).toBe(false)
     expect(words(visibleText(brand))).toBe('prks personal research knowledge system')
-    expect(brand.querySelector('.prks-sr-only')?.textContent).toBe('Home, Folder Library')
+    expect(brand.querySelector('.prks-sr-only')?.textContent).toBe('Home, Folders')
   })
 
   it('keeps palette, drawer, connectivity, and attention cues on the classic owners', async () => {

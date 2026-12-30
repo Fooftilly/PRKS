@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 from typing import Any, LiteralString
 
+from backend.domain.settings import highlight_meanings
 from backend.domain.settings.rules import (
     APP_SETTING_MAX_LEN,
     PRKS_BIBTEX_EXPORT_FIELDS_DEFAULT,
@@ -43,6 +44,8 @@ ANNOTATION_AUTHOR = "annotation_author"
 BIBTEX_EXPORT_FIELDS = "bibtex_export_fields"
 #: The Library's default citation style (``backend.domain.works.citation_styles``).
 CITATION_STYLE = "citation_style"
+#: What the highlight colors mean (:mod:`backend.domain.settings.highlight_meanings`), as JSON; a patch replaces the list.
+HIGHLIGHT_MEANINGS = "highlight_meanings"
 MAX_LEN = APP_SETTING_MAX_LEN
 
 _MAP_SQL: LiteralString = "SELECT key, value FROM prks.library_settings WHERE library_id = %(library_id)s"
@@ -81,6 +84,7 @@ def settings_response(scope: LibraryScope) -> dict[str, Any]:
         ANNOTATION_AUTHOR: stored.get(ANNOTATION_AUTHOR, ""),
         BIBTEX_EXPORT_FIELDS: _prks_parse_bibtex_export_fields_json(stored.get(BIBTEX_EXPORT_FIELDS, "")),
         CITATION_STYLE: style if known else DEFAULT_CITATION_STYLE,
+        HIGHLIGHT_MEANINGS: highlight_meanings.stored(stored.get(HIGHLIGHT_MEANINGS, "")),
     }
 
 
@@ -115,10 +119,13 @@ def patch(scope: LibraryScope, data: Any) -> None:
     author = _author(data.get(ANNOTATION_AUTHOR)) if ANNOTATION_AUTHOR in data else None
     profile = _profile_patch(data.get(BIBTEX_EXPORT_FIELDS)) if BIBTEX_EXPORT_FIELDS in data else None
     style = _style(scope, data.get(CITATION_STYLE)) if CITATION_STYLE in data else None
+    meanings = highlight_meanings.checked(data.get(HIGHLIGHT_MEANINGS)) if HIGHLIGHT_MEANINGS in data else None
     if author is not None:
         scope.execute(_UPSERT_SQL, {"key": ANNOTATION_AUTHOR, "value": author})
     if style is not None:
         scope.execute(_UPSERT_SQL, {"key": CITATION_STYLE, "value": style})
+    if meanings is not None:
+        scope.execute(_UPSERT_SQL, {"key": HIGHLIGHT_MEANINGS, "value": json.dumps(meanings)})
     if profile is not None:
         _merge_profile(scope, profile)
 

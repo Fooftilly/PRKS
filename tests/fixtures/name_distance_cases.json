@@ -1,0 +1,32 @@
+{
+  "description": "How far two names are apart. frontend/js/research-links.js and backend/domain/name_match.py must agree. null: different names.",
+  "cases": [
+    ["Ana Čolić", "ana čolić", 0],
+    ["Ana Čolić", "Čolić, Ana", 0],
+    ["Jean-Paul Sartre", "Sartre Jean Paul", 0],
+    ["Ana Čolić", "Colic Ana", 1],
+    ["Slavko Đurić", "Slavko Duric", 1],
+    ["Slavko Đurić", "Djuric Slavko", 1],
+    ["Đorđe", "Djorje", 2],
+    ["Славко Ђурић", "Slavko Đurić", 1],
+    ["Њива, џеп и љубав", "Njiva dzep i ljubav", 1],
+    ["Σωκράτης", "Σωκρατησ", 1],
+    ["Botanical illustration", "Botancial illustration", 2],
+    ["Botanical illustration", "Botanicl ilustration", 3],
+    ["port", "ports", 2],
+    ["Harbor", "Harbour", 2],
+    ["Library", "Libraries", 1],
+    ["realism", "dealism", 2],
+    ["Istorija", "storija", 2],
+    ["Istorija", "Sitorija", 2],
+    ["Art", "Ark", null],
+    ["Kos", "Kit", null],
+    ["Volume 12", "Volume 13", null],
+    ["Volume 1.2", "Volume 12", null],
+    ["Volume 1 part 2", "Volume 2 part 1", null],
+    ["Philosophy", "Physiology", null],
+    ["norms", "forms", null],
+    ["Ana Čolić", "Ana Marković", null],
+    ["Ana Čolić", "", null]
+  ]
+}

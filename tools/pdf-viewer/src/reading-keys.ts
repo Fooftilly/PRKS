@@ -32,6 +32,11 @@ export function readingKeyMove(press: KeyPress, viewHeight: number): 'first' | '
     }
 }
 
+/** The place in the list of highlight colors that a digit names, or -1. Shift is allowed: some keyboards need it for a digit. */
+export function meaningKey(press: KeyPress): number {
+    return !press.ctrlKey && !press.altKey && !press.metaKey && /^[1-9]$/.test(press.key) ? Number(press.key) - 1 : -1;
+}
+
 /** Alt with an arrow, as in a browser: the place before or after a jump. */
 export function placeStep(press: KeyPress): 'back' | 'forward' | null {
     if (!press.altKey || press.ctrlKey || press.metaKey || press.shiftKey) return null;

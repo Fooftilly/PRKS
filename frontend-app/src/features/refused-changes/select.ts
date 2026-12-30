@@ -38,7 +38,7 @@ const FAMILIES: readonly Family[] = [
     edits: ['SET_PERSON_GROUP_FIELD'],
   },
   { create: 'CREATE_PLAYLIST', remove: 'DELETE_PLAYLIST', index: ['playlists'], detail: ['playlist-detail', 'playlistId'] },
-  { create: 'CREATE_TAG', remove: 'DELETE_TAG', index: ['tags'] },
+  { create: 'CREATE_TAG', remove: 'DELETE_TAG', index: ['tags'], edits: ['SET_TAG_FIELD'] },
   {
     create: 'CREATE_CONCEPT',
     remove: 'DELETE_CONCEPT',

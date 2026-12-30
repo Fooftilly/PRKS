@@ -11,7 +11,7 @@ function setup() {
   document.body.innerHTML = '<div id="work-modal"></div>'
   const wrapper = mount(NewFileSource, {
     attachTo: '#work-modal',
-    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn() },
+    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn() },
     global: { provide: { [NEW_FILE_STATE]: state } },
   })
   unmount = () => wrapper.unmount()

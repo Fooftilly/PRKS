@@ -373,6 +373,7 @@ function prksPersonProfileDraftIsDirty(ctx, person) {
     if (!ctx || !ctx.ui || !person || person.id == null) return false;
     const draft = ctx.ui.personProfileDraft;
     if (!draft || String(draft.personId) !== String(person.id)) return false;
+    if (draft.portraitChanged) return true;
     const scalarFields = [
         'first_name',
         'last_name',
@@ -461,6 +462,7 @@ function prksBindPersonProfileDraft(ctx, personId, fields, groups, replaceGroups
             id: group && group.id,
             name: String(group && group.name != null ? group.name : ''),
         }));
+        draft.portraitChanged = false;
         draft.fieldBaseline = {};
         PRKS_PERSON_PROFILE_FIELDS.forEach((key) => {
             draft.fieldBaseline[key] = String(draft[key] == null ? '' : draft[key]);
@@ -471,6 +473,15 @@ function prksBindPersonProfileDraft(ctx, personId, fields, groups, replaceGroups
     if (typeof prksSyncPersonProfileLeaveGuard === 'function') prksSyncPersonProfileLeaveGuard(ctx);
     return draft;
 }
+
+/** The form holds a picture, or its removal, that Save has not sent yet. */
+function prksMarkPersonPortraitDraft(ctx, personId, changed) {
+    const draft = ctx && ctx.ui && ctx.ui.personProfileDraft;
+    if (!draft || String(draft.personId) !== String(personId)) return;
+    draft.portraitChanged = !!changed;
+    prksSyncPersonProfileLeaveGuard(ctx);
+}
+window.prksMarkPersonPortraitDraft = prksMarkPersonPortraitDraft;
 
 function prksPersonProfileRouteStill(ctx, personId) {
     if (!ctx || ctx.destroyed) return false;
@@ -840,7 +851,7 @@ async function prksReadPersonProfileEditPin(pin) {
     try {
         const ops = typeof prksDurableOperationsOrNone === 'function'
             ? await prksDurableOperationsOrNone() : [];
-        const read = await prksPinPersonProfileEditBase(pin.personId, pin.shown, ops);
+        const read = await prksPinPersonProfileEditBase(pin.personId, pin.shown, ops, pin.portrait);
         if (!read) return null;
         pin.awaiting = read.awaiting;
         return read.pinned;
@@ -896,6 +907,7 @@ function prksStartPersonProfileEditPin(ctx, personId) {
         personId: String(personId),
         session: prksPersonEditSessionToken(ctx),
         shown: shown,
+        portrait: person.portrait,
         acks: new Map(),
         awaiting: {},
         base: null,
@@ -1019,11 +1031,32 @@ function prksPersonProfileWriteStillOwned(ctx, personId, session) {
     return prksPersonEditSessionStill(ctx, personId, session);
 }
 
+/** The bases of an edit session: pinned when Edit opened, moved on by the session's own acknowledged saves. */
+async function prksSettledPersonEditBase(pin) {
+    const held = pin ? await pin.base : null;
+    return held && window.prksSyncReconcile.settleEditBase(held, pin.acks.values(), pin.awaiting);
+}
+
+async function prksPersonPortraitBase(ctx, personId) {
+    const session = prksPersonEditSessionToken(ctx);
+    const base = await prksSettledPersonEditBase(prksPersonProfileEditPin(ctx, personId, session));
+    return base && { session: session, revision: base.image_url ? base.image_url.revision : null };
+}
+window.prksPersonPortraitBase = prksPersonPortraitBase;
+
+function prksMovePersonPortraitBase(ctx, personId, session, revision) {
+    const pin = prksPersonProfileEditPin(ctx, personId, session);
+    if (!pin) return;
+    pin.shown = Object.assign({}, pin.shown, { image_url: '' });
+    pin.base = Promise.resolve(pin.base).then(base => base &&
+        Object.assign({}, base, { image_url: { value: '', revision: revision } }));
+}
+window.prksMovePersonPortraitBase = prksMovePersonPortraitBase;
+
 async function prksWriteDirtyPersonFields(ctx, personId, desired, session) {
     const pin = prksPersonProfileEditPin(ctx, personId, session);
-    const held = pin ? await pin.base : null;
+    const pinned = await prksSettledPersonEditBase(pin);
     if (!prksPersonProfileWriteStillOwned(ctx, personId, session)) return { ok: true, skipped: true, message: '' };
-    const pinned = held && window.prksSyncReconcile.settleEditBase(held, pin.acks.values(), pin.awaiting);
     if (!pinned) {
         return {
             ok: false,
@@ -1061,7 +1094,8 @@ async function prksWriteDirtyPersonFields(ctx, personId, desired, session) {
  * a retained refresh of the same Person bumps it. An older session must not
  * write into, or close, a later one.
  */
-async function savePersonProfileDraft(ctx, personId, draftFields, baselineFields, groupIds, baselineGroupIds, session, generation) {
+/** `recordChanged`: Save changed the stored record already, so the page must not show the one it holds. */
+async function savePersonProfileDraft(ctx, personId, draftFields, baselineFields, groupIds, baselineGroupIds, session, generation, recordChanged) {
     const fail = (message) => ({ ok: false, message: message || prksI18n.t('people.detail.couldNotSave') });
     const stillOwned = () => prksPersonProfileWriteStillOwned(ctx, personId, session);
     void generation;
@@ -1071,7 +1105,7 @@ async function savePersonProfileDraft(ctx, personId, draftFields, baselineFields
     if (built.error) return fail(built.error);
     const membershipChanged = prksSortedUniqueIds(groupIds).join('\0') !== prksSortedUniqueIds(baselineGroupIds).join('\0');
     const fieldNames = Object.keys(built.desired);
-    if (!fieldNames.length && !membershipChanged) {
+    if (!fieldNames.length && !membershipChanged && !recordChanged) {
         if (!prksPersonEditSessionStill(ctx, personId, session)) return { ok: true, message: '' };
         prksFinishPersonProfileSave(ctx, ctx.getEntity ? ctx.getEntity('person') : null);
         return { ok: true, message: '' };
@@ -1141,6 +1175,7 @@ function prksPersonViewRecord(ctx, person) {
     const works = (rows || []).map((w) => {
         const workId = w && w.id != null ? String(w.id).trim() : '';
         if (!workId) return null;
+        if (typeof prksIsLivePendingWorkDeletion === 'function' && prksIsLivePendingWorkDeletion(workId)) return null;
         const roles = rolesByWork.get(workId) || [];
         const role = (w && w.role_type) || roles[0] || 'Linked';
         let subtitle = role;
@@ -1150,7 +1185,7 @@ function prksPersonViewRecord(ctx, person) {
                 .map((x) => (x.credit_name != null ? String(x.credit_name).trim() : ''))
                 .find(Boolean) || '';
             const roleContext = (roles.length ? roles : [role]).join(' · ');
-            subtitle = credit ? (roleContext ? roleContext + ' · ' + credit : credit) : roleContext;
+            subtitle = prksI18n.joinFacts([roleContext, credit]);
         }
         return Object.assign(prksPersonWorkCardFields(w), {
             id: workId,

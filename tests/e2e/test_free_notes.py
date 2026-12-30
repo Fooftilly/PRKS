@@ -171,6 +171,36 @@ class FreeNotesTests(unittest.TestCase):
         self.type(page, ', and on')
         self.stored(page, note_id, 'On the train', 'No network here, and on')
 
+    def test_an_unsent_text_says_so_and_names_the_note_when_it_opens_again(self):
+        _server, page, context, (note_id, other) = self.start(seeded=[('', ''), ('Tides', 'The moon')])
+        self.open(page, other)
+        self.open(page, note_id)
+        self.offline(page, context)
+        self.type(page, 'Winds of the sea')
+        self.queue(page, ['pending'])
+        self.open(page, other)
+        self.open(page, note_id)
+        page.locator('[data-prks-note-page] h1', has_text='Winds of the sea').wait_for(state='attached')
+        page.wait_for_function(
+            "() => document.querySelector('[data-prks-role=\"editor-status\"]')?.textContent.trim()")
+
+    def test_the_text_of_a_note_deleted_elsewhere_can_only_be_read_and_copied(self):
+        from backend.domain.notes import notes
+
+        _server, page, _context, (note_id,) = self.start(seeded=[('Tides', 'The *moon*\n\n- [ ] Low tide')])
+        self.open(page, note_id)
+        page.locator('[data-prks-note-page] .editor-toolbar .bold').wait_for()
+        self.library.command(lambda scope: notes.delete(scope, note_id))
+        page.evaluate("() => window.dispatchEvent(new Event('focus'))")
+        page.locator('.editor-preview-active em', has_text='moon').wait_for()
+        self.assertTrue(page.locator('.editor-preview-active input[type=checkbox]').is_disabled())
+        self.assertFalse(page.locator('[data-prks-note-page] .editor-toolbar .bold').is_visible())
+        self.assertFalse(page.locator(TITLE).is_editable())
+        page.evaluate("() => { window.prksCopyTextToClipboard = async text => { window.copied = text; }; }")
+        page.get_by_role('button', name='Copy text').click()
+        page.get_by_role('button', name='Copied').wait_for()
+        self.assertEqual(page.evaluate('() => window.copied'), 'The *moon*\n\n- [ ] Low tide')
+
     def test_text_changed_on_two_devices_is_a_conflict_that_keeps_both(self):
         from backend.domain.notes import notes
 

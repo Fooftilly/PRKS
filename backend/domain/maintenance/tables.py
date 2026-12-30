@@ -13,7 +13,8 @@ nor miss backups silently):
   The sync ledger, the revisions and the cleanup claims travel with the data
   they describe (§7.3, §11.2).
 - :data:`BACKUP_EXCLUDED_TABLES`: access, identity and operational rows that
-  belong to the target instance. A backup never exports them and a restore
+  belong to the target instance, and what each member did last, which only
+  that member may read. A backup never exports them and a restore
   never deletes, replaces or writes them (``restore_runs``,
   ``restore_run_objects`` and ``backup_runs`` are written only by the runs'
   own commands).
@@ -100,6 +101,8 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.annotations",
     # Page labels (145_page_labels.sql).
     "prks.asset_page_labels",
+    # Reading places (147_reading_places.sql).
+    "prks.reading_places",
     # Research Projects (180_research_projects.sql).
     "prks.research_projects",
     "prks.research_questions",
@@ -126,6 +129,9 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
 # Never exported, never touched by a restore (§11.4, "Not exported").
 BACKUP_EXCLUDED_TABLES: frozenset[str] = frozenset({
     "prks.library_memberships",
+    "prks.recent_activity",
+    "prks.recent_records",
+    "prks.recent_searches",
     "prks.sessions",
     "prks.jobs",
     "prks.backup_runs",

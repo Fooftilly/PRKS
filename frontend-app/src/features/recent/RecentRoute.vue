@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import PrksWorkBrowseHeader from '../../components/PrksWorkBrowseHeader.vue'
+import { newDomId } from '../../components/dom-id'
+import PrksWorkBrowseControls from '../../components/PrksWorkBrowseControls.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { RECENT_LINK } from '../../app-shell/catalog'
 import PrksIcon from '../../components/PrksIcon.vue'
-import PrksCollectionFilter from '../../components/PrksCollectionFilter.vue'
-import { useCollectionFilter } from '../../components/use-collection-filter'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import { focusFirstCard, useCollectionFilter } from '../../components/use-collection-filter'
 import type { KeptFilter } from '../../route-surface/kept-filter'
 import PrksEmptyLibrary from '../../components/PrksEmptyLibrary.vue'
 import { useLibraryEmpty } from '../../components/use-library-empty'
@@ -31,6 +36,7 @@ const collectionClass = computed(() => {
   return typeof fn === 'function' ? fn() : 'card-grid'
 })
 
+const filterId = newDomId()
 const rootEl = ref<HTMLElement | null>(null)
 
 useWorkCardCollection(rootEl, {
@@ -42,13 +48,24 @@ useWorkCardCollection(rootEl, {
 
 <template>
   <div ref="rootEl" data-prks-recent-view :class="{ 'recent--empty': !rows.length }">
-    <PrksWorkBrowseHeader mode-id="prks-work-browse-mode-recent" sort-list="recent" :count="rows.length" :generation="projection.generation">
-      <h1 class="prks-page-title">
-        <PrksIcon name="clock" size="nav" />
-        <span>{{ t('recent.title') }}</span>
-      </h1>
-    </PrksWorkBrowseHeader>
-    <PrksCollectionFilter v-model="query" :collection="rootEl" :total="rows.length" :shown="matching?.size" />
+    <PrksListHeader :link="RECENT_LINK" wide-actions>
+      <template v-if="rows.length" #count>
+        <PrksScopeLine :shown="matching?.size" :total="rows.length" :filter="query" />
+      </template>
+      <template v-if="rows.length > 1 || query" #search>
+        <PrksNameFilter
+          v-model="query"
+          :input-id="filterId"
+          :label="t('components.workCard.filter')"
+          :placeholder="t('components.workCard.filter')"
+          @submit="query.trim() && focusFirstCard(rootEl)"
+        />
+      </template>
+      <template #actions>
+        <PrksWorkBrowseControls mode-id="prks-work-browse-mode-recent" sort-list="recent" :count="rows.length" :generation="projection.generation" />
+      </template>
+    </PrksListHeader>
+    <PrksInlineMessage v-if="rows.length && matching?.size === 0">{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
     <div :class="collectionClass">
       <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="query" :row-key="workCardId" :suppress-thumbs="offlineCached">
         <PrksWorkCard :work="work" :options="workCardThumbOptions(offlineCached, recentOpenedContext(work.last_opened_at))" />
@@ -67,7 +84,7 @@ useWorkCardCollection(rootEl, {
 
 <style scoped>
 /* Keep the selection and display hosts mounted for the next snapshot. */
-.recent--empty :deep(.prks-work-browse-header .page-header__actions) {
+.recent--empty :deep(.page-header__actions) {
   display: none;
 }
 .recent-empty {

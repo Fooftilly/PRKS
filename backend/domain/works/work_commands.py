@@ -21,7 +21,7 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, TypeVar
 
 from backend.db.database import Database, Isolation
 from backend.domain.identity.authorization import Capability
@@ -90,7 +90,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     from backend.domain.organization import links
     from backend.domain.research import reindex
     from backend.domain.search import text as search_text
-    from backend.domain.works import lifecycle, metadata, notes, wiki_links
+    from backend.domain.works import lifecycle, metadata, notes, reading_places, wiki_links
 
     merged_from: list[str] = []
 
@@ -110,6 +110,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
         html_content = wiki_links.render(scope, text) if text else None
         asset_id = found["primary_asset_id"]
         found["pdf_without_text"] = asset_id is not None and search_text.without_text(scope, asset_id)
+        found["reading_place"] = None if asset_id is None else reading_places.place_of(scope, asset_id)
         refs = reindex.research_refs(scope, shown) or {"concepts": [], "arguments": [], "pending": False}
         return (found, links.tags_of(scope, links.WORK, shown), html_content,
                 annotation_store.work_annotations(scope, shown), refs,
@@ -121,6 +122,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     core, tags, html_content, annotations, refs, field_revisions, note_revisions = taken
     work = projection.work_detail(core)
     work["pdf_without_text"] = core["pdf_without_text"]
+    work["reading_place"] = core["reading_place"]
     work["field_revisions"] = field_revisions
     work.update(note_revisions)
     work["tags"] = tags
@@ -462,20 +464,21 @@ def prepare_without_files(works: List[dict[str, Any]]) -> NewWorksWithoutFiles:
     return NewWorksWithoutFiles(tuple(records), generate("F"))
 
 
-def insert_without_files(scope: LibraryScope, works: NewWorksWithoutFiles) -> List[str]:
-    """Create the Works in the root "Uncategorized", in the caller's command; their ids, in order.
+def insert_without_files(scope: LibraryScope, works: NewWorksWithoutFiles, folder_id: str = "",
+                         roles: Sequence[Any] = ()) -> List[str]:
+    """Create the Works in one Folder (empty: the root "Uncategorized"), in the caller's command; their ids, in order.
 
-    Run it in a SERIALIZABLE command, so a duplicate check before it holds.
+    ``roles`` has the initial roles of each Work. :class:`FolderGone` creates nothing. Run it in a SERIALIZABLE command, so a duplicate check before it holds.
     """
     from backend.domain.works import commands
 
-    folder_id = _filing_folder(scope, Filing(), works.uncategorized_id)
+    folder_id = _filing_folder(scope, Filing(folder_id), works.uncategorized_id)
     created: List[str] = []
-    for new in works.records:
+    for new, initial_roles in zip(works.records, roles or [()] * len(works.records), strict=True):
         work_id = commands.create_work(scope, new)
         if work_id is None:  # pragma: no cover - only an ``if_absent`` create answers None
             raise RuntimeError("the Work create returned no id")
-        _file_new(scope, work_id, folder_id, ())
+        _file_new(scope, work_id, folder_id, initial_roles)
         created.append(work_id)
     return created
 

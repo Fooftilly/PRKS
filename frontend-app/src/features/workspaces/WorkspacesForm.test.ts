@@ -3,7 +3,17 @@ import { nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WorkspacesForm from './WorkspacesForm.vue'
+import type { PersistedWorkspace } from '../../workspace/persisted'
 import type { NamedWorkspaceStore, NamedWorkspaceSummary, NamedWorkspaceWrite, SwitchDeps } from './named'
+
+const layout: PersistedWorkspace = {
+  version: 1, mode: 'tiled', mainTabId: 'tab-1', mainSplitRatio: 0.6,
+  secondaryTree: { type: 'split', axis: 'top-bottom', ratio: 0.5, first: { type: 'leaf', tabId: 'tab-2' }, second: { type: 'leaf', tabId: 'tab-3' } },
+  tabs: [
+    { id: 'tab-1', route: '#/works/W-1', surface: 'pdf' }, { id: 'tab-2', route: '#/works/W-2', surface: 'notes' },
+    { id: 'tab-3', route: '#/graph' }, { id: 'tab-4', route: '#/people' }, { id: 'tab-5', route: '#/recent' },
+  ],
+}
 
 function memoryStore(): NamedWorkspaceStore & { rows: NamedWorkspaceSummary[] } {
   const rows: NamedWorkspaceSummary[] = []
@@ -24,8 +34,8 @@ function memoryStore(): NamedWorkspaceStore & { rows: NamedWorkspaceSummary[] } 
       if (taken(name)) return { ok: false, error: 'name_taken' }
       seq += 1
       rows.forEach((row, i) => rows.splice(i, 1, { ...row, active: false }))
-      rows.push({ id: `ws-test${seq}`, name: name.trim(), savedAt: 0, tabCount: 2, archived: false, active: true })
-      return changed({ ok: true })
+      rows.push({ id: `ws-test${seq}`, name: name.trim(), savedAt: 0, archived: false, active: true, locked: false, changed: false, layout })
+      return changed({ ok: true, workspace: rows.at(-1)! })
     },
     updateWithCurrent: async () => changed({ ok: true }),
     async rename(id, name) {
@@ -52,6 +62,12 @@ function memoryStore(): NamedWorkspaceStore & { rows: NamedWorkspaceSummary[] } 
       const row = rows.find((r) => r.id === id)
       if (!row) return { ok: false, error: 'not_found' }
       rows.splice(rows.indexOf(row), 1, { ...row, archived, active: archived ? false : row.active })
+      return changed({ ok: true })
+    },
+    async setLocked(id, locked) {
+      const row = rows.find((r) => r.id === id)
+      if (!row) return { ok: false, error: 'not_found' }
+      rows.splice(rows.indexOf(row), 1, { ...row, locked })
       return changed({ ok: true })
     },
     subscribe(listener) {
@@ -103,6 +119,7 @@ beforeEach(() => {
     apply: async () => true,
     notice: () => {},
     activeId: () => null,
+    changed: () => false,
     setActive: async () => true,
   }
   wrapper = mount(WorkspacesForm, { attachTo: '#host', props: { store, switchDeps } })
@@ -128,15 +145,71 @@ describe('Workspaces dialog', () => {
     expect((document.getElementById('prks-workspace-name') as HTMLInputElement).value).toBe('')
   })
 
-  it('keeps the same labeled action order for every saved layout', async () => {
+  it('keeps the same labeled action order, with Update only where it does something', async () => {
     await saveAs('Reading')
-    const buttons = document.querySelectorAll<HTMLButtonElement>('.prks-workspaces__actions button')
+    await saveAs('Thesis')
+    const all = document.querySelectorAll<HTMLButtonElement>('.prks-workspaces__actions button')
+    expect([...all].map((el) => el.getAttribute('aria-label')).filter((label) => label?.includes('Thesis'))).toEqual([
+      'Lock Thesis', 'Rename Thesis', 'Duplicate Thesis', 'Archive Thesis', 'Delete Thesis',
+    ])
+    const buttons = document.querySelector('[data-workspace-id="ws-test1"]')!.querySelectorAll<HTMLButtonElement>('.prks-workspaces__actions button')
     expect(Array.from(buttons, button => button.getAttribute('aria-label'))).toEqual([
-      'Update Reading with the open layout', 'Rename Reading', 'Duplicate Reading', 'Archive Reading', 'Delete Reading',
+      'Update Reading with the open layout', 'Lock Reading', 'Rename Reading', 'Duplicate Reading', 'Archive Reading', 'Delete Reading',
     ])
     expect(Array.from(buttons, button => button.title)).toEqual([
-      'Replace with the tabs and panes open now', 'Rename', 'Duplicate', 'Archive', 'Delete',
+      'Replace with the tabs and panes open now', 'Lock: changes are not saved while it is open', 'Rename', 'Duplicate', 'Archive', 'Delete',
     ])
+  })
+
+  it('says what each layout holds, and draws it in its proportions', async () => {
+    await saveAs('Thesis')
+    const row = document.querySelector('.prks-workspaces__open')!
+    expect(document.getElementById(row.getAttribute('aria-describedby')!)!.textContent).toContain('PDF, notes, and graph · 2 other tabs')
+    expect(row.textContent).toContain('PDF, notes, and graph · 2 other tabs · saved')
+    const plan = row.querySelector('svg.prks-workspace-plan')!
+    expect(plan.getAttribute('aria-hidden')).toBe('true')
+    expect(plan.classList.contains('prks-workspace-plan--enter')).toBe(true)
+    const panes = [...plan.querySelectorAll('.prks-workspace-plan__pane')]
+    expect(panes.map((pane) => pane.getAttribute('data-sign'))).toEqual(['page', 'notes', 'graph'])
+    const sizes = panes.map((pane) => pane.querySelector('rect')!).map((rect) => ['width', 'height'].map((name) => Number(rect.getAttribute(name))))
+    expect(sizes[0]![0]! / sizes[1]![0]!).toBeCloseTo(1.5, 0)
+    expect(sizes[0]![1]!).toBeGreaterThan(sizes[1]![1]! * 1.9)
+    expect(sizes[1]).toEqual(sizes[2])
+    await saveAs('Reading')
+    expect(document.querySelectorAll('.prks-workspace-plan--enter')).toHaveLength(1)
+  })
+
+  it('says that changes are saved, or that the workspace is locked', async () => {
+    await saveAs('Thesis')
+    const row = () => document.querySelector('.prks-workspaces__open')!.textContent
+    expect(row()).toContain('Changes are saved while it is open.')
+    button('Lock Thesis').click()
+    await flush()
+    expect(row()).toContain('Locked: it opens the same way every time.')
+    expect(row()).not.toContain('Changes are saved')
+    button('Unlock Thesis').click()
+    await flush()
+    expect(button('Lock Thesis').isConnected).toBe(true)
+  })
+
+  it('goes back to the saved layout, and opens a locked workspace again by its name', async () => {
+    await saveAs('Thesis')
+    expect(document.querySelector('[aria-label^="Back to the saved layout"]')).toBeNull()
+    Object.assign(switchDeps, { activeId: () => 'ws-test1' })
+    const change = (extra: Partial<NamedWorkspaceSummary>) => { store.rows.splice(0, 1, { ...store.rows[0]!, ...extra }) }
+    change({ changed: true })
+    await store.rename('ws-test1', 'Thesis')
+    await flush()
+    button('Back to the saved layout of Thesis').click()
+    await flush()
+    expect(readNamed).toHaveBeenCalledTimes(1)
+    change({ locked: true })
+    await store.rename('ws-test1', 'Thesis')
+    await flush()
+    readNamed.mockClear()
+    button('Open workspace Thesis').click()
+    await flush()
+    expect(readNamed).toHaveBeenCalledWith('ws-test1')
   })
 
   it('explains a refused name next to the field', async () => {
@@ -443,6 +516,7 @@ describe('Workspaces dialog', () => {
 
   it('updates only after confirming', async () => {
     await saveAs('Thesis')
+    await saveAs('Reading')
     const update = vi.spyOn(store, 'updateWithCurrent')
     window.prksConfirmDialog = vi.fn(async () => false)
     button('Update Thesis with the open layout').click()
@@ -455,8 +529,8 @@ describe('Workspaces dialog', () => {
   })
 
   it('names the workspace in Update and Delete when a cached runtime lacks their messages', async () => {
-    await saveAs('North')
     await saveAs('South')
+    await saveAs('North')
     const runtime = window.prksI18n!
     const real = runtime.t.bind(runtime)
     const spy = vi

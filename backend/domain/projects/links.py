@@ -70,7 +70,7 @@ ps.title AS passage_title, ps.quote AS passage_quote, ps.work_id AS passage_work
 ps.asset_id AS passage_asset_id, ps.page_index_start, ps.page_index_end, ps.page_label_start, ps.page_label_end,
 pa.state AS passage_asset_state, COALESCE(pm.primary_asset_id = ps.asset_id, false) AS passage_asset_primary,
 ps.source_sha256 AS passage_source_sha256,
-CASE WHEN ps.source_sha256 IS NOT DISTINCT FROM pa.ingest_sha256 THEN 'current' ELSE 'replaced' END
+CASE WHEN ps.source_sha256 IS NOT DISTINCT FROM pa.document_sha256 THEN 'current' ELSE 'replaced' END
   AS passage_source_state
 """
 _TARGET_JOINS: LiteralString = """

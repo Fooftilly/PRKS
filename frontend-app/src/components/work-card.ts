@@ -39,6 +39,8 @@ export interface PrksWorkCardOptions {
   thumbPage?: unknown
   hideDocTypeBadge?: boolean
   suppressThumbnail?: boolean
+  /** Where the search found the file, as JSON: the page of the file opens there. */
+  found?: string
 }
 
 export const WORK_THUMB_PLACEHOLDER =
@@ -63,14 +65,17 @@ export function workCardStatus(work: PrksWorkCardWork | null | undefined): strin
   return work && work.status ? String(work.status) : ''
 }
 
-export function workCardStatusClass(status: string): string {
-  return status ? status.replace(/ /g, '.') : ''
+/** The name that the credit line of a card shows. */
+export function workCreditName(work: PrksWorkCardWork): string {
+  const names = [work.linked_authors, work.primary_author, work.author_text, work.primary_editor]
+  return names.map((name) => (name == null ? '' : String(name).trim())).find(Boolean) ?? ''
 }
 
-/** Linked Author(s), else author_text, else linked Editor. Never HTML. */
+/** Linked Author(s) with those only author_text has, else author_text, else linked Editor. Never HTML. */
 export function workCardCreditText(work: PrksWorkCardWork | null | undefined): string {
   if (!work) return ''
-  let name = work.linked_authors != null ? String(work.linked_authors).trim() : ''
+  let name = window.prksWholeAuthors?.(work) ?? ''
+  if (!name && work.linked_authors != null) name = String(work.linked_authors).trim()
   if (!name && work.primary_author != null) name = String(work.primary_author).trim()
   if (name) return t('components.workCard.author', { name })
   if (work.author_text != null) {

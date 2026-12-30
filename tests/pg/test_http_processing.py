@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import socket
+import tempfile
 import time
 import uuid
 from typing import Any, Optional
@@ -24,6 +26,7 @@ from urllib.parse import quote
 from backend.runtime.security_events import Event, Outcome
 from backend.api import processing as processing_api
 from backend.domain.objects import lifecycle, malware_scan
+from backend.media import pdf_thumbnail
 from backend.web import upload_body
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
 from backend.api_contract import processing_items as contract
@@ -32,6 +35,7 @@ from tests.narrowing import require
 from tests.pg.harness import fixture_rows
 from tests.pg.http_fixtures import HttpAuthTestCase, Response
 from tests.test_malware_scan import StubScanner
+from tests.test_pdf_facts import pdf_file
 
 _MISSING = "PI-" + "0" * 32
 
@@ -310,6 +314,17 @@ class UploadTests(ProcessingHttpTestCase):
 
 
 class QueueTests(ProcessingHttpTestCase):
+    def test_a_delete_for_a_revision_keeps_an_edited_item(self) -> None:
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        self.ok(self.send("PATCH", path, {"revision": 0, "title": "Mine"}))
+        for bad in ("x", "-1", "9" * 12):
+            self.refused(self.send("DELETE", f"{path}?revision={bad}"), 400, "VALIDATION_ERROR")
+        refused = self.refused(self.send("DELETE", f"{path}?revision=0"), 409, "REVISION_CONFLICT")
+        self.assertEqual((refused["code"], refused["item"]["draft"]["title"]), ("REVISION_CONFLICT", "Mine"))
+        self.assertEqual(self.ok(self.send("DELETE", f"{path}?revision=1"))["status"], "deleted")
+        self.assertEqual(self.ok(self.send("DELETE", f"{path}?revision=0"))["status"], "deleted")
+
     def test_pages(self) -> None:
         ids = [self.upload()["id"] for _ in range(3)]
         first = self.ok(self.get("/api/processing-items?limit=2"))
@@ -382,6 +397,41 @@ class QueueTests(ProcessingHttpTestCase):
 
 
 class ImportAndDeleteTests(ProcessingHttpTestCase):
+    def test_the_picture_of_a_queued_pdf_is_kept_until_the_item_leaves(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, open(pdf_file(folder, pages=("Page",)), "rb") as handle:
+            data = handle.read()
+        thumbs = self.app.thumbs_dir
+
+        def kept(item_id: str) -> list[str]:
+            return [name for name in (os.listdir(thumbs) if os.path.isdir(thumbs) else []) if name.startswith(item_id)]
+
+        imported, deleted = self.upload(data), self.upload(data)
+        for item in (imported, deleted):
+            path = f"/api/processing-items/{item['id']}"
+            first = self.get(path + "/thumbnail")
+            self.assertEqual((first.status, first.header("Content-Type")), (200, ["image/webp"]))
+            self.assertEqual(len(kept(item["id"])), 1)
+            with mock.patch.object(pdf_thumbnail, "render_bounded") as render:
+                self.assertEqual(self.get(path + "/thumbnail").raw, first.raw)
+            render.assert_not_called()
+        self.ok(self.send("POST", f"/api/processing-items/{imported['id']}/import", {}), 201)
+        self.ok(self.send("DELETE", f"/api/processing-items/{deleted['id']}"))
+        for item in (imported, deleted):
+            self.assertEqual(kept(item["id"]), [])
+            self.refused(self.get(f"/api/processing-items/{item['id']}/thumbnail"), 404, "ENTITY_NOT_FOUND")
+
+    def test_a_picture_rendered_while_the_item_was_deleted_is_not_kept(self) -> None:
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+
+        def render(*_args: Any) -> pdf_thumbnail.Thumbnail:
+            self.ok(self.send("DELETE", path))
+            return pdf_thumbnail.Thumbnail("ok", b"image", "webp", 1)
+
+        with mock.patch.object(pdf_thumbnail, "render_bounded", side_effect=render):
+            self.assertEqual(self.get(path + "/thumbnail").status, 404)
+        self.assertEqual([name for name in os.listdir(self.app.thumbs_dir) if name.startswith(item["id"])], [])
+
     def test_import_once_then_replay(self) -> None:
         item = self.upload(filename="Paper Title.pdf")
         path = f"/api/processing-items/{item['id']}"

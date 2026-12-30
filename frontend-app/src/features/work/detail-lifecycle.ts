@@ -74,21 +74,10 @@ function headerOf(work: Record<string, unknown>, inferredKind: string) {
     described,
     fields: {
       title: described.title,
-      docTypeHtml: String(classic('prksDocTypeBadgeHtml')?.(work.doc_type) || ''),
+      docType: String(work.doc_type ?? ''),
       relSummaryParts: relSummaryParts(work, described),
     },
   }
-}
-
-/** On a small screen open notes cover a PDF, but they stand under a video. */
-function notesStartCollapsed(workId: unknown, kind: string): boolean {
-  let saved: string | null = null
-  try {
-    saved = localStorage.getItem('prks.workNotesCollapsed.' + String(workId ?? ''))
-  } catch {
-    // A browser that denies site storage throws here; the notes pane keeps its default.
-  }
-  return saved === '1' || (saved == null && kind !== 'video' && classic('prksIsSmallScreen')?.() === true)
 }
 
 const shells = new WeakMap<object, WorkMainSurfaceModel>()
@@ -202,7 +191,7 @@ export async function mountWorkDetail(
     if (!isCurrent()) return
     presentWorkResearchNotes(ctx, current)
     const workspace = contentDiv.querySelector('.work-workspace')
-    if (workspace && notesStartCollapsed(current.id, described.kind)) workspace.classList.add('work-workspace--notes-collapsed')
+    if (workspace && classic('prksWorkNotesStartCollapsed')?.(String(current.id ?? ''), described.kind)) workspace.classList.add('work-workspace--notes-collapsed')
     classic('setupWorkNotesSplitResize')?.(ctx, current.id)
     classic('setupWorkNotesCollapseToggle')?.(ctx, current.id)
     contentDiv.querySelectorAll('.prks-person-chip').forEach((el) => {

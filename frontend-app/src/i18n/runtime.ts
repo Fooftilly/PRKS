@@ -5,6 +5,7 @@
  * formatters and the preference API here, never i18next directly, so key
  * typing, fallback and formatting stay one contract.
  */
+import { joinFacts, mainDirection } from './bidi'
 import i18next, { type i18n as I18next } from 'i18next'
 import type { CatalogTree } from './pseudo'
 import { pseudoCatalog } from './pseudo'
@@ -47,6 +48,8 @@ export interface PrksI18nRuntime {
   subscribe(listener: () => void): () => void
   /** Fills `data-i18n` text and `data-i18n-attr` attributes under `root`. */
   translateDom(root?: ParentNode): void
+  joinFacts: typeof joinFacts
+  mainDirection: typeof mainDirection
 }
 
 type PreferenceStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
@@ -163,6 +166,8 @@ export function createI18nRuntime(options: RuntimeOptions): PrksI18nRuntime {
   }
 
   const runtime: PrksI18nRuntime = {
+    joinFacts,
+    mainDirection,
     get locale() {
       return resolved.messages
     },

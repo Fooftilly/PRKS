@@ -14,7 +14,9 @@ import threading
 from typing import Any
 from unittest import mock
 
-from backend.domain.identity.library_scope import LibraryScope
+import psycopg
+
+from backend.domain.identity.library_scope import Capability, LibraryScope, library_command
 from backend.domain.objects import ingest, replace
 from backend.domain.search import text as search_text
 from backend.domain.works import commands
@@ -54,15 +56,15 @@ class TextTestCase(SearchTestCase):
         search_text.attach(registry, self.objects).extractor = self.extract
         return registry
 
-    def extract(self, path: str) -> tuple[str, bool]:
+    def extract(self, path: str) -> search_text.Extracted:
         self.extracted.append(path)
         if self.fake is None:
             return search_text.extract_pdf(path)
         if isinstance(self.fake, BaseException):
             raise self.fake
         if isinstance(self.fake, tuple):
-            return self.fake
-        return self.fake, False
+            return search_text.Extracted(self.fake[0], self.fake[1], None)
+        return search_text.Extracted(self.fake, False, None)
 
     def run_jobs(self) -> list[Outcome]:
         registry = self.registry()
@@ -297,7 +299,24 @@ class OrderingTests(TextTestCase):
         self.sql("DELETE FROM prks.jobs")
 
     def write_old(self, scope: LibraryScope) -> bool:
-        return search_text.write_text(scope, self.asset_id, self.sha256, "indexed", "old words", False)
+        return search_text.write_text(scope, self.asset_id, self.sha256, "indexed", "old words", False, None)
+
+    def test_another_library_writes_no_text_for_this_asset(self) -> None:
+        library_command(self.db, self.ctx, Capability.EDIT_LIBRARY, self.write_old)
+        read = "SELECT text, page_count, xmin::text AS version FROM derived.asset_text"
+        before = self.sql(read)
+        self.assertEqual(before[0]["text"], "old words")
+        other = self.other_actor().context
+        for row_security in (True, False):
+            if not row_security:
+                with psycopg.connect(self.harness.fixture_conninfo(self.database_name), autocommit=True) as conn:
+                    conn.execute("ALTER TABLE prks.assets DISABLE ROW LEVEL SECURITY")
+                    conn.execute("ALTER TABLE derived.asset_text DISABLE ROW LEVEL SECURITY")
+            with self.subTest(row_security=row_security):
+                self.assertFalse(library_command(
+                    self.db, other, Capability.EDIT_LIBRARY, lambda scope: search_text.write_text(
+                        scope, self.asset_id, self.sha256, "indexed", "words of another Library", False, 7)))
+                self.assertEqual(self.sql(read), before)
 
     def test_a_delete_waits_for_an_extraction_then_removes_its_row(self) -> None:
         with self.paused(self.write_old):
@@ -338,7 +357,7 @@ class OrderingTests(TextTestCase):
         # the bytes change in between.
         replaced = threading.Event()
 
-        def extract_then_replace(path: str) -> tuple[str, bool]:
+        def extract_then_replace(path: str) -> search_text.Extracted:
             if not replaced.is_set():
                 replaced.set()
                 annotation_commands.replace_pdf(self.db, self.ctx, works_fixtures.objects(self.storage), self.work, lambda handle: handle.write(pdf_bytes("new words")))
