@@ -543,7 +543,7 @@ async function fetchTags(options = {}) {
     const q = params.toString() ? '?' + params.toString() : '';
     try {
         const res = await prksRequest('/api/tags' + q, { signal: prksApiSignal(options) },
-            prksCatalogReadPolicy());
+            options.fresh ? { dedupe: false } : prksCatalogReadPolicy());
         if (options.requireAvailable) {
             if (!res.ok) throw new Error('Tag catalogue is unavailable.');
             const result = await res.json();

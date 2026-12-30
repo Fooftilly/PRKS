@@ -49,7 +49,8 @@
         state.operations = rows.filter(o => o.entity_type === 'work' && o.entity_id === state.workId &&
             ['ADD_WORK_TAG', 'REMOVE_WORK_TAG'].includes(o.operation) && o.status !== 'acknowledged');
         const work = ctx.getEntity('work');
-        const effectiveTags = root.prksEffectiveWorkTags(work, state.operations);
+        const linked = root.prksEffectiveWorkTags(work, state.operations);
+        const effectiveTags = root.prksEffectiveTagChips ? root.prksEffectiveTagChips(linked, rows) : linked;
         const effective = { ...work, tags: effectiveTags };
         root.prksRefreshWorkHeader?.(ctx, work);
         if (!owns(ctx, state)) return;
@@ -217,22 +218,36 @@
             ackRevision: ack.server_revision,
             heldRevision,
             operationOrder: operationOrder(op),
-        }, {
-            get: () => {
-                const work = ctx.getEntity('work');
-                return work && work.id === ack.work_id && Array.isArray(work.tags) ? work : null;
-            },
-            set: value => ctx.setEntity('work', value),
+        }, ownerTags(ctx, ack.work_id, {
             agrees: work => work.tags.some(t => t.id === ack.tag_id) === !!ack.present,
             patch: work => {
                 const tags = work.tags.filter(t => t.id !== ack.tag_id);
                 if (ack.present) tags.push(ack.tag);
                 return { ...work, tags };
             },
+        }));
+    }
+    /** An acknowledged name or colour of a Tag, on the chips that this owner holds. The chips carry no revision. */
+    function applyWorkTagFieldAck(ctx, event) {
+        const ack = root.prksTagFieldAcknowledgement?.(event);
+        const held = ack && ctx.getEntity('work');
+        if (!held) return;
+        reconcileCore.applyOwnerAck({ ackRevision: ack.revision, heldRevision: null, operationOrder: operationOrder(ack.op) },
+            ownerTags(ctx, held.id, ack));
+    }
+    function ownerTags(ctx, workId, change) {
+        return {
+            get: () => {
+                const work = ctx.getEntity('work');
+                return work && work.id === workId && Array.isArray(work.tags) ? work : null;
+            },
+            set: value => ctx.setEntity('work', value),
+            agrees: change.agrees,
+            patch: change.patch,
             // A corrective read must start after the ACK, never join an older flight.
-            read: () => root.prksOfflineReadEntity('work', ack.work_id,
-                '/api/works/' + encodeURIComponent(ack.work_id),
-                { validate: value => !!value && value.id === ack.work_id, requestPolicy: { dedupe: false } }),
+            read: () => root.prksOfflineReadEntity('work', workId,
+                '/api/works/' + encodeURIComponent(workId),
+                { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } }),
             // Only the links come from the re-read: the held Work also carries
             // pending Folder, Playlist and source values and other ACKs.
             merge: (held, fresh) => ({ ...held, tags: Array.isArray(fresh.tags) ? fresh.tags : held.tags }),
@@ -240,9 +255,9 @@
              * started it: a warm park and resume replaces the editor while
              * keeping this Work, and the new one measures edits against
              * options read before the links moved. */
-            adopted: () => refreshMountedOptions(ctx, ack.work_id),
-            correction: { scope: ctx, entity: ack.work_id, family: 'work', part: 'tags' },
-        });
+            adopted: () => refreshMountedOptions(ctx, workId),
+            correction: { scope: ctx, entity: workId, family: 'work', part: 'tags' },
+        };
     }
     function setOptionsBase(options, tagId, present, revision) {
         options.assigned = options.assigned.filter(t => t.tag_id !== tagId);
@@ -622,4 +637,5 @@
     root.prksReleaseWorkTagPicker = function () { releasePicker(); };
     root.prksWorkTagEdit = edit;
     root.prksApplyWorkTagEntityAck = applyWorkTagEntityAck;
+    root.prksApplyWorkTagFieldAck = applyWorkTagFieldAck;
 })(typeof window === 'undefined' ? globalThis : window);

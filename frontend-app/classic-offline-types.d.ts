@@ -374,6 +374,7 @@ interface PrksWorkPlaylistAck extends PrksAckBase {
 
 interface PrksTagAck extends PrksAckBase {
   readonly tag_id: string
+  readonly field?: unknown
   readonly tag?: PrksRow
   readonly canonical_tag_id?: unknown
   readonly affected_work_ids?: unknown

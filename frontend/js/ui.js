@@ -6117,7 +6117,7 @@ const PRKS_TAG_VOCABULARY_ACTIONS = {
     'delete this tag': 'delete',
 };
 
-/** One message per refusal the Tag vocabulary can produce. `action` is `create`, `merge` or `delete`. */
+/** One message per refusal the Tag vocabulary can produce. `action` is `create`, `change`, `merge` or `delete`. */
 function prksTagVocabularyMessage(error, action) {
     const t = window.prksI18n.t;
     action = PRKS_TAG_VOCABULARY_ACTIONS[action] || action;
@@ -6130,11 +6130,14 @@ function prksTagVocabularyMessage(error, action) {
             return String(error.message || t('tags.vocabulary.merged'));
         case 'scope_busy':
             return String(error.message || t('tags.vocabulary.busy'));
+        case 'pending_elsewhere':
+            return t('tags.vocabulary.pendingElsewhere');
         case 'invalid_envelope':
             return String(error.message || t('tags.vocabulary.invalid'));
         default:
             if (action === 'merge') return t('tags.vocabulary.mergeFailed');
             if (action === 'delete') return t('tags.vocabulary.deleteFailed');
+            if (action === 'change') return t('tags.vocabulary.changeFailed');
             return t('tags.vocabulary.createFailed');
     }
 }

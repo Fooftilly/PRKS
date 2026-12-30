@@ -9584,7 +9584,7 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** @description ``GET /api/tags``: a Tag with its aliases, by name. */
+        /** @description ``GET /api/tags``: a Tag with its aliases and field revisions, by name. */
         Tag: {
             /** Aliases */
             aliases: string[];
@@ -9592,6 +9592,8 @@ export interface components {
             color: string | null;
             /** Created At */
             created_at: string;
+            /** @description The bases a ``SET_TAG_FIELD`` is measured from. */
+            field_revisions: components["schemas"]["TagFieldRevisions"];
             /** Id */
             id: string;
             /** Name */
@@ -9636,6 +9638,12 @@ export interface components {
              */
             status: "deleted";
         };
+        TagFieldRevisions: {
+            /** Color */
+            color: number;
+            /** Name */
+            name: number;
+        };
         TagLinkRequest: {
             /** Tag Id */
             tag_id: string;
@@ -9673,6 +9681,8 @@ export interface components {
             color: string | null;
             /** Created At */
             created_at: string;
+            /** @description The bases a ``SET_TAG_FIELD`` is measured from. */
+            field_revisions: components["schemas"]["TagFieldRevisions"];
             /** Folder Count */
             folder_count: number;
             /** Id */
@@ -11038,6 +11048,7 @@ export type TagAliasRequest = components['schemas']['TagAliasRequest'];
 export type TagCreated = components['schemas']['TagCreated'];
 export type TagCreateRequest = components['schemas']['TagCreateRequest'];
 export type TagDeleted = components['schemas']['TagDeleted'];
+export type TagFieldRevisions = components['schemas']['TagFieldRevisions'];
 export type TagLinkRequest = components['schemas']['TagLinkRequest'];
 export type TagMerged = components['schemas']['TagMerged'];
 export type TagMergeRequest = components['schemas']['TagMergeRequest'];

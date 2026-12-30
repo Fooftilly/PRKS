@@ -60,6 +60,8 @@
     "addToPlaylist": "Add to {{where}}",
     "removeFromPlaylist": "Remove from its playlist",
     "createTag": "Create tag \"{{name}}\"",
+    "renameTag": "Rename a tag to \"{{name}}\"",
+    "colorTag": "Change the color of a tag",
     "mergeTag": "Merge a tag into {{id}}",
     "createWork": "Create file \"{{name}}\"",
     "deleteWork": "Delete a file",

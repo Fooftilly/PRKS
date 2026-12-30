@@ -261,6 +261,7 @@
      */
     function applyParkedWorkAcknowledgement(ctx, event) {
         if (!ctx || ctx.destroyed || (!ctx.mounted && !ctx.suspended)) return;
+        root.prksApplyWorkTagFieldAck?.(ctx, event);
         if (!event || !event.acknowledged || !event.operation) return;
         const ack = event.acknowledged;
         const op = event.operation;

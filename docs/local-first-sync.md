@@ -2275,9 +2275,23 @@ rather than replaying an add against somebody who no longer exists.
 ## The Tag vocabulary (3E)
 
 The Work-Tag *relationship* has been durable since Phase 2. `CREATE_TAG`,
-`DELETE_TAG` and `MERGE_TAG` are the other half, and they are the whole half:
-PRKS has no rename and no colour editor, so a `SET_TAG_FIELD` family would be
-inventing product semantics rather than moving existing ones off the network.
+`SET_TAG_FIELD`, `DELETE_TAG` and `MERGE_TAG` are the other half.
+
+`SET_TAG_FIELD` sets the `name` or the `color` of one Tag. Each of the two has
+its own revision (`field_revisions`), so a rename on one device and a new color
+on another both apply. A second edit of one field replaces the first while that
+one was never sent, and waits for its answer when it was. The base moves on only
+with an edit that the row showed (`pendingOp`) or that the page made itself; an
+edit of another tab that the user did not see is refused with
+`REVISION_CONFLICT`. An answer changes the chips of an open Work or Folder under
+the shared ordering rule: the chips carry no revision, so a copy that is not
+proven older is read again. A name that another
+Tag has, also as an alias, is refused with `NAME_TAKEN` and the id of that Tag;
+the Tags page then offers the merge. The former name becomes an alias when a
+Work, a Folder or a Saved View uses the Tag, so that a link by name keeps
+finding it. The answer names the Works and Folders whose cached copies show the
+old value. The effective catalogue and the chips of a Work or Folder overlay a
+pending name and color, and nothing pending is written to the cache.
 
 A Tag name is unique across canonical names **and aliases**, case-insensitively,
 and only the server sees every Tag. A client that minted an id for a name

@@ -62,7 +62,7 @@ For `ADD_WORK_PERSON_ROLE`, `REMOVE_WORK_PERSON_ROLE`, `SET_WORK_PERSON_ROLE_CRE
 - the Work-role sections in `docs/local-first-sync.md`.
 
 ## Tag vocabulary
-For `CREATE_TAG`, `DELETE_TAG`, `MERGE_TAG`, and `backend/domain/organization/tag_rules.py`, read:
+For `CREATE_TAG`, `SET_TAG_FIELD`, `DELETE_TAG`, `MERGE_TAG`, and `backend/domain/organization/tag_rules.py`, read:
 - `offline-foundations.md`;
 - `offline-work-sync.md` for tag identity/lifecycle and durable-operation rules;
 - `offline-folder-tag-coherence.md` for Work/Folder tag invalidation and delete/merge reconciliation;
