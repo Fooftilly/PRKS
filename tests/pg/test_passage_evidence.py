@@ -322,6 +322,20 @@ class CitedPassageTests(PassageTestCase):
         self.assertEqual(self.rows(theirs), [(target, "", None, None)])
         self.assertEqual((self.ok("GET", f"/api/arguments/{argument}"), self.revision(argument)), (mine, revision))
 
+    def test_a_citation_that_loses_its_quote_keeps_its_version(self) -> None:
+        work_id, asset_id = self.book()
+        first, second = self.captured(asset_id), self.captured(asset_id, 4)
+        version = self.version(asset_id)
+        self.sql("INSERT INTO prks.manifestations (library_id, id, work_id) VALUES (%s, %s, %s) RETURNING id",
+                 (self.actor.library_id, "MF-" + "A" * 32, work_id))
+        quoting, kept = ({"work_id": work_id, "pages": page, "passage_id": passage}
+                         for page, passage in (("1", first), ("2", second)))
+        argument = self.argument(quoting, kept)["id"]
+        self.refused(409, "argument_source_version_required", "PUT", f"/api/arguments/{argument}/sources",
+                     {"sources": [quoting, kept, {"work_id": work_id, "pages": "2"}]})
+        self.ok("PUT", f"/api/arguments/{argument}/sources", {"sources": [{"work_id": work_id, "pages": "1"}, kept]})
+        self.assertEqual(self.rows(argument), [(work_id, "1", version, None), (work_id, "2", version, second)])
+
     def test_the_citation_stays_when_its_passage_goes(self) -> None:
         work_id, asset_id = self.book()
         passage, kept = self.captured(asset_id), self.captured(asset_id, 4)
