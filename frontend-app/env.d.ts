@@ -523,6 +523,22 @@ interface PrksClassicGlobals {
   prksWorkSelectionIsSupportedRoute?: (route: unknown) => boolean
   prksWorkSelectionEnter?: () => void
   prksWorkSelectionToggle?: (workId: string) => void
+  prksWorkSelectionExit?: () => void
+  prksWorkSelectionSelectAllVisible?: () => void
+  prksWorkSelectionClear?: () => void
+  prksWorkSelectionOpenSheet?: (kind: import('./src/features/work-selection/selection').SheetKind) => void
+  prksWorkSelectionCloseSheet?: () => void
+  /** The files of the lists on the page, by id. */
+  prksWorkSelectionFiles?: () => ReadonlyMap<string, import('./src/features/work-selection/selection').SelectionFile>
+  prksWorkSelectionDrop?: (ids: readonly string[]) => void
+  prksWorkSelectionSubmitPayload?: (payload: import('./src/features/work-selection/selection').BulkPayload, names?: import('./src/features/work-selection/selection').BulkNames) => Promise<unknown>
+  prksWorkSelectionSubmitFile?: (save: (file: import('./src/features/work-menu/actions').FileSheet, saved: () => void) => Promise<unknown>) => Promise<void>
+  /** A dialog covers the page, so keys belong to it. */
+  prksWorkSelectionCovered?: () => boolean
+  prksFolderPathLabel?: (id: string, folders: ReadonlyMap<string, object>) => string
+  prksMoveWorkToPlaylist?: (
+    workId: string, playlistId: string, observed: null, still: (() => boolean) | undefined, title: string,
+  ) => Promise<import('./src/features/undo/families').ChangeStep | null>
   /** Opens the Folder or Tags sheet of Select mode for one file, which saves the choice itself. */
   prksWorkSelectionOpenFileSheet?: (file: import('./src/features/work-menu/actions').FileSheet, kind: 'folder' | 'tags') => void
   /** Deletes a file from a list, after a question. False: it stays. */
@@ -1113,6 +1129,8 @@ interface PrksVueGlobals {
   prksNoteRecords?: import('./src/features/notes/records').NoteRecords
   /** Makes an empty Note from the application frame and opens it. */
   prksCreateNoteFlow?: () => Promise<void>
+  /** Select mode tells its bar and window what to show. */
+  prksShowWorkSelection?: (view: import('./src/features/work-selection/selection').SelectionView) => void
   /** The highlight colors with their meanings, for the PDF reader (`features/work/highlight-meanings.ts`). */
   prksHighlightMeanings?: import('./src/features/work/highlight-meanings').HighlightChoice
   /** The browser storage names of the account's copy of them, for the sign-out. */

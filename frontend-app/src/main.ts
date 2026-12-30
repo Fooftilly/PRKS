@@ -30,6 +30,7 @@ import { registerWorkMetadataEditorBridge } from './features/work/metadata-sessi
 import { registerTopLayerBridge } from './app-shell/top-layer'
 import { registerPageLeaveGuardBridge } from './lifecycle/page-leave-guard'
 import { registerWorkLists } from './components/work-lists'
+import { registerWorkSelection } from './features/work-selection/selection'
 import { registerWorkPrivateNotesBridge } from './features/work/private-note-session'
 import { watchNotesFreshness } from './features/work/notes-freshness'
 import { registerWorkResearchNotesBridge } from './features/work/research-note-session'
@@ -100,6 +101,7 @@ registerWorkMetadataEditorBridge(window)
 registerPageLeaveGuardBridge(window)
 registerTopLayerBridge(window)
 registerWorkLists(window)
+registerWorkSelection(window)
 registerWorkPrivateNotesBridge(window)
 registerWorkResearchNotesBridge(window)
 watchNotesFreshness(window)

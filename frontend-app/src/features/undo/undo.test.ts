@@ -371,6 +371,14 @@ it('leaves the equal change of another device', async () => {
   expect(message.text).toBe('1 item was changed somewhere else and stays as it is')
 })
 
+it('says that a new link stays when the server kept it', async () => {
+  showChange({ text: 'one', steps: [status('A', 'Paused', 'Planned', 5)] })
+  await undoLast()
+  expect(message.text).toBe('Undone: one')
+  emit({ relayed: { acknowledged: { changed: false, link_kept: true }, op: { op_id: 'undo-1', operation: 'DELETE_PROJECT_LINK', payload: {} } } })
+  expect(message.text).toBe('1 item was changed somewhere else and stays as it is')
+})
+
 it('waits for the answer to a change that left the queue', async () => {
   showChange({ text: 'one', steps: [saved('own', 'A', 'Paused', 'Planned')] })
   const undone = undoLast()
