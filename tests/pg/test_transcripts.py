@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from backend.domain.entity_ids import generate
+from backend.domain.maintenance.overview import library_overview
+from backend.domain.search import rebuild
 from backend.domain.search import text as search_text
 from backend.domain.works import transcripts
 from tests.pg.facade_context import provision_actor
@@ -100,6 +102,34 @@ class TranscriptTests(RecordingTests):
         self.run_jobs()
         self.assertEqual(self.found("twenty"), [(self.work, ["transcript"])])
 
+    def test_a_rebuild_repairs_a_row_that_a_lost_job_left(self) -> None:
+        self.ok(self.put(CUES))
+        self.run_jobs()
+        for change in ("UPDATE prks.transcripts SET cues = '[{\"text\": \"Thirty ships\"}]'", "DELETE FROM prks.transcripts"):
+            with self.subTest(change=change):
+                self.sql(change)
+                self.ok(self.send("POST", "/api/works/reindex-pdf-text", {}))
+                self.run_jobs()
+                self.assertEqual(self.found("twenty"), [])
+                self.assertEqual(self.found("thirty"), [(self.work, ["transcript"])] if change[0] == "U" else [])
+        self.assertEqual(self.sql("SELECT asset_id FROM derived.asset_text"), [])
+
+    def test_each_transcript_is_a_text_of_its_own(self) -> None:
+        self.ok(self.put([{"text": "This is the last"}]))
+        self.ok(self.put([{"text": "chapter one"}, {"text": "is long"}], "b.srt"))
+        self.run_jobs()
+        self.assertEqual(self.found("%22last%20chapter%22"), [])
+        self.assertEqual(self.found("%22one%20is%22"), [(self.work, ["transcript"])])
+
+    def test_a_long_transcript_leaves_room_for_the_others(self) -> None:
+        self.assertEqual(search_text._share(["a" * 50, "b" * 3, "c" * 50], 25), ["a" * 10, "b" * 3, "c" * 10])
+        self.assertEqual(search_text._share(["ab", "c"], 25), ["ab", "c"])
+        words = " ".join(f"w{number:x}q{number * 7919:x}" for number in range(120_000))
+        self.ok(self.put([{"text": words}]))
+        self.ok(self.put([{"text": "Dvadeset brodova"}], "b.srt"))
+        self.run_jobs()
+        self.assertEqual(self.found("brodova"), [(self.work, ["transcript"])])
+
     def test_a_reader_reads_and_another_library_does_not(self) -> None:
         kept = self.ok(self.put(CUES))
         other = provision_actor(self.db, name="Other").context
@@ -124,8 +154,17 @@ class TranscriptTests(RecordingTests):
         index = lambda scope: search_text._index_transcripts(scope, self.asset, 10)
         self.assertIsNone(library_command(self.db, other, Capability.EDIT_LIBRARY, index))
         self.assertEqual(library_command(self.db, other, Capability.EDIT_LIBRARY,
+                                         lambda scope: transcripts.names_of(scope, self.asset)), [])
+        self.assertEqual(library_command(self.db, other, Capability.EDIT_LIBRARY,
                                          lambda scope: search_text.file_text_matches(scope, "twenty")), {})
         self.assertEqual(self.found("twenty"), [(self.work, ["transcript"])])
+        # A rebuild of the other Library leaves a stale row here, and its overview tells no time from here.
+        self.sql("UPDATE derived.asset_text SET text = 'stale'")
+        library_command(self.db, other, Capability.EDIT_LIBRARY, lambda scope: rebuild.enqueue(scope, ("text",)))
+        self.run_jobs()
+        self.assertEqual(self.sql("SELECT text FROM derived.asset_text"), [{"text": "stale"}])
+        self.sql("UPDATE prks.transcripts SET updated_at = '2100-01-01'")
+        self.assertNotIn("2100", str(library_overview(self.db, other)["library"]["changed_at"]))
 
 
 # The base class keeps its tests in its own module.

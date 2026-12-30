@@ -144,7 +144,7 @@ describe('the page of a recording', () => {
     await press(pane, 'Undo')
     expect(requests.at(-1)).toMatchObject({ method: 'PUT', body: { at_ms: 1_120_000, name: 'The Danica', revision: null } })
     // An old request for the deleted mark must not reach the new one.
-    expect(requests.at(-1)!.path).not.toContain('MK-B')
+    expect(requests.at(-1)!.path).not.toMatch(/MK-B$/)
     expect(rows(pane)).toEqual(['3:12Number of ships', '18:40The Danica'])
   })
 

@@ -158,7 +158,8 @@ _UPSERT: LiteralString = """
 INSERT INTO derived.asset_text AS t
   (library_id, asset_id, content_sha256, extractor_version, status, truncated, page_count, text, doc, phrases)
 VALUES (%(library_id)s, %(asset_id)s, %(sha256)s, %(version)s, %(status)s, %(truncated)s, %(pages)s, %(text)s,
-        prks.asset_search_doc(%(text)s), prks.asset_search_phrases(%(text)s))
+        prks.asset_search_doc(%(text)s),
+        (SELECT string_agg(prks.asset_search_phrases(part), E'\n') FROM unnest(%(parts)s::text[]) AS part))
 ON CONFLICT (asset_id, content_sha256) DO UPDATE
 SET extractor_version = EXCLUDED.extractor_version, status = EXCLUDED.status,
     truncated = EXCLUDED.truncated, page_count = EXCLUDED.page_count, text = EXCLUDED.text, doc = EXCLUDED.doc,
@@ -174,7 +175,8 @@ def write_text(scope: LibraryScope, asset_id: str, sha256: str, status: str, tex
     if row is None or row["content_sha256"] != sha256:
         return False
     scope.execute(_UPSERT, {"asset_id": asset_id, "sha256": sha256, "version": EXTRACTOR_VERSION,
-                            "status": status, "truncated": truncated, "pages": pages, "text": text})
+                            "status": status, "truncated": truncated, "pages": pages, "text": text,
+                            "parts": [text]})
     return True
 
 
@@ -186,11 +188,21 @@ WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind = 'media_file'
 FOR NO KEY UPDATE
 """
 _TRANSCRIPT_TEXT: LiteralString = """
-SELECT cue->>'text' AS text
-FROM prks.transcripts t, jsonb_array_elements(t.cues) WITH ORDINALITY AS c(cue, at)
+SELECT (SELECT string_agg(cue->>'text', E'\n' ORDER BY at)
+        FROM jsonb_array_elements(t.cues) WITH ORDINALITY AS c(cue, at)) AS text
+FROM prks.transcripts t
 WHERE t.library_id = %(library_id)s AND t.asset_id = %(asset_id)s
-ORDER BY t.created_at, t.id COLLATE "C", c.at
+ORDER BY t.created_at, t.id COLLATE "C"
 """
+
+
+def _share(texts: list[str], most: int) -> list[str]:
+    """The start of each text, so that all fit in ``most`` characters: what a short one leaves goes to the others."""
+    left, limits = most - len(texts) + 1, [0] * len(texts)
+    for done, at in enumerate(sorted(range(len(texts)), key=lambda at: len(texts[at]))):
+        limits[at] = min(len(texts[at]), left // (len(texts) - done))
+        left -= limits[at]
+    return [text[:limit] for text, limit in zip(texts, limits)]
 
 
 def _index_transcripts(scope: LibraryScope, asset_id: str, most: int) -> Optional[str]:
@@ -198,12 +210,14 @@ def _index_transcripts(scope: LibraryScope, asset_id: str, most: int) -> Optiona
     asset = scope.execute(_LOCK_SOUND, {"asset_id": asset_id}).fetchone()
     if asset is None:
         return None
-    text = "\n".join(row["text"] for row in scope.execute(_TRANSCRIPT_TEXT, {"asset_id": asset_id}))
-    if not text:
+    texts = [row["text"] for row in scope.execute(_TRANSCRIPT_TEXT, {"asset_id": asset_id})]
+    if not texts:
         drop_assets(scope, [asset_id])
         return "empty"
+    parts = _share(texts, most)
     scope.execute(_UPSERT, {"asset_id": asset_id, "sha256": asset["content_sha256"], "version": EXTRACTOR_VERSION,
-                            "status": "indexed", "truncated": len(text) > most, "pages": None, "text": text[:most]})
+                            "status": "indexed", "truncated": parts != texts, "pages": None,
+                            "text": "\n".join(parts), "parts": parts})
     return "indexed"
 
 
