@@ -476,6 +476,8 @@ CASES.update({
     "GET /api/backups/download": (Case(query={"token": "@backup"}),),
     "POST /api/works": (Case(body={"title": "Xlib filed", "folder_id": "@folder", "playlist_id": "@playlist",
                                    "roles": [{**_ROLE, "credit_name": ""}]}),),
+    "POST /api/works/import": (Case(body={"format": "bibtex", "text": "@book{one, title = {Xlib imported}}",
+                                          "entries": [1], "folder_id": "@folder"}),),
     "PATCH /api/works/{work_id}": (Case(path={"work_id": "@work"}, body={"title": "Edited"}),
                                    Case(path={"work_id": "@work"}, body={"folder_id": "@folder"})),
     "POST /api/works/bulk": (Case(body={"work_ids": ["@work"], "action": "move_folder", "folder_id": "@folder"}),
@@ -842,6 +844,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "body.playlist_id": _FILED_WITHOUT_PLAYLIST,
         "body.roles[].person_id": (409, "PERSON_NOT_FOUND"),
     },
+    "POST /api/works/import": {"body.folder_id": (400, "IMPORT_FOLDER")},
     "POST /api/works/bulk": {
         "body.folder_id": (404, "Folder not found."),
         "body.tag_ids": (404, "One or more selected tags no longer exist."),
@@ -1007,7 +1010,8 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
     def send(self, side: str, method: str, path: str, body: Any = None) -> Response:
         with self.on(side) as one:
             epoch = None if method in ("GET", "HEAD") else self.library_epoch(one.library)
-            return self.call(method, path, body=body, cookies=one.cookies, epoch=epoch)
+            headers = [("PRKS-Request-Key", str(uuid.uuid4()))] if path == "/api/works/import" else []
+            return self.call(method, path, body=body, cookies=one.cookies, epoch=epoch, headers=headers)
 
     def ok(self, side: str, method: str, path: str, body: Any = None) -> Any:
         res = self.send(side, method, path, body)

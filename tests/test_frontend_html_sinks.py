@@ -117,9 +117,10 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('overlay.innerHTML =', ESCAPED),
         ('list.innerHTML = html;', ESCAPED),
         ("first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));", ICON),
-        ('if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
+        ('const html = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
+        ('preview.innerHTML = html;', SANITIZED),
         ('const easyMDE = new EasyMDE({', SANITIZED),
-        ('previewRender: (plainText) => {', SANITIZED),
+        ('previewRender: (plainText, preview) => {', SANITIZED),
     ),
     "frontend/js/doc-types.js": (
         ('b.innerHTML =', ESCAPED),

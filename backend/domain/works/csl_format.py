@@ -37,6 +37,7 @@ import calendar
 import re
 from typing import Any, Optional
 
+from backend.domain.works.credits import whole_author_list
 from backend.domain.works.identifiers import DOI_RE, doi_name
 from backend.domain.works.rules import normalize_doc_type
 
@@ -177,8 +178,14 @@ def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], 
         names = [name for name in (_role_name(r) for r in roles if r.get("role_type") == role_type) if name]
         if names:
             item[variable] = names
-    if "author" not in item:
-        text_credit = _text(work.get("author_text"))
+    text_credit = _text(work.get("author_text"))
+    if "author" in item and not video:
+        linked = item["author"]
+        whole_list = whole_author_list(text_credit, [f"{name.get('given', '')} {name['family']}" for name in linked])
+        if whole_list:
+            item["author"] = [name for name in (
+                linked[author] if isinstance(author, int) else _name_from_credit(author) for author in whole_list) if name]
+    elif "author" not in item:
         if text_credit and video:
             item["author"] = [{"literal": text_credit}]  # a channel or organization
         elif text_credit:

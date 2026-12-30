@@ -21,7 +21,7 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, TypeVar
 
 from backend.db.database import Database, Isolation
 from backend.domain.identity.authorization import Capability
@@ -467,20 +467,21 @@ def prepare_without_files(works: List[dict[str, Any]]) -> NewWorksWithoutFiles:
     return NewWorksWithoutFiles(tuple(records), generate("F"))
 
 
-def insert_without_files(scope: LibraryScope, works: NewWorksWithoutFiles) -> List[str]:
-    """Create the Works in the root "Uncategorized", in the caller's command; their ids, in order.
+def insert_without_files(scope: LibraryScope, works: NewWorksWithoutFiles, folder_id: str = "",
+                         roles: Sequence[Any] = ()) -> List[str]:
+    """Create the Works in one Folder (empty: the root "Uncategorized"), in the caller's command; their ids, in order.
 
-    Run it in a SERIALIZABLE command, so a duplicate check before it holds.
+    ``roles`` has the initial roles of each Work. :class:`FolderGone` creates nothing. Run it in a SERIALIZABLE command, so a duplicate check before it holds.
     """
     from backend.domain.works import commands
 
-    folder_id = _filing_folder(scope, Filing(), works.uncategorized_id)
+    folder_id = _filing_folder(scope, Filing(folder_id), works.uncategorized_id)
     created: List[str] = []
-    for new in works.records:
+    for new, initial_roles in zip(works.records, roles or [()] * len(works.records), strict=True):
         work_id = commands.create_work(scope, new)
         if work_id is None:  # pragma: no cover - only an ``if_absent`` create answers None
             raise RuntimeError("the Work create returned no id")
-        _file_new(scope, work_id, folder_id, ())
+        _file_new(scope, work_id, folder_id, initial_roles)
         created.append(work_id)
     return created
 

@@ -101,6 +101,8 @@ interface PrksClassicGlobals {
   prksTextsMatch: (texts: readonly string[], query: string) => boolean
   prksNameMatches: (name: string, query: string) => boolean
   prksNameDistance: (name: string, query: string) => number
+  prksWholeAuthors?: (work: { linked_people?: unknown; author_text?: unknown; source_kind?: unknown }) => string
+  prksWholeAuthorList: (authorText: unknown, linked: readonly string[]) => string[] | null
   prksSimilarNames: <T>(rows: readonly T[], query: string, namesOf: (row: T) => readonly string[]) => T[]
   prksGenerateEntityId: (prefix: string, uuid: () => string) => string
   prksSpelledFirst: <T>(rows: T[], query: string, nameOf: (row: T) => string) => T[]
@@ -135,6 +137,10 @@ interface PrksClassicGlobals {
   prksSetNamedWorkspaceArchived?: (
     id: string,
     archived: boolean,
+  ) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
+  prksSetNamedWorkspaceLocked?: (
+    id: string,
+    locked: boolean,
   ) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
   prksActiveNamedWorkspaceId?: () => string | null
   prksSetActiveNamedWorkspace?: (
