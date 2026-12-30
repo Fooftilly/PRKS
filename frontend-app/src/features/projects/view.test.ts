@@ -173,6 +173,8 @@ describe('Research Project view helpers', () => {
       title: 'Late style',
       purpose: 'Adorno on Beethoven',
       state: 'active',
+      color: '',
+      symbol: '',
       revision: 0,
       question_count: 2,
       open_question_count: 0,

@@ -295,8 +295,9 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
   }
 
   return {
-    saveProject(fields, baseRevision) {
-      const projectId = current().id
+    async saveProject(fields, baseRevision) {
+      const project: ProjectDetail | null = current()
+      if (!project) return { kind: 'error', message: t('projects.detail.notFound') }
       return save(`project:${projectId}`, (store) =>
         store.saveProjectRecord('project', projectId, projectId, { ...fields }, baseRevision),
       )

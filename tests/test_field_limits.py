@@ -257,7 +257,7 @@ class FieldLimitsTests(unittest.TestCase):
 
     def test_every_limited_text_field_is_a_server_field(self):
         limits = store_limits()
-        self.assertEqual(set(limits["folder"]), set(folder_rules.FIELDS) - {"parent_id"})
+        self.assertEqual(set(limits["folder"]), set(folder_rules.CREATE_FIELDS) - {"parent_id"})
         self.assertEqual(set(limits["playlist"]), set(playlist_rules.FIELDS))
         self.assertEqual(set(limits["group"]), set(group_rules.FIELDS) - {"parent_id"})
 

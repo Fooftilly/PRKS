@@ -32,6 +32,8 @@ export function detail(revision = 0, title = 'Late style') {
     description: '',
     scope: '',
     state: 'active',
+    color: '',
+    symbol: '',
     revision,
     created_at: NOW,
     updated_at: NOW,

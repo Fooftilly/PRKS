@@ -760,7 +760,9 @@ async function run() {
      * it splits that leaf with the new tab instead. Since B is never unmounted, a denied leave
      * guard on B must not matter at all -- the split succeeds regardless. */
     const splitTile = makeHarness({ hash: '#/works/WA' });
+    assertEq('one pane leaves room', splitTile.ws.canAddPane(), true);
     await splitTile.ws.navigate('#/works/WB', { target: 'tile' });
+    assertEq('one secondary pane can be split', splitTile.ws.canAddPane(), true);
     const bId = splitTile.ws.snapshot().secondaryTree.tabId;
     const aId = splitTile.ws.snapshot().mainTabId;
     const hrefSplitTile = splitTile.hist.getHash();
@@ -797,6 +799,7 @@ async function run() {
     const ambigFpBefore = fingerprint(ambigNav);
     const ambigResult = await ambigNav.ws.navigate('#/works/WD', { target: 'tile' });
     assertEq('ambiguous navigateTile declines', ambigResult, false);
+    assertEq('an ambiguous tree has no place for a pane', ambigNav.ws.canAddPane(), false);
     assertEq('ambiguous navigateTile fingerprint unchanged', fingerprint(ambigNav), ambigFpBefore);
     assertEq('ambiguous navigateTile no new tab', ambigNav.ws.snapshot().tabs.length, 3);
     assertEq('ambiguous navigateTile no mount', ambigNav.mountedCount(), ambigMountBefore);
@@ -806,6 +809,7 @@ async function run() {
     /* Focusing a Secondary leaf resolves the ambiguity: the same call now unambiguously splits
      * that focused leaf (B) with the new tab (D); only D is newly mounted. */
     await ambigNav.ws.focusTab(ambigB);
+    assertEq('a focused pane can be split', ambigNav.ws.canAddPane(), true);
     const resolvedResult = await ambigNav.ws.navigate('#/works/WD', { target: 'tile' });
     assert('resolved navigateTile succeeds once a Secondary leaf is focused', !!resolvedResult);
     const snapResolved = ambigNav.ws.snapshot();
@@ -837,6 +841,7 @@ async function run() {
     const capRendersBefore = capNav.renders.length;
     const capResult = await capNav.ws.navigate('#/works/WE', { target: 'tile' });
     assertEq('pane-cap navigateTile declines', capResult, false);
+    assertEq('four panes are all', capNav.ws.canAddPane(), false);
     assertEq('pane-cap navigateTile fingerprint unchanged', fingerprint(capNav), capFpBefore);
     assertEq('pane-cap navigateTile tab count unchanged', capNav.ws.snapshot().tabs.length, 4);
     assertEq('pane-cap navigateTile mounted unchanged', capNav.mountedCount(), capMountBefore);
@@ -1737,6 +1742,7 @@ async function run() {
     if (nRestore) globalThis.prksWorkspaceRestoreFocus = nRestore;
     else delete globalThis.prksWorkspaceRestoreFocus;
     assertEq('narrow tile keeps the single-pane layout', nSnap.mode, 'stacked');
+    assertEq('a narrow window has no place for a pane', nTile.ws.canAddPane(), false);
     assertEq('narrow tile adds no leaf', nSnap.secondaryTree, null);
     const nB = nSnap.tabs[1].id;
     assertEq('the opener learns the parked tab', nOpened, nB);

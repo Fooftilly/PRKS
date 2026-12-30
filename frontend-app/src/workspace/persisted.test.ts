@@ -13,7 +13,7 @@ function stored(): Record<string, unknown> {
   return {
     version: 1,
     tabs: [
-      { id: 'tab-1', route: '#/folders', title: 'Folders', icon: 'folder' },
+      { id: 'tab-1', route: '#/folders', title: 'Folders', icon: 'folder', color: 'green' },
       { id: 'tab-2', route: '#/works/W-1', title: 'Paper' },
       { id: 'tab-3', route: '#/people/P-1' },
       { id: 'tab-4', route: '#/recent' },
@@ -42,7 +42,7 @@ describe('parsePersistedWorkspace', () => {
   it('reads tabs, the split tree, ratios, mode and the focused pane', () => {
     const layout = parsed()
     expect(layout.tabs.map((tab) => tab.id)).toEqual(['tab-1', 'tab-2', 'tab-3', 'tab-4'])
-    expect(layout.tabs[0]).toEqual({ id: 'tab-1', route: '#/folders', title: 'Folders', icon: 'folder' })
+    expect(layout.tabs[0]).toEqual({ id: 'tab-1', route: '#/folders', title: 'Folders', icon: 'folder', color: 'green' })
     expect(layout.mainTabId).toBe('tab-1')
     expect(layout.focusedTabId).toBe('tab-3')
     expect(layout.mode).toBe('tiled')
