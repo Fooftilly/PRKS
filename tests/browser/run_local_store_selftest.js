@@ -724,7 +724,7 @@ async function run() {
         });
         const limits = mod.PRKS_LOCAL_WORK_FIELD_VALUE_BYTES;
         assertEq('the registry holds every byte-limited field',
-            Object.keys(limits).sort().join(','), 'abstract,author_text,source_url,title');
+            Object.keys(limits).sort().join(','), 'abstract,author_text,my_summary,source_url,title');
         const limit = limits.author_text;
         assertEq('the author_text allowance is the product limit', limit, 64 * 1024);
 
@@ -872,6 +872,20 @@ async function run() {
                 playlist_id: '',
                 roles: [],
             };
+        }
+
+        {
+            const idb = createFakeIndexedDBFactory();
+            const store = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: idb, uuid: seqUuid });
+            const batch = await store.createWork(Object.assign(videoFields(), {
+                source: null, doc_type: 'book', isbn: '9780195117899', publisher: 'Coast Press',
+            }));
+            const kept = batch.create.payload;
+            assertEq('a Work without a file keeps its document type and publication fields',
+                [kept.source, kept.doc_type, kept.isbn, kept.publisher, kept.doi],
+                [null, 'book', '9780195117899', 'Coast Press', '']);
+            const video = await store.createWork(Object.assign(videoFields(), { isbn: '9780195117899' }));
+            assert('a video takes no publication fields', !('isbn' in video.create.payload));
         }
 
         function depsReady(op, byId) {

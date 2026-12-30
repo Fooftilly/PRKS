@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react';
 import { useStage, useStageState } from '@embedpdf/react/stage';
 import { useInteraction, useInteractionState } from '@embedpdf/react/interaction';
 import { useHistory } from '@embedpdf/react/history';
@@ -186,6 +186,29 @@ function HistoryTools({
                 {named ? labels.redo : null}
             </button>
         </>
+    );
+}
+
+function DownloadTool({
+    labels,
+    named = false,
+    onDownload,
+}: {
+    labels: ToolbarLabels;
+    named?: boolean;
+    onDownload: (from: HTMLElement) => void;
+}) {
+    return (
+        <button
+            type="button"
+            title={labels.download}
+            aria-label={labels.download}
+            aria-haspopup="dialog"
+            onClick={(event) => onDownload(event.currentTarget)}
+        >
+            <Icon d={ICONS.download} />
+            {named ? labels.download : null}
+        </button>
     );
 }
 
@@ -447,6 +470,7 @@ export function Toolbar({
     controller,
     onAnnotationDrawerToggle,
     onPageLabelsRequest,
+    onDownloadRequest,
     onToolbarResize,
     pageColor,
     meanings,
@@ -465,6 +489,7 @@ export function Toolbar({
     controller: ViewerController;
     onAnnotationDrawerToggle?: () => void;
     onPageLabelsRequest?: (info: { pageNumber: number; pageCount: number }) => void;
+    onDownloadRequest?: (from: HTMLElement) => void;
     onToolbarResize?: (toolbar: HTMLElement) => void;
     pageColor?: PageColorChoice;
     meanings: HighlightMeanings;
@@ -564,13 +589,7 @@ export function Toolbar({
         },
     };
 
-    const badgeStyle =
-        documentTypeColor || documentTypeBorder
-            ? {
-                  background: documentTypeColor || undefined,
-                  borderColor: documentTypeBorder || documentTypeColor || undefined,
-              }
-            : undefined;
+    const typeColors = { '--doc-type-color': documentTypeColor, '--doc-type-border': documentTypeBorder } as CSSProperties;
 
     return (
         <div ref={bar} className="prks-pdf-toolbar" role="toolbar" aria-label="PDF reader">
@@ -583,7 +602,7 @@ export function Toolbar({
                             </span>
                         ) : null}
                         {typeLabel ? (
-                            <span className="prks-pdf-toolbar__type" style={badgeStyle} title={typeLabel}>
+                            <span className="prks-doc-type prks-pdf-toolbar__type" style={typeColors} title={typeLabel}>
                                 {typeLabel}
                             </span>
                         ) : null}
@@ -809,6 +828,21 @@ export function Toolbar({
                         <div className="prks-pdf-toolbar__group">
                             <HistoryTools labels={labels} onUndo={markup.onUndo} onRedo={markup.onRedo} />
                         </div>
+                        {onDownloadRequest ? (
+                            <>
+                                <span className="prks-pdf-toolbar__sep" />
+                                <div className="prks-pdf-toolbar__group">
+                                    <DownloadTool labels={labels} onDownload={onDownloadRequest} />
+                                </div>
+                            </>
+                        ) : null}
+                    </div>
+                </>
+            ) : onDownloadRequest ? (
+                <>
+                    <span className="prks-pdf-toolbar__sep" />
+                    <div className="prks-pdf-toolbar__group">
+                        <DownloadTool labels={labels} onDownload={onDownloadRequest} />
                     </div>
                 </>
             ) : null}
@@ -874,6 +908,17 @@ export function Toolbar({
                                         onUnderline={markup.onUnderline}
                                     />
                                     <HistoryTools named labels={labels} onUndo={markup.onUndo} onRedo={markup.onRedo} />
+                                    {onDownloadRequest ? (
+                                        <DownloadTool
+                                            named
+                                            labels={labels}
+                                            onDownload={() => {
+                                                const opener = moreWrap.current?.querySelector('button');
+                                                closeMenus();
+                                                if (opener) onDownloadRequest(opener);
+                                            }}
+                                        />
+                                    ) : null}
                                     <span className="prks-pdf-toolbar__menu-sep" />
                                 </div>
                             </>

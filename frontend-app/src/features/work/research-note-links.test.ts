@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { registerPlaces } from '../places/register'
 import researchLinksSource from '../../../../frontend/js/research-links.js?raw'
 import worksSource from '../../../../frontend/js/components/works.js?raw'
 
@@ -11,6 +12,7 @@ const page = window as unknown as {
   prksLoadConceptsNamedByNote: (ctx: object, notes: object, work: object, generation: number) => Promise<void>
   prksPreviewResearchRefs: (ctx: object, work: object) => object
   prksRenderResearchNotesLinks: (text: string, refs: object, works?: unknown, persons?: unknown) => string
+  prksNoteForDocument: (ctx: object) => { title: string; text: string; link: (inner: string) => object } | null
 }
 
 const people = [
@@ -97,6 +99,30 @@ describe('a [[name]] link in Research Notes', () => {
     expect([opened.getAttribute('href'), opened.textContent]).toEqual([href, shown])
   })
 
+  it.each([
+    ['a page', '[[work:W-1#page=214|page xii]]', 'page=214', 'prks-place--page', 'page xii', 'Page in Tides'],
+    ['a moment typed as a clock', '[[work:W-1#t=12:34]]', 't=754', 'prks-place--time', '12:34', 'Moment in Tides'],
+    ['a moment in a file without a name here', '[[work:W-9#t=754|12:34]]', 't=754', 'prks-place--time', '12:34', ''],
+  ])('leads to %s of the file', (_case, text, fragment, kind, shown, title) => {
+    registerPlaces(window)
+    const host = document.createElement('div')
+    host.innerHTML = page.prksRenderResearchNotesLinks(text, {}, page.prksBuildWikiWorkMap([{ id: 'W-1', title: 'Tides' }]), null)
+    const opened = host.querySelector('a')!
+    expect([opened.dataset.prksPlace, opened.className, opened.textContent, opened.title]).toEqual([fragment, `wiki-link-internal prks-place ${kind}`, shown, title])
+    expect(opened.getAttribute('href')).toMatch(/^#\/works\/W-\d$/)
+  })
+
+  it('keeps both ends of a span for the citation in a saved document', () => {
+    registerPlaces(window)
+    expect(window.prksPlaceInLink!('t=1120,1265')?.time).toBe('18:40–21:05')
+  })
+
+  it('leads to the file when nobody can read the place', () => {
+    registerPlaces(window)
+    const opened = link('[[work:W-9#xywh=1,2,3,4|a corner]]')
+    expect([opened.getAttribute('href'), opened.textContent, opened.dataset.prksPlace]).toEqual(['#/works/W-9', 'a corner', undefined])
+  })
+
   it('opens no file silently when two have the title', () => {
     const opened = link('[[Okafor2019|the survey]]', [{ id: 'W-1', title: 'okafor2019' }, { id: 'W-2', title: 'Okafor2019' }])
     expect([opened.getAttribute('href'), opened.textContent, opened.title]).toEqual([
@@ -114,5 +140,39 @@ describe('a [[name]] link in Research Notes', () => {
 
   it('offers each Person by name after "[["', () => {
     expect(page.prksBuildWikiAutocompletePersonList(people).map((row) => [row.title, row.person])).toContainEqual(['Hannah Arendt', true])
+  })
+})
+
+describe('a [[name]] link in a document', () => {
+  const held: Record<string, unknown> = {
+    workNotes: { editor: { value: () => 'Text' } },
+    argumentHintList: [{ id: 'A-1', name: 'The knowledge argument' }],
+  }
+  const ctx = { getEntity: () => ({ id: 'W-own', title: 'My file' }), getResource: (name: string) => held[name] }
+
+  it.each([
+    ['a file by its id, with the old title in the note only for a file that is gone', 'work:W-1|Old', { text: '', oldTitle: 'Old', work: 'W-1' }],
+    ['a file by its title, with the words of the writer', 'What Mary|the paper', { text: 'the paper', work: 'W-1' }],
+    ['a person by the present name', 'person:P-1|H. A.', { text: 'Hannah Arendt' }],
+    ['a Concept', 'concept:Care', { text: 'Care' }],
+    ['a Concept with signs in its name', 'concept-encoded:a%5Bb', { text: 'a[b' }],
+    ['an Argument', 'argument:A-1', { text: 'The knowledge argument' }],
+    ['a highlight of this file with its page', 'pdf:AN-1|A quote - p. xii', { text: 'A quote', annotation: 'AN-1', work: 'W-own', pageIndex: 3 }],
+    ['a highlight that only the server knows', 'pdf:AN-2|Far - p. 9', { text: 'Far', annotation: 'AN-2' }],
+    ['a highlight of a named file', 'pdf:AN-2@W-7|Far', { text: 'Far', annotation: 'AN-2', file: 'W-7' }],
+    ['a highlight of this file by its name', 'pdf:AN-1@W-own|A quote', { text: 'A quote', annotation: 'AN-1', work: 'W-own', pageIndex: 3 }],
+    ['the same id in another file', 'pdf:AN-1@W-7', { text: '', annotation: 'AN-1', file: 'W-7' }],
+    ['a page of this file', 'pdf:page=12', { text: '', work: 'W-own', pageIndex: 11 }],
+    ['a page of a file, with the old label for a file that is gone', 'work:W-1#page=12|page 12', { text: '', oldTitle: 'page 12', work: 'W-1', pageIndex: 11 }],
+    ['a moment of a file', 'work:W-1#t=754|12:34', { text: '', oldTitle: '12:34', work: 'W-1', time: '12:34' }],
+    ['a name that nothing has', 'Nobody|this one', { text: 'this one' }],
+  ])('names %s', (_case, inner, named) => {
+    held.wikiWorkMap = page.prksBuildWikiWorkMap([{ id: 'W-1', title: 'What Mary' }])
+    held.wikiPersonMap = page.prksBuildWikiPersonMap([{ id: 'P-1', first_name: 'Hannah', last_name: 'Arendt' }])
+    vi.stubGlobal('prksGetPdfAnnotationHintList', () => [{ id: 'AN-1', pageIndex: 3 }])
+    registerPlaces(window)
+    const source = page.prksNoteForDocument(ctx)!
+    expect([source.title, source.text]).toEqual(['My file', 'Text'])
+    expect(source.link(inner)).toEqual(named)
   })
 })

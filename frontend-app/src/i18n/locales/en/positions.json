@@ -1,7 +1,6 @@
 {
   "index": {
     "unavailable": "Positions not available offline",
-    "title": "Positions",
     "new": "New Position",
     "search": "Search positions…",
     "empty": "No Positions yet.",

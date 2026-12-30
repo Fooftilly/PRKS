@@ -63,7 +63,7 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
     const mine = ++queueReads
     const waiting = await readUnsent()
     return () => {
-      if (mine < queueShown) return
+      if (mine < queueShown || !waiting) return
       queueShown = mine
       unsent.value = waiting
     }
@@ -100,6 +100,8 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
       if (reading !== mine) return
       shown.value = wanted
       showQueue()
+      // Without it a deleted highlight could come back.
+      if (!queueShown) throw new Error('The changes of this device cannot be read')
       if (!answer) {
         held.value = []
         total.value = 0

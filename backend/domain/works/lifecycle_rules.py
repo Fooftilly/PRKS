@@ -1,7 +1,8 @@
-"""Work lifecycle: CREATE_WORK (video), DELETE_WORK destruction and MERGE_WORKS.
+"""Work lifecycle: CREATE_WORK (a video or no file), DELETE_WORK destruction and MERGE_WORKS.
 
-Construction is video / YouTube only. PDF binary ingestion stays intentionally
-online-only until a durable Blob design exists. Creation shares
+Construction is a YouTube video, or a Work without a file (a null `source`),
+which also names its bibliographic fields. PDF binary ingestion stays
+intentionally online-only until a durable Blob design exists. Creation shares
 `canonical_new_source` / `canonical_source` with ordinary `POST /api/works` and
 `SET_WORK_SOURCE`, so identity cannot diverge across paths, and its fields
 with `new_work`, so no create path stores a value another refuses.
@@ -26,8 +27,8 @@ from backend.domain.people import role_rules
 from backend.domain.works import source_rules
 
 
-# Construction payload: exact keys. Source is INTENT form {kind, url}; provider
-# columns are derived inside the mutation boundary, never asserted by the client.
+# Construction payload: these keys, all of them. Source is INTENT form {kind, url};
+# provider columns are derived inside the mutation boundary, never asserted by the client.
 CREATE_FIELDS = (
     "title",
     "status",
@@ -45,6 +46,8 @@ CREATE_FIELDS = (
     "roles",
 )
 CREATE_FIELD_SET = frozenset(CREATE_FIELDS)
+#: What only a Work without a file may name as well.
+REFERENCE_FIELDS = ("publisher", "location", "edition", "journal", "volume", "issue", "pages", "isbn", "doi")
 
 # Scalar fields stored as strings (empty allowed).
 _STRING_FIELDS = (
@@ -76,30 +79,31 @@ def _string_field(value: object) -> str:
 
 def canonical_create_payload(payload: object) -> dict[str, Any]:
     """Validate and normalize a CREATE_WORK payload, or raise INVALID_ENVELOPE."""
-    if not isinstance(payload, dict) or set(payload) != CREATE_FIELD_SET:
+    if not isinstance(payload, dict) or not CREATE_FIELD_SET <= set(payload):
+        raise ValueError("INVALID_ENVELOPE")
+    without_file = payload["source"] is None
+    if not set(payload) - CREATE_FIELD_SET <= (set(REFERENCE_FIELDS) if without_file else set()):
         raise ValueError("INVALID_ENVELOPE")
     out: dict[str, Any] = {}
-    for name in _STRING_FIELDS:
+    strings = (*_STRING_FIELDS, *(name for name in REFERENCE_FIELDS if name in payload))
+    for name in strings:
         out[name] = _string_field(payload[name])
     try:
-        new_work.check({name: out[name].strip() for name in _STRING_FIELDS if name != "status"})
+        new_work.check({name: out[name].strip() for name in strings if name != "status"})
     except ValueError:
         raise ValueError("INVALID_ENVELOPE") from None
-    source = source_rules.canonical_source(payload["source"])
-    if source is None:
+    source = None if without_file else source_rules.canonical_source(payload["source"])
+    if source is None and not without_file:
         raise ValueError("INVALID_ENVELOPE")
-    out["source"] = {
-        "kind": "video",
-        "url": source["source_url"],
-    }
+    out["source"] = {"kind": "video", "url": source["source_url"]} if source else None
     # Persist-ready identity columns for insert (derived, not client-asserted).
     out["_identity"] = source
     status = out["status"].strip() or "Not Started"
     if status not in metadata_rules.WORK_STATUS_SET:
         raise ValueError("INVALID_ENVELOPE")
     out["status"] = status
-    out["doc_type"] = normalize_doc_type(out["doc_type"] or "online")
-    if out["doc_type"] != "online":
+    out["doc_type"] = normalize_doc_type(out["doc_type"] or ("article" if without_file else "online"))
+    if not without_file and out["doc_type"] != "online":
         # Video construction always stores online; refuse other claims rather
         # than silently rewriting a deliberate non-video doc_type.
         if (payload.get("doc_type") or "").strip() and normalize_doc_type(

@@ -70,6 +70,16 @@ const move = status => ({
     status, sequence: 1, payload: { field: "parent_id", value: DESTINATION },
 });
 
+{
+    const change = (field, value, sequence) => ({ op_id: field, operation: "SET_FOLDER_FIELD", entity_type: "folder",
+        entity_id: "F-CHILD", status: "pending", sequence, payload: { field, value } });
+    const child = { id: "F-CHILD", title: "Child", color: "", symbol: "" };
+    const shown = prksEffectiveFolderDetail({ ...serverFolder(), children: [child] },
+        [change("color", "green", 1), change("symbol", "brain", 2), change("description", "Long", 3)], []);
+    assert.deepEqual(shown.children, [{ ...child, color: "green", symbol: "brain" }],
+        "a parent shows the unsent look of its subfolder, and nothing else of it");
+}
+
 (async () => {
     {
         // A filing arrives during the detail read, so the browse rows are read after it; sync refuses it during that read.

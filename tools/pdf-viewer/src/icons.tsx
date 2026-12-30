@@ -43,6 +43,7 @@ export const ICONS = {
     plus: 'M12 5v14M5 12h14',
     undo: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5A5.5 5.5 0 0 1 14.5 20H11',
     redo: 'M15 14l5-5-5-5M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13',
+    download: 'M12 4v11M7 10l5 5 5-5M4 20h16',
     chevronDown: 'M6 9l6 6 6-6',
     highlight: 'M15 5l4 4-9.5 9.5H5.5v-4L15 5zM13.2 6.8l4 4M4 20h8',
     underline: 'M6 4v7a6 6 0 0 0 12 0V4M4 20h16',

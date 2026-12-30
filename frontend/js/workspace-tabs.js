@@ -52,10 +52,12 @@
             route: tab.route,
             title: tab.title,
             icon: tab.icon,
+            color: tab.color || '',
             history: tab.history.slice(),
             historyIndex: tab.historyIndex,
             titleRouteGen: tab.titleRouteGen,
             titleBuiltIn: tab.titleBuiltIn || null,
+            surface: tab.surface || null,
         };
     }
 
@@ -263,6 +265,12 @@
             return visualTiled() && root.containsTab(state.secondaryTree, tabId);
         }
 
+        /** Whether navigateTile can put a new file on the screen without another pane or a hint in its place. */
+        function canAddPane() {
+            if (narrowFallback) return false;
+            return !state.secondaryTree || (!!defaultSplitTargetLeafId() && !paneCapReached());
+        }
+
         function paneCapReached() {
             return workspaceModelApi.secondaryLeafCapReached(state.secondaryTree);
         }
@@ -288,6 +296,7 @@
                 if (old && old !== tab && tab.titleBuiltIn === undefined && old.title === tab.title) {
                     tab.titleBuiltIn = old.titleBuiltIn || null;
                 }
+                if (old && old !== tab && tab.surface === undefined && old.route === tab.route) tab.surface = old.surface;
             }
             state.version = next.version;
             state.mode = next.mode;
@@ -328,6 +337,8 @@
             tab.title = routeLoadingTitle(hash);
             tab.titleBuiltIn = 'loading';
             tab.icon = routeTabIcon(hash);
+            tab.color = '';
+            tab.surface = null;
             tab.titleRouteGen = null;
         }
 
@@ -369,6 +380,8 @@
                 title: title,
                 titleBuiltIn: titleBuiltIn,
                 icon: icon || routeTabIcon(route),
+                color: record && typeof record.color === 'string' && /^[a-z]{1,20}$/.test(record.color) ? record.color : '',
+                surface: (record && record.surface) || null,
                 history: [route],
                 historyIndex: 0,
                 titleRouteGen: null,
@@ -700,6 +713,7 @@
                 const live = getTab(snap.tabs[i].id);
                 snap.tabs[i].titleRouteGen = live && live.titleRouteGen != null ? live.titleRouteGen : null;
                 snap.tabs[i].titleBuiltIn = live ? live.titleBuiltIn || null : null;
+                snap.tabs[i].surface = live ? live.surface || null : null;
             }
             return snap;
         }
@@ -903,6 +917,8 @@
             tab.title = planned.title;
             tab.titleBuiltIn = 'loading';
             tab.icon = planned.icon;
+            tab.color = '';
+            tab.surface = null;
             tab.history = planned.history;
             tab.historyIndex = planned.historyIndex;
             tab.titleRouteGen = null;
@@ -2249,7 +2265,8 @@
         }
 
         /** `builtIn`: the title is the route's own, not a record's, so a language change replaces it. */
-        function setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn) {
+        /** `surface`: what a file shows (`pdf`, `video` or `notes`), for the plan of a saved workspace. */
+        function setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn, surface) {
             const tab = getTab(tabId);
             if (!tab) return false;
             const want = canonical(hash);
@@ -2265,6 +2282,7 @@
             if (!text) return false;
             tab.title = text;
             tab.titleBuiltIn = builtIn ? 'route' : null;
+            tab.surface = surface || null;
             if (routeGen != null) tab.titleRouteGen = routeGen;
             paint();
             return true;
@@ -2293,6 +2311,25 @@
             }
             if (changed) paint();
             return changed;
+        }
+
+        /** The own symbol and color of each record of `rows`, on every tab that shows it at `prefix` and its id. */
+        function lookRecords(prefix, rows) {
+            let changed = false;
+            state.tabs.forEach(function (tab) {
+                if (!tab.route.startsWith(prefix)) return;
+                // The query of a Project route names a place on the page.
+                const route = tab.route.split('?')[0];
+                const row = rows.find(row => row && prefix + encodeURIComponent(row.id) === route);
+                if (!row) return;
+                const icon = row.symbol || routeTabIcon(tab.route);
+                const color = row.color || '';
+                if (tab.icon === icon && (tab.color || '') === color) return;
+                tab.icon = icon;
+                tab.color = color;
+                changed = true;
+            });
+            if (changed) paint();
         }
 
         /** Repaints built-in tab titles in the active language. Record titles stay. */
@@ -2547,6 +2584,7 @@
             focusTab: focusTab,
             makeMain: makeMain,
             tileTab: tileTab,
+            canAddPane: canAddPane,
             splitLeaf: splitLeafAction,
             hideLeaf: hideLeaf,
             movePane: movePane,
@@ -2562,6 +2600,7 @@
             setResolvedTitleForTab: setResolvedTitleForTab,
             retitleBuiltIn: retitleBuiltIn,
             retitleRecord: retitleRecord,
+            lookRecords: lookRecords,
             getMainSplitRatio: getMainSplitRatio,
             setMainSplitRatio: setMainSplitRatio,
             resetMainSplitRatio: resetMainSplitRatio,
@@ -2967,6 +3006,11 @@
         return !(typeof root.matchMedia === 'function' && root.matchMedia('(max-width: 720px)').matches);
     }
 
+    /** Whether a file can open beside the others now, with the panes that there are. */
+    function prksWorkspacePaneFits() {
+        return !!production && prksWorkspaceSplitFits() && production.canAddPane();
+    }
+
     function updateTabOverflow() {
         if (typeof document === 'undefined') return;
         const list = document.getElementById('prks-workspace-tabs');
@@ -3270,8 +3314,9 @@
              * neither lookup above ever matches a click that originates inside it. It already
              * records its own owner (panel.dataset.prksOwnerTabId); use that recorded owner
              * instead of falling through to Main or the focused tab, which would misattribute
-             * a Secondary-owned panel link's navigation to whichever tab happens to be Main. */
-            const panel = e.target.closest('#panel-content');
+             * a Secondary-owned panel link's navigation to whichever tab happens to be Main.
+             * The link of a message at the bottom of the page names its owner itself. */
+            const panel = e.target.closest('#panel-content, a[data-prks-owner-tab-id]');
             if (panel) {
                 const ownerTabId = panel.dataset ? panel.dataset.prksOwnerTabId : '';
                 if (
@@ -3291,7 +3336,7 @@
     function handleNavEvent(e) {
         if (!e || !e.target || !e.target.closest) return;
         if (isPdfWikiLink(e.target)) return;
-        const intent = prksWorkspaceNavigationIntent(e);
+        let intent = prksWorkspaceNavigationIntent(e);
         if (intent === 'ignore') return;
         const navEl = e.target.closest('[data-prks-route], a[href]');
         if (!navEl) return;
@@ -3303,6 +3348,8 @@
         // and let that component's own handler give the feedback.
         if (navEl.getAttribute && navEl.getAttribute('aria-disabled') === 'true') return;
         if (nestedInteractive(e.target, navEl)) return;
+        // The browser opens it in a tab of its own, so a form in this one keeps what is typed.
+        if (navEl.target === '_blank') return;
         // This listener runs before the one of bulk selection.
         if (root.prksWorkSelectionTakesClick?.(e)) return;
         let hash = '';
@@ -3323,18 +3370,28 @@
         e.stopPropagation();
         const ownerTabId = ownerTabIdFromEvent(e);
         const title = navEl.getAttribute('data-prks-record-title') || undefined;
+        // A place in a file shows in the pane that has the file, else beside the note.
+        const place = intent === 'current' && navEl.hasAttribute('data-prks-place') ? root.prksFollowPlaceLink?.(navEl, ownerTabId) : null;
+        if (place === 'shown') return;
+        if (place === 'beside') intent = 'tile';
         if (intent === 'background') {
-            void prksWorkspaceNavigate(hash, { target: 'new-tab', activate: false, title: title });
+            void prksWorkspaceNavigate(hash, { target: 'new-tab', activate: false, title: title }).then(function (tab) {
+                if (tab) root.prksExpectPlaceOfLink?.(navEl, tab.id, true);
+            });
             return;
         }
-        // A route that is already active changes no hash, so nothing else closes Settings.
+        // A route that is already active changes no hash, so nothing else closes the dialog.
         // Unsaved Settings changes ask first; the link stays put until they are settled.
-        if (navEl.closest && navEl.closest('#settings-modal') &&
+        if (navEl.closest && navEl.closest('#settings-modal, #annotated-bibliography-modal') &&
             typeof root.requestModalClose === 'function' && root.requestModalClose('navigate') === false) return;
         if (intent === 'tile') {
-            void prksWorkspaceNavigate(hash, { target: 'tile', tabId: ownerTabId, title: title });
+            void prksWorkspaceNavigate(hash, {
+                target: 'tile', tabId: ownerTabId, title: title,
+                onTab: function (tabId) { root.prksExpectPlaceOfLink?.(navEl, tabId, true); }
+            });
             return;
         }
+        root.prksExpectPlaceOfLink?.(navEl, ownerTabId);
         void prksWorkspaceNavigate(hash, { target: 'current', tabId: ownerTabId });
     }
 
@@ -3661,9 +3718,13 @@
         return production.setResolvedTitle(hash, title, routeGen, builtIn);
     }
 
-    function prksWorkspaceSetResolvedTitleForTab(tabId, hash, title, routeGen, builtIn) {
+    function prksWorkspaceSetResolvedTitleForTab(tabId, hash, title, routeGen, builtIn, surface) {
         if (!production || typeof production.setResolvedTitleForTab !== 'function') return false;
-        return production.setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn);
+        return production.setResolvedTitleForTab(tabId, hash, title, routeGen, builtIn, surface);
+    }
+
+    function prksWorkspaceLookRecords(prefix, rows) {
+        if (production && Array.isArray(rows)) production.lookRecords(prefix, rows);
     }
 
     function prksWorkspaceRetitleRecord(hash, title) {
@@ -3780,6 +3841,7 @@
         prksWorkspaceCanReopenTab: prksWorkspaceCanReopenTab,
         prksWorkspaceReopenTab: prksWorkspaceReopenTab,
         prksWorkspaceSplitFits: prksWorkspaceSplitFits,
+        prksWorkspacePaneFits: prksWorkspacePaneFits,
         prksWorkspaceCloseOtherTabs: prksWorkspaceCloseOtherTabs,
         prksWorkspaceCloseTabsToTheRight: prksWorkspaceCloseTabsToTheRight,
         prksWorkspaceRestoreFocus: prksWorkspaceRestoreFocus,
@@ -3808,6 +3870,7 @@
         prksWorkspaceSetResolvedTitle: prksWorkspaceSetResolvedTitle,
         prksWorkspaceSetResolvedTitleForTab: prksWorkspaceSetResolvedTitleForTab,
         prksWorkspaceRetitleRecord: prksWorkspaceRetitleRecord,
+        prksWorkspaceLookRecords: prksWorkspaceLookRecords,
         prksWorkspaceGetSplitRatio: prksWorkspaceGetSplitRatio,
         prksWorkspaceSetMainSplitRatio: prksWorkspaceSetMainSplitRatio,
         prksWorkspaceResetMainSplitRatio: prksWorkspaceResetMainSplitRatio,

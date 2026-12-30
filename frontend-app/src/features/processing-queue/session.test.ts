@@ -29,6 +29,7 @@ function api(overrides: Partial<ProcessingQueueApi> = {}): ProcessingQueueApi {
   return {
     list: vi.fn(async () => ({ items: [processingItemRow()], nextCursor: null })),
     upload: vi.fn(),
+    item: vi.fn(async () => processingItemRow()),
     update: vi.fn(async (_id: string, revision: number, edit: Record<string, string>) =>
       processingItemRow({ revision: revision + 1, draft: { ...processingItemRow().draft!, ...edit } })),
     remove: vi.fn(),
@@ -80,17 +81,18 @@ describe('Processing queue page', () => {
     expect(badge).toHaveBeenLastCalledWith(0)
   })
 
-  it('previews the uploaded PDF in the PRKS viewer and releases it on hide', async () => {
+  it('previews the uploaded PDF in the PRKS viewer and releases it when the details come back', async () => {
     const destroy = vi.fn()
     const mount = vi.fn(async () => ({ destroy }))
     vi.stubGlobal('prksMountPdfPreview', mount)
     const el = host()
     presentProcessingQueue({ owner: {}, host: el, folders: [], docTypes: [], api: api() })
     await flush()
-    el.querySelector<HTMLButtonElement>('[data-processing-preview]')!.click()
+    el.querySelector<HTMLButtonElement>('[data-processing-tab="pdf"]')!.click()
     await flush()
-    expect(mount).toHaveBeenCalledWith(el.querySelector('[data-processing-preview-host]'), '/api/processing-items/item-1/pdf', 'paper.pdf')
-    el.querySelector<HTMLButtonElement>('[data-processing-preview]')!.click()
+    expect(mount).toHaveBeenCalledWith(el.querySelector('[data-processing-preview-host]'), '/api/processing-items/item-1/pdf', 'paper.pdf',
+      { selectionUses: [expect.objectContaining({ label: 'Use as title' }), expect.objectContaining({ label: 'Use as author' })] })
+    el.querySelector<HTMLButtonElement>('[data-processing-tab="details"]')!.click()
     await flush()
     expect(destroy).toHaveBeenCalledTimes(1)
     expect(el.querySelector('[data-processing-preview-host]')).toBeNull()
@@ -100,7 +102,7 @@ describe('Processing queue page', () => {
     const el = host()
     presentProcessingQueue({ owner: {}, host: el, folders: [], docTypes: [], api: api() })
     await flush()
-    el.querySelector<HTMLButtonElement>('[data-processing-preview]')!.click()
+    el.querySelector<HTMLButtonElement>('[data-processing-tab="pdf"]')!.click()
     await flush()
     expect(el.querySelector('[data-processing-preview-error]')?.textContent).toContain('not available')
     window.prksI18n!.setPreference('en-XA')
@@ -136,8 +138,11 @@ describe('Processing queue page', () => {
   })
 
   it('normalizes folders and document types', () => {
-    expect(folderOptions([{ id: 'b', title: 'Beta' }, { id: 'a', title: 'Alpha' }, { title: 'no id' }, null]))
-      .toEqual([{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }])
+    expect(folderOptions([{ id: 'b', title: 'Beta' }, { id: 'a', title: 'Alpha', color: 'blue', symbol: 'map' }, { title: 'no id' }, null]))
+      .toEqual([
+        { value: 'a', label: 'Alpha', look: { color: 'blue', symbol: 'map' } },
+        { value: 'b', label: 'Beta', look: { color: '', symbol: '' } },
+      ])
     expect(docTypeOptions([{ value: 'book', label: 'Book' }, { label: 'x' }])).toEqual([{ value: 'book', label: 'Book' }])
   })
 
@@ -149,7 +154,7 @@ describe('Processing queue page', () => {
       { id: 's-marsh', title: 'Marsh', parent_id: 's' },
       { id: 'w', title: 'West', parent_id: 'w' },
     ]
-    expect(folderOptions(rows)).toEqual([
+    expect(folderOptions(rows)).toMatchObject([
       { value: 'n-marsh', label: 'Marsh', path: 'North' },
       { value: 's-marsh', label: 'Marsh', path: 'North → South' },
       { value: 'n', label: 'North' },

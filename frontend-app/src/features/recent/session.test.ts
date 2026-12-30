@@ -56,7 +56,7 @@ describe('Recent route bridge', () => {
       shell: false,
     })
     expect(mainHost.querySelector('.recent-empty')).toBeNull()
-    expect(mainHost.querySelector('.prks-page-title')?.textContent).toContain('Recently Opened')
+    expect(mainHost.querySelector('.prks-page-title')?.textContent).toContain('Recent')
     for (const host of [mainHost, secondaryHost]) {
       const actions = host.querySelector('.page-header__actions')
       const mode = actions?.querySelector('[data-mode="prks-work-browse-mode-recent"]')

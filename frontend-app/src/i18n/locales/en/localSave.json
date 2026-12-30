@@ -62,6 +62,7 @@
   "playlist": {
     "scopeBusy": "Part of this playlist is syncing or needs a decision. Try again shortly.",
     "deleted": "This playlist is being deleted, so it cannot be changed.",
+    "gone": "This playlist was deleted in another tab or on another device, so your change was not saved. Copy the text that you want to keep, then select Cancel.",
     "invalid": "That is not a valid playlist change.",
     "notPrepared": "This playlist cannot be changed offline yet. Open it once while connected to PRKS so its synchronization state is prepared.",
     "videoNotPrepared": "This video cannot be added to a playlist offline yet. Open it once while connected to PRKS so its synchronization state is prepared.",

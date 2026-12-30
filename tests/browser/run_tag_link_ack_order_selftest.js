@@ -203,6 +203,24 @@ async function parkedWorkOwner() {
     assert.equal(raced.entity.folder_id, 'NEWER');
     assert.equal(reads, readsBefore + 2, 'the links are read again after the replacement');
 
+    /* The name of a Tag: a Work read after the operation may hold a newer one. */
+    require('../../frontend/js/tag-vocabulary-state.js');
+    const renamed = { operation: 'SET_TAG_FIELD', op, acknowledged: { tag_id: tag.id, field: 'name', server_revision: 1,
+        tag: { ...tag, name: 'Older' } } };
+    fresh.tags = [{ ...tag, name: 'Newest' }];
+    const newer = owner(core.observe({ id: 'W', tags: [{ ...tag, name: 'Newest' }] }, readOrder.watermark()));
+    globalThis.prksApplyWorkTagFieldAck(newer, { relayed: renamed });
+    await flush();
+    assert.equal(newer.entity.tags[0].name, 'Newest', 'a delayed answer never keeps an older name');
+    fresh.tags = [];
+    const readsNow = reads;
+    const held = owner(core.observe({ id: 'W', tags: [tag] }, readOrder.watermark()));
+    await later();
+    globalThis.prksApplyWorkTagFieldAck(held, { ...renamed, op: createdNow() });
+    await flush();
+    assert.equal(held.entity.tags[0].name, 'Older', 'a proven answer changes the chip');
+    assert.equal(reads, readsNow, 'and needs no re-read');
+
     /* Another Work, or an ACK without a revision, is ignored. */
     const other = owner({ id: 'OTHER', tags: [] });
     apply(other, ack, op);
@@ -298,7 +316,35 @@ async function invalidRevisionStops(family) {
     }
 }
 
+/* An alias change moves no field revision: an equal name revision does not
+ * tell which list of aliases is the newer one. */
+async function renameKeepsNewerAliases() {
+    const row = (name, aliases, revision) =>
+        ({ id: tag.id, name, aliases, color: '', field_revisions: { name: revision, color: 0 } });
+    const ack = aliases => ({ code: 'ACKNOWLEDGED', tag_id: tag.id, field: 'name', changed: true, server_revision: 1,
+        tag: row('Renamed', aliases, 1), affected_work_ids: [], affected_folder_ids: [] });
+    const list = async cache => (await cache.getList('tags:index'))?.value[0];
+
+    const newer = setup();
+    const op = createdNow();
+    await newer.cache.putList('tags:index', [row('Renamed', ['Added'], 1)]);
+    assert.equal(await newer.offline.reconcileTagField(ack([]), op), true);
+    assert.notDeepEqual((await list(newer.cache))?.aliases, [], 'an older answer never removes a newer alias');
+
+    const same = setup();
+    const later = createdNow();
+    await same.cache.putList('tags:index', [row('Existing', ['Kept'], 0)]);
+    assert.equal(await same.offline.reconcileTagField(ack(['Kept']), later), true);
+    assert.equal((await list(same.cache)).name, 'Renamed', 'equal aliases keep the list on the device');
+
+    const older = setup();
+    await older.cache.putList('tags:index', [row('Existing', ['Renamed'], 0)]);
+    assert.equal(await older.offline.reconcileTagField(ack([]), createdNow()), true);
+    assert.deepEqual(await list(older.cache), row('Renamed', [], 1), 'a list read before the rename takes both');
+}
+
 async function main() {
+    await renameKeepsNewerAliases();
     for (const family of FAMILIES) await cacheOrdering(family);
     for (const family of FAMILIES) await invalidRevisionStops(family);
     await droppedWorkIsRefilled();

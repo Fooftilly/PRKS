@@ -51,7 +51,7 @@ function onClose(event: MouseEvent): void {
       >
         <WorkspaceIcon name="grip-vertical" svg-class="prks-tile-header__icon-svg" />
       </button>
-      <WorkspaceIcon class="prks-tile-header__icon" :name="icon" svg-class="prks-tile-header__icon-svg" />
+      <WorkspaceIcon class="prks-tile-header__icon" :name="icon" :data-prks-color="tab?.color" svg-class="prks-tile-header__icon-svg" />
       <span class="prks-tile-header__title">{{ title }}</span>
       <span v-if="!isMain" class="prks-tile-header__actions">
         <PrksIconButton

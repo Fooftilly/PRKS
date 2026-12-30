@@ -17,6 +17,7 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional
 
+from backend.domain.works.credits import whole_author_list
 from backend.domain.works.identifiers import DOI_RE, doi_name
 from backend.domain.works.rules import normalize_doc_type
 
@@ -263,7 +264,8 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
     afterwords = _biblatex_names_for_role(roles, "Afterword")
 
     # The visible Work credit line falls back to Author (text) when no
-    # linked Author exists. Preserve that credit in copied citations too.
+    # linked Author exists, and takes the authors who are not linked from it.
+    # Preserve that credit in copied citations too.
     text_credit = str(work.get("author_text") or "").strip()
     # On a video, Author (text) is a channel/organization name, not
     # semicolon-delimited Person names. BibLaTeX needs it braced as one.
@@ -272,7 +274,11 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         [text_credit] if corporate_credit
         else [name.strip() for name in text_credit.split(";") if name.strip()]
     )
-    author_names = linked_authors or text_authors
+    whole_list = None if video else whole_author_list(text_credit, linked_authors)
+    author_names = (
+        [linked_authors[author] if isinstance(author, int) else author for author in whole_list] if whole_list
+        else linked_authors or text_authors
+    )
 
     # Year: prefer dedicated year field, fall back to published_date prefix
     year = work.get('year') or (work.get('published_date', '')[:4] if work.get('published_date') else None)
@@ -280,8 +286,9 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
     # The key follows the first credit the author field shows: an Author
     # row that renders no name is skipped there, so it is skipped here,
     # and with none left both fall back to Author (text).
-    first_author_person = next(
-        (p for p in roles if p["role_type"] == "Author" and _biblatex_role_name(p)), None)
+    linked_people = [p for p in roles if p["role_type"] == "Author" and _biblatex_role_name(p)]
+    first = whole_list[0] if whole_list else 0
+    first_author_person = linked_people[first] if isinstance(first, int) and linked_people else None
     if first_author_person:
         first_author_last = _biblatex_cite_key_part_from_person(first_author_person) or "Unknown"
     elif text_authors:
@@ -377,5 +384,7 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         bibtex += f"  note = {{{_bibtex_note(notes)}}},\n"
     if work.get('abstract') and _export("abstract"):
         bibtex += f"  abstract = {{{esc(work['abstract'])}}},\n"
+    if work.get("my_summary") and _export("annotation"):
+        bibtex += f"  annotation = {{{esc(work['my_summary'])}}},\n"
     bibtex += "}"
     return bibtex

@@ -29,13 +29,16 @@ import { registerWorkMetadataEditorBridge } from './features/work/metadata-sessi
 import { registerTopLayerBridge } from './app-shell/top-layer'
 import { registerPageLeaveGuardBridge } from './lifecycle/page-leave-guard'
 import { registerWorkLists } from './components/work-lists'
+import { registerWorkSelection } from './features/work-selection/selection'
 import { registerWorkPrivateNotesBridge } from './features/work/private-note-session'
 import { watchNotesFreshness } from './features/work/notes-freshness'
 import { registerWorkResearchNotesBridge } from './features/work/research-note-session'
 import { registerResearchNotesRecoveryBridge } from './features/work/research-notes-recovery'
 import { registerPrivateNotesRecoveryBridge } from './features/work/private-notes-recovery'
 import { registerFolderPrivateNotesRecoveryBridge } from './features/folder-detail/private-notes-recovery'
+import { registerIdentifierRows } from './features/add-by-identifier/palette'
 import { registerPagePrint } from './features/print/page-print'
+import { registerNoteMarkdownBridge } from './note-markdown/bridge'
 import { registerUndo } from './features/undo/undo'
 import { registerWorkStatus } from './features/work/work-status'
 import { registerWorkDetailBridge } from './features/work/session'
@@ -43,16 +46,25 @@ import { registerHighlightsPanelBridge } from './features/highlights/session'
 import { registerPdfLinks } from './features/passages/linked-text'
 import { registerHighlightMeanings } from './features/work/highlight-meanings'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
+import { registerNoteMentions } from './features/note-mentions/register'
+import { registerPlaces } from './features/places/register'
 import { registerPassageTitleLeave } from './features/passages/leave'
 import { registerSavedPassageBridge } from './features/passages/saved'
 import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annotation-drawer'
 import { registerCitationsBridge } from './features/citations/session'
 import { registerPageStatePresenter } from './route-surface/page-state'
+import { registerPdfDownload } from './features/pdf-download/opening'
 import { registerPageLabelsBridge } from './features/page-labels/session'
+import { registerPaletteActions } from './palette/actions'
+import { registerActivity } from './features/activity/activity'
+import { registerReadingPlaces } from './features/work/reading-places'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
 setSourceMessages(englishMessages())
 installLocaleReactivity()
+
+// Settings subscribes to it when it mounts.
+registerActivity(window)
 
 const target = document.getElementById(PRKS_VUE_ROOT_ID)
 if (target) {
@@ -65,6 +77,7 @@ if (setupTarget) {
 }
 
 registerPerformanceDiagnosticsBridge(window)
+registerNoteMarkdownBridge(window)
 registerSettingsNavigationBridge(window)
 registerProgressBridge(window)
 registerConceptsBridge(window)
@@ -91,6 +104,7 @@ registerWorkMetadataEditorBridge(window)
 registerPageLeaveGuardBridge(window)
 registerTopLayerBridge(window)
 registerWorkLists(window)
+registerWorkSelection(window)
 registerWorkPrivateNotesBridge(window)
 registerWorkResearchNotesBridge(window)
 watchNotesFreshness(window)
@@ -98,6 +112,7 @@ registerResearchNotesRecoveryBridge(window)
 registerPrivateNotesRecoveryBridge(window)
 registerFolderPrivateNotesRecoveryBridge(window)
 registerWorkDetailBridge(window)
+registerIdentifierRows(window)
 registerPagePrint(window)
 registerUndo(window)
 registerWorkStatus(window)
@@ -107,7 +122,12 @@ registerPdfLinks(document)
 registerWorkPdfAnnotationPopupBridge(window)
 registerPassageTitleLeave(window)
 registerSavedPassageBridge(window)
+registerNoteMentions(window)
+registerPlaces(window)
 registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)
 registerPageLabelsBridge(window)
+registerPdfDownload(window)
+registerReadingPlaces(window)
+registerPaletteActions(window)
 registerPageStatePresenter(window)

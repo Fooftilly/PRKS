@@ -56,7 +56,7 @@ class BoundedExtractionTests(unittest.TestCase):
         self.assertEqual(self.reason(timeout=0.001), "extraction_timeout")
 
     def test_the_child_reads_only_the_pdf_within_the_timeout(self) -> None:
-        with _child("ok", {"text": "x", "empty": False, "truncated": False}) as run:
+        with _child("ok", {"text": "x", "empty": False, "truncated": False, "pages": 1}) as run:
             extract_pdf_bounded(self.pdf, max_chars=7)
         self.assertEqual(run.call_args.args, ("backend.pdf.pdf_text", ["extract", self.pdf, "7"]))
         self.assertEqual(run.call_args.kwargs["reads"], [self.pdf])
@@ -79,9 +79,10 @@ class BoundedExtractionTests(unittest.TestCase):
             self.assertEqual(self.reason(), "FileDataError")
 
     def test_a_malformed_result_is_a_crash_of_that_document(self) -> None:
-        good = {"text": "words", "empty": False, "truncated": False}
+        good = {"text": "words", "empty": False, "truncated": False, "pages": 1}
         for changed in ({"text": None}, {"text": ["words"]}, {"text": "\ud800"}, {"text": "a\x00b"},
                         {"text": "longer than the bound"}, {"empty": "no"}, {"truncated": 0},
+                        {"pages": None}, {"pages": True}, {"pages": -1}, {"pages": 2**31},
                         {"error": {"a": 1}}, {"error": "two\nlines"}):
             with self.subTest(changed=changed), _child("ok", good | changed):
                 self.assertEqual(self.reason(max_chars=10), "extractor_crashed")

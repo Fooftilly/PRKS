@@ -6,7 +6,7 @@
  * HTML it falls back to the shared plain-text copy. Downloads are made in the
  * page from a Blob: nothing is uploaded or fetched from elsewhere.
  */
-import { CITATION_EXPORT_MAX, fetchBibtex, fetchCslItems } from '../../api/citations'
+import { CITATION_EXPORT_MAX, fetchBibtex, fetchCslItems, type CslItem } from '../../api/citations'
 import { PrksApiError, serverExplanation } from '../../api/http'
 import { settleBibtexProfile } from './bibtex-profile'
 import { formatInCurrentStyle } from './format'
@@ -42,8 +42,8 @@ async function copyPlainText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text)
 }
 
-/** Rich copy where the browser supports it, else plain text. */
-export async function copyRichText(html: string, text: string): Promise<void> {
+/** Rich copy where the browser supports it, else plain text. Whether the formatting was copied. */
+export async function copyRichText(html: string, text: string): Promise<boolean> {
   const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined
   if (clipboard && typeof clipboard.write === 'function' && typeof ClipboardItem === 'function') {
     try {
@@ -53,16 +53,17 @@ export async function copyRichText(html: string, text: string): Promise<void> {
           'text/plain': new Blob([text], { type: 'text/plain' }),
         }),
       ])
-      return
+      return true
     } catch {
       /* Permission or format refused: the plain-text path below still copies. */
     }
   }
   await copyPlainText(text)
+  return false
 }
 
-export function downloadText(fileName: string, text: string, type: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type }))
+export function downloadFile(fileName: string, content: BlobPart, type: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type }))
   const link = document.createElement('a')
   link.href = url
   link.download = fileName
@@ -94,7 +95,10 @@ async function explained<T>(read: () => Promise<T>): Promise<T> {
 
 /** The Works whose citations have no author or editor, year or title. */
 export async function incompleteCitations(workIds: readonly string[]): Promise<IncompleteCitation[]> {
-  const { items } = await fetchCslItems(workIds)
+  return incompleteItems((await fetchCslItems(workIds)).items)
+}
+
+export function incompleteItems(items: readonly CslItem[]): IncompleteCitation[] {
   return items.flatMap((item) => {
     const missing = [
       item.author || item.editor ? null : 'author' as const,
@@ -105,10 +109,11 @@ export async function incompleteCitations(workIds: readonly string[]): Promise<I
   })
 }
 
-/** Copy or download the Works' citations; formatted copies use the Library's default style. */
+/** Copy or download the Works' citations; formatted copies use the Library's default style, or `style`. */
 export async function exportCitations(
   workIds: readonly string[],
   kind: CitationExportKind,
+  style: () => string = libraryCitationStyle,
 ): Promise<CitationExportResult> {
   if (new Set(workIds).size > CITATION_EXPORT_MAX) {
     throw new CitationExportError(`Select at most ${CITATION_EXPORT_MAX} files to cite at once.`)
@@ -120,15 +125,15 @@ export async function exportCitations(
     const { text, missing } = await explained(() => fetchBibtex(workIds))
     if (!text.trim()) throw nothingLeft()
     if (kind === 'bibtex') await copyPlainText(text)
-    else downloadText('prks-citations.bib', text + '\n', 'application/x-bibtex')
+    else downloadFile('prks-citations.bib', text + '\n', 'application/x-bibtex')
     return { cited: new Set(workIds).size - missing.length, missing: missing.length }
   }
   const { items, missing } = await explained(() => fetchCslItems(workIds))
   if (!items.length) throw nothingLeft()
   if (kind === 'csl-json-file') {
-    downloadText('prks-citations.json', JSON.stringify(items, null, 2) + '\n', 'application/vnd.citationstyles.csl+json')
+    downloadFile('prks-citations.json', JSON.stringify(items, null, 2) + '\n', 'application/vnd.citationstyles.csl+json')
   } else {
-    const formatted = await formatInCurrentStyle(items, libraryCitationStyle)
+    const formatted = await formatInCurrentStyle(items, style)
     await copyRichText(formatted.html, formatted.text)
   }
   return { cited: items.length, missing: missing.length }

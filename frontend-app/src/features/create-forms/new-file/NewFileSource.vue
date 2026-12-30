@@ -7,6 +7,7 @@ import { fieldValue, setFieldValue } from '../dom'
 import { CHOOSE_PDF, BAD_YOUTUBE_URL, pdfFileProblem, type SourceKind } from './save'
 import { alertMessage, runtime, type VideoMeta } from './runtime'
 import { useNewFileState } from './state'
+import PrksPdfNotice from '../../../components/PrksPdfNotice.vue'
 
 const props = defineProps<{
   /** Focus a control (opening its disclosure first). */
@@ -15,6 +16,10 @@ const props = defineProps<{
   onKindChanged: (kind: SourceKind, switched: boolean) => void
   /** Title or Channel was filled programmatically: the section counts follow. */
   onAutofilled: () => void
+  /** The DOI or ISBN is no longer this file's source. */
+  onIdentifierGone: () => void
+  /** A PDF was chosen, or the chosen one was given up. */
+  onPdf: (file: File | null) => void
 }>()
 
 const state = useNewFileState()
@@ -36,7 +41,11 @@ function formatByteSize(n: number): string {
 const fileName = computed(() => (state.pdf.value ? String(state.pdf.value.name || 'PDF') : ''))
 const fileSize = computed(() => (state.pdf.value ? formatByteSize(state.pdf.value.size) : ''))
 
+/** The title the file name gave: nobody typed it, so the PDF's own title may replace it. */
+let titleFromName = ''
+
 function clearPdf(): void {
+  if (state.pdf.value) props.onPdf(null)
   state.pdf.value = null
   if (fileInput.value) fileInput.value.value = ''
 }
@@ -57,23 +66,28 @@ function setKind(next: SourceKind, switched = true): void {
   const prev = state.kind.value
   state.kind.value = next
   if (switched && next !== prev) {
-    if (next === 'video') clearPdf()
-    else clearVideo()
+    if (prev === 'pdf') clearPdf()
+    else if (prev === 'video') clearVideo()
+    else props.onIdentifierGone()
     state.clearErrors()
   }
   props.onKindChanged(next, switched && next !== prev)
 }
 
-const KINDS: readonly SourceKind[] = ['pdf', 'video']
+const KINDS = [
+  { kind: 'pdf', icon: 'file-text', label: 'createForms.source.pdf' },
+  { kind: 'video', icon: 'play', label: 'createForms.source.youtube' },
+  { kind: 'reference', icon: 'book-open', label: 'createForms.source.reference' },
+] as const satisfies ReadonlyArray<{ kind: SourceKind; icon: string; label: string }>
 
 /** Radio-group keys: arrows (and Home/End) move the choice and its focus. */
 function onKindKeydown(event: KeyboardEvent): void {
   const step: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
-  const at = KINDS.indexOf(state.kind.value)
+  const at = KINDS.findIndex(({ kind }) => kind === state.kind.value)
   let next: SourceKind | undefined
-  if (event.key in step) next = KINDS[(at + step[event.key] + KINDS.length) % KINDS.length]
-  else if (event.key === 'Home') next = KINDS[0]
-  else if (event.key === 'End') next = KINDS[KINDS.length - 1]
+  if (event.key in step) next = KINDS[(at + step[event.key] + KINDS.length) % KINDS.length].kind
+  else if (event.key === 'Home') next = KINDS[0].kind
+  else if (event.key === 'End') next = KINDS[KINDS.length - 1].kind
   if (!next) return
   event.preventDefault()
   const group = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
@@ -114,12 +128,21 @@ async function handleFile(file: File | null | undefined): Promise<void> {
     refuseFile(problem)
     return
   }
+  if (state.pdf.value) props.onPdf(null)
   state.pdf.value = file
   state.errors.file = ''
   const title = document.getElementById('work-title')
   if (title instanceof HTMLInputElement && !title.value) {
     title.value = file.name.replace(/\.pdf$/i, '').replace(/_/g, ' ')
+    titleFromName = title.value
   }
+  props.onPdf(file)
+}
+
+/** Title is free for the PDF's own: empty, or as the file name gave it. */
+function titleIsOpen(): boolean {
+  const title = fieldValue('work-title')
+  return !title.trim() || title === titleFromName
 }
 
 function browse(): void {
@@ -218,6 +241,7 @@ function onVideoBlur(): void {
 /** Focus target when the dialog opens: the source, unless a PDF is chosen. */
 function initialControl(): HTMLElement | null {
   if (state.kind.value === 'video') return document.getElementById('work-video-url')
+  if (state.kind.value === 'reference') return document.getElementById('work-identifier')
   if (state.pdf.value) return document.getElementById('work-title')
   return dropZone.value || document.getElementById('work-title')
 }
@@ -225,11 +249,12 @@ function initialControl(): HTMLElement | null {
 function reset(): void {
   clearPdf()
   clearVideo()
+  titleFromName = ''
   dragActive.value = false
   setKind('pdf', false)
 }
 
-defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
+defineExpose({ setKind, titleIsOpen, previewVideo, isValidYoutubeUrl, initialControl, reset })
 </script>
 
 <template>
@@ -241,30 +266,19 @@ defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
       <input id="work-source-kind" type="hidden" :value="state.kind.value">
       <div class="prks-kind-toggle prks-kind-toggle--compact" role="radiogroup" aria-labelledby="work-file-kind-label" @keydown="onKindKeydown">
         <button
+          v-for="choice in KINDS"
+          :key="choice.kind"
           type="button"
           class="prks-kind-toggle__btn"
-          :class="{ 'is-active': state.kind.value === 'pdf' }"
-          data-kind="pdf"
+          :class="{ 'is-active': state.kind.value === choice.kind }"
+          :data-kind="choice.kind"
           role="radio"
-          :aria-checked="state.kind.value === 'pdf' ? 'true' : 'false'"
-          :tabindex="state.kind.value === 'pdf' ? 0 : -1"
-          @click="setKind('pdf')"
+          :aria-checked="state.kind.value === choice.kind ? 'true' : 'false'"
+          :tabindex="state.kind.value === choice.kind ? 0 : -1"
+          @click="setKind(choice.kind)"
         >
-          <span class="prks-kind-toggle__icon"><i data-lucide="file-text" class="prks-icon" aria-hidden="true"></i></span>
-          <span class="prks-kind-toggle__label">{{ t('createForms.source.pdf') }}</span>
-        </button>
-        <button
-          type="button"
-          class="prks-kind-toggle__btn"
-          :class="{ 'is-active': state.kind.value === 'video' }"
-          data-kind="video"
-          role="radio"
-          :aria-checked="state.kind.value === 'video' ? 'true' : 'false'"
-          :tabindex="state.kind.value === 'video' ? 0 : -1"
-          @click="setKind('video')"
-        >
-          <span class="prks-kind-toggle__icon"><i data-lucide="play" class="prks-icon" aria-hidden="true"></i></span>
-          <span class="prks-kind-toggle__label">{{ t('createForms.source.youtube') }}</span>
+          <span class="prks-kind-toggle__icon"><i :data-lucide="choice.icon" class="prks-icon" aria-hidden="true"></i></span>
+          <span class="prks-kind-toggle__label">{{ t(choice.label) }}</span>
         </button>
       </div>
     </div>
@@ -313,11 +327,12 @@ defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
           class="file-input-hidden"
           :aria-label="t('createForms.source.file')"
           aria-required="true"
-          :disabled="state.kind.value === 'video'"
+          :disabled="state.kind.value !== 'pdf'"
           @click.stop
           @change="onFileChange"
         >
       </div>
+      <PrksPdfNotice :source="state.pdf.value" />
       <p
         id="work-file-error"
         class="folder-field-error"
@@ -325,7 +340,13 @@ defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
         data-prks-field-error="work-file"
         role="alert"
       >{{ state.errors.file }}</p>
+      <p class="prks-field__help" role="status">
+        <template v-if="state.pdfProblem.value">{{ t(state.pdfProblem.value === 'protected' ? 'createForms.source.protected' : 'createForms.source.unreadable') }}</template>
+      </p>
+      <slot name="file-note" />
     </div>
+
+    <div v-show="state.kind.value === 'reference'"><slot name="identifier" /></div>
 
     <div id="work-video-url-row" class="prks-field" :class="{ hidden: state.kind.value !== 'video' }">
       <label for="work-video-url">{{ t('createForms.source.youtubeUrl') }}</label>

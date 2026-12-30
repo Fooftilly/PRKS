@@ -25,6 +25,7 @@
     "tagsAdded_other": "Tags added to {{count}} files",
     "tagsRemoved_one": "Tags removed from {{count}} file",
     "tagsRemoved_other": "Tags removed from {{count}} files",
+    "tagsChanged": "Tags of 1 file changed",
     "playlist": "1 file added to {{target}}",
     "playlistUnnamed": "1 file added to a playlist",
     "playlistNone": "1 file removed from its playlist",
@@ -35,6 +36,7 @@
     "memberAdded": "1 person added to the group",
     "memberRemoved": "1 person removed from the group",
     "groups_one": "{{count}} group of the person changed",
-    "groups_other": "{{count}} groups of the person changed"
+    "groups_other": "{{count}} groups of the person changed",
+    "personRole": "Role of 1 person on the file changed"
   }
 }

@@ -424,18 +424,19 @@ export function planTabHistory(
 ): WorkspaceTab {
   const title = presentation.title
   const icon = presentation.icon
+  const { color: _color, ...bare } = tab
   if (replace) {
     const history = tab.history.slice()
     history[tab.historyIndex] = hash
-    return { ...tab, route: hash, title, icon, history, historyIndex: tab.historyIndex }
+    return { ...bare, route: hash, title, icon, history, historyIndex: tab.historyIndex }
   }
-  if (tab.route === hash) return { ...tab, route: hash, title, icon }
+  if (tab.route === hash) return { ...bare, route: hash, title, icon }
   const history = tab.history.slice(0, tab.historyIndex + 1)
   if (history[history.length - 1] === hash) {
-    return { ...tab, route: hash, title, icon, history, historyIndex: history.length - 1 }
+    return { ...bare, route: hash, title, icon, history, historyIndex: history.length - 1 }
   }
   history.push(hash)
-  return { ...tab, route: hash, title, icon, history, historyIndex: history.length - 1 }
+  return { ...bare, route: hash, title, icon, history, historyIndex: history.length - 1 }
 }
 
 export function planSplitLeaf(

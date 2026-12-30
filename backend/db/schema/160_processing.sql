@@ -35,6 +35,9 @@ CREATE TABLE prks.processing_items (
   -- form's import answers its Work.
   imported_choice   text CHECK (imported_choice ~ '^[0-9a-f]{64}$'),
   deleted_at        timestamptz,
+  -- What the PDF says about itself (backend/pdf/pdf_facts.py), read by a job
+  -- after the upload; NULL until then.
+  pdf_facts         jsonb CHECK (jsonb_typeof(pdf_facts) = 'object' AND octet_length(pdf_facts::text) <= 65536),
   CONSTRAINT processing_items_library_id_id_key UNIQUE (library_id, id),
   -- The draft's key: a draft exists only while its item is `ready`.
   CONSTRAINT processing_items_library_id_id_status_key UNIQUE (library_id, id, status),

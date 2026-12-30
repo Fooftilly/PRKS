@@ -51,7 +51,7 @@ describe('Progress route bridge', () => {
       generation: 1,
       shell: false,
     })
-    expect(mainHost.querySelector('.prks-page-title')?.textContent).toBe('Files · Paused')
+    expect(mainHost.querySelector('.prks-page-title')?.textContent).toBe('Paused')
     expect(secondaryHost.querySelector('[data-work-id="side"]')).not.toBeNull()
     expect(mainHost.querySelector('.progress-filter')).toBeNull()
     expect(readRouteSurface(main)).toMatchObject({
@@ -118,7 +118,7 @@ describe('Progress route bridge', () => {
     expect(window.prksVuePresentRoute).toBeTypeOf('function')
     expect(window.prksVueDismissRoute).toBeTypeOf('function')
     expect((el as HTMLElement & { __prksVueRouteRequest?: unknown }).__prksVueRouteRequest).toBeUndefined()
-    expect(el.querySelector('.prks-page-title')?.textContent).toBe('Files · In Progress')
+    expect(el.querySelector('.prks-page-title')?.textContent).toBe('In Progress')
     expect(el.querySelector('[data-work-id="early"]')).not.toBeNull()
     expect(decoy.querySelector('[data-prks-progress-view]')).toBeNull()
     expect(readRouteSurface(pane)?.name).toBe('progress')
@@ -151,6 +151,6 @@ describe('Progress route bridge', () => {
     window.prksVueDismissRoute?.(secondary)
     expect(secondaryHost.querySelector('[data-work-id="side"]')).toBeNull()
     expect(mainHost.querySelector('[data-work-id="main"]')).not.toBeNull()
-    expect(mainHost.querySelector('.prks-page-title')?.textContent).toBe('Files · Paused')
+    expect(mainHost.querySelector('.prks-page-title')?.textContent).toBe('Paused')
   })
 })

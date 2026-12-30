@@ -468,6 +468,7 @@ const OTHER_LABELS = {
     underline: 'Line below',
     undo: 'Take back',
     redo: 'Do again',
+    download: 'Take away',
 };
 const SENTENCE_LABELS = { select: 'Take a sentence' };
 
@@ -492,6 +493,7 @@ async function assertPassageControls(create, host) {
         documentTypeLabel: 'Book',
         onAnnotationDrawerToggle: () => {},
         onPageLabelsRequest: () => {},
+        onDownloadRequest: () => {},
     });
     const position = () => host.querySelector('.prks-pdf-toolbar__page-position');
     assert('the page position opens the numbering', position().tagName === 'BUTTON'
@@ -505,7 +507,7 @@ async function assertPassageControls(create, host) {
     }
     const missing = Object.values(OTHER_LABELS).filter((name) => named.filter((n) => n === name).length < 3)
         .concat(named.includes(SENTENCE_LABELS.select) ? [] : SENTENCE_LABELS.select);
-    const english = named.filter((n) => /^(Previous page|Next page|Zoom in|Zoom out|Highlight|Underline|Undo|Redo)$/.test(n));
+    const english = named.filter((n) => /^(Previous page|Next page|Zoom in|Zoom out|Highlight|Underline|Undo|Redo|Download PDF)$/.test(n));
     assert('the toolbar shows the names of the host', !missing.length && !english.length, JSON.stringify({ missing, english }));
     await waitFor(() => painted(host), 20000, 'passage paint');
     await assertControlsFit(host);

@@ -105,8 +105,8 @@ export interface UnsentHighlights {
 
 const NOTHING_UNSENT: UnsentHighlights = { changes: new Map(), created: new Map() }
 
-/** What this device still sends about highlights and their sources. */
-export async function readUnsent(): Promise<UnsentHighlights> {
+/** What this device still sends about highlights and their sources, or null while the browser cannot read it. */
+export async function readUnsent(): Promise<UnsentHighlights | null> {
   const fields = window.prksHighlightFields
   const [queue] = await Promise.all([
     window.prksRefreshPendingPdfAnnotations?.(),
@@ -114,6 +114,7 @@ export async function readUnsent(): Promise<UnsentHighlights> {
     window.prksRefreshPendingWorkRoles?.(),
     window.prksRefreshPendingPersonNames?.(),
   ])
+  if (queue === null) return null
   if (!fields || !Array.isArray(queue)) return NOTHING_UNSENT
   const latest = new Map<string, AnnotationOperation & { created: boolean }>()
   const sent = (queue as AnnotationOperation[])
@@ -150,6 +151,8 @@ export async function readUnsent(): Promise<UnsentHighlights> {
 
 /** Changes of the files that a folder or a project has. */
 const MOVES_FILES = /^(SET_WORK_FOLDER|(CREATE|MOVE|DELETE)_PROJECT_LINK|DELETE_PROJECT_QUESTION)$/
+/** Records that are gone: the highlights of a file, or the files of a scope. */
+const GONE = /^(DELETE_(WORK|FOLDER|PROJECT)|MERGE_WORKS)$/
 /** Changes of what a citation says. */
 const NAMES_SOURCE = /^((ADD|REMOVE)_WORK_PERSON_ROLE|SET_WORK_PERSON_ROLE_CREDIT|SET_PERSON_METADATA_FIELD)$/
 const CITED_FIELDS = ['title', 'author_text', 'year', 'published_date']
@@ -158,7 +161,7 @@ interface SentOperation { operation?: unknown; payload?: { field?: unknown } | n
 
 function changesList(op: SentOperation): boolean {
   const operation = String(op.operation)
-  return MOVES_FILES.test(operation) || NAMES_SOURCE.test(operation)
+  return MOVES_FILES.test(operation) || GONE.test(operation) || NAMES_SOURCE.test(operation)
     || (operation === 'SET_WORK_METADATA_FIELD' && CITED_FIELDS.includes(String(op.payload?.field)))
 }
 

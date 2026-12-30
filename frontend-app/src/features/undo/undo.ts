@@ -1,7 +1,7 @@
 import { reactive, readonly } from 'vue'
 import { t } from '../../i18n'
 import {
-  queuedChange, readScope, sameValue, savedOperation, writeBack,
+  queuedChange, readScope, sameValue, savedOperation, stepAsMade, writeBack,
   type ChangeKind, type ChangeScope, type ChangeStep, type ChangeValue, type Observed, type QueuedOperation,
 } from './families'
 
@@ -12,6 +12,13 @@ export interface Change {
   /** The part of `text` to stress. */
   readonly target?: string
   readonly steps: readonly ChangeStep[]
+}
+
+export interface MessageLink {
+  readonly label: string
+  readonly href: string
+  /** The tab that opens it, while that tab is open. */
+  readonly tabId?: string | undefined
 }
 
 /** The change still waits for its own save longer than this: the user can try again. */
@@ -28,6 +35,8 @@ const state = reactive({
   target: '',
   /** Why Undo could not finish. */
   note: '',
+  /** A page to open. */
+  open: null as MessageLink | null,
   undoable: false,
   busy: false,
 })
@@ -56,22 +65,34 @@ const MAX_ANSWERS = 1000
 /** The queued operations of the last undo, and how many of its records stay as they are. */
 let sent = new Set<string>()
 let kept = 0
+/** Those that the server refused. They leave the queue as an accepted one does. */
+const refused = new Set<string>()
 
-function show(text: string, options: { target?: string; undoable?: boolean; note?: string } = {}): void {
+function show(text: string, options: { target?: string; undoable?: boolean; note?: string; open?: MessageLink } = {}): void {
   state.shown += 1
   state.text = text
   state.target = options.target ?? ''
   state.undoable = !!options.undoable
   state.note = options.note ?? ''
+  state.open = options.open ?? null
 }
 
-/** Why something was not saved while an undo ran: it shows with the result of the undo. */
+/** What was said while an undo ran, why something was not saved or what was made: it shows with the result of the undo. */
 let problem = ''
+let created: MessageLink | null = null
 
-/** Says why something was not saved, without Undo. The change before it can still be undone with the keyboard. */
-export function showProblem(text: string): void {
+/** Says what Undo does not know, such as a copy, or why something was not saved. The change before it can still be undone with the keyboard. */
+export function showMessage(text: string): void {
   if (state.busy) problem = text
   else show(text)
+}
+
+/** Says that a record was made while the page stays as it is. */
+export function showCreated(text: string, target: string, open: MessageLink): void {
+  if (state.busy) {
+    problem = text
+    created = open
+  } else show(text, { target, open })
 }
 
 export function hideMessage(): void {
@@ -83,9 +104,13 @@ export async function queue(): Promise<QueuedOperation[]> {
 }
 
 /** The value the user saw before a change: one that still waits to be sent, or `held`. */
-export async function valueBefore(scope: ChangeScope, held: ChangeValue): Promise<Pick<ChangeStep, 'before' | 'waiting'>> {
+export async function valueBefore(
+  scope: ChangeScope, held: ChangeValue,
+): Promise<Pick<ChangeStep, 'before' | 'waiting' | 'place'>> {
   const queued = queuedChange(scope, await queue())
-  return queued ? { before: queued.value, waiting: true } : { before: held, waiting: false }
+  if (!queued) return { before: held, waiting: false }
+  const place = scope.kind === 'role' ? queued.op.payload.order_index : undefined
+  return { before: queued.value, waiting: true, ...(typeof place === 'number' ? { place } : {}) }
 }
 
 /** Tells what the user just changed and offers Undo. It replaces the change before it. */
@@ -111,7 +136,7 @@ export function canUndo(): boolean {
 /** The queue moved on since it was read: a change is being sent, or another tab replaced it. */
 function queueMoved(error: unknown): boolean {
   const code = (error as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode
-  return code === 'scope_busy' || code === 'superseded'
+  return code === 'scope_busy' || code === 'superseded' || code === 'prior_unknown'
 }
 
 /** The queue holds the same change of this scope as `operations`, or none as there. */
@@ -136,12 +161,13 @@ function nextSyncEvent(ms: number): Promise<void> {
 }
 
 interface Acknowledged {
-  readonly acknowledged: { readonly server_revision?: unknown; readonly changed?: unknown }
+  readonly acknowledged: { readonly server_revision?: unknown; readonly changed?: unknown; readonly link_kept?: unknown }
   readonly op: QueuedOperation
 }
 
 function remember({ acknowledged, op }: Acknowledged): void {
-  const revision = acknowledged.server_revision
+  // The answer to a new link names no revision: it is the first one.
+  const revision = acknowledged.server_revision ?? (op.operation === 'CREATE_PROJECT_LINK' ? 0 : undefined)
   if (typeof revision !== 'number') return
   answers.set(op.op_id, acknowledged.changed === false ? null : revision)
   if (answers.size <= MAX_ANSWERS) return
@@ -194,10 +220,14 @@ function neverSent(step: Step, observed: Observed): boolean {
   return !step.op || !sameValue(observed.value, step.after)
 }
 
-async function undoStep(step: Step, first: readonly QueuedOperation[], deadline: number): Promise<Outcome> {
+async function undoStep(
+  step: Step, first: readonly QueuedOperation[], deadline: number, wrote: (op: string) => void,
+): Promise<Outcome> {
   let operations = first
   let gone = 0
   for (;;) {
+    // The refusal counts for both parts of the change.
+    if (step.prior && refused.has(step.prior)) return 'done'
     const base = await baseOf(step, operations)
     if (base === 'kept' || base === 'unavailable') return base
     if (base === 'wait' && !operations.some((op) => op.op_id === step.op)) {
@@ -213,11 +243,13 @@ async function undoStep(step: Step, first: readonly QueuedOperation[], deadline:
           await writeBack({ ...step, before: base.value }, base, { holds })
           return 'kept'
         }
-        const written = await writeBack(step, made === null ? base : { ...base, revision: made },
+        const written = await writeBack(step.prior && answers.has(step.prior) ? { ...step, prior: undefined } : step, made === null ? base : { ...base, revision: made },
           { holds, order: placeIn(step), ordinary: neverSent(step, base) })
         for (const row of Array.isArray(written) ? written : [written]) {
           const id = (row as { op_id?: unknown } | null | undefined)?.op_id
-          if (typeof id === 'string') sent.add(id)
+          if (typeof id !== 'string') continue
+          sent.add(id)
+          wrote(id)
         }
         return 'done'
       } catch (error) {
@@ -257,10 +289,15 @@ async function restoreOrder(op: QueuedOperation): Promise<void> {
     if (sameValue(now, wanted)) return
     await writeBack({ ...scope, before: wanted, after: now }, observed, { holds: sameQueue(scope, operations) })
     window.prksSync?.changed?.()
-    window.prksRepaintAfterUndo?.()
+    void window.prksRepaintAfterUndo?.()
   } catch {
     if (!state.busy && !last) show(t('undo.atEnd'))
   }
+}
+
+/** Another role is a new link, then the removal of the old one: the old one comes back first, so that the Person never loses both. */
+function undoOrder(change: Undoable): readonly Step[] {
+  return change.rest || change.steps[0]?.kind !== 'role' ? change.steps : [...change.steps].reverse()
 }
 
 /** Takes back the last change with new changes, also offline. Newer changes stay. */
@@ -270,6 +307,7 @@ export async function undoLast(): Promise<void> {
   last = null
   running = change
   if (!change.rest) {
+    refused.clear()
     sent = new Set()
     kept = 0
   }
@@ -279,12 +317,22 @@ export async function undoLast(): Promise<void> {
   const left: Step[] = []
   let outcome: Outcome = 'done'
   try {
+    // All at once: the steps of one Project share one read of it.
+    const asMade = await Promise.all(change.steps.map((step) => stepAsMade(step).catch(() => null)))
     const operations = await queue()
     const deadline = Date.now() + SAVE_WAIT_MS
-    for (const step of change.steps) {
+    let prior: string | undefined
+    const made = new Map(change.steps.map((step, at) => [step, asMade[at]]))
+    for (const each of undoOrder(change)) {
+      const step = each.kind === 'role' && prior ? { ...each, prior } : each
+      if (step.kind === 'role' && left.length) {
+        left.push(step)
+        continue
+      }
       let result: Outcome
       try {
-        result = await undoStep(step, operations, deadline)
+        result = made.get(each) === null ? 'unavailable'
+          : made.get(each) ? await undoStep(step, operations, deadline, (op) => { prior = op }) : 'kept'
       } catch {
         result = 'unavailable'
       }
@@ -298,7 +346,7 @@ export async function undoLast(): Promise<void> {
     for (const kind of ['folder', 'playlist'] satisfies ChangeKind[]) {
       for (const step of change.steps) if (step.kind === kind) window.prksShowPendingWorkPlacement?.(step.id, kind)
     }
-    window.prksRepaintAfterUndo?.()
+    void window.prksRepaintAfterUndo?.()
   } finally {
     running = null
     state.busy = false
@@ -314,7 +362,9 @@ export async function undoLast(): Promise<void> {
     })
   } else showResult(change)
   if (problem) state.note = [state.note, problem].filter(Boolean).join(' ')
+  if (created) state.open = created
   problem = ''
+  created = null
 }
 
 let finished: Change | null = null
@@ -335,14 +385,21 @@ function onSyncEvent(event: unknown): void {
   if (answer?.acknowledged && answer.op) {
     remember(answer as Acknowledged)
     // A page that read the server and then the queue, with the answer between the two, still shows the value before the undo.
-    if (sent.delete(answer.op.op_id) && !sent.size) window.prksRepaintAfterUndo?.()
+    if (answer.acknowledged.link_kept === true) stays(answer.op.op_id)
+    else if (sent.delete(answer.op.op_id) && !sent.size) void window.prksRepaintAfterUndo?.()
   }
   // A file that was there already has the place that another device gave it.
   if (heard?.acknowledged?.changed === true && heard.op?.operation === 'SET_WORK_PLAYLIST') void restoreOrder(heard.op)
-  const refused = heard?.undoRefused
-  if (!refused || !sent.delete(String(refused.op_id))) return
+  if (!heard?.undoRefused) return
+  const op = String(heard.undoRefused.op_id)
+  refused.add(op)
+  stays(op)
+}
+
+function stays(op: string): void {
+  if (!sent.delete(op)) return
   kept += 1
-  window.prksRepaintAfterUndo?.()
+  void window.prksRepaintAfterUndo?.()
   if (!state.busy && !last && finished) showResult(finished)
 }
 
@@ -356,8 +413,10 @@ export function registerUndo(target: Window): () => void {
     finished = null
     sent = new Set()
     answers.clear()
+    refused.clear()
     newer = null
     problem = ''
+    created = null
     state.text = ''
     state.busy = false
   }

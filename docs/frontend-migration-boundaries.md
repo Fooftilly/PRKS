@@ -83,8 +83,8 @@ Every crossing in this file has one of these decisions:
   durable queue, the PDF and EasyMDE runtimes, or a shared rule like icons,
   dates or comboboxes. It is not a classic renderer kept alive for a surface
   that Vue already paints.
-- **MOVE**: the dialogs marked MOVED in the dialog inventory are done. The one
-  open MOVE is the bulk edit sheet for selected Works (#1325).
+- **MOVE**: the dialogs marked MOVED in the dialog inventory are done. No
+  MOVE is open.
 - **RETIRE**: everything under "Retired by the final audit" and in "Shell
   chrome" is gone. Rule for a future crossing: a Vue publication with no
   classic reader is dead, and it is removed rather than kept.
@@ -195,7 +195,7 @@ an error, a cast that hides one, or a weaker config.
 | `prksProcessingRecords` | `src/features/processing/session.ts` (records service in `records.ts`) | `app.js` Processing case | Processing inbox reads and writes are owned by the typed client in Vue, which also owns file save and import. The coordinator loads the inbox through this service rather than a second client. The classic quick-create helpers in `processing-files.js` call their own durable APIs and do not use it. |
 | `prksProcessingQueueCount` | `src/features/processing-queue/session.ts` (queue reads in `api/processing-items.ts`) | `app.js` `prksRefreshProcessingNavBadge` | On a PostgreSQL Library the Processing page is the upload queue (`/api/processing-items`), whose typed client is in Vue. The classic nav badge refresh reads its count through this one bounded page read rather than a second client; `app.js` picks it or `prksProcessingRecords` by `prksLibraryContentMode()`. |
 | `prksWorkMetadataGroupFields`, `prksWorkPanelReadOwns` | `src/features/work/metadata-session.ts`, `src/features/work/panel-session.ts` | `work-metadata-editor.js` | The metadata field grouping and the panel-read ownership check are Vue rules. The classic durable metadata editor asks Vue instead of keeping a copy. |
-| `prksCitations` | `src/features/citations/session.ts` (formatting in `engine.ts`, export in `export.ts`, export-profile saves in `bibtex-profile.ts`) | `work-selection.js` Cite sheet, `works.js` Work Details Copy BibTeX | Citation V1 (#41): the CSL-JSON and BibTeX reads, citeproc-js formatting, the clipboard and the downloads are Vue. The selection sheet only lists the four actions, the selected files that lack an author, year or title (`incompleteSelection`), and the result or the error. PRKS builds BibTeX from the saved export profile, so Copy BibTeX first calls `settleBibtexProfile`, which sends and waits for the Settings toggles still being saved. The Work panel citation is a Vue Teleport into the classic shell's `work-panel-citation` slot. `__prksCitationStyle` is the Library's default style, set by `api.js` from `/api/settings` reads and patches. |
+| `prksCitations` | `src/features/citations/session.ts` (formatting in `engine.ts`, export in `export.ts`, export-profile saves in `bibtex-profile.ts`) | `work-selection.js` Cite sheet, `command-palette.js` copy commands | Citation V1 (#41): the CSL-JSON and BibTeX reads, citeproc-js formatting, the clipboard and the downloads are Vue. The selection sheet only lists the four actions, the selected files that lack an author, year or title (`incompleteSelection`), and the result or the error. PRKS builds BibTeX from the saved export profile, so Copy BibTeX first calls `settleBibtexProfile`, which sends and waits for the Settings toggles still being saved. The Work panel citation is a Vue Teleport into the classic shell's `work-panel-citation` slot. `__prksCitationStyle` is the Library's default style, set by `api.js` from `/api/settings` reads and patches. |
 | `prksPageLabels` | `src/features/page-labels/session.ts` (label rules in `model.ts`, the editor in `PageLabelsForm.vue`) | `works-pdf.js`, `pdf-work-runtime.js` | PDF page labels (#446): Vue reads and saves `/api/works/:id/page-labels`, computes the label of every page, and owns the Page numbering dialog. The PDF runtime calls `watch` for its Work and gives each answer to its viewer with `setPageLabels`; it calls `open` from the viewer's Page numbering control and `reference` for the annotation list and popup. The viewer bundle never reads labels from the PDF bytes. |
 | `prksWorkspaceInitDrag`, `prksWorkspaceCancelActiveDrag` | `src/workspace-shell/WorkspaceShell.vue`, `src/workspace-dnd/adapter.ts` | `workspace-tabs.js` (init), `workspace-tiling.js` (cancel) | `workspace-tabs.js` is the live workspace effect coordinator. The Vue shell owns presentation and Pragmatic DnD sensors; the coordinator starts and cancels drags through these hooks. `workspace-drag.js` only publishes idle no-op defaults that the Vue shell replaces, so pre-Vue callers stay safe. `__prksWorkspaceShellOwned` is set by `workspace-tabs.js` before bootstrap and again by the Vue shell on mount; only `workspace-tabs.js` reads it, to take the presentation path instead of the legacy tile reconciler. |
 | `prksOpenWorkspacesDialog`, `prksSwitchNamedWorkspace`, `prksCycleNamedWorkspace` | `src/features/workspaces/WorkspacesForm.vue` (switch rules in `named.ts`) | `command-palette.js` | Vue owns the Workspaces dialog and decides which tabs of a named workspace to skip. Storage stays in `workspace-persistence.js` (`prksListNamedWorkspaces` and the other named-workspace globals), existence reads in `api.js` (`prksWorkspaceMissingRoutes`), and the switch itself in `workspace-tabs.js` (`prksWorkspaceApplyLayout`, `prksWorkspaceNotice`). |
@@ -222,7 +222,7 @@ the globals of each family.
 | Work-card infrastructure | `work-cards.js` | Thumbnail lifetime and browse mode stay classic. `PrksWorkCard` owns card markup, the credit text and the preview (`WorkPreviewDialog`). |
 | PDF, Research Notes, private notes | `works-pdf.js`, `pdf-work-runtime.js`, `works.js`, `ui.js` | Runtime owners kept out of migration scope. The Work video player is the Vue pane `WorkVideoPane`. |
 | Research Graph, Processing, workspace tabs | `research-graph.js`, `research-graph-layout.js`, `processing-files.js`, `workspace-*.js` | Runtime owners kept out of migration scope. `workspace-tabs.js` is the live effect coordinator behind the Vue shell's detached projection. |
-| Command palette | `command-palette.js` catalog and dispatch; dialog in `src/palette/CommandPalette.vue` | One catalog, search, freshness, and allowlisted dispatch. Vue paints the dialog, input, rows, status, and hints, and sends those intents back. The Vue ribbon binds the launch control once (`data-palette-bound`) and calls `prksOpenCommandPalette`; `command-palette.js` does not add a second listener. |
+| Command palette | `command-palette.js` catalog and dispatch; dialog in `src/palette/CommandPalette.vue` | One catalog, search, freshness, and allowlisted dispatch. `src/palette/actions.ts` supplies the pages of Settings and the common actions, and runs them. Vue paints the dialog, input, rows, status, and hints, and sends those intents back. The Vue ribbon binds the launch control once (`data-palette-bound`) and calls `prksOpenCommandPalette`; `command-palette.js` does not add a second listener. |
 | Processing queue runtime hooks | `ui.js`, `app.js`, `api.js`, `works-pdf.js`; `tab-leave.js` (generated) | The Vue Processing queue (`src/features/processing-queue/`) uses the same owners as the classic Processing page: the shared unsaved-leave confirmation and the leave-probe registry, the nav badge, the offline-cache coherence marks after an import, and the PRKS PDF viewer for the preview. A second copy of any of these would split their rules. |
 | Classic summary primitives | `overview-primitives.js` | Remaining callers are classic: workspace overview, Details state strip, nav badges. Folder Library glance and Folder detail summary render the same classes from Vue. |
 | Generated typed modules | built from `frontend-app/` by `python scripts/build_frontend.py` (not in Git) | Canonical typed sources compiled for classic callers. Never hand-edited. Vue's Settings → Diagnostics recovery section (`features/editor-recovery/EditorRecoveryDiagnostics.vue`) reads `prksEditorRecovery.diagnostics()`, because the page has one recovery runtime and a second copy in the Vue bundle would be a second owner. |
@@ -256,6 +256,38 @@ Each has one writer and one reader.
 
 `#sidebar` and `#prks-top-ribbon` in `index.html` are permanent hosts. They stay empty until `AppChrome` mounts. That empty host is the load gap before the module, not a second renderer and not a no-JS product surface. `ribbon-create.js`, `prksInitNavDisclosures`, and `prksSetDisclosureVisual` are retired: the last click and DOM writers moved into `src/app-shell/`.
 
+## Shared CSS families
+
+The rules of every shared class are in `frontend/css/style.css`. Vue components
+and classic scripts use the same classes.
+
+- Delete a selector only after a search proves that no Vue file and no classic
+  script uses it. The section number proves nothing: some shared rules stand in
+  the feature section 12. Never delete section 12 as a whole.
+- Sections 01 to 04 (tokens, reset, accessibility, layout primitives) and 15
+  (reduced motion) are for the whole app. Keep them.
+- A media or container query around a shared class belongs to that class, also
+  when it stands in section 14.
+- Keep section 13 (third-party integrations) while the integrations exist.
+
+| Class | Vue component | Where its rules are, and limits |
+| --- | --- | --- |
+| `.prks-btn`, `.prks-icon-btn` | `PrksButton`, `PrksLinkButton`, `PrksIconButton` | 05. `.prks-btn--quiet-danger` is in 12. |
+| `.prks-field` | `PrksField`, for ordinary native controls with a label | 06. Comboboxes, EasyMDE and the advanced search are specialized. |
+| `.prks-tab`, `.prks-tabs` | None. Arguments, Folder Library and the right panel in `index.html` use the classes. | 07. `.prks-tab:focus-visible` is with the focus rules in 05. |
+| `.prks-list-row` | None. Vue pages and classic scripts use the class. | 08. Work cards have their own feature rules. |
+| `.prks-research-row` | `PrksResearchRow` | 12 |
+| `.prks-scope-line`, `.prks-rel-summary` | `PrksScopeLine`, `PrksRelSummary` | 08 |
+| `.prks-state` | `PrksState` | 09 |
+| `.prks-inline-message` | `PrksInlineMessage` | The base rule, `--empty` and a second `--error` rule are in 12. The colour rules for `--error` and `--warning` are in 09. |
+| `.prks-dialog` | None. The research picker in `works.js` uses the class. | 10. The contract for header, body and actions. |
+| `.prks-segmented` | `PrksChoiceGroup`, for radio choices with a label. Other Vue and classic controls use the class. | 12. Shared, with a normal, a status and an icon form. |
+| `.nav-disclosure` | Sidebar in `src/app-shell/` | 11. Only for the sidebar. |
+
+`PrksDisclosureButton` uses the button classes and is not `.nav-disclosure`. In
+the Research Graph, `research-graph.js` owns the expanded state of that button.
+There is no `.prks-disclosure` class.
+
 ## Dialog inventory (#1036)
 
 Every live dialog and dialog-like surface, with its owner and its decision.
@@ -276,7 +308,7 @@ Every live dialog and dialog-like surface, with its owner and its decision.
 | Research link picker (`#prks-research-picker`) | `works.js` | KEEP: it lives inside the Research Notes editor (EasyMDE) runtime, which #1033 keeps. |
 | Sign in (`sign-in.js`) | classic | KEEP: it must work before the Vue bundle and without a session. |
 | Folder hierarchy panel, workspace overview | `folder-hierarchy-nav.js`, `workspace-overview.js` | KEEP: navigation popovers in the shell, not forms. |
-| Bulk edit sheet for selected Works (`#prks-bulk-sheet`) | `work-selection.js` | DEFERRED to #1325. |
+| Bulk edit sheet for selected Works (`#prks-bulk-sheet`) | `features/work-selection` (`SelectionBar.vue`, `BulkSheet.vue`) | MOVED (#1325). `work-selection.js` keeps which files are selected, the keys and the save, and shows them with `prksShowWorkSelection`. |
 
 ## Retired by the final audit
 
@@ -289,7 +321,9 @@ Every live dialog and dialog-like surface, with its owner and its decision.
   globals (`prksReadWorkPdf*`, `prksIntent*WorkPdf*`,
   `prksWorkPdfLeaveNeedsConfirm`) that no production code read. Vue imports
   `src/features/work/pdf-adapter.ts` directly; classic PDF code reaches Vue
-  only through the `prksVue*WorkPdfAnnotation*` entries above.
+  only through the `prksVue*WorkPdfAnnotation*` entries above and the
+  `prks-pdf-problem` event on the PDF pane, which `WorkMainSurface.vue`
+  shows in place of a locked, damaged or not opened PDF.
 - The `env.d.ts` declaration of `prksSearchQueryCodec`: Vue imports
   `src/features/search/codec.ts`; only classic callers read the generated
   global.

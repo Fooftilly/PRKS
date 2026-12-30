@@ -36,7 +36,7 @@
 }
 
 .prks-pdf-toolbar__title {
-    /* Wrap the badge before it can squeeze the title down to zero. */
+    /* Wrap the type before it can squeeze the title down to zero. */
     flex: 1 1 5rem;
     min-width: 0;
     overflow: hidden;
@@ -48,25 +48,12 @@
     color: var(--text-secondary, #475569);
 }
 
-.prks-pdf-toolbar__type {
-    box-sizing: border-box;
+/* The look is that of `.prks-doc-type` in the page. */
+.prks-pdf-toolbar .prks-pdf-toolbar__type {
     flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    max-width: min(7.5rem, 100%);
+    max-width: min(9rem, 100%);
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 0.58rem;
-    font-weight: 600;
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
-    line-height: 1.1;
-    color: #fff;
-    background: var(--text-tertiary, #64748b);
-    border: 1px solid transparent;
-    padding: 2px 6px;
-    border-radius: 999px;
 }
 
 .prks-pdf-toolbar__group {
@@ -312,7 +299,7 @@
     }
 }
 
-@container (max-width: 790px) {
+@container (max-width: 840px) {
     .prks-pdf-toolbar__secondary,
     .prks-pdf-toolbar__sep--secondary {
         display: none;
@@ -381,7 +368,7 @@
         display: flex;
     }
 
-    .prks-pdf-toolbar__type {
+    .prks-pdf-toolbar .prks-pdf-toolbar__type {
         display: none;
     }
 
@@ -679,16 +666,17 @@
     height: 100%;
     overflow: hidden;
     pointer-events: none;
+    /* A line behind the letters leaves them readable. */
+    mix-blend-mode: multiply;
 }
 
 .prks-pdf-comment-lines path {
     fill: none;
-    stroke: color-mix(in srgb, currentColor 55%, #0f172a);
-    stroke-width: 1;
+    stroke-width: 1.5;
 }
 
 .prks-pdf-comment-lines path[data-selected] {
-    stroke-width: 2;
+    stroke-width: 2.5;
 }
 
 .prks-pdf-page {
