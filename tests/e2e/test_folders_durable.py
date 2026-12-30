@@ -450,3 +450,178 @@ class DurableFolderTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def seed_drag(root):
+    from backend.domain.organization import folder_commands
+    from tests import works_fixtures
+    ids = {}
+    db = open_library(StorageConfig.for_testing(root))
+    ctx = current_context()
+
+    def folder(title, parent=None):
+        return folder_commands.create(db.database, ctx, title, '', parent)
+
+    # The folders that take files stand in the middle, where the tree does not scroll under the pointer.
+    ids['drafts'] = folder('Drafts')
+    for title in ('Archive', 'Epistemology', 'Ethics', *(f'Seminar {number:02d}' for number in range(30))):
+        folder(title)
+    ids['last'] = folder('Thesis')
+    ids['home'] = folder('Philosophy of mind')
+    ids['linguistics'] = folder('Linguistics')
+    ids['phonology'] = folder('Phonology', ids['linguistics'])
+    for key, title in (('one', 'Harbour records'), ('two', 'Tide tables'), ('three', 'River survey')):
+        ids[key] = works_fixtures.add_work(db.database, ctx, db.storage, title)
+        folder_commands.move_work(db.database, ctx, ids[key], ids['home'])
+    ids['four'] = works_fixtures.add_work(db.database, ctx, db.storage, 'Lighthouse logs')
+    folder_commands.move_work(db.database, ctx, ids['four'], ids['drafts'])
+    return ids
+
+
+class DragFilesTests(unittest.TestCase):
+    """Files dragged to a folder of the tree (#2277)."""
+
+    def setUp(self):
+        self.server = AppServer(seed_fn=seed_drag)
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        self.ids = self.server.ids
+        self.page, self.context, collector = open_app_page(_BROWSER, self.server.origin, service_workers='allow')
+        self.addCleanup(self.context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        self.page.set_viewport_size({'width': 1440, 'height': 900})
+        o._wait_sw_active(self.page)
+        self.page.evaluate("id => prksNavigate('#/folders/' + id)", self.ids['home'])
+        self.card('one').wait_for()
+
+    def card(self, key, pane='.prks-tile--main'):
+        return self.page.locator(f'{pane} .project-card[data-work-id="{self.ids[key]}"]')
+
+    def row(self, key):
+        return self.page.locator(f'.prks-tile--main .prks-folder-tree__row[data-folder-id="{self.ids[key]}"]')
+
+    def center(self, locator):
+        box = locator.bounding_box()
+        return box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+
+    def lift(self, key, pane='.prks-tile--main'):
+        x, y = self.center(self.card(key, pane))
+        self.page.mouse.move(x, y)
+        self.page.mouse.down()
+        self.page.mouse.move(x - 12, y, steps=3)
+        self.page.locator('[data-prks-role="files-drag"]').wait_for()
+
+    def over(self, key):
+        """Rests on the row until it is marked: the tree can still move under the pointer."""
+        for _ in range(20):
+            self.page.mouse.move(*self.center(self.row(key)), steps=4)
+            if 'takes-files' in (self.row(key).get_attribute('class') or ''):
+                return
+        self.fail(f'{key} was never marked')
+
+    def label(self):
+        return self.page.locator('.prks-files-drag__text > div').all_inner_texts()
+
+    def assertFolders(self, expected):
+        expected = {'four': 'drafts', **expected}
+        rows = lambda: {row['work_id']: row['folder_id'] for row in library_for(self.server).query(
+            postgres='SELECT work_id, folder_id FROM prks.folder_files')}
+        wait_for_async(self.page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)", timeout=30000)
+        self.assertEqual(rows(), {self.ids[work]: self.ids[folder] for work, folder in expected.items()})
+
+    def undo(self, text):
+        message = self.page.locator('[data-prks-role="change-message"]').filter(has_text=text)
+        message.wait_for()
+        message.locator('[data-prks-role="change-undo"]').click()
+
+    def test_a_file_moves_to_the_folder_and_undo_brings_it_back(self):
+        self.lift('one')
+        self.over('linguistics')
+        self.assertEqual(self.label(), ['Harbour records', 'Move to Linguistics'])
+        row, mark = self.row('linguistics').bounding_box(), self.page.locator('[data-prks-folder-tree-host]').bounding_box()
+        self.assertLess(abs(row['width'] - mark['width']), 2)
+        self.page.mouse.up()
+        self.card('one').wait_for(state='detached')
+        self.row('linguistics').get_by_text('1 file').wait_for()
+        self.assertFolders({'one': 'linguistics', 'two': 'home', 'three': 'home'})
+        self.undo('1 file moved to Linguistics')
+        self.card('one').wait_for()
+        self.assertFolders({'one': 'home', 'two': 'home', 'three': 'home'})
+
+    def test_the_folder_of_the_file_takes_nothing(self):
+        self.lift('one')
+        self.page.mouse.move(*self.center(self.row('home')), steps=5)
+        self.page.get_by_text('Already in this folder').wait_for()
+        self.page.mouse.up()
+        self.page.locator('[data-prks-role="files-drag"]').wait_for(state='detached')
+        self.assertEqual(self.page.locator('[data-prks-role="change-undo"]').count(), 0)
+        self.assertFolders({'one': 'home', 'two': 'home', 'three': 'home'})
+
+    def test_the_selected_files_move_to_a_folder_that_opens_under_them(self):
+        page = self.page
+        page.locator('.prks-tile--main').get_by_role('button', name='Select', exact=True).click()
+        self.card('one').click()
+        self.card('three').click()
+        self.assertEqual(page.locator('.prks-folder-tree__branch:not(.is-collapsed)').count(), 0)
+        self.lift('three')
+        self.over('linguistics')
+        page.locator('.prks-folder-tree__branch:not(.is-collapsed)').wait_for()
+        self.over('phonology')
+        self.assertEqual(self.label(), ['2 files', 'Move to Phonology'])
+        page.mouse.up()
+        self.card('one').wait_for(state='detached')
+        self.assertFolders({'one': 'phonology', 'two': 'home', 'three': 'phonology'})
+        self.undo('2 files moved to Phonology')
+        self.card('three').wait_for()
+        self.assertFolders({'one': 'home', 'two': 'home', 'three': 'home'})
+
+    def test_files_from_both_panes_leave_both_pages_where_they_are(self):
+        page = self.page
+        other = '.prks-tile--secondary'
+        page.evaluate("id => { void prksNavigate('#/folders/' + id, {target: 'tile'}); }", self.ids['drafts'])
+        self.card('four', other).wait_for()
+        page.locator('.prks-tile--main').get_by_role('button', name='Select', exact=True).click()
+        self.card('one').click()
+        self.card('four', other).click()
+        routes = """() => { const all = [];
+            prksForEachLiveTabContext(tab => { all.push(`${tab.tabId} ${tab.lastResolvedRoute.canonicalHash}`); });
+            return all.sort(); }"""
+        before = page.evaluate(routes)
+        self.assertEqual(len(before), 2)
+        self.lift('four', other)
+        self.over('linguistics')
+        self.assertEqual(page.locator('.takes-files').count(), 1)
+        page.mouse.up()
+        self.card('one').wait_for(state='detached')
+        self.card('four', other).wait_for(state='detached')
+        self.card('two').wait_for()
+        self.assertFolders({'one': 'linguistics', 'two': 'home', 'three': 'home', 'four': 'linguistics'})
+        self.assertEqual(page.evaluate(routes), before)
+
+    def test_the_tree_scrolls_near_its_edge(self):
+        page = self.page
+        tree = page.locator('.prks-tile--main [data-prks-folder-tree-host]')
+        box = tree.bounding_box()
+        self.assertGreater(self.row('last').bounding_box()['y'], box['y'] + box['height'])
+        self.lift('two')
+        page.mouse.move(box['x'] + 60, box['y'] + box['height'] - 12, steps=6)
+        page.wait_for_function('node => node.scrollTop + node.clientHeight >= node.scrollHeight - 2', arg=tree.element_handle())
+        self.over('last')
+        page.mouse.up()
+        self.card('two').wait_for(state='detached')
+        self.assertFolders({'one': 'home', 'two': 'last', 'three': 'home'})
+
+    def test_a_file_moves_offline(self):
+        page = self.page
+        page.evaluate("id => prksReadWorkFolderState(id).then(() => {})", self.ids['one'])
+        o._wait_entity_cached(page, 'work-folder-state', self.ids['one'])
+        self.context.set_offline(True)
+        page.evaluate('() => prksOfflineNoteRequestFailure()')
+        self.lift('one')
+        self.over('linguistics')
+        page.mouse.up()
+        page.locator('[data-prks-role="change-message"]').filter(has_text='1 file moved to Linguistics').wait_for()
+        self.card('one').wait_for(state='detached')
+        self.context.set_offline(False)
+        page.evaluate("() => window.dispatchEvent(new Event('online'))")
+        self.assertFolders({'one': 'linguistics', 'two': 'home', 'three': 'home'})

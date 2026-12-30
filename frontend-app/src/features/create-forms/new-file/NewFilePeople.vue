@@ -116,6 +116,7 @@ function choose(person: PersonFields, newPerson?: NewPerson): boolean {
 function addFound(names: readonly string[]): void {
   const unclear: string[] = []
   const found: UploadRole[] = []
+  let kept = state.roles.value
   for (const name of names) {
     const known = peopleNamed(persons(), name)
     if (known.length > 1) {
@@ -124,14 +125,21 @@ function addFound(names: readonly string[]): void {
     }
     const person = known[0] ?? newPersonNamed(name)
     const id = String(person.id)
-    if (hasRole([...state.roles.value, ...found], id, 'Author')) continue
+    // Rows of an earlier answer that the user changed take their place among the new ones.
+    const changed = kept.filter(role => role.person_id === id && role.found === false)
+    if (changed.length) {
+      kept = kept.filter(role => !changed.includes(role))
+      found.push(...changed)
+      continue
+    }
+    if (hasRole([...kept, ...found], id, 'Author')) continue
     const profile = personLabel(person)
     found.push({
       person_id: id, person_name: profile, profile_name: profile, role_type: 'Author', credit_name: '', found: true,
       new_person: known.length ? state.roles.value.find(role => role.person_id === id)?.new_person : person as NewPerson,
     })
   }
-  state.roles.value = state.roles.value.concat(found)
+  state.roles.value = kept.concat(found)
   state.peopleError.value = unclear.length ? t('createForms.people.severalNamed', { names: joinFacts(unclear) }) : ''
 }
 
@@ -207,7 +215,7 @@ function changeRole(idx: number, event: Event): void {
     return
   }
   row.role_type = next
-  row.found = false
+  if (row.found) row.found = false
   state.peopleError.value = ''
 }
 

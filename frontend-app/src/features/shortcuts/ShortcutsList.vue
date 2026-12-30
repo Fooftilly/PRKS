@@ -95,6 +95,7 @@ const groups = computed((): { name: PlainMessageKey; rows: Shortcut[]; hint?: st
       { keys: [[MOD, ALT, 'C']], action: 'shortcuts.action.code' },
       { keys: [[MOD, ALT, 'I']], action: 'shortcuts.action.image' },
       { keys: [[MOD, 'E']], action: 'shortcuts.action.plain' },
+      { keys: [[SHIFT, MOD, 'V']], action: 'shortcuts.action.pastePlain' },
       { keys: [[MOD, 'P']], action: 'shortcuts.action.togglePreview' },
       { keys: [['F9']], action: 'shortcuts.action.sideBySide' },
       { keys: [['F11']], action: 'shortcuts.action.fullscreen' },

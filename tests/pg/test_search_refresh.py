@@ -190,10 +190,11 @@ class RefreshTests(SearchTestCase):
 
     def test_title_people_abstract_and_notes_carry_their_weights(self) -> None:
         work = works_fixtures.add_work(self.db, self.ctx, self.storage, "Alpha", abstract="Gamma", text_content="Delta", author_text="Beta")
+        work_commands.update_metadata(self.db, self.ctx, work, {"my_summary": "Epsilon"})
         self.refresh(work)
         row = self.row(work)
         assert row is not None
-        self.assertEqual(row["doc"], "'alpha':1A 'beta':2B 'delta':4 'gamma':3C")
+        self.assertEqual(row["doc"], "'alpha':1A 'beta':2B 'delta':5 'epsilon':4C 'gamma':3C")
 
     def test_inputs_too_long_for_a_tsvector_are_capped_in_doc_only(self) -> None:
         # A distinct corpus for each weighted input, 30000 words (180000

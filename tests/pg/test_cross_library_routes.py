@@ -26,6 +26,7 @@ finds none of B's ids or names in the answer.
 from __future__ import annotations
 
 import base64
+import base64
 import hashlib
 import io
 import json
@@ -594,6 +595,8 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "PATCH /api/settings": {
         "body.highlight_meanings[].id": "a key in the Library's own list, which the request replaces"},
     "POST /api/client-errors": {"body.request_id": "the browser's own request id, stored nowhere"},
+    "PUT /api/note-images/{picture_id}": {
+        "path.picture_id": "a client-made id: prks.remote_images is keyed by Library and URL"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
     "POST /api/works/{work_id}/pdf": {"query.materialized_annotation_set_revision": "a revision of the Work's own set",

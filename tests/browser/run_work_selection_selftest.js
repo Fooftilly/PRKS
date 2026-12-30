@@ -540,8 +540,14 @@ assertEq('exit restores work-link tab stop', c1Link.getAttribute('tabindex'), nu
 
 let navCalls = 0;
 let navReplace = false;
+let navTab = null;
+const repainted = [];
+const bulkMainContext = root.prksGetMainTabContext;
+root.prksGetMainTabContext = () => ({ tabId: 'T-main', root: null });
+root.prksRepaintAfterUndo = except => { repainted.push(except); };
 root.prksNavigate = function (_hash, opts) {
     navCalls += 1;
+    navTab = opts && opts.tabId;
     navReplace = !!(opts && opts.replace);
 };
 root.prksCaptureCurrentRouteState = function () {
@@ -566,6 +572,9 @@ root.prksWorkSelectionSubmitPayload({
     assertEq('success ids empty', root.prksWorkSelectionGetIds().join(','), '');
     assert('success captured scroll', root._captured === true);
     assert('success navigates replace', navCalls === 1 && navReplace);
+    assertEq('Main is painted again in Main, whichever pane has the focus', navTab, 'T-main');
+    assertEq('the other panes keep their routes', repainted.join(), 'T-main');
+    root.prksGetMainTabContext = bulkMainContext;
 
     root.prksWorkSelectionEnter();
     root.prksWorkSelectionToggle('W-1');

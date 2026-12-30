@@ -11,7 +11,7 @@ vi.mock('../../api/citations', () => ({
   fetchCslItems: vi.fn(async () => ({ items: [{ id: 'W-1', type: 'book', title: 'T' }], missing: [] })),
 }))
 vi.mock('./engine', () => ({ formatCitations }))
-vi.mock('./export', () => ({ copyRichText: vi.fn(async () => {}) }))
+vi.mock('./export', () => ({ copyRichText: vi.fn(async () => true) }))
 
 import { copyRichText } from './export'
 import { PrksApiError } from '../../api/http'
@@ -62,7 +62,7 @@ describe('WorkCitation', () => {
 
   it('ignores late clipboard feedback after switching Works', async () => {
     let finish!: () => void
-    vi.mocked(copyRichText).mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+    vi.mocked(copyRichText).mockReturnValueOnce(new Promise<boolean>((resolve) => { finish = () => resolve(true) }))
     const wrapper = mount(WorkCitation, { props: { workId: 'W-1', workStyle: '', revision: 'r1' } })
     await flushPromises()
     const copy = () => wrapper.get('[data-prks-role="work-citation-copy"]')

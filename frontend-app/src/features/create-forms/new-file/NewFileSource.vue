@@ -16,6 +16,8 @@ const props = defineProps<{
   onKindChanged: (kind: SourceKind, switched: boolean) => void
   /** Title or Channel was filled programmatically: the section counts follow. */
   onAutofilled: () => void
+  /** The DOI or ISBN is no longer this file's source. */
+  onIdentifierGone: () => void
   /** A PDF was chosen, or the chosen one was given up. */
   onPdf: (file: File | null) => void
 }>()
@@ -64,23 +66,28 @@ function setKind(next: SourceKind, switched = true): void {
   const prev = state.kind.value
   state.kind.value = next
   if (switched && next !== prev) {
-    if (next === 'video') clearPdf()
-    else clearVideo()
+    if (prev === 'pdf') clearPdf()
+    else if (prev === 'video') clearVideo()
+    else props.onIdentifierGone()
     state.clearErrors()
   }
   props.onKindChanged(next, switched && next !== prev)
 }
 
-const KINDS: readonly SourceKind[] = ['pdf', 'video']
+const KINDS = [
+  { kind: 'pdf', icon: 'file-text', label: 'createForms.source.pdf' },
+  { kind: 'video', icon: 'play', label: 'createForms.source.youtube' },
+  { kind: 'reference', icon: 'book-open', label: 'createForms.source.reference' },
+] as const satisfies ReadonlyArray<{ kind: SourceKind; icon: string; label: string }>
 
 /** Radio-group keys: arrows (and Home/End) move the choice and its focus. */
 function onKindKeydown(event: KeyboardEvent): void {
   const step: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
-  const at = KINDS.indexOf(state.kind.value)
+  const at = KINDS.findIndex(({ kind }) => kind === state.kind.value)
   let next: SourceKind | undefined
-  if (event.key in step) next = KINDS[(at + step[event.key] + KINDS.length) % KINDS.length]
-  else if (event.key === 'Home') next = KINDS[0]
-  else if (event.key === 'End') next = KINDS[KINDS.length - 1]
+  if (event.key in step) next = KINDS[(at + step[event.key] + KINDS.length) % KINDS.length].kind
+  else if (event.key === 'Home') next = KINDS[0].kind
+  else if (event.key === 'End') next = KINDS[KINDS.length - 1].kind
   if (!next) return
   event.preventDefault()
   const group = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
@@ -234,6 +241,7 @@ function onVideoBlur(): void {
 /** Focus target when the dialog opens: the source, unless a PDF is chosen. */
 function initialControl(): HTMLElement | null {
   if (state.kind.value === 'video') return document.getElementById('work-video-url')
+  if (state.kind.value === 'reference') return document.getElementById('work-identifier')
   if (state.pdf.value) return document.getElementById('work-title')
   return dropZone.value || document.getElementById('work-title')
 }
@@ -246,7 +254,7 @@ function reset(): void {
   setKind('pdf', false)
 }
 
-defineExpose({ titleIsOpen, previewVideo, isValidYoutubeUrl, initialControl, reset })
+defineExpose({ setKind, titleIsOpen, previewVideo, isValidYoutubeUrl, initialControl, reset })
 </script>
 
 <template>
@@ -258,30 +266,19 @@ defineExpose({ titleIsOpen, previewVideo, isValidYoutubeUrl, initialControl, res
       <input id="work-source-kind" type="hidden" :value="state.kind.value">
       <div class="prks-kind-toggle prks-kind-toggle--compact" role="radiogroup" aria-labelledby="work-file-kind-label" @keydown="onKindKeydown">
         <button
+          v-for="choice in KINDS"
+          :key="choice.kind"
           type="button"
           class="prks-kind-toggle__btn"
-          :class="{ 'is-active': state.kind.value === 'pdf' }"
-          data-kind="pdf"
+          :class="{ 'is-active': state.kind.value === choice.kind }"
+          :data-kind="choice.kind"
           role="radio"
-          :aria-checked="state.kind.value === 'pdf' ? 'true' : 'false'"
-          :tabindex="state.kind.value === 'pdf' ? 0 : -1"
-          @click="setKind('pdf')"
+          :aria-checked="state.kind.value === choice.kind ? 'true' : 'false'"
+          :tabindex="state.kind.value === choice.kind ? 0 : -1"
+          @click="setKind(choice.kind)"
         >
-          <span class="prks-kind-toggle__icon"><i data-lucide="file-text" class="prks-icon" aria-hidden="true"></i></span>
-          <span class="prks-kind-toggle__label">{{ t('createForms.source.pdf') }}</span>
-        </button>
-        <button
-          type="button"
-          class="prks-kind-toggle__btn"
-          :class="{ 'is-active': state.kind.value === 'video' }"
-          data-kind="video"
-          role="radio"
-          :aria-checked="state.kind.value === 'video' ? 'true' : 'false'"
-          :tabindex="state.kind.value === 'video' ? 0 : -1"
-          @click="setKind('video')"
-        >
-          <span class="prks-kind-toggle__icon"><i data-lucide="play" class="prks-icon" aria-hidden="true"></i></span>
-          <span class="prks-kind-toggle__label">{{ t('createForms.source.youtube') }}</span>
+          <span class="prks-kind-toggle__icon"><i :data-lucide="choice.icon" class="prks-icon" aria-hidden="true"></i></span>
+          <span class="prks-kind-toggle__label">{{ t(choice.label) }}</span>
         </button>
       </div>
     </div>
@@ -330,7 +327,7 @@ defineExpose({ titleIsOpen, previewVideo, isValidYoutubeUrl, initialControl, res
           class="file-input-hidden"
           :aria-label="t('createForms.source.file')"
           aria-required="true"
-          :disabled="state.kind.value === 'video'"
+          :disabled="state.kind.value !== 'pdf'"
           @click.stop
           @change="onFileChange"
         >
@@ -348,6 +345,8 @@ defineExpose({ titleIsOpen, previewVideo, isValidYoutubeUrl, initialControl, res
       </p>
       <slot name="file-note" />
     </div>
+
+    <div v-show="state.kind.value === 'reference'"><slot name="identifier" /></div>
 
     <div id="work-video-url-row" class="prks-field" :class="{ hidden: state.kind.value !== 'video' }">
       <label for="work-video-url">{{ t('createForms.source.youtubeUrl') }}</label>

@@ -53,6 +53,12 @@
         });
     }
 
+    function loadSanitizer() {
+        return loadScript('/frontend/js/i18n.js').then(function () {
+            return loadScript('/frontend/js/markdown-sanitize.js');
+        });
+    }
+
     function asDom(html) {
         var d = document.createElement('div');
         d.innerHTML = html;
@@ -252,6 +258,11 @@
         assert('a link that leads nowhere takes the focus as a button', !!classSpan.querySelector('span[role="button"][tabindex="0"]'));
         assert('keeps unresolved title', classSpan.querySelector('span[title="Unresolved link"]'));
 
+        var pictures = asDom(sanitize('<img src="/a.png" alt="A &quot;map&quot;" role="link"><a href="#/works/1"><img src="/b.png"></a>')).querySelectorAll('img');
+        assert('a picture is a named button', pictures[0].getAttribute('role') === 'button' &&
+            pictures[0].getAttribute('tabindex') === '0' && pictures[0].getAttribute('aria-label').indexOf('A "map"') >= 0);
+        assert('a picture in a link is not', !pictures[1].hasAttribute('role') && !pictures[1].hasAttribute('tabindex'));
+
         var classWrong = asDom(sanitize(
             '<a href="#" class="wiki-link-unresolved">no</a>' +
             '<span class="wiki-link-internal">no</span>' +
@@ -325,7 +336,7 @@
     function boot() {
         var chain = Promise.resolve();
         if (mode === 'absent') {
-            chain = loadScript('/frontend/js/markdown-sanitize.js').then(runFailClosedAbsent);
+            chain = loadSanitizer().then(runFailClosedAbsent);
         } else if (mode === 'unsupported') {
             window.DOMPurify = {
                 isSupported: false,
@@ -337,10 +348,10 @@
                     window.__prksUnsupportedAddHookCalls += 1;
                 }
             };
-            chain = loadScript('/frontend/js/markdown-sanitize.js').then(runFailClosedUnsupported);
+            chain = loadSanitizer().then(runFailClosedUnsupported);
         } else {
             chain = loadScript('/frontend/vendor/dompurify/purify.min.js')
-                .then(function () { return loadScript('/frontend/js/markdown-sanitize.js'); })
+                .then(function () { return loadSanitizer(); })
                 .then(runMatrix);
         }
         return chain.then(finish).catch(function (err) {

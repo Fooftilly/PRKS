@@ -347,7 +347,7 @@ def _open_person(page, person_id):
 
 def _person_row_names(page):
     return page.evaluate(
-        "() => Array.from(document.querySelectorAll('.prks-people-list__title'))"
+        "() => Array.from(document.querySelectorAll('.prks-people-list__title .prks-sr-only'))"
         ".map(e => e.textContent.trim())"
     )
 
@@ -6169,7 +6169,7 @@ class OfflinePeopleTests(unittest.TestCase):
         ):
             search.fill(needle)
             page.wait_for_function(
-                "n => { const r = document.querySelectorAll('.prks-people-list__title');"
+                "n => { const r = document.querySelectorAll('.prks-people-list__title .prks-sr-only');"
                 " return r.length === 1 && r[0].textContent.trim() === n; }",
                 arg=expected,
                 timeout=15000,
