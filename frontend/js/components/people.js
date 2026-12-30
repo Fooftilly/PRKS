@@ -1175,6 +1175,7 @@ function prksPersonViewRecord(ctx, person) {
     const works = (rows || []).map((w) => {
         const workId = w && w.id != null ? String(w.id).trim() : '';
         if (!workId) return null;
+        if (typeof prksIsLivePendingWorkDeletion === 'function' && prksIsLivePendingWorkDeletion(workId)) return null;
         const roles = rolesByWork.get(workId) || [];
         const role = (w && w.role_type) || roles[0] || 'Linked';
         let subtitle = role;
