@@ -1022,7 +1022,7 @@ function Reader({
                         drawing={!!region && !region.drawn}
                         onTranscribe={onTranscribe}
                     />
-                    <SentenceHint labels={(options.toolbarLabels || TOOLBAR_LABELS).sentence} menu={mode === 'work'} />
+                    <SentenceHint labels={(options.toolbarLabels || TOOLBAR_LABELS).sentence} menu={mode === 'work' || !!options.selectionUses?.length} />
                     <div
                         className="prks-pdf-viewport"
                         data-prks-page-color={color}
