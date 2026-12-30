@@ -19,12 +19,13 @@
 
     const base = new Intl.Collator('en', { sensitivity: 'base' });
     const LETTERS = Object.freeze(Array.from({ length: 26 }, (_, at) => String.fromCharCode(65 + at)));
+    // Each script has a heading of its own, so that the headings keep the order of the names.
     const SCRIPTS = [
-        ['Latn', /\p{Script=Latin}/u], ['Grek', /\p{Script=Greek}/u], ['Cyrl', /\p{Script=Cyrillic}/u],
-        ['Geor', /\p{Script=Georgian}/u], ['Armn', /\p{Script=Armenian}/u], ['Hebr', /\p{Script=Hebrew}/u],
-        ['Arab', /\p{Script=Arabic}/u], ['Deva', /\p{Script=Devanagari}/u], ['Thai', /\p{Script=Thai}/u],
-        ['Kore', /\p{Script=Hangul}/u], ['Jpan', /[\p{Script=Hiragana}\p{Script=Katakana}]/u],
-        ['Hani', /\p{Script=Han}/u], ['Zzzz', /./u],
+        ...['Latn', 'Grek', 'Copt', 'Cyrl', 'Glag', 'Geor', 'Armn', 'Hebr', 'Syrc', 'Samr', 'Mand', 'Arab', 'Thaa', 'Nkoo',
+            'Tfng', 'Ethi', 'Deva', 'Beng', 'Guru', 'Gujr', 'Orya', 'Taml', 'Telu', 'Knda', 'Mlym', 'Sinh', 'Mtei', 'Cham',
+            'Thai', 'Laoo', 'Lana', 'Tibt', 'Khmr', 'Mymr', 'Tglg', 'Java', 'Sund', 'Bali', 'Mong', 'Olck', 'Cher', 'Cans',
+            'Vaii', 'Adlm', 'Yiii', 'Bopo', 'Hani'].map(code => [code, new RegExp('\\p{Script=' + code + '}', 'u')]),
+        ['Kore', /\p{Script=Hangul}/u], ['Jpan', /[\p{Script=Hiragana}\p{Script=Katakana}]/u], ['Zzzz', /./u],
     ];
 
     /**

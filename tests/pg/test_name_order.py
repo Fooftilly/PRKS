@@ -9,6 +9,7 @@ from backend.domain.organization import folder_commands, tag_commands
 from backend.domain.people import group_commands, person_commands
 from backend.domain.research import argument_commands, concept_commands, position_commands
 from tests import acting_context as facade_context
+from tests.narrowing import require
 from tests.pg.test_tags import OrganizationTestCase
 
 NAMES: list[str] = json.loads(
@@ -29,7 +30,7 @@ class NameOrderTests(OrganizationTestCase):
         listed = ["Zeno", "Plato", "Ana", "Voltaire"]
         rows = person_commands.catalog(self.db, self.ctx)
         self.assertEqual([row["first_name"] for row in rows if row["first_name"] in listed], listed)
-        members = group_commands.detail(self.db, self.ctx, group)["members"]
+        members = require(group_commands.detail(self.db, self.ctx, group))["members"]
         self.assertEqual([row["first_name"] for row in members], listed)
 
     def test_catalogs_put_numbers_in_names_in_order(self) -> None:
