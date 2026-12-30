@@ -57,7 +57,7 @@ class StoredSoundTests(RecordingTests):
         self.assertEqual((shown["source_kind"], shown["file_path"], shown["file_size_bytes"]), ("audio", "", len(SOUND)))
         self.assertEqual(shown["recording"], {
             "url": f"/api/assets/{self.asset}/content?v={hashlib.sha256(SOUND).hexdigest()[:16]}", "format": "mp3",
-            "content_type": "audio/mpeg", "byte_size": len(SOUND), "duration_ms": None, "bars": None, "marks": [], "transcripts": [], "changed": 0})
+            "content_type": "audio/mpeg", "byte_size": len(SOUND), "left_out": False, "duration_ms": None, "bars": None, "marks": [], "transcripts": [], "changed": 0})
         (row,) = self.ok(self.get("/api/works"))
         self.assertEqual((row["source_kind"], row["file_path"]), ("audio", ""))
         self.refused(self.get(f"/api/works/{self.work}/pdf-original"), 404)
