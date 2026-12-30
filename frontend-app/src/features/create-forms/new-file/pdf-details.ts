@@ -9,7 +9,7 @@ const READ_DELAYS_MS = [300, 700, 1000, 2000, 4000, 8000, 15000]
  * chosen, because the server reads it; Create then uses the same upload.
  * This is a help only: a failure is silent, and Create tells it if it stays.
  */
-export function pdfDetails(found: (pdf: ProcessingItemPdf) => void) {
+export function pdfDetails(found: (pdf: ProcessingItemPdf) => void, uploaded: (itemId: string) => void) {
   let current: { keys: PdfUploadKeys; stop: AbortController } | null = null
   let held = false
   let waiting: ProcessingItemPdf | null = null
@@ -34,7 +34,11 @@ export function pdfDetails(found: (pdf: ProcessingItemPdf) => void) {
       waiting = null
       current = { keys, stop }
       void startPdfUpload(file, keys)
-        .then(id => id && !stop.signal.aborted ? read(id, stop.signal) : undefined)
+        .then((id) => {
+          if (!id || stop.signal.aborted) return undefined
+          uploaded(id)
+          return read(id, stop.signal)
+        })
         .catch(() => undefined)
     },
     /** Create runs: the fields stay as they are now. The upload goes on. */

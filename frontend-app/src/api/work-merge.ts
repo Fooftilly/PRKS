@@ -6,7 +6,7 @@
  * carries its `plan_token`, so the server refuses any plan the user did not
  * see. What a refusal means for the dialog stays with the dialog.
  */
-import { PrksApiError, prksCoordinatedMutation } from './http'
+import { PrksApiError, prksApiRequest, prksCoordinatedMutation } from './http'
 
 export type MergeSide = 'source' | 'target'
 export type MergeAnswer = MergeSide | 'both'
@@ -55,9 +55,24 @@ export interface MergeNoteSide {
   text: string
 }
 
+/** What tells a file apart from another one with the same title. */
+export interface WorkFacts {
+  id: string
+  created_at: string
+  folder: MergePlaced | null
+  /** Null without a PDF, or before PRKS has read it. */
+  pages: number | null
+  note_words: number
+  highlights: number
+  other_marks: number
+  tags: number
+}
+
+export type MergeWork = WorkFacts & { title: string }
+
 export interface WorkMergePreview {
-  source: MergePlaced
-  target: MergePlaced
+  source: MergeWork
+  target: MergeWork
   plan_token: string
   choices: string[]
   blocked: string[]
@@ -164,6 +179,30 @@ function role(value: unknown): MergeRole {
 
 const strings = (value: unknown) => list(value, PREVIEW_ERROR, (entry) => text(entry, PREVIEW_ERROR))
 
+const FACTS_ERROR = 'PRKS answered with facts about a file it cannot read.'
+
+function facts(payload: unknown): WorkFacts {
+  const row = record(payload, FACTS_ERROR)
+  return {
+    id: text(row.id, FACTS_ERROR),
+    created_at: text(row.created_at, FACTS_ERROR),
+    folder: row.folder === null ? null : work(row.folder),
+    pages: row.pages === null ? null : count(row.pages, FACTS_ERROR),
+    note_words: count(row.note_words, FACTS_ERROR),
+    highlights: count(row.highlights, FACTS_ERROR),
+    other_marks: count(row.other_marks, FACTS_ERROR),
+    tags: count(row.tags, FACTS_ERROR),
+  }
+}
+
+/** The most files one read takes (`WORK_FACTS_MAX` in `backend/api_contract/works.py`). */
+export const WORK_FACTS_MAX = 50
+
+export async function readWorkFacts(ids: readonly string[], signal?: AbortSignal): Promise<WorkFacts[]> {
+  const answer = await prksApiRequest('/api/works/facts', { method: 'POST', body: JSON.stringify({ work_ids: ids }), signal })
+  return list(record(answer, FACTS_ERROR).works, FACTS_ERROR, facts)
+}
+
 export function parseWorkMergePreview(payload: unknown): WorkMergePreview {
   const body = record(payload, PREVIEW_ERROR)
   const versions = record(body.versions, PREVIEW_ERROR)
@@ -174,8 +213,8 @@ export function parseWorkMergePreview(payload: unknown): WorkMergePreview {
   const token = text(body.plan_token, PREVIEW_ERROR)
   if (!/^[0-9a-f]{64}$/.test(token)) throw invalid(PREVIEW_ERROR)
   return {
-    source: work(body.source),
-    target: work(body.target),
+    source: { ...facts(body.source), title: work(body.source).title },
+    target: { ...facts(body.target), title: work(body.target).title },
     plan_token: token,
     choices: strings(body.choices),
     blocked: strings(body.blocked),

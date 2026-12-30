@@ -153,6 +153,7 @@ class WorkRole(BaseModel):
     link_stanford_encyclopedia: Optional[str]
     link_iep: Optional[str]
     links_other: Optional[str]
+    portrait: Optional[str] = Field(description="The version of the portrait PRKS holds; null for none.")
     created_at: str
     updated_at: str
     role_type: str
@@ -512,6 +513,16 @@ class TextRebuildQueued(BaseModel):
 
 # -- merge ------------------------------------------------------------------------
 
+WORK_FACTS_MAX = 50
+
+
+class MergePlace(BaseModel):
+    model_config = _FORBID
+
+    id: str
+    title: str
+
+
 MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "note:research", "note:private"]
 
 
@@ -535,10 +546,69 @@ class WorkMergeRequest(BaseModel):
                     "inherit the target's value, ``source`` (the default) keeps its own.")
 
 
-class MergeWorkRef(BaseModel):
+class WorkFacts(BaseModel):
+    """What tells a Work apart from another one with the same title."""
+
     model_config = _FORBID
 
     id: str
+    created_at: str
+    folder: Optional[MergePlace]
+    pages: Optional[int] = Field(description="Pages of its PDF; null without a PDF or before PRKS has read it.")
+    note_words: int
+    highlights: int = Field(description="Text marked in its PDFs: highlights, underlines and strikeouts.")
+    other_marks: int
+    tags: int
+
+
+class WorkFactsRequest(BaseModel):
+    model_config = _IGNORE
+
+    work_ids: list[str] = Field(min_length=1, max_length=WORK_FACTS_MAX)
+
+
+class WorkFactsList(BaseModel):
+    model_config = _FORBID
+
+    works: list[WorkFacts] = Field(description="In the order asked; a Work that is not in this Library is left out.")
+
+
+class AlikeRequest(BaseModel):
+    """The form so far. An empty field is not compared."""
+
+    model_config = _IGNORE
+
+    title: str = ""
+    author: str = Field("", description="The first author.")
+    year: str = ""
+    doi: str = ""
+    isbn: str = ""
+    doc_type: str = ""
+    volume: str = ""
+    issue: str = ""
+    processing_item_id: Optional[str] = Field(None, description="The uploaded PDF, to find a Work with the same bytes.")
+
+
+class AlikeWork(BaseModel):
+    model_config = _FORBID
+
+    id: str
+    title: str
+    author: str
+    year: str
+    folder: Optional[MergePlace]
+    match: Literal["file", "same", "similar"] = Field(
+        description="``file``: the same bytes. ``same``: the same DOI or ISBN, or the same title and first author "
+                    "or year. ``similar``: a title a few letters away and the same first author or year.")
+
+
+class AlikeResult(BaseModel):
+    model_config = _FORBID
+
+    works: list[AlikeWork] = Field(description="At most three, the surest match first.")
+
+
+class MergeWorkRef(WorkFacts):
     title: str
 
 
@@ -617,13 +687,6 @@ class MergeCitations(BaseModel):
 
     arguments: list[MergeNamed]
     collapsed: list[MergeCollapsedCitation]
-
-
-class MergePlace(BaseModel):
-    model_config = _FORBID
-
-    id: str
-    title: str
 
 
 class MergePlaces(BaseModel):

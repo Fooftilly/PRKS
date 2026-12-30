@@ -11,6 +11,9 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksPdfNotice from '../../components/PrksPdfNotice.vue'
 import type { LookupField } from '../../api/metadata-lookup'
 import { processingItemPdfUrl, type ProcessingItem, type ProcessingItemEdit } from '../../api/processing-items'
+import AlikeNotice from '../alike/AlikeNotice.vue'
+import { useAlikeCheck } from '../alike/check'
+import type { AlikeWork } from '../../api/works-alike'
 import ProcessingFolderPicker from './ProcessingFolderPicker.vue'
 import MetadataLookup from '../work/MetadataLookup.vue'
 import { repaintDraft, titleFromFilename, type ProcessingQueueOption, type QueueAction } from './queue'
@@ -42,6 +45,7 @@ const emit = defineEmits<{
   select: [on: boolean]
   dirty: [on: boolean]
   folderPicked: [id: string]
+  alike: [works: readonly AlikeWork[]]
   'update:tab': [tab: 'details' | 'pdf']
 }>()
 
@@ -201,6 +205,20 @@ const dirty = computed(() => {
 watch(dirty, (on) => emit('dirty', on), { immediate: true })
 onBeforeUnmount(() => emit('dirty', false))
 
+// Only the open file: a queue holds many cards.
+const alike = useAlikeCheck()
+watch(() => [props.active && !readOnly.value, { ...draft }] as const, ([open, now]) => {
+  if (open) {
+    alike.look({
+      title: now.title.trim(), author: now.author_text.split(';')[0]!.trim(), year: now.year.trim(), doi: now.doi.trim(),
+      isbn: now.isbn.trim(), doc_type: now.doc_type, processing_item_id: props.item.id,
+    })
+  }
+}, { immediate: true })
+watch(alike.works, works => emit('alike', works))
+const sameFile = computed(() => alike.works.value.filter(work => work.match === 'file'))
+const sameRecord = computed(() => alike.works.value.filter(work => work.match !== 'file'))
+
 const fallbackTitle = computed(() => titleFromFilename(props.item.original_filename))
 const titleHelp = computed(() =>
   draft.title.trim() ? fromPdf('title') : t('processing.card.titleFallback', { title: fallbackTitle.value }))
@@ -296,9 +314,11 @@ watch(draft, () => {
         @submit.prevent="save()" @input="onType"
       >
         <div class="prks-processing-card__fields">
+          <AlikeNotice :works="sameFile" />
           <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" :for-id="`${domId}-title`" :help="titleHelp">
             <input :id="`${domId}-title`" v-model="draft.title" type="text" :disabled="locked" data-field="title" :placeholder="fallbackTitle" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
           </PrksField>
+          <AlikeNotice :works="sameRecord" />
           <PrksField v-slot="{ labelledBy, describedBy }" :label="t('processing.card.author')" :help="fromPdf('author_text')" :for-id="`${domId}-author`">
             <input :id="`${domId}-author`" v-model="draft.author_text" type="text" :disabled="locked" data-field="author_text" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
           </PrksField>

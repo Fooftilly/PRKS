@@ -60,7 +60,7 @@ def _seed(root: str) -> dict:
             " WHERE a.library_id = %(library_id)s AND m.work_id = %(work)s AND a.kind = 'managed_file'",
             {"work": ids["work_b"]}).fetchone()
         assert search_text.write_text(scope, asset["id"], asset["content_sha256"], "indexed",
-                                      "Sediment of the tidal marsh. " * 2, False)
+                                      "Sediment of the tidal marsh. " * 2, False, None)
 
     library_command(db.database, current_context(), Capability.EDIT_LIBRARY, store_text)
     return ids

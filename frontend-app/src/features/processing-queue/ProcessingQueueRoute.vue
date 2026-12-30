@@ -374,6 +374,7 @@ onMounted(() => {
           @import="followImport(() => queue.importOne(item.id))"
           @remove="confirmRemoval(item)"
           @dirty="(on) => queue.setDirty(item.id, on)"
+          @alike="(works) => queue.setAlike(item.id, works)"
           @select="(on) => queue.toggle(item.id, on)"
         />
         <div v-if="state.nextCursor" class="prks-processing-load-more-row">

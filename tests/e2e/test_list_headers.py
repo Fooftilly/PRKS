@@ -49,7 +49,7 @@ _LISTS = {
     "#/people/role/Author": "title actions",
     "#/people/groups": "title count search actions",
     "#/playlists": "title count search actions",
-    "#/tags": "title count search",
+    "#/tags": "title count search actions",
     "#/publishers": "title count search actions",
     "#/types": "title count",
     "#/views": "title",
