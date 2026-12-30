@@ -1,0 +1,6 @@
+1.66.8
+source: https://github.com/Vanilagy/mediabunny
+npm: mediabunny@1.66.8
+asset: node_modules/mediabunny/dist/bundles/mediabunny.min.cjs
+sha256: 444d8b97aae51b9c702b3eba5506ac45b2aee96bc41d9e76525e7fb957bcb65d
+license: MPL-2.0

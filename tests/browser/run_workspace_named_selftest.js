@@ -174,6 +174,112 @@ async function basics() {
     assertEq('the record keeps its name', w.row(second.workspace.id).record.name, 'Old');
 }
 
+function layoutOn(route) {
+    const l = layout('x');
+    return Object.assign(l, { tabs: [{ id: 'tab-1', route: route, title: 'x' }] });
+}
+
+function go(page, route) {
+    page.live = layoutOn(route);
+    page.prksScheduleWorkspacePersistence(page.live);
+    return page.prksFlushWorkspacePersistence();
+}
+
+/** Opens workspace `id` as a switch does. */
+async function openSaved(page, id, start) {
+    await page.prksSetActiveNamedWorkspace(null);
+    const read = await page.prksReadNamedWorkspace(id);
+    page.live = (start && read.start) || read.workspace;
+    page.prksScheduleWorkspacePersistence(page.live);
+    return page.prksSetActiveNamedWorkspace(id, { revision: read.revision, archives: read.archives || 0 });
+}
+
+/* #2260: the layout of the last opening stays beside the saved changes, and a locked workspace takes none. */
+async function startAndLock() {
+    const w = profile();
+    const A = await w.open('a0');
+    A.live = layoutOn('#/people');
+    const id = (await A.prksSaveNamedWorkspace('Thesis', A.live)).workspace.id;
+    const at = () => w.row(id).record;
+    const route = (l) => l && l.tabs[0].route;
+    const mine = (page) => page.prksListNamedWorkspaces().find((s) => s.id === id);
+    assertEq('a new workspace has not changed', mine(A).changed, false);
+    await go(A, '#/recent');
+    await go(A, '#/tags');
+    await env.settle();
+    assertEq('changes are saved', route(at().workspace), '#/tags');
+    assertEq('the layout it was named with stays', route(at().start), '#/people');
+    assertEq('the list says that it changed', mine(A).changed, true);
+
+    const R = await w.open();
+    assertEq('a reload keeps the first layout', route((await R.prksReadNamedWorkspace(id)).start), '#/people');
+    assertEq('and the change', mine(R).changed, true);
+    await openSaved(A, id, true);
+    await env.settle();
+    await A.prksFlushWorkspacePersistence();
+    assertEq('going back saves the first layout', route(at().workspace), '#/people');
+    assertEq('nothing is left to go back to', at().start, undefined);
+    assertEq('the list says so', mine(A).changed, false);
+
+    await go(A, '#/recent');
+    await openSaved(A, id);
+    await A.prksFlushWorkspacePersistence();
+    assertEq('opening keeps the saved layout', route(at().workspace), '#/recent');
+    assertEq('and starts from it', at().start, undefined);
+    await go(A, '#/tags');
+    assertEq('a change after it keeps the opened layout', route(at().start), '#/recent');
+
+    assert('lock', (await A.prksSetNamedWorkspaceLocked(id, true)).ok);
+    assertEq('it is locked as it is now', route(at().workspace) + ' ' + at().start, '#/tags undefined');
+    await go(A, '#/people');
+    assertEq('a locked workspace takes no change', route(at().workspace), '#/tags');
+    assertEq('it stays open', A.prksActiveNamedWorkspaceId(), id);
+    assertEq('the list says that the panes differ', mine(A).changed, true);
+    assertEq('no change waits', w.entries().length, 0);
+    assertEq('Update is refused', (await A.prksSaveNamedWorkspace('', A.live, { id: id })).error, 'locked');
+    assert('rename keeps the lock', (await A.prksRenameNamedWorkspace(id, 'Template')).ok && at().locked);
+    const L = await w.open();
+    assertEq('a reload keeps the locked workspace open', L.prksActiveNamedWorkspaceId(), id);
+    assertEq('without saving into it', route(at().workspace), '#/tags');
+    const copy = await A.prksDuplicateNamedWorkspace(id, 'Chapter');
+    assert('a copy is not locked', copy.ok && !copy.workspace.locked);
+
+    assert('unlock', (await A.prksSetNamedWorkspaceLocked(id, false)).ok);
+    assertEq('unlocked, it takes the open layout', route(at().workspace), '#/people');
+    assertEq('the locked one can come back', route(at().start), '#/tags');
+
+    assert('lock it again', (await A.prksSetNamedWorkspaceLocked(id, true)).ok);
+    await go(A, '#/recent');
+    let writes = 0;
+    w.db.abort = (job) => job.page === A && job.mode === 'readwrite' && ++writes > 1;
+    assertEq('an unlock that cannot save the open layout says so', (await A.prksSetNamedWorkspaceLocked(id, false)).error, 'write_failed');
+    assertEq('the list shows that it is unlocked', mine(A).locked, false);
+    w.db.abort = null;
+    assertEq('the open layout is saved later', await A.prksFlushWorkspacePersistence(), true);
+    assertEq('into the workspace', route(at().workspace), '#/recent');
+
+    /* An opening that meets a damaged record keeps its layout as the start, also under a later change. */
+    await A.prksSetActiveNamedWorkspace(null);
+    const read = await A.prksReadNamedWorkspace(id);
+    assert('fixture: another layout is the start', !!read.start);
+    A.live = read.workspace;
+    A.prksScheduleWorkspacePersistence(A.live);
+    const good = w.row(id);
+    w.db.abort = (job) => job.page === A && job.mode === 'readwrite' && ++writes > 3;
+    writes = 2;
+    await A.prksSetActiveNamedWorkspace(id, { revision: read.revision, archives: read.archives || 0 });
+    await env.settle();
+    w.db.stores.records.set(id, Object.assign({}, good, { record: '{broken' }));
+    w.db.abort = null;
+    await A.prksFlushWorkspacePersistence();
+    await go(A, '#/tags');
+    assertEq('fixture: the change waits as an obligation', w.db.stores.obligations.size, 1);
+    w.db.stores.records.set(id, good);
+    assert('it settles', await A.prksSettleNamedWorkspace(id));
+    assertEq('the change is saved', route(at().workspace), '#/tags');
+    assertEq('and the layout of the opening', route(at().start), '#/recent');
+}
+
 /* Review finding: Archive or Delete on one page, a queued autosave of another; neither order undoes the lifecycle write. */
 async function lifecycleAgainstAutosave() {
     for (const order of ['lifecycle first', 'autosave first']) {
@@ -1563,6 +1669,7 @@ async function carriedRules() {
 
 async function run() {
     await basics();
+    await startAndLock();
     await lifecycleAgainstAutosave();
     await staleChanges();
     await interruptedWrites();

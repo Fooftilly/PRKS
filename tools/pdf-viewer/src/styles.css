@@ -649,6 +649,27 @@
     height: 100%;
 }
 
+/* The pages are light, also in a dark theme, so the lines are the dark form of the highlight's color. */
+.prks-pdf-comment-lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    pointer-events: none;
+    /* A line behind the letters leaves them readable. */
+    mix-blend-mode: multiply;
+}
+
+.prks-pdf-comment-lines path {
+    fill: none;
+    stroke-width: 1.5;
+}
+
+.prks-pdf-comment-lines path[data-selected] {
+    stroke-width: 2.5;
+}
+
 .prks-pdf-page {
     position: absolute;
     inset: 0;

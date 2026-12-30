@@ -699,9 +699,10 @@ ROUTES = (
         description="Changes nothing. Needs the right to edit, as an import does.")),
     route("POST", COLLECTION + "/import", import_works, outcome=Outcome.KEYED, contract=Operation(
         "importWorks", "Create the chosen entries of a BibTeX or RIS file as Works", _TAG,
-        {200: ok(ImportResult, "Created and filed in Uncategorized."),
-         400: error("Not an object, an unknown format, no entry chosen, or a chosen entry that failed "
-                    "to parse or is not in the file. Nothing was created."),
+        {200: ok(ImportResult, "Created and filed in one Folder."),
+         400: error("Not an object, an unknown format, no entry chosen, a chosen entry that failed "
+                    "to parse or is not in the file, or a Folder that is gone or whose title is taken "
+                    "(IMPORT_FOLDER). Nothing was created."),
          409: error("A chosen entry matches a Work of this Library or another chosen entry "
                     "(IMPORT_DUPLICATE). Nothing was created.", ImportConflictRefusal),
          413: error("The file is too large or holds too many entries.")},

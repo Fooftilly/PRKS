@@ -63,6 +63,8 @@ export interface MergeWorkRow {
   year?: string | number | null
   author_text?: string | null
   linked_authors?: string | null
+  linked_people?: unknown
+  source_kind?: string | null
   doc_type?: string | null
   manifestation_count?: number | null
   created_at?: string | null
@@ -129,7 +131,7 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
 }
 
 export function workAuthor(row: MergeWorkRow): string {
-  return String(row.linked_authors || row.author_text || '').trim()
+  return String(window.prksWholeAuthors?.(row) || row.linked_authors || row.author_text || '').trim()
 }
 
 /** The preview always includes the ID. The picker can omit it for distinct titles. */

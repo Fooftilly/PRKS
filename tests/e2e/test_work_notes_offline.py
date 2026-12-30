@@ -593,6 +593,12 @@ class LinkCardTests(_WorkNotesPage, unittest.TestCase):
         card.get_by_text(WORK_B_TITLE).wait_for()
         box, own = card.bounding_box(), link.bounding_box()
         self.assertTrue(box['y'] >= own['y'] + own['height'] or box['y'] + box['height'] <= own['y'], (box, own))
+        shown = link.element_handle()
+        page.evaluate("""() => {
+            const notes = prksGetFocusedTabContext().getResource('workNotes');
+            prksResearchNotesApplyInPlace(notes, notes.editor.value());
+        }""")
+        self.assertTrue(require(shown).evaluate('node => node.isConnected'), 'the same text took the link away')
         card.get_by_role('button', name='Open', exact=True).hover()
         page.keyboard.press('Escape')
         card.wait_for(state='detached')

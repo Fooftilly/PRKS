@@ -197,6 +197,16 @@
     "videoOfflineText": "Your notes still work. The player comes back when PRKS is online.",
     "videoRetry": "Try again"
   },
+  "comments": {
+    "title": "Comments",
+    "toNotes": "Notes",
+    "list": "Comments beside the pages",
+    "onPage_one": "{{count}} on this page",
+    "onPage_other": "{{count}} on this page",
+    "marked": "Marked text: {{text}}.",
+    "none": "No comments on these pages.",
+    "write": "Select a highlight in the PDF to write one."
+  },
   "annotations": {
     "drawer": "PDF annotations",
     "find": "Find annotations",

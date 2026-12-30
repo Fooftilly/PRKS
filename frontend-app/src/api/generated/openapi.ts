@@ -5072,6 +5072,23 @@ export interface components {
              */
             name: string;
         };
+        /** @description An author as People knows them. Only a ``known`` one can be linked. */
+        ImportAuthor: {
+            /** Name */
+            name: string;
+            /**
+             * Person
+             * @description The known person's name, or the first similar one.
+             */
+            person: string | null;
+            /** Person Id */
+            person_id: string | null;
+            /**
+             * Standing
+             * @enum {string}
+             */
+            standing: "known" | "several" | "similar" | "new";
+        };
         /** @description ``409``: nothing was created. */
         ImportConflictRefusal: {
             /**
@@ -5202,6 +5219,11 @@ export interface components {
             year?: string | null;
         };
         ImportEntry: {
+            /**
+             * Authors
+             * @description What ``link_authors`` does with each author.
+             */
+            authors: components["schemas"]["ImportAuthor"][];
             /** @description A Work with the same DOI or ISBN. */
             duplicate: components["schemas"]["ImportDuplicateWork"] | null;
             /**
@@ -5220,6 +5242,11 @@ export interface components {
              * @description The citation key (BibTeX) or ID (RIS); empty when none.
              */
             key: string;
+            /**
+             * Keyword Fields
+             * @description The skipped fields that ``tags`` holds whole.
+             */
+            keyword_fields: string[];
             /**
              * Line
              * @description The line the entry starts on.
@@ -5243,6 +5270,11 @@ export interface components {
              */
             skipped: string[];
             /**
+             * Tags
+             * @description The Tags that ``keywords_as_tags`` gives the Work.
+             */
+            tags: components["schemas"]["ImportTag"][];
+            /**
              * Unknown Codes
              * @description The LaTeX commands PRKS does not know, kept in the fields as written.
              */
@@ -5258,6 +5290,12 @@ export interface components {
             message: string;
             /** Number */
             number: number | null;
+        };
+        ImportFolder: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
         };
         ImportPreview: {
             /** Entries */
@@ -5295,10 +5333,33 @@ export interface components {
             /** Entries */
             entries: number[];
             /**
+             * Folder Id
+             * @description The Folder of the new Works; empty for Uncategorized.
+             * @default
+             */
+            folder_id?: string;
+            /**
              * Format
              * @enum {string}
              */
             format: "bibtex" | "ris";
+            /**
+             * Keywords As Tags
+             * @default false
+             */
+            keywords_as_tags?: boolean;
+            /**
+             * Link Authors
+             * @description Link authors who are exactly one Person. Creates nobody.
+             * @default false
+             */
+            link_authors?: boolean;
+            /**
+             * New Folder
+             * @description The title of a new Folder for them, in place of ``folder_id``.
+             * @default
+             */
+            new_folder?: string;
             /**
              * Text
              * @description The file's text, at most 5 MiB of characters and 500 entries.
@@ -5311,6 +5372,21 @@ export interface components {
              * @description The new Works, in entry order.
              */
             created: components["schemas"]["ImportCreated"][];
+            folder: components["schemas"]["ImportFolder"];
+        };
+        /** @description The Tag a keyword becomes: one with the same words, or a new one (``tag_id`` null). */
+        ImportTag: {
+            /** Keyword */
+            keyword: string;
+            /** Name */
+            name: string;
+            /**
+             * Similar
+             * @description For a new Tag, a name that is only a few letters apart.
+             */
+            similar: string | null;
+            /** Tag Id */
+            tag_id: string | null;
         };
         /** @description A credit the new Work is born with; one without a known role type is skipped. */
         InitialRole: {
@@ -10705,6 +10781,7 @@ export type GroupChip = components['schemas']['GroupChip'];
 export type GroupMemberRequest = components['schemas']['GroupMemberRequest'];
 export type GroupMemberScope = components['schemas']['GroupMemberScope'];
 export type HighlightMeaning = components['schemas']['HighlightMeaning'];
+export type ImportAuthor = components['schemas']['ImportAuthor'];
 export type ImportConflictRefusal = components['schemas']['ImportConflictRefusal'];
 export type ImportCreated = components['schemas']['ImportCreated'];
 export type ImportDuplicateEntry = components['schemas']['ImportDuplicateEntry'];
@@ -10712,11 +10789,13 @@ export type ImportDuplicateWork = components['schemas']['ImportDuplicateWork'];
 export type ImportedFields = components['schemas']['ImportedFields'];
 export type ImportEntry = components['schemas']['ImportEntry'];
 export type ImportEntryError = components['schemas']['ImportEntryError'];
+export type ImportFolder = components['schemas']['ImportFolder'];
 export type ImportPreview = components['schemas']['ImportPreview'];
 export type ImportPreviewRequest = components['schemas']['ImportPreviewRequest'];
 export type ImportProbableWork = components['schemas']['ImportProbableWork'];
 export type ImportRequest = components['schemas']['ImportRequest'];
 export type ImportResult = components['schemas']['ImportResult'];
+export type ImportTag = components['schemas']['ImportTag'];
 export type InitialRole = components['schemas']['InitialRole'];
 export type JobDiagnostics = components['schemas']['JobDiagnostics'];
 export type JobQueueDepth = components['schemas']['JobQueueDepth'];
@@ -21853,7 +21932,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Created and filed in Uncategorized. */
+            /** @description Created and filed in one Folder. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -21862,7 +21941,7 @@ export interface operations {
                     "application/json": components["schemas"]["ImportResult"];
                 };
             };
-            /** @description Not an object, an unknown format, no entry chosen, or a chosen entry that failed to parse or is not in the file. Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description Not an object, an unknown format, no entry chosen, a chosen entry that failed to parse or is not in the file, or a Folder that is gone or whose title is taken (IMPORT_FOLDER). Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;

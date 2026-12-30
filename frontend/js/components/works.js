@@ -28,7 +28,7 @@ function prksBuildWikiAutocompleteWorkList(works) {
         .map((w) => ({
             id: w.id,
             title: String(w.title || '').trim(),
-            author: String(w.linked_authors || w.author_text || w.primary_editor || '').trim(),
+            author: String(window.prksWholeAuthors(w) || w.linked_authors || w.author_text || w.primary_editor || '').trim(),
             year: String(w.year || w.published_date || '').trim().slice(0, 4),
             folderId: w.folder_id || '',
             opened: String(w.last_opened_at || ''),
@@ -577,10 +577,21 @@ function prksResearchNotesApplyInPlace(notes, text) {
     prksRefreshResearchNotesPreview(cm.getWrapperElement(), notes);
 }
 
-function prksRefreshResearchNotesPreview(wrap, notes) {
+/** The HTML that each open preview shows. */
+const prksNotesPreviewHtml = new WeakMap();
+
+/**
+ * Paints the open preview again. A preview that shows the same HTML keeps its elements, and with them the focus,
+ * the selection and the card of a link, unless `always`.
+ */
+function prksRefreshResearchNotesPreview(wrap, notes, always = false) {
     const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
-    const place = preview && preview.scrollTop ? prksPreviewPlace(preview) : null;
-    if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
+    if (!preview) return;
+    const html = notes.editor.options.previewRender(notes.editor.value());
+    if (!always && prksNotesPreviewHtml.get(preview) === html) return;
+    const place = preview.scrollTop ? prksPreviewPlace(preview) : null;
+    preview.innerHTML = html;
+    prksNotesPreviewHtml.set(preview, html);
     if (place) place.restore();
 }
 
@@ -2161,8 +2172,11 @@ function initEasyMDE(ctx, work, ticket) {
         ],
         status: ["lines", "words", "cursor"],
         minHeight: "120px",
-        previewRender: (plainText) => {
-            return prksRenderResearchNotes(ctx, work, plainText);
+        // The editor names the element that it is about to fill; other callers only read the HTML.
+        previewRender: (plainText, preview) => {
+            const html = prksRenderResearchNotes(ctx, work, plainText);
+            if (preview) prksNotesPreviewHtml.set(preview, html);
+            return html;
         },
     });
 
@@ -2293,7 +2307,8 @@ function initEasyMDE(ctx, work, ticket) {
             const cm = easyMDE.codemirror;
             const line = prksWorkNotesMutationAllowed(ctx, cm) && !cm.isReadOnly()
                 ? window.prksToggleNoteTask(cm, Number(box.dataset.prksTask), box.dataset.prksTaskText) : -1;
-            prksRefreshResearchNotesPreview(wrap, workNotes);
+            // The box already shows the new state, also when the text did not take it.
+            prksRefreshResearchNotesPreview(wrap, workNotes, true);
             const again = wrap.querySelector(':is(.editor-preview-active, .editor-preview-active-side) [data-prks-task="' + line + '"]');
             if (again) again.focus({ preventScroll: true });
         });
