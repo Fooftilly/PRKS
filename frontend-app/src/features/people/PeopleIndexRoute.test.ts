@@ -104,6 +104,16 @@ it('starts a row with the last name and gives a screen reader the usual order', 
   expect(wrapper.find('[role="toolbar"]').exists()).toBe(false)
 })
 
+it('orders a name by its first letter when a sign of transliteration stands before it', () => {
+  const wrapper = mount(PeopleIndexRoute, {
+    props: { projection: directory([['Lila', 'Abu-Lughod'], ['Theodor', 'Adorno'], ['Émile', 'Zola'], ['Muhammad', 'ʿAbduh']]) },
+  })
+  mounted.push(wrapper)
+  expect(wrapper.findAll('h2').map(el => el.text())).toEqual(['A', 'Z'])
+  expect(wrapper.findAll('.prks-people-list__title [aria-hidden]').map(el => el.text())).toEqual(
+    ['ʿAbduh, Muhammad', 'Abu-Lughod, Lila', 'Adorno, Theodor', 'Zola, Émile'])
+})
+
 it('jumps to a letter, is one stop for Tab, and hides letters that a filter leaves empty', async () => {
   const many = Array.from({ length: 49 }, (_, index) => ['Ana', `Baars ${index}`] as const)
   const wrapper = mount(PeopleIndexRoute, {

@@ -27,7 +27,7 @@ class NameOrderTests(unittest.TestCase):
         names = {'Baars': 'B', 'đilas': 'D', 'Čolić': 'C', 'Łukasz': 'L', 'Ærø': 'A', 'Øster': 'O', 'ßa': 'S',
                  'Žižek': 'Z', 'Þór': 'Þ', '': '#', '50 Cent': '#', "'t Hooft": '#', 'Андрић': 'Cyrl',
                  'Ωmega': 'Grek', '孔子': 'Hani', 'ক': 'Beng', 'ก': 'Thai', 'ཀ': 'Tibt',
-                 'ひ': 'Jpan', '\U00010400': 'Zzzz'}
+                 'ひ': 'Jpan', 'ʿAbduh': 'A', 'ʾIbrāhīm': 'I', 'ʻOkina': 'O', 'ʿعبده': 'Arab', 'ʿ': 'Zzzz', '\U00010400': 'Zzzz'}
         script = ('const { nameLetter } = require(process.argv[1]);'
                   'process.stdout.write(JSON.stringify(JSON.parse(process.argv[2]).map(nameLetter)));')
         proc = subprocess.run(

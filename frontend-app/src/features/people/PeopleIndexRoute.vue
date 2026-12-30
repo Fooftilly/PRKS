@@ -62,13 +62,21 @@ const shown = computed(() => {
   return rows
 })
 
+const listName = (person: PersonIndexItem) => person.lastName.trim() || person.firstName
+
+/** In the order of the names, where a sign before the first letter does not count. */
+function byLetter(rows: typeof shown.value): typeof shown.value {
+  const start = new Map(rows.map(({ person }) => [person, window.prksNameStart(listName(person))]))
+  if (rows.every(({ person }) => start.get(person) === listName(person).trim())) return rows
+  return [...rows].sort((a, b) => window.prksCompareNames(start.get(a.person), start.get(b.person)))
+}
+
 /** The rows under their letters. With a filter, rows that only match in another field come last. */
 const sections = computed(() => {
   const byKey = new Map<string, typeof shown.value>()
   const elsewhere = shown.value.filter(row => row.rank > 2).sort((left, right) => left.rank - right.rank)
-  for (const row of shown.value) {
-    if (row.rank > 2) continue
-    const key = window.prksNameLetter(row.person.lastName.trim() || row.person.firstName)
+  for (const row of byLetter(shown.value.filter(({ rank }) => rank <= 2))) {
+    const key = window.prksNameLetter(listName(row.person))
     const rows = byKey.get(key)
     if (rows) rows.push(row)
     else byKey.set(key, [row])

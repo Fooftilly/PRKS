@@ -29,13 +29,19 @@
     ];
 
     /**
+     * The name from its first letter with a place in the alphabet: Latin text
+     * writes ayin, hamza and the ʻokina with signs that no script owns.
+     */
+    const nameStart = name => String(name == null ? '' : name).trim().replace(/^(?=\p{L})\p{Script=Common}+(?=\p{L})/u, '');
+
+    /**
      * The heading a name stands under in that order: a letter A to Z (Č, Đ and
      * Ł have the place of C, D and L), a Latin letter that comes after Z, `#`
      * for numbers and signs, or the ISO 15924 code of another script, `Zzzz`
      * for one that has no code here.
      */
     function nameLetter(name) {
-        const text = String(name == null ? '' : name).trim().normalize('NFC');
+        const text = nameStart(name).normalize('NFC');
         const first = String.fromCodePoint(text.codePointAt(0) || 35);
         if (!/\p{L}/u.test(first)) return '#';
         const script = SCRIPTS.find(entry => entry[1].test(first))[0];
@@ -48,6 +54,7 @@
 
     root.prksCompareNames = compareNames;
     root.prksNameLetter = nameLetter;
+    root.prksNameStart = nameStart;
     root.prksNameLetters = LETTERS;
     if (typeof module !== 'undefined' && module.exports) module.exports = { compareNames, nameLetter };
 })(typeof window === 'undefined' ? globalThis : window);
