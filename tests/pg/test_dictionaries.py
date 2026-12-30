@@ -198,6 +198,14 @@ class DownloadTests(DictionaryTestCase):
         rows = self.sql("SELECT word FROM prks.dictionary_entries WHERE cardinality(senses) = 0")
         self.assertEqual([row["word"] for row in rows], ["existeth"])
 
+    def test_a_form_of_two_words_finds_the_word_that_does_not_list_it(self) -> None:
+        axes = form_of("axes", "axe", "noun")
+        axes["senses"][0]["form_of"].append({"word": "axis"})
+        self.serve("en", [axes, entry("axe", "noun", "A tool that cuts wood.", forms=("axes",)),
+                          entry("axis", "noun", "A line to measure from.")])
+        self.install("en")
+        self.assertEqual(sorted(self.words("axes")), [("axe", "noun"), ("axis", "noun")])
+
     def test_a_failure_says_why_and_a_second_try_starts_again(self) -> None:
         for failure, error in ((OSError("no route"), "unreachable"), (None, "broken")):
             with self.subTest(error=error):

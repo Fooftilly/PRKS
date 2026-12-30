@@ -77,14 +77,14 @@ SELECT %(language)s, r.position, r.word, prks.search_norm(r.word), r.kind, r.sou
        ARRAY(SELECT DISTINCT prks.search_norm(f) FROM unnest(r.word || r.forms) f)
   FROM (""" + _ROWS + """) r
 """
-# A form that its word already lists needs no row of its own.
+# A form that each of its words already lists needs no row of its own.
 _INSERT_FORMS: LiteralString = _INSERT + """
- WHERE NOT EXISTS (
-   SELECT 1 FROM unnest(r.lemmas) l, LATERAL (
+ WHERE EXISTS (
+   SELECT 1 FROM unnest(r.lemmas) l
+    WHERE NOT EXISTS (
      SELECT 1 FROM prks.dictionary_entries e
       WHERE e.language = %(language)s AND e.head = prks.search_norm(l)
-        AND prks.search_norm(r.word) = ANY (e.keys) AND cardinality(e.senses) > 0
-      LIMIT 1) known)
+        AND prks.search_norm(r.word) = ANY (e.keys) AND cardinality(e.senses) > 0))
 """
 
 
