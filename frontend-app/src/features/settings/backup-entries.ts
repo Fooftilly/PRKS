@@ -3,7 +3,7 @@ import { formatters, t, type MessageKey } from '../../i18n'
 
 export const KIND_ICONS: Record<EntryKind, string> = {
   work: 'file-text', folder: 'folder', playlist: 'clapperboard', person: 'user', person_group: 'users',
-  concept: 'network', position: 'flag', argument: 'messages-square', project: 'telescope', tag: 'tag',
+  concept: 'network', position: 'flag', argument: 'messages-square', project: 'telescope', note: 'notebook-pen', tag: 'tag',
 }
 
 const KIND_NAMES = {
@@ -11,7 +11,8 @@ const KIND_NAMES = {
   playlist: 'settings.bringBack.kind.playlist', person: 'settings.bringBack.kind.person',
   person_group: 'settings.bringBack.kind.personGroup', concept: 'settings.bringBack.kind.concept',
   position: 'settings.bringBack.kind.position', argument: 'settings.bringBack.kind.argument',
-  project: 'settings.bringBack.kind.project', tag: 'settings.bringBack.kind.tag',
+  project: 'settings.bringBack.kind.project', note: 'settings.bringBack.kind.note',
+  tag: 'settings.bringBack.kind.tag',
 } as const satisfies Record<EntryKind, MessageKey>
 
 const COUNTS: Record<EntryKind, (count: number) => string> = {
@@ -24,6 +25,7 @@ const COUNTS: Record<EntryKind, (count: number) => string> = {
   position: (count) => t('settings.bringBack.count.position', { count }),
   argument: (count) => t('settings.bringBack.count.argument', { count }),
   project: (count) => t('settings.bringBack.count.project', { count }),
+  note: (count) => t('settings.bringBack.count.note', { count }),
   tag: (count) => t('settings.bringBack.count.tag', { count }),
 }
 const KINDS = Object.keys(COUNTS) as EntryKind[]

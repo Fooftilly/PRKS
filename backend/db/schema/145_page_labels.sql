@@ -11,8 +11,8 @@
 -- every later one up to the next range
 -- (`backend/domain/page_labels/rules.py`).
 --
--- `native_ranges` are the labels of the pristine upload, read from the bytes
--- whose `ingest_sha256` is `native_sha256`. `native_sha256` and `page_count`
+-- `native_ranges` are the document's own labels, read when the Asset's
+-- `document_sha256` was `native_sha256`. `native_sha256` and `page_count`
 -- are NULL until that read (a row added for replaced working bytes).
 -- `custom_ranges` is the user's mapping; NULL means the Asset shows its native labels, `[]` that it shows
 -- none. `revision` counts changes to what the Asset shows or writes.

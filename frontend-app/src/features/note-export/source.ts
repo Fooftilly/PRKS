@@ -1,0 +1,67 @@
+import { codeLines } from '../../note-markdown/code-blocks'
+import { mapInlines, plain, type Block, type Inline } from './model'
+import { readNoteHtml } from './read-html'
+
+/** What a `[[…]]` of a note names. */
+export interface NoteLink {
+  /** What the writer called it, or the name of the record. Empty for a file without a name of its own in the note. */
+  readonly text: string
+  /** The old title that the note holds for a file. Used when the file is gone. */
+  readonly oldTitle?: string
+  readonly work?: string
+  readonly annotation?: string
+  /** The file that the link names beside its annotation: copies of a PDF hold the same ids. */
+  readonly file?: string
+  /** The page in the PDF, from 0. */
+  readonly pageIndex?: number
+  /** A moment in a video or a recording, such as 12:34. */
+  readonly time?: string
+}
+
+export interface NoteSource {
+  readonly title: string
+  /** The citation style that the file names, or ''. */
+  readonly style: string
+  readonly text: string
+  link(inner: string): NoteLink
+}
+
+export interface ReadNote {
+  /** The note with a word that nobody can guess in the place of each link. The descriptions of `blocks` have it too. */
+  readonly marked: string
+  readonly word: RegExp
+  readonly links: readonly NoteLink[]
+  readonly blocks: readonly Block[]
+  readonly pictures: readonly string[]
+}
+
+/** A code span, which stays as it is, or a link. Neither goes over an empty line. */
+const LINK = /(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[^])*?(?<!`)\1(?!`)|\[\[((?:(?!\[\[|\]\]|\n[ \t]*\n)[^])+)\]\]/g
+
+export function readNote(source: NoteSource): ReadNote {
+  const text = source.text.replace(/\r\n?/g, '\n')
+  const lines = text.split('\n')
+  const code = codeLines((at) => lines[at], lines.length - 1)
+  const secret = `prks${Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join('')}`
+  const word = new RegExp(`${secret}y(\\d+)y`, 'g')
+  const links: NoteLink[] = []
+  let line = 0
+  let from = 0
+  const marked = text.replace(LINK, (all: string, _ticks: string | undefined, inner: string | undefined, at: number) => {
+    line += text.slice(from, at).split('\n').length - 1
+    from = at
+    if (!inner?.trim() || code[line]) return all
+    return `${secret}y${links.push(source.link(inner.replace(/\s+/g, ' ').trim())) - 1}y`
+  })
+  const html = window.prksRenderNoteMarkdown?.(marked) ?? ''
+  const pictures = new Set<string>()
+  const blocks = readNoteHtml(html, (part, marks, href) => part.split(word).flatMap((piece, at): Inline[] => {
+    if (at % 2) return [{ kind: 'reference', at: Number(piece), marks }]
+    return piece ? [{ ...plain(piece, marks), ...(href ? { href } : {}) }] : []
+  }))
+  mapInlines(blocks, (inline) => {
+    if (inline.kind === 'picture') pictures.add(inline.src)
+    return [inline]
+  })
+  return { marked, word, links, blocks, pictures: [...pictures] }
+}

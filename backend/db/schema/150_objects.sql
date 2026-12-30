@@ -69,13 +69,14 @@ CREATE INDEX object_cleanup_claims_library ON prks.object_cleanup_claims (librar
 CREATE INDEX assets_source_locator ON prks.assets (source_locator)
   WHERE source_locator IS NOT NULL;
 
--- A Person's cached portrait (namespace `portraits`): the image its
--- `image_url` names, fetched and transcoded (backend/person_image.py), as an
--- immutable object (backend/domain/objects/portraits.py). The four columns
--- are set together or not at all, and only for the `image_url` the bytes
--- were made from: changing the URL clears them in the same transaction, so
--- a portrait never outlives its source. `image_url` stays the Person's
--- profile field; the locator is never exposed as one.
+-- A Person's portrait (namespace `portraits`): the image its `image_url`
+-- names, fetched and transcoded (backend/media/person_image.py), or one the
+-- user uploaded, transcoded the same way, as an immutable object
+-- (backend/domain/objects/portraits.py). The four columns are set together
+-- or not at all. `portrait_source_url` is the `image_url` the bytes were
+-- made from, '' for an upload: a Person has one or the other, and changing
+-- the URL clears them in the same transaction. `image_url` stays the
+-- Person's profile field; the locator is never exposed as one.
 ALTER TABLE prks.persons
   ADD COLUMN portrait_locator    text,
   ADD COLUMN portrait_sha256     text,
@@ -87,7 +88,7 @@ ALTER TABLE prks.persons
     OR (portrait_locator IS NOT NULL AND portrait_sha256 IS NOT NULL AND portrait_byte_size IS NOT NULL
         AND portrait_source_url IS NOT NULL
         AND portrait_sha256 ~ '^[0-9a-f]{64}$' AND portrait_byte_size > 0
-        AND portrait_source_url = image_url AND image_url <> '')),
+        AND portrait_source_url = image_url)),
   ADD CONSTRAINT persons_portrait_locator_check CHECK (
     portrait_locator ~ '^[^/\\]+$' AND portrait_locator !~ '^\s|\s$' AND portrait_locator NOT IN ('.', '..')
     AND octet_length(portrait_locator) <= 255
@@ -103,7 +104,9 @@ CREATE INDEX persons_portrait_locator ON prks.persons (portrait_locator)
 -- 'self'`, #1351). One row per Library and source URL; the bytes are an
 -- immutable object (backend/domain/objects/remote_images.py). The row is kept
 -- when the Work or note stops naming the URL, so a copy outlives the site
--- that served it.
+-- that served it. A picture pasted into a note is a row too, under a URL that
+-- PRKS makes and never fetches; `unnamed_since` is when a prune first found
+-- that no content names it.
 CREATE TABLE prks.remote_images (
   library_id text NOT NULL REFERENCES prks.libraries,
   source_url text NOT NULL CHECK (source_url ~* '^https?://' AND octet_length(source_url) <= 2048),
@@ -111,6 +114,7 @@ CREATE TABLE prks.remote_images (
   sha256     text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
   byte_size  bigint NOT NULL CHECK (byte_size > 0),
   saved_at   timestamptz NOT NULL DEFAULT now(),
+  unnamed_since timestamptz,
   PRIMARY KEY (library_id, source_url),
   CONSTRAINT remote_images_locator_check CHECK (
     locator ~ '^[^/\\]+$' AND locator !~ '^\s|\s$' AND locator NOT IN ('.', '..')

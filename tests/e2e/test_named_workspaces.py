@@ -149,7 +149,7 @@ class NamedWorkspacesTests(unittest.TestCase):
             const save = form.querySelector('#prks-workspace-save').getBoundingClientRect();
             const buttons = [...form.querySelectorAll('.prks-btn')];
             return save.top >= input.bottom && form.scrollWidth <= form.clientWidth &&
-                buttons.length === 6 && buttons.every(button =>
+                buttons.length === 7 && buttons.every(button =>
                     button.offsetWidth >= 44 && button.offsetHeight >= 44 &&
                     button.scrollWidth <= button.clientWidth);
         }"""))
@@ -311,6 +311,64 @@ class NamedWorkspacesTests(unittest.TestCase):
     def cycle(self, page, key):
         page.locator("body").focus()
         page.keyboard.press("Control+Alt+" + key)
+
+    def test_plan_back_to_the_saved_layout_and_lock(self):
+        server, page = self.start()
+        work = "#/works/" + server.ids["work_a"]
+        person = "#/people/" + server.ids["person"]
+        page.evaluate("(hash) => prksNavigate(hash)", work)
+        self.wait_main(page, work)
+        page.evaluate("(hash) => prksNavigate(hash, { target: 'tile' })", person)
+        page.wait_for_function("() => window.prksWorkspaceSnapshot().tabs[0].surface === 'pdf'")
+        page.locator(".prks-tile", has_text="%s %s" % (PERSON_FIRST, PERSON_LAST)).first.wait_for()
+        self.open_dialog(page)
+        self.save_as(page, "Chapter")
+        row = page.locator(".prks-workspaces__row")
+        row.get_by_text("PDF and person · saved").wait_for()
+        row.get_by_text("Changes are saved while it is open.").wait_for()
+        self.assertEqual(row.locator(".prks-workspace-plan__pane").evaluate_all("els => els.map(el => el.dataset.sign)"),
+                         ["page", "record"])
+        self.assertEqual(row.get_by_role("button", name="Update").count(), 0)
+        back = row.get_by_role("button", name="Back to the saved layout of Chapter")
+        self.assertEqual(back.count(), 0)
+        self.close_dialog(page)
+
+        # A step to another page is saved, also over a reload, and one click takes it back.
+        main = page.evaluate("() => window.prksWorkspaceSnapshot().mainTabId")
+        page.evaluate("(tabId) => prksNavigate('#/tags', { tabId })", main)
+        self.wait_main(page, "#/tags")
+        page.evaluate("() => window.prksFlushWorkspacePersistence()")
+        self.assertEqual(self.stored_routes(page, "Chapter"), ["#/tags", person])
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_function("() => window.__prksWorkspaceReady === true")
+        self.wait_main(page, "#/tags")
+        self.open_dialog(page)
+        back.click()
+        page.wait_for_selector("#workspaces-modal", state="hidden")
+        self.wait_main(page, work)
+        self.assertEqual(self.layout(page)["leaves"], [person])
+        self.assert_notice(page, "Back to the saved layout of “Chapter”.")
+        page.evaluate("() => window.prksFlushWorkspacePersistence()")
+        self.assertEqual(self.stored_routes(page, "Chapter"), [work, person])
+
+        # Locked, it takes no change and opens as it was.
+        self.open_dialog(page)
+        self.assertEqual(back.count(), 0)
+        row.get_by_role("button", name="Lock Chapter").click()
+        row.get_by_text("Locked: it opens the same way every time.").wait_for()
+        self.close_dialog(page)
+        main = page.evaluate("() => window.prksWorkspaceSnapshot().mainTabId")
+        page.evaluate("(tabId) => prksNavigate('#/tags', { tabId })", main)
+        self.wait_main(page, "#/tags")
+        page.evaluate("() => window.prksFlushWorkspacePersistence()")
+        self.assertEqual(self.stored_routes(page, "Chapter"), [work, person])
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_function("() => window.__prksWorkspaceReady === true")
+        self.wait_main(page, "#/tags")
+        self.open_dialog(page)
+        page.get_by_role("button", name="Open workspace Chapter").click()
+        self.wait_main(page, work)
+        self.assertEqual(self.layout(page)["leaves"], [person])
 
     def test_autosave_cycle_archive_and_restore(self):
         server, page = self.start()

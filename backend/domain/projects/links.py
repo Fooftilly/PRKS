@@ -1,7 +1,7 @@
 """A Project's references to research records (#315).
 
 A link names exactly one Work, Person, Concept, Position, Argument,
-question or Passage by id, never a copy of it; the detail read joins the
+question, Passage or Note by id, never a copy of it; the detail read joins the
 record's current label. A Passage link reads the quote, the Work and the
 captured page labels from the Passage (docs/passages.md). A link without ``question_id`` is a Project-level
 association (role ``related``); a question's link is ``related``,
@@ -57,11 +57,12 @@ CASE WHEN l.work_id IS NOT NULL THEN 'work'
      WHEN l.position_id IS NOT NULL THEN 'position'
      WHEN l.argument_id IS NOT NULL THEN 'argument'
      WHEN l.passage_id IS NOT NULL THEN 'passage'
+     WHEN l.note_id IS NOT NULL THEN 'note'
      ELSE 'question' END AS target_type,
 COALESCE(l.work_id, l.person_id, l.concept_id, l.position_id, l.argument_id, l.linked_question_id,
-         l.passage_id) AS target_id,
+         l.passage_id, l.note_id) AS target_id,
 COALESCE(w.title, NULLIF(btrim(pe.first_name || ' ' || pe.last_name), ''), c.name, po.name, a.name,
-         tq.statement, NULLIF(ps.title, ''), left(ps.quote, %(passage_label_chars)s), '') AS target_label,
+         tq.statement, NULLIF(ps.title, ''), left(ps.quote, %(passage_label_chars)s), n.title, '') AS target_label,
 COALESCE(a.kind, tq.kind) AS target_kind,
 tq.project_id AS target_project_id,
 tp.title AS target_project_title,
@@ -69,7 +70,7 @@ ps.title AS passage_title, ps.quote AS passage_quote, ps.work_id AS passage_work
 ps.asset_id AS passage_asset_id, ps.page_index_start, ps.page_index_end, ps.page_label_start, ps.page_label_end,
 pa.state AS passage_asset_state, COALESCE(pm.primary_asset_id = ps.asset_id, false) AS passage_asset_primary,
 ps.source_sha256 AS passage_source_sha256,
-CASE WHEN ps.source_sha256 IS NOT DISTINCT FROM pa.ingest_sha256 THEN 'current' ELSE 'replaced' END
+CASE WHEN ps.source_sha256 IS NOT DISTINCT FROM pa.document_sha256 THEN 'current' ELSE 'replaced' END
   AS passage_source_state
 """
 _TARGET_JOINS: LiteralString = """
@@ -84,6 +85,7 @@ LEFT JOIN prks.passages ps ON ps.library_id = l.library_id AND ps.id = l.passage
 LEFT JOIN prks.works pw ON pw.library_id = ps.library_id AND pw.id = ps.work_id
 LEFT JOIN prks.assets pa ON pa.library_id = ps.library_id AND pa.id = ps.asset_id
 LEFT JOIN prks.manifestations pm ON pm.library_id = pw.library_id AND pm.id = pw.primary_manifestation_id
+LEFT JOIN prks.notes n ON n.library_id = l.library_id AND n.id = l.note_id
 """
 _COLUMNS: LiteralString = """
 l.id, l.question_id, l.role, l.locator, l.note, l.revision,
@@ -97,7 +99,7 @@ _OF_PROJECT_SQL: LiteralString = (
 )
 _ONE_SQL: LiteralString = """
 SELECT id, question_id, role, work_id, person_id, concept_id, position_id, argument_id, linked_question_id,
-       passage_id, locator, note, revision
+       passage_id, note_id, locator, note, revision
 FROM prks.research_project_links
 WHERE library_id = %(library_id)s AND project_id = %(project_id)s AND id = %(link_id)s
 FOR UPDATE
@@ -120,14 +122,16 @@ _EXISTS_SQL: dict[str, LiteralString] = {
                 " AND id = %(target_id)s FOR KEY SHARE",
     "passage": "SELECT 1 AS found FROM prks.passages WHERE library_id = %(library_id)s AND id = %(target_id)s"
                " FOR KEY SHARE",
+    "note": "SELECT 1 AS found FROM prks.notes WHERE library_id = %(library_id)s AND id = %(target_id)s"
+            " FOR KEY SHARE",
 }
 _INSERT_SQL: LiteralString = """
 INSERT INTO prks.research_project_links
   (library_id, id, project_id, question_id, role, work_id, person_id, concept_id, position_id, argument_id,
-   linked_question_id, passage_id, locator, note)
+   linked_question_id, passage_id, note_id, locator, note)
 VALUES (%(library_id)s, %(link_id)s, %(project_id)s, %(question_id)s, %(role)s, %(work_id)s, %(person_id)s,
-        %(concept_id)s, %(position_id)s, %(argument_id)s, %(linked_question_id)s, %(passage_id)s, %(locator)s,
-        %(note)s)
+        %(concept_id)s, %(position_id)s, %(argument_id)s, %(linked_question_id)s, %(passage_id)s, %(note_id)s,
+        %(locator)s, %(note)s)
 ON CONFLICT DO NOTHING
 RETURNING id
 """
@@ -143,7 +147,8 @@ WHERE library_id = %(library_id)s AND project_id = %(project_id)s
   AND concept_id IS NOT DISTINCT FROM %(concept_id)s AND position_id IS NOT DISTINCT FROM %(position_id)s
   AND argument_id IS NOT DISTINCT FROM %(argument_id)s
   AND linked_question_id IS NOT DISTINCT FROM %(linked_question_id)s
-  AND passage_id IS NOT DISTINCT FROM %(passage_id)s AND locator = %(locator)s
+  AND passage_id IS NOT DISTINCT FROM %(passage_id)s AND note_id IS NOT DISTINCT FROM %(note_id)s
+  AND locator = %(locator)s
 """
 _UPDATE_SQL: LiteralString = """
 UPDATE prks.research_project_links
@@ -174,7 +179,8 @@ ORDER BY p.title COLLATE prks.name_order,
          p.id COLLATE "C", q.order_index NULLS FIRST, l.created_at, l.id COLLATE "C"
 """
     for column in (
-        "work_id", "person_id", "concept_id", "position_id", "argument_id", "linked_question_id", "passage_id")
+        "work_id", "person_id", "concept_id", "position_id", "argument_id", "linked_question_id", "passage_id",
+        "note_id")
 }
 
 

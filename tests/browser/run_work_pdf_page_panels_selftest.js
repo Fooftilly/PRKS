@@ -444,13 +444,33 @@ async function aFileThatTurnsOutUnreadableLocksThePage() {
 }
 
 async function aPdfOpensOnTheLastPage() {
-    const { getItem } = global.localStorage;
-    global.localStorage.getItem = () => JSON.stringify({ p: 7 });
+    global.prksReadingPlaces = { open: () => ({ page: 7 }), save() {} };
     global.prksGetPdfRememberLastPageEnabled = () => true;
     const world = await open();
-    global.localStorage.getItem = getItem;
+    delete global.prksReadingPlaces;
     delete global.prksGetPdfRememberLastPageEnabled;
     assert.equal(world.viewer.options.initialPage, 7);
+}
+
+async function onlyATurnedPageIsAReading() {
+    const saves = [];
+    global.prksReadingPlaces = {
+        open: () => ({ page: 7 }),
+        save: (_asset, view, turnedAt) => saves.push([view.page, view.zoom, turnedAt && Date.now() - turnedAt >= 800]),
+    };
+    global.prksGetPdfRememberLastPageEnabled = () => true;
+    const world = await open();
+    const { onPageChange, onZoomChange } = world.viewer.options;
+    onPageChange({ pageNumber: 7, pageCount: 20 });
+    onZoomChange(2);
+    await wait(950);
+    onPageChange({ pageNumber: 9, pageCount: 20 });
+    await wait(950);
+    onZoomChange(3);
+    await wait(950);
+    delete global.prksReadingPlaces;
+    delete global.prksGetPdfRememberLastPageEnabled;
+    assert.deepEqual(saves, [[7, 2, null], [9, 2, true], [9, 3, null]]);
 }
 
 async function anUnreadableReplacementIsReadOnlyToo() {
@@ -542,6 +562,7 @@ void run('Work PDF panels', [
     anUnreadableFileIsReadOnlyAndSaysSo,
     aFileThatTurnsOutUnreadableLocksThePage,
     aPdfOpensOnTheLastPage,
+    onlyATurnedPageIsAReading,
     anUnreadableReplacementIsReadOnlyToo,
     keepingTheServersCopyShowsItAndKeepsOtherChanges,
     applyingTheReadersCopySendsItAgain,

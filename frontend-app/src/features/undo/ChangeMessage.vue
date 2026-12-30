@@ -93,6 +93,11 @@ function onKey(event: KeyboardEvent): void {
   void undo()
 }
 
+/** The tabs take the click of a link on the document before it gets here. */
+function onClick(event: MouseEvent): void {
+  if (message.open && event.target instanceof Element && box.value?.querySelector('a')?.contains(event.target)) hideMessage()
+}
+
 watch(() => message.shown, () => {
   measure()
   restart()
@@ -104,15 +109,19 @@ watch(() => message.shown, () => {
   speaking = setTimeout(() => { announced.value = spoken }, 50)
 })
 watch(() => message.busy, restart)
+// A message that goes away under the pointer sends no `pointerleave`.
+watch(() => message.text, (text) => { if (!text) hovered = false })
 
 onMounted(() => {
   document.addEventListener('keydown', onKey)
+  window.addEventListener('click', onClick, true)
   window.addEventListener('resize', measure)
   observer = new MutationObserver(measure)
   observer.observe(document.body, { attributes: true, attributeFilter: ['class'] })
 })
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKey)
+  window.removeEventListener('click', onClick, true)
   window.removeEventListener('resize', measure)
   observer?.disconnect()
   clearTimeout(timer)
@@ -148,6 +157,13 @@ onBeforeUnmount(() => {
       >
         {{ t(message.busy ? 'undo.working' : 'undo.action') }}<span v-if="!message.busy" class="change-message__keys" aria-hidden="true">{{ keys.join(' + ') }}</span>
       </button>
+      <a
+        v-if="message.open"
+        class="change-message__undo"
+        data-prks-role="change-open"
+        :href="message.open.href"
+        :data-prks-owner-tab-id="message.open.tabId"
+      >{{ message.open.label }}</a>
       <span v-if="message.note" class="change-message__note" data-prks-role="change-note">{{ message.note }}</span>
     </div>
   </Teleport>
@@ -199,11 +215,12 @@ onBeforeUnmount(() => {
   flex: 1;
 }
 
-.change-message:not(:has(button)) .change-message__text {
+.change-message:not(:has(button, a)) .change-message__text {
   padding-inline-end: var(--space-sm);
 }
 
 .change-message__undo {
+  text-decoration: none;
   display: inline-flex;
   flex: none;
   gap: var(--space-sm);

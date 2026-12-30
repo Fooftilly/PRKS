@@ -10,7 +10,7 @@
   "brand": {
     "tagline": "Personal Research",
     "taglineSecond": "Knowledge System",
-    "home": "Home, Folder Library"
+    "home": "Home, Folders"
   },
   "nav": {
     "now": "Now",
@@ -77,7 +77,7 @@
     "changesQueued_other": "{{count}} changes queued",
     "changesNeedAttention_one": "{{count}} change needs attention",
     "changesNeedAttention_other": "{{count}} changes need attention",
-    "openDetails": "Open details panel",
+    "detailsPanel": "Details panel",
     "details": "Details",
     "paletteShortcutMac": "⌘ K",
     "paletteShortcut": "Ctrl K"
@@ -101,6 +101,15 @@
     "hideSplit": "Hide split",
     "hideSplitView": "Hide split view",
     "splitUnavailable": "Split unavailable at this width"
+  },
+  "layout": {
+    "label": "Layout of the file",
+    "read": "Read",
+    "readTitle": "Only the file. F8 changes the layout",
+    "notes": "Read + notes",
+    "notesTitle": "The file with its notes. F8 changes the layout",
+    "all": "Everything",
+    "allTitle": "The file with its notes and details. F8 changes the layout"
   },
   "panel": {
     "closeDetails": "Close details",

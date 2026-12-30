@@ -124,6 +124,21 @@ class CitationExportTests(BibtexTestCase):
                 self.assertEqual(out.get("text", ""), "")
                 self.assertNotIn("Notes", repr(out))
 
+    def test_annotated_items_carry_the_summary_and_the_tags_of_this_library_only(self) -> None:
+        from backend.domain.organization import tag_commands
+        from backend.domain.works import work_commands
+
+        mine = self.book()
+        plain = works_fixtures.add_work(self.db, self.ctx, self.storage, "Without")
+        work_commands.update_metadata(self.db, self.ctx, mine, {"my_summary": "Why it matters."})
+        for name in ("reed", "Marsh"):
+            tag_commands.tag_work(self.db, self.ctx, mine, tag_commands.create(self.db, self.ctx, name, None)["id"])
+        out = self.cite(self.reader_context(), [mine, plain], "annotated")
+        self.assertEqual([item.get("annote") for item in out["items"]], ["Why it matters.", None])
+        self.assertEqual(out["tags"], {mine: ["Marsh", "reed"]})
+        theirs = self.cite(self.other_actor().context, [mine], "annotated")
+        self.assertEqual((theirs["items"], theirs["tags"], theirs["missing"]), ([], {}, [mine]))
+
     def test_works_that_share_a_citation_key_get_distinct_keys(self) -> None:
         first, second, third = self.book(), self.book(), self.book()
         untitled = [works_fixtures.add_work(self.db, self.ctx, self.storage, "No credit"), works_fixtures.add_work(self.db, self.ctx, self.storage, "No credit either")]
@@ -733,6 +748,7 @@ class AnswerTests(BibtexTestCase):
         for role in ("Author", "Editor", "Translator", "Introduction", "Foreword", "Afterword"):
             self.credit(work, self.person(role, first_name="F", last_name=role), role)
         self.accessed_on(work, "2001-02-03")
+        work_commands.update_metadata(self.db, self.ctx, work, {"my_summary": "Mine"})
         full = self.bibtex(work)
         for field in PRKS_BIBTEX_EXPORT_FIELD_IDS:
             with self.subTest(field=field):

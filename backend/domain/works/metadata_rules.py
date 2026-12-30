@@ -76,6 +76,9 @@ MAX_TITLE_UTF8_BYTES = 64 * 1024
 # layer refuses first.
 MAX_SOURCE_URL_UTF8_BYTES = 64 * 1024
 
+# The user's own words about a file. Meant for a few sentences; the bound is the author text's.
+MAX_SUMMARY_UTF8_BYTES = 64 * 1024
+
 # Fields measured in UTF-8 BYTES rather than code points, and their limits.
 # A byte bound is a STORAGE and TRANSPORT concern -- how much a durable
 # operation, a cached projection and every read of them may cost -- so it is
@@ -93,6 +96,7 @@ BYTE_LIMITS = {
     "author_text": MAX_AUTHOR_TEXT_UTF8_BYTES,
     "title": MAX_TITLE_UTF8_BYTES,
     "source_url": MAX_SOURCE_URL_UTF8_BYTES,
+    "my_summary": MAX_SUMMARY_UTF8_BYTES,
 }
 
 # The canonical Work statuses. This lives HERE, in the field-synchronization
@@ -171,6 +175,7 @@ SYNCED_FIELDS = {
     "thumb_page": None,
     "author_text": MAX_AUTHOR_TEXT_UTF8_BYTES,
     "abstract": MAX_ABSTRACT_UTF8_BYTES,
+    "my_summary": MAX_SUMMARY_UTF8_BYTES,
     "year": 50,
     "published_date": 40,
     "edition": 200,

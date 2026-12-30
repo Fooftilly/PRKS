@@ -296,6 +296,7 @@ class AnswerTests(AnswerAssertions, WikiLinkTestCase):
                 (f"[[work:{work_id}|Old title]]", link("works", work_id, "New title")),
                 (f"[[person:{person_id}|A. L.]]", link("people", person_id, "Ada Lovelace")),
                 (f"[[work:{work_id}]]", link("works", work_id, "New title")),
+                (f"[[work:{work_id}#page=214|page 214]]", link("works", work_id, "New title")),
                 ("[[work:W-NONE|Gone]]", _UNRESOLVED.format(raw="work:W-NONE|Gone"))):
             with self.subTest(text=text):
                 self.assertEqual(library_query(self.db, self.ctx, lambda scope, text=text: wiki_links.render(scope, text)),

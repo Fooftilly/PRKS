@@ -50,12 +50,12 @@ class RebuildDerivedTests(RootPairingTestCase):
     def test_queues_a_full_rebuild_once(self) -> None:
         code, out, err = self.run_cli()
         self.assertEqual((code, err), (admin.EXIT_OK, ""))
-        self.assertIn("Queued the research, search, text rebuild for 1 Library", out)
+        self.assertIn("Queued the notes, research, search, text rebuild for 1 Library", out)
         code, out, _err = self.run_cli()
         self.assertEqual(code, admin.EXIT_OK)
         self.assertIn("1 Library already had it queued", out)
         self.assertEqual([(job["payload"], job["state"], job["ours"]) for job in self.jobs()],
-                         [({"scopes": ["research", "search", "text"]}, "queued", True)])
+                         [({"scopes": ["notes", "research", "search", "text"]}, "queued", True)])
 
     def test_only_one_scope_of_one_library(self) -> None:
         code, out, _err = self.run_cli("--only", "text", "--library", self.library_id())

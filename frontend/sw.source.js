@@ -161,6 +161,7 @@
         '/js/playlist-state.js',
         '/js/concept-state.js',
         '/js/position-state.js',
+        '/js/note-state.js',
         '/js/passage-state.js',
         '/js/project-state.js',
         '/js/argument-state.js',

@@ -42,6 +42,26 @@ class Mention(BaseModel):
     occurrences: list[MentionOccurrence]
 
 
+class MentionInNote(BaseModel):
+    """A Note that names the record, with each occurrence in text order."""
+
+    model_config = _FORBID
+
+    note_id: str
+    title: str = Field(description="Empty for a Note without a title.")
+    occurrences: list[MentionOccurrence]
+
+
+class NoteMentions(BaseModel):
+    """The Research Notes and the Notes that link to a Work, a Person or a Note."""
+
+    model_config = _FORBID
+
+    pending: bool = Field(description="True while a saved note waits for its index: the answer can still change.")
+    mentions: list[Mention] = Field(description="The note changed last comes first. A Work's links to itself are left out.")
+    notes: list[MentionInNote] = Field(description="The Notes, the one changed last first, without the Note itself.")
+
+
 # -- Concepts ------------------------------------------------------------------------
 
 class ConceptChip(BaseModel):
@@ -83,8 +103,9 @@ class ConceptDetail(Concept):
 class ConceptRead(ConceptDetail):
     """``GET /api/concepts/{id}``: the detail with the Works that mention it."""
 
-    mention_count: int
+    mention_count: int = Field(description="The occurrences in Research Notes and in Notes.")
     mentions: list[Mention]
+    notes: list[MentionInNote] = Field(description="The Notes that name it, the one changed last first.")
 
 
 class ConceptCreateRequest(BaseModel):
@@ -251,8 +272,9 @@ class ArgumentDetail(BaseModel):
 class ArgumentRead(ArgumentDetail):
     """``GET /api/arguments/{id}``: the detail with its mentions and the verdicts."""
 
-    mention_count: int
+    mention_count: int = Field(description="The occurrences in Research Notes and in Notes.")
     mentions: list[Mention]
+    notes: list[MentionInNote] = Field(description="The Notes that name it, the one changed last first.")
     verdicts: list[Verdict]
 
 
@@ -261,7 +283,7 @@ class ArgumentUsage(BaseModel):
 
     model_config = _FORBID
 
-    mentions: int = Field(description="Research Notes that name the Argument.")
+    mentions: int = Field(description="Research Notes and Notes that name the Argument.")
     responses: int = Field(description="Arguments and Stances that respond to it.")
 
 

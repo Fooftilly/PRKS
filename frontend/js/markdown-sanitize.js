@@ -13,6 +13,9 @@
     var PRKS_WIKI_CLASS_A = Object.freeze({
         'wiki-link-internal': true,
         'wiki-link-pdf-ann': true,
+        'prks-place': true,
+        'prks-place--page': true,
+        'prks-place--time': true,
     });
     var PRKS_WIKI_CLASS_SPAN = Object.freeze({
         'wiki-link-unresolved': true,
@@ -23,12 +26,12 @@
     var PRKS_PREVIEW_SANITIZE_CONFIG = Object.freeze({
         ALLOWED_TAGS: Object.freeze([
             'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'span',
-            'blockquote', 'pre', 'code', 'em', 'strong', 'del', 'ul', 'ol', 'li', 'a', 'img',
+            'blockquote', 'pre', 'code', 'em', 'strong', 'del', 'mark', 'ul', 'ol', 'li', 'a', 'img',
             'table', 'thead', 'tbody', 'tr', 'th', 'td',
         ]),
         ALLOWED_ATTR: Object.freeze([
             'href', 'title', 'src', 'alt', 'target', 'rel', 'align',
-            'class', 'data-pdf-ann-id', 'data-passage-id',
+            'class', 'data-pdf-ann-id', 'data-passage-id', 'data-prks-place',
         ]),
         ALLOWED_NAMESPACES: Object.freeze(['http://www.w3.org/1999/xhtml']),
         ALLOW_DATA_ATTR: false,
@@ -170,6 +173,15 @@
                 else node.removeAttribute('src');
             }
         }
+        /* The page shows it large (`openNotePicture`). A picture in a link opens the link. */
+        if (tag === 'img' && node.hasAttribute('src') && !(node.closest && node.closest('a'))) {
+            var name = node.getAttribute('alt');
+            node.setAttribute('role', 'button');
+            node.setAttribute('tabindex', '0');
+            node.setAttribute('aria-label', name
+                ? prksI18n.t('components.workPreview.enlargeNamed', { name: name })
+                : prksI18n.t('components.workPreview.enlarge'));
+        }
 
         var allowedClass = tag === 'a' ? PRKS_WIKI_CLASS_A : tag === 'span' ? PRKS_WIKI_CLASS_SPAN : null;
         if (node.hasAttribute('class')) {
@@ -182,11 +194,22 @@
             }
             if (kept.length) node.setAttribute('class', kept.join(' '));
             else node.removeAttribute('class');
+            // The card of a link that leads nowhere opens from the keyboard too.
+            if (tag === 'span' && kept.length) {
+                node.setAttribute('role', 'button');
+                node.setAttribute('tabindex', '0');
+            }
         }
 
         if (!(tag === 'a' && prksHasClass(node, 'wiki-link-pdf-ann'))) {
             node.removeAttribute('data-pdf-ann-id');
             node.removeAttribute('data-passage-id');
+        }
+
+        if (node.hasAttribute('data-prks-place')) {
+            if (!(tag === 'a' && prksHasClass(node, 'prks-place') && /^[\w=:.,]{1,64}$/.test(node.getAttribute('data-prks-place')))) {
+                node.removeAttribute('data-prks-place');
+            }
         }
 
         if (tag === 'a' && node.hasAttribute('target')) {

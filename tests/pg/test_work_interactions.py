@@ -160,7 +160,7 @@ class InteractionTestCase(LedgerTestCase, LibraryInvariants):  # pyright: ignore
     # -- the scene ---------------------------------------------------------------------
 
     def note_text(self, scene: Scene) -> str:
-        return f"On [[concept:{scene.concept_name}]], see [[argument:{scene.argument}|the claim]]."
+        return f"On [[concept:{scene.concept_name}]], see [[argument:{scene.argument}|the claim]] and [[work:{scene.bystander}|the other file]]."
 
     def connect(self, w: World, scene: Scene, work_id: str) -> None:
         for data in (
