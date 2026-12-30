@@ -82,6 +82,16 @@ it('stays while the pointer or the focus is on it', async () => {
   expect(shown().exists()).toBe(false)
 })
 
+it('forgets the pointer when the message goes away under it', async () => {
+  await change()
+  await shown().trigger('pointerenter')
+  undo.hideMessage()
+  await nextTick()
+  await change()
+  await vi.advanceTimersByTimeAsync(8_100)
+  expect(shown().exists()).toBe(false)
+})
+
 it('tells a screen reader each change, also with an equal text', async () => {
   const live = () => wrapper.get('[data-prks-role="change-announcement"]')
   expect(live().attributes('aria-live')).toBe('polite')

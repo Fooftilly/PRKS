@@ -109,6 +109,8 @@ watch(() => message.shown, () => {
   speaking = setTimeout(() => { announced.value = spoken }, 50)
 })
 watch(() => message.busy, restart)
+// A message that goes away under the pointer sends no `pointerleave`.
+watch(() => message.text, (text) => { if (!text) hovered = false })
 
 onMounted(() => {
   document.addEventListener('keydown', onKey)
