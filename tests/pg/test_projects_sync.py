@@ -182,6 +182,10 @@ class AnswerTests(ProjectSyncTestCase):
                                 target={"type": "concept", "id": self.concept_id()})
         self.answers(edit({"locator": "p. 3"}, 0, concept), 400, "INVALID_LOCATOR")
 
+        undo = self.op("DELETE_PROJECT_LINK", link_id, {"project_id": project_id}, 0)
+        self.assertEqual(self.send(undo), (200, {**answer, "changed": False, "link_kept": True}))
+        self.acked(self.op("DELETE_PROJECT_LINK", overview, {"project_id": project_id}, 0))
+        self.acked(self.op("DELETE_PROJECT_LINK", overview, {"project_id": project_id}, 0), changed=False)
         delete = self.op("DELETE_PROJECT_LINK", link_id, {"project_id": project_id})
         self.assertEqual(self.send(delete), (200, {**answer, "changed": True}))
         self.acked(dict(delete, op_id=str(uuid.uuid4())), changed=False)

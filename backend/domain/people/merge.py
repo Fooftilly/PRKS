@@ -36,9 +36,10 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import Any, LiteralString, Optional
+from typing import Any, Literal, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.objects import portraits
 from backend.domain.people import groups, lifecycle, persons, roles
 from backend.domain.projects import links as project_links
 from backend.domain.projects.links import SourceLink
@@ -99,6 +100,8 @@ class PersonMergePlan:
     # (item, role type, whether the target holds that role there already,
     # the source's printed name that fills the target's empty one)
     drafts: tuple[items.PersonRole, ...]
+    # An uploaded picture on either side: "moved" to a target with no portrait, or "dropped".
+    portrait: Literal["none", "moved", "dropped"] = "none"
     # Research Project links to the source, re-pointed to the target or collapsed into its equal link.
     project_links: tuple[SourceLink, ...] = ()
 
@@ -205,7 +208,10 @@ def plan(scope: LibraryScope, source_id: str, target_id: str) -> PersonMergePlan
     dropped: list[tuple[str, str, str]] = []
     if not display_name(target) and display_name(source):
         filled.extend((name, str(source[name])) for name in NAME_FIELDS if str(source[name]))
+    portrait = _portrait_outcome(source, target)
     for name in OTHER_FIELDS:
+        if name == "image_url" and portrait != "none":
+            continue
         value, kept = str(source[name]), str(target[name])
         if value and not kept:
             filled.append((name, value))
@@ -221,9 +227,18 @@ def plan(scope: LibraryScope, source_id: str, target_id: str) -> PersonMergePlan
         groups_added=tuple(sorted(source_groups - target_groups)),
         groups_shared=tuple(sorted(source_groups & target_groups)),
         filled=tuple(filled), dropped=tuple(dropped), aliases=aliases, aliases_added=added,
-        drafts=drafts,
+        drafts=drafts, portrait=portrait,
         project_links=project_links.source_links(scope, "person_id", source_id, target_id),
     )
+
+
+def _portrait_outcome(source: dict[str, Any], target: dict[str, Any]) -> Literal["none", "moved", "dropped"]:
+    """What happens to the source's portrait where an uploaded picture is involved; two URLs merge as fields."""
+    if not (persons.portrait_uploaded(source) or persons.portrait_uploaded(target)):
+        return "none"
+    if not (source["portrait"] or source["image_url"]):
+        return "none"
+    return "dropped" if target["portrait"] or target["image_url"] else "moved"
 
 
 # -- the preview ------------------------------------------------------------------
@@ -239,6 +254,9 @@ def _plan_facts(plan: PersonMergePlan) -> dict[str, Any]:
         "source_id": plan.source_id, "target_id": plan.target_id,
         "source": {name: plan.source[name] for name in profile},
         "target": {name: plan.target[name] for name in profile},
+        # Not of two URLs: their cached copies can be made between the preview and the merge.
+        "portrait": [] if plan.portrait == "none" else [
+            plan.portrait, plan.source["portrait"], plan.target["portrait"]],
         "credits_moved": [credit(c) for c in plan.credits_moved],
         "credits_shared": [[credit(a), credit(b)] for a, b in plan.credits_shared],
         "groups_added": list(plan.groups_added), "groups_shared": list(plan.groups_shared),
@@ -278,6 +296,7 @@ def describe(scope: LibraryScope, plan: PersonMergePlan) -> dict[str, Any]:
         "fields": {"filled": [{"field": name, "value": value[:_EXCERPT_CHARS]} for name, value in plan.filled],
                    "dropped": [{"field": name, "value": value[:_EXCERPT_CHARS], "kept": kept[:_EXCERPT_CHARS]}
                                for name, value, kept in plan.dropped]},
+        "portrait": plan.portrait,
         "drafts": len({draft.item_id for draft in plan.drafts}),
     }
 
@@ -356,6 +375,9 @@ def _write(scope: LibraryScope, plan: PersonMergePlan) -> None:
     for name, value in plan.filled:
         persons.set_field(scope, target, name, value)
     persons.set_field(scope, target, "aliases", plan.aliases)
+    if plan.portrait == "moved":
+        persons.advance_portrait(scope, target)
+        portraits.move(scope, source, target)
     if plan.project_links:
         project_links.move_person(scope, source, target)
     # The source holds no credit now: the protected delete removes its

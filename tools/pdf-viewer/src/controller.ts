@@ -19,7 +19,7 @@ type ReadyApi = {
     fitPage: () => void;
     setZoom: (zoom: ReaderZoom) => void;
     setSpread: (spread: PageSpread) => void;
-    goToPage: (pageNumber: number, options?: { jump?: boolean }) => void;
+    goToPage: PrksPdfViewerHandle['goToPage'];
     getCurrentPage: () => number;
     getPageCount: () => number;
     setInteractionMode: (mode: InteractionMode) => void;

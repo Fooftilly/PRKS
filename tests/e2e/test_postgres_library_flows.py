@@ -35,6 +35,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 
 import psycopg
 
@@ -720,6 +721,85 @@ class PdfDetailsTests(unittest.TestCase):
         self.assertEqual(_api(page, "GET", "/api/processing-items")["body"]["items"], [])
 
 
+class AlreadyHereTests(unittest.TestCase):
+    """PRKS says that a file is in the library already, and the merge tells the two apart (#2245, #2261)."""
+
+    PDF = _described_pdf("The tide tables", "Boris Kovac", ["Harbour records"])
+
+    def _add(self, page, name="tide.pdf"):
+        page.evaluate("() => window.openModal('work-modal')")
+        page.locator("#work-modal[data-prks-dialog-ready]").wait_for()
+        page.locator("#work-file").set_input_files({"name": name, "mimeType": "application/pdf", "buffer": self.PDF})
+
+    def _create(self, page, before=""):
+        page.locator("#save-work-btn").click()
+        page.wait_for_function("was => location.hash.startsWith('#/works/') && !location.hash.endsWith(was || '#')", arg=before)
+        return page.evaluate("() => location.hash.split('/').pop()")
+
+    def test_the_same_pdf_is_named_before_create_and_merged_after_it(self):
+        from playwright.sync_api import expect
+
+        server, page, context = _start(self, seed_queue_library)
+        self._add(page)
+        expect(page.locator("#upload-roles-list")).to_contain_text("Boris Kovac")
+        first = self._create(page)
+        self._add(page, "again.pdf")
+        same_file = page.locator('.prks-create-section--source [data-alike-match="file"]')
+        expect(same_file).to_contain_text("This PDF is already in your library: The tide tables · Boris Kovac")
+        with context.expect_page() as opened:
+            same_file.get_by_role("link").click()
+        self.assertTrue(opened.value.url.endswith("#/works/" + first), opened.value.url)
+        opened.value.close()
+        expect(page.locator("#work-title")).to_have_value("The tide tables")
+        second = self._create(page, first)
+
+        # The new file is the one that goes, until Swap.
+        page.locator(f'[data-prks-added-anyway] [data-alike-merge="{first}"]').click()
+        side = {name: page.locator(f'#work-merge-modal [data-merge-side="{name}"]') for name in ("target", "source")}
+        expect(side["target"]).to_contain_text("ID: " + first)
+        expect(side["source"]).to_contain_text("no notes · no highlights")
+        here = page.locator("#work-merge-modal dt", has=page.locator("[data-merge-here]"))
+        expect(here).to_contain_text("Remove")
+        page.locator("[data-merge-swap]").click()
+        expect(side["target"]).to_contain_text("ID: " + second)
+        expect(here).to_contain_text("Keep")
+        for decision in page.locator("#work-merge-modal fieldset[data-merge-choice]").all():
+            decision.locator('input[value="source"]').check()
+        page.locator("#work-merge-confirm-btn:not([disabled])").click()
+        page.locator("#work-merge-modal.hidden").wait_for(state="attached")
+        self.assertEqual(page.evaluate("() => location.hash"), "#/works/" + second)
+        expect(page.locator("[data-prks-added-anyway]")).to_have_count(0)
+        self.assertEqual(_api(page, "GET", "/api/works/" + first)["body"]["id"], second)
+
+    def test_a_spelling_mistake_still_names_the_file_and_offline_the_form_stays_quiet(self):
+        from playwright.sync_api import expect
+
+        _server, page, context = _start(self, seed_queue_library)
+        self._add(page)
+        expect(page.locator("#upload-roles-list")).to_contain_text("Boris Kovac")
+        self._create(page)
+        page.evaluate("h => prksNavigate(h)", "#/processing-files")
+        page.locator("[data-processing-picker]").set_input_files(
+            {"name": "other.pdf", "mimeType": "application/pdf", "buffer": _described_pdf("", "", ["Another scan"])})
+        card = page.locator("[data-processing-item-id]", has_text="other.pdf")
+        card.locator('[data-field="author_text"]').fill("KOVÁC, Boris")
+        card.locator('[data-field="title"]').fill("The tide tabels")
+        note = card.locator('[data-alike-match="similar"]')
+        expect(note).to_contain_text("Similar to a file you have: The tide tables")
+        card.locator('[data-field="title"]').fill("The tide tables, part 2")
+        expect(note).to_have_count(0)
+        context.set_offline(True)
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+        asked = []
+        page.on("request", lambda request: request.url.endswith("/api/works/alike") and asked.append(request.url))
+        card.locator('[data-field="title"]').fill("The tide tables")
+        expect(card.locator("[data-alike-match]")).to_have_count(0)
+        expect(card.locator("[data-processing-error]")).to_have_count(0)
+        context.set_offline(False)
+        expect(card.locator('[data-alike-match="same"]')).to_contain_text("The tide tables")
+        self.assertEqual(len(asked), 1)
+
+
 class WorkMergeRedirectTests(unittest.TestCase):
     def test_the_old_link_of_a_merged_work_opens_the_work_it_was_merged_into(self):
         server, page, context = _start(self, seed_library)
@@ -791,7 +871,7 @@ class WorkMergeRedirectTests(unittest.TestCase):
         imported = page.locator("[data-processing-imported] a", has_text="Imported “dup-upload”.")
         imported.wait_for()
         source = imported.get_attribute("href").rsplit("/", 1)[-1]
-        note.locator('[data-processing-merge-into="%s"]' % target).click()
+        page.locator('[data-processing-alike="%s"] [data-processing-merge-into="%s"]' % (source, target)).click()
         page.wait_for_selector("#work-merge-modal:not(.hidden)[data-prks-dialog-ready]")
         summary = page.locator('[data-prks-role="work-merge-summary"]')
         summary.wait_for()
@@ -981,6 +1061,111 @@ class ResearchAckFenceTests(unittest.TestCase):
         page.locator('a[href="#/works/%s"]' % work_id).first.wait_for()
 
 
+class AddByIdentifierTests(unittest.TestCase):
+    """A file known by its DOI or ISBN, without a PDF (#2344)."""
+
+    FOUND = {
+        "service": {"name": "Crossref", "host": "api.crossref.org"},
+        "fields": {"title": "What the harbour remembers", "doc_type": "article", "author_text": "Marin, Ana; Kovac, Boris",
+                   "journal": "The Coastal Review", "volume": "83", "issue": "4", "pages": "435", "year": "1974"},
+    }
+
+    def _lookups(self, page):
+        asked = []
+
+        def answer(route):
+            body = json.loads(route.request.post_data or "{}")
+            asked.append(body)
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({**self.FOUND, **body}))
+
+        page.route("**/api/works/lookup", answer)
+        return asked
+
+    def _stored(self, page, count):
+        wait_for_async(
+            page,
+            """async (count) => {
+                await prksSync.wake();
+                const works = await (await fetch('/api/works')).json();
+                return works.filter(work => work.title === 'What the harbour remembers').length === count;
+            }""",
+            arg=count, timeout=30000, message="the file was not stored")
+
+    def test_search_or_jump_adds_a_doi_once_and_opens_its_metadata(self):
+        _server, page, _context = _start(self, seed_library)
+        asked = self._lookups(page)
+
+        def search(text):
+            page.evaluate("() => { prksOpenCommandPalette(); }")
+            page.locator("#prks-command-palette-input").fill(text)
+
+        options = page.locator("#prks-command-palette-results [role=option]")
+        search("https://doi.org/10.1000/tide")
+        options.first.get_by_text("Look up this DOI").wait_for()
+        self.assertEqual(asked, [])
+        page.keyboard.press("Enter")
+        options.first.get_by_text("Ana Marin, Boris Kovac · 1974 · The Coastal Review 83 (4), 435").wait_for()
+        self.assertEqual(asked, [{"kind": "doi", "value": "10.1000/tide"}])
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        page.wait_for_function(
+            "() => { const f = document.getElementById('meta-journal'); return f && !f.disabled && f.value === 'The Coastal Review'; }",
+            timeout=30000)
+        self.assertEqual(page.locator("#meta-doi").input_value(), "10.1000/tide")
+        self._stored(page, 1)
+        work = page.url
+
+        page.evaluate("h => { prksNavigate(h); }", "#/folders")
+        page.locator(".prks-folder-library").wait_for()
+        search("doi:10.1000/TIDE")
+        page.locator("#prks-command-palette").get_by_text("In your library already", exact=True).first.wait_for()
+        page.keyboard.press("Enter")
+        page.wait_for_url(work)
+        self.assertEqual(len(asked), 1)
+        people = _api(page, "GET", "/api/persons")["body"]
+        self.assertEqual(sum(person["last_name"] in ("Marin", "Kovac") for person in people), 2)
+
+    def test_new_file_takes_an_isbn_and_creates_the_file_without_a_connection(self):
+        _server, page, context = _start(self, seed_library)
+        asked = self._lookups(page)
+        page.evaluate("() => { openModal('work-modal'); }")
+        page.locator("#work-modal [data-kind=reference]").click()
+        page.locator("#work-identifier").fill("0-19-511789-1")
+        page.locator("#work-identifier").press("Enter")
+        page.locator("[data-identifier-found]").wait_for()
+        self.assertEqual(asked, [{"kind": "isbn", "value": "9780195117899"}])
+        self.assertEqual(page.locator("#work-title").input_value(), "What the harbour remembers")
+        context.set_offline(True)
+        page.locator("#save-work-btn").click()
+        page.locator("h1", has_text="What the harbour remembers").wait_for()
+        context.set_offline(False)
+        self._stored(page, 1)
+
+    def test_a_missing_connection_and_an_unknown_doi_say_different_things(self):
+        _server, page, _context = _start(self, seed_library)
+        page.route("**/api/works/lookup", lambda route: route.fulfill(
+            status=404, content_type="application/json", body=json.dumps({"error": "no", "code": "LOOKUP_NOT_FOUND"})))
+        page.evaluate("() => { prksOpenCommandPalette(); }")
+        page.locator("#prks-command-palette-input").fill("10.1000/unknown")
+        page.keyboard.press("Enter")
+        palette = page.locator("#prks-command-palette-results")
+        palette.get_by_text("Crossref does not know this DOI.").wait_for()
+        page.keyboard.press("Enter")
+        page.locator("#work-modal:not(.hidden) #work-identifier").wait_for()
+        self.assertEqual(page.locator("#work-identifier").input_value(), "10.1000/unknown")
+        page.unroute("**/api/works/lookup")
+        page.route("**/api/works/lookup", lambda route: route.abort())
+        page.locator("[data-identifier-look-up]").click()
+        page.locator("[data-identifier-failure]", has_text="PRKS has no connection").wait_for()
+
+    def test_a_reader_is_offered_no_look_up(self):
+        _server, page, _context = _start(self, seed_library)
+        page.evaluate("() => { window.prksLibraryReadOnly = () => true; prksOpenCommandPalette(); }")
+        page.locator("#prks-command-palette-input").fill("10.1000/tide")
+        page.locator("#prks-command-palette-results [role=option]").first.wait_for()
+        self.assertEqual(page.locator("#prks-command-palette").get_by_text("Look up this DOI").count(), 0)
+
+
 class MetadataImportTests(unittest.TestCase):
     DOI = "10.1000/e2e-owned"
     BIB = (
@@ -1128,6 +1313,65 @@ class MetadataImportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnSummaryTests(unittest.TestCase):
+    def test_summaries_reach_the_annotated_bibliography_and_the_clipboard(self) -> None:
+        server, page, context = _start(self, seed_library)
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
+        person = _api(page, "POST", "/api/persons", {"first_name": "Jane", "last_name": "Okafor"})["body"]["id"]
+        folder = _api(page, "POST", "/api/folders", {"title": "Marsh readings"})["body"]["id"]
+        works = []
+        for title, year in (("Second of the two", "2011"), ("First of the two", "2004")):
+            work = _api(page, "POST", "/api/works", {"title": title, "status": "Not Started", "doc_type": "book",
+                                                     "year": year, "folder_id": folder})["body"]["id"]
+            _api(page, "POST", "/api/roles", {"person_id": person, "work_id": work, "role_type": "Author"})
+            works.append(work)
+        page.evaluate("(id) => { prksNavigate(`#/works/${id}`); }", works[0])
+
+        page.locator('[data-prks-cite="bibtex"]').click()
+        page.locator('[data-prks-cite="bibtex"]', has_text="Copied").wait_for()
+        self.assertIn("@book{Okafor2011", page.evaluate("() => navigator.clipboard.readText()"))
+
+        for query, label, copied in (("bibtex", "Copy BibTeX", "@book{Okafor2011"), ("cite", "Copy citation", "Okafor, J. (2011)")):
+            page.evaluate("() => navigator.clipboard.writeText('')")
+            page.keyboard.press("Control+k")
+            page.locator("#prks-command-palette-input").fill(query)
+            page.locator(".prks-command-palette__option-label").get_by_text(label, exact=True).click()
+            wait_for_async(page, "async (text) => (await navigator.clipboard.readText()).includes(text)", copied)
+
+        page.locator('[data-prks-role="work-my-summary"] button').click()
+        field = page.locator("#meta-my-summary")
+        field.wait_for()
+        page.wait_for_function("() => document.activeElement?.id === 'meta-my-summary'")
+        field.fill("Why the marsh matters.")
+        page.locator("#save-work-metadata-btn").click()
+        page.locator("#panel-content").get_by_role("button", name="Close", exact=True).click()
+        page.locator('[data-prks-role="work-my-summary"]', has_text="Why the marsh matters.").wait_for()
+        wait_for_async(
+            page, "async (id) => (await (await fetch(`/api/works/${id}`)).json()).my_summary === 'Why the marsh matters.'", works[0])
+
+        page.evaluate("(id) => { prksNavigate(`#/folders/${id}`); }", folder)
+        page.locator('[data-prks-role="folder-annotated-bibliography"]').click()
+        dialog = page.locator("#annotated-bibliography-modal")
+        dialog.locator("[data-annotated-without] a", has_text="First of the two").wait_for()
+        paper = dialog.locator(".annotated__paper").inner_text()
+        self.assertLess(paper.index("First of the two"), paper.index("Second of the two"))
+        self.assertLess(paper.index("Second of the two"), paper.index("Why the marsh matters."))
+        dialog.locator("[data-annotated-copy]").click()
+        dialog.get_by_text("Copied with its formatting.").wait_for()
+        html = page.evaluate("async () => (await (await navigator.clipboard.read())[0].getType('text/html')).text()")
+        self.assertRegex(html, r"text-indent: ?-36pt")
+        self.assertRegex(html, r"<i[^>]*>Second of the two</i>")
+        with page.expect_download() as download:
+            dialog.locator('button[type="submit"]').click()
+        self.assertEqual(download.value.suggested_filename, "Marsh readings.docx")
+        with zipfile.ZipFile(download.value.path()) as document:
+            self.assertIn("Why the marsh matters.", document.read("word/document.xml").decode())
+
+        dialog.locator("[data-annotated-without] a", has_text="First of the two").click()
+        dialog.wait_for(state="hidden")
+        page.wait_for_function("(id) => location.hash === `#/works/${id}`", arg=works[1])
 
 
 class PdfDownloadTests(unittest.TestCase):

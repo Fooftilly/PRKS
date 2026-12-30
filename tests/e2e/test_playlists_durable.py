@@ -328,14 +328,14 @@ class DurablePlaylistTests(unittest.TestCase):
         expect(header).to_contain_text('Attic')
         self.settled(page)
 
-        # The line under the Folder card counts a tag while the tag editor is open.
-        page.locator('[data-work-focus="tags"]').click()
+        # The line under the Folder card counts a tag while the tag field is open.
+        page.locator('[data-prks-action="work-tag-picker"]').click()
         tags = page.locator('#work-tag-search')
         tags.fill('Fresh')
         expect(page.locator('#work-tag-search-results .result-item--create')).to_be_visible()
         tags.press('Enter')
         expect(page.locator('.prks-state-summary')).to_contain_text('1 tag')
-        # The Playlist card stays below the tag editor.
+        # The Playlist card stays below the tag field.
         choose('Chosen here')
         expect(card).to_have_text('Current: Chosen here')
         self.settled(page)
@@ -343,7 +343,7 @@ class DurablePlaylistTests(unittest.TestCase):
         page.locator('#prks-work-playlist-clear-btn').press('Enter')
         expect(card).to_have_text('Not in a playlist.')
         edit.click()
-        page.locator('[data-work-focus="back-tags"]').click()
+        page.locator('[data-prks-action="work-tag-picker"]').click()
         self.settled(page)
 
         # A choice taken back before it is sent leaves the stored one.

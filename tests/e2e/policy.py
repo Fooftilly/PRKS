@@ -172,6 +172,7 @@ FEATURES = {
             "tests.e2e.test_app.MarkdownFixtureTests",
             "tests.e2e.test_app.DesignSystemGalleryTests",
             "tests.e2e.test_page_states",
+            "tests.e2e.test_command_palette_start",
         ),
     },
     "tabs": {
@@ -245,12 +246,14 @@ FEATURES = {
         "selectors": (
             "tests.e2e.test_app.PersonProfileDraftOwnershipTests",
             "tests.e2e.test_app.DirtyNavigationGuardTests",
+            "tests.e2e.test_app.PeopleLettersTests",
             "tests.e2e.test_app.PeopleSearchEmptyRoleTests",
             "tests.e2e.test_app.PersonGroupPolishTests",
             "tests.e2e.test_offline.OfflinePeopleTests",
             "tests.e2e.test_offline.OfflinePeopleMutationTests",
             "tests.e2e.test_offline.OfflinePeopleCoherenceTests",
             "tests.e2e.test_person_create_offline",
+            "tests.e2e.test_new_person",
             "tests.e2e.test_person_edit_offline",
             "tests.e2e.test_work_people_offline",
         ),

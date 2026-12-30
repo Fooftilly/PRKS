@@ -1,15 +1,16 @@
 import { t } from '../../../i18n'
-import type { DurableWorkFields, RoleLink, VideoMeta } from './runtime'
+import { REFERENCE_FIELDS, type DurableWorkFields, type RoleLink, type VideoMeta } from './runtime'
 import type { NewPerson } from '../person-options'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 import { PrksApiError } from '../../../api/http'
 import { PdfCreatedWithOtherDetails, pdfKeptAfter, type PdfUploadKeys } from '../../../api/works-create'
 import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
-export type SourceKind = 'pdf' | 'video'
+/** `reference`: a file known by its DOI or ISBN, without a PDF. */
+export type SourceKind = 'pdf' | 'video' | 'reference'
 
 /** Fields with an inline error under them. */
-export type NewFileField = 'file' | 'videoUrl' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist'
+export type NewFileField = 'file' | 'videoUrl' | 'title' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist'
 
 export const CHOOSE_PDF = (): string => t('createForms.newFile.error.choosePdf')
 export const BAD_PDF_READ = (): string => t('createForms.newFile.error.badPdfRead')
@@ -35,6 +36,7 @@ export async function pdfFileProblem(file: Blob): Promise<string> {
 }
 export const BAD_YOUTUBE_URL = (): string => t('createForms.newFile.error.badYoutubeUrl')
 export const BAD_DATE = (): string => t('createForms.newFile.error.badDate')
+export const TITLE_MISSING = (): string => t('createForms.newFile.error.titleMissing')
 export const NOTHING_SAVED = (): string => t('createForms.newFile.error.nothingSaved')
 export const PLAYLIST_NOT_PICKED = (): string => t('createForms.playlist.notPicked')
 export const PERSON_NOT_PICKED = (): string => t('createForms.newFile.error.personNotPicked')
@@ -113,7 +115,7 @@ export interface NewFileSaveDeps {
   /** The oEmbed details for a URL, fetching them when this opening has none yet. */
   videoMeta: (url: string) => Promise<VideoMeta | null>
   today: () => string
-  createVideoDurably: (
+  createDurably: (
     fields: DurableWorkFields,
     tags: Array<{ id: string; name: string }>,
     people: NewPerson[],
@@ -144,6 +146,7 @@ export function validateDraft(
   if (draft.kind === 'video' && !deps.isValidYoutubeUrl(draft.videoUrl.trim())) {
     errors.push(['videoUrl', BAD_YOUTUBE_URL()])
   }
+  if (draft.kind === 'reference' && !draft.title.trim()) errors.push(['title', TITLE_MISSING()])
   if (!draft.folderCommitted) errors.push(['folder', FOLDER_NOT_PICKED()])
   // Like the Folder field: a typed person is a choice not yet made.
   if (draft.personSearch.trim()) errors.push(['people', PERSON_NOT_PICKED()])
@@ -152,7 +155,7 @@ export function validateDraft(
     errors.push(['videoDate', BAD_DATE()])
   }
   const pdfPublished = draft.pdfPublished.trim()
-  if (draft.kind === 'pdf' && pdfPublished && !deps.parseDate(pdfPublished)) {
+  if (draft.kind !== 'video' && pdfPublished && !deps.parseDate(pdfPublished)) {
     errors.push(['date', BAD_DATE()])
   }
   if (draft.kind === 'video' && !draft.playlistId && draft.playlistSearch.trim()) {
@@ -285,31 +288,46 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
 
   deps.setStatus('')
 
-  if (isVideo) {
-    const fields: DurableWorkFields = {
-      // Submitted before the preview filled Title: the fetched title, as
-      // the input would now show it. A typed title always wins.
-      title: draft.title.trim() ? draft.title : (meta && meta.title ? String(meta.title).trim() : ''),
+  if (draft.kind !== 'pdf') {
+    const shared = {
       status: draft.status,
-      doc_type: 'online',
       abstract: draft.abstract || '',
-      author_text: channel || (meta && meta.author_name ? String(meta.author_name) : ''),
       year: draft.year || '',
       published_date: publishedIso || '',
-      // A YouTube Work is accessed now. The durable CREATE_WORK path stores
-      // what it is given, so supply the date the HTTP path would set.
-      urldate: deps.today(),
       private_notes: draft.privateNotes || '',
-      thumb_url: meta && meta.thumbnail_url ? String(meta.thumbnail_url) : '',
-      source: { kind: 'video', url: sourceUrl },
       folder_id: folderId,
-      playlist_id: draft.playlistId.trim(),
       roles: credited.map(roleLink),
     }
+    const fields: DurableWorkFields = isVideo
+      ? {
+          ...shared,
+          // Submitted before the preview filled Title: the fetched title, as
+          // the input would now show it. A typed title always wins.
+          title: draft.title.trim() ? draft.title : (meta && meta.title ? String(meta.title).trim() : ''),
+          doc_type: 'online',
+          author_text: channel || (meta && meta.author_name ? String(meta.author_name) : ''),
+          // A YouTube Work is accessed now. The durable CREATE_WORK path stores
+          // what it is given, so supply the date the HTTP path would set.
+          urldate: deps.today(),
+          thumb_url: meta && meta.thumbnail_url ? String(meta.thumbnail_url) : '',
+          source: { kind: 'video', url: sourceUrl },
+          playlist_id: draft.playlistId.trim(),
+        }
+      : {
+          ...shared,
+          title: draft.title,
+          doc_type: draft.docType || 'article',
+          author_text: '',
+          urldate: '',
+          thumb_url: '',
+          source: null,
+          playlist_id: '',
+          ...Object.fromEntries(REFERENCE_FIELDS.map((field) => [field, draft[field]])),
+        }
     const tags = draft.tags.filter((tag) => tag.id).map((tag) => ({ id: tag.id, name: tag.name || '' }))
     try {
       if (!stillOpening()) return
-      const batch = await deps.createVideoDurably(fields, tags, newPeople(credited))
+      const batch = await deps.createDurably(fields, tags, newPeople(credited))
       const newId = batch && batch.create && batch.create.entity_id
       if (!stillOpening()) return
       deps.closeAndOpen(newId || '')
@@ -318,7 +336,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
       if (!stillOpening()) return
       const errText = (error instanceof Error && error.message) || t('createForms.newFile.createFailed')
       deps.setStatus(deps.failureText(errText))
-      if (/url|youtube/i.test(errText)) {
+      if (isVideo && /url|youtube/i.test(errText)) {
         deps.setFieldError('videoUrl', BAD_YOUTUBE_URL())
         deps.focusField('videoUrl')
       }

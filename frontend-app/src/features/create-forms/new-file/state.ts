@@ -21,6 +21,7 @@ export interface UploadTag {
 export const FIELD_CONTROL_IDS: Record<NewFileField, string> = {
   file: 'upload-drop-zone',
   videoUrl: 'work-video-url',
+  title: 'work-title',
   folder: 'work-folder-search',
   people: 'upload-person-search',
   date: 'work-date',
@@ -50,6 +51,7 @@ export function createNewFileState() {
   const errors = reactive<Record<NewFileField, string>>({
     file: '',
     videoUrl: '',
+    title: '',
     folder: '',
     people: '',
     date: '',

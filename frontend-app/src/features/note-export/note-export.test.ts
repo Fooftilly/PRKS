@@ -323,6 +323,12 @@ describe('Markdown', () => {
     expect(text).toContain(`![A](${data}) ![B](${data} "T") (![C](${data}))`)
   })
 
+  it('writes a pasted picture into the text, and leaves the address of a web picture', async () => {
+    const pasted = `https://pasted.prks.invalid/${'a'.repeat(32)}`
+    const text = await save(`![A](${pasted}) ![B](https://example.org/b.png)`, 'md')
+    expect(text).toContain('![A](data:image/png;base64,AQID) ![B](https://example.org/b.png)')
+  })
+
   it('writes a picture into the text in each form of its address', async () => {
     const path = '/api/remote-images/a.png'
     const text = await save(`![A](<${path}>) ![B][b] ![c]\n\n[b]: ${path} "T"\n[c]: <${path}>\n\n\`\`\`\n[b]: ${path}\n\`\`\``, 'md')

@@ -22,13 +22,14 @@ import ProjectFinder from './ProjectFinder.vue'
 import ProjectLinkItem from './ProjectLinkItem.vue'
 import { useConnected } from '../../components/use-connected'
 import ProjectOverviewEditor from './ProjectOverviewEditor.vue'
+import { openAnnotatedBibliography } from '../annotated-bibliography/opening'
 import type { QuestionNode } from './view'
 import ProjectQuestionNode from './ProjectQuestionNode.vue'
 import ProjectRecoveredDrafts from './ProjectRecoveredDrafts.vue'
 import ProjectRefusedChanges from './ProjectRefusedChanges.vue'
 import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
-import { matchesProjectLink, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, questionTreeSize, targetTypeLabel } from './view'
+import { matchesProjectLink, projectBibliographyParts, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, questionTreeSize, targetTypeLabel } from './view'
 import { jumpToSection } from '../../components/sectionJump'
 
 const props = defineProps<{
@@ -42,7 +43,12 @@ const { project, loaded, loading, loadFailed, refreshFailed, retry } = useProjec
 // The page does not refetch on reconnect by itself: a copy read from this device's cache is replaced then.
 const connected = useConnected(retry)
 
+watch(() => project.value?.id, (id) => {
+  if (id) window.prksActivity?.opened('project', id, project.value?.title ?? '')
+}, { immediate: true })
+
 const rootEl = ref<HTMLElement | null>(null)
+const bibliographyParts = computed(() => (project.value ? projectBibliographyParts(project.value) : []))
 
 const sections = [
   ['overview', 'projects.detail.overview', 'clipboardList'],
@@ -322,6 +328,13 @@ watch(project, refreshIcons, { flush: 'post' })
               :compact-label="t('projects.find.open')"
               :aria-expanded="finding"
               @click="finding ? closeFinder() : showFinder()"
+            />
+            <PrksButton
+              v-if="bibliographyParts.length"
+              icon="quote"
+              :compact-label="t('citations.annotated.title')"
+              data-prks-role="project-annotated-bibliography"
+              @click="openAnnotatedBibliography({ title: project.title, parts: bibliographyParts })"
             />
             <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-project-view-graph" @click="onViewGraph" />
             <PrksButton

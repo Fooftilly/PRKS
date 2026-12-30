@@ -72,6 +72,8 @@ _STATIC_API_PATHS = frozenset(
         "/api/works/import-preview",
         "/api/works/import",
         "/api/works/lookup",
+        "/api/works/alike",
+        "/api/works/facts",
         "/api/citations",
         "/api/citation-styles",
         "/api/works/reindex-pdf-text",
@@ -114,6 +116,7 @@ _STATIC_API_PATHS = frozenset(
         "/api/openapi.json",
         "/api/research-graph",
         "/api/remote-images",
+        "/api/activity",
     }
 )
 
@@ -126,6 +129,7 @@ _RESOURCE_SLOT = {
     "tags": ":id",
     "publishers": ":id",
     "processing-items": ":id",
+    "note-images": ":id",
     "saved-views": ":id",
     "citation-styles": ":id",
     "concepts": ":id",
@@ -169,7 +173,7 @@ _NESTED_STATIC = {
     ),
     "playlists": frozenset({"items", "reorder"}),
     "assets": frozenset({"content", "pages", "reading-place"}),
-    "persons": frozenset({"profile-image", "note-mentions"}),
+    "persons": frozenset({"profile-image", "portrait", "note-mentions"}),
     "notes": frozenset({"note-mentions"}),
     "person-groups": frozenset({"members"}),
     "folders": frozenset({"works", "tags"}),

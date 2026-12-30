@@ -608,6 +608,7 @@ its compatibility note and by the clean start:
      id         text PRIMARY KEY CHECK (id ~ '^W-[0-9A-F]{32}$'),
      title      text NOT NULL,
      abstract   text,
+     my_summary text,
      status     text NOT NULL DEFAULT 'Not Started' CHECK (status IN (…)),
      last_opened_at timestamptz,
      primary_manifestation_id  text NOT NULL,
@@ -664,6 +665,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Annotations | `annotations` L | `geometry jsonb`; primary key `(asset_id, id)` because the viewer mints the ID (global uniqueness of a client-minted viewer ID is not something PRKS controls) |
 | Page labels | `asset_page_labels` L | One row per Asset (#446, §11.2 "Page labels"): the labels of the uploaded file, the user's mapping as `/PageLabels` ranges, its revision, and which revision the working bytes embed |
 | Reading places | `reading_places` L | One row per member and Asset (#730): the page where the member stopped, and when. The newest place wins; a merge of Works moves it with its Asset; it is in a backup |
+| Own activity | `recent_records` L, `recent_searches` L, `recent_activity` L | Per member (#2389): the last 30 opened files and Projects and the last 10 searches, for Search or jump. A record that is gone is left out, a member who keeps no searches has none, and no backup holds them |
 | Passages | `passages` L | One row per source-anchored quotation (#50, `docs/passages.md`): written once but for `title`; belongs to its Asset and follows it through a Work merge; deleted with the Asset |
 | People | `persons` L, `person_aliases` L, `roles` L, `person_groups` L, `person_group_members` L, `person_merges` L, `publishers` L, `publisher_aliases` L | Aliases become rows with keys; `roles` replaces the `rowid` tiebreak with an explicit identity `seq` (`ORDER BY order_index, seq`); publisher names and aliases share one `UNIQUE (library_id, key)` namespace through a `publisher_keys` table (§8.1); group names unique by identity key |
 | Organization | `tags` L, `tag_aliases` L, `work_tags` L, `folders` L, `folder_files` L, `folder_tags` L, `playlists` L, `playlist_items` L, `saved_views` L, `sync_tag_lifecycle` L | `folders` identity is `UNIQUE NULLS NOT DISTINCT (library_id, parent_id, title_key)`, so root folders (`parent_id IS NULL`) share one scope; `folder_files` stays the scalar Work-to-folder membership table (`work-folder` in `docs/work-identity-model.md`), now with `UNIQUE (library_id, work_id)` so the one-folder-per-Work rule (I8) is a constraint; `playlist_items` keeps one playlist per Work; tag names and aliases share one `UNIQUE (library_id, key)` namespace through a `tag_keys` table (§8.1) |
@@ -939,8 +941,8 @@ ALTER TEXT SEARCH CONFIGURATION prks.prks_search
 
 Every token type that can hold a non-ASCII letter is mapped, those that mix
 letters and digits included, so `cafe2026` finds `café2026`. Each of a Work's
-five weighted inputs (title; people and author text; details; abstract; Research
-Note) contributes only its first 50000 characters to its `doc`: PostgreSQL refuses a `tsvector` over 1 MB, and a longer note
+weighted inputs (title; people and author text; details; abstract; summary;
+Research Note) contributes only its first 50000 characters to its `doc`: PostgreSQL refuses a `tsvector` over 1 MB, and a longer note
 would otherwise fail the command that saved it. The full text stays in
 `text_norm`, which the infix fallback searches.
 
@@ -1018,11 +1020,11 @@ would otherwise fail the command that saved it. The full text stays in
 CREATE TABLE derived.work_search (
   library_id text NOT NULL,
   work_id    text PRIMARY KEY,
-  doc        tsvector NOT NULL,      -- title A, people/author text B, details and abstract C, notes D
+  doc        tsvector NOT NULL,      -- title A, people/author text B, details, abstract and summary C, notes D
   title_norm text NOT NULL,          -- search_spellings(title) for trigram matching
   people_norm text NOT NULL,
   details_norm text NOT NULL,        -- search_spellings(work_details): journal, publisher, place, year, ISBN, DOI, Tags
-  text_norm  text NOT NULL,          -- search_norm(search_words(title, author text, details, abstract, notes))
+  text_norm  text NOT NULL,          -- search_norm(search_words(title, author text, details, abstract, summary, notes))
   phrases    text NOT NULL,          -- the words of each input in order, one line per input
   updated_at timestamptz NOT NULL
 );
@@ -1032,7 +1034,7 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
 ```
 
 - Every command that changes an input of a Work's row (its title, author
-  text, details, abstract or notes, the name of a person linked to it, or a
+  text, details, abstract, summary or notes, the name of a person linked to it, or a
   Tag it has) refreshes
   that row **in the same transaction**, so metadata search is never stale,
   This is the one place where a

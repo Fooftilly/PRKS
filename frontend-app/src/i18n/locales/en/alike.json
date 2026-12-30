@@ -1,0 +1,13 @@
+{
+  "file": "This PDF is already in your library: {{work}}",
+  "same": "You already have this: {{work}}",
+  "similar": "Similar to a file you have: {{work}}",
+  "inFolder": "in {{folder}}",
+  "open": "Open it",
+  "openNewTab": "Open {{work}} in a new browser tab",
+  "added": "You already had {{work}}",
+  "addedSimilar": "This file is similar to {{work}}",
+  "mergeInto": "Merge into…",
+  "mergeIntoWork": "Merge this file into {{work}}",
+  "dismiss": "Dismiss"
+}

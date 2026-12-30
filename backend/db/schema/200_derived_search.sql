@@ -181,7 +181,7 @@ END;
 -- new row from the values it inserts. IMMUTABLE on the same promise as
 -- prks.search_norm; nothing indexes or defaults to their output.
 CREATE FUNCTION prks.work_search_doc(title text, people text, author_text text, details text, abstract text,
-                                     notes text) RETURNS tsvector
+                                     summary text, notes text) RETURNS tsvector
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
   SELECT setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(title, 50000))), 'A')
@@ -189,25 +189,28 @@ BEGIN ATOMIC
                                prks.search_words(left(people || ' ' || author_text, 50000))), 'B')
       || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(details)), 'C')
       || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(abstract, 50000))), 'C')
+      || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(summary, 50000))), 'C')
       || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(notes, 50000))), 'D');
 END;
 
-CREATE FUNCTION prks.work_search_text(title text, author_text text, details text, abstract text, notes text)
+CREATE FUNCTION prks.work_search_text(title text, author_text text, details text, abstract text, summary text,
+                                      notes text)
   RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
   SELECT prks.search_norm(prks.search_words(concat_ws(' ', nullif(title, ''), nullif(author_text, ''),
-                                                      nullif(details, ''), nullif(abstract, ''), nullif(notes, ''))));
+                                                      nullif(details, ''), nullif(abstract, ''), nullif(summary, ''),
+                                                      nullif(notes, ''))));
 END;
 
 -- One line per input, and per person and detail, so that no phrase runs from
 -- one of them into the next.
 CREATE FUNCTION prks.work_search_phrases(title text, people text, author_text text, details text, abstract text,
-                                         notes text) RETURNS text
+                                         summary text, notes text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
   SELECT coalesce(string_agg(prks.search_phrase(part), E'\n' ORDER BY i), '')
-  FROM unnest(ARRAY[title, author_text, abstract, notes] || string_to_array(people, E'\n')
+  FROM unnest(ARRAY[title, author_text, abstract, summary, notes] || string_to_array(people, E'\n')
               || string_to_array(details, E'\n')) WITH ORDINALITY AS parts(part, i)
   WHERE part <> '';
 END;
@@ -223,8 +226,8 @@ END;
 -- The *_norm columns are plain columns that the refresh writes through
 -- prks.search_norm; nothing generates or indexes that function's output.
 --   doc         title A, linked people and author text B, details and
---               abstract C, Research Note D (to_tsvector of
---               prks.search_words); each of the five inputs contributes its
+--               abstract and the user's summary C, Research Note D (to_tsvector
+--               of prks.search_words); each input contributes its
 --               first 50000 characters (at most about 875 kB of tsvector even for short distinct
 --               words), so a long note can never exceed PostgreSQL's 1 MB
 --               tsvector limit and fail the command that saved it. The rest
@@ -234,7 +237,7 @@ END;
 --               one per line
 --   details_norm search_spellings of the bibliographic details and the Tags
 --               with their aliases (prks.work_details), one per line
---   text_norm   search_norm(search_words(title, author text, details, abstract, Research Note)):
+--   text_norm   search_norm(search_words(title, author text, details, abstract, summary, Research Note)):
 --               the infix fallback's text
 --   phrases     the words of every input in order (prks.work_search_phrases),
 --               which a quoted phrase must hold
@@ -270,6 +273,7 @@ CREATE TABLE derived.asset_text (
   extractor_version integer  NOT NULL CHECK (extractor_version > 0),
   status            text     NOT NULL CHECK (status IN ('indexed', 'empty', 'failed')),
   truncated         boolean  NOT NULL DEFAULT false,
+  page_count        integer  CHECK (page_count >= 0),
   text              text     NOT NULL DEFAULT '',
   doc               tsvector NOT NULL,
   -- prks.asset_search_phrases: a quoted phrase must be in it.

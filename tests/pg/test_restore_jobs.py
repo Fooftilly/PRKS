@@ -22,6 +22,7 @@ from typing import Any
 from unittest import mock
 
 from backend.domain.maintenance import restore, staging
+from backend.domain.search import text as search_text
 from backend.jobs import queue
 from backend.jobs.runner import Outcome, run_job
 from tests.pg.jobs_fixtures import LEASE
@@ -111,11 +112,11 @@ class LongJobTests(RestoreTestCase, RebuildTestCase):  # pyright: ignore[reportI
         super().setUp()
         self.extracting, self.finish = threading.Event(), threading.Event()
 
-    def extract(self, path: str) -> tuple[str, bool]:
+    def extract(self, path: str) -> search_text.Extracted:
         if self.fake == "block":
             self.extracting.set()
             self.finish.wait(30)
-            return "stale old epoch text", False
+            return search_text.Extracted("stale old epoch text", False, None)
         return super().extract(path)
 
     def test_a_job_running_across_a_restore_never_writes_to_the_replacement(self) -> None:

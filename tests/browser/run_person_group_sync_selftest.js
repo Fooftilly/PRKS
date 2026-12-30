@@ -535,6 +535,11 @@ async function aPendingDeletionHidesThePersonEverywhere() {
     assert.equal(people.length, 2,
         "nothing is destroyed: a refusal restores them by doing nothing");
 
+    const plato = { id: "P-3", first_name: "Plato", last_name: "" };
+    const quine = { id: "P-4", first_name: "Ana", last_name: "Quine" };
+    assert.deepEqual(globalThis.prksEffectivePeople([quine, plato, people[1]], ops).map(p => p.id),
+        ["P-2", "P-3", "P-4"], "a Person with one name stands under it");
+
     /* Including the Group page, which is one of the places a Person is read --
      * a tombstone that held only on the People index would leave them visible
      * on exactly the page that names their memberships. */

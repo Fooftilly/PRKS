@@ -326,7 +326,7 @@ class ResearchJourneyTests(_JourneyPage):
             "title => document.getElementById('panel-content').innerText.includes(title)", arg=FOLDER_TITLE)
 
         # Tag it.
-        page.locator("#panel-content button", has_text="Manage tags").click()
+        page.locator("#panel-content").get_by_role("button", name="Add tag", exact=True).click()
         page.wait_for_function("() => { const i = document.getElementById('work-tag-search'); return i && !i.disabled; }")
         page.locator("#work-tag-search").fill(TAG_NAME)
         page.locator("#work-tag-search-results .result-item").filter(has_text=TAG_NAME).last.click()

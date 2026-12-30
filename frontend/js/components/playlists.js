@@ -359,6 +359,17 @@ async function updatePlaylist(playlistId, fields, options) {
  * callers do not change.
  */
 async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, still, title) {
+    const step = await prksMoveWorkToPlaylist(workId, playlistIdOrNull, knownObserved, still, title);
+    if (!step) return null;
+    const key = !step.after ? 'undo.change.playlistNone' : (title ? 'undo.change.playlist' : 'undo.change.playlistUnnamed');
+    window.prksShowChange?.({
+        text: prksI18n.t(key, { target: title }), target: title, steps: [step],
+    });
+    return null;
+}
+
+/** The change as one step for the message with Undo, or null when its page is gone. */
+async function prksMoveWorkToPlaylist(workId, playlistIdOrNull, knownObserved, still, title) {
     const observed = knownObserved || await prksAcknowledgedWorkPlaylist(workId);
     const step = { kind: 'playlist', id: workId, after: playlistIdOrNull == null ? '' : String(playlistIdOrNull) };
     /* Recheck the caller's session after the acknowledged-base read, immediately
@@ -385,12 +396,7 @@ async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, stil
         throw new Error(prksPlaylistSaveMessage(error, 'localSave.playlist.failed.membership'));
     }
     if (typeof prksShowPendingWorkPlacement === 'function') prksShowPendingWorkPlacement(workId, 'playlist');
-    Object.assign(step, await before);
-    const key = !step.after ? 'undo.change.playlistNone' : (title ? 'undo.change.playlist' : 'undo.change.playlistUnnamed');
-    window.prksShowChange?.({
-        text: prksI18n.t(key, { target: title }), target: title, steps: [step],
-    });
-    return null;
+    return Object.assign(step, await before);
 }
 
 /** The order the user has now: of an open page, or else as read with a waiting reorder. Null when neither is known. */
@@ -1047,6 +1053,7 @@ window.updatePlaylist = updatePlaylist;
 window.createPlaylist = createPlaylist;
 window.addWorkToPlaylist = addWorkToPlaylist;
 window.removeWorkFromPlaylist = removeWorkFromPlaylist;
+window.prksMoveWorkToPlaylist = prksMoveWorkToPlaylist;
 window.reorderPlaylist = reorderPlaylist;
 window.prksPreparePlaylistOrderBase = prksPreparePlaylistOrderBase;
 window.deletePlaylistCanonical = deletePlaylistCanonical;

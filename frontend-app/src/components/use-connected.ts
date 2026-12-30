@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 
-function online(state: string | undefined): boolean {
+export function isOnline(state: string | undefined): boolean {
   return state === undefined || state === 'online'
 }
 
@@ -9,14 +9,14 @@ function online(state: string | undefined): boolean {
  * `onReconnect` runs when the connection returns: the shared query client does not refetch on reconnect.
  */
 export function useConnected(onReconnect?: () => void): Ref<boolean> {
-  const connected = ref(online(window.prksOfflineRuntimeState?.()))
+  const connected = ref(isOnline(window.prksOfflineRuntimeState?.()))
   let stop: (() => void) | null = null
   onMounted(() => {
-    connected.value = online(window.prksOfflineRuntimeState?.())
+    connected.value = isOnline(window.prksOfflineRuntimeState?.())
     stop =
       window.prksOfflineRuntimeSubscribe?.((state) => {
         const was = connected.value
-        connected.value = online(state)
+        connected.value = isOnline(state)
         if (!was && connected.value) onReconnect?.()
       }) ?? null
   })

@@ -672,6 +672,12 @@ root.prksCommandPaletteHandleKey(keyEvent('ArrowUp'));
 assertEq('arrow up', root.prksCommandPaletteGetActiveIndex(), 0);
 navCalls.length = 0;
 root.prksCommandPaletteExecuteActive();
+assertEq('without a history the create commands come first', modalCalls.join(), 'work-modal');
+modalCalls.length = 0;
+document.getElementById('work-modal').classList.add('hidden');
+navCalls.length = 0;
+root.prksOpenCommandPalette({ navigationTarget: 'new-tab' });
+root.prksCommandPaletteExecuteActive();
 assert('enter navigates', navCalls.length === 1 && navCalls[0].hash === '#/recent');
 assert('enter closes', !root.prksCommandPaletteIsOpen());
 assert('navigate not replace', navCalls[0].replace !== true);
@@ -680,6 +686,7 @@ root.prksGetFocusedTabContext = function () {
     return { tabId: 'pane-secondary' };
 };
 root.prksOpenCommandPalette();
+root.prksCommandPaletteSetQuery('recent');
 navCalls.length = 0;
 root.prksCommandPaletteExecuteActive();
 assertEq('palette navigates the focused pane', navCalls[0] && navCalls[0].tabId, 'pane-secondary');
@@ -689,6 +696,7 @@ root.prksGetFocusedTabContext = function () {
     return { tabId: 'pane-main' };
 };
 root.prksOpenCommandPalette();
+root.prksCommandPaletteSetQuery('recent');
 navCalls.length = 0;
 root.prksCommandPaletteExecuteActive();
 assertEq('palette does not reuse the other pane', navCalls[0] && navCalls[0].tabId, 'pane-main');
@@ -1709,6 +1717,40 @@ Promise.resolve()
                         })
                     );
                 });
+
+                /* A typed DOI or ISBN: its rows stand first, and running one keeps the palette open. */
+                const runs = [];
+                const queries = [];
+                let changed = null;
+                let action = 'look-up';
+                root.prksIdentifierRows = {
+                    setQuery: function (text) { queries.push(text); },
+                    rows: function () {
+                        return [{ id: 'identifier-' + action, kind: 'identifier', actionId: action, label: 'Row', subtitle: '', note: 'Note',
+                            action: 'Add', icon: 'search', section: 'identifier', heading: 'By DOI' }];
+                    },
+                    status: function () { return 'said ' + action; },
+                    run: function (id, close) { runs.push(id); if (id === 'add') close(); return Promise.resolve(); },
+                    subscribe: function (fn) { changed = fn; },
+                };
+                root.prksCloseCommandPalette();
+                root.prksOpenCommandPalette();
+                root.prksCommandPaletteSetQuery('10.1000/tide');
+                const shown = root.prksCommandPaletteView();
+                assert('identifier row stands first', shown.rows[0].heading === 'By DOI' && shown.rows[0].note === 'Note' &&
+                    shown.rows[0].action === 'Add' && shown.rows.length > 1);
+                assert('identifier status is announced', shown.status === 'said look-up');
+                root.prksCommandPaletteHandleKey(keyEvent('Enter'));
+                assert('identifier row keeps the palette open', runs.join() === 'look-up' && root.prksCommandPaletteIsOpen());
+                action = 'add';
+                changed();
+                assert('a changed identifier row is painted', root.prksCommandPaletteView().rows[0].id === 'identifier-add');
+                root.prksCommandPaletteHandleKey(keyEvent('Enter'));
+                assert('identifier row can close the palette', !root.prksCommandPaletteIsOpen() && queries.pop() === '');
+                root.prksOpenCommandPalette({ navigationTarget: 'tile' });
+                root.prksCommandPaletteSetQuery('10.1000/tide');
+                assert('no identifier row when opening beside', !root.prksCommandPaletteView().rows.some(function (r) { return r.section === 'identifier'; }));
+                delete root.prksIdentifierRows;
 
                 console.log(passed + ' passed, ' + failed + ' failed');
                 if (failed) process.exit(1);

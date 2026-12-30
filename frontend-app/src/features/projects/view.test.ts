@@ -10,6 +10,7 @@ import {
   matchesProject,
   matchesProjectLink,
   movedOrder,
+  projectBibliographyParts,
   projectLinkGroups,
   targetTypeLabel,
   projectSummaryMeta,
@@ -204,4 +205,18 @@ describe('Research Project view helpers', () => {
     expect(rankProjects([...rows], ' tides ').map(row => row.id)).toEqual(['4', '3', '2', '5', '1'])
     expect(rankProjects([...rows], '').map(row => row.id)).toEqual(['1', '2', '3', '4', '5'])
   })
+})
+
+it('gives the files of a project first and those of each question under it', () => {
+  const to = (id: string, workId: string, questionId: string | null = null) => link(id, {
+    question_id: questionId, target: { type: 'work', id: workId, label: workId, kind: null, project_id: null, project_title: null } })
+  const questions = [question('Q-1', 0, { statement: 'Why?' }), question('Q-2', 0, { statement: 'How?', parent_question_id: 'Q-1' }), question('Q-3', 1, { statement: 'Empty?' })]
+  const links = [to('L-2', 'W-2', 'Q-2'), to('L-1', 'W-1'), to('L-3', 'W-1', 'Q-1'),
+    link('L-4', { target: { type: 'person', id: 'P-1', label: 'Ana', kind: null, project_id: null, project_title: null } })]
+  expect(projectBibliographyParts({ questions, links })).toEqual([
+    { workIds: ['W-1'] }, { heading: 'Why?', level: 1, workIds: ['W-1'] }, { heading: 'How?', level: 2, workIds: ['W-2'] },
+  ])
+  expect(projectBibliographyParts({ questions, links: [links[0]!] })).toEqual([
+    { heading: 'Why?', level: 1, workIds: [] }, { heading: 'How?', level: 2, workIds: ['W-2'] },
+  ])
 })
