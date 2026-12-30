@@ -177,6 +177,7 @@ MERGE_CHOICES: dict[str, frozenset[str]] = {
     "status": frozenset({"source", "target"}),
     "author_text": frozenset({"source", "target"}),
     "quote_permission": frozenset({"source", "target"}),
+    "paper": frozenset({"source", "target"}),
     "note:research": frozenset({"source", "target", "both"}),
     "note:private": frozenset({"source", "target", "both"}),
 }

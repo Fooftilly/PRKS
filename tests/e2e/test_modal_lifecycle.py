@@ -189,8 +189,7 @@ class ModalLifecycleTests(unittest.TestCase):
         create = page.locator('[data-prks-role="person-create-control"]', has_text="New Person")
         create.click()
         _wait_baseline(page, "person-modal")
-        self.assertEqual(page.locator("#person-fname").input_value(), "")
-        self.assertEqual(page.locator("#person-lname").input_value(), "")
+        self.assertEqual(page.locator("#person-name").input_value(), "")
         page.keyboard.press("Escape")
         page.locator("#person-modal").wait_for(state="hidden")
         self._assert_focus(
@@ -236,7 +235,7 @@ class ModalLifecycleTests(unittest.TestCase):
             ("folder-modal", "folder-title"),
             ("group-modal", "group-name"),
             ("playlist-modal", "playlist-title"),
-            ("person-modal", "person-fname"),
+            ("person-modal", "person-name"),
         ):
             with self.subTest(dialog=modal_id):
                 modal = page.locator("#" + modal_id)
@@ -498,7 +497,8 @@ class ModalLifecycleTests(unittest.TestCase):
         page.wait_for_function("() => location.hash === '#/people'")
         page.locator('[data-prks-role="person-create-control"]', has_text="New Person").click()
         _wait_baseline(page, "person-modal")
-        page.locator("#person-lname").fill("Ada")
+        page.locator("#person-name").fill("Ada")
+        page.locator(".person-more summary").click()
         page.locator("#person-birth-date").fill("not-a-date")
         page.locator("#save-person-btn").click()
         page.locator("#person-birth-date-error").wait_for()
@@ -507,7 +507,7 @@ class ModalLifecycleTests(unittest.TestCase):
         ))
         self.assertFalse(page.locator("#prks-modal-confirm").is_visible())
         self.assertTrue(_modal_open(page, "person-modal"))
-        self.assertEqual(page.locator("#person-lname").input_value(), "Ada")
+        self.assertEqual(page.locator("#person-name").input_value(), "Ada")
         page.keyboard.press("Escape")
         page.locator("#prks-modal-unsaved-confirm:not(.hidden)").wait_for()
         self.assertTrue(_modal_open(page, "person-modal"))
@@ -521,8 +521,7 @@ class ModalLifecycleTests(unittest.TestCase):
 
         page.locator('[data-prks-role="person-create-control"]', has_text="New Person").click()
         _wait_baseline(page, "person-modal")
-        self.assertEqual(page.locator("#person-fname").input_value(), "")
-        self.assertEqual(page.locator("#person-lname").input_value(), "")
+        self.assertEqual(page.locator("#person-name").input_value(), "")
         self.assertEqual(page.locator("#person-birth-date").input_value(), "")
         self.assertEqual(page.locator("#person-birth-date-error").count(), 0)
         page.keyboard.press("Escape")
@@ -659,7 +658,7 @@ class ModalLifecycleTests(unittest.TestCase):
         """A Work's "New folder", cancelled, leaves no attach behind.
 
         The next New Folder from the global Add menu is an independent
-        creation: it opens the new Folder and leaves the Work where it was.
+        creation: the page stays, and a message leads to the new Folder.
         """
         server = AppServer(seed_fn=seed_library)
         self.addCleanup(server.stop_later)
@@ -700,20 +699,26 @@ class ModalLifecycleTests(unittest.TestCase):
         page.locator("#save-folder-btn").click()
         page.locator("#folder-modal").wait_for(state="hidden")
 
-        # An independent create opens the new Folder (#827); an attach would
-        # have kept the Work page instead.
+        # An independent create leaves the Work open (#827) and says so.
+        message = page.locator('[data-prks-role="change-message"]')
+        message.get_by_text("Folder Independent Global Folder created").wait_for()
+        self.assertEqual(page.evaluate("() => prksFocusedEntity('work')?.id"), work_id)
+        # The pointer on it keeps the message.
+        message.hover()
+        link = message.get_by_role("link", name="Open folder").get_attribute("href")
         wait_for_async(
             page,
-            """async () => {
+            """async (link) => {
                 const res = await prksRequest('/api/folders');
                 if (!res.ok) return false;
                 const rows = await res.json();
                 const list = Array.isArray(rows) ? rows : (rows.folders || rows.items || []);
                 const hit = list.find((f) => f.title === 'Independent Global Folder');
-                return !!hit && location.hash === '#/folders/' + encodeURIComponent(hit.id);
+                return !!hit && link === '#/folders/' + encodeURIComponent(hit.id);
             }""",
+            link,
             timeout=20000,
-            message="the global New Folder did not open its own Folder",
+            message="the message did not lead to the new Folder",
         )
         # Give a stray attach every chance to land before checking the Work.
         wait_for_async(
@@ -726,6 +731,21 @@ class ModalLifecycleTests(unittest.TestCase):
             message="durable operations never drained",
         )
         self.assertEqual(page.evaluate(folder_of, work_id), folder_before)
+        message.get_by_role("link", name="Open folder").click()
+        page.get_by_role("heading", name="Independent Global Folder").wait_for()
+        self.assertEqual(page.evaluate("() => location.hash"), link)
+        message.wait_for(state="detached")
+
+        # Made from the second pane, it opens there.
+        page.evaluate("(hash) => prksNavigate(hash, { target: 'tile' })", "#/works/" + work_id)
+        page.wait_for_function("(id) => String(prksFocusedEntity('work')?.id) === id", arg=work_id)
+        self._open_menu_action(page, "new-folder")
+        _wait_baseline(page, "folder-modal")
+        page.locator("#folder-title").fill("Folder Of The Second Pane")
+        page.locator("#save-folder-btn").click()
+        message.get_by_role("link", name="Open folder").click()
+        page.locator(".prks-tile:not(.prks-tile--main)").get_by_role("heading", name="Folder Of The Second Pane").wait_for()
+        self.assertEqual(page.evaluate("() => location.hash"), link)
 
     def test_new_person_create_reopens_blank_and_edit_keeps_existing(self):
         page = self._start()
@@ -733,8 +753,7 @@ class ModalLifecycleTests(unittest.TestCase):
         page.wait_for_function("() => location.hash === '#/people'")
         page.locator('[data-prks-role="person-create-control"]', has_text="New Person").click()
         _wait_baseline(page, "person-modal")
-        page.locator("#person-fname").fill("Ada")
-        page.locator("#person-lname").fill("Lovelace")
+        page.locator("#person-name").fill("Ada Lovelace")
         page.locator("#save-person-btn").click()
         page.locator("#person-modal").wait_for(state="hidden")
         page.wait_for_function(
@@ -751,8 +770,7 @@ class ModalLifecycleTests(unittest.TestCase):
         page.wait_for_function("() => location.hash === '#/people'")
         page.locator('[data-prks-role="person-create-control"]', has_text="New Person").click()
         _wait_baseline(page, "person-modal")
-        self.assertEqual(page.locator("#person-fname").input_value(), "")
-        self.assertEqual(page.locator("#person-lname").input_value(), "")
+        self.assertEqual(page.locator("#person-name").input_value(), "")
         self.assertEqual(page.locator("#person-aliases").input_value(), "")
         page.keyboard.press("Escape")
         page.locator("#person-modal").wait_for(state="hidden")
@@ -768,8 +786,7 @@ class ModalLifecycleTests(unittest.TestCase):
 
         self._open_menu_action(page, "new-person")
         _wait_baseline(page, "person-modal")
-        self.assertEqual(page.locator("#person-fname").input_value(), "")
-        self.assertEqual(page.locator("#person-lname").input_value(), "")
+        self.assertEqual(page.locator("#person-name").input_value(), "")
         self.assertEqual(page.locator("#pd-first-name").input_value(), "E2E Edited")
         self.assertEqual(page.locator("#pd-last-name").input_value(), "Author")
         page.keyboard.press("Escape")
@@ -789,7 +806,7 @@ class ModalLifecycleTests(unittest.TestCase):
         cases = (
             ("work-modal", "#work-title"),
             ("folder-modal", "#folder-title"),
-            ("person-modal", "#person-lname"),
+            ("person-modal", "#person-name"),
             ("group-modal", "#group-name"),
             ("playlist-modal", "#playlist-title"),
         )

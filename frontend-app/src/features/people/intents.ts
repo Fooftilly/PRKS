@@ -1,5 +1,8 @@
 import { t, type LiveText } from '../../i18n'
 import type { InjectionKey } from 'vue'
+import type { StoredPortrait } from '../../api/person-portrait'
+import type { PortraitChange } from './portrait/picture'
+import { PortraitNotSent, storePortrait } from './portrait/store'
 import type { PersonFieldDraft } from './types'
 
 /** Owning TabContext fields People intents need. Not a second route model. */
@@ -46,15 +49,14 @@ export interface PeopleIntents {
     baselineGroupIds: readonly string[],
     session: number,
     generation: number,
+    recordChanged?: boolean,
   ): Promise<PersonSaveResult>
+  /** Stores a new portrait, or its removal, against the revision this edit session shows. */
+  savePortrait(personId: string, change: PortraitChange): Promise<StoredPortrait>
+  /** The form holds a new portrait, or its removal, that is not saved. */
+  markPortrait(personId: string, changed: boolean): void
   toggleWorks(personId: string): void
-  removeWorkRole(
-    personId: string,
-    workId: string,
-    roleType: string,
-    orderIndex: string,
-    workTitle: string,
-  ): Promise<void>
+  removeWorkRole(personId: string, workId: string, roleType: string): Promise<void>
   remove(personId: string, generation: number): Promise<void>
   viewGraph(): void
   bindDraft(
@@ -147,10 +149,24 @@ export function browserPeopleIntents(
       return draft.groups.map((group) => String(group?.id || '')).filter(Boolean)
     },
 
-    async saveProfile(personId, draft, baseline, groupIds, baselineGroupIds, session, generation) {
+    async saveProfile(personId, draft, baseline, groupIds, baselineGroupIds, session, generation, recordChanged) {
       const save = window.savePersonProfileDraft
       if (typeof save !== 'function') return { ok: false, message: () => t('people.detail.couldNotSave') }
-      return save(owner, personId, draft, baseline, groupIds, baselineGroupIds, session, generation)
+      return save(owner, personId, draft, baseline, groupIds, baselineGroupIds, session, generation, recordChanged)
+    },
+
+    async savePortrait(personId, change) {
+      const base = await window.prksPersonPortraitBase?.(owner, personId)
+      if (!base) throw new PortraitNotSent(t('people.save.notPrepared'))
+      if (base.revision === null) throw new PortraitNotSent(t('people.save.changedElsewhere'))
+      const stored = await storePortrait(personId, change, base.revision)
+      // An editor opened again meanwhile keeps the base of what it shows.
+      window.prksMovePersonPortraitBase?.(owner, personId, base.session, stored.image_url_revision)
+      return stored
+    },
+
+    markPortrait(personId, changed) {
+      window.prksMarkPersonPortraitDraft?.(owner, personId, changed)
     },
 
     toggleWorks() {
@@ -158,16 +174,8 @@ export function browserPeopleIntents(
       if (typeof toggle === 'function') toggle(owner)
     },
 
-    async removeWorkRole(personId, workId, roleType, orderIndex, workTitle) {
-      const remove = window.prksRemoveWorkRoleLink
-      if (typeof remove !== 'function') return
-      const button = document.createElement('button')
-      button.setAttribute('data-person-id', personId)
-      button.setAttribute('data-work-id', workId)
-      button.setAttribute('data-role-type', roleType)
-      button.setAttribute('data-order-index', orderIndex)
-      button.setAttribute('data-work-title', workTitle || '')
-      await remove(button)
+    async removeWorkRole(personId, workId, roleType) {
+      await window.prksRemoveWorkRoleLink?.({ workId, personId, roleType })
     },
 
     async remove(personId, routeGeneration) {

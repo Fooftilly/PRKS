@@ -12,6 +12,7 @@ import { parseServerInstant } from '../../domain/server-time'
 import { isWorkStatus } from '../../domain/work-status'
 import { roleLabel, workStatusLabel } from '../../domain/labels'
 import { formatters, t, type PlainMessageKey } from '../../i18n'
+import { paperCopyLine } from '../work/paper-copy'
 
 export interface MergeOption {
   value: MergeAnswer
@@ -63,13 +64,14 @@ export interface MergeWorkRow {
   year?: string | number | null
   author_text?: string | null
   linked_authors?: string | null
+  linked_people?: unknown
+  source_kind?: string | null
   doc_type?: string | null
   manifestation_count?: number | null
   created_at?: string | null
   file_path?: string | null
   thumb_page?: string | number | null
   thumb_url?: string | null
-  source_kind?: string | null
 }
 
 function fieldName(field: string): string {
@@ -110,6 +112,10 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
     if (name === 'quote_permission') {
       return { name, label: t('fieldLabel.work.quotePermission'), options: sides(preview.quote_permission.source, preview.quote_permission.target) }
     }
+    if (name === 'paper') {
+      const line = (side: 'source' | 'target') => paperCopyLine({ copy_kind: 'paper', ...preview.paper[side] })
+      return { name, label: t('workMerge.label.paper'), options: sides(line('source'), line('target')) }
+    }
     const kind = name.startsWith('note:') ? name.slice(5) : name
     const note = preview.notes[kind]
     // The server counts code points, so the excerpt is measured the same way.
@@ -132,7 +138,7 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
 }
 
 export function workAuthor(row: MergeWorkRow): string {
-  return String(row.linked_authors || row.author_text || '').trim()
+  return String(window.prksWholeAuthors?.(row) || row.linked_authors || row.author_text || '').trim()
 }
 
 /** The preview always includes the ID. The picker can omit it for distinct titles. */
@@ -248,6 +254,7 @@ const REFUSALS: Record<string, PlainMessageKey> = {
   MERGE_PLAN_CHANGED: 'workMerge.refusal.planChanged',
   MERGE_CHOICE_REQUIRED: 'workMerge.refusal.choiceRequired',
   MERGE_NOTE_TOO_LONG: 'workMerge.refusal.noteTooLong',
+  MERGE_SUMMARY_TOO_LONG: 'workMerge.refusal.summaryTooLong',
   MERGE_LINK_NOTE_TOO_LONG: 'workMerge.refusal.linkNoteTooLong',
   REQUEST_CLOSED: 'workMerge.refusal.closed',
 }

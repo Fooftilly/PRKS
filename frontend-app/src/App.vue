@@ -12,7 +12,9 @@
     <WorkPreviewDialog />
     <WorkMergeDialog />
     <PersonMergeDialog />
+    <AnnotatedBibliographyDialog />
     <PageLabelsDialog />
+    <LookDialog />
     <PdfDownloadDialog />
     <LinkRecordsDialog />
     <ShortcutsDialog />
@@ -21,9 +23,12 @@
   <WorkspaceShell />
   <AppChrome />
   <WorkMenu />
+  <SelectionBar />
+  <BulkSheet />
   <ChangeMessage />
   <LinkCard />
   <DropFiles />
+  <FolderDragLabel />
 </template>
 
 <script setup lang="ts">
@@ -39,13 +44,18 @@ import WorkspacesDialog from './features/workspaces/WorkspacesDialog.vue'
 import WorkPreviewDialog from './components/WorkPreviewDialog.vue'
 import WorkMergeDialog from './features/work-merge/WorkMergeDialog.vue'
 import PersonMergeDialog from './features/person-merge/PersonMergeDialog.vue'
+import LookDialog from './features/looks/LookDialog.vue'
+import AnnotatedBibliographyDialog from './features/annotated-bibliography/AnnotatedBibliographyDialog.vue'
 import PdfDownloadDialog from './features/pdf-download/PdfDownloadDialog.vue'
 import LinkRecordsDialog from './features/projects/LinkRecordsDialog.vue'
 import PageLabelsDialog from './features/page-labels/PageLabelsDialog.vue'
 import ChangeMessage from './features/undo/ChangeMessage.vue'
 import DropFiles from './features/drop-files/DropFiles.vue'
+import BulkSheet from './features/work-selection/BulkSheet.vue'
+import SelectionBar from './features/work-selection/SelectionBar.vue'
 import WorkMenu from './features/work-menu/WorkMenu.vue'
 import LinkCard from './features/link-card/LinkCard.vue'
+import FolderDragLabel from './features/folder-drag/FolderDragLabel.vue'
 import HeldChangesDialog from './features/library-role/HeldChangesDialog.vue'
 import ShortcutsDialog from './features/shortcuts/ShortcutsDialog.vue'
 

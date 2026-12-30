@@ -48,8 +48,8 @@ class RoleTestCase(PeopleFacadeTestCase):
         return manifestation_id
 
     def operation(self, role: roles.Role, operation: str, base: int, credit: Optional[str] = None,
-                  ) -> tuple[int, dict[str, Any]]:
-        return self.run_command(lambda scope: roles.apply_role_operation(scope, role, operation, credit, base),
+                  place: Optional[int] = None) -> tuple[int, dict[str, Any]]:
+        return self.run_command(lambda scope: roles.apply_role_operation(scope, role, operation, credit, base, place),
                                 serializable=True)
 
     def set_role(self, role: roles.Role, present: bool, credit: str = "") -> bool:
@@ -205,6 +205,18 @@ class RevisionTests(RoleTestCase):
                                         "ADD_WORK_PERSON_ROLE", 0, "")
         self.assertEqual((status, result["code"]), (404, "ENTITY_NOT_FOUND"))
         self.assertEqual(self.revisions("work-person-role"), {self.work_scope(self.ann, "Author"): 2})
+
+    def test_a_link_that_comes_back_takes_its_old_place(self) -> None:
+        for person in (self.ann, self.bo):
+            self.assertEqual(self.operation(roles.Role(self.work, person, "Author"), "ADD_WORK_PERSON_ROLE", 0, "")[0], 200)
+        ann = roles.Role(self.work, self.ann, "Author")
+        self.operation(ann, "REMOVE_WORK_PERSON_ROLE", 1)
+        status, result = self.operation(ann, "ADD_WORK_PERSON_ROLE", 2, "", place=0)
+        self.assertEqual((status, result["order_index"]), (200, 0))
+        listed = library_query(self.db, self.ctx, lambda scope: roles.work_roles(scope, self.work))
+        self.assertEqual([row["id"] for row in listed], [self.ann, self.bo])
+        self.operation(ann, "REMOVE_WORK_PERSON_ROLE", 3)
+        self.assertEqual(self.operation(ann, "ADD_WORK_PERSON_ROLE", 4, "")[1]["order_index"], 2, "a new link goes last")
 
     def test_constructed_roles_at_a_taken_index_keep_insertion_order(self) -> None:
         for person, role_type, index in ((self.ann, "Author", 0), (self.bo, "Editor", 1),

@@ -36,7 +36,7 @@ QUESTION_PREFIX = "RQ"
 LINK_PREFIX = "RL"
 PASSAGE_PREFIX = "PS"
 
-_PROJECT_CREATE_KEYS = frozenset(rules.PROJECT_FIELDS)
+_PROJECT_CREATE_KEYS = frozenset(rules.PROJECT_CREATE_FIELDS)
 _QUESTION_CREATE_KEYS = frozenset(("project_id", *rules.QUESTION_FIELDS))
 _LINK_CREATE_KEYS = frozenset(("project_id", "question_id", "role", "target", "locator", "note"))
 _MOVE_KEYS = frozenset(("project_id", "after_question_id", "kind"))
@@ -185,4 +185,5 @@ def validate_move_link(op: dict[str, Any]) -> None:
 
 
 def validate_delete_link(op: dict[str, Any]) -> None:
-    _names_project_only(op)
+    """``base_revision`` is free: with one, a link that changed since stays."""
+    _names_project_only({**op, "base_revision": None})

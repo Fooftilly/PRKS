@@ -27,6 +27,7 @@ export function snapshotFromProjection(
       route: tab.route,
       title: tab.title,
       icon: tab.icon,
+      color: tab.color,
     })),
   }
 }

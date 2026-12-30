@@ -10,12 +10,13 @@ interface Batch {
 let waiting: Batch[] = []
 let page: ((batch: Batch) => void) | null = null
 
-export async function sendToProcessing(files: readonly File[], folderId: string): Promise<void> {
+/** Opens the page in the tab `tabId`, or in the focused one. */
+export async function sendToProcessing(files: readonly File[], folderId: string, tabId = ''): Promise<void> {
   const batch = { files, folderId }
   // Opening the page again would replace the queue that shows this upload.
   if (page) return page(batch)
   waiting.push(batch)
-  const opened: unknown = await window.prksNavigate?.(PROCESSING_LINK.href)
+  const opened: unknown = await window.prksNavigate?.(PROCESSING_LINK.href, tabId ? { tabId } : {})
   // The user stayed on a page with unsaved changes: nothing of this drop may start later.
   if (opened === false) waiting = waiting.filter((one) => one !== batch)
 }

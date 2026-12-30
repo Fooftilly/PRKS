@@ -206,6 +206,7 @@ const PRKS_BIBTEX_EXPORT_FIELD_DEFS = [
     ['doi', 'DOI'],
     ['url', 'URL and access date'],
     ['abstract', 'Abstract'],
+    ['annotation', 'My summary'],
 ];
 window.PRKS_BIBTEX_EXPORT_FIELD_DEFS = PRKS_BIBTEX_EXPORT_FIELD_DEFS;
 
@@ -607,13 +608,13 @@ const PRKS_UNDO_ROUTES = [
     'tags', 'progress', 'search', 'people', 'people-role', 'people-groups', 'person-group-detail', 'person',
 ];
 
-/** Open pages show what an undo restored or a list changed. A page with an open form keeps it. */
-async function prksRepaintAfterUndo() {
+/** Open pages show what an undo restored or a list changed. A page with an open form keeps it. `except`: the tab that needs no repaint. */
+async function prksRepaintAfterUndo(except) {
     if (typeof prksForEachLiveTabContext !== 'function') return;
     const shown = [];
     prksForEachLiveTabContext(function (ctx) {
         const route = ctx.lastResolvedRoute;
-        if (!route || !route.canonicalHash || PRKS_UNDO_ROUTES.indexOf(route.name) === -1) return;
+        if (ctx.tabId === except || !route || !route.canonicalHash || PRKS_UNDO_ROUTES.indexOf(route.name) === -1) return;
         const editing = Object.keys(ctx.ui || {}).filter(key => key.endsWith('Editing') && ctx.ui[key] === true);
         if (route.name === 'playlist-detail') shown.push(prksReloadPlaylistDetail(ctx, route.params.playlistId));
         else if (editing.some(key => key !== 'personGroupMembersEditing') || window.prksTabHasUnsavedEdit?.(String(ctx.tabId))) return;
@@ -2994,6 +2995,7 @@ const PRKS_RETAINED_VUE_ROUTE_FEATURES = new Set([
     'person-groups',
     'person-group-detail',
     'search',
+    'tags',
 ]);
 
 /**
@@ -3026,50 +3028,83 @@ function prksPresentVueRoute(ctx, contentDiv, feature, fields) {
     return prksDeliverVueRoute(host, request);
 }
 
-/** The Tags page hides locally merged/deleted Tags. A Tag created here joins
- * once the server has it: until then its counts are unknown. */
-async function prksEffectiveTagUsage(rows) {
-    if (!Array.isArray(rows)) return rows;
-    const ops = await prksDurableOperationsOrNone();
-    const hidden = new Set([
-        ...prksPendingTagMerges(ops).map(op => op.entity_id),
-        ...prksPendingTagDeletions(ops),
-    ]);
-    return rows.filter(row => row && !hidden.has(row.id));
+/** The rows with their counts that each pane read last for its Tags page. */
+const prksTagUsageRead = new WeakMap();
+/** Each pane's last reload of its Tags page: its number, and whether it still runs. */
+const prksTagReload = new WeakMap();
+/** The changes that waited on this device when each pane last painted its Tags page. */
+const prksTagsPainted = new WeakMap();
+
+function prksWaitingTagChanges(ops) {
+    return ops.filter(op => op.status !== 'acknowledged' &&
+        (op.entity_type === 'tag' || /^(ADD|REMOVE)_(WORK|FOLDER)_TAG$/.test(op.operation))).map(op => op.op_id + op.status);
 }
 
 /**
- * Refetch the tags and repaint this owner only. Alias add/remove passes
- * `resume` for the alias or merge dialog that is still open. A closed dialog
- * is not resumed, and a newer dialog is not cleared. A generation that is no
- * longer current does not paint.
- * A failed read keeps the list already on screen and reports the refresh
- * failure. An empty successful read still paints the empty state.
+ * The queue changed. A new change of a tag is painted over the rows this pane
+ * read last. When one is gone, only a new read says what the tag has now.
  */
-async function prksReloadTagsVocabulary(ctx, generation, resume) {
+async function prksTagsQueueChanged(ctx, generation) {
+    const rows = prksTagUsageRead.get(ctx);
+    if (!rows || !ctx.isCurrent(generation)) return;
+    const ops = await prksDurableOperationsOrNone();
+    const waiting = prksWaitingTagChanges(ops);
+    const painted = prksTagsPainted.get(ctx) || [];
+    if (!ctx.isCurrent(generation) || prksTagReload.get(ctx)?.running || waiting.join() === painted.join()) return;
+    if (painted.some(id => !waiting.includes(id))) await prksReloadTagsVocabulary(ctx, generation);
+    else prksPaintTags(ctx, generation, rows, ops);
+}
+
+window.prksTagsQueueChanged = prksTagsQueueChanged;
+
+function prksPaintTags(ctx, generation, rows, ops) {
+    prksTagUsageRead.set(ctx, rows);
+    prksTagsPainted.set(ctx, prksWaitingTagChanges(ops));
+    prksPresentVueRoute(ctx, ctx.root, 'tags', { tags: prksEffectiveTagUsage(rows, ops), generation: generation });
+}
+
+/**
+ * Refetch the tags and repaint this owner only. The page keeps its open
+ * dialog and typed text. A generation that is no longer current does not
+ * paint. Without a connection the rows this pane read last are painted again,
+ * with the changes that wait on this device. Any other failed read keeps the
+ * list already on screen and reports the refresh failure. An empty successful
+ * read still paints the empty state. A newer reload of the pane takes over.
+ */
+async function prksReloadTagsVocabulary(ctx, generation) {
     if (!ctx || typeof ctx.isCurrent !== 'function' || !ctx.isCurrent(generation)) return false;
     const route = ctx.lastResolvedRoute || ctx.route;
     if (!route || route.name !== 'tags') return false;
+    const reload = { running: true };
+    prksTagReload.set(ctx, reload);
+    try {
+        return await prksReadTagsAgain(ctx, generation, () => ctx.isCurrent(generation) && prksTagReload.get(ctx) === reload);
+    } finally {
+        reload.running = false;
+    }
+}
+
+async function prksReadTagsAgain(ctx, generation, current) {
     const errorOwner = {};
-    const rawTags = await fetchTags({ usage: true, errorOwner: errorOwner });
-    if (!ctx.isCurrent(generation)) return false;
-    const tags = await prksEffectiveTagUsage(rawTags);
-    if (!ctx.isCurrent(generation)) return false;
+    // The answer to a change of another tab does not end the shared or recent reads of this one.
+    const rawTags = await fetchTags({ usage: true, fresh: true, errorOwner: errorOwner });
+    if (!current()) return false;
+    const failure = typeof prksConsumeApiError === 'function' ? prksConsumeApiError(errorOwner) : null;
+    const offline = typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online';
+    const held = failure && offline ? prksTagUsageRead.get(ctx) : null;
+    const rows = held || rawTags;
+    const ops = await prksDurableOperationsOrNone();
+    if (!current()) return false;
     const live = ctx.lastResolvedRoute || ctx.route;
     if (!live || live.name !== 'tags' || !ctx.root || !ctx.root.isConnected) return false;
-    const failure = typeof prksConsumeApiError === 'function' ? prksConsumeApiError(errorOwner) : null;
-    if (failure) {
+    if (failure && !held) {
         const message = failure.message || 'Could not refresh tags.';
         if (typeof window.prksVueReportTagsRefreshFailure === 'function') {
             window.prksVueReportTagsRefreshFailure(ctx, message);
         }
         return false;
     }
-    prksPresentVueRoute(ctx, ctx.root, 'tags', {
-        tags: tags,
-        generation: generation,
-        resume: resume || null,
-    });
+    prksPaintTags(ctx, generation, rows, ops);
     return true;
 }
 
@@ -4332,6 +4367,10 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const { rows, folders, error: searchError } = await prksEffectiveSearchResults(
                     query, tag, { author, publisher, ...copy, any }, routeSignal, stale);
                 if (stale()) return;
+                if (!internalRefresh && !searchError) {
+                    const made = prksSearchQueryCodec.definitionFromRoute(route);
+                    if (made.ok) window.prksActivity?.searched(made.definition, rows.length + folders.length);
+                }
                 publishSidebar({
                     query,
                     tag,
@@ -4366,10 +4405,12 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     break;
                 }
                 if (stale()) return;
-                const tags = await prksEffectiveTagUsage(rawTags);
+                const ops = await prksDurableOperationsOrNone();
                 if (stale()) return;
+                prksTagUsageRead.set(ctx, rawTags);
+                prksTagsPainted.set(ctx, prksWaitingTagChanges(ops));
                 prksPresentVueRoute(ctx, contentDiv, 'tags', {
-                    tags: tags,
+                    tags: prksEffectiveTagUsage(rawTags, ops),
                     generation: generation,
                 });
                 break;
@@ -4644,6 +4685,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 if (!offlineWork.value && offlineWork.source === 'server' &&
                     typeof prksForgetWorkOpened === 'function') {
                     void prksForgetWorkOpened(workId);
+                    window.prksActivity?.forget('work', workId);
                 }
                 /* Where this file has been FILED and which PLAYLIST it is in,
                  * as the user last decided -- the acknowledged record plus any
@@ -4664,6 +4706,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         op => op.entity_id === workId);
                     work = prksPlacePendingWork(prksPendingWorkDetail(createOp));
                 }
+                if (work && !internalRefresh) window.prksActivity?.opened('work', workId, String(work.title || ''));
                 if (work && typeof prksRememberWorkNotesCanonical === 'function') {
                     /* A cached Work body is never verified against the server's revision. */
                     prksRememberWorkNotesCanonical(ctx, work,

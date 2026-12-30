@@ -20,10 +20,10 @@ and further requests get an immediate 503 with `Retry-After`. Compose passes
 
 A route with a `cost` (`backend.web.routing.Cost`: search; a PDF read in a
 restricted child, as a thumbnail, page labels or a PDF write; image fetch;
-metadata lookup) is also bounded per session
+metadata lookup; a pasted picture) is also bounded per session
 (`backend.web.session_share`). One session runs at most half the threads, two to six (a
 browser's connections to one host), of image fetches and of PDF reads, and two
-searches and two lookups at a time; the others wait, without a thread, in the
+searches, two lookups and two pasted pictures at a time; the others wait, without a thread, in the
 order they came. Passage routes and passage sync operations read page labels
 without a cost. The labels of one stored object, or its failure to open, come
 from one child, however large the file and however many requests ask at once

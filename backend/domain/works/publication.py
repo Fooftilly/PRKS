@@ -10,8 +10,9 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Sequence
 
+from backend.domain.works.credits import whole_author_list
 from backend.domain.works.identifiers import doi_key, isbn_keys
 
 PART_TYPES = frozenset({"inbook", "incollection", "inproceedings"})
@@ -56,10 +57,15 @@ class Citation:
     parts: tuple[str, str, str]
 
     @classmethod
-    def read(cls, title: Optional[str], fields: dict[str, Optional[str]], *linked: Optional[str]) -> Citation:
+    def read(cls, title: Optional[str], fields: dict[str, Optional[str]], linked: Sequence[str] = ()) -> Citation:
         written = fields.get("year") or fields.get("published_date") or ""
         year = _YEAR_RE.search(written)
-        names = ((fields.get("author_text") or "").split(";")[0], *linked)
+        text = fields.get("author_text")
+        whole = whole_author_list(text, linked)
+        first = whole[0] if whole else None
+        # Without a whole list the text and the linked People were edited apart, and either can be right.
+        names = ((linked[first] if isinstance(first, int) else first,) if whole
+                 else ((text or "").split(";")[0], *linked[:1]))
         return cls(words(title), year.group() if year else words(written), frozenset(filter(None, map(family, names))),
                    (doi_key(fields.get("doi")) or "", words(fields.get("volume")), words(fields.get("issue"))))
 

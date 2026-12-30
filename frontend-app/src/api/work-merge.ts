@@ -70,6 +70,12 @@ export interface WorkFacts {
 
 export type MergeWork = WorkFacts & { title: string }
 
+export interface MergePaperCopy {
+  copy_place: string
+  /** yyyy-mm-dd, or '' for a copy that is not borrowed. */
+  borrowed_until: string
+}
+
 export interface WorkMergePreview {
   source: MergeWork
   target: MergeWork
@@ -92,6 +98,7 @@ export interface WorkMergePreview {
   status: Record<MergeSide, string>
   author_text: Record<MergeSide, string>
   quote_permission: Record<MergeSide, string>
+  paper: Record<MergeSide, MergePaperCopy | null>
   declined_duplicates: number
   imported_items: number
 }
@@ -271,6 +278,11 @@ export function parseWorkMergePreview(payload: unknown): WorkMergePreview {
     status: sides(body.status, (entry) => text(entry, PREVIEW_ERROR)),
     author_text: sides(body.author_text, (entry) => text(entry, PREVIEW_ERROR)),
     quote_permission: sides(body.quote_permission, (entry) => text(entry, PREVIEW_ERROR)),
+    paper: sides(body.paper, (entry) => {
+      if (entry === null) return null
+      const row = record(entry, PREVIEW_ERROR)
+      return { copy_place: text(row.copy_place, PREVIEW_ERROR), borrowed_until: text(row.borrowed_until, PREVIEW_ERROR) }
+    }),
     declined_duplicates: count(body.declined_duplicates, PREVIEW_ERROR),
     imported_items: count(body.imported_items, PREVIEW_ERROR),
   }

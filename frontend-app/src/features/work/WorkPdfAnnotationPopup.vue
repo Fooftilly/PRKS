@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowReactive, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { bindFloatingPosition } from '../../floating/bind-floating-position'
 import { readOnly } from '../library-role/role'
@@ -32,6 +32,8 @@ const props = defineProps<{
   tabId: string
   anchor: () => HTMLElement | null
   boundary: () => HTMLElement | null
+  /** The place of the box among the comments beside the pages; null keeps it over the page. */
+  dock?: () => HTMLElement | null
   onDraft?: (text: string) => void
   onSave: (text: string, ticket: { generation: number; annId: string; epoch: number }) => void
   onClose: (ticket: { generation: number; annId: string; epoch: number }) => void
@@ -39,7 +41,8 @@ const props = defineProps<{
   onDelete: (ticket: { generation: number; annId: string; epoch: number }) => void
   /**
    * Saves the text the annotation marks as a Passage. Absent when the host
-   * cannot save Passages. The action stays busy until a returned promise settles.
+   * cannot save Passages. The action stays busy until a returned promise settles;
+   * a notice that it answers takes the place of the action.
    */
   onPassage?: (ticket: { generation: number; annId: string; epoch: number }) => unknown
 }>()
@@ -54,6 +57,7 @@ watch([() => props.state.highlight, meaning], () => {
 const draft = ref('')
 const previous = ref<PopupDraftIdentity | null>(null)
 const floatingRef = ref<HTMLElement | null>(null)
+const docked = computed(() => props.state.open ? props.dock?.() ?? null : null)
 const textRef = ref<HTMLTextAreaElement | null>(null)
 let stopPosition = (): void => {}
 let anchorObserver: MutationObserver | null = null
@@ -74,28 +78,38 @@ function ticket() {
 // Per annotation, not per popup session: the writer refuses a second save of the same annotation.
 const quoting = reactive(new Set<string>())
 const quoteBusy = computed(() => quoting.has(props.state.annId))
+const notices = shallowReactive(new Map<string, PassageNotice>())
+const notice = computed(() => notices.get(props.state.annId))
+watch([() => props.state.open, () => props.state.annId], () => notices.clear())
+
+/** Runs one action for the annotation and shows the notice it answers with. */
+async function run(annId: string, action: () => unknown) {
+  if (quoting.has(annId)) return
+  const hadFocus = !!floatingRef.value?.contains(document.activeElement)
+  quoting.add(annId)
+  let answer: unknown = null
+  try {
+    answer = await action()
+  } catch { /* The host told the user. */ }
+  quoting.delete(annId)
+  if (!answer || typeof answer !== 'object' || !props.state.open || props.state.annId !== annId) return
+  notices.set(annId, answer as PassageNotice)
+  await nextTick()
+  // The button that was used is gone.
+  if (hadFocus && document.activeElement === document.body) {
+    (floatingRef.value?.querySelector<HTMLElement>('.pdf-annotation-popup__actions button') ?? textRef.value)?.focus()
+  }
+}
 
 function quote() {
   const onPassage = props.onPassage
   const annId = props.state.annId
-  if (!onPassage || quoting.has(annId)) return
-  quoting.add(annId)
-  let answer: unknown
-  try {
-    answer = onPassage(ticket())
-  } catch {
-    answer = null
-  }
-  void Promise.resolve(answer)
-    .catch(() => {})
-    .then(() => {
-      quoting.delete(annId)
-    })
+  if (onPassage) void run(annId, () => onPassage(ticket()))
 }
 
 function viewerHost(): HTMLElement | null {
-  const pane = floatingRef.value?.closest('.work-pdf-pane')
-  const viewer = pane?.querySelector('[data-prks-role="pdf-viewer"]')
+  const work = floatingRef.value?.closest('.work-workspace, .work-pdf-pane')
+  const viewer = work?.querySelector('[data-prks-role="pdf-viewer"]')
   return viewer instanceof HTMLElement ? viewer : null
 }
 
@@ -142,7 +156,7 @@ watch(
     if (wasOpen && !next.open) restoreOpener()
     if (identityChanged && next.open) {
       void nextTick(() => {
-        textRef.value?.focus()
+        textRef.value?.focus({ preventScroll: !!docked.value })
       })
     }
   },
@@ -183,9 +197,10 @@ function bindAnchor(reference: Element) {
  * replaces it. The watch ends when the popup closes or this surface unmounts.
  */
 function syncAnchor() {
-  if (!props.state.open || !floatingRef.value) {
+  if (!props.state.open || !floatingRef.value || docked.value) {
     releasePosition()
     disconnectAnchorWatch()
+    if (docked.value) floatingRef.value?.removeAttribute('style')
     return
   }
   const reference = props.anchor()
@@ -208,13 +223,22 @@ function syncAnchor() {
 }
 
 watch(
-  () => [props.state.open, props.state.annId, props.state.epoch, floatingRef.value] as const,
+  () => [props.state.open, props.state.annId, props.state.epoch, floatingRef.value, docked.value] as const,
   () => {
     boundAnchor = null
     syncAnchor()
   },
   { flush: 'post' },
 )
+
+// A move in the document takes the focus from the text.
+let writing = false
+watch(docked, () => {
+  writing = !!floatingRef.value?.contains(document.activeElement)
+}, { flush: 'pre' })
+watch(docked, () => {
+  if (writing && !floatingRef.value?.contains(document.activeElement)) textRef.value?.focus({ preventScroll: true })
+}, { flush: 'post' })
 
 watch(
   () => props.state.open,
@@ -234,10 +258,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <Teleport :to="docked" :disabled="!docked">
   <div
     v-if="state.open"
     ref="floatingRef"
     class="pdf-annotation-popup"
+    :class="{ 'pdf-annotation-popup--docked': docked }"
     role="dialog"
     :aria-label="t('work.annotations.popup')"
     data-prks-role="pdf-annotation-popup"
@@ -286,9 +312,16 @@ onBeforeUnmount(() => {
       <HighlightChip :color="state.highlight.color" :icon="meaning.icon" />
       <span>{{ meaning.name }}</span>
     </p>
+    <p v-if="!readOnly" class="pdf-annotation-popup__notice" role="status">{{ notice?.message }}</p>
     <div v-if="!readOnly" class="pdf-annotation-popup__actions">
       <PrksButton
-        v-if="onPassage && state.quotable"
+        v-for="action in notice?.actions"
+        :key="action.label"
+        :busy="quoteBusy"
+        @click="run(state.annId, action.run)"
+      >{{ action.label }}</PrksButton>
+      <PrksButton
+        v-if="onPassage && state.quotable && !notice"
         data-prks-role="pdf-annotation-popup-passage"
         :busy="quoteBusy"
         :busy-label="t('passages.capture.busy')"
@@ -301,9 +334,16 @@ onBeforeUnmount(() => {
       >{{ t('work.annotations.saveComment') }}</PrksButton>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <style scoped>
+.pdf-annotation-popup.pdf-annotation-popup--docked {
+  position: static;
+  width: auto;
+  max-height: var(--comment-margin-height, none);
+}
+.pdf-annotation-popup--docked .pdf-annotation-popup__header { flex-wrap: nowrap; }
 .pdf-annotation-popup__meanings {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
@@ -313,6 +353,11 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
 }
+.pdf-annotation-popup__notice {
+  margin: var(--space-sm) 0 0;
+  font-size: var(--text-sm);
+}
+.pdf-annotation-popup__notice:empty { margin: 0; }
 .pdf-annotation-popup__meaning {
   display: flex;
   align-items: center;

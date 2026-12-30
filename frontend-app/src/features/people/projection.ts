@@ -180,7 +180,11 @@ export function personWorkCredit(work: PersonWorkItem, personId: string): string
     .filter((credit) => credit.personId !== personId && credit.name).map((credit) => credit.name)
   const cited = creators(work.people, (credit) => credit.role)
   if (cited.some((credit) => credit.personId === personId)) {
-    const names = others(cited)
+    const named = cited.filter((credit) => credit.name)
+    const mine = named.filter((credit) => credit.personId === personId).map((credit) => credit.name)
+    const whole = window.prksWholeAuthorList(work.sourceKind === 'video' ? '' : work.authorText, named.map((credit) => credit.name))
+    mine.forEach((name) => whole?.splice(whole.indexOf(name), 1))
+    const names = whole ?? others(cited)
     return names.length ? t('people.detail.coauthors', { names: formatters().list(names) }) : ''
   }
   // Without an author the card names its first editor.
@@ -189,6 +193,8 @@ export function personWorkCredit(work: PersonWorkItem, personId: string): string
   }
   return workCardCreditText({
     linked_authors: work.linkedAuthors,
+    linked_people: work.linkedPeople,
+    source_kind: work.sourceKind,
     primary_author: work.primaryAuthor,
     author_text: work.authorText,
     primary_editor: work.primaryEditor,
@@ -259,6 +265,7 @@ export function personDetailFromRow(row: unknown): PersonDetail | null {
     aliases,
     about: fields.about.trim(),
     imageUrl: fields.image_url.trim(),
+    portrait: text(record.portrait),
     links: linksFrom(fields),
     otherLinks: fields.links_other,
     groups: chips(record.groups),

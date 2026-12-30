@@ -193,6 +193,26 @@ marks no text, so its popup has no Save as Passage. A highlight that PRKS
 could not save on the device is refused with a message: no row names it.
 A refusal that comes after the tab was parked or left opens no alert.
 
+After a save, the reader says so at the selection and offers **Insert in
+notes**. It writes the quote as a Markdown quote whose last line is a link to
+the Passage:
+
+```
+> The quoted text.
+>
+> ([[passage:PS-…|Chalmers 1995, p. 4]])
+```
+
+The label names the authors, the year and the captured page label, or the
+position when the page has no label. It is plain text: PRKS does not change
+it later. The link holds the id of the Passage, so it works in every note. It
+opens the Work at the first line of the Passage. PRKS looks the id up in the
+queue of this device and in the Passages of the open Work, then asks
+`GET /api/passages/{passage_id}`. So without a connection, a link to a
+Passage of another Work opens only while its capture waits on this device. A
+link to a deleted Passage, or to one whose file was replaced, says so and
+opens nothing.
+
 The Work panel lists the Work's Passages under **Passages**: the title, the
 quote, the captured page label with the PDF position, and whether the text is
 a transcription, the file was replaced, or the capture waits for the server.

@@ -18,7 +18,7 @@ import { acknowledgedOperation } from '../arguments/work-arguments'
 import type { CitationEntry } from './engine'
 import { copyRichText } from './export'
 import { formatInCurrentStyle } from './format'
-import { citationStyleLabel, effectiveCitationStyle, isImportedStyleId, libraryCitationStyle, loadImportedStyles } from './styles'
+import { citationStyleLabel, effectiveCitationStyle, readStyleOf } from './styles'
 
 const props = defineProps<{
   workId: string
@@ -50,19 +50,9 @@ function key(): string {
   return `${props.workId}\n${style.value}\n${props.revision}`
 }
 
-/** An imported style is used only once the Library's list says it exists. */
-async function importedStylesRead(): Promise<void> {
-  if (!isImportedStyleId(props.workStyle) && !isImportedStyleId(libraryCitationStyle())) return
-  try {
-    await loadImportedStyles()
-  } catch {
-    /* Cited in a style PRKS ships until the list can be read. */
-  }
-}
-
 async function load(): Promise<void> {
   if (disclosure && !disclosure.open) return
-  await importedStylesRead()
+  await readStyleOf(props.workStyle)
   if (disclosure && !disclosure.open) return
   const wanted = key()
   if (loaded === wanted && state.value === 'ready') return

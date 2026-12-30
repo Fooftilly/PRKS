@@ -183,12 +183,11 @@ needs streaming hash computation at ingest, which `put_new` provides (§10.2).
 | **Temporary / staging** | `.prks-write-*.tmp`, `.linearized_*`, thumbnail temporaries, `.prks-maintenance/restore-staging`, `rollback`, `backup`, relocation staging | no | no | by the owning operation, or by the stale sweep |
 
 **Portraits (`people/`) are canonical, but they are not Assets.** They
-are transcoded caches of a remote `image_url`, and the original remote bytes
-are not kept. They stay canonical for backup because the remote may disappear,
-which is the current inventory's choice. They use their own namespace,
-`portraits`, and are keyed by person ID plus URL hash, which is already
-path-free. If #60 or a later issue turns a portrait into a user-uploaded
-Asset, it moves into `asset-objects`.
+are transcoded pictures: a copy of a remote `image_url`, or a picture that a
+member uploaded. The original bytes are not kept. They are canonical because
+an uploaded picture exists nowhere else and a remote one may disappear. They
+use their own namespace, `portraits`. A Person has one portrait: an upload
+clears `image_url`, and a new `image_url` drops the upload.
 
 **Saved remote images (`remote-images/`) are canonical for the same reason.**
 Under PostgreSQL, a video File's thumbnail and a figure in a note that live on
@@ -199,6 +198,12 @@ another site. Each copy is an immutable object under a fresh key, named by a
 Library. A weekly `remote_images.prune` job drops a copy once no content of
 the Library names its URL (a copy saved in the last day is left alone), and
 claims its key for cleanup.
+
+**A picture pasted into a note is a saved remote image that no site has.**
+`PUT /api/note-images/{picture_id}` writes it again as WebP or JPEG and stores
+it in the same table under `https://pasted.prks.invalid/<id>`, a name PRKS
+never fetches. The prune keeps it for 30 days after the Library stopped naming
+it (`unnamed_since`, cleared by each save that names it), because no other copy exists.
 
 **Rule: a derived cache may never become impossible to rebuild because it
 shares a parent directory with canonical data.** Every derived component is

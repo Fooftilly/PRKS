@@ -10,7 +10,7 @@ import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { useFocusHold } from '../../components/focusHold'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import PrksState from '../../components/PrksState.vue'
-import type { EditStatus } from '../../components/edit-status'
+import { editStatusText, type EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import type { ProjectDestination } from '../../routing/route-model'
 import type { ProjectDetail, QuestionKind } from '../../api/projects'
@@ -22,13 +22,16 @@ import ProjectFinder from './ProjectFinder.vue'
 import ProjectLinkItem from './ProjectLinkItem.vue'
 import { useConnected } from '../../components/use-connected'
 import ProjectOverviewEditor from './ProjectOverviewEditor.vue'
+import { openAnnotatedBibliography } from '../annotated-bibliography/opening'
 import type { QuestionNode } from './view'
 import ProjectQuestionNode from './ProjectQuestionNode.vue'
 import ProjectRecoveredDrafts from './ProjectRecoveredDrafts.vue'
 import ProjectRefusedChanges from './ProjectRefusedChanges.vue'
 import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
-import { matchesProjectLink, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, questionTreeSize, targetTypeLabel } from './view'
+import { matchesProjectLink, projectBibliographyParts, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, questionTreeSize, targetTypeLabel } from './view'
+import { openLook } from '../looks/look-request'
+import { lookChanges, lookOf } from '../looks/looks'
 import { jumpToSection } from '../../components/sectionJump'
 
 const props = defineProps<{
@@ -42,7 +45,12 @@ const { project, loaded, loading, loadFailed, refreshFailed, retry } = useProjec
 // The page does not refetch on reconnect by itself: a copy read from this device's cache is replaced then.
 const connected = useConnected(retry)
 
+watch(() => project.value?.id, (id) => {
+  if (id) window.prksActivity?.opened('project', id, project.value?.title ?? '')
+}, { immediate: true })
+
 const rootEl = ref<HTMLElement | null>(null)
+const bibliographyParts = computed(() => (project.value ? projectBibliographyParts(project.value) : []))
 
 const sections = [
   ['overview', 'projects.detail.overview', 'clipboardList'],
@@ -224,7 +232,24 @@ const questionCounts = computed(() => ({
   problems: questionTreeSize(forest.value.openProblems),
 }))
 
-const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('telescope') ?? '')
+const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('telescope', project.value) ?? '')
+watch(headerIcon, () => window.prksRefreshIcons?.(rootEl.value), { flush: 'post' })
+
+function chooseLook(): void {
+  const current = project.value
+  if (!current) return
+  const shown = lookOf(current)
+  openLook({
+    name: current.title,
+    icon: 'telescope',
+    look: shown,
+    subfolders: 0,
+    async save(look) {
+      const outcome = await editing.saveProject(lookChanges(shown, look), current.revision)
+      return { reason: outcome && (editStatusText(outcome) || null) }
+    },
+  })
+}
 
 const summaryParts = computed(() => {
   const p = project.value
@@ -323,7 +348,15 @@ watch(project, refreshIcons, { flush: 'post' })
               :aria-expanded="finding"
               @click="finding ? closeFinder() : showFinder()"
             />
+            <PrksButton
+              v-if="bibliographyParts.length"
+              icon="quote"
+              :compact-label="t('citations.annotated.title')"
+              data-prks-role="project-annotated-bibliography"
+              @click="openAnnotatedBibliography({ title: project.title, parts: bibliographyParts })"
+            />
             <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-project-view-graph" @click="onViewGraph" />
+            <PrksButton icon="palette" :compact-label="t('looks.title')" data-prks-edit data-prks-role="project-look" @click="chooseLook" />
             <PrksButton
               icon="trash"
               :compact-label="t('projects.detail.deleteProject')"

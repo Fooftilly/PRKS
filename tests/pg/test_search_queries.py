@@ -285,6 +285,17 @@ class OrderTests(SearchQueryTestCase):
             [(row["id"], row["matches"]) for row in search_commands.search(self.db, self.ctx, q="polica", any_mode=True)],
             [(home, [{"field": "copy_place", "text": "Kuća, polica 3", "alias": None}])])
 
+    def test_any_mode_keeps_only_the_files_on_paper_that_the_filter_asks_for(self) -> None:
+        home, office = self.on_paper("Delta one", "Home"), self.on_paper("Delta two", "Office")
+        by_author = works_fixtures.add_work(self.db, self.ctx, self.storage, "Other", author_text="Delta")
+        works_fixtures.add_work(self.db, self.ctx, self.storage, "Delta three")
+        work_commands.update_metadata(self.db, self.ctx, by_author, {"copy_kind": "paper"})
+        for place, expected in ("", {home, office, by_author}), ("home", {home}), ("nowhere", set()):
+            with self.subTest(place=place):
+                rows = search_commands.search(self.db, self.ctx, q="delta", any_mode=True,
+                                              filters=search_commands.Filters(copy_kind="paper", copy_place=place))
+                self.assertEqual({row["id"] for row in rows}, expected)
+
     def test_any_mode_adds_author_and_publisher_matches_after_the_keyword_hits(self) -> None:
         keyword = works_fixtures.add_work(self.db, self.ctx, self.storage, "Orbis")
         by_author = works_fixtures.add_work(self.db, self.ctx, self.storage, "Unrelated", author_text="Orbison")

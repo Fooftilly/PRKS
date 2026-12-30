@@ -37,6 +37,8 @@ export interface PersonMergePreview {
   aliases: { added: string[]; after: string }
   fields: { filled: MergeFieldValue[]; dropped: MergeDroppedValue[] }
   drafts: number
+  /** An uploaded portrait of the source: the target takes it, or keeps its own. */
+  portrait: 'none' | 'moved' | 'dropped'
 }
 
 export interface PersonMerged {
@@ -99,6 +101,11 @@ function filled(value: unknown): MergeFieldValue {
   return { field: text(row.field, PREVIEW_ERROR), value: text(row.value, PREVIEW_ERROR) }
 }
 
+function portrait(value: unknown): PersonMergePreview['portrait'] {
+  if (value !== 'none' && value !== 'moved' && value !== 'dropped') throw new Error(PREVIEW_ERROR)
+  return value
+}
+
 function dropped(value: unknown): MergeDroppedValue {
   const row = record(value, PREVIEW_ERROR)
   return { ...filled(row), kept: text(row.kept, PREVIEW_ERROR) }
@@ -128,6 +135,7 @@ export function parsePersonMergePreview(payload: unknown): PersonMergePreview {
     },
     fields: { filled: list(fields.filled, filled), dropped: list(fields.dropped, dropped) },
     drafts: count(body.drafts, PREVIEW_ERROR),
+    portrait: portrait(body.portrait),
   }
 }
 

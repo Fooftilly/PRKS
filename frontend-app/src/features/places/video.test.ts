@@ -119,6 +119,20 @@ describe('a link to a place', () => {
     expect(alert).toHaveBeenCalledTimes(2)
   })
 
+  it('opens a PDF that is not set up yet at the page of the newest link', () => {
+    const root = document.createElement('div')
+    root.innerHTML = '<div class="work-pdf-pane"><div data-prks-role="pdf-viewer"></div></div>'
+    owners.push(owner('tab-2', 'W-2', root))
+    window.prksShowPdfPage = vi.fn(() => false)
+    expect(followPlaceLink(link('#/works/W-2', 'page=15'), 'tab-1')).toBe('shown')
+    expect(followPlaceLink(link('#/works/W-2', 'page=9'), 'tab-1')).toBe('shown')
+    expect(alert).not.toHaveBeenCalled()
+    expect(takePageOnOpen('W-2', 'tab-2')).toBe(9)
+    expect(followPlaceLink(link('#/works/W-2', 't=9'), 'tab-1')).toBe('shown')
+    expect(alert).toHaveBeenCalledOnce()
+    expect(takePageOnOpen('W-2', 'tab-2')).toBe(1)
+  })
+
   it('moves a video that is still loading once its player listens, and not twice', () => {
     const { frame, tell } = video()
     frame.dispatchEvent(new Event('load'))

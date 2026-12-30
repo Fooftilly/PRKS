@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { t } from '../../i18n'
 import { useTreeTabStop } from '../../components/tree-keys'
+import PrksIcon from '../../components/PrksIcon.vue'
+import { useFolderDrop } from '../folder-drag/folder-drag'
 import FolderIcon from './FolderIcon.vue'
 import type { FolderTreeNode } from './tree'
 
@@ -36,16 +39,26 @@ function onToggle(event: Event): void {
 
 const treeItem = props.role === 'treeitem'
 const tabStop = useTreeTabStop()
+
+const row = ref<HTMLElement | null>(null)
+const takesFiles = useFolderDrop(row, () => ({
+  id: props.node.id,
+  title: props.node.title || t('folders.tree.fallbackTitle'),
+  closed: treeItem && props.node.hasChildren && !!props.node.collapsed && !props.filtering,
+}), () => emit('toggle', props.node.id))
 </script>
 
 <template>
   <div
+    ref="row"
     class="prks-folder-tree__row"
     :class="{
       'prks-folder-tree__row--match': node.match,
       'is-selected': node.selected,
+      'takes-files': takesFiles,
     }"
     :data-folder-id="node.id"
+    :data-prks-color="node.color || undefined"
     :role="treeItem ? 'none' : role"
     :style="{ '--depth': node.depth }"
   >
@@ -76,10 +89,12 @@ const tabStop = useTreeTabStop()
       :data-tree-label="treeItem ? node.title || t('folders.tree.fallbackTitle') : undefined"
       :data-tree-toggle="treeItem && node.hasChildren && !filtering ? node.id : undefined"
     >
-      <span class="prks-folder-tree__icon"><FolderIcon name="folder" /></span>
+      <!-- The icon library replaces the placeholder: another symbol needs a new element. -->
+      <span :key="node.symbol" class="prks-folder-tree__icon"><FolderIcon :name="node.symbol || 'folder'" /></span>
       <span class="prks-folder-tree__title">{{ node.title || t('folders.tree.fallbackTitle') }}</span>
       <span v-if="node.meta" class="prks-folder-tree__meta">{{ node.meta }}</span>
     </a>
+    <PrksIcon v-if="takesFiles" class="prks-folder-tree__take" name="folder-plus" size="nav" />
   </div>
   <div
     v-if="node.hasChildren && role === 'treeitem'"

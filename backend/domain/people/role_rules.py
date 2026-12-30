@@ -16,6 +16,9 @@ The evidence says the mutation identity is `(work, person, role)`:
     row exists per triple;
   * `order_index` is assigned by the SERVER at insert time as "append after
     what is already there", never chosen by a user;
+  * the one exception is a link that comes back: an ADD may name the
+    `order_index` the link had, so that Undo gives an author the old place in
+    the citation;
   * nothing in the product updates it -- there is no reorder operation, so no
     atomicity depends on ordering;
   * nothing requires the indexes to be contiguous. `ORDER BY order_index,
@@ -62,6 +65,9 @@ PEOPLE_ROLE_TYPE_SET = frozenset(PEOPLE_ROLE_TYPES)
 # and small enough that a terminal result carrying two of them still fits the
 # client's 2 KiB durable bound without truncation.
 MAX_CREDIT_NAME_BYTES = 500
+# `roles.order_index` is a PostgreSQL integer, and the next link takes the one after the highest.
+MAX_ORDER_INDEX = 1_000_000
+
 _Credit = TypeVar("_Credit", bound=Mapping[str, Any])
 
 
@@ -150,6 +156,11 @@ def validate(op: dict[str, Any]) -> None:
     expected = {"person_id", "role_type"}
     if op["operation"] in CARRIES_CREDIT:
         expected.add("credit_name")
+    if op["operation"] == "ADD_WORK_PERSON_ROLE" and "order_index" in payload:
+        expected.add("order_index")
+        place = payload["order_index"]
+        if type(place) is not int or not 0 <= place <= MAX_ORDER_INDEX:
+            raise ValueError("INVALID_ENVELOPE")
     if set(payload) != expected:
         raise ValueError("INVALID_ENVELOPE")
     person_id, role_type = payload["person_id"], payload["role_type"]
