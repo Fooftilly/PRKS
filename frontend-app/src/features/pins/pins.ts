@@ -65,6 +65,8 @@ export interface OwnPins {
   move(pin: Pin, before: PinPlace | null): void
   /** A page shows the name that the record has now. */
   named(pin: Pin): void
+  /** One text for each change that only this browser holds. */
+  unsent(): string[]
   /** Sends what waits, or reads the list of the server. */
   refresh(): Promise<void>
   subscribe(listener: () => void): () => void
@@ -209,10 +211,11 @@ export function registerPins(target: Window): () => void {
     const key = storage.key()
     const user = userId()
     if (!key || !user) return false
-    const queueRead = await readQueue()
-    if (storage.key() !== key || (!queueRead && changes().length)) return false
-    // The server skips a record that it does not know yet. Such a change stays here with the ones after it, which can count from it.
+    // Read before the queue: a record that is made meanwhile, and its pin, wait for the next round.
     const held = changes()
+    const queueRead = await readQueue()
+    if (storage.key() !== key || (!queueRead && held.length)) return false
+    // The server skips a record that it does not know yet. Such a change stays here with the ones after it, which can count from it.
     const stop = held.findIndex((change) => waits('CREATE', change) || (change.before && waits('CREATE', change.before)))
     const ready = stop < 0 ? held : held.slice(0, stop)
     const sent = ready.slice(0, PINS_MAX)
@@ -289,6 +292,7 @@ export function registerPins(target: Window): () => void {
         write({ ...held, pins: held.pins.map((row) => samePin(row, pin) ? { ...row, title: pin.title } : row) })
       }
     },
+    unsent: () => changes().map((waits) => JSON.stringify(waits)),
     refresh,
     subscribe(listener) {
       listeners.add(listener)

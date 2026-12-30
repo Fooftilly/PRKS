@@ -50,7 +50,13 @@ SELECT p.pin->>'type' AS type, p.pin->>'id' AS id,
 _CHANGED_SQL: LiteralString = (
     "SELECT to_char(changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS changed_at"
     " FROM prks.pin_lists WHERE library_id = %(library_id)s AND user_id = %(user_id)s")
-# The first statement of a change: the row lock orders the member's changes.
+_LOCK_SQL: dict[str, LiteralString] = {
+    "work": "SELECT id FROM prks.works WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])"
+            ' ORDER BY id COLLATE "C" FOR KEY SHARE',
+    "person": "SELECT id FROM prks.persons WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])"
+              ' ORDER BY id COLLATE "C" FOR KEY SHARE',
+}
+# Before the list is read: the row lock orders the member's changes.
 _HOLD_SQL: LiteralString = """
 INSERT INTO prks.pin_lists AS held (library_id, user_id, changed_at)
 VALUES (%(library_id)s, %(user_id)s, clock_timestamp())
@@ -116,19 +122,39 @@ def _applied(pins: list[Pin], change: Any) -> list[Pin]:
     return [*others[:place], pin, *others[place:]]
 
 
-def _followed(scope: LibraryScope, change: dict[str, Any]) -> dict[str, Any]:
-    """``change`` with the record that stays, for each one that was merged before the change came."""
+def _merged_into(scope: LibraryScope, pin: Pin) -> Pin:
+    kind, record_id = pin
+    target = None
+    if kind == "work":
+        target = works.resolve(scope, record_id).get("target_work_id")
+    elif kind == "person":
+        target = people.merged_into(scope, record_id)
+    return kind, target or record_id
 
-    def now(place: dict[str, Any]) -> dict[str, Any]:
-        target = None
-        if place["type"] == "work":
-            target = works.resolve(scope, place["id"]).get("target_work_id")
-        elif place["type"] == "person":
-            target = people.merged_into(scope, place["id"])
-        return {**place, "id": target} if target else place
 
-    change = now(change)
-    return {**change, "before": now(change["before"])} if change.get("before") else change
+def _now(scope: LibraryScope, changes: list[dict[str, Any]]) -> dict[Pin, Pin]:
+    """Each place that ``changes`` names, as the record that stays after its merges.
+
+    The records stay locked, before the list of the member as in a merge: a
+    merge that runs now is over first, or finds the pins of this change.
+    """
+    named = {_pin(place, "changes") for change in changes for place in (change, change.get("before")) if place}
+    held: set[Pin] = set()
+    now: dict[Pin, Pin] = {}
+    while not named <= held:
+        held |= named
+        for kind, lock in _LOCK_SQL.items():
+            scope.execute(lock, {"ids": sorted(record_id for of, record_id in held if of == kind)})
+        now = {pin: _merged_into(scope, pin) for pin in held}
+        named = set(now.values())
+    return now
+
+
+def _followed(change: dict[str, Any], now: dict[Pin, Pin]) -> dict[str, Any]:
+    def place(value: dict[str, Any]) -> dict[str, Any]:
+        return {**value, "id": now[_pin(value, "changes")][1]}
+
+    return {**place(change), **({"before": place(change["before"])} if change.get("before") else {})}
 
 
 def _stored(pins: list[Pin]) -> Jsonb:
@@ -166,6 +192,7 @@ def update(db: Database, ctx: RequestContext, user_id: Any, changes: Any) -> dic
         if user_id != scope.actor:
             raise OtherMember
         mine = {"user_id": scope.actor}
+        stays = _now(scope, changes)
         scope.execute(_HOLD_SQL, mine)
         held = scope.execute(_APPLIED_SQL, mine).fetchone()
         done: list[str] = held["applied"] if held else []
@@ -176,7 +203,7 @@ def update(db: Database, ctx: RequestContext, user_id: Any, changes: Any) -> dic
             if _key(change) in done:
                 continue
             done.append(_key(change))
-            change = _followed(scope, change)
+            change = _followed(change, stays)
             pins = _applied(pins, change)
             added = [pin for pin in [*added, _pin(change, "changes")] if pin in pins and pin not in before]
 

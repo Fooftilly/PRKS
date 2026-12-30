@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+from unittest import mock
 from uuid import uuid4
 
 from backend.domain.activity import pins
@@ -117,6 +121,33 @@ class PinTests(ServerApiTestCase):
         theirs = pins.update(self.db, foreign, foreign.user_id,
                              [{"key": "k", "type": "work", "id": gone["work"], "pinned": True}])
         self.assertEqual(theirs["pins"], [])
+
+    def test_a_pin_that_comes_during_a_merge_waits_for_it(self) -> None:
+        second = self.create_pdf_work("Same book", "", "same.pdf", data=b"%PDF-1.4\nsame", status="Planned")["id"]
+        plan = self.ok(self.send("POST", f"/api/works/{second}/merge-preview", {"target_work_id": self.work}))
+        merge = {"target_work_id": self.work, "plan_token": plan["plan_token"], "choices": {}}
+        member = self.me()
+        followed, go_on = threading.Event(), threading.Event()
+        follow = pins.follow_merge
+
+        def pause(*args: Any) -> None:
+            follow(*args)
+            followed.set()
+            go_on.wait(30)
+
+        with mock.patch.object(pins, "follow_merge", pause), ThreadPoolExecutor(2) as pool:
+            merging = pool.submit(self.send, "POST", f"/api/works/{second}/merge", merge)
+            self.assertTrue(followed.wait(30))
+            pinning = pool.submit(self.send, "PUT", "/api/pins", {"user_id": member, "changes": [
+                {"key": "late", "type": "work", "id": second, "pinned": True}]})
+            deadline = time.monotonic() + 30
+            while not pinning.done() and time.monotonic() < deadline and not self.sql(
+                    "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"):
+                time.sleep(0.02)
+            go_on.set()
+            self.ok(merging.result(30))
+            self.ok(pinning.result(30))
+        self.assertEqual([row["id"] for row in self.ok(self.get("/api/pins"))["pins"]], [self.work])
 
     def test_each_member_has_their_own_also_a_reader(self) -> None:
         self.pin("work", self.work)

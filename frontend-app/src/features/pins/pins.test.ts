@@ -69,6 +69,20 @@ describe('the pinned places of an account', () => {
     expect(sent.at(-1)).toBeNull()
   })
 
+  it('keeps the pin of a record that was made while the queue was read', async () => {
+    let read: (rows: typeof queue) => void = () => {}
+    window.prksReadDurableOperations = () => new Promise((done) => { read = done })
+    goOnline('online')
+    const before = sent.length
+    own().pin(place('folder', 'F-new'))
+    window.prksReadDurableOperations = async () => [{ operation: 'CREATE_FOLDER', entity_id: 'F-new', status: 'pending' }]
+    read([])
+    await settled()
+    expect(sent.slice(before).flatMap((request) => request?.changes ?? [])).toEqual([])
+    expect(ids()).toContain('F-new')
+    expect(own().unsent()).toHaveLength(1)
+  })
+
   it('keeps changes offline and sends them later', async () => {
     offline()
     own().pin(place('project', 'R-1'))
