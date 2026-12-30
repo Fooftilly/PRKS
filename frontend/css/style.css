@@ -693,7 +693,7 @@ body {
 
 .prks-btn--compact:has(svg) .prks-btn__label,
 #prks-folder-library-results .prks-btn:has(svg) .prks-btn__label,
-.prks-bulk-toolbar :is([data-bulk-exit], [data-bulk-clear], [data-bulk-select-all]):has(svg) .prks-btn__label {
+.prks-bulk-toolbar [data-bulk-exit]:has(svg) .prks-btn__label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -18666,6 +18666,50 @@ body.prks-bulk-selection-active #main-content {
     }
 }
 
+/* Phones keep Status, Folder and "Add to…" on the bar. The rest is in a menu. */
+.prks-bulk-toolbar .prks-bulk-toolbar__more {
+    display: none;
+}
+
+.prks-add-to {
+    width: 22rem;
+    max-width: calc(100vw - 16px);
+}
+
+.prks-add-to__heading {
+    margin: 0;
+    padding: var(--space-xs) var(--space-md);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+}
+
+.prks-add-to .prks-workspace-menu__item {
+    align-items: flex-start;
+    padding-block: var(--space-sm);
+}
+
+.prks-add-to .prks-workspace-menu__item[data-disabled],
+.prks-add-to .prks-workspace-menu__item[data-disabled] .prks-add-to__detail {
+    color: var(--text-tertiary);
+    cursor: not-allowed;
+}
+
+.prks-add-to__name,
+.prks-add-to__detail {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.prks-add-to__name {
+    font-weight: var(--weight-semibold);
+}
+
+.prks-add-to__detail {
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+}
+
 .prks-bulk-toolbar__actions {
     display: flex;
     flex-wrap: wrap;
@@ -18682,8 +18726,8 @@ body.prks-bulk-selection-active #main-content {
     box-sizing: border-box;
 }
 
-.prks-bulk-sheet:not(.hidden) {
-    display: flex !important;
+.prks-bulk-sheet {
+    display: flex;
     align-items: center;
     justify-content: center;
 }
@@ -18793,7 +18837,7 @@ body.prks-bulk-selection-active #main-content {
 }
 
 /* Keep the search field still as a long catalog narrows to a few hits. */
-.prks-bulk-choice-list:has(> :nth-child(6)) {
+.prks-bulk-choice-list--long {
     height: min(32dvh, 17rem);
 }
 
@@ -18885,10 +18929,6 @@ body.prks-bulk-selection-active #main-content {
     color: var(--text-secondary);
     font-size: var(--text-sm);
     font-weight: normal;
-}
-
-.prks-bulk-choice[hidden] {
-    display: none;
 }
 
 .prks-bulk-choice:hover {
@@ -18994,6 +19034,21 @@ body.prks-bulk-selection-active #main-content {
         box-shadow: none;
     }
 
+    /* Two words of a language can be longer than the room: then they wrap under the icon. */
+    .prks-bulk-toolbar__actions .prks-btn:has(svg) .prks-btn__label {
+        position: static;
+        width: auto;
+        height: auto;
+        clip-path: none;
+    }
+
+    .prks-bulk-toolbar__actions .prks-btn {
+        flex: 0 1 auto;
+        flex-direction: column;
+        gap: 2px;
+        font-size: var(--text-xs);
+    }
+
     .prks-bulk-toolbar .prks-btn:is(:hover, :active) {
         background: var(--surface-selected);
     }
@@ -19019,17 +19074,16 @@ body.prks-bulk-selection-active #main-content {
         white-space: normal;
     }
 
-    @media (max-width: 389px) {
-        .prks-bulk-toolbar {
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-        }
-        .prks-bulk-toolbar__count,
-        .prks-bulk-toolbar [data-bulk-select-all],
-        .prks-bulk-toolbar [data-bulk-clear],
-        .prks-bulk-toolbar [data-bulk-exit] {
-            grid-row: 1;
-        }
+    .prks-bulk-toolbar .prks-bulk-toolbar__wide {
+        display: none;
+    }
+
+    .prks-bulk-toolbar .prks-bulk-toolbar__more {
+        display: inline-flex;
+    }
+
+    .prks-bulk-toolbar__actions .prks-btn {
+        min-width: 0;
     }
 
     .prks-bulk-sheet {
@@ -19037,7 +19091,7 @@ body.prks-bulk-selection-active #main-content {
         padding-bottom: max(var(--space-sm), env(safe-area-inset-bottom));
     }
 
-    .prks-bulk-sheet:not(.hidden) {
+    .prks-bulk-sheet {
         align-items: flex-end;
     }
 
