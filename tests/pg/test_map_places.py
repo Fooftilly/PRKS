@@ -65,7 +65,8 @@ class MapPlaceTests(RegionsTestCase):
                          {"number": 1, **POINT, "name": "Customs Tower", "comment": "Where the lists were kept.", "links": [], "same": []})
         area = self.place(self.first, "Bay", shape="rect", points=[0, 0, 0.5, 0.5])
         self.assertEqual((area["number"], area["shape"]), (2, "rect"))
-        for wrong in ({**POINT, "name": ""}, {**POINT, "points": [0, 0, 1, 1]}, {"name": "a" * 201}, {"name": 4}):
+        refused: tuple[dict[str, Any], ...] = ({**POINT, "name": ""}, {**POINT, "points": [0, 0, 1, 1]}, {"name": "a" * 201}, {"name": 4})
+        for wrong in refused:
             self.assertEqual(self.put(self.first, generate("RG"), **wrong).status, 400, wrong)
 
     def test_a_place_leads_to_records_and_each_of_them_finds_it(self) -> None:
