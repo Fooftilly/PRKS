@@ -47,6 +47,13 @@ interface PrksNavigateOptions {
 type MergeAttempt = ({ work_id: string, target_work_id: string } | { person_id: string, target_person_id: string })
   & { attempt_id: string }
 
+/** One Person in one role on one Work. */
+interface PrksWorkPersonLink {
+  workId: string
+  personId: string
+  roleType: string
+}
+
 interface PrksClassicGlobals {
   prksReadWorkMetadataState?: (workId: string) => Promise<unknown>
   prksObservedWorkField?: (workId: string, field: string) => Promise<{ value: string; revision: number } | null>
@@ -472,7 +479,10 @@ interface PrksClassicGlobals {
   prksOpenNewPersonModalFromPeoplePage?: (owner?: object) => void
   deletePerson?: (ctx?: unknown, generation?: number) => Promise<void>
   prksTogglePersonWorksEdit?: (ctx?: unknown) => void
-  prksRemoveWorkRoleLink?: (button: HTMLButtonElement) => Promise<void>
+  prksRemoveWorkRoleLink?: (link: PrksWorkPersonLink) => Promise<void>
+  prksChangeWorkPersonRole?: (link: PrksWorkPersonLink, nextRole: string) => Promise<void>
+  prksRemoveWorkTag?: (tagId: string) => Promise<void>
+  prksEditRoleCreditOnWork?: (link: PrksWorkPersonLink & { displayName: string; canonicalName: string }) => Promise<void>
   prksPersonViewInGraph?: () => void
   prksFolderLibraryCatalogGlanceParts?: (folders: unknown) => Array<string | null>
   prksScheduleFolderLibraryGlance?: (
@@ -543,7 +553,7 @@ interface PrksClassicGlobals {
       coalesceWorkTag?: (
         workId: string, tagId: string, present: boolean, baseState: boolean, baseRevision: number, tag?: unknown,
       ) => Promise<unknown>
-      saveWorkPersonRole?: (workId: string, link: object, observed: object, context: unknown) => Promise<unknown>
+      saveWorkPersonRole?: (workId: string, link: object, observed: object, context: unknown, newPerson?: object, after?: string | null, afterIsUndo?: boolean) => Promise<unknown>
       discardRestored?: (opId: string) => Promise<unknown>
       /** Returns the changes held for the role to the queue. */
       resumeHeld?: () => Promise<number>
@@ -1092,7 +1102,7 @@ interface PrksVueGlobals {
   prksSetWorkStatus?: (workId: string, status: string, place: import('./src/features/work/work-status').StatusPlace) => Promise<boolean>
   prksShowChange?: (change: import('./src/features/undo/undo').Change) => void
   /** The value the user saw before a change, a queued one included. */
-  prksValueBeforeChange?: (scope: import('./src/features/undo/families').ChangeScope, held: import('./src/features/undo/families').ChangeValue) => Promise<Pick<import('./src/features/undo/families').ChangeStep, 'before' | 'waiting'>>
+  prksValueBeforeChange?: (scope: import('./src/features/undo/families').ChangeScope, held: import('./src/features/undo/families').ChangeValue) => Promise<Pick<import('./src/features/undo/families').ChangeStep, 'before' | 'waiting' | 'place'>>
   prksApplyNotesRole?: (ctx: unknown) => void
   prksModalHost?: import('./src/modal/types').PrksModalHostApi
   /**

@@ -3526,9 +3526,12 @@
          * @param {{state: string | null, revision: number}} observed
          * @param {Readonly<Record<string, unknown>> | null} [localContext]
          * @param {unknown} [newPerson] the fields of a Person to create with the link, under `id`
+         * @param {string | null} [after] the operation that must be accepted first, while it is unsettled
+         * @param {boolean} [afterIsUndo] a refused undo leaves the queue like an accepted one: without a waiting
+         *     `after`, refuse with `prior_unknown`
          * @returns {Promise<PrksStoredOperation | null>}
          */
-        function saveWorkPersonRole(workId, link, observed, localContext, newPerson) {
+        function saveWorkPersonRole(workId, link, observed, localContext, newPerson, after, afterIsUndo) {
             const valid = link && typeof link === 'object' &&
                 isNonBlankString(link.person_id) && isNonBlankString(link.role_type) &&
                 (link.state === null || typeof link.state === 'string');
@@ -3541,6 +3544,7 @@
                 return Promise.reject(localStoreError('invalid_base', 'Invalid observed role state.'));
             }
             const desired = link.state;
+            const roleKey = JSON.stringify([workId, link.person_id, link.role_type]);
             const matches = (/** @type {PrksStoredOperation} */ row) => row.entity_type === 'work' && row.entity_id === workId &&
                 WORK_ROLE_OPERATIONS.indexOf(row.operation) !== -1 &&
                 row.payload.person_id === link.person_id &&
@@ -3563,6 +3567,10 @@
                         'This link has ' + rows.length + ' unsynchronized changes; ' +
                         'let them finish or resolve them before editing it again.');
                 }
+                const first = allRows.find(row => row.op_id === after && row.status !== STATUS_ACKNOWLEDGED);
+                if (after && afterIsUndo && !first) {
+                    throw localStoreError('prior_unknown', 'The change this one waits for has left the queue.');
+                }
                 const existing = rows[0];
                 if (existing) {
                     if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
@@ -3571,7 +3579,22 @@
                     if (workPersonRoleState(existing) === desired) { setResult(existing); return; }
                     await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                 }
-                if (desired === observed.state) { setResult(null); return; }
+                /* What waited for the rewritten intent waits for its successor, or for nothing. */
+                const follow = async (/** @type {string[]} */ next) => {
+                    for (const row of existing ? allRows : []) {
+                        if (!existing || (row.depends_on || []).indexOf(existing.op_id) === -1) continue;
+                        await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                            depends_on: row.depends_on.flatMap(id => id === existing.op_id ? next : [id]),
+                            // An Undo can bring the cancelled role back.
+                            ...(next.length ? {} : { waited_for_role: roleKey }),
+                        })));
+                    }
+                };
+                if (desired === observed.state) {
+                    await follow(first ? [first.op_id] : []);
+                    setResult(null);
+                    return;
+                }
                 /* ADD names a present state from absence; SET_CREDIT names a
                  * present state that was already present. Using ADD for both
                  * would make an operation called ADD silently edit an existing
@@ -3579,9 +3602,12 @@
                 const operation = desired === null ? 'REMOVE_WORK_PERSON_ROLE'
                     : (observed.state === null ? 'ADD_WORK_PERSON_ROLE'
                         : 'SET_WORK_PERSON_ROLE_CREDIT');
-                /** @type {{person_id: string, role_type: string, credit_name?: string | null}} */
+                /** @type {{person_id: string, role_type: string, credit_name?: string | null, order_index?: number}} */
                 const payload = { person_id: link.person_id, role_type: link.role_type };
                 if (operation !== 'REMOVE_WORK_PERSON_ROLE') payload.credit_name = desired;
+                // A credit edit of a link that waits to come back names no position.
+                const place = link.order_index ?? /** @type {{ order_index?: number } | undefined} */ (existing?.payload)?.order_index;
+                if (operation === 'ADD_WORK_PERSON_ROLE' && Number.isSafeInteger(place)) payload.order_index = place;
                 /* Searched over EVERY row, not the role-scoped ones.
                  *
                  * `rows` is filtered to this element's own three operation
@@ -3592,11 +3618,19 @@
                  * synchronized MUST wait for that creation. */
                 const createOp = personCreationDependency(allRows, link.person_id,
                     'they cannot be linked');
-                setResult(await insertEnvelopeIn(request, {
+                const inserted = await insertEnvelopeIn(request, {
                     operation, entity_type: 'work', entity_id: workId, payload,
                     base_revision: observed.revision,
-                    depends_on: createOp ? [createOp.op_id] : [],
-                }, localContext || null));
+                    depends_on: [createOp, first].flatMap(row => row ? [row.op_id] : []),
+                }, localContext || null);
+                await follow([inserted.op_id]);
+                for (const row of operation === 'ADD_WORK_PERSON_ROLE' ? allRows : []) {
+                    if (!neverSent(row) || /** @type {{ waited_for_role?: unknown }} */ (row).waited_for_role !== roleKey) continue;
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                        depends_on: (row.depends_on || []).concat(inserted.op_id), waited_for_role: undefined,
+                    })));
+                }
+                setResult(inserted);
             });
         }
 

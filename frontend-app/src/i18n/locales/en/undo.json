@@ -36,6 +36,7 @@
     "memberAdded": "1 person added to the group",
     "memberRemoved": "1 person removed from the group",
     "groups_one": "{{count}} group of the person changed",
-    "groups_other": "{{count}} groups of the person changed"
+    "groups_other": "{{count}} groups of the person changed",
+    "personRole": "Role of 1 person on the file changed"
   }
 }

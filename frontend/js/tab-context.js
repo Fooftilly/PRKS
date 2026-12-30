@@ -63,6 +63,7 @@
             workFolderEditing: false,
             workPlaylistEditing: false,
             workDetailsMode: 'view',
+            workTagPicker: false,
             workMetaDraft: null,
             workMetaBaseline: null,
             workMetaDraftWorkId: null,
@@ -92,6 +93,7 @@
         ui.workFolderEditing = false;
         ui.workPlaylistEditing = false;
         ui.workDetailsMode = 'view';
+        ui.workTagPicker = false;
         ui.workMetaDraft = null;
         ui.workMetaBaseline = null;
         ui.workMetaDraftWorkId = null;

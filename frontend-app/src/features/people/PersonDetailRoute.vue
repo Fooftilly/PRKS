@@ -388,12 +388,12 @@ function onToggleWorks(): void {
   intents?.toggleWorks(person.value?.id || '')
 }
 
-async function onUnlink(workId: string, roleType: string, orderIndex: string, title: string): Promise<void> {
+async function onUnlink(workId: string, roleType: string): Promise<void> {
   const current = person.value
   const identity = viewIdentity()
   if (!current || !identity) return
   await withBusy(`unlink:${workId}:${roleType}`, async () => {
-    await intents?.removeWorkRole(current.id, workId, roleType, orderIndex, title)
+    await intents?.removeWorkRole(current.id, workId, roleType)
     if (!viewStill(identity)) return
   })
 }
@@ -713,7 +713,7 @@ useWorkCardCollection(worksHost, {
                   :busy="actionBusy(`unlink:${work.id}:${work.roleType}`)"
                   :disabled="actionBlocked(`unlink:${work.id}:${work.roleType}`)"
                   :busy-label="t('common.status.removing')"
-                  @click="onUnlink(work.id, work.roleType, work.orderIndex, workCardTitle(work))"
+                  @click="onUnlink(work.id, work.roleType)"
                 >
                   <PrksIcon name="x" size="nav" />
                 </PrksIconButton>

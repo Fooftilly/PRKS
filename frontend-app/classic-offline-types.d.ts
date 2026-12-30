@@ -284,6 +284,8 @@ interface PrksWorkRoleAck extends PrksAckBase {
   readonly canonical_name?: unknown
   readonly first_name?: unknown
   readonly last_name?: unknown
+  /** The place among the links of the Work, for a present link. */
+  readonly order_index?: number
 }
 
 interface PrksPdfAnnotationAck extends PrksAckBase {

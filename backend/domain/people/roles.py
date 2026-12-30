@@ -88,6 +88,11 @@ WHERE library_id = %(library_id)s AND work_id = %(work_id)s AND person_id = %(pe
   AND role_type = %(role_type)s
 LIMIT 1
 """
+_ORDER_SQL: LiteralString = """
+SELECT order_index FROM prks.roles
+WHERE library_id = %(library_id)s AND work_id = %(work_id)s AND person_id = %(person_id)s
+  AND role_type = %(role_type)s AND manifestation_id IS NOT DISTINCT FROM %(manifestation_id)s::text
+"""
 _NEXT_ORDER_SQL: LiteralString = """
 SELECT COALESCE(max(order_index), -1) + 1 AS n FROM prks.roles
 WHERE library_id = %(library_id)s AND work_id = %(work_id)s
@@ -367,8 +372,11 @@ def _promote(scope: LibraryScope, person_id: str, aliases: Optional[str]) -> Non
 
 
 def _write(scope: LibraryScope, role: Role, existing: Optional[str], desired: Optional[str],
-           aliases: Optional[str]) -> int:
-    """Change one locked role from ``existing`` to ``desired``; returns its new revision."""
+           aliases: Optional[str], place: Optional[int] = None) -> int:
+    """Change one locked role from ``existing`` to ``desired``; returns its new revision.
+
+    A new link goes to ``place`` in the Work's order, or after every other one.
+    """
     scope_type, scope_id = role.revision_scope()
     keys = [(scope_type, scope_id)]
     if aliases is not None:
@@ -378,7 +386,8 @@ def _write(scope: LibraryScope, role: Role, existing: Optional[str], desired: Op
     if desired is None:
         scope.execute(_DELETE_SQL, params)
     elif existing is None:
-        scope.execute(_INSERT_SQL, {**params, "order_index": next_order_index(scope, role.work_id)})
+        scope.execute(_INSERT_SQL, {
+            **params, "order_index": next_order_index(scope, role.work_id) if place is None else place})
     else:
         scope.execute(_UPDATE_CREDIT_SQL, params)
     _promote(scope, role.person_id, aliases)
@@ -424,7 +433,7 @@ def set_role(scope: LibraryScope, role: Role, present: bool, credit_name: str = 
 
 
 def apply_role_operation(scope: LibraryScope, role: Role, operation: str, credit_name: Optional[str],
-                         base_revision: int) -> tuple[int, dict[str, Any]]:
+                         base_revision: int, place: Optional[int] = None) -> tuple[int, dict[str, Any]]:
     """``ADD/REMOVE/SET_WORK_PERSON_ROLE``: SQLite's decision table, result for result.
 
     The envelope has passed ``role_rules.validate``. The caller runs an
@@ -461,11 +470,14 @@ def apply_role_operation(scope: LibraryScope, role: Role, operation: str, credit
     changed = existing != desired
     if changed:
         aliases = promoted_aliases(scope, role.person_id, desired) if desired else None
-        _write(scope, role, existing, desired, aliases)
+        _write(scope, role, existing, desired, aliases, place)
     result.update(code="ACKNOWLEDGED", changed=changed, server_revision=revision + int(changed),
                   **_reported(desired))
     result["first_name"] = person["first_name"] or ""
     result["last_name"] = person["last_name"] or ""
+    if desired is not None:
+        held = scope.execute(_ORDER_SQL, role.params()).fetchone()
+        result["order_index"] = None if held is None else int(held["order_index"])
     return 200, result
 
 

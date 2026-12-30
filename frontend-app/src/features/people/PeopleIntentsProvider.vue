@@ -22,8 +22,7 @@ provide(peopleIntentsKey, {
   savePortrait: (personId, change) => current.value.savePortrait(personId, change),
   markPortrait: (personId, changed) => current.value.markPortrait(personId, changed),
   toggleWorks: (personId) => current.value.toggleWorks(personId),
-  removeWorkRole: (personId, workId, roleType, orderIndex, workTitle) =>
-    current.value.removeWorkRole(personId, workId, roleType, orderIndex, workTitle),
+  removeWorkRole: (personId, workId, roleType) => current.value.removeWorkRole(personId, workId, roleType),
   remove: (personId, routeGeneration) => current.value.remove(personId, routeGeneration),
   viewGraph: () => current.value.viewGraph(),
   bindDraft: (personId, fields, groups, replaceGroups) =>

@@ -817,14 +817,13 @@ function initModalCloseUi() {
 const PRKS_CLICK_ACTIONS = Object.freeze({
     'modal-close': { run: () => requestModalClose('button') },
     'open-modal': { run: (el) => openModal(el.dataset.prksActionArg) },
-    'work-details-mode': { run: (el) => window.prksSetWorkDetailsMode(el.dataset.prksActionArg, el.dataset.workFocus) },
+    'work-details-mode': { run: (el) => window.prksSetWorkDetailsMode(el.dataset.prksActionArg) },
     'person-edit-open': { run: () => window.openPersonProfileEdit() },
     'person-delete': { run: () => window.deletePerson() },
     'person-merge': { run: (el) => window.prksOpenPersonMergeFromProfile(el) },
     'person-view-graph': { run: () => window.prksPersonViewInGraph() },
     'person-template': { run: () => window.openPersonProfileTemplateModal() },
-    'work-role-credit-edit': { stop: true, run: (el) => void prksEditRoleCreditOnWork(el) },
-    'work-role-unlink': { stop: true, run: (el) => void prksRemoveWorkRoleLink(el) },
+    'work-tag-picker': { run: () => prksToggleWorkTagPicker() },
 });
 
 function prksActionTarget(event, selector) {
@@ -1048,6 +1047,8 @@ function initMobileShell() {
             // Let a disclosure inside the drawer consume the first Escape.
             if (e.key !== 'Escape' || e.defaultPrevented) return;
             if (prksAnyModalOpen()) return;
+            // This runs before the menu's own listener, which closes only the menu.
+            if (document.querySelector('[data-reka-popper-content-wrapper] [role="menu"][data-state="open"]')) return;
             const anyOverlay =
                 document.body.classList.contains('prks-sidebar-open') ||
                 document.body.classList.contains('prks-right-panel-open');
@@ -1394,14 +1395,24 @@ function prksPromptTextDialog(options = {}) {
     return host.prompt(options || {});
 }
 
-async function prksEditRoleCreditOnWork(btn) {
-    if (!btn) return;
-    const workId = (btn.getAttribute('data-work-id') || '').trim();
-    const personId = (btn.getAttribute('data-person-id') || '').trim();
-    const roleType = (btn.getAttribute('data-role-type') || '').trim();
-    const canonical = (btn.getAttribute('data-canonical-name') || '').trim();
-    const currentDisplay = (btn.getAttribute('data-display-name') || '').trim();
-    if (!workId || !personId || !roleType) return;
+/** A change of a link that was not stored says why. */
+async function prksAlertWorkRoleFailure(code, title, message) {
+    if (code === 'saved' || code === 'stale') return;
+    const reasons = {
+        unavailable: ['createForms.roleLink.failure.unavailable', 'createForms.roleLink.unavailableTitle'],
+        'too-long': ['createForms.roleLink.failure.tooLong', ''],
+        busy: ['createForms.roleLink.failure.busy', 'createForms.roleLink.busyTitle'],
+        'dependency-failed': ['createForms.roleLink.failure.dependencyFailed', ''],
+    };
+    const [text, heading] = reasons[code] || [message, ''];
+    await prksAlertMessage(prksI18n.t(text), prksI18n.t(heading || title));
+}
+
+/** `link` names one Person in one role on one Work: `{ workId, personId, roleType }`. */
+async function prksEditRoleCreditOnWork(link) {
+    const { workId, personId, roleType } = link;
+    const canonical = String(link.canonicalName || '').trim();
+    const currentDisplay = String(link.displayName || '').trim();
 
     let hint = canonical ? `Profile name: ${canonical}. Leave empty to use profile name.` : 'Leave empty to use profile name.';
     const person = prksFindPersonInCache(personId);
@@ -1429,18 +1440,7 @@ async function prksEditRoleCreditOnWork(btn) {
      * so it travels under the same revision scope as the link itself. */
     const result = await prksSaveWorkPersonRoleDurably(
         workId, personId, roleType, String(next).trim(), null);
-    if (result.code === 'unavailable') {
-        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.unavailable'),
-            prksI18n.t('createForms.roleLink.unavailableTitle'));
-    } else if (result.code === 'too-long') {
-        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.tooLong'), prksI18n.t('common.dialogTitle.couldNotSave'));
-    } else if (result.code === 'busy') {
-        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.busy'), prksI18n.t('createForms.roleLink.busyTitle'));
-    } else if (result.code === 'dependency-failed') {
-        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.dependencyFailed'), prksI18n.t('common.dialogTitle.couldNotSave'));
-    } else if (result.code !== 'saved') {
-        await prksAlertMessage(prksI18n.t('createForms.roleLink.updateFailed'), prksI18n.t('common.dialogTitle.couldNotSave'));
-    }
+    await prksAlertWorkRoleFailure(result.code, 'common.dialogTitle.couldNotSave', 'createForms.roleLink.updateFailed');
 }
 
 /* The create is local: a slow server must not hold it for the read timeout. */
@@ -2199,7 +2199,7 @@ function prksReplaceFocusedWorkDetailsPanel(ctx, work) {
     if (typeof prksMountWorkMetadataEditor === 'function') prksMountWorkMetadataEditor(ctx, work.id);
     if (typeof prksMountWorkSourceEditor === 'function') prksMountWorkSourceEditor(ctx, work.id);
     if (typeof prksMountWorkRoleEditor === 'function') {
-        prksMountWorkRoleEditor(ctx, work.id, { editable: prksWorkDetailsMode(ctx, work) === 'people' });
+        prksMountWorkRoleEditor(ctx, work.id);
     }
     if (mode !== 'metadata' && typeof mountPlaylistAttachControls === 'function') {
         void mountPlaylistAttachControls(work, ctx);
@@ -4125,7 +4125,7 @@ function prksWorkDetailsMode(ownerCtx, work) {
     const live = ownerCtx.getEntity ? ownerCtx.getEntity('work') : null;
     if (!live || String(live.id) !== String(work.id)) return 'view';
     const mode = String(ownerCtx.ui.workDetailsMode || 'view');
-    return ['view', 'metadata', 'people', 'tags'].includes(mode) ? mode : 'view';
+    return mode === 'metadata' ? mode : 'view';
 }
 
 function prksWorkRightPanelStackHtml(work, mode = 'view', ownerCtx) {
@@ -4143,16 +4143,13 @@ function prksWorkRightPanelStackHtml(work, mode = 'view', ownerCtx) {
             : '';
     const folderCard =
         typeof renderFolderAttachControlsHtml === 'function' ? renderFolderAttachControlsHtml(work, ownerCtx) : '';
-    const readAnchor = detailsMode === 'view'
-        ? '<div data-prks-role="work-panel-read-anchor" hidden></div>'
-        : '';
     return (
         '<div class="right-panel-stack">' +
-        readAnchor +
+        '<div data-prks-role="work-panel-read-anchor" hidden></div>' +
         notes +
         playlistCard +
         folderCard +
-        renderWorkMetaTab(work, detailsMode) +
+        renderWorkMetaTab(work, ownerCtx) +
         '</div>'
     );
 }
@@ -4179,7 +4176,6 @@ function prksWorkPanelTagRows(work) {
 
 function prksPublishWorkPanelRead(ctx, work) {
     if (!ctx || !work || prksWorkDetailsMode(ctx, work) !== 'view') {
-        /* People and tags still show Reminders. Dismiss the read surface only. */
         prksDismissWorkPanelReadSurface();
         return;
     }
@@ -4427,16 +4423,10 @@ async function prksLinkPersonFromRoleModal(input) {
             /* Durable save already wrote the pending overlay (and ACK will
              * patch the live Work entity). A GET here races that ACK: a
              * pre-link body can replace the panel and drop the Unlink control
-             * until a later remount. Refresh from the owned entity instead;
-             * never reload the whole app for a non-focused target. */
+             * until a later remount. Paint the list from the owned entity
+             * instead, so the Link person button keeps the focus. */
             const expectedWork = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('work') : null;
-            if (expectedWork && String(expectedWork.id) === workId) {
-                if (typeof prksSetWorkDetailsMode === 'function') {
-                    void prksSetWorkDetailsMode('people');
-                } else if (typeof updatePanelContent === 'function') {
-                    updatePanelContent('details');
-                }
-            }
+            if (expectedWork && String(expectedWork.id) === workId) prksMountWorkRoleEditor(ownerCtx, workId);
         },
     };
 }
@@ -4490,7 +4480,7 @@ function prksCapturedWorkPanelStill(pending) {
 }
 window.prksCapturedWorkPanelStill = prksCapturedWorkPanelStill;
 
-/* Pending tags stay on the read surface. The tag editor does not write chips.
+/* The tag editor does not write chips.
  * null means the Vue bridge is not installed, so the caller may paint the
  * legacy list. false means do not overwrite a Vue-owned target. */
 function prksRefreshOwnedWorkPanelTags(ctx, work, tags) {
@@ -4565,7 +4555,7 @@ function updatePanelContent(tabId) {
             if (typeof prksMountWorkMetadataEditor === 'function') prksMountWorkMetadataEditor(focusedCtx, _cw.id);
             if (typeof prksMountWorkSourceEditor === 'function') prksMountWorkSourceEditor(focusedCtx, _cw.id);
             if (typeof prksMountWorkRoleEditor === 'function') {
-                prksMountWorkRoleEditor(focusedCtx, _cw.id, { editable: mode === 'people' });
+                prksMountWorkRoleEditor(focusedCtx, _cw.id);
             }
             if (typeof initWorkDetailRightPanelActions === 'function') {
                 initWorkDetailRightPanelActions(_cw, focusedCtx);
@@ -4904,7 +4894,7 @@ function prksMountWorkMetaEditor(ownerCtx, work) {
     if (panel && typeof prksBindAutosizeTextareas === 'function') prksBindAutosizeTextareas(panel);
     if (typeof prksMountWorkMetadataEditor === 'function') prksMountWorkMetadataEditor(ownerCtx, work.id, { editing: true });
     if (typeof prksMountWorkSourceEditor === 'function') prksMountWorkSourceEditor(ownerCtx, work.id, { editing: true });
-    if (typeof prksMountWorkRoleEditor === 'function') prksMountWorkRoleEditor(ownerCtx, work.id, { editable: true });
+    if (typeof prksMountWorkRoleEditor === 'function') prksMountWorkRoleEditor(ownerCtx, work.id);
 }
 
 function toggleWorkMetaEdit(isEditing) {
@@ -4927,10 +4917,10 @@ function prksAwaitPendingWorkMetadata() {
     return prksEnsurePendingWorkMetadata();
 }
 
-async function prksSetWorkDetailsMode(mode, focusTarget) {
+async function prksSetWorkDetailsMode(mode) {
     const ownerCtx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     const work = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('work') : null;
-    const next = ['view', 'metadata', 'people', 'tags'].includes(mode) ? mode : 'view';
+    const next = mode === 'metadata' ? mode : 'view';
     if (!ownerCtx || !ownerCtx.ui || !work || !prksOwnerTabIsFocused(ownerCtx)) return;
     prksCaptureWorkMetaDraft(ownerCtx);
     ownerCtx.ui.workDetailsMode = next;
@@ -4947,63 +4937,10 @@ async function prksSetWorkDetailsMode(mode, focusTarget) {
             }
             prksBeginWorkMetaSession(ownerCtx, work);
         }
-    } else if (next !== 'metadata') {
+    } else {
         prksEndWorkMetaSession(ownerCtx);
     }
     if (typeof updatePanelContent === 'function') updatePanelContent('details');
-    if (!focusTarget) return;
-    // Let the active panel mount its Vue controls before transferring focus.
-    requestAnimationFrame(() => {
-        const panel = document.getElementById('panel-content');
-        const wanted = () => !ownerCtx.destroyed && prksOwnerTabIsFocused(ownerCtx) &&
-            ownerCtx.ui.workDetailsMode === next && ownerCtx.getEntity('work')?.id === work.id;
-        const targetOf = () => focusTarget === 'status'
-            ? panel.querySelector('[data-prks-role="work-status-editor"] [aria-checked="true"]:enabled') ||
-                panel.querySelector('[data-prks-role="work-status-editor"]')
-            : focusTarget === 'tags' ? panel.querySelector('#work-tag-search')
-            : focusTarget === 'people' ? panel.querySelector('.work-link-person-btn')
-            : focusTarget === 'back-tags' ? panel.querySelector('[data-work-focus="tags"]')
-            : panel.querySelector('[data-work-focus="people"]');
-        if (!panel || !wanted()) return;
-        const active = document.activeElement;
-        if (active && active !== document.body && !panel.contains(active)) return;
-        const target = targetOf();
-        if (!target) return;
-        target.scrollIntoView({ block: 'nearest' });
-        if (!target.disabled) {
-            target.focus({ preventScroll: true });
-            return;
-        }
-
-        // People and tags need their revision before accepting input. Wait on
-        // their card, also when the panel is painted again in the meantime, and
-        // stop if the user tabs away or closes it.
-        let card = null;
-        const waitOnCard = control => {
-            card = control.closest('.doc-meta-card');
-            if (!card) return;
-            card.tabIndex = -1;
-            card.focus({ preventScroll: true });
-        };
-        waitOnCard(target);
-        if (!card) return;
-        const ready = new MutationObserver(() => {
-            const repainted = !card.isConnected && document.activeElement === document.body;
-            if (!wanted() || (document.activeElement !== card && !repainted)) {
-                ready.disconnect();
-                return;
-            }
-            const control = targetOf();
-            if (!control) return;
-            if (control.disabled) {
-                if (repainted) waitOnCard(control);
-                return;
-            }
-            ready.disconnect();
-            control.focus();
-        });
-        ready.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
-    });
 }
 window.prksSetWorkDetailsMode = prksSetWorkDetailsMode;
 
@@ -5116,14 +5053,10 @@ function prksWorkHasRoleLink(roles, personId, roleType) {
 }
 
 /** Linked persons on the work details panel, grouped by role (order follows DB order_index). */
-
-/** Linked persons on the work details panel, grouped by role (order follows DB order_index). */
-function buildWorkLinkedPersonsHtml(work, options = {}) {
-    const editable = !!options.editable;
+function buildWorkLinkedPersonsHtml(work) {
     if (!work.roles || work.roles.length === 0) {
         return `<p class="meta-row work-linked-persons__empty">${escapeHtml(prksI18n.t('panel.roles.none'))}</p>`;
     }
-    const wid = String(work.id || '').trim();
     const roleOrder = [];
     const groups = Object.create(null);
     for (const r of work.roles) {
@@ -5141,56 +5074,16 @@ function buildWorkLinkedPersonsHtml(work, options = {}) {
                     const display = prksRoleDisplayName(a) || 'Person';
                     const canonical = prksPersonCanonicalName(a) || display;
                     const safePersonId = encodeURIComponent(String(a.id || ''));
-                    const pid = String(a.id || '').trim();
-                    const oi =
-                        a.order_index != null && a.order_index !== ''
-                            ? String(a.order_index)
-                            : '0';
-                    const roleAttr = escapeHtml(rt);
                     const titleAttr =
                         display !== canonical
                             ? ` title="Profile: ${escapeHtml(canonical)}"`
                             : '';
-                    const controls = editable
-                        ? `<button type="button" class="work-linked-persons__edit-credit" aria-label="Edit name on this file" data-work-id="${escapeHtml(wid)}" data-person-id="${escapeHtml(pid)}" data-role-type="${roleAttr}" data-order-index="${escapeHtml(oi)}" data-display-name="${escapeHtml(display)}" data-canonical-name="${escapeHtml(canonical)}" data-prks-action="work-role-credit-edit">${typeof prksIcon === 'function' ? prksIcon('pencil', { size: 'sm' }) : '✎'}</button><button type="button" class="work-linked-persons__unlink" aria-label="Remove link from this file" data-work-id="${escapeHtml(wid)}" data-person-id="${escapeHtml(pid)}" data-role-type="${roleAttr}" data-order-index="${escapeHtml(oi)}" data-prks-action="work-role-unlink">×</button>`
-                        : '';
-                    return `<span class="work-linked-persons__chip tag"><a class="work-linked-persons__chip-link" href="#/people/${safePersonId}"${titleAttr}>${typeof prksIcon === 'function' ? prksIcon('user', { size: 'sm' }) : ''} ${escapeHtml(display)}</a>${controls}</span>`;
+                    return `<span class="work-linked-persons__chip tag"><a class="work-linked-persons__chip-link" href="#/people/${safePersonId}"${titleAttr}>${typeof prksIcon === 'function' ? prksIcon('user', { size: 'sm' }) : ''} ${escapeHtml(display)}</a></span>`;
                 })
                 .join(' ');
             return `<div class="work-linked-persons__role"><h4 class="work-linked-persons__role-title">${escapeHtml(rt)}</h4><div class="tag-cloud">${chips}</div></div>`;
         })
         .join('');
-}
-
-/**
- * Unlink a Person from this file, durably.
- *
- * No offline guard and no direct DELETE: the operation is written locally
- * first whether or not the server is reachable, and the same path runs online.
- * A semantic action that is durable offline and a direct API call online is
- * two mutation boundaries for one decision, and only one of them advances the
- * relationship revision other devices measure staleness against.
- */
-function prksWorkRoleUnlinkFileLabel(btn, workId, ownerCtx) {
-    const fromBtn = btn && (btn.getAttribute('data-work-title') || '').trim();
-    if (fromBtn) return fromBtn;
-    const work = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('work') : null;
-    if (work && String(work.id) === String(workId) && work.title) return String(work.title).trim();
-    const person = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('person') : null;
-    const rows = person && Array.isArray(person.works) ? person.works : [];
-    for (let i = 0; i < rows.length; i++) {
-        const row = rows[i];
-        if (row && String(row.id) === String(workId) && row.title) return String(row.title).trim();
-    }
-    return '';
-}
-
-function prksWorkRoleUnlinkMessage(fileLabel, roleType) {
-    const file = fileLabel || prksI18n.t('panel.roles.thisFile');
-    const role = roleType
-        ? (typeof prksRoleLabel === 'function' ? prksRoleLabel(roleType) : roleType)
-        : prksI18n.t('panel.roles.thisRole');
-    return prksI18n.t('panel.roles.unlinkMessage', { file, role });
 }
 
 /**
@@ -5213,64 +5106,91 @@ function prksWorkRoleUnlinkSessionStill(ctx, generation, routeName, personId, wo
         prksWorkRoleIntentStill(ctx, generation, workId, openedOnWorkId);
 }
 
-async function prksRemoveWorkRoleLink(btn) {
-    if (!btn) return;
-    const workId = (btn.getAttribute('data-work-id') || '').trim();
-    const personId = (btn.getAttribute('data-person-id') || '').trim();
-    const roleType = (btn.getAttribute('data-role-type') || '').trim();
-    if (!workId || !personId || !roleType) {
-        await prksAlertMessage(prksI18n.t('panel.roles.missing'), prksI18n.t('common.dialogTitle.error'));
-        return;
-    }
+/** The Person of a link that the open file shows, so that a link that comes back has a name before the server answers. */
+function prksShownRolePerson(work, workId, personId, roleType) {
+    if (!work || String(work.id) !== workId) return null;
+    const held = prksEffectiveWorkDetailRoles(work).roles
+        .find(row => String(row.person_id || row.id) === personId && row.role_type === roleType);
+    if (!held) return null;
+    return {
+        id: personId, first_name: held.first_name || '', last_name: held.last_name || '',
+        aliases: held.aliases || '', canonical_name: prksPersonCanonicalName(held) || '',
+        credit_name: String(held.credit_name || '').trim(),
+    };
+}
+
+/**
+ * Unlink a Person from this file, durably.
+ *
+ * No offline guard and no direct DELETE: the operation is written locally
+ * first whether or not the server is reachable, and the same path runs online.
+ * A semantic action that is durable offline and a direct API call online is
+ * two mutation boundaries for one decision, and only one of them advances the
+ * relationship revision other devices measure staleness against.
+ */
+async function prksRemoveWorkRoleLink({ workId, personId, roleType }) {
     const ownerCtx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     const generation = ownerCtx && ownerCtx.generation;
     const route = ownerCtx && (ownerCtx.lastResolvedRoute || ownerCtx.route);
     const routeName = route && route.name;
-    const entityType = routeName === 'person' ? 'person' : (routeName === 'work' ? 'work' : '');
-    const entityId = entityType === 'person' ? personId : workId;
-    const fileLabel = prksWorkRoleUnlinkFileLabel(btn, workId, ownerCtx);
-    const confirmed = await prksConfirmDestructive({
-        title: prksI18n.t('panel.roles.unlinkTitle'),
-        message: prksWorkRoleUnlinkMessage(fileLabel, roleType),
-        confirmLabel: prksI18n.t('common.action.remove'),
-    });
-    if (!confirmed) return;
-    if (
-        entityType &&
-        typeof prksTabContextOwnsEntityRoute === 'function' &&
-        !prksTabContextOwnsEntityRoute(ownerCtx, generation, entityType, entityId, routeName)
-    ) return;
-    const openedOnWorkId = entityType === 'work' ? workId : '';
-    if (!prksWorkRoleIntentStill(ownerCtx, generation, workId, openedOnWorkId)) return;
+    const person = prksShownRolePerson(ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('work') : null, workId, personId, roleType);
     const result = await prksSaveWorkPersonRoleDurably(
-        workId, personId, roleType, null, null, null,
+        workId, personId, roleType, null, person, null,
         function () {
             return prksWorkRoleUnlinkSessionStill(
                 ownerCtx, generation, routeName, personId, workId);
         });
-    if (result.code === 'stale') return;
-    if (result.code === 'unavailable') {
-        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.unavailable'),
-            prksI18n.t('createForms.roleLink.unavailableTitle'));
-    } else if (result.code === 'busy') {
-        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.busy'), prksI18n.t('createForms.roleLink.busyTitle'));
-    } else if (result.code === 'dependency-failed') {
-        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.dependencyFailed'), prksI18n.t('panel.roles.removeFailedTitle'));
-    } else if (result.code !== 'saved') {
-        await prksAlertMessage(prksI18n.t('panel.roles.removeFailed'), prksI18n.t('common.dialogTitle.error'));
-    }
+    await prksAlertWorkRoleFailure(result.code, 'panel.roles.unlinkFailedTitle', 'panel.roles.unlinkFailed');
 }
 
-/** A compact action shows only its icon; others keep a visible label. */
-function prksWorkSectionAction(mode, icon, label, focusTarget, compact) {
-    const name = escapeHtml(label);
-    const glyph = typeof prksIcon === 'function' ? prksIcon(icon, { size: 'nav' }) : '';
-    const size = compact ? 'prks-btn--compact' : 'prks-btn--sm';
-    const named = compact ? ` title="${name}" aria-label="${name}"` : '';
-    return `<button type="button" class="prks-btn prks-btn--secondary ${size}"
-        data-prks-action="work-details-mode" data-prks-action-arg="${escapeHtml(mode)}"
-        data-work-focus="${escapeHtml(focusTarget || '')}"${named}>
+/** Another role for the same Person on the same Work: the new link, then the old one goes. One Undo takes both back. */
+async function prksChangeWorkPersonRole({ workId, personId, roleType }, nextRole) {
+    const ownerCtx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    const generation = ownerCtx && ownerCtx.generation;
+    const work = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('work') : null;
+    const person = prksShownRolePerson(work, workId, personId, roleType);
+    if (!person || prksWorkHasRoleLink(prksEffectiveWorkDetailRoles(work).roles, personId, nextRole)) return;
+    const still = () => prksWorkRoleIntentStill(ownerCtx, generation, workId, workId);
+    const steps = [];
+    let result = await prksSaveWorkPersonRoleDurably(
+        workId, personId, nextRole, person.credit_name, person,
+        prksWorkCardSummaryForRoleIntent(work, workId), still, null, { steps, after: null });
+    if (result.code === 'saved') {
+        result = await prksSaveWorkPersonRoleDurably(
+            workId, personId, roleType, null, person, null, still, null,
+            { steps, after: steps[0].saved ? steps[0].saved.op_id : null });
+    }
+    if (steps.length) {
+        window.prksShowChange?.({
+            text: prksI18n.t(steps.length === 2 ? 'undo.change.personRole' : 'undo.change.personLinked'), steps,
+        });
+    }
+    await prksAlertWorkRoleFailure(result.code, 'common.dialogTitle.couldNotSave', 'panel.roles.changeFailed');
+}
+window.prksRemoveWorkRoleLink = prksRemoveWorkRoleLink;
+window.prksChangeWorkPersonRole = prksChangeWorkPersonRole;
+window.prksEditRoleCreditOnWork = prksEditRoleCreditOnWork;
+
+function prksWorkMetadataButtonHtml() {
+    const name = escapeHtml(prksI18n.t('work.panel.editMetadata'));
+    const glyph = typeof prksIcon === 'function' ? prksIcon('pencil', { size: 'nav' }) : '';
+    return `<button type="button" class="prks-btn prks-btn--secondary prks-btn--compact"
+        data-prks-action="work-details-mode" data-prks-action-arg="metadata" title="${name}" aria-label="${name}">
         ${glyph}<span class="prks-btn__label">${name}</span></button>`;
+}
+
+/** The tag field of the Tags card, open or closed. */
+function prksToggleWorkTagPicker() {
+    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+    const panel = document.getElementById('panel-content');
+    const picker = panel && panel.querySelector('[data-prks-role="work-tag-picker"]');
+    if (!work || !picker || !prksRightPanelOwnedBy(ctx)) return;
+    const open = !ctx.ui.workTagPicker;
+    ctx.ui.workTagPicker = open;
+    picker.hidden = !open;
+    panel.querySelector('[data-prks-action="work-tag-picker"]').setAttribute('aria-expanded', String(open));
+    initWorkTagCombobox(work.id, ctx, open);
 }
 
 /** The same markup as `PrksStatusBadge.vue`. */
@@ -5283,6 +5203,7 @@ function prksStatusBadgeHtml(status) {
 }
 
 function prksWorkPanelViewShellHtml(work, parts) {
+    const icon = name => (typeof prksIcon === 'function' ? prksIcon(name, { size: 'sm' }) : '');
     const yearRow = parts && work.year
         ? `<p class="meta-row"><strong>${escapeHtml(prksI18n.t('work.panel.year'))}</strong> ${escapeHtml(work.year)}</p>`
         : '';
@@ -5303,7 +5224,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
         <div class="doc-meta-card">
             <div class="card-heading-row">
                 <h3>${escapeHtml(prksI18n.t('work.panel.titleHeading'))}</h3>
-                ${prksWorkSectionAction('metadata', 'pencil', prksI18n.t('work.panel.editMetadata'), '', true)}
+                ${prksWorkMetadataButtonHtml()}
             </div>
             <div data-prks-role="work-panel-identity">
                 <p class="card-title">${escapeHtml(work.title)}</p>
@@ -5330,9 +5251,9 @@ function prksWorkPanelViewShellHtml(work, parts) {
         <div class="doc-meta-card">
             <div class="card-heading-row card-heading-row--wrap">
                 <h3>${escapeHtml(prksI18n.t('work.panel.linkedPersons'))}</h3>
-                ${prksWorkSectionAction('people', 'users', prksI18n.t('work.panel.manageRelationships'), 'people')}
+                <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm work-link-person-btn" disabled data-prks-edit data-prks-action="open-modal" data-prks-action-arg="role-modal" title="${escapeHtml(prksI18n.t('work.panel.linkPersonTitle'))}">${icon('plus')} ${escapeHtml(prksI18n.t('work.panel.linkPerson'))}</button>
             </div>
-            <div class="work-linked-persons-by-role" data-prks-role="work-people-read">${buildWorkLinkedPersonsHtml(typeof prksEffectiveWorkDetailRoles === 'function' ? prksEffectiveWorkDetailRoles(work) : work, { editable: false })}</div>
+            <div class="work-linked-persons-by-role" data-prks-role="work-people-read">${buildWorkLinkedPersonsHtml(typeof prksEffectiveWorkDetailRoles === 'function' ? prksEffectiveWorkDetailRoles(work) : work)}</div>
             <div class="meta-row" data-prks-role="work-people-sync" aria-live="polite"></div>
         </div>
         <div data-prks-role="work-panel-mentions"></div>
@@ -5340,8 +5261,22 @@ function prksWorkPanelViewShellHtml(work, parts) {
         <div data-prks-role="work-panel-passages"></div>
         <div data-prks-role="work-panel-projects"></div>
         <div class="doc-meta-card">
-            <div class="card-heading-row card-heading-row--wrap"><h3>${escapeHtml(prksI18n.t('work.panel.tags'))}</h3>${prksWorkSectionAction('tags', 'tag', prksI18n.t('work.panel.manageTags'), 'tags')}</div>
-            <div id="work-tags-list" class="tag-cloud work-tags-list" data-prks-role="work-tags-read">${renderWorkTagsChips(work, { editable: false })}</div>
+            <div class="card-heading-row card-heading-row--wrap">
+                <h3>${escapeHtml(prksI18n.t('work.panel.tags'))}</h3>
+                <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-edit data-prks-action="work-tag-picker" aria-expanded="${parts.tagPicker}" aria-controls="work-tag-picker" title="${escapeHtml(prksI18n.t('work.panel.addTagTitle'))}">${icon('plus')} ${escapeHtml(prksI18n.t('work.panel.addTag'))}</button>
+            </div>
+            <div id="work-tags-list" class="tag-cloud work-tags-list" data-prks-role="work-tags-read">${renderWorkTagsChips(work)}</div>
+            <div class="meta-row" data-work-tag-sync aria-live="polite"></div>
+            <div id="work-tag-picker" data-prks-role="work-tag-picker"${parts.tagPicker ? '' : ' hidden'}>
+                <div class="tag-add-shell combobox-container prks-panel-tag-picker">
+                    <div class="tag-add-shell__field">
+                        ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : '<span class="tag-add-shell__icon"></span>'}
+                        <input type="text" id="work-tag-search" disabled class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('work.panel.tagSearch'))}" maxlength="120" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('work.panel.tagSearchLabel'))}">
+                        <button type="button" class="tag-add-shell__clear" aria-label="${escapeHtml(prksI18n.t('common.clearSearch'))}" title="${escapeHtml(prksI18n.t('common.clearSearch'))}">&times;</button>
+                    </div>
+                    <div id="work-tag-search-results" class="combobox-results combobox-results--tag-panel hidden"></div>
+                </div>
+            </div>
         </div>
         <details class="doc-meta-card work-details-advanced">
             <summary>${escapeHtml(prksI18n.t('work.panel.more'))}</summary>
@@ -5374,24 +5309,12 @@ function prksWorkStateSummaryHtml(work) {
                 ? { text: folderTitle, href: '#/folders/' + encodeURIComponent(String(folderId)) }
                 : folderTitle || null,
             Array.isArray(roles) ? prksI18n.t('work.panel.peopleCount', { count: roles.length }) : null,
-            Array.isArray(work.tags) ? { text: prksWorkTagCountText(work.tags), name: 'tags' } : null,
+            Array.isArray(work.tags) ? prksI18n.t('work.panel.tagCount', { count: work.tags.length }) : null,
         ],
     });
 }
 
-function prksWorkTagCountText(tags) {
-    return prksI18n.t('work.panel.tagCount', { count: tags.length });
-}
-
-/** The tag editor changes the tags; the rest of the line stays as painted. */
-function prksRepaintWorkTagCount(panel, tags) {
-    const count = panel.querySelector('[data-prks-summary-part="tags"]');
-    if (count) count.textContent = prksWorkTagCountText(tags);
-}
-
-function renderWorkMetaTab(work, mode = 'view') {
-    const managingPeople = mode === 'people';
-    const managingTags = mode === 'tags';
+function renderWorkMetaTab(work, ownerCtx) {
     /* The synchronized rows below are repainted from the overlay by the
      * metadata editor module, but the Original URL row is rendered HERE, from
      * this Work -- and `source_url` is a synchronized field. Rendering it from
@@ -5400,8 +5323,6 @@ function renderWorkMetaTab(work, mode = 'view') {
      * same answer. */
     if (typeof prksEffectiveWorkSync === 'function') work = prksEffectiveWorkSync(work);
 
-    const renderRow = (label, val) =>
-        val ? `<p class="meta-row"><strong>${escapeHtml(label)}:</strong> ${escapeHtml(val)}</p>` : '';
     const showPublishedDate = !(work.year && String(work.year).trim());
     const inferredKindView = typeof prksInferWorkSourceKind === 'function' ? prksInferWorkSourceKind(work) : '';
     const originalUrlPdf = inferredKindView === 'pdf' ? String(work.source_url || '').trim() : '';
@@ -5422,81 +5343,14 @@ function renderWorkMetaTab(work, mode = 'view') {
         work.abstract ||
         originalUrlPdf;
 
-    if (!managingPeople && !managingTags) {
-        return prksWorkPanelViewShellHtml(work, {
-            stateSummaryHtml: prksWorkStateSummaryHtml(work),
-            statusText,
-            showPublishedDate,
-            originalUrlPdf,
-            hasMetadata,
-        });
-    }
-
-    return `
-        ${prksWorkStateSummaryHtml(work)}
-        <div class="doc-meta-card">
-            <div class="card-heading-row">
-                <h3>${escapeHtml(prksI18n.t('work.panel.titleHeading'))}</h3>
-                ${prksWorkSectionAction('metadata', 'pencil', prksI18n.t('work.panel.editMetadata'), '', true)}
-            </div>
-            <p class="card-title">${escapeHtml(work.title)}</p>
-            <div class="card-heading-row card-heading-row--wrap">
-                <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.status'))}</span>
-                <button type="button" class="prks-btn prks-btn--ghost prks-btn--sm work-status-shortcut" data-prks-action="work-details-mode" data-prks-action-arg="metadata" data-work-focus="status" title="${escapeHtml(prksI18n.t('work.panel.editStatus'))}">
-                    <span class="prks-sr-only">${escapeHtml(prksI18n.t('work.panel.editStatus'))}</span>
-                    ${prksStatusBadgeHtml(statusText)}
-                </button>
-            </div>
-            <div class="card-heading-row card-heading-row--wrap">
-                <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.docType'))}</span>
-                ${typeof prksDocTypeHtml === 'function' ? prksDocTypeHtml(work.doc_type) : ''}
-            </div>
-        </div>
-        <details class="doc-meta-card work-details-metadata">
-            <summary><span>${escapeHtml(prksI18n.t('work.panel.metadata'))}</span><span class="meta-row">${escapeHtml(prksI18n.t('work.panel.bibliographic'))}</span></summary>
-            <div class="work-details-metadata__body">
-            ${renderRow(prksI18n.t('work.panel.yearLabel'), work.year)}
-            ${showPublishedDate ? renderRow(prksI18n.t('work.panel.publishedLabel'), typeof prksFormatPublishedForDisplay === 'function' ? prksFormatPublishedForDisplay(work.published_date) : work.published_date) : ''}
-            <div id="work-bib-rows" data-prks-role="work-bib-rows">${prksWorkBibRowsHtml(work)}</div>
-            ${
-                originalUrlPdf
-                    ? prksExternalUrlRowHtml(prksI18n.t('work.panel.sourceUrl'), originalUrlPdf)
-                    : ''
-            }
-            ${renderRow(prksI18n.t('work.panel.abstractLabel'), work.abstract)}
-            ${!hasMetadata ? `<p class="meta-row meta-row--muted-italic" data-prks-role="work-meta-empty">${escapeHtml(prksI18n.t('work.panel.noMetadata'))}</p>` : ''}
-            <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm copy-bibtex-btn" aria-live="polite">${typeof prksIcon === 'function' ? prksIcon('copy', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.copyBibtex'))}</button>
-            </div>
-        </details>
-        <div class="doc-meta-card">
-            <div class="card-heading-row card-heading-row--wrap">
-                <h3>${escapeHtml(prksI18n.t('work.panel.linkedPersons'))}</h3>
-                ${managingPeople ? prksWorkSectionAction('view', 'check', prksI18n.t('work.panel.done'), 'back-people') : prksWorkSectionAction('people', 'users', prksI18n.t('work.panel.manageRelationships'), 'people')}
-            </div>
-            ${managingPeople ? `<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm work-link-person-btn" disabled data-prks-action="open-modal" data-prks-action-arg="role-modal" title="${escapeHtml(prksI18n.t('work.panel.linkPersonTitle'))}">${escapeHtml(prksI18n.t('work.panel.linkPerson'))}</button>` : ''}
-            <div class="work-linked-persons-by-role">${buildWorkLinkedPersonsHtml(typeof prksEffectiveWorkDetailRoles === 'function' ? prksEffectiveWorkDetailRoles(work) : work, { editable: managingPeople })}</div>
-            <div class="meta-row" data-prks-role="work-people-sync" aria-live="polite"></div>
-        </div>
-        <div class="doc-meta-card">
-            <div class="card-heading-row card-heading-row--wrap"><h3>${escapeHtml(prksI18n.t('work.panel.tags'))}</h3>${managingTags ? prksWorkSectionAction('view', 'check', prksI18n.t('work.panel.done'), 'back-tags') : prksWorkSectionAction('tags', 'tag', prksI18n.t('work.panel.manageTags'), 'tags')}</div>
-            <div id="work-tags-list" class="tag-cloud work-tags-list">${renderWorkTagsChips(work, { editable: managingTags })}</div>
-            ${managingTags ? `<p class="tag-add-field__caption">${escapeHtml(prksI18n.t('common.addTag'))}</p>
-            <div class="tag-add-shell combobox-container prks-panel-tag-picker">
-                <div class="tag-add-shell__field">
-                    ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : '<span class="tag-add-shell__icon"></span>'}
-                    <input type="text" id="work-tag-search" disabled class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('work.panel.tagSearch'))}" maxlength="120" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('work.panel.tagSearchLabel'))}">
-                    <button type="button" class="tag-add-shell__clear" aria-label="${escapeHtml(prksI18n.t('common.clearSearch'))}" title="${escapeHtml(prksI18n.t('common.clearSearch'))}">&times;</button>
-                </div>
-                <div id="work-tag-search-results" class="combobox-results combobox-results--tag-panel hidden"></div>
-            </div>` : ''}
-        </div>
-        <details class="doc-meta-card work-details-advanced">
-            <summary>${escapeHtml(prksI18n.t('work.panel.more'))}</summary>
-            ${prksPdfDownloadButtonHtml(work)}
-            <button type="button" class="prks-btn prks-btn--secondary merge-work-btn" title="${escapeHtml(prksI18n.t('work.panel.mergeTitle'))}">${escapeHtml(prksI18n.t('work.panel.merge'))}</button>
-            <button type="button" class="prks-btn prks-btn--quiet-danger delete-work-btn" title="${escapeHtml(prksI18n.t('work.panel.deleteTitle'))}">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.delete'))}</button>
-        </details>
-    `;
+    return prksWorkPanelViewShellHtml(work, {
+        stateSummaryHtml: prksWorkStateSummaryHtml(work),
+        statusText,
+        showPublishedDate,
+        originalUrlPdf,
+        hasMetadata,
+        tagPicker: !!(ownerCtx && ownerCtx.ui && ownerCtx.ui.workTagPicker),
+    });
 }
 
 function renderFolderDetailsPanel(folder) {
@@ -5783,8 +5637,7 @@ function prksBindSegmentedHidden(hiddenOrId) {
     });
 }
 
-function renderWorkTagsChips(work, options = {}) {
-    const editable = !!options.editable;
+function renderWorkTagsChips(work) {
     const tags = work.tags || [];
     if (tags.length === 0) {
         return `<span class="work-tags-empty">${escapeHtml(prksI18n.t('common.noTags'))}</span>`;
@@ -5794,7 +5647,6 @@ function renderWorkTagsChips(work, options = {}) {
             (t) =>
                 `<span class="tag work-tag-chip work-tag-chip--colored ${prksCssVarClass('--tag-accent', prksSafeTagColorCss(t.color))}">` +
                 `<a href="#/search?tag=${encodeURIComponent(t.name)}" class="work-tag-chip__link">${escapeHtml(t.name)}</a>` +
-                (editable ? `<button type="button" class="work-tag-remove" title="Remove tag" aria-label="Remove" data-work-id="${escapeHtml(work.id)}" data-tag-id="${escapeHtml(t.id)}">×</button>` : '') +
                 `</span>`
         )
         .join('');
@@ -6222,11 +6074,11 @@ async function prksSubmitNewTag(entityType, entityId, name, ownerCtx, triggerInp
     }
 }
 
-function initWorkTagCombobox(workId, ownerCtx) {
+function initWorkTagCombobox(workId, ownerCtx, focusPicker) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const _cw = ctx && ctx.getEntity ? ctx.getEntity('work') : (typeof prksFocusedEntity === 'function' ? prksFocusedEntity('work') : null);
     if (!_cw || _cw.id !== workId) return;
-    if (typeof prksMountWorkTags === 'function') prksMountWorkTags(ctx, workId);
+    if (typeof prksMountWorkTags === 'function') prksMountWorkTags(ctx, workId, focusPicker);
 }
 
 function initFolderTagCombobox(folderId) {
@@ -6660,12 +6512,13 @@ async function mountFolderLibraryAttachControls(folder) {
     picker.addEventListener('focusout', picker.__prksFocusOut);
 }
 
-async function prksRemoveWorkTag(workId, tagId, btn) {
+/** Takes the tag off the file that the Details panel shows. */
+async function prksRemoveWorkTag(tagId) {
     const panel = document.getElementById('panel-content');
     const ownerCtx = panel && typeof prksGetTabContext === 'function' ? prksGetTabContext(panel.dataset.prksOwnerTabId) : null;
-    try { await prksWorkTagEdit(ownerCtx, tagId, false); }
-    finally { if (btn && typeof prksSetButtonBusy === 'function') prksSetButtonBusy(btn, false); }
+    await prksWorkTagEdit(ownerCtx, tagId, false);
 }
+window.prksRemoveWorkTag = prksRemoveWorkTag;
 
 /* The synchronized bibliographic rows, rendered from whatever Work object is
  * handed in -- the cached one for the first paint, the effective one (cached +
@@ -7000,10 +6853,6 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
                     void prksRemoveFolderTag(folderId, tagId, btn);
                 }
                 return;
-            }
-            const workId = btn.getAttribute('data-work-id');
-            if (workId != null && workId !== '') {
-                void prksRemoveWorkTag(workId, tagId, btn);
             }
         },
         true

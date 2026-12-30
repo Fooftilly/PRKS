@@ -57,13 +57,14 @@
         const panel = document.getElementById('panel-content');
         const list = panel.querySelector('#work-tags-list');
         if (!list) return;
-        const editable = ctx.ui.workDetailsMode === 'tags';
+        const editable = ctx.ui.workTagPicker;
         let useLegacyTags = true;
-        if (!editable && owns(ctx, state) && typeof root.prksRefreshOwnedWorkPanelTags === 'function') {
+        if (typeof root.prksRefreshOwnedWorkPanelTags === 'function') {
             const rows = (effectiveTags || []).map(tag => ({
                 id: tag && tag.id != null ? String(tag.id) : '',
                 name: tag && tag.name != null ? String(tag.name) : '',
                 color: tag && tag.color != null ? String(tag.color) : '',
+                waiting: !!tag && blocked(state, tag.id),
             }));
             const refreshed = root.prksRefreshOwnedWorkPanelTags(ctx, work, rows);
             useLegacyTags = refreshed == null;
@@ -74,20 +75,11 @@
         // produces exactly what the panel was rendered with.
         // A null refresh means the Vue bridge is unavailable. false from an
         // already-mounted bridge must not overwrite a Vue-owned target.
-        const chips = root.renderWorkTagsChips(effective, { editable });
+        const chips = root.renderWorkTagsChips(effective);
         if (list.innerHTML !== chips) list.innerHTML = chips;
-        if (editable) root.prksRepaintWorkTagCount?.(panel, effectiveTags || []);
         }
-        list.querySelectorAll('[data-tag-id]').forEach(button => {
-            button.disabled = !state.options || blocked(state, button.dataset.tagId);
-            if (button.disabled) button.title = state.options ? root.prksI18n.t('sync.tagEditor.waitingRetry') : missingText(state);
-        });
-        let status = panel.querySelector('[data-work-tag-sync]');
-        if (!status) {
-            status = document.createElement('div'); status.dataset.workTagSync = '';
-            status.className = 'meta-row'; status.setAttribute('aria-live', 'polite');
-            list.after(status);
-        }
+        const status = panel.querySelector('[data-work-tag-sync]');
+        if (!status) return;
         status.textContent = state.error || (editable && !state.options ? missingText(state) : statusText(state.operations));
         for (const op of state.operations.filter(o => o.status === 'conflict')) {
             const result = op.server_result || {};
@@ -154,6 +146,11 @@
             const known = !input.disabled || (state.loading && !state.loading.shown);
             input.placeholder = root.prksI18n.t(known ? 'sync.tagEditor.search'
                 : (state.loading ? 'sync.tagEditor.loading' : 'sync.tagEditor.tagsUnavailable'));
+            if (state.focusPicker && !input.disabled) {
+                state.focusPicker = false;
+                const active = document.activeElement;
+                if (!active || active === document.body || active.closest('[data-prks-action="work-tag-picker"]')) input.focus();
+            }
         }
     }
     /* `op` is the acknowledged operation when there is one: its creation time
@@ -358,7 +355,8 @@
             }),
         };
     }
-    function mount(ctx, workId) {
+    /** `focusPicker`: the user opened the tag field, which takes the focus when it can be used. */
+    function mount(ctx, workId, focusPicker) {
         if (!ctx || !root.prksSync) return;
         let state = ctx.getResource('workTagEditor');
         if (!state || state.workId !== workId || state.generation !== ctx.generation) {
@@ -396,8 +394,9 @@
             });
             state = next;
         }
+        state.focusPicker = !!ctx.ui.workTagPicker && !!(focusPicker || state.focusPicker);
         void paint(ctx, state).catch(() => {});
-        if (ctx.ui.workDetailsMode === 'tags') {
+        if (ctx.ui.workTagPicker && ctx.ui.workDetailsMode === 'view') {
             bindPicker(ctx, state);
             state.preparing = prepare(ctx, state);
         } else {
@@ -546,6 +545,8 @@
         let queued = false;
         try {
             if (state.preparing) await state.preparing;
+            if (!state.options) await (state.preparing = prepare(ctx, state));
+            if (!live(ctx, state)) return;
             if (!state.options) throw new Error();
             if (present && !knownTag &&
                 state.catalogGeneration !== root.prksOfflineDomainGeneration('tags')) {
@@ -628,7 +629,7 @@
             if (!live(ctx, state)) return queued;
             state.error = queued
                 ? root.prksI18n.t('sync.tagEditor.refreshFailed')
-                : root.prksI18n.t('sync.tagEditor.saveFailed');
+                : !state.options ? missingText(state) : root.prksI18n.t('sync.tagEditor.saveFailed');
             await paint(ctx, state);
             return queued;
         }
