@@ -1,6 +1,7 @@
 """Where each member stopped in a file (#730): ``prks.reading_places``.
 
 The place is the page of a PDF, or the second of a recording (#2370), from 1.
+The place in a source of pictures (#2371) is kept with its first page.
 
 A place belongs to one member and one Asset, and it is not Library content:
 a save needs ``KEEP_OWN_STATE``, which every role holds, and every statement
@@ -29,7 +30,7 @@ _READ_SQL: LiteralString = (
     " WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND user_id = %(user_id)s"
 )
 _HOLD_FILE_SQL: LiteralString = """
-SELECT 1 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind IN ('managed_file', 'media_file')
+SELECT 1 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind IN ('managed_file', 'media_file', 'picture_file')
    FOR KEY SHARE
 """
 _SAVE_SQL: LiteralString = """
@@ -51,7 +52,7 @@ class OtherReader(Exception):
 
 
 class NoSuchPdf(LookupError):
-    """The Library has no such PDF or recording."""
+    """The Library has no such file."""
 
 
 def place_of(scope: LibraryScope, asset_id: str) -> Optional[dict[str, Any]]:

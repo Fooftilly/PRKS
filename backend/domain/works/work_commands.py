@@ -90,7 +90,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     from backend.domain.organization import links
     from backend.domain.research import reindex
     from backend.domain.search import text as search_text
-    from backend.domain.works import lifecycle, metadata, notes, reading_places, recordings, transcripts, wiki_links
+    from backend.domain.works import lifecycle, metadata, notes, pictures, reading_places, recordings, transcripts, wiki_links
 
     merged_from: list[str] = []
 
@@ -114,6 +114,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
         found["recording"] = recordings.of_work(scope, found)
         if found["recording"] is not None:
             found["recording"]["transcripts"] = transcripts.names_of(scope, found["primary_asset_id"])
+        found["pictures"] = pictures.of_work(scope, found)
         refs = reindex.research_refs(scope, shown) or {"concepts": [], "arguments": [], "pending": False}
         return (found, links.tags_of(scope, links.WORK, shown), html_content,
                 annotation_store.work_annotations(scope, shown), refs,
@@ -127,6 +128,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     work["pdf_without_text"] = core["pdf_without_text"]
     work["reading_place"] = core["reading_place"]
     work["recording"] = core["recording"]
+    work["pictures"] = core["pictures"]
     work["field_revisions"] = field_revisions
     work.update(note_revisions)
     work["tags"] = tags
@@ -310,8 +312,8 @@ def citations(db: Database, ctx: RequestContext, data: Any) -> dict:
 
 
 def asset_file(db: Database, ctx: RequestContext, asset_id: str,
-               version: Optional[str] = None) -> Optional[tuple[str, Optional[str]]]:
-    """The storage key name and ``media_format`` (None: a PDF) of the acting Library's stored Asset ``asset_id``.
+               version: Optional[str] = None) -> Optional[tuple[str, Optional[str], str]]:
+    """The storage key name, the ``media_format`` (None: a PDF) and the original name (of a picture, else "") of the acting Library's stored Asset ``asset_id``.
 
     One data root serves every Library, so the content route serves bytes
     only through an Asset of the acting Library: an id from another Library,
@@ -319,15 +321,16 @@ def asset_file(db: Database, ctx: RequestContext, asset_id: str,
     ``version`` (a content URL's ``v``) that no longer names the Asset's bytes.
     """
 
-    def read(scope: LibraryScope) -> Optional[tuple[str, Optional[str]]]:
+    def read(scope: LibraryScope) -> Optional[tuple[str, Optional[str], str]]:
         row = scope.execute(
-            "SELECT storage_locator, content_sha256, media_format FROM prks.assets WHERE library_id = %(library_id)s"
-            " AND id = %(asset_id)s AND storage_locator IS NOT NULL",
+            "SELECT a.storage_locator, a.content_sha256, a.media_format, p.name FROM prks.assets a"
+            " LEFT JOIN prks.picture_pages p ON p.library_id = a.library_id AND p.asset_id = a.id"
+            " WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.storage_locator IS NOT NULL",
             {"asset_id": asset_id},
         ).fetchone()
         if row is None or not is_current_version(version, row["content_sha256"]):
             return None
-        return str(row["storage_locator"]), row["media_format"]
+        return str(row["storage_locator"]), row["media_format"], str(row["name"] or "")
 
     return library_query(db, ctx, read)
 

@@ -14204,12 +14204,13 @@ textarea,
     flex: 0 1 auto;
 }
 
-/* A book or a list of recordings has no shape of its own. */
-.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .work-pdf-pane.work-video-pane:has(.prks-work-video-frame--fill) {
+/* A book, a list of recordings or the pages of a source of pictures have no shape of their own. */
+.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .work-pdf-pane.work-video-pane:has(.prks-work-video-frame--fill),
+.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .work-pdf-pane.work-pictures {
     flex: 1 0 50%;
 }
 
-.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed):has(.work-video-pane) .work-notes-pane:not([data-notes-keyboard]) {
+.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed):has(.work-video-pane, .work-pictures) .work-notes-pane:not([data-notes-keyboard]) {
     position: relative;
     flex: 1 1 160px;
     height: auto;

@@ -11,6 +11,7 @@ import { useConnected } from '../../components/use-connected'
 import { t } from '../../i18n'
 import { startNewFileWithFiles } from '../add-by-identifier/start'
 import { sendToProcessing } from '../add-source/to-processing'
+import { picturesOf } from '../pictures/add'
 import { readOnly } from '../library-role/role'
 import { dropTarget, draggedFiles, type DraggedFiles, type DropTarget } from './target'
 
@@ -49,14 +50,15 @@ function onDragOver(event: DragEvent): void {
   shown.value = { target, files: draggedFiles(transfer) }
 }
 
-function onDrop(event: DragEvent): void {
+async function onDrop(event: DragEvent): Promise<void> {
   shown.value = null
   if (!holdsFiles(event) || event.defaultPrevented) return
   event.preventDefault()
   const target = targetOf(event)
   const files = [...event.dataTransfer?.files ?? []]
   if (!target || !files.length || !connected.value) return
-  if (files.length > 1 || target.queue) return void sendToProcessing(files, target.folderId)
+  // Several pictures are the pages of one source.
+  if (target.queue || (files.length > 1 && (await picturesOf(files)).others.length)) return void sendToProcessing(files, target.folderId)
   startNewFileWithFiles(files, target.folderId)
   window.openModal?.('work-modal')
 }
@@ -71,16 +73,17 @@ const place = computed(() => Object.fromEntries(
   Object.entries(shown.value?.target.box ?? {}).map(([side, value]) => [side, `${value}px`]),
 ))
 const heading = computed(() => {
-  const { count = 0, pdf = false } = shown.value?.files ?? {}
+  const { count = 0, pdf = false, pictures = false } = shown.value?.files ?? {}
   if (!connected.value) return t('addSource.drag.offline')
   if (!count) return t('addSource.drag.any')
+  if (pictures && count > 1 && !shown.value?.target.queue) return t('addSource.drag.pictures', { count })
   return pdf ? t('addSource.drag.pdf', { count }) : t('addSource.drag.file', { count })
 })
 const hint = computed(() => {
   if (!shown.value) return ''
   if (!connected.value) return t('addSource.drag.offlineHint')
-  const { target: { folder, queue }, files: { count } } = shown.value
-  if (count === 1 && !queue) return folder ? t('addSource.drag.formFolder', { folder }) : t('addSource.drag.form')
+  const { target: { folder, queue }, files: { count, pictures } } = shown.value
+  if ((count === 1 || pictures) && !queue) return folder ? t('addSource.drag.formFolder', { folder }) : t('addSource.drag.form')
   if (!count && !queue) return ''
   return folder ? t('addSource.drag.queueFolder', { folder }) : t('addSource.drag.queue')
 })

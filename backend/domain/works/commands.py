@@ -33,12 +33,12 @@ from backend.domain.works import note_rules
 from backend.domain.works import source_rules
 from backend.domain.annotations import store as annotation_store
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.objects import lifecycle
+from backend.domain.objects import lifecycle, media_files
 from backend.domain.organization import folders, playlists
 from backend.domain.people import roles
 from backend.domain.search import refresh as search_refresh
 from backend.domain.search import text as search_text
-from backend.domain.works import metadata, revisions
+from backend.domain.works import metadata, pictures, revisions
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey
 
 _INSERT_WORK: LiteralString = """
@@ -90,6 +90,8 @@ class ManagedFile:
     ingest_sha256: Optional[str] = None
     # None: a PDF. Else a format of ``objects.media_files``.
     media_format: Optional[str] = None
+    # The name of a picture where it came from.
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -223,7 +225,7 @@ def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: New
         # Per-object locks in key order, as every multi-key writer takes them.
         for obj in sorted(stored, key=lambda found: str(found.key)):
             lifecycle.adopt(scope, objects, obj)
-        values.update(kind="managed_file" if source.media_format is None else "media_file",
+        values.update(kind="managed_file" if source.media_format is None else media_files.kind_of(source.media_format),
                       media_format=source.media_format, storage_locator=source.storage_locator,
                       source_locator=source.source.key.name if source.source is not None else None,
                       provider=None, provider_id=None, url=None, byte_size=source.byte_size,
@@ -234,8 +236,12 @@ def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: New
                       provider=source.provider, provider_id=source.provider_id, url=source.url,
                       byte_size=None, sha256=None, ingest_sha256=None, origin=None)
     scope.execute(_INSERT_ASSET, values)
-    if isinstance(source, ManagedFile) and source.media_format is None:
+    if not isinstance(source, ManagedFile):
+        return
+    if source.media_format is None:
         search_text.content_changed(scope, str(ids["asset_id"]), source.sha256)
+    elif source.media_format in media_files.PICTURES:
+        pictures.add_page(scope, str(ids["manifestation_id"]), str(ids["asset_id"]), source.name)
 
 
 # -- the first file --------------------------------------------------------------
@@ -258,7 +264,9 @@ def refuse_file(row: Optional[dict[str, Any]]) -> Optional[str]:
 
 def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile,
              objects: StorageBackend) -> Optional[str]:
-    """Give a Work without a file or stream its PDF or sound file; a refusal code when it changed nothing.
+    """Give a Work without a file or stream its file; a refusal code when it changed nothing.
+
+    A picture also becomes the last page of a Work that is made of pictures.
 
     ``WORK_NOT_FOUND`` when the Work is gone, ``WORK_HAS_FILE`` when it has a
     source already: a file that another session added is never replaced here.
@@ -267,11 +275,16 @@ def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile
     """
     row = metadata.target(scope, work_id, for_update=True)
     refused = refuse_file(row)
-    if row is None or refused is not None:
+    another_page = (row is not None and row["asset_kind"] == media_files.PICTURE_KIND
+                    and file.media_format in media_files.PICTURES)
+    if row is None or (refused is not None and not another_page):
         return refused
     ids: dict[str, Optional[str]] = {"work_id": work_id, "manifestation_id": str(row["manifestation_id"]),
                                      "asset_id": asset_id}
     _insert_asset(scope, ids, NewAsset(source=file), objects)
+    if another_page:
+        revisions.touch_works(scope, [work_id])
+        return None
     scope.execute(_SET_PRIMARY_ASSET, ids)
     key = source_rules.scope_key(work_id)
     revisions.lock(scope, source_rules.SCOPE_TYPE, key)

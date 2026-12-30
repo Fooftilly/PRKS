@@ -73,6 +73,7 @@ SELECT GREATEST(
          (SELECT max(updated_at) FROM prks.asset_page_labels WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.time_marks WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.transcripts WHERE library_id = %(library_id)s),
+         (SELECT max(updated_at) FROM prks.picture_pages WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.research_projects WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.research_questions WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.passages WHERE library_id = %(library_id)s),

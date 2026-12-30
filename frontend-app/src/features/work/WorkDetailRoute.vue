@@ -33,6 +33,7 @@ defineProps<{
     :has-file="surface.hasFile"
     :video="surface.video"
     :sound="surface.sound"
+    :pictures="surface.pictures"
     :dated="surface.dated"
     :permission="surface.permission"
     :paper="surface.paper"

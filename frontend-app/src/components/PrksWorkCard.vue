@@ -14,6 +14,7 @@ import {
   workCardCreditText,
   workCardEmptyThumbTitle,
   workCardFileSizeLabel,
+  workCardHasCover,
   workCardHasPdf,
   workCardHref,
   workCardId,
@@ -55,7 +56,7 @@ const facts = computed(() => [
 ].filter(Boolean).map((part) => `${id}-${part}`).join(' ') || undefined)
 const fileSizeLabel = computed(() => workCardFileSizeLabel(props.work))
 const isVideoKind = computed(() => workCardIsVideoKind(props.work))
-const hasFile = computed(() => isVideoKind.value || workCardHasPdf(props.work))
+const hasFile = computed(() => isVideoKind.value || workCardHasCover(props.work))
 const isSound = computed(() => workCardSourceKind(props.work) === 'audio')
 const thumbKindClass = computed(() => (isVideoKind.value ? 'work-card__thumb--video' : 'work-card__thumb--pdf'))
 const thumbSrc = computed(() => workCardThumbUrl(props.work, options.value))
@@ -83,7 +84,7 @@ function preview(returnFocus: HTMLElement): boolean {
     title: title.value,
     href: href.value,
     src: thumbSrc.value,
-    page: thumbPage.value,
+    page: workCardHasPdf(props.work) ? thumbPage.value : '',
     card: card.value,
     tabId: card.value.closest<HTMLElement>('.prks-tile')?.dataset.prksTabId,
   }, returnFocus)

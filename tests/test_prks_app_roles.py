@@ -187,6 +187,7 @@ class SourceCheckoutTests(unittest.TestCase):
             "backend/domain/identity/admin.py",
             "backend/media/pdf_thumbnail.py",
             "backend/media/person_image.py",
+            "backend/media/picture_tiles.py",
             "backend/pdf/pdf_details.py",
             "backend/pdf/pdf_facts.py",
             "backend/pdf/pdf_page_labels.py",

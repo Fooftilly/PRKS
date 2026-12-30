@@ -1,0 +1,36 @@
+import type { PicturePage } from '../../api/pictures'
+import { readPages } from '../../api/pictures'
+import { deleteProcessingItem, getProcessingItem, importPages, newUploadKey, uploadProcessingItem } from '../../api/processing-items'
+import { asKnown, fileKind } from '../add-source/file-kind'
+import { isPictureType } from './formats'
+
+/** The pictures among the files, each under its right content type, in the order of their names. */
+export async function picturesOf(files: readonly File[]): Promise<{ pictures: File[]; others: File[] }> {
+  const known = await Promise.all(files.map(async (file) => asKnown(file, await fileKind(file))))
+  const pictures = known.filter((file) => isPictureType(file.type))
+  return {
+    // A file dialog and a drop give the files in an order of their own.
+    pictures: pictures.sort((one, other) => one.name.localeCompare(other.name, undefined, { numeric: true, sensitivity: 'base' })),
+    others: files.filter((_, at) => !isPictureType(known[at]!.type)),
+  }
+}
+
+/** Adds pages at the end of a source of pictures: all of them, or none. */
+export async function addPages(workId: string, files: readonly File[], sending: (number: number) => void): Promise<PicturePage[]> {
+  const sent: string[] = []
+  try {
+    for (const file of files) {
+      sending(sent.length + 1)
+      sent.push((await uploadProcessingItem(file, newUploadKey())).item.id)
+    }
+    await importPages(workId, sent)
+  } catch (error) {
+    // The answer of an import that went well can get lost.
+    const first = sent[0] ? await getProcessingItem(sent[0]).catch(() => null) : null
+    if (first?.status !== 'imported') {
+      await Promise.all(sent.map((id) => deleteProcessingItem(id).catch(() => undefined)))
+      throw error
+    }
+  }
+  return readPages(workId)
+}

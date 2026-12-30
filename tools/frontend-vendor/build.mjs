@@ -247,6 +247,26 @@ function tryCopyLicense(pkgName, destDir) {
   console.log("vendored mediabunny", version, hash);
 }
 
+// --- OpenSeadragon ---
+// Zooms and moves large pictures. Loaded on demand by
+// frontend-app/src/features/pictures/viewer.ts.
+{
+  const version = pkg.dependencies.openseadragon;
+  const dest = join(vendorRoot, "openseadragon");
+  copyOne(join(root, "node_modules", "openseadragon", "build", "openseadragon", "openseadragon.min.js"), join(dest, "openseadragon.min.js"));
+  tryCopyLicense("openseadragon", dest);
+  const hash = sha256(readFileSync(join(dest, "openseadragon.min.js")));
+  writeVersion(dest, [
+    version,
+    "source: https://github.com/openseadragon/openseadragon",
+    "npm: openseadragon@" + version,
+    "asset: node_modules/openseadragon/build/openseadragon/openseadragon.min.js",
+    "sha256: " + hash,
+    "license: BSD-3-Clause",
+  ]);
+  console.log("vendored openseadragon", version, hash);
+}
+
 // --- Swagger UI ---
 // Only the admin API reference page (/api/docs) loads it.
 {

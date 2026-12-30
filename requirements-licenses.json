@@ -14,6 +14,7 @@
     "numpy": {"version": "2.5.5", "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0", "evidence": "numpy-2.5.5.dist-info/licenses/LICENSE.txt", "note": "The same file lists the bundled OpenBLAS, LAPACK and libgfortran in numpy.libs."},
     "onnxruntime": {"version": "1.32.0", "license": "MIT", "evidence": "onnxruntime/LICENSE", "note": "Bundled third-party code: onnxruntime/ThirdPartyNotices.txt."},
     "packaging": {"version": "26.4", "license": "Apache-2.0 OR BSD-2-Clause", "evidence": "packaging-26.4.dist-info/licenses/LICENSE"},
+    "pi-heif": {"version": "1.4.0", "license": "BSD-3-Clause AND LGPL-3.0-only", "evidence": "pi_heif-1.4.0.dist-info/licenses/LICENSE.txt", "note": "The wheel links libheif and libde265 (LGPL-3.0) dynamically, in pi_heif.libs; their notices are in licenses/LICENSES_bundled.txt."},
     "pillow": {"version": "13.0.0", "license": "MIT-CMU", "evidence": "pillow-13.0.0.dist-info/licenses/LICENSE", "note": "The same file holds the notices of the libraries in pillow.libs."},
     "protobuf": {"version": "7.37.0", "license": "BSD-3-Clause", "evidence": "protobuf-7.37.0.dist-info/LICENSE"},
     "psutil": {"version": "7.2.2", "license": "BSD-3-Clause", "evidence": "psutil-7.2.2.dist-info/LICENSE"},

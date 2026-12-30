@@ -199,9 +199,10 @@ file from elsewhere, a re-captured snapshot.
 
 - `managed_file`: bytes stored by PRKS under managed storage (PDFs today,
   web snapshots and attachments later). The UI calls it a **File**.
-- `media_file`: a sound file stored the same way (#2370). It is a kind of its
-  own, so that code for the pages of a PDF never takes one. `media_format`
-  names its format.
+- `media_file`: a sound file or a picture stored the same way (#2370, #2371).
+  It is a kind of its own, so that code for the pages of a PDF never takes one.
+  `media_format` names its format. A Work of several pictures has one such
+  Asset for each, and `picture_pages` holds their order.
 - `external_stream`: identified by a provider and a provider ID (YouTube).
   This is where today's `SET_WORK_SOURCE` aggregate moves. The UI calls it a
   **Source** or stream (D1).

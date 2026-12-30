@@ -33,6 +33,14 @@ const send = (origin: PdfOrigin, key: string) =>
 interface Wanted {
   draft: ProcessingDraftFill
   people: readonly ProcessingNewPerson[]
+  /** The queue items of the further pages of a source of pictures. */
+  pages: readonly string[]
+}
+
+/** A picture that follows the first one of its source. */
+export interface FurtherPage {
+  file: File
+  keys: PdfUploadKeys
 }
 
 /** A draft write the server confirmed for one upload key. */
@@ -121,13 +129,14 @@ function importedWork(item: ProcessingItem | null): string | null {
   return item && item.status === 'imported' && item.imported_work_id ? item.imported_work_id : null
 }
 
-function choice(revision: number, { draft, people }: Wanted): ProcessingImportChoice {
+function choice(revision: number, { draft, people, pages }: Wanted): ProcessingImportChoice {
   return {
     revision,
     targetFolderId: draft.target_folder_id,
     personIds: draft.roles.map((role) => role.person_id),
     tagIds: draft.tags.map((tag) => tag.id),
     newPeople: people,
+    pageItemIds: pages,
   }
 }
 
@@ -236,11 +245,18 @@ async function fill(item: ProcessingItem, keys: PdfUploadKeys, wanted: Wanted): 
  */
 export async function createWorkFromPdf(
   file: PdfOrigin, keys: PdfUploadKeys, draft: ProcessingDraftFill, people: readonly ProcessingNewPerson[] = [],
+  pages: readonly FurtherPage[] = [], sending: (number: number) => void = () => {},
 ): Promise<string> {
-  const wanted: Wanted = { draft, people }
   let uploaded = false
   try {
+    sending(1)
     let item = await upload(file, keys)
+    const pageItems: string[] = []
+    for (const one of pages) {
+      sending(pageItems.length + 2)
+      pageItems.push((await upload(one.file, one.keys)).id)
+    }
+    const wanted: Wanted = { draft, people, pages: pageItems }
     uploaded = true
     if (importedWork(item)) return await ours(item, keys, wanted)
     for (let rewrites = 0; ; rewrites += 1) {

@@ -91,7 +91,7 @@ export function presentWorkDetail(input: WorkDetailPresentInput): boolean {
   }
   const surface = input.surface
   const availability = input.availability
-  const file = surface?.kind === 'video' || surface?.kind === 'audio' ? 'video' : surface?.hasFile ? 'pdf' : 'other'
+  const file = surface?.kind === 'video' || surface?.kind === 'audio' ? 'video' : surface?.kind === 'pictures' ? 'pictures' : surface?.hasFile ? 'pdf' : 'other'
   const place = availability === 'ready' && surface ? takePlaceOnOpen(workId, String(owner.tabId ?? ''), file) : null
   const found = place === null && surface?.kind === 'audio' ? takeFoundInTranscript(workId, String(owner.tabId ?? '')) : null
   const painted = presentRouteSurface({

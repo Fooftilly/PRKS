@@ -2629,6 +2629,54 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/bmp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/tiff": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/avif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/heic": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -2701,6 +2749,54 @@
                 }
               },
               "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/bmp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/tiff": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/avif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/heic": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -3159,6 +3255,268 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/picture": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getPictureSize",
+        "summary": "The size of a picture and of its tiles",
+        "tags": [
+          "works"
+        ],
+        "responses": {
+          "200": {
+            "description": "What a viewer needs to ask for tiles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureSize"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such picture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server cannot decode pictures now. Also: The Library is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/picture/small": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getSmallPicture",
+        "summary": "A small copy of a whole picture",
+        "tags": [
+          "works"
+        ],
+        "parameters": [
+          {
+            "name": "turn",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Degrees to the right."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A JPEG.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A turn that is not 0, 90, 180 or 270.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such picture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server cannot decode pictures now. Also: The Library is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/picture/{level}/{column}/{row}": {
+      "parameters": [
+        {
+          "name": "asset_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "level",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "column",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "row",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getPictureTile",
+        "summary": "One tile of a picture",
+        "tags": [
+          "works"
+        ],
+        "responses": {
+          "200": {
+            "description": "A JPEG.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such picture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server cannot decode pictures now. Also: The Library is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11847,7 +12205,7 @@
       },
       "post": {
         "operationId": "uploadProcessingItem",
-        "summary": "Upload one PDF or sound file into the queue",
+        "summary": "Upload one PDF, sound file or picture into the queue",
         "tags": [
           "processing-items"
         ],
@@ -11937,6 +12295,54 @@
               }
             },
             "audio/wav": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/gif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/bmp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/tiff": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/avif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/heic": {
               "schema": {
                 "type": "string",
                 "format": "binary"
@@ -12036,7 +12442,7 @@
             }
           },
           "415": {
-            "description": "Not sent as application/pdf or as a sound (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND).",
+            "description": "Not sent as a PDF, sound file or picture (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_PICTURE).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12046,7 +12452,7 @@
             }
           },
           "422": {
-            "description": "The malware scanner detected the file; no item was registered (MALWARE_DETECTED).",
+            "description": "The malware scanner detected the file (MALWARE_DETECTED), or the picture cannot be decoded (PROCESSING_PICTURE_UNREADABLE) or has too many pixels (PROCESSING_PICTURE_TOO_LARGE); no item was registered.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20338,6 +20744,125 @@
         ]
       }
     },
+    "/api/works/{work_id}/pages": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "put": {
+        "operationId": "arrangePicturePages",
+        "summary": "Order, turn and delete the pages of a source of pictures",
+        "tags": [
+          "works"
+        ],
+        "description": "New pages come through Files for Processing: import the item with ``work_id``.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PicturePagesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pages as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicturePages"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No pages, or pages that ``base`` does not have. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such source of pictures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The pages are not ``base`` any more. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PicturePagesConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/works/{work_id}/passage-ids": {
       "parameters": [
         {
@@ -21661,7 +22186,7 @@
       ],
       "get": {
         "operationId": "getWorkThumbnail",
-        "summary": "A card-sized render of a page of the Work's PDF",
+        "summary": "A card-sized render of a page of the Work's PDF or pictures",
         "tags": [
           "works"
         ],
@@ -21717,7 +22242,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "No such Work, no managed PDF, or the page cannot be rendered.",
+            "description": "No such Work, no stored PDF or pictures, or the page cannot be rendered.",
             "content": {
               "text/plain": {
                 "schema": {
@@ -28844,6 +29369,29 @@
         ],
         "type": "object"
       },
+      "PageArrangement": {
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "turn": {
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "turn"
+        ],
+        "type": "object"
+      },
       "PageLabelRange": {
         "additionalProperties": false,
         "description": "One numbering rule: it labels its page and every later page up to the next range.",
@@ -31596,7 +32144,8 @@
                 "enum": [
                   "pdf",
                   "video",
-                  "audio"
+                  "audio",
+                  "pictures"
                 ],
                 "type": "string"
               },
@@ -32072,6 +32621,174 @@
         ],
         "type": "object"
       },
+      "PicturePage": {
+        "additionalProperties": false,
+        "description": "One page: a stored picture, which never changes, and how it is shown.",
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where the original bytes are, with `Range` support.",
+            "title": "Url",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name that the file had where it came from.",
+            "title": "Name",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "jpg",
+              "png",
+              "webp",
+              "gif",
+              "bmp",
+              "tif",
+              "avif",
+              "heic"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "byte_size": {
+            "title": "Byte Size",
+            "type": "integer"
+          },
+          "turn": {
+            "description": "Degrees to the right, after what the file itself says.",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "url",
+          "name",
+          "format",
+          "byte_size",
+          "turn"
+        ],
+        "type": "object"
+      },
+      "PicturePages": {
+        "additionalProperties": false,
+        "properties": {
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/PicturePage"
+            },
+            "title": "Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "type": "object"
+      },
+      "PicturePagesConflict": {
+        "additionalProperties": false,
+        "description": "Another write came first. ``pages`` is what the source has now.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "code": {
+            "const": "PAGES_CHANGED",
+            "title": "Code",
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/PicturePage"
+            },
+            "title": "Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "pages"
+        ],
+        "type": "object"
+      },
+      "PicturePagesRequest": {
+        "description": "PUT /api/works/{id}/pages.",
+        "properties": {
+          "base": {
+            "description": "The pages as the client shows them.",
+            "items": {
+              "$ref": "#/components/schemas/PageArrangement"
+            },
+            "minItems": 1,
+            "title": "Base",
+            "type": "array"
+          },
+          "pages": {
+            "description": "The pages in their new order. A page of ``base`` that is not here is deleted with its file.",
+            "items": {
+              "$ref": "#/components/schemas/PageArrangement"
+            },
+            "minItems": 1,
+            "title": "Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "base",
+          "pages"
+        ],
+        "type": "object"
+      },
+      "PictureSize": {
+        "additionalProperties": false,
+        "description": "What a viewer needs to ask for the tiles of a picture.",
+        "properties": {
+          "width": {
+            "description": "Pixels, with the picture upright and before the turn of its page.",
+            "title": "Width",
+            "type": "integer"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "tile": {
+            "description": "The width and height of a tile. The last one of a row or column can be smaller.",
+            "title": "Tile",
+            "type": "integer"
+          },
+          "levels": {
+            "description": "Level 0 has the full size, and each next one half of it, rounded up.",
+            "title": "Levels",
+            "type": "integer"
+          },
+          "frames": {
+            "description": "The pictures that the file holds. PRKS shows the first one.",
+            "title": "Frames",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width",
+          "height",
+          "tile",
+          "levels",
+          "frames"
+        ],
+        "type": "object"
+      },
       "PlayerSite": {
         "additionalProperties": false,
         "description": "A site the Owner added.",
@@ -32463,7 +33180,8 @@
                 "enum": [
                   "pdf",
                   "video",
-                  "audio"
+                  "audio",
+                  "pictures"
                 ],
                 "type": "string"
               },
@@ -33644,10 +34362,23 @@
                 "type": "string"
               },
               {
+                "enum": [
+                  "jpg",
+                  "png",
+                  "webp",
+                  "gif",
+                  "bmp",
+                  "tif",
+                  "avif",
+                  "heic"
+                ],
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "The format of a sound file; null for a PDF.",
+            "description": "The format of a sound file or picture; null for a PDF.",
             "title": "Media Format"
           },
           "status": {
@@ -33939,6 +34670,16 @@
             "default": null,
             "description": "The draft revision the caller wrote; refused when the draft changed since, also for an item imported from another revision.",
             "title": "Revision"
+          },
+          "page_item_ids": {
+            "default": [],
+            "description": "Items whose pictures follow the picture of this one as further pages, in this order. All of them are imported, or none.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Page Item Ids",
+            "type": "array"
           },
           "work_id": {
             "anyOf": [
@@ -35921,7 +36662,8 @@
                 "enum": [
                   "pdf",
                   "video",
-                  "audio"
+                  "audio",
+                  "pictures"
                 ],
                 "type": "string"
               },
@@ -36188,7 +36930,8 @@
                 "enum": [
                   "pdf",
                   "video",
-                  "audio"
+                  "audio",
+                  "pictures"
                 ],
                 "type": "string"
               },
@@ -37265,7 +38008,8 @@
                 "enum": [
                   "pdf",
                   "video",
-                  "audio"
+                  "audio",
+                  "pictures"
                 ],
                 "type": "string"
               },
@@ -39548,7 +40292,8 @@
                 "enum": [
                   "pdf",
                   "video",
-                  "audio"
+                  "audio",
+                  "pictures"
                 ],
                 "type": "string"
               },
@@ -40079,7 +40824,8 @@
                 "enum": [
                   "pdf",
                   "video",
-                  "audio"
+                  "audio",
+                  "pictures"
                 ],
                 "type": "string"
               },
@@ -40405,7 +41151,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where the signed-in user stopped in the PDF or recording. Null when they opened no page yet, or without a stored file."
+            "description": "Where the signed-in user stopped in the PDF, recording or pictures. Null when they opened no page yet, or without a stored file."
           },
           "recording": {
             "anyOf": [
@@ -40417,6 +41163,21 @@
               }
             ],
             "description": "The sound file of the Work, or null."
+          },
+          "pictures": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PicturePage"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pages of a source of pictures in their order, or null.",
+            "title": "Pictures"
           },
           "folder_id": {
             "anyOf": [
@@ -40558,6 +41319,7 @@
           "asset_count",
           "reading_place",
           "recording",
+          "pictures",
           "folder_id",
           "folder_title",
           "playlist_id",
@@ -41626,6 +42388,7 @@
               "pdf",
               "video",
               "audio",
+              "pictures",
               ""
             ],
             "title": "Source Kind",
@@ -41739,7 +42502,8 @@
                 "enum": [
                   "pdf",
                   "video",
-                  "audio"
+                  "audio",
+                  "pictures"
                 ],
                 "type": "string"
               },

@@ -22,6 +22,9 @@ from __future__ import annotations
 
 import os
 import secrets
+import shutil
+from collections.abc import Callable
+from typing import BinaryIO
 
 
 def _contained_cache_path(cache_dir: str, filename: str) -> str:
@@ -67,8 +70,18 @@ def _exclusive_sibling_temp(cache_dir: str, base_path: str) -> tuple[int, str]:
     raise OSError("Could not allocate exclusive derived-cache temp")
 
 
+def publish_derived_cache_file(cache_dir: str, filename: str, source: str) -> str:
+    """:func:`publish_derived_cache_bytes` of the file at ``source``, which stays."""
+    with open(source, "rb") as body:
+        return _publish(cache_dir, filename, lambda out: shutil.copyfileobj(body, out, 1024 * 1024))
+
+
 def publish_derived_cache_bytes(cache_dir: str, filename: str, body: bytes) -> str:
-    """Write ``body`` under ``cache_dir/filename`` via a unique sibling temp + ``os.replace``.
+    return _publish(cache_dir, filename, lambda out: out.write(body))
+
+
+def _publish(cache_dir: str, filename: str, write: Callable[[BinaryIO], object]) -> str:
+    """Write ``filename`` under ``cache_dir/filename`` via a unique sibling temp + ``os.replace``.
 
     Returns the absolute path published.
     """
@@ -80,7 +93,7 @@ def publish_derived_cache_bytes(cache_dir: str, filename: str, body: bytes) -> s
     try:
         with os.fdopen(fd, "wb") as fp:
             fd = -1  # ownership transferred to the file object
-            fp.write(body)
+            write(fp)
         if not tmp.startswith(base_path + os.sep):
             raise ValueError("Invalid or unsafe derived cache path")
         if not fullpath.startswith(base_path + os.sep):

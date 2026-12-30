@@ -116,8 +116,9 @@ TYPE_NAMES = {name: (name,) for name in DOC_TYPES} | {
     "phdthesis": ("phdthesis", "phd thesis", "thesis", "dissertation"),
     "techreport": ("techreport", "technical report", "report"),
     "audio": ("audio", "recording"),
-    # Not entry types: a Work whose file is an online video, or a recording.
+    # Not entry types: a Work whose file is an online video, pictures or a recording.
     "video": ("video",),
+    "pictures": ("pictures", "picture", "photos", "scan"),
     "sound": ("sound", "recording", "audio"),
 }
 
@@ -209,7 +210,8 @@ LEFT JOIN prks.assets a ON a.library_id = m.library_id AND a.id = m.primary_asse
 WHERE w.library_id = %(library_id)s
   AND (coalesce(nullif(m.doc_type, ''), 'misc') = ANY(%(names)s::text[])
        OR (a.kind = 'external_stream' AND 'video' = ANY(%(names)s::text[]))
-       OR (a.kind = 'media_file' AND 'sound' = ANY(%(names)s::text[])))
+       OR (a.kind = 'media_file' AND 'sound' = ANY(%(names)s::text[]))
+       OR (a.kind = 'picture_file' AND 'pictures' = ANY(%(names)s::text[])))
 """
 _BY_TEXT: dict[str, LiteralString] = {"author": _AUTHOR_SQL, "journal": _JOURNAL_SQL, "tag": _TAG_SQL, "notes": _NOTES_SQL}
 

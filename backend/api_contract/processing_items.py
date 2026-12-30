@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from backend.api_contract.pictures import PictureFormat
 from backend.api_contract.recordings import MediaFormat
 
 ProcessingDraftStatus = Literal["Planned", "In Progress", "Completed", "Paused", "Not Started"]
@@ -136,7 +137,7 @@ class ProcessingItem(BaseModel):
     original_filename: str
     sha256: str
     byte_size: int
-    media_format: MediaFormat | None = Field(description="The format of a sound file; null for a PDF.")
+    media_format: MediaFormat | PictureFormat | None = Field(description="The format of a sound file or picture; null for a PDF.")
     status: ProcessingItemStatus
     revision: int
     created_at: str
@@ -286,6 +287,9 @@ class ProcessingItemImportRequest(BaseModel):
     revision: int | None = Field(default=None, ge=0, description=(
         "The draft revision the caller wrote; refused when the draft changed since, also for an item imported "
         "from another revision."))
+    page_item_ids: list[str] = Field(default=[], max_length=500, description=(
+        "Items whose pictures follow the picture of this one as further pages, in this order. All of them are "
+        "imported, or none."))
     work_id: str | None = Field(default=None, description=(
         "Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft "
         "is dropped."))

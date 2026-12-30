@@ -7,11 +7,13 @@ import { PrksApiError } from '../../../api/http'
 import { readVideo } from '../../../domain/video-sites'
 import type { VideoDetailsResult } from '../../../api/video-details'
 import { ArchivePdf } from '../../../api/archive-item'
-import { PdfCreatedWithOtherDetails, pdfKeptAfter, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
+import { PdfCreatedWithOtherDetails, pdfKeptAfter, type FurtherPage, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
 import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
-/** `sound`: a sound file of this device. `reference`: a file known by its DOI or ISBN, without a PDF. `paper`: one that stands on a shelf. */
-export type SourceKind = 'pdf' | 'sound' | 'video' | 'archive' | 'reference' | 'paper'
+/** `sound`: a sound file of this device. `pictures`: one or more, each a page. `reference`: a file known by its DOI or ISBN, without a PDF. `paper`: one that stands on a shelf. */
+export type SourceKind = 'pdf' | 'sound' | 'pictures' | 'video' | 'archive' | 'reference' | 'paper'
+
+const WITH_FILE: ReadonlySet<SourceKind> = new Set(['pdf', 'sound', 'pictures', 'archive'])
 
 /** Fields with an inline error under them. */
 export type NewFileField = 'file' | 'videoUrl' | 'title' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist' | 'borrowed'
@@ -42,6 +44,8 @@ export interface NewFileDraft {
   kind: SourceKind | null
   /** The PDF or sound file to keep: a file from this device, or one the server downloads. */
   pdf: PdfOrigin | null
+  /** The pages after the first one of a source of pictures. */
+  furtherPages: readonly File[]
   /** What plays an item of the Internet Archive that is not kept as a PDF, or null. */
   player: { url: string; picture: string } | null
   title: string
@@ -117,6 +121,7 @@ export interface NewFileSaveDeps {
   /** The new Work's id, through Files for Processing (src/api/works-create.ts). */
   createPdfWork: (
     file: PdfOrigin, keys: PdfUploadKeys, draft: ProcessingDraftFill, people: ProcessingNewPerson[],
+    pages: readonly FurtherPage[], sending: (number: number) => void,
   ) => Promise<string>
   /** The Work exists: stale the cached projections it joins (never Recent). */
   markCreated: (changes: { people: boolean }) => void
@@ -130,7 +135,7 @@ export function validateDraft(
   deps: Pick<NewFileSaveDeps, 'parseDate'>,
 ): Array<[NewFileField, string]> {
   const errors: Array<[NewFileField, string]> = []
-  if (!draft.kind || ((draft.kind === 'pdf' || draft.kind === 'sound') && !draft.pdf)) return [['file', SOURCE_MISSING()]]
+  if (!draft.kind || ((draft.kind === 'pdf' || draft.kind === 'sound' || draft.kind === 'pictures') && !draft.pdf)) return [['file', SOURCE_MISSING()]]
   if (draft.kind === 'video' && !readVideo(draft.videoUrl)) {
     errors.push(['videoUrl', BAD_VIDEO_URL()])
   }
@@ -284,7 +289,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
 
   deps.setStatus('')
 
-  const pdf = draft.kind === 'pdf' || draft.kind === 'sound' || draft.kind === 'archive' ? draft.pdf : null
+  const pdf = draft.kind && WITH_FILE.has(draft.kind) ? draft.pdf : null
   if (!pdf) {
     const shared = {
       status: draft.status,
@@ -388,9 +393,18 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
   }
 
   if (pdf instanceof ArchivePdf) deps.setStatus(t('addSource.archive.getting', { size: formatByteSize(pdf.size) }))
+  const pictures = draft.kind === 'pictures' ? [pdf as File, ...draft.furtherPages] : []
+  let sent = 0
   let workId: string
   try {
-    workId = await deps.createPdfWork(pdf, deps.uploadKeys(pdf), fill, importedPeople(credited))
+    workId = await deps.createPdfWork(
+      pdf, deps.uploadKeys(pdf), fill, importedPeople(credited),
+      draft.furtherPages.map((file) => ({ file, keys: deps.uploadKeys(file) })),
+      (number) => {
+        sent = number
+        if (pictures.length && stillOpening()) deps.setStatus(t('pictures.sending', { number, count: pictures.length }))
+      },
+    )
   } catch (error) {
     if (error instanceof PdfCreatedWithOtherDetails) {
       deps.markCreated({ people: true })
@@ -406,7 +420,8 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     // pressed again finishes the same Work: a refusal says why, anything
     // else asks for that press.
     if (refused) {
-      const reason = refusalReason(error)
+      const wrong = error.code?.startsWith('PROCESSING_PICTURE') ? pictures[sent - 1] : null
+      const reason = wrong ? t('pictures.refused', { name: wrong.name, reason: refusalReason(error) }) : refusalReason(error)
       deps.setStatus(pdfKeptAfter(error) ? `${/[.!?]$/.test(reason) ? reason : `${reason}.`} ${PDF_KEPT()}` : deps.failureText(reason))
     } else {
       deps.setStatus(PDF_UNCONFIRMED())

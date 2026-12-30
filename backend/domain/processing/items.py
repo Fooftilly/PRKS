@@ -360,8 +360,8 @@ def object_of(scope: LibraryScope, item_id: str) -> Optional[tuple[StorageKey, i
     return StorageKey(NAMESPACE_ASSET_OBJECTS, str(row["object_locator"])), int(row["byte_size"]), str(row["sha256"])
 
 
-def sound_of(scope: LibraryScope, item_id: str) -> Optional[tuple[StorageKey, int, str]]:
-    """A ``ready`` item's sound file, its size and format; None for a PDF, a marker or no item."""
+def media_of(scope: LibraryScope, item_id: str) -> Optional[tuple[StorageKey, int, str]]:
+    """A ``ready`` item's sound file or picture, its size and format; None for a PDF, a marker or no item."""
     row = scope.execute(_ONE_SQL, {"item_id": item_id}).fetchone()
     if row is None or row["object_locator"] is None or row["media_format"] is None:
         return None

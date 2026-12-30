@@ -155,6 +155,7 @@ _NESTED_STATIC = {
             "roles",
             "thumbnail",
             "annotations",
+            "pages",
             "passages",
             "passage-ids",
             "note-mentions",
@@ -178,7 +179,7 @@ _NESTED_STATIC = {
         }
     ),
     "playlists": frozenset({"items", "reorder"}),
-    "assets": frozenset({"content", "marks", "pages", "reading-place", "recording"}),
+    "assets": frozenset({"content", "marks", "pages", "picture", "reading-place", "recording", "transcripts"}),
     "persons": frozenset({"profile-image", "note-mentions"}),
     "notes": frozenset({"note-mentions"}),
     "person-groups": frozenset({"members"}),
@@ -199,12 +200,14 @@ _NESTED_ID_AFTER = {
     ("projects", "questions"): ":id",
     ("projects", "links"): ":id",
     ("assets", "marks"): ":id",
+    ("assets", "transcripts"): ":id",
 }
 
 # Static action after a nested collection, e.g. /api/works/:id/annotations/adopt
 _NESTED_STATIC_TAIL = {
     ("works", "annotations"): frozenset({"adopt"}),
     ("projects", "questions"): frozenset({"order"}),
+    ("assets", "picture"): frozenset({"small"}),
 }
 
 _FIRST_PARTY_EXACT = frozenset(
@@ -431,6 +434,8 @@ def safe_route(path: str) -> str:
     if nested_slot is not None and len(rest) == 2:
         out.append(nested_slot)
         return "/".join(out)
+    if (family, rest[0]) == ("assets", "picture") and len(rest) == 4:
+        return "/".join([*out, ":level", ":column", ":row"])
     return "/api/:unknown"
 
 

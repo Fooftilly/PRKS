@@ -1,3 +1,4 @@
+import { pictureType } from '../pictures/formats'
 import { M4A_BRAND, soundOfName, soundType } from '../sound/formats'
 
 /** What a file is, read from its first bytes. Its name only tells apart what the bytes cannot. */
@@ -20,8 +21,11 @@ const STARTS: ReadonlyArray<readonly [string, KnownFile]> = [
   ['GIF8', known('picture', 'GIF')],
   ['II*\0', known('picture', 'TIFF')],
   ['MM\0*', known('picture', 'TIFF')],
+  ['II+\0', known('picture', 'TIFF')],
+  ['MM\0+', known('picture', 'TIFF')],
   ['ID3', known('audio', 'MP3')],
   ['fLaC', known('audio', 'FLAC')],
+  ['BM', known('picture', 'BMP')],
   ['FLV\x01', known('video', 'FLV')],
   ['\0\0\x01\xba', known('video', 'MPEG')],
   ['AT&TFORM', known('document', 'DjVu')],
@@ -52,7 +56,7 @@ function ending(name: string): string {
 
 /** ISO media files name their brand after `ftyp`. */
 function mediaBrand(brand: string, name: string): KnownFile {
-  if (/^(heic|heix|hevc|mif1|msf1)$/.test(brand)) return known('picture', 'HEIC')
+  if (/^(hei[cxms]|hev[cx]|mif1|msf1)$/.test(brand)) return known('picture', 'HEIC')
   if (/^avi[fs]$/.test(brand)) return known('picture', 'AVIF')
   if (/^M4[AB] $/.test(brand)) return known('audio', 'M4A')
   // Many recorders write the brand that a video has too.
@@ -115,6 +119,6 @@ export async function fileKind(file: File): Promise<KnownFile> {
 
 /** The file for the upload: PRKS says what it is, whatever the system calls it. A PDF stays as it is. */
 export function asKnown(file: File, { kind, format }: KnownFile): File {
-  const type = kind === 'audio' ? soundType(format) : null
+  const type = kind === 'audio' ? soundType(format) : kind === 'picture' ? pictureType(format) : null
   return type && file.type !== type ? new File([file], file.name, { type, lastModified: file.lastModified }) : file
 }

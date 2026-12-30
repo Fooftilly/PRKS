@@ -291,6 +291,11 @@ def mint_name(namespace: str, hint: str, ending: str = ".pdf") -> str:
     raise InvalidStorageKey("unknown storage namespace")
 
 
+def tiles_name(key: StorageKey) -> str:
+    """The name of the tile file that ``backend.media.picture_cache`` makes of the picture at ``key``."""
+    return hashlib.sha256(key.name.encode("utf-8")).hexdigest() + ".tiles"
+
+
 def _is_key_name(name: str) -> bool:
     try:
         validate_key_name(name)
@@ -574,6 +579,8 @@ class LocalFilesystemStorage:
                 os.remove(found[0])
             except FileNotFoundError:
                 pass
+        # What was derived from the bytes goes with them.
+        _remove_quietly(os.path.join(self._root_real, "thumbs", tiles_name(key)))
         # Also for an absent object: an earlier delete may have failed here.
         if not fsync_directory(directory):
             raise OSError("the storage directory could not be synchronized")

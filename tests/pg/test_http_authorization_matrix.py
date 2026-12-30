@@ -106,6 +106,10 @@ ROWS: tuple[Row, ...] = (
     Row("reading_places", READ, "PUT", "/api/assets/{asset}/reading-place", {"user_id": "{caller}", "page": 3, "age_ms": 0},
         verify="place_kept"),
     # The seeded file is a PDF, so an editor is told that no recording is there.
+    Row("pictures", READ, "GET", "/api/assets/{asset}/picture", allowed=(404,)),
+    Row("pictures", READ, "GET", "/api/assets/{asset}/picture/small", allowed=(404,)),
+    Row("pictures", READ, "GET", "/api/assets/{asset}/picture/0/0/0", allowed=(404,)),
+    Row("pictures", EDIT, "PUT", "/api/works/{work}/pages", {"base": [], "pages": []}, allowed=(400,)),
     Row("recordings", EDIT, "PUT", "/api/assets/{asset}/recording", {"duration_ms": 9}, allowed=(404,)),
     Row("recordings", EDIT, "DELETE", "/api/assets/{asset}/marks/MK-" + "0" * 32 + "?revision=1", allowed=(404,)),
     Row("recordings", READ, "GET", "/api/assets/{asset}/transcripts/TR-" + "0" * 32, allowed=(404,)),

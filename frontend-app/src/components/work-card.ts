@@ -2,6 +2,7 @@
  * Shared Work-card presentation helpers. Routes hand already-effective rows;
  * this module does not fetch, queue, or overlay.
  */
+import { reactive } from 'vue'
 import { fileSizeText } from '../domain/labels'
 import { t } from '../i18n'
 
@@ -148,10 +149,24 @@ export function workCardSourceKind(work: PrksWorkCardWork | null | undefined): s
   return sk
 }
 
+/** How often the pages of a source of pictures changed in this window. */
+const coverChanges = reactive(new Map<string, number>())
+
+export function coverChanged(workId: string): void {
+  coverChanges.set(workId, (coverChanges.get(workId) ?? 0) + 1)
+}
+
+/** The server makes its cover: a PDF, or a source of pictures. */
+export function workCardHasCover(work: PrksWorkCardWork | null | undefined): boolean {
+  return workCardHasPdf(work) || workCardSourceKind(work) === 'pictures'
+}
+
 export function workCardResolvedThumbPage(
   work: PrksWorkCardWork | null | undefined,
   options: PrksWorkCardOptions = {},
 ): number {
+  // The cover is the first page whatever the number, and the browser asks for a new number again.
+  if (!workCardHasPdf(work)) return 1 + (coverChanges.get(workCardId(work)) ?? 0)
   const thumbPage = options.thumbPage != null ? options.thumbPage : work?.thumb_page
   const p = thumbPage != null && String(thumbPage).trim() !== '' ? Number(thumbPage) : null
   return p && Number.isFinite(p) && p > 0 ? Math.floor(p) : 1
@@ -163,7 +178,7 @@ export function workCardThumbUrl(
 ): string {
   if (!work || options.suppressThumbnail === true) return ''
   const id = workCardId(work)
-  if (workCardHasPdf(work)) {
+  if (workCardHasCover(work)) {
     const wid = encodeURIComponent(id.trim())
     if (!wid) return ''
     return `/api/works/${wid}/thumbnail?page=${encodeURIComponent(String(workCardResolvedThumbPage(work, options)))}`
@@ -182,9 +197,9 @@ export function workCardEmptyThumbTitle(
   work: PrksWorkCardWork | null | undefined,
   options: PrksWorkCardOptions = {},
 ): string {
-  if (options.suppressThumbnail === true && (workCardHasPdf(work) || workCardIsVideoKind(work))) return t('components.workCard.previewOffline')
+  if (options.suppressThumbnail === true && (workCardHasCover(work) || workCardIsVideoKind(work))) return t('components.workCard.previewOffline')
   if (workCardIsVideoKind(work)) return t('components.workCard.noVideoPreview')
-  if (workCardHasPdf(work)) return t('components.workCard.noPreview')
+  if (workCardHasCover(work)) return t('components.workCard.noPreview')
   if (workCardSourceKind(work) === 'audio') return t('components.workCard.sound')
   return work?.copy_kind === 'paper' ? t('components.workCard.onPaper') : t('components.workCard.noPdf')
 }

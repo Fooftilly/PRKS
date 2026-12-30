@@ -73,6 +73,7 @@
     "detailsTab": "Details",
     "pdfTab": "PDF",
     "soundTab": "Sound",
+    "pictureTab": "Picture",
     "useAsTitle": "Use as title",
     "useAsAuthor": "Use as author",
     "titleTaken": "Title: {{text}}",

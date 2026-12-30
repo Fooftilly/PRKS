@@ -29,6 +29,18 @@
       "dependabot_monitored": true
     },
     {
+      "name": "pi-heif",
+      "scope": "runtime",
+      "authoritative_source": "requirements.txt",
+      "manifest": "requirements.txt",
+      "lockfile": "requirements-lock.txt",
+      "generated_assets": [],
+      "version_metadata": null,
+      "exact_installed_version_check": true,
+      "dependabot_monitored": true,
+      "notes": "#2371 shows HEIC photos of phones. Decode only, in the restricted child of backend/media/picture_tiles.py."
+    },
+    {
       "name": "pydantic",
       "scope": "runtime",
       "authoritative_source": "requirements.txt",
@@ -905,6 +917,21 @@
       "exact_installed_version_check": false,
       "dependabot_monitored": true,
       "notes": "#2370 decodes a recording for its sound shape, in the browser. Loaded when a page needs a shape that is not kept yet."
+    },
+    {
+      "name": "openseadragon",
+      "scope": "vendor",
+      "authoritative_source": "tools/frontend-vendor/package.json -> dependencies.openseadragon",
+      "manifest": "tools/frontend-vendor/package.json",
+      "lockfile": "tools/frontend-vendor/package-lock.json",
+      "generated_assets": [
+        "frontend/vendor/openseadragon/openseadragon.min.js",
+        "frontend/vendor/openseadragon/VERSION"
+      ],
+      "version_metadata": "frontend/vendor/openseadragon/VERSION",
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true,
+      "notes": "#2371 zooms and moves large pictures. Loaded when a source of pictures is opened."
     },
     {
       "name": "katex",

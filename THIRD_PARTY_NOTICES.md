@@ -23,6 +23,7 @@ and [dependency-inventory.json](dependency-inventory.json).
 | KaTeX | [MIT license](frontend/vendor/katex/LICENSE) |
 | Lucide icons | [ISC license](frontend/vendor/lucide/LICENSE) |
 | Mediabunny | [Mozilla Public License 2.0](frontend/vendor/mediabunny/LICENSE) (unmodified; its [source](https://github.com/Vanilagy/mediabunny)) |
+| OpenSeadragon | [BSD 3-Clause license](frontend/vendor/openseadragon/LICENSE) |
 | Swagger UI | [Apache 2.0 license](frontend/vendor/swagger-ui/LICENSE), [NOTICE](frontend/vendor/swagger-ui/NOTICE) and the [notices of its bundled components](frontend/vendor/swagger-ui/swagger-ui-bundle.js.LICENSE.txt) |
 
 The PRKS PDF viewer includes several upstream components, including EmbedPDF,
@@ -47,7 +48,7 @@ Generated JavaScript and WebAssembly are not relicensed by the PRKS root license
 ## Packages installed separately
 
 Runtime Python dependencies are pinned in [requirements.txt](requirements.txt):
-PyMuPDF, Pillow, pydantic, psycopg, psycopg-binary, psycopg-pool, argon2-cffi and uvicorn.
+PyMuPDF, Pillow, pi-heif, pydantic, psycopg, psycopg-binary, psycopg-pool, argon2-cffi and uvicorn.
 They remain subject to their upstream licenses.
 The reviewed license of every installed package, transitive ones included, is
 in [requirements-licenses.json](requirements-licenses.json).

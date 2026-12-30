@@ -35,12 +35,14 @@ import threading
 import unittest
 import uuid
 from collections.abc import Callable, Iterator
+from itertools import count
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Optional, Union
 from urllib.parse import quote
 from unittest import mock
 
+from PIL import Image
 from pydantic import BaseModel, TypeAdapter
 
 from backend.api import ROUTES
@@ -58,6 +60,7 @@ from tests.pg.test_search_text import pdf_bytes
 
 A, B = "A", "B"
 _VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+_OTHER_PAGE = "pages names a page that base does not have."
 _HIGHLIGHT: dict[str, Any] = {
     "type": 9, "pageIndex": 0, "color": "#FFCD45", "opacity": 0.5,
     "rect": {"origin": {"x": 72, "y": 700}, "size": {"width": 160, "height": 14}},
@@ -378,6 +381,12 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         body={"name": "talk.vtt", "cues": [{"at_ms": 9, "text": "Other"}], "revision": 1}),
     "DELETE /api/assets/{asset_id}/transcripts/{transcript_id}": Case(
         path={"asset_id": "@recording.asset", "transcript_id": "@recording.transcript"}, query={"revision": "1"}),
+    "GET /api/assets/{asset_id}/picture": Case(path={"asset_id": "@picture"}),
+    "GET /api/assets/{asset_id}/picture/small": Case(path={"asset_id": "@picture"}),
+    "GET /api/assets/{asset_id}/picture/{level}/{column}/{row}": Case(
+        path={"asset_id": "@picture", "level": "0", "column": "0", "row": "0"}),
+    "PUT /api/works/{work_id}/pages": Case(path={"work_id": "@picture.work"}, body={
+        "base": [{"asset_id": "@picture", "turn": 0}], "pages": [{"asset_id": "@picture", "turn": 90}]}),
     "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
     # tests/pg/test_works_alike.py has the item whose bytes another Library's Work holds.
     "POST /api/works/alike": Case(body={"processing_item_id": "@item"}),
@@ -520,7 +529,8 @@ CASES.update({
                                          "tag_ids": ["@tag"]}, ok=(201,),
         setup=_link("PATCH", "/api/processing-items/@item", {"revision": 0, "roles": [_ROLE],
                                                              "tags": [{"id": "@tag"}]})),
-        Case(path={"item_id": "@item"}, body={"work_id": "@work"})),
+        Case(path={"item_id": "@item"}, body={"work_id": "@work"}),
+        Case(path={"item_id": "@picture.item"}, body={"page_item_ids": ["@picture.further"]}, ok=(201,))),
     "PATCH /api/processing-items/{item_id}": (Case(path={"item_id": "@item"}, body={
         "revision": 0, "target_folder_id": "@folder",
         "roles": [{"person_id": "@person", "person_name": "@person.name", "role_type": "Author", "order_index": 0}],
@@ -598,6 +608,9 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "POST /api/backups/bring-back": {
         "body.entries[].id": "an entry of the uploaded archive, which must be the caller's Library's: "
                              "tests/pg/test_bring_back.py"},
+    "GET /api/assets/{asset_id}/picture/small": {"query.turn": "degrees"},
+    "GET /api/assets/{asset_id}/picture/{level}/{column}/{row}": {
+        "path.level": "a number of a tile", "path.column": "a number of a tile", "path.row": "a number of a tile"},
     "GET /api/player-sites/{site_id}/frame": {"query.video": "the site's own name of a video", "query.autoplay": "a flag"},
     "GET /api/player-sites/test-frame": {"query.player": "an address on another site"},
     "PATCH /api/settings": {
@@ -740,6 +753,11 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.asset_id": (404, "Recording not found"), "path.transcript_id": (409, "TRANSCRIPT_CHANGED")},
     "DELETE /api/assets/{asset_id}/transcripts/{transcript_id}": {
         "path.asset_id": (404, "Recording not found"), "path.transcript_id": (200, "ok")},
+    "GET /api/assets/{asset_id}/picture": {"path.asset_id": (404, "Picture not found")},
+    "GET /api/assets/{asset_id}/picture/small": {"path.asset_id": (404, "Picture not found")},
+    "GET /api/assets/{asset_id}/picture/{level}/{column}/{row}": {"path.asset_id": (404, "Picture not found")},
+    "PUT /api/works/{work_id}/pages": {"path.work_id": (404, "The Library has no such source of pictures."),
+                                       "body.base[].asset_id": (400, _OTHER_PAGE), "body.pages[].asset_id": (400, _OTHER_PAGE)},
     "GET /api/backups/download": {"query.token": (404, "Backup is not available.")},
     "GET /api/bibtex/{work_id}": {"path.work_id": (200, None)},
     "GET /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},
@@ -873,6 +891,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "body.tag_ids": (409, "TAG_NOT_FOUND"),
         "body.target_folder_id": (409, "FOLDER_NOT_FOUND"),
         "body.work_id": (409, "WORK_NOT_FOUND"),
+        "body.page_item_ids": (404, "ENTITY_NOT_FOUND"),
         "path.item_id": (404, "ENTITY_NOT_FOUND"),
     },
     "POST /api/publishers/{publisher_id}/aliases": {"path.publisher_id": (400, "publisher not found")},
@@ -977,7 +996,8 @@ _ACCOUNTS_SQL = (
     " FROM prks.users u JOIN prks.library_memberships m ON m.user_id = u.id AND m.library_id = %(library)s) a"
 )
 _SOUND = b"ID3\x04" + b"\0" * 60
-_WORLD_KINDS = ("recording", "sound", "playersite", "video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "note", "member")
+_SHADES = count(1)
+_WORLD_KINDS = ("picture", "recording", "sound", "playersite", "video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "note", "member")
 
 
 # Kinds one POST makes: the route and the body for a name.
@@ -1162,6 +1182,18 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
     def _make_sound(self, side: str, made: dict[str, Any]) -> None:
         with self.on(side):
             made["id"] = self.upload_pdf(_SOUND + made["name"].encode(), "talk.mp3", "audio/mpeg")["id"]
+
+    def _make_picture(self, side: str, made: dict[str, Any]) -> None:
+        """The page of a new Work, and two pictures that wait."""
+        ids = []
+        for _ in range(3):
+            out = io.BytesIO()
+            Image.new("RGB", (40, 30), (next(_SHADES), 0, 0)).save(out, format="PNG")
+            with self.on(side):
+                ids.append(self.upload_pdf(out.getvalue(), f"{made['name']}.png", "image/png")["id"])
+        made["work"] = self.ok(side, "POST", f"/api/processing-items/{ids[0]}/import", {})["work_id"]
+        made["id"] = self.ok(side, "GET", f"/api/works/{made['work']}")["primary_asset_id"]
+        made["item"], made["further"] = ids[1:]
 
     def _make_recording(self, side: str, made: dict[str, Any]) -> None:
         """The mark of a new Work's sound file, which also has a transcript."""

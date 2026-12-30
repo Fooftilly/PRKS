@@ -71,6 +71,7 @@
  "tests.pg.test_people_sync": 9.2,
  "tests.pg.test_person_merge": 4.6,
  "tests.pg.test_playlists": 7.1,
+ "tests.pg.test_pictures": 15.0,
  "tests.pg.test_playlists_sync": 5.2,
  "tests.pg.test_postgres_library_start": 18.0,
  "tests.pg.test_process_roles": 3.7,

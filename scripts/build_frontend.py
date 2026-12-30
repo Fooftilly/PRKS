@@ -88,7 +88,7 @@ ISLANDS = (
         tuple(
             f"frontend/vendor/{name}"
             for name in ("dompurify", "easymde", "katex", "codemirror", "lucide", "citeproc", "idb", "swagger-ui",
-                         "barcode-detector", "mediabunny")
+                         "barcode-detector", "mediabunny", "openseadragon")
         ),
     ),
     Island("research-graph", "tools/research-graph", ("frontend/vendor/cytoscape",)),

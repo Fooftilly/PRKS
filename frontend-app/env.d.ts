@@ -1211,6 +1211,8 @@ interface PrksVendorGlobals {
   BarcodeDetectionAPI?: import('./src/features/scan/reader').VendoredReader
   /** `frontend/vendor/mediabunny/`, loaded by `features/sound/shape.ts`. */
   Mediabunny?: import('./src/features/sound/shape').SoundReader
+  /** `frontend/vendor/openseadragon/`, loaded by `features/pictures/viewer.ts`. */
+  OpenSeadragon?: import('./src/features/pictures/viewer').PictureViewerLibrary
   /** Built into some browsers, missing from the DOM types. */
   BarcodeDetector?: import('./src/features/scan/reader').DetectorClass
 }

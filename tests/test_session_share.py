@@ -131,7 +131,11 @@ class RouteCostTests(unittest.TestCase):
             ("GET", "/api/notes"): Cost.SEARCH,
             ("GET", "/api/works/{work_id}/thumbnail"): Cost.RENDER,
             ("GET", "/api/works/{work_id}/page-labels"): Cost.RENDER,
+            ("GET", "/api/assets/{asset_id}/picture"): Cost.RENDER,
+            ("GET", "/api/assets/{asset_id}/picture/small"): Cost.RENDER,
+            ("GET", "/api/assets/{asset_id}/picture/{level}/{column}/{row}"): Cost.RENDER,
             ("GET", "/api/processing-items/{item_id}/thumbnail"): Cost.RENDER,
+            ("POST", "/api/processing-items"): Cost.RENDER,
             ("PUT", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("POST", "/api/works/{work_id}/pdf"): Cost.RENDER,
             ("GET", "/api/works/{work_id}/pdf-copy"): Cost.RENDER,
@@ -152,16 +156,18 @@ class RouteCostTests(unittest.TestCase):
 _CHILD_CALLS = frozenset({
     "render_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
     "is_pdf_linearized", "read_native", "read_upload", "of_asset", "extract_pdf", "extract_pdf_bounded",
-    "repair_to",
+    "repair_to", "make_tiles", "open_tiles",
 })
 _CHILD_MODULES = frozenset({"pdf_details", "pdf_facts", "pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text",
-                            "pdf_linearize", "pdf_repair"})
+                            "pdf_linearize", "pdf_repair", "picture_cache"})
 REVIEWED_CHILD_CALLS = {
     # Requests whose route declares a cost (ROUTES_THAT_START_A_CHILD).
     ("backend/api/persons.py", "_uncached"): "request",
     ("backend/api/persons.py", "profile_image"): "request",
     ("backend/api/remote_images.py", "_prepare"): "request",
+    ("backend/api/pictures.py", "_shown"): "request",
     ("backend/api/thumbnails.py", "first_page"): "request",
+    ("backend/api/thumbnails.py", "small_picture"): "request",
     ("backend/api/works.py", "_preview"): "request",
     ("backend/api/thumbnails.py", "thumbnail"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_annotation_names"): "request",
@@ -170,6 +176,7 @@ REVIEWED_CHILD_CALLS = {
     ("backend/domain/annotations/annotation_commands.py", "repair_pdf"): "request",
     ("backend/domain/objects/ingest.py", "_linearized"): "request",
     ("backend/domain/page_labels/commands.py", "_native"): "request",
+    ("backend/domain/processing/commands.py", "upload"): "request",
     ("backend/domain/works/pdf_copy.py", "write_copy"): "request",
     # Label reads go through materialize._read, which remembers a failure, and
     # a success is stored with the Asset, so these start a child once per file.
@@ -196,6 +203,10 @@ ROUTES_THAT_START_A_CHILD = (
     ("PUT", "/api/works/{work_id}/page-labels"),
     ("POST", "/api/works/{work_id}/pdf"),
     ("GET", "/api/works/{work_id}/pdf-copy"),
+    ("GET", "/api/assets/{asset_id}/picture"),
+    ("GET", "/api/assets/{asset_id}/picture/small"),
+    ("GET", "/api/assets/{asset_id}/picture/{level}/{column}/{row}"),
+    ("POST", "/api/processing-items"),
 )
 
 

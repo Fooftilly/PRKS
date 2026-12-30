@@ -5,6 +5,7 @@
  * parsers still check response shape. This module does not own caching or
  * write sequencing: the queue page does.
  */
+import { isPictureType } from '../features/pictures/formats'
 import { isSoundType } from '../features/sound/formats'
 import { PrksApiError, prksApiRequest, serverExplanation } from './http'
 import type { components } from './generated/openapi'
@@ -170,7 +171,7 @@ export interface ProcessingItemUploaded {
 }
 
 /**
- * Upload one PDF, or one sound file under its own content type. `key` is the upload's idempotency key: send the same key
+ * Upload one PDF, or one sound file or picture under its own content type. `key` is the upload's idempotency key: send the same key
  * again to retry, and the queue answers with the item it already holds.
  */
 export async function uploadProcessingItem(
@@ -178,7 +179,7 @@ export async function uploadProcessingItem(
   key: string,
   options: { folderId?: string; signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {},
 ): Promise<ProcessingItemUploaded> {
-  const body = file.type === 'application/pdf' || isSoundType(file.type) ? file : new Blob([file], { type: 'application/pdf' })
+  const body = file.type === 'application/pdf' || isSoundType(file.type) || isPictureType(file.type) ? file : new Blob([file], { type: 'application/pdf' })
   const payload = record(await prksApiRequest(PROCESSING_ITEMS_PATH, {
     method: 'POST',
     body,
@@ -292,18 +293,27 @@ export interface ProcessingImportChoice {
   personIds: readonly string[]
   tagIds: readonly string[]
   newPeople: readonly ProcessingNewPerson[]
+  /** The items of the other pages of a source of pictures, in their order. */
+  pageItemIds?: readonly string[]
 }
 
 export async function importProcessingItem(id: string, chosen?: ProcessingImportChoice | { revision: number }): Promise<ProcessingItemImported> {
   const body = JSON.stringify(chosen && 'targetFolderId' in chosen
     ? { revision: chosen.revision, target_folder_id: chosen.targetFolderId, person_ids: chosen.personIds, tag_ids: chosen.tagIds,
-      new_people: chosen.newPeople }
+      new_people: chosen.newPeople, ...(chosen.pageItemIds?.length ? { page_item_ids: chosen.pageItemIds } : {}) }
     : { revision: chosen?.revision })
   const payload = record(await prksApiRequest(itemPath(id, '/import'), { method: 'POST', body, readError: readRefusal }))
   if (!payload || !text(payload.item_id) || !text(payload.work_id) || !text(payload.title) || typeof payload.created !== 'boolean') {
     throw new ProcessingItemsResponseError('import answer')
   }
   return { itemId: payload.item_id, workId: payload.work_id, title: payload.title, created: payload.created }
+}
+
+/** The pictures become the last pages of a source of pictures, in this order. */
+export async function importPages(workId: string, [first, ...others]: readonly string[]): Promise<void> {
+  await prksApiRequest(itemPath(first!, '/import'), {
+    method: 'POST', body: JSON.stringify({ work_id: workId, page_item_ids: others }), readError: readRefusal,
+  })
 }
 
 /** Import several items, each in its own transaction: one result per item, in order. */

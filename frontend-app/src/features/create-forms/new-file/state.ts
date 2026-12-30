@@ -53,6 +53,8 @@ export function createNewFileState() {
   const folders = shallowRef<FolderRow[]>([])
   const persons = shallowRef<PersonRow[]>([])
   const pdf = shallowRef<File | null>(null)
+  /** The pages of a source of pictures, in their order. */
+  const pictures = shallowRef<File[]>([])
   const roles = ref<UploadRole[]>([])
   const tags = ref<UploadTag[]>([])
   const errors = reactive<Record<NewFileField, string>>({
@@ -187,6 +189,7 @@ export function createNewFileState() {
     folders,
     persons,
     pdf,
+    pictures,
     roles,
     tags,
     errors,

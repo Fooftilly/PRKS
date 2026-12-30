@@ -1,0 +1,211 @@
+"""Sources that are made of pictures (#2371): the upload, the pages, and the copies for the screen."""
+
+from __future__ import annotations
+
+import io
+import os
+from typing import Any, Optional
+
+from PIL import Image
+
+from backend.domain.objects import lifecycle, media_files
+from backend.domain.works import pictures
+from backend.storage.objects import (
+    NAMESPACE_ASSET_OBJECTS,
+    LocalFilesystemStorage,
+    StorageKey,
+    tiles_name,
+)
+from tests.narrowing import require
+from tests.pg.facade_context import provision_actor
+from tests.pg.server_api_fixtures import ServerApiTestCase
+
+RED, GREEN, BLUE, WHITE = (200, 30, 30), (30, 160, 30), (30, 30, 200), (255, 255, 255)
+HEIC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "fixtures", "photo.heic")
+
+
+def picture(color: tuple[int, int, int] = RED, size: tuple[int, int] = (1300, 700), format: str = "JPEG", **options: Any) -> bytes:
+    """A white picture with one colored corner at the top left."""
+    drawn = Image.new("RGB", size, WHITE)
+    drawn.paste(color, (0, 0, size[0] // 2, size[1] // 2))
+    out = io.BytesIO()
+    drawn.save(out, format=format, **options)
+    return out.getvalue()
+
+
+def near(one: Any, other: tuple[int, int, int]) -> bool:
+    return isinstance(one, tuple) and all(abs(a - b) < 12 for a, b in zip(one, other, strict=True))
+
+
+class PicturesTestCase(ServerApiTestCase):
+    def add(self, *colors: tuple[int, int, int], work_id: Optional[str] = None) -> str:
+        items = [self.upload_pdf(picture(color), f"IMG {n}.jpeg", "image/jpeg") for n, color in enumerate(colors, 1)]
+        done = self.send("POST", f"/api/processing-items/{items[0]['id']}/import",
+                         {"page_item_ids": [item["id"] for item in items[1:]], "work_id": work_id})
+        self.assertIn(done.status, (200, 201), done.raw)
+        return done.body["work_id"]
+
+    def shown(self, work: str) -> dict[str, Any]:
+        return self.ok(self.get(f"/api/works/{work}"))
+
+    def pages(self, work: str) -> list[dict[str, Any]]:
+        return self.shown(work)["pictures"]
+
+    def arrange(self, work: str, base: Any, pages: Any):
+        return self.send("PUT", f"/api/works/{work}/pages", {"base": base, "pages": pages})
+
+    def image(self, path: str) -> Image.Image:
+        answer = self.get(path)
+        self.assertEqual((answer.status, answer.header("Content-Type")), (200, ["image/jpeg"]), answer.raw[:200])
+        return Image.open(io.BytesIO(answer.raw))
+
+
+class PagesTests(PicturesTestCase):
+    def test_several_pictures_become_one_source_in_their_order(self) -> None:
+        work = self.add(RED, GREEN, BLUE)
+        shown = self.shown(work)
+        self.assertEqual((shown["source_kind"], shown["file_path"], shown["recording"], shown["title"]),
+                         ("pictures", "", None, "IMG 1"))
+        self.assertEqual([(page["name"], page["format"], page["turn"]) for page in shown["pictures"]],
+                         [("IMG 1.jpeg", "jpg", 0), ("IMG 2.jpeg", "jpg", 0), ("IMG 3.jpeg", "jpg", 0)])
+        self.assertEqual(shown["primary_asset_id"], shown["pictures"][0]["asset_id"])
+        self.assertEqual(self.ok(self.get("/api/processing-items"))["items"], [])
+        original = self.get(shown["pictures"][1]["url"])
+        self.assertEqual((original.raw, original.header("Content-Type")), (picture(GREEN), ["image/jpeg"]))
+        self.assertIn('filename="IMG 2.jpg"', original.header("Content-Disposition")[0])
+
+    def test_pages_are_added_ordered_turned_and_deleted_later(self) -> None:
+        work = self.add(RED, GREEN)
+        self.assertEqual(self.add(BLUE, RED, work_id=work), work)
+        first, second, third, fourth = [{"asset_id": page["asset_id"], "turn": 0} for page in self.pages(work)]
+        base, wanted = [first, second, third, fourth], [{**third, "turn": 90}, first, fourth]
+        now = self.ok(self.arrange(work, base, wanted))["pages"]
+        self.assertEqual([(page["asset_id"], page["turn"]) for page in now], [(p["asset_id"], p["turn"]) for p in wanted])
+        self.assertEqual(self.ok(self.arrange(work, base, wanted))["pages"], now, "a repeated request changes nothing")
+        self.assertEqual(self.shown(work)["primary_asset_id"], third["asset_id"])
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.assets")[0]["n"], 3)
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.object_cleanup_claims")[0]["n"], 1)
+        late = self.refused(self.arrange(work, base, [first]), 409)
+        self.assertEqual((late["code"], late["pages"]), ("PAGES_CHANGED", now))
+
+    def test_pages_that_no_source_can_have_are_refused(self) -> None:
+        work, other = self.add(RED, GREEN), self.add(BLUE)
+        base = [{"asset_id": page["asset_id"], "turn": 0} for page in self.pages(work)]
+        foreign = {"asset_id": self.pages(other)[0]["asset_id"], "turn": 0}
+        for wanted in ([], None, [*base, foreign], [base[0], base[0]], [{**base[0], "turn": 45}], [{"turn": 0}], ["x"]):
+            with self.subTest(wanted=wanted):
+                self.refused(self.arrange(work, base, wanted), 400)
+        self.refused(self.arrange(work, [*base, foreign], [foreign]), 409)
+        self.assertEqual(len(self.pages(other)), 1)
+
+    def test_an_import_takes_all_pages_or_none(self) -> None:
+        first = self.upload_pdf(picture(), "a.jpg", "image/jpeg")["id"]
+        pdf = self.upload_pdf(b"%PDF-1.4\n" + b"0" * 40)["id"]
+        gone = self.upload_pdf(picture(BLUE), "b.jpg", "image/jpeg")["id"]
+        self.ok(self.call("DELETE", f"/api/processing-items/{gone}", cookies=self.cookies, epoch=self.library_epoch()))
+        for further, status in (([pdf], 400), ([first], 400), ([gone], 409), (["PI-" + "0" * 32], 404)):
+            with self.subTest(status=status):
+                self.refused(self.send("POST", f"/api/processing-items/{first}/import", {"page_item_ids": further}), status)
+        self.assertEqual(self.ok(self.get("/api/works")), [])
+
+    def test_a_pdf_never_becomes_a_page(self) -> None:
+        work = self.add(RED)
+        pdf = self.upload_pdf(b"%PDF-1.4\n" + b"0" * 40)["id"]
+        self.assertEqual(self.refused(self.send("POST", f"/api/processing-items/{pdf}/import", {"work_id": work}), 409)["code"],
+                         "WORK_HAS_FILE")
+
+    def test_the_file_of_a_deleted_page_goes_with_its_copies(self) -> None:
+        work = self.add(RED, GREEN)
+        base = [{"asset_id": page["asset_id"], "turn": 0} for page in self.pages(work)]
+        names = [tiles_name(StorageKey(NAMESPACE_ASSET_OBJECTS, row["storage_locator"]))
+                 for row in self.sql("SELECT a.storage_locator FROM prks.assets a JOIN prks.picture_pages p ON p.asset_id = a.id"
+                                     " ORDER BY p.position")]
+        there = lambda: [os.path.exists(os.path.join(require(self.storage).thumbs_dir, name)) for name in names]
+        self.assertEqual(there(), [True, True])
+        self.ok(self.arrange(work, base, base[:1]))
+        lifecycle.retry_claims(self.db, LocalFilesystemStorage.for_config(require(self.storage)))
+        self.assertEqual(there(), [True, False])
+        self.refused(self.get(f"/api/assets/{base[1]['asset_id']}/picture"), 404)
+
+    def test_another_library_reaches_no_picture(self) -> None:
+        work = self.add(RED, GREEN)
+        base = [{"asset_id": page["asset_id"], "turn": 0} for page in self.pages(work)]
+        other = provision_actor(self.db, name="Other").context
+        self.assertIsNone(pictures.stored_name(self.db, other, base[0]["asset_id"]))
+        self.assertIsNone(pictures.cover(self.db, other, work))
+        with self.assertRaises(pictures.NoSuchPictures):
+            pictures.arrange(self.db, other, work, base, base[:1])
+        self.assertEqual(len(self.pages(work)), 2)
+
+
+class CopiesTests(PicturesTestCase):
+    def test_a_viewer_gets_the_tiles_of_every_size(self) -> None:
+        path = f"/api/assets/{self.pages(self.add(RED))[0]['asset_id']}/picture"
+        self.assertEqual(self.ok(self.get(path)), {"width": 1300, "height": 700, "tile": 512, "levels": 3, "frames": 1})
+        first, last = self.image(f"{path}/0/0/0"), self.image(f"{path}/0/2/1")
+        self.assertEqual((first.size, last.size), ((512, 512), (276, 188)))
+        self.assertTrue(near(first.getpixel((10, 10)), RED) and near(last.getpixel((10, 10)), WHITE))
+        self.assertEqual(self.image(f"{path}/2/0/0").size, (325, 175))
+        for outside in ("0/3/0", "0/0/2", "3/0/0", "0/-1/0", "x/0/0"):
+            with self.subTest(outside=outside):
+                self.refused(self.get(f"{path}/{outside}"), 404)
+
+    def test_the_small_copy_and_the_card_follow_the_turn(self) -> None:
+        work = self.add(RED)
+        page = {"asset_id": self.pages(work)[0]["asset_id"], "turn": 0}
+        self.assertTrue(near(self.image(f"/api/works/{work}/thumbnail").getpixel((5, 5)), RED))
+        self.ok(self.arrange(work, [page], [{**page, "turn": 90}]))
+        turned = self.image(f"/api/works/{work}/thumbnail")
+        self.assertLess(turned.width, turned.height)
+        self.assertTrue(near(turned.getpixel((turned.width - 5, 5)), RED))
+        self.assertEqual(self.image(f"/api/assets/{page['asset_id']}/picture/small?turn=90").size, turned.size)
+        self.refused(self.get(f"/api/assets/{page['asset_id']}/picture/small?turn=45"), 400)
+
+    def test_a_lost_copy_is_made_again(self) -> None:
+        asset = self.pages(self.add(RED))[0]["asset_id"]
+        for name in os.listdir(require(self.storage).thumbs_dir):
+            os.remove(os.path.join(require(self.storage).thumbs_dir, name))
+        self.assertEqual(self.ok(self.get(f"/api/assets/{asset}/picture"))["width"], 1300)
+
+    def test_every_format_is_shown_and_stays_as_it_was(self) -> None:
+        with open(HEIC, "rb") as photo:
+            files = {"heic": photo.read()}
+        files |= {"jpg": picture(), "png": picture(format="PNG"), "webp": picture(format="WEBP"), "gif": picture(format="GIF"),
+                  "bmp": picture(format="BMP"), "avif": picture(format="AVIF"), "tif": picture(format="TIFF")}
+        self.assertEqual(files.keys(), media_files.PICTURES.keys())
+        for name, data in files.items():
+            with self.subTest(name=name):
+                item = self.upload_pdf(data, f"a.{name}", media_files.PICTURES[name])
+                self.assertEqual((item["media_format"], item["draft"]["doc_type"]), (name, "misc"))
+                shown = self.image(f"/api/processing-items/{item['id']}/thumbnail")
+                self.assertTrue(near(shown.getpixel((5, 5)), RED), shown.getpixel((5, 5)))
+                self.refused(self.get(f"/api/processing-items/{item['id']}/sound"), 404)
+                self.refused(self.get(f"/api/processing-items/{item['id']}/pdf"), 404)
+
+    def test_the_way_up_that_a_phone_wrote_is_kept(self) -> None:
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        item = self.upload_pdf(picture(exif=exif), "phone.jpg", "image/jpeg")
+        shown = self.image(f"/api/processing-items/{item['id']}/thumbnail")
+        self.assertTrue(near(shown.getpixel((shown.width - 5, 5)), RED))
+
+    def test_a_file_with_several_pictures_says_so(self) -> None:
+        more = [Image.new("RGB", (60, 40)) for _ in range(2)]
+        data = picture(size=(60, 40), format="TIFF", save_all=True, append_images=more)
+        item = self.upload_pdf(data, "scan.tif", "image/tiff")
+        work = self.send("POST", f"/api/processing-items/{item['id']}/import", {}).body["work_id"]
+        self.assertEqual(self.ok(self.get(f"/api/assets/{self.pages(work)[0]['asset_id']}/picture"))["frames"], 3)
+
+    def test_what_is_no_whole_picture_is_refused(self) -> None:
+        whole = picture()
+        for data, content_type, status, code in (
+                (whole, "image/png", 415, "PROCESSING_NOT_THE_PICTURE"), (whole[:3000], "image/jpeg", 422, "PROCESSING_PICTURE_UNREADABLE"),
+                (whole[:4] + b"0" * 400, "image/jpeg", 422, "PROCESSING_PICTURE_UNREADABLE"),
+                (b"<svg/>" + b" " * 40, "image/svg+xml", 415, "unsupported_media_type")):
+            with self.subTest(code=code):
+                self.assertEqual(self.upload_pdf(data, "a", content_type, status=status)["code"], code)
+        self.assertEqual(self.ok(self.get("/api/processing-items"))["items"], [])
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.object_cleanup_claims")[0]["n"], 2)
+
+
+del PicturesTestCase

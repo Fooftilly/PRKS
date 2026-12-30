@@ -16,8 +16,9 @@ same rules:
   (``/api/assets/<asset id>/content?v=<sha256 head>``, #1427), else ``""``.
   It is a projection: the Asset id is the identity, never the storage key.
 - ``source_kind``: ``"video"`` for a stream, ``"pdf"`` for a managed file,
-  ``"audio"`` for a sound file, else ``None``. A sound file has no
-  ``file_path``, which only names a PDF: the detail's ``recording`` has it.
+  ``"audio"`` for a sound file, ``"pictures"`` for a source of pictures, else
+  ``None``. Only a PDF has a ``file_path``: the detail's ``recording`` and
+  ``pictures`` have the others.
 - ``source_mime``, ``provider``, ``provider_id``, ``thumb_*`` and the two
   annotation revisions: the primary Asset's, or ``None``/``0`` without one.
 - ``text_content`` and ``private_notes``: the Work's notes (``""`` and
@@ -53,6 +54,7 @@ from typing import Any, LiteralString, Mapping, Optional
 
 from backend.domain.objects.content_url import asset_content_url
 from backend.domain.people import role_rules
+from backend.domain.works.source_rules import FILE_KINDS
 
 # The key lists of the Work JSON the clients read (SQLite's representation).
 WORK_SUMMARY_COLUMNS: tuple[str, ...] = (
@@ -218,7 +220,7 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         "private_notes": row["private_note"],
         "file_path": asset_content_url(row["primary_asset_id"], row["content_sha256"]) if managed else "",
         "file_size_bytes": int(row["byte_size"]) if row["byte_size"] is not None else None,
-        "source_kind": "video" if stream else "pdf" if managed else "audio" if media_format is not None else None,
+        "source_kind": "video" if stream else FILE_KINDS.get(kind),
         "source_url": row["asset_url"] if stream else row["manifestation_url"],
         "source_mime": _asset_value(row, "media_type", None),
         "provider": _asset_value(row, "provider", None),
@@ -377,4 +379,5 @@ def thumbnail_fields(core: Optional[Mapping[str, Any]]) -> Optional[dict[str, An
     if core is None:
         return None
     return {"file_path": core["file_path"], "thumb_page": core["thumb_page"],
-            "primary_asset_id": core["primary_asset_id"], "storage_locator": core["storage_locator"]}
+            "primary_asset_id": core["primary_asset_id"], "storage_locator": core["storage_locator"],
+            "source_kind": core["source_kind"]}

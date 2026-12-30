@@ -30,6 +30,7 @@ function draft(overrides: Partial<NewFileDraft> = {}): NewFileDraft {
   return {
     kind: 'pdf',
     pdf: new File(['%PDF'], 'paper.pdf', { type: 'application/pdf' }),
+    furtherPages: [],
     player: null,
     title: 'Paper',
     status: 'Not Started',
