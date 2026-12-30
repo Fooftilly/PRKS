@@ -47,6 +47,7 @@ import { registerPassageTitleLeave } from './features/passages/leave'
 import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annotation-drawer'
 import { registerCitationsBridge } from './features/citations/session'
 import { registerPageStatePresenter } from './route-surface/page-state'
+import { registerPdfDownload } from './features/pdf-download/opening'
 import { registerPageLabelsBridge } from './features/page-labels/session'
 import { registerReadingPlaces } from './features/work/reading-places'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
@@ -109,5 +110,6 @@ registerNoteMentions(window)
 registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)
 registerPageLabelsBridge(window)
+registerPdfDownload(window)
 registerReadingPlaces(window)
 registerPageStatePresenter(window)

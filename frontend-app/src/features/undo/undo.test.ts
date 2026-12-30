@@ -1,7 +1,7 @@
 import '../../../../frontend/js/playlist-state.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChangeStep } from './families'
-import { canUndo, hideMessage, message, registerUndo, showChange, showCreated, showProblem, undoLast, valueBefore } from './undo'
+import { canUndo, hideMessage, message, registerUndo, showChange, showCreated, showMessage, undoLast, valueBefore } from './undo'
 
 interface Row {
   op_id: string
@@ -338,7 +338,7 @@ it('leads to what was made while an undo ran', async () => {
 it('shows a problem that came while an undo ran with its result', async () => {
   showChange({ text: 'one', steps: [status('A', 'Paused', 'Planned', 5)] })
   const undone = undoLast()
-  showProblem('Not saved')
+  showMessage('Not saved')
   await undone
   expect(message).toMatchObject({ text: 'Undone: one', note: 'Not saved' })
 })

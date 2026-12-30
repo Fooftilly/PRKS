@@ -63,7 +63,7 @@ it('leads to a new record while the page stays', async () => {
   expect([link.text(), link.attributes('href')]).toEqual(['Open folder', '#/folders/F-1'])
   await link.trigger('click')
   expect(shown().exists()).toBe(false)
-  undo.showProblem('Nothing was saved.')
+  undo.showMessage('Nothing was saved.')
   await nextTick()
   expect(shown().find('a').exists()).toBe(false)
 })

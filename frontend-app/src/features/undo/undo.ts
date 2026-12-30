@@ -79,8 +79,8 @@ function show(text: string, options: { target?: string; undoable?: boolean; note
 let problem = ''
 let created: MessageLink | null = null
 
-/** Says why something was not saved, without Undo. The change before it can still be undone with the keyboard. */
-export function showProblem(text: string): void {
+/** Says what Undo does not know, such as a copy, or why something was not saved. The change before it can still be undone with the keyboard. */
+export function showMessage(text: string): void {
   if (state.busy) problem = text
   else show(text)
 }
@@ -276,7 +276,7 @@ async function restoreOrder(op: QueuedOperation): Promise<void> {
     if (sameValue(now, wanted)) return
     await writeBack({ ...scope, before: wanted, after: now }, observed, { holds: sameQueue(scope, operations) })
     window.prksSync?.changed?.()
-    window.prksRepaintAfterUndo?.()
+    void window.prksRepaintAfterUndo?.()
   } catch {
     if (!state.busy && !last) show(t('undo.atEnd'))
   }
@@ -317,7 +317,7 @@ export async function undoLast(): Promise<void> {
     for (const kind of ['folder', 'playlist'] satisfies ChangeKind[]) {
       for (const step of change.steps) if (step.kind === kind) window.prksShowPendingWorkPlacement?.(step.id, kind)
     }
-    window.prksRepaintAfterUndo?.()
+    void window.prksRepaintAfterUndo?.()
   } finally {
     running = null
     state.busy = false
@@ -356,14 +356,14 @@ function onSyncEvent(event: unknown): void {
   if (answer?.acknowledged && answer.op) {
     remember(answer as Acknowledged)
     // A page that read the server and then the queue, with the answer between the two, still shows the value before the undo.
-    if (sent.delete(answer.op.op_id) && !sent.size) window.prksRepaintAfterUndo?.()
+    if (sent.delete(answer.op.op_id) && !sent.size) void window.prksRepaintAfterUndo?.()
   }
   // A file that was there already has the place that another device gave it.
   if (heard?.acknowledged?.changed === true && heard.op?.operation === 'SET_WORK_PLAYLIST') void restoreOrder(heard.op)
   const refused = heard?.undoRefused
   if (!refused || !sent.delete(String(refused.op_id))) return
   kept += 1
-  window.prksRepaintAfterUndo?.()
+  void window.prksRepaintAfterUndo?.()
   if (!state.busy && !last && finished) showResult(finished)
 }
 
