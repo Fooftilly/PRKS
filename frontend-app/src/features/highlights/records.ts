@@ -152,7 +152,7 @@ export async function readUnsent(): Promise<UnsentHighlights | null> {
 /** Changes of the files that a folder or a project has. */
 const MOVES_FILES = /^(SET_WORK_FOLDER|(CREATE|MOVE|DELETE)_PROJECT_LINK|DELETE_PROJECT_QUESTION)$/
 /** Records that are gone: the highlights of a file, or the files of a scope. */
-const GONE = /^(DELETE_(WORK|FOLDER|PROJECT)|MERGE_WORKS)$/
+const GONE = /^(DELETE_(WORK|FOLDER|PROJECT|PASSAGE)|MERGE_WORKS)$/
 /** Changes of what a citation says. */
 const NAMES_SOURCE = /^((ADD|REMOVE)_WORK_PERSON_ROLE|SET_WORK_PERSON_ROLE_CREDIT|SET_PERSON_METADATA_FIELD)$/
 const CITED_FIELDS = ['title', 'author_text', 'year', 'published_date']
