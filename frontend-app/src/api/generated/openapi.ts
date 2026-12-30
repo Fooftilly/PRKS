@@ -4234,6 +4234,8 @@ export interface components {
             abstract: boolean;
             /** Afterword */
             afterword: boolean;
+            /** Annotation */
+            annotation: boolean;
             /** Author */
             author: boolean;
             /** Doi */
@@ -4273,6 +4275,8 @@ export interface components {
             abstract?: boolean;
             /** Afterword */
             afterword?: boolean;
+            /** Annotation */
+            annotation?: boolean;
             /** Author */
             author?: boolean;
             /** Doi */
@@ -4426,6 +4430,25 @@ export interface components {
              */
             kind: "work" | "folder" | "playlist" | "person" | "person_group" | "concept" | "position" | "argument" | "project" | "note";
         };
+        /** @description ``format: annotated``: the CSL-JSON items, and the Tags of each Work that has any. */
+        CitationsAnnotated: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            format: "annotated";
+            /** Items */
+            items: components["schemas"]["CslItem"][];
+            /** Missing */
+            missing: string[];
+            /**
+             * Tags
+             * @description Tag names by Work id.
+             */
+            tags: {
+                [key: string]: string[];
+            };
+        };
         /** @description ``format: bibtex``: each found Work's entry, separated by a blank line. */
         CitationsBibtex: {
             /**
@@ -4456,7 +4479,7 @@ export interface components {
              * Format
              * @enum {string}
              */
-            format: "csl-json" | "bibtex";
+            format: "csl-json" | "bibtex" | "annotated";
             /** Work Ids */
             work_ids: string[];
         };
@@ -4742,6 +4765,8 @@ export interface components {
             /** Abstract */
             abstract?: string;
             accessed?: components["schemas"]["CslDate"];
+            /** Annote */
+            annote?: string;
             /** Author */
             author?: components["schemas"]["CslName"][];
             /** Container-Title */
@@ -9243,10 +9268,10 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "notes" | "pdf";
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf";
             /**
              * Text
-             * @description The value of the field; null for ``abstract``, ``notes`` and ``pdf``.
+             * @description The value of the field; null for ``abstract``, ``summary``, ``notes`` and ``pdf``.
              */
             text: string | null;
         };
@@ -10083,6 +10108,8 @@ export interface components {
             abstract: number;
             /** Author Text */
             author_text: number;
+            /** My Summary */
+            my_summary: number;
             /** Source Url */
             source_url: number;
             /** Title */
@@ -10256,6 +10283,11 @@ export interface components {
              * @description The id asked for, when it was merged into this Work; left out otherwise.
              */
             merged_from?: string;
+            /**
+             * My Summary
+             * @description The user's own words about the file; empty when none.
+             */
+            my_summary: string;
             /** Pages */
             pages: string | null;
             /**
@@ -10546,6 +10578,11 @@ export interface components {
             journal?: string | null;
             /** Location */
             location?: string | null;
+            /**
+             * My Summary
+             * @description The user's own words about the file: at most 64 KiB.
+             */
+            my_summary?: string | null;
             /** Pages */
             pages?: string | null;
             /** Private Notes */
@@ -10984,6 +11021,7 @@ export type BulkTags = components['schemas']['BulkTags'];
 export type BulkWorkChange = components['schemas']['BulkWorkChange'];
 export type BulkWorkResult = components['schemas']['BulkWorkResult'];
 export type ChosenEntry = components['schemas']['ChosenEntry'];
+export type CitationsAnnotated = components['schemas']['CitationsAnnotated'];
 export type CitationsBibtex = components['schemas']['CitationsBibtex'];
 export type CitationsCslJson = components['schemas']['CitationsCslJson'];
 export type CitationsRequest = components['schemas']['CitationsRequest'];
@@ -13890,7 +13928,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CitationsCslJson"] | components["schemas"]["CitationsBibtex"];
+                    "application/json": components["schemas"]["CitationsCslJson"] | components["schemas"]["CitationsBibtex"] | components["schemas"]["CitationsAnnotated"];
                 };
             };
             /** @description Domain refusal: not an object, unknown format, or an empty, malformed or too large selection. Also: The body is not one JSON object, or not JSON (invalid_request). */
@@ -21242,7 +21280,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkMerged"];
                 };
             };
-            /** @description Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join (MERGE_NOTE_TOO_LONG), Research Project link notes too long to join (MERGE_LINK_NOTE_TOO_LONG) or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join (MERGE_NOTE_TOO_LONG), summaries too long to join (MERGE_SUMMARY_TOO_LONG), Research Project link notes too long to join (MERGE_LINK_NOTE_TOO_LONG) or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;

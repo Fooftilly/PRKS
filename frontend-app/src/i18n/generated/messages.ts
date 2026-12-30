@@ -240,11 +240,41 @@ export interface MessageParams {
   'bulk.toolbar': never
   'bulk.unavailableFile': never
   'bulk.updateFailed': never
+  'citations.annotated.abstractLabel': never
+  'citations.annotated.copied': never
+  'citations.annotated.copiedPlain': never
+  'citations.annotated.copy': never
+  'citations.annotated.documentTitle': never
+  'citations.annotated.empty': never
+  'citations.annotated.failed': never
+  'citations.annotated.heading': { count: number }
+  'citations.annotated.headings': never
+  'citations.annotated.offline': never
+  'citations.annotated.open': never
+  'citations.annotated.order.author': never
+  'citations.annotated.order.list': never
+  'citations.annotated.order.title': never
+  'citations.annotated.order.year': never
+  'citations.annotated.orderLabel': never
+  'citations.annotated.preview': never
+  'citations.annotated.save': never
+  'citations.annotated.saved': never
+  'citations.annotated.tagsLabel': never
+  'citations.annotated.title': never
+  'citations.annotated.tooMany': { max: string | number }
+  'citations.annotated.withEach': never
+  'citations.annotated.without': { count: number; total: string | number }
+  'citations.annotated.write': never
+  'citations.bibtexButton': never
+  'citations.bibtexCopied': never
+  'citations.button': never
+  'citations.copied': never
   'citations.copy': never
   'citations.failed': never
   'citations.formatting': never
   'citations.heading': never
   'citations.importedStyle': never
+  'citations.offline': never
   'citations.short.apa': never
   'citations.short.chicagoAuthorDate': never
   'citations.short.chicagoNotes': never
@@ -966,6 +996,7 @@ export interface MessageParams {
   'fieldLabel.work.issue': never
   'fieldLabel.work.journal': never
   'fieldLabel.work.location': never
+  'fieldLabel.work.mySummary': never
   'fieldLabel.work.pages': never
   'fieldLabel.work.publishedDate': never
   'fieldLabel.work.publisher': never
@@ -2595,6 +2626,7 @@ export interface MessageParams {
   'search.match.pdf': never
   'search.match.publisher': never
   'search.match.subtitle': never
+  'search.match.summary': never
   'search.match.tag': never
   'search.match.year': never
   'search.noMatch.all': never
@@ -3994,9 +4026,6 @@ export interface MessageParams {
   'work.annotations.unpin': never
   'work.annotations.unpinTitle': never
   'work.annotations.unreadable': never
-  'work.bibtex.copied': never
-  'work.bibtex.empty': never
-  'work.bibtex.profileUnsaved': never
   'work.browse.cards': never
   'work.browse.layout': never
   'work.browse.list': never
@@ -4072,6 +4101,8 @@ export interface MessageParams {
   'work.meta.location': never
   'work.meta.locationHelp': never
   'work.meta.locationPlaceholder': never
+  'work.meta.mySummary': never
+  'work.meta.mySummaryHelp': never
   'work.meta.pages': never
   'work.meta.progress': never
   'work.meta.publication': never
@@ -4254,6 +4285,7 @@ export interface MessageParams {
   'work.panel.docType': never
   'work.panel.editCredit': never
   'work.panel.editMetadata': never
+  'work.panel.editSummary': never
   'work.panel.fieldLabel': { label: string | number }
   'work.panel.folder': never
   'work.panel.linkPerson': never
@@ -4264,6 +4296,7 @@ export interface MessageParams {
   'work.panel.metadata': never
   'work.panel.missingText': never
   'work.panel.more': never
+  'work.panel.mySummary': never
   'work.panel.noFolder': never
   'work.panel.noMetadata': never
   'work.panel.noPeople': never
@@ -4290,6 +4323,7 @@ export interface MessageParams {
   'work.panel.thumbPage': never
   'work.panel.titleHeading': never
   'work.panel.unlinkPerson': never
+  'work.panel.writeSummary': never
   'work.panel.year': never
   'work.pdfFile.add': never
   'work.pdfFile.adding': never
@@ -4423,6 +4457,7 @@ export interface MessageParams {
   'workMerge.refusal.noteTooLong': never
   'workMerge.refusal.planChanged': never
   'workMerge.refusal.same': never
+  'workMerge.refusal.summaryTooLong': never
   'workMerge.search': never
   'workMerge.sourceNotes': never
   'workMerge.sourceSide': never

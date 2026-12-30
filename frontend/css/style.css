@@ -8987,6 +8987,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 
 .tab-content {
     padding: var(--space-lg);
+    /* The focus outline of the row at the edge stays in view. */
+    scroll-padding-block: var(--space-sm);
     flex-grow: 1;
     flex-shrink: 1;
     min-height: 0;
@@ -15433,11 +15435,6 @@ button.tag-add-shell__icon:focus-visible {
     flex-wrap: wrap;
     gap: var(--space-sm);
     align-items: center;
-}
-
-.right-panel-work-actions .copy-bibtex-btn {
-    font-size: var(--text-xs);
-    padding: 6px 10px;
 }
 
 /* Formatted citation in the Work panel's Metadata disclosure (#41). */

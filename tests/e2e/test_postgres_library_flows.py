@@ -35,6 +35,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 
 import psycopg
 
@@ -1312,6 +1313,65 @@ class MetadataImportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnSummaryTests(unittest.TestCase):
+    def test_summaries_reach_the_annotated_bibliography_and_the_clipboard(self) -> None:
+        server, page, context = _start(self, seed_library)
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
+        person = _api(page, "POST", "/api/persons", {"first_name": "Jane", "last_name": "Okafor"})["body"]["id"]
+        folder = _api(page, "POST", "/api/folders", {"title": "Marsh readings"})["body"]["id"]
+        works = []
+        for title, year in (("Second of the two", "2011"), ("First of the two", "2004")):
+            work = _api(page, "POST", "/api/works", {"title": title, "status": "Not Started", "doc_type": "book",
+                                                     "year": year, "folder_id": folder})["body"]["id"]
+            _api(page, "POST", "/api/roles", {"person_id": person, "work_id": work, "role_type": "Author"})
+            works.append(work)
+        page.evaluate("(id) => { prksNavigate(`#/works/${id}`); }", works[0])
+
+        page.locator('[data-prks-cite="bibtex"]').click()
+        page.locator('[data-prks-cite="bibtex"]', has_text="Copied").wait_for()
+        self.assertIn("@book{Okafor2011", page.evaluate("() => navigator.clipboard.readText()"))
+
+        for query, label, copied in (("bibtex", "Copy BibTeX", "@book{Okafor2011"), ("cite", "Copy citation", "Okafor, J. (2011)")):
+            page.evaluate("() => navigator.clipboard.writeText('')")
+            page.keyboard.press("Control+k")
+            page.locator("#prks-command-palette-input").fill(query)
+            page.locator(".prks-command-palette__option-label").get_by_text(label, exact=True).click()
+            wait_for_async(page, "async (text) => (await navigator.clipboard.readText()).includes(text)", copied)
+
+        page.locator('[data-prks-role="work-my-summary"] button').click()
+        field = page.locator("#meta-my-summary")
+        field.wait_for()
+        page.wait_for_function("() => document.activeElement?.id === 'meta-my-summary'")
+        field.fill("Why the marsh matters.")
+        page.locator("#save-work-metadata-btn").click()
+        page.locator("#panel-content").get_by_role("button", name="Close", exact=True).click()
+        page.locator('[data-prks-role="work-my-summary"]', has_text="Why the marsh matters.").wait_for()
+        wait_for_async(
+            page, "async (id) => (await (await fetch(`/api/works/${id}`)).json()).my_summary === 'Why the marsh matters.'", works[0])
+
+        page.evaluate("(id) => { prksNavigate(`#/folders/${id}`); }", folder)
+        page.locator('[data-prks-role="folder-annotated-bibliography"]').click()
+        dialog = page.locator("#annotated-bibliography-modal")
+        dialog.locator("[data-annotated-without] a", has_text="First of the two").wait_for()
+        paper = dialog.locator(".annotated__paper").inner_text()
+        self.assertLess(paper.index("First of the two"), paper.index("Second of the two"))
+        self.assertLess(paper.index("Second of the two"), paper.index("Why the marsh matters."))
+        dialog.locator("[data-annotated-copy]").click()
+        dialog.get_by_text("Copied with its formatting.").wait_for()
+        html = page.evaluate("async () => (await (await navigator.clipboard.read())[0].getType('text/html')).text()")
+        self.assertRegex(html, r"text-indent: ?-36pt")
+        self.assertRegex(html, r"<i[^>]*>Second of the two</i>")
+        with page.expect_download() as download:
+            dialog.locator('button[type="submit"]').click()
+        self.assertEqual(download.value.suggested_filename, "Marsh readings.docx")
+        with zipfile.ZipFile(download.value.path()) as document:
+            self.assertIn("Why the marsh matters.", document.read("word/document.xml").decode())
+
+        dialog.locator("[data-annotated-without] a", has_text="First of the two").click()
+        dialog.wait_for(state="hidden")
+        page.wait_for_function("(id) => location.hash === `#/works/${id}`", arg=works[1])
 
 
 class PdfDownloadTests(unittest.TestCase):

@@ -7,6 +7,7 @@ const escapeText = (text: string) => text.replace(/[\\`*_[\]<>|~$]/g, '\\$&').re
 
 export function markdownOf(inlines: readonly Inline[]): string {
   return inlines.map((inline) => {
+    if (inline.kind === 'break') return '  \n'
     if (inline.kind !== 'text') return ''
     const { text, marks, href } = inline
     // A sign of emphasis beside a space is only a sign.

@@ -720,7 +720,7 @@ class DetailsLoadingTests(unittest.TestCase):
         if mode:
             page.locator('#panel-content button', has_text='Edit metadata').wait_for()
         if mode == 'metadata':
-            page.locator('#panel-content [data-prks-action="work-details-mode"]').click()
+            page.locator('#panel-content').get_by_role('button', name='Edit metadata', exact=True).click()
         if mode == 'tag-picker':
             page.locator('#panel-content [data-prks-action="work-tag-picker"]').click()
             # The user opened the field; what counts is that the card keeps still after that.

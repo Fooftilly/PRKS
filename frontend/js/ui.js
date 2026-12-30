@@ -25,6 +25,7 @@ const PRKS_AUTOSIZE_TEXTAREA_SELECTOR = [
     '#prks-playlist-edit-desc',
     '#gd-description',
     '#meta-abstract',
+    '#meta-my-summary',
     'textarea.prks-private-notes-input'
 ].join(', ');
 
@@ -817,7 +818,7 @@ function initModalCloseUi() {
 const PRKS_CLICK_ACTIONS = Object.freeze({
     'modal-close': { run: () => requestModalClose('button') },
     'open-modal': { run: (el) => openModal(el.dataset.prksActionArg) },
-    'work-details-mode': { run: (el) => window.prksSetWorkDetailsMode(el.dataset.prksActionArg) },
+    'work-details-mode': { run: (el) => window.prksSetWorkDetailsMode(el.dataset.prksActionArg, el.dataset.workFocus) },
     'person-edit-open': { run: () => window.openPersonProfileEdit() },
     'person-delete': { run: () => window.deletePerson() },
     'person-merge': { run: (el) => window.prksOpenPersonMergeFromProfile(el) },
@@ -4663,6 +4664,7 @@ function prksWorkMetaDraftFromWork(rawWork) {
         location: work.location || '', edition: work.edition || '', journal: work.journal || '',
         volume: work.volume || '', issue: work.issue || '', pages: work.pages || '', isbn: work.isbn || '',
         doi: work.doi || '', source_url: work.source_url || '', abstract: work.abstract || '',
+        my_summary: work.my_summary || '',
         thumb_page: work.thumb_page == null ? '' : String(work.thumb_page),
         /* Every Work carries `author_text`, and now every Work has a control
          * for it -- "Channel name" for a video, the textual Author otherwise.
@@ -4794,7 +4796,7 @@ function prksCaptureWorkMetaDraft(ownerCtx) {
         published_date: 'meta-date', publisher: 'meta-publisher', location: 'meta-location',
         edition: 'meta-edition', journal: 'meta-journal', volume: 'meta-volume', issue: 'meta-issue',
         pages: 'meta-pages', isbn: 'meta-isbn', doi: 'meta-doi', source_url: 'meta-source-url',
-        abstract: 'meta-abstract', thumb_page: 'meta-thumb-page', author_text: 'meta-author-text',
+        abstract: 'meta-abstract', my_summary: 'meta-my-summary', thumb_page: 'meta-thumb-page', author_text: 'meta-author-text',
     };
     Object.keys(fields).forEach((key) => {
         const el = panel.querySelector('#' + fields[key]);
@@ -4917,7 +4919,7 @@ function prksAwaitPendingWorkMetadata() {
     return prksEnsurePendingWorkMetadata();
 }
 
-async function prksSetWorkDetailsMode(mode) {
+async function prksSetWorkDetailsMode(mode, focusTarget) {
     const ownerCtx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     const work = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('work') : null;
     const next = mode === 'metadata' ? mode : 'view';
@@ -4941,6 +4943,15 @@ async function prksSetWorkDetailsMode(mode) {
         prksEndWorkMetaSession(ownerCtx);
     }
     if (typeof updatePanelContent === 'function') updatePanelContent('details');
+    if (focusTarget !== 'summary') return;
+    // The form is Vue's and mounts after this.
+    requestAnimationFrame(() => {
+        if (ownerCtx.destroyed || !prksOwnerTabIsFocused(ownerCtx) || ownerCtx.ui.workDetailsMode !== next) return;
+        const section = document.getElementById('panel-content')?.querySelector('[data-prks-role="work-meta-summary"]');
+        const field = section?.querySelector('textarea');
+        // The editor moves the focus on to the field when it can take text.
+        if (field) (field.disabled ? section : field).focus();
+    });
 }
 window.prksSetWorkDetailsMode = prksSetWorkDetailsMode;
 
@@ -5245,7 +5256,6 @@ function prksWorkPanelViewShellHtml(work, parts) {
             <div id="work-bib-rows" data-prks-role="work-bib-rows">${prksWorkBibRowsHtml(work)}</div>
             <div data-prks-role="work-panel-source">${originalUrl}${abstractRow}${emptyRow}</div>
             <div data-prks-role="work-panel-citation"></div>
-            <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm copy-bibtex-btn" aria-live="polite">${typeof prksIcon === 'function' ? prksIcon('copy', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.copyBibtex'))}</button>
             </div>
         </details>
         <div class="doc-meta-card">

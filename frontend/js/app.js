@@ -204,6 +204,7 @@ const PRKS_BIBTEX_EXPORT_FIELD_DEFS = [
     ['doi', 'DOI'],
     ['url', 'URL and access date'],
     ['abstract', 'Abstract'],
+    ['annotation', 'My summary'],
 ];
 window.PRKS_BIBTEX_EXPORT_FIELD_DEFS = PRKS_BIBTEX_EXPORT_FIELD_DEFS;
 

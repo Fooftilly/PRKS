@@ -724,7 +724,7 @@ async function run() {
         });
         const limits = mod.PRKS_LOCAL_WORK_FIELD_VALUE_BYTES;
         assertEq('the registry holds every byte-limited field',
-            Object.keys(limits).sort().join(','), 'abstract,author_text,source_url,title');
+            Object.keys(limits).sort().join(','), 'abstract,author_text,my_summary,source_url,title');
         const limit = limits.author_text;
         assertEq('the author_text allowance is the product limit', limit, 64 * 1024);
 

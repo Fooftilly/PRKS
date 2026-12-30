@@ -246,6 +246,7 @@ const REFUSALS: Record<string, PlainMessageKey> = {
   MERGE_PLAN_CHANGED: 'workMerge.refusal.planChanged',
   MERGE_CHOICE_REQUIRED: 'workMerge.refusal.choiceRequired',
   MERGE_NOTE_TOO_LONG: 'workMerge.refusal.noteTooLong',
+  MERGE_SUMMARY_TOO_LONG: 'workMerge.refusal.summaryTooLong',
   MERGE_LINK_NOTE_TOO_LONG: 'workMerge.refusal.linkNoteTooLong',
   REQUEST_CLOSED: 'workMerge.refusal.closed',
 }
