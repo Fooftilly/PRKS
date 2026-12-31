@@ -289,7 +289,7 @@ class RepairTests(FirstFileTestCase):
 
         def export(rendered: str) -> Response:
             return self.send("POST", f"/api/works/{work_id}/pdf?materialized_annotation_set_revision={revision}"
-                                     f"&source_sha256={rendered}", pages(12))
+                                     f"&asset_id={now['file_path'].split('/')[3]}&source_sha256={rendered}", pages(12))
 
         late = export(opened)
         self.assertEqual((late.status, late.body["code"]), (409, "ANNOTATION_DOCUMENT_REPLACED"), late.raw)
