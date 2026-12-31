@@ -67,7 +67,7 @@ _WHERE_PAGES: LiteralString = """
   JOIN prks.assets a ON a.library_id = e.library_id AND a.id = e.asset_id
   WHERE e.library_id = %(library_id)s AND a.manifestation_id IN (SELECT manifestation_id FROM found)
 )
-SELECT f.*, n.page FROM found f JOIN numbered n ON n.asset_id = f.asset_id
+SELECT f.*, n.page, count(*) OVER ()::int AS total FROM found f JOIN numbered n ON n.asset_id = f.asset_id
 """
 _SAME_SQL: LiteralString = _WHERE_COLUMNS + """, mine.id AS mine
 FROM prks.assets ma
@@ -90,6 +90,7 @@ WHERE r.library_id = %(library_id)s AND r.place_id IN (
   WHERE l.library_id = %(library_id)s AND l.""" + column + """ = %(target_id)s)
 """ + _WHERE_PAGES + """
 ORDER BY f.title COLLATE prks.name_order, f.name COLLATE prks.name_order, f.region_id COLLATE "C"
+LIMIT %(most)s
 """
     for kind, column in KINDS.items()
 }
@@ -127,6 +128,10 @@ ORDER BY r.id COLLATE "C"
 """
 _LOCK_SQL: LiteralString = """
 SELECT id FROM prks.works WHERE library_id = %(library_id)s AND id = ANY (%(work_ids)s) ORDER BY id COLLATE "C" FOR NO KEY UPDATE
+"""
+# A form or a deletion that did not see the new links is then refused.
+_NEXT_SQL: LiteralString = """
+UPDATE prks.picture_regions SET revision = revision + 1, updated_at = now() WHERE library_id = %(library_id)s AND id = ANY (%(region_ids)s)
 """
 _CHANGED_SQL: LiteralString = """
 UPDATE prks.picture_pages SET updated_at = clock_timestamp() WHERE library_id = %(library_id)s AND asset_id = ANY (%(asset_ids)s)
@@ -196,16 +201,11 @@ def of_manifestation(scope: LibraryScope, manifestation_id: str) -> tuple[dict[s
     return links, same
 
 
-def of_record(db: Database, ctx: RequestContext, kind: str, target_id: str) -> list[dict[str, Any]]:
-    """The places that lead to a record."""
-    return library_query(db, ctx, lambda scope: [
-        _shown(row) for row in scope.execute(_OF_RECORD_SQL[kind], {"target_id": target_id})])
-
-
-def every(db: Database, ctx: RequestContext) -> list[dict[str, Any]]:
-    """The places of the Library by name, at most :data:`LISTED_MAX`."""
-    return library_query(db, ctx, lambda scope: [
-        _shown(row) for row in scope.execute(_ALL_SQL, {"most": LISTED_MAX})])
+def listed(db: Database, ctx: RequestContext, of: Optional[tuple[str, str]], most: int) -> dict[str, Any]:
+    """The first ``most`` places that lead to a record (``of``, its kind and id), or of the Library by name, and how many there are."""
+    query, values = (_ALL_SQL, {}) if of is None else (_OF_RECORD_SQL[of[0]], {"target_id": of[1]})
+    rows = library_query(db, ctx, lambda scope: scope.execute(query, {**values, "most": most}).fetchall())
+    return {"places": [_shown(row) for row in rows], "total": rows[0]["total"] if rows else 0}
 
 
 def _hold(scope: LibraryScope, asset_id: str, region_id: str, other: Optional[str] = None) -> tuple[Any, list[Any]]:
@@ -223,6 +223,7 @@ def _changed(scope: LibraryScope, own: Any, regions: list[Any]) -> list[dict[str
     from backend.domain.works.pictures import pages_of
 
     if regions:
+        scope.execute(_NEXT_SQL, {"region_ids": [row["id"] for row in regions]})
         scope.execute(_CHANGED_SQL, {"asset_ids": sorted({row["asset_id"] for row in regions})})
         revisions.touch_works(scope, sorted({row["work_id"] for row in regions}))
     return pages_of(scope, own["manifestation_id"], [own["asset_id"]])

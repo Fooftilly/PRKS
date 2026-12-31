@@ -6650,6 +6650,11 @@ export interface components {
         MapPlaces: {
             /** Places */
             places: components["schemas"]["MapPlace"][];
+            /**
+             * Total
+             * @description How many there are. More than ``places`` has when ``limit`` cut them.
+             */
+            total: number;
         };
         /** @description ``GET /api/works/{id}/pdf-materialization``: whether the PDF bytes hold the current set. */
         Materialization: {
@@ -18237,8 +18242,10 @@ export interface operations {
             query?: {
                 /** @description The record, with ``kind``. */
                 id?: string;
-                /** @description ``work``, ``person``, ``concept`` or ``project``. Without it: every place by name, at most 2000. */
+                /** @description ``work``, ``person``, ``concept`` or ``project``. Without it: every place by name. */
                 kind?: string;
+                /** @description The most places to answer; 2000 without it, and never more. */
+                limit?: string;
             };
             header?: never;
             path?: never;
@@ -18255,7 +18262,7 @@ export interface operations {
                     "application/json": components["schemas"]["MapPlaces"];
                 };
             };
-            /** @description An unknown kind, or no id. */
+            /** @description An unknown kind, no id, or a limit that is not possible. */
             400: {
                 headers: {
                     [name: string]: unknown;
