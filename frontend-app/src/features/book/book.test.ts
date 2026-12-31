@@ -267,7 +267,7 @@ it('turns pages again after a return to the open section while another one is re
   let reading!: Reading
   const host = shallowRef<HTMLElement | null>(document.createElement('div'))
   const box = mount(defineComponent({ setup: () => {
-    reading = useReading({ url: '/api/assets/AS-1/file', assetId: 'AS-1' }, host, () => null)
+    reading = useReading({ url: '/api/assets/AS-1/file', assetId: 'AS-1', format: 'epub' }, host, () => null)
     return () => h('div')
   } }))
   await reading.open()
