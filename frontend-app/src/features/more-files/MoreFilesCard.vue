@@ -163,7 +163,8 @@ async function remove(file: MoreFile): Promise<void> {
     message: made ? t('moreFiles.deleteWith', { what: made }) : t('moreFiles.deleteMessage'),
     confirmLabel: t('moreFiles.delete'),
   })
-  if (confirmed) await change(() => deleteFile(props.workId, seen, changed), () => t('moreFiles.notDeleted'))
+  // Its Passages went with it.
+  if (confirmed && await change(() => deleteFile(props.workId, seen, changed), () => t('moreFiles.notDeleted'))) window.prksPassageSourceChanged?.(props.workId, seen.asset_id)
 }
 
 async function makeMain(file: MoreFile): Promise<void> {
