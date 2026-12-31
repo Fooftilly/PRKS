@@ -183,6 +183,17 @@ describe('a tour through pictures', () => {
     expect(asked.at(-1)!.body.steps.map((one) => one.title)).toEqual(['One more'])
   })
 
+  it('leaves an equal step alone when a new one was not saved the first time', async () => {
+    const pane = await open([tour([step('A', 'One', { box: [0.1, 0.2, 0.6, 0.7] })])])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-add]')
+    answer = () => { throw new TypeError('offline') }
+    await fill(pane, 'One')
+    answer = () => null
+    await fill(pane, 'Two')
+    expect(asked.at(-1)!.body.steps.map((one) => one.title)).toEqual(['One', 'Two'])
+  })
+
   it('tells a name that another pane gave the tour, before it is replaced', async () => {
     const pane = await open([tour([])])
     const workId = pane.props('workId')
