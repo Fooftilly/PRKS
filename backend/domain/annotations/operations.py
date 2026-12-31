@@ -151,11 +151,16 @@ def _base_set_revision(value: Any) -> int:
 
 
 def replace_all(scope: LibraryScope, work_id: str, items: list[dict[str, Any]],
-                base_set_revision: Any = None) -> int:
-    """Make the Work's annotations exactly ``items``; returns the set revision after."""
+                base_set_revision: Any = None, asset_id: str | None = None) -> int:
+    """Make the Work's annotations exactly ``items``; returns the set revision after.
+
+    Refused when ``asset_id`` is not the Work's PDF: two PDFs can stand at the same set revision.
+    """
     target = store.lock_target(scope, work_id)
     if target is None:
         raise WorkAnnotationError("work_not_found", "Work not found.", 404)
+    if asset_id is not None and target.asset_id is not None and asset_id != target.asset_id:
+        raise WorkAnnotationError(DOCUMENT_REPLACED_CODE, "The document these annotations come from was replaced.", 409)
     if base_set_revision is not None and _base_set_revision(base_set_revision) != target.canonical:
         raise WorkAnnotationError("ANNOTATION_SET_STALE", "Annotation set revision is stale.", 409)
     normalized = normalize_annotation_list(items)
@@ -163,8 +168,8 @@ def replace_all(scope: LibraryScope, work_id: str, items: list[dict[str, Any]],
         store.check_storable(row)
     if target.asset_id is None and not normalized:
         return target.canonical
-    asset_id = store.require_pdf(target)
-    before = {str(item["id"]): item for item in store.asset_annotations(scope, asset_id)}
+    pdf = store.require_pdf(target)
+    before = {str(item["id"]): item for item in store.asset_annotations(scope, pdf)}
     changed = False
     for row in normalized:
         desired = round_trip_annotation({"id": row["id"], "type": row["type"], "contents": row["content"],
@@ -177,7 +182,7 @@ def replace_all(scope: LibraryScope, work_id: str, items: list[dict[str, Any]],
             continue
         # As CREATE_PDF_ANNOTATION: an id a durable delete (or any change)
         # used here is never inserted again.
-        if store.revision(scope, asset_id, row["id"]) > 0:
+        if store.revision(scope, pdf, row["id"]) > 0:
             raise WorkAnnotationError("ANNOTATION_ID_REUSED",
                                       "Annotation ID was previously used and cannot be reinserted.", 409)
         changed = True

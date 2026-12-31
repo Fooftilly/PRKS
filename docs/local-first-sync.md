@@ -3480,7 +3480,8 @@ and without adopting Links/widgets. The request names the document the viewer
 shows (`source_sha256`). If the Work's document was replaced while the request
 waited, the server refuses it with 409 `ANNOTATION_DOCUMENT_REPLACED` and stores
 nothing. Markup then stays read-only until a new snapshot is shown. Full-list
-`POST /api/works/:id/annotations` remains online-legacy compat only.
+`POST /api/works/:id/annotations` remains online-legacy compat only. It names the PDF
+of the list (`asset_id`) and gets the same 409 when the Work has another PDF.
 
 New PDF binary ingestion / replacement stays connection-required.
 
