@@ -31,6 +31,8 @@ interface VideoSite {
   readonly page: (id: string) => string
   /** The only origin its player is loaded from. */
   readonly origin: string
+  /** The player starts each video from the beginning. */
+  readonly ignoresStart?: true
   /** `start`: whole seconds, 0 for the start. */
   readonly player: (id: string, autoplay: boolean, start: number) => string
 }
@@ -97,6 +99,7 @@ const SITES: Readonly<Record<VideoProvider, VideoSite>> = {
     pattern: /^[a-z0-9_-]{1,200}$/,
     page: (id) => `https://www.ted.com/talks/${id}`,
     origin: 'https://embed.ted.com',
+    ignoresStart: true,
     player: (id) => `/talks/${id}`,
   },
 }
@@ -140,6 +143,9 @@ export function readVideo(address: unknown): Video | null {
 
 /** The name of a site, as it writes it itself. */
 export const videoSiteName = (provider: VideoProvider): string => SITES[provider].name
+
+/** Whether the player of a site can start a video at a time. */
+export const videoTakesStart = (provider: VideoProvider): boolean => !SITES[provider].ignoresStart
 
 /** The host people know a site by. */
 export const videoSiteHost = (provider: VideoProvider): string => new URL(SITES[provider].page('')).host.replace(/^www\./, '')

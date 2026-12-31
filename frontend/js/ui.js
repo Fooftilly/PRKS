@@ -930,7 +930,8 @@ function prksSyncDockedDetails() {
     const app = document.getElementById('app-container');
     if (!app) return;
     let closed = false;
-    if (prksDetailsPanelDocked()) {
+    // The list for a text field needs the panel only until it ends, so the choice stays stored.
+    if (prksDetailsPanelDocked() && !prksHighlightsFieldOwner()) {
         const chosen =
             (prksFileHasFocus() && prksReadWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY)) ||
             prksReadWorkLayoutPref(PRKS_DETAILS_PREF_KEY);
@@ -945,6 +946,10 @@ function prksSyncDockedDetails() {
 
 /** "Open" where the panel opens by itself is not stored, so it can still make room for a note later. */
 function prksChooseDockedDetails(open) {
+    if (!open && prksHighlightsFieldOwner()) {
+        window.prksVueEndHighlightsField?.();
+        if (!prksDetailsPanelOpen()) return;
+    }
     prksWriteWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY, null);
     prksWriteWorkLayoutPref(PRKS_DETAILS_PREF_KEY, null);
     prksSyncDockedDetails();
@@ -969,10 +974,12 @@ function prksSyncDenseWorkspaceShell(tiled) {
 }
 
 function prksCloseOverlays() {
+    const drawer = document.body.classList.contains('prks-right-panel-open');
     if (typeof window.prksCloseTagsAliasModal === 'function') {
         window.prksCloseTagsAliasModal();
     }
     document.body.classList.remove('prks-sidebar-open', 'prks-right-panel-open', 'prks-overlay-open');
+    if (drawer && prksHighlightsFieldTab !== null) window.prksVueEndHighlightsField?.();
     prksSetOverlayBackdropVisible(false);
     prksSyncMobileToggleButtons();
     if (typeof window.prksInsetOpenPersonEditorsForDetailsOverlay === 'function') {
@@ -981,6 +988,9 @@ function prksCloseOverlays() {
 }
 
 function prksOpenSidebarDrawer() {
+    if (document.body.classList.contains('prks-right-panel-open') && prksHighlightsFieldTab !== null) {
+        window.prksVueEndHighlightsField?.();
+    }
     document.body.classList.add('prks-sidebar-open', 'prks-overlay-open');
     document.body.classList.remove('prks-right-panel-open');
     prksSetOverlayBackdropVisible(true);
@@ -1642,6 +1652,14 @@ try {
     if (localStorage.getItem(PRKS_PANEL_TAB_KEY) === 'highlights') prksPanelTab = 'highlights';
 } catch (_e) { /* storage unavailable */ }
 
+/* The tab that has a text field open for highlights, on a page without a note. */
+let prksHighlightsFieldTab = null;
+
+function prksHighlightsFieldOwner() {
+    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    return ctx && prksHighlightsFieldTab !== null && String(ctx.tabId) === prksHighlightsFieldTab ? ctx : null;
+}
+
 function prksHighlightsOwner() {
     const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     return ctx && typeof ctx.getEntity === 'function' && ctx.getEntity('work') ? ctx : null;
@@ -1652,8 +1670,9 @@ function prksPaintRightPanelTab(focusSearch) {
     const rp = document.getElementById('right-panel');
     const list = document.getElementById('panel-highlights');
     if (!rp || !list) return;
-    const owner = prksHighlightsOwner();
-    const shown = owner && prksPanelTab === 'highlights' ? 'highlights' : 'details';
+    const forField = prksHighlightsFieldOwner();
+    const owner = forField || prksHighlightsOwner();
+    const shown = forField || (owner && prksPanelTab === 'highlights') ? 'highlights' : 'details';
     rp.querySelectorAll('.tabs .tab-btn').forEach((btn) => {
         const target = btn.getAttribute('data-target');
         const on = target === shown;
@@ -1688,6 +1707,23 @@ window.prksShowHighlightsTab = function (ctx) {
     if (ctx && !prksOwnerTabIsFocused(ctx) && typeof prksWorkspaceFocusTab === 'function') prksWorkspaceFocusTab(ctx.tabId);
     prksToggleRightPanelOverlay(true);
     prksChooseRightPanelTab('highlights', true);
+};
+
+/** The highlights for a text field of a page whose tab is `tabId`; `null` ends them. */
+window.prksShowHighlightsForField = function (tabId) {
+    // The drawer can show another pane by now.
+    const drawer = document.body.classList.contains('prks-right-panel-open') && !!prksHighlightsFieldOwner();
+    prksHighlightsFieldTab = tabId === null ? null : String(tabId);
+    if (tabId !== null && typeof prksWorkspaceFocusTab === 'function') prksWorkspaceFocusTab(tabId);
+    const ctx = prksGetFocusedTabContext();
+    const route = ctx && (ctx.lastResolvedRoute || ctx.route);
+    setRightPanelRouteContext((route && (route.hash || route.canonicalHash)) || window.location.hash || '');
+    if (tabId === null) {
+        if (drawer) prksToggleRightPanelOverlay(false);
+        return;
+    }
+    if (!prksDetailsPanelDocked()) prksOpenRightPanelOverlay();
+    prksPaintRightPanelTab(true);
 };
 
 function initTabs() {
@@ -1756,6 +1792,15 @@ function prksSetRightPanelMode(hash) {
             tabs.hidden = true;
             tabs.setAttribute('aria-hidden', 'true');
         }
+    }
+
+    if (prksHighlightsFieldOwner()) {
+        rp.classList.add('right-panel--single-pane');
+        rp.setAttribute('data-right-panel-mode', 'highlights');
+        tabs.hidden = true;
+        tabs.setAttribute('aria-hidden', 'true');
+        prksApplyRightPanelVisibility(h);
+        return;
     }
 
     const _fe = typeof prksFocusedEntity === 'function' ? prksFocusedEntity : function () { return null; };
@@ -1921,6 +1966,7 @@ function prksRightPanelHasActionableContent(hash) {
 }
 
 function prksShouldHideRightPanel(hash) {
+    if (prksHighlightsFieldOwner()) return false;
     const h = hash || '';
     const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     if (ctx && ctx.route && !ctx.lastResolvedRoute) return !PRKS_DETAILS_ROUTES.has(ctx.route.name);

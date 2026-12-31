@@ -1124,6 +1124,10 @@ function prksReplacePdfAnnotationWikiMarkers(plainText) {
     });
 }
 
+window.prksDefaultLabelForPdfAnnId = prksDefaultLabelForPdfAnnId;
+/** Both kinds of links to a place in a PDF, for texts outside the notes. */
+window.prksLinkPdfPlaces = plainText => prksReplacePassageWikiMarkers(prksReplacePdfAnnotationWikiMarkers(plainText));
+
 function prksGetPdfAnnLinkAutocompleteContext(cm) {
     const cur = cm.getCursor();
     const lineText = cm.getLine(cur.line);

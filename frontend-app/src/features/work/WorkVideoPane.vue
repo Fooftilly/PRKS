@@ -6,8 +6,8 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
-import { videoPlayer, videoSiteHost, videoSiteName } from '../../domain/video-sites'
-import { sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
+import { videoPlayer, videoSiteHost, videoSiteName, videoTakesStart } from '../../domain/video-sites'
+import { saySiteHasNoStart, sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { listening, youtubePlayer, type VideoPlayer } from '../places/video-player'
 import { allowPlayer, playerAllowed } from './allowed-players'
@@ -38,6 +38,8 @@ const key = computed(() => (video.value ? `${video.value.provider} ${video.value
 const askedFor = ref('')
 const autoplayFor = ref('')
 const start = ref<number>()
+/** A followed link loads the frame again: a new `#t=` in the address of a Vimeo player does not move it. */
+const turn = ref(0)
 const allowed = computed(() => !!video.value && playerAllowed(video.value.provider))
 const playerSrc = computed(() => {
   if (!video.value || !(allowed.value || askedFor.value === key.value)) return ''
@@ -83,8 +85,13 @@ function checkLength(length: number): void {
 }
 /** A link to a time is a Play for that video. */
 function playAt(place: TimePlace): void {
+  if (video.value && place.from && !videoTakesStart(video.value.provider)) {
+    saySiteHasNoStart(place, site.value)
+    if (frame.value) return
+  }
   asked = place
   start.value = place.from
+  turn.value += 1
   play()
 }
 watch(frame, (element) => {
@@ -100,6 +107,7 @@ onMounted(() => {
   if (!pane.value) return
   shownVideo(pane.value, {
     time: () => live?.time() ?? null,
+    silentSite: () => (video.value?.provider === 'youtube' ? '' : site.value),
     show(place) {
       if (!live) return playAt(place)
       asked = place
@@ -121,6 +129,7 @@ onBeforeUnmount(() => { live?.stop() })
       <div class="prks-work-video-frame">
         <iframe
           v-if="playerSrc"
+          :key="turn"
           ref="frame"
           :src="playerSrc"
           :allow="VIDEO_IFRAME_ALLOW"

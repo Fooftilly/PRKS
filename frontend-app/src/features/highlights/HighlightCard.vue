@@ -15,6 +15,7 @@ const props = defineProps<{
   used: boolean
   /** The one card whose controls are in the Tab order. */
   current: boolean
+  usedLabel: string
   failure: string
 }>()
 const emit = defineEmits<{ open: [event: MouseEvent]; insert: [withComment: boolean] }>()
@@ -60,7 +61,7 @@ defineExpose({ focus })
       <p v-if="row.comment" class="highlight-card__comment">{{ t('highlights.panel.comment', { text: excerpt(row.comment, 280) }) }}</p>
       <div class="highlight-card__foot">
         <p class="meta-row highlight-card__source">
-          <span v-if="meaning" class="prks-sr-only">{{ meaning.name }}, </span>{{ source }}<template v-if="used"> · <strong>{{ t('highlights.panel.used') }}</strong></template>
+          <span v-if="meaning" class="prks-sr-only">{{ meaning.name }}, </span>{{ source }}<template v-if="used"> · <strong>{{ usedLabel }}</strong></template>
         </p>
         <div v-if="insertable && !readOnly" class="highlight-card__actions" data-prks-edit>
           <PrksButton

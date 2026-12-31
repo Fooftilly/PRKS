@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, inject, ref, watch } from 'vue'
+import { computed, inject, provide, ref, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
+import { highlightsRecordKey } from '../highlights/session'
+import ResearchTextEditor from '../research-text/ResearchTextEditor.vue'
+import { useTextEdit } from '../research-text/text-edit'
 import { conceptIntentsKey } from './intents'
 import { researchMarkdownHtml } from './markdown'
 import type { ConceptMentionOccurrence } from './types'
@@ -24,6 +27,18 @@ const rootEl = ref<HTMLElement | null>(null)
 const availability = computed(() => props.projection.availability)
 const concept = computed(() => props.projection.concept)
 const ready = computed(() => availability.value === 'ready' && !!concept.value)
+
+provide(highlightsRecordKey, computed(() => (concept.value ? { type: 'concept' as const, id: concept.value.id } : null)))
+const { state: definition, run: editDefinition, save: saveDefinition, cancel: cancelDefinition, inFocusedPane } = useTextEdit({
+  flag: 'conceptEditing',
+  generation: () => props.projection.generation,
+  discardMessage: () => t('concepts.detail.discardDefinition', { name: concept.value?.name ?? '' }),
+  opener: () => rootEl.value?.querySelector<HTMLElement>('#prks-concept-edit-def'),
+})
+function onEditDefinition(): void {
+  const current = concept.value
+  if (current && intents) void editDefinition((ask) => intents.editDefinition(current, ask))
+}
 
 const mentionCount = computed(() => Number(concept.value?.mention_count) || 0)
 const definitionHtml = computed(() => researchMarkdownHtml(concept.value?.description))
@@ -108,7 +123,7 @@ watch(
               </PrksButton>
             </div>
           </div>
-          <div class="page-header__actions">
+          <div v-if="!definition.open" class="page-header__actions">
             <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-concept-view-graph" @click="onViewGraph" />
             <PrksButton
               icon="pencil"
@@ -135,19 +150,30 @@ watch(
           <PrksResearchSectionHead
             :title="t('concepts.detail.definition')"
             heading-id="prks-concept-def-h"
-            action-id="prks-concept-edit-def"
+            :action-id="definition.open ? undefined : 'prks-concept-edit-def'"
             :action-label="t('common.action.edit')"
             :action-role="MUTATION_ROLE"
-            @action="concept && intents?.editDefinition(concept)"
+            @action="onEditDefinition"
           />
-          <div class="research-md" v-html="definitionHtml"></div>
+          <ResearchTextEditor
+            v-if="definition.open"
+            v-model="definition.draft"
+            :state="definition"
+            :may-focus="inFocusedPane"
+            :label="t('concepts.detail.definition')"
+            heading-id="prks-concept-def-h"
+            :help="t('concepts.dialog.markdown')"
+            @save="saveDefinition"
+            @cancel="cancelDefinition"
+          />
+          <div v-else class="research-md" v-html="definitionHtml"></div>
         </section>
 
         <section class="research-entity__section" aria-labelledby="prks-concept-aliases-h">
           <PrksResearchSectionHead
             :title="t('concepts.detail.aliases')"
             heading-id="prks-concept-aliases-h"
-            action-id="prks-concept-edit-aliases"
+            :action-id="definition.open ? undefined : 'prks-concept-edit-aliases'"
             :action-label="t('common.action.edit')"
             :action-role="MUTATION_ROLE"
             :count="concept.aliases.length || undefined"
@@ -173,7 +199,7 @@ watch(
           <PrksResearchSectionHead
             :title="t('concepts.detail.parents')"
             heading-id="prks-concept-parents-h"
-            action-id="prks-concept-add-parent"
+            :action-id="definition.open ? undefined : 'prks-concept-add-parent'"
             action-icon="plus"
             :action-label="t('concepts.detail.addParent')"
             :action-role="MUTATION_ROLE"
@@ -184,6 +210,7 @@ watch(
             <div v-for="row in concept.parents" :key="row.id" class="concept-parent">
               <PrksResearchRow :href="`#/concepts/${encodeURIComponent(row.id)}`" :title="row.name || row.id" />
               <PrksButton
+                v-if="!definition.open"
                 icon="x"
                 variant="ghost"
                 :compact-label="t('concepts.detail.removeParent', { name: row.name || row.id })"
