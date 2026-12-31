@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -618,6 +619,21 @@ class DockerfileFrontendBuildTests(unittest.TestCase):
         )
         for source in ("frontend-app", "tools", "scripts/build_frontend.py", "scripts/dependency_gate.py"):
             self.assertIn(source, image_sources(self.dockerfile))
+
+    def test_builder_has_every_module_the_build_scripts_import(self) -> None:
+        builder = next(stage for stage in self.stages if " AS frontend-builder" in stage.splitlines()[0])
+        with tempfile.TemporaryDirectory() as folder:
+            context = Path(folder)
+            modules = [rel for rel in image_sources(builder) if rel.endswith(".py")]
+            for rel in modules:
+                (context / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / rel, context / rel)
+            for script in ("scripts/build_frontend.py", "scripts/build_classic_distribution.py"):
+                with self.subTest(script=script):
+                    run = subprocess.run(
+                        [sys.executable, "-m", script.removesuffix(".py").replace("/", "."), "--help"],
+                        cwd=context, capture_output=True, text=True, timeout=60)
+                    self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_runtime_stage_has_no_node(self) -> None:
         runtime = self.stages[-1]

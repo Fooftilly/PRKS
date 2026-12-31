@@ -19,7 +19,7 @@ Scopes (#612):
   so a stale deployment never runs with a setting silently ignored.
 - ``internal``: test and packaging plumbing, not for operators.
 
-Validation: :func:`problems` checks every set ``deployment`` value whose
+Validation: :func:`problems` checks every set ``deployment`` or ``internal`` value whose
 :attr:`Setting.check` is defined, and flags every set ``retired`` key. Every
 role runs it before it touches the database, the storage root or the network
 (``prks_app.refuse_invalid_environment``), so an invalid value stops the
@@ -41,6 +41,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
 
+from backend.runtime import switches
+
 
 class Scope(Enum):
     DEPLOYMENT = "deployment"
@@ -52,14 +54,12 @@ class Scope(Enum):
 
 Check = Callable[[str], Optional[str]]
 
-_TRUE = ("1", "true", "yes", "on")
-_FALSE = ("0", "false", "no", "off")
 # logging.getLevelName knows these names; WARN and FATAL are its aliases.
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "WARN", "ERROR", "CRITICAL", "FATAL", "NOTSET")
 
 
 def boolean(text: str) -> Optional[str]:
-    return None if text.strip().lower() in _TRUE + _FALSE else "must be 1, true, yes, on, 0, false, no or off"
+    return switches.RULE if switches.read_switch(text) is None else None
 
 
 def zero_or_one(text: str) -> Optional[str]:
@@ -270,7 +270,7 @@ SETTINGS: tuple[Setting, ...] = (
             owner="backend.domain.identity.sessions"),
     # --- internal ---------------------------------------------------------------------
     Setting("PRKS_TESTING", Scope.INTERNAL, "Set by --testing: testing paths, port 8070, stricter checks.",
-            "off", _ALL_ROLES, owner="backend.storage.config"),
+            "off", _ALL_ROLES, check=boolean, owner="backend.storage.config"),
     Setting("PRKS_CONTAINER", Scope.INTERNAL, "Set by the Docker image: tailors dependency-gate advice.",
             "off", _ALL_ROLES, owner="backend.runtime.dependency_check"),
     Setting("PRKS_E2E", Scope.INTERNAL, "Browser E2E harness marker.", "off", ("serve",),
@@ -287,7 +287,7 @@ def in_scope(scope: Scope) -> tuple[Setting, ...]:
 
 
 def problems(environ: Mapping[str, str]) -> list[str]:
-    """Every invalid set deployment value and every set retired key, as fixed text.
+    """Every invalid set deployment or internal value and every set retired key, as fixed text.
 
     A message names the variable and what it must be, never its value (a
     value can be a secret typed into the wrong variable).
@@ -303,7 +303,7 @@ def problems(environ: Mapping[str, str]) -> list[str]:
                 "environment (and from any .env or Compose file that sets it)."
             )
             continue
-        if setting.scope is not Scope.DEPLOYMENT or setting.check is None or not raw.strip():
+        if setting.scope not in (Scope.DEPLOYMENT, Scope.INTERNAL) or setting.check is None or not raw.strip():
             continue
         problem = setting.check(raw)
         if problem is not None:
@@ -390,7 +390,9 @@ _SCOPE_TEXT = {
     ),
     Scope.INTERNAL: (
         "Internal",
-        "Set by PRKS's own tooling (`--testing`, the Docker image, the E2E harness). Not for operators.",
+        "Set by PRKS's own tooling (`--testing`, the Docker image, the E2E harness). Not for operators. "
+        "`PRKS_TESTING` takes the words of every on/off setting; any other value stops the process with exit "
+        "status 2.",
     ),
 }
 
