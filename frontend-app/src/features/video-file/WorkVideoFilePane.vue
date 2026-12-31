@@ -130,9 +130,9 @@ const pictureProblem = ref<LiveText | null>(null)
 const busy = ref(false)
 async function insertPicture(): Promise<void> {
   pictureProblem.value = null
-  const picture = await frameOf(screen.value!)
-  if (!picture) pictureProblem.value = () => t('video.noPicture')
-  else if (pane.value) window.prksInsertPictureInNotes?.(pane.value, props.workId, picture, Math.floor(screen.value!.currentTime))
+  const frame = await frameOf(screen.value!)
+  if (!frame) pictureProblem.value = () => t('video.noPicture')
+  else if (pane.value) window.prksInsertPictureInNotes?.(pane.value, props.workId, frame.picture, frame.at)
 }
 async function useAsCover(): Promise<void> {
   busy.value = true

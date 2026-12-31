@@ -25,9 +25,9 @@ function comes(video: HTMLVideoElement, type: 'loadedmetadata' | 'seeked', signa
 
 /** Keeps the picture that `video` shows as the cover. False when there is none. */
 export async function keepCover(sound: WorkSound, video: HTMLVideoElement, chosen: boolean): Promise<boolean> {
-  const picture = await frameOf(video)
-  if (!picture) return false
-  const { url } = await savePicture(picture)
+  const frame = await frameOf(video)
+  if (!frame) return false
+  const { url } = await savePicture(frame.picture)
   takeState(sound, await saveCover(sound.assetId, url.slice(url.lastIndexOf('/') + 1), chosen))
   return true
 }
