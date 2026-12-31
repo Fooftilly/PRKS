@@ -117,9 +117,13 @@ describe('the page of a source of pictures', () => {
     vi.stubGlobal('prksConfirmDestructive', vi.fn(async () => true))
     const drop = vi.fn()
     vi.stubGlobal('prksOfflineMarkEntityChanged', drop)
+    const cards = ['prksMarkWorkBrowseDisplayChanged', 'prksMarkFoldersDomainChanged', 'prksMarkPeopleDomainChanged', 'prksMarkPersonGroupsDomainChanged']
+      .map((name) => { const mark = vi.fn(); vi.stubGlobal(name, mark); return mark })
     const pane = await show()
     await press(pane, '[data-turn-left]')
     expect(drop.mock.calls).toEqual([['work', pane.props('workId'), { refill: true }]])
+    // Their cards show how many pictures the source has.
+    cards.forEach((mark) => expect(mark).toHaveBeenCalledOnce())
     expect(arranged()).toEqual([{
       base: ['A', 'B', 'C'].map((id) => ({ asset_id: id, turn: 0, changed: expect.any(Number) as number })),
       pages: [{ asset_id: 'A', turn: 270 }, { asset_id: 'B', turn: 0 }, { asset_id: 'C', turn: 0 }],
