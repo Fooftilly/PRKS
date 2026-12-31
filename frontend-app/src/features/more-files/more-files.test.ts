@@ -108,6 +108,30 @@ it('puts a file in the place of the main one that the user saw', async () => {
   expect(wrapper.text()).toContain('file 99.pdf')
 })
 
+it.each([
+  ['the same page shows the source again', () => {}, null, 1],
+  ['another page of the tab keeps its file', (pane: { generation: number }) => { pane.generation += 1 }, 2, 0],
+])('after the change, %s', async (_name, meanwhile, kept, shownAgain) => {
+  const pane = { generation: 4, lastResolvedRoute: { canonicalHash: '#/works/W' } }
+  const navigate = vi.fn()
+  vi.stubGlobal('prksGetTabContext', () => pane)
+  vi.stubGlobal('prksNavigate', navigate)
+  let respond = (_response: Response) => {}
+  answer = () => new Promise<Response>((resolve) => { respond = resolve }) as never
+  const wrapper = show([file(1)])
+  openFile('T1', work, id(1))
+  await choose(wrapper, 'file 1.pdf', 'main')
+  meanwhile(pane)
+  const other = `${work}-other`
+  if (kept) {
+    putFiles(other, { changed: 1, files: [file(kept)] }, id(97))
+    openFile('T1', other, id(kept))
+  }
+  respond(json({ changed: 2, files: [file(99)] }))
+  await flushPromises()
+  expect([shownFile('T1', other)?.asset_id, navigate.mock.calls.length]).toEqual([kept ? id(kept) : undefined, shownAgain])
+})
+
 it('reads the main file again after another member replaced it, so that the next try works', async () => {
   let first = true
   answer = (method) => {

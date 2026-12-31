@@ -14,7 +14,7 @@ import LargeUploadRow from '../add-source/LargeUploadRow.vue'
 import { readOnly } from '../library-role/role'
 import { managedPdfChanged } from '../work/managed-pdf-changed'
 import { addFiles, addingTo, filesChanged, largeOf, leaveOut, tryAgain } from './add'
-import { dropFile, heldFiles, mayBecomeMain, openFile, putFiles, putRead, shownFile } from './files'
+import { closeFile, dropFile, heldFiles, mayBecomeMain, openFile, putFiles, putRead, shownFile } from './files'
 import { factsOf, iconOf, madeOn, viewOf } from './kinds'
 
 const props = defineProps<{ workId: string; ownerTabId: string; sourceKind: string }>()
@@ -86,6 +86,7 @@ function onDrop(event: DragEvent): void {
 }
 
 interface OwnerPane {
+  generation?: number
   query?: (selector: string) => Element | null
   lastResolvedRoute?: { canonicalHash?: string }
 }
@@ -165,6 +166,7 @@ async function remove(file: MoreFile): Promise<void> {
 }
 
 async function makeMain(file: MoreFile): Promise<void> {
+  const route = ownerPane()?.generation
   const main = held.value?.main ?? null
   const confirmed = await window.prksConfirmDialog?.({
     title: t('moreFiles.mainTitle', { name: file.name }),
@@ -173,11 +175,18 @@ async function makeMain(file: MoreFile): Promise<void> {
     danger: false,
   })
   if (!confirmed || !await mayBecomeMain(props.ownerTabId, file.asset_id)) return
+  const before = open.value
   if (!(await change(() => useAsMainFile(props.workId, file.asset_id, main), () => t('moreFiles.notSaved')))) return
   managedPdfChanged(props.workId)
+  if (ownerPane()?.generation !== route) return
+  const showAgain = () => {
+    const hash = ownerPane()?.lastResolvedRoute?.canonicalHash
+    if (hash) window.prksNavigate?.(hash, { replace: true, tabId: props.ownerTabId })
+  }
+  // A file that was opened during the request can hold something typed.
+  if (open.value && open.value !== before) return closeFile(props.ownerTabId, showAgain)
   dropFile(props.ownerTabId)
-  const hash = ownerPane()?.lastResolvedRoute?.canonicalHash
-  if (hash) window.prksNavigate?.(hash, { replace: true, tabId: props.ownerTabId })
+  showAgain()
 }
 </script>
 
