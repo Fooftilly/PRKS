@@ -41,12 +41,19 @@ export function dateYearText(date: YearOf): string {
   return date.uncertain ? t('timeline.around', { year: yearText(date.year) }) : yearText(date.year)
 }
 
+const earlierInYear = (a: readonly [number, number], b: readonly [number, number]): boolean => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
+
+/** Whether `date` is certainly after `than`: in a later year, or on a later known day of the same year. */
+export function isAfter(date: YearOf, than: YearOf): boolean {
+  if (date.year !== than.year) return date.year > than.year
+  return !!date.day && !!than.day && !date.uncertain && !than.uncertain && earlierInYear(than.day, date.day)
+}
+
 /** Full years between two dates, and whether both days are known, so that the number is exact. */
 export function yearsBetween(from: YearOf, to: YearOf): { years: number; exact: boolean } {
   const years = to.year - from.year
   if (!from.day || !to.day || from.uncertain || to.uncertain) return { years, exact: false }
-  const early = to.day[0] < from.day[0] || (to.day[0] === from.day[0] && to.day[1] < from.day[1])
-  return { years: early ? years - 1 : years, exact: true }
+  return { years: earlierInYear(to.day, from.day) ? years - 1 : years, exact: true }
 }
 
 const STEPS = [1, 2, 5]

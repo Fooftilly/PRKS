@@ -1,5 +1,5 @@
 import { workFormat } from '../../domain/work-format'
-import { readYear, yearsBetween, type YearOf } from './years'
+import { isAfter, readYear, yearsBetween, type YearOf } from './years'
 
 type Row = Readonly<Record<string, unknown>>
 
@@ -167,7 +167,7 @@ export type Age = { readonly kind: 'age'; readonly years: number; readonly exact
 
 export function ageAt(row: TimelineRow, mark: TimelineMark): Age | null {
   if (!mark.date) return null
-  if (row.death && !row.death.uncertain && mark.date.year > row.death.year) return { kind: 'after-death' }
+  if (row.death && !row.death.uncertain && isAfter(mark.date, row.death)) return { kind: 'after-death' }
   if (!row.birth) return null
   const { years, exact } = yearsBetween(row.birth, mark.date)
   return years > 0 ? { kind: 'age', years, exact } : null

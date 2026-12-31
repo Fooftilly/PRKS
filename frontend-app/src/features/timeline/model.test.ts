@@ -80,6 +80,10 @@ describe('ageAt', () => {
     ['-428', '-348', '375 BC', { kind: 'age', years: 53, exact: false }],
     ['-10', '', '10', { kind: 'age', years: 19, exact: false }],
     ['1942', '2024', '2025', { kind: 'after-death' }],
+    ['1900-01-01', '1950-02-01', '1950-03-01', { kind: 'after-death' }],
+    ['1900-01-01', '1950-02-01', '1950-02-01', { kind: 'age', years: 50, exact: true }],
+    ['1900-01-01', '1950-02-01', '1950', { kind: 'age', years: 50, exact: false }],
+    ['1900-01-01', '1950', '1950-03-01', { kind: 'age', years: 50, exact: true }],
     ['1942', '', '1940', null],
     ['', '', '1940', null],
   ])('born %s, died %s, file %s', (birth, death, year, expected) => {
