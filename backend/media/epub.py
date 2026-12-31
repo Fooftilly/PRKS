@@ -3,7 +3,8 @@
 Each read runs in a restricted child (``backend.runtime.restricted_process``).
 The child opens the ZIP archive with the standard library, inflates one entry
 at a time to a fixed limit, and never writes an entry to a path that the
-archive names. A package document that declares entities is refused. No script
+archive names. A package document may name the document type of
+its standard, and is refused when it declares something in it. No script
 runs, no address is fetched, and no entry is served: the reader in the browser
 takes the book from the stored file.
 
@@ -52,7 +53,7 @@ _FONT_OBFUSCATION: Final = frozenset({
 })
 _OPF: Final = "{http://www.idpf.org/2007/opf}"
 _DC: Final = "{http://purl.org/dc/elements/1.1/}"
-_ENTITY = re.compile(rb"<!\s*ENTITY", re.IGNORECASE)
+_DECLARES = re.compile(rb"<!\s*(?:ENTITY|DOCTYPE[^>\[]*\[)", re.IGNORECASE)
 _ENCODING = re.compile(rb"""<\?xml[^>]*encoding=["']([A-Za-z0-9._-]{1,40})["']""")
 _YEAR = re.compile(r"(?<!\d)(1[4-9]\d\d|20\d\d)(?!\d)")
 _BREAKS: Final = frozenset((
@@ -102,7 +103,7 @@ def _bytes(book: zipfile.ZipFile, name: str, most: int) -> bytes:
 def _xml(book: zipfile.ZipFile, name: str) -> ElementTree.Element:
     data = _bytes(book, name, MAX_XML_BYTES)
     # UTF-16 hides the declaration from the search; no real package uses it.
-    if _ENTITY.search(data) or b"\x00" in data:
+    if _DECLARES.search(data) or b"\x00" in data:
         raise Damaged()
     try:
         return ElementTree.fromstring(data)

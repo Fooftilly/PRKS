@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** An e-book on the page of its source: the text, its contents, search, look and marks. */
+import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
@@ -71,6 +72,7 @@ function saveNow(): void {
   if (unsaved) window.prksReadingPlaces?.save(assetId, { page: unsaved.page }, unsaved.at)
   unsaved = null
 }
+useEventListener(window, 'pagehide', saveNow)
 let opened = false
 watch(() => [reading.section.value?.number, now.at], () => {
   const place = reading.here()

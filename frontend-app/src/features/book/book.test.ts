@@ -66,6 +66,7 @@ describe('openBook', () => {
   it.each([
     ['no sections', bookOf({})],
     ['entities', bookOf({ one: ONE }, { files: { 'OEBPS/package.opf': '<!DOCTYPE package [<!ENTITY a "b">]><package/>' } })],
+    ['declarations', bookOf({ one: ONE }, { files: { 'OEBPS/package.opf': '<!DOCTYPE package [<!ATTLIST package a CDATA "b">]><package/>' } })],
     ['no package', bookOf({ one: ONE }, { files: { 'META-INF/container.xml': '<container/>' } })],
   ])('calls a book with %s damaged', async (_name, file) => {
     await expect(openBook(file)).rejects.toMatchObject({ fault: 'damaged' })
@@ -250,7 +251,7 @@ describe('the comment of a highlight', () => {
   const stored = (contents: string) => ({ id: 'H-1', pageIndex: 0, contents, color: '#ffcd45', custom: { place: { start: 0, end: 3, cfi: '' }, quote: 'The' } })
   let items = [stored('old')]
   let revision = 1
-  let changed = () => {}
+  let changed: (event?: unknown) => void = () => {}
   const save = vi.fn(async (_work: string, _desired: unknown, observed: () => { revision: number }) => observed())
 
   async function shown() {
@@ -263,7 +264,7 @@ describe('the comment of a highlight', () => {
     vi.stubGlobal('prksAcknowledgedPdfAnnotationBase', (_list: unknown, _state: unknown, id: string) => ({ annotation_id: id, present: true, revision }))
     vi.stubGlobal('prksPdfAnnotationBaseForWrite', (_runtime: unknown, _id: string, captured: unknown) => captured)
     vi.stubGlobal('prksSavePdfAnnotationDurably', save)
-    vi.stubGlobal('prksSync', { subscribe: (run: () => void) => { changed = run; return () => {} } })
+    vi.stubGlobal('prksSync', { subscribe: (run: typeof changed) => { changed = run; return () => {} } })
     let marking!: ReturnType<typeof useMarking>
     const reading = { section: shallowRef(null), view: shallowRef(null), jump: async () => false } as unknown as Reading
     const box = mount(defineComponent({ setup() {
@@ -288,6 +289,21 @@ describe('the comment of a highlight', () => {
     await elsewhere('theirs')
     await marking.saveComment('mine')
     expect(await save.mock.results[0]!.value).toMatchObject({ revision: 1 })
+    box.unmount()
+  })
+
+  it('is read again when another tab sent a change of it', async () => {
+    const { box } = await shown()
+    const read = vi.fn(async () => new Response('{}', { headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', read)
+    const sent = (entity_id: string, operation: string) => ({ relayed: { acknowledged: {}, op: { entity_type: 'work', entity_id, operation } } })
+    changed(sent('W-2', 'SET_PDF_ANNOTATION'))
+    changed(sent('W-1', 'SET_WORK_METADATA_FIELD'))
+    changed()
+    await flushPromises()
+    expect(read).not.toHaveBeenCalled()
+    changed(sent('W-1', 'SET_PDF_ANNOTATION'))
+    await vi.waitFor(() => { expect(read).toHaveBeenCalledTimes(1) })
     box.unmount()
   })
 

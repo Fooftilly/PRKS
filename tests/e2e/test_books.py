@@ -133,7 +133,6 @@ class BookTests(unittest.TestCase):
             expect(self.text.get_by_text("Mountain, paragraph 12.")).to_be_in_viewport()
         self.assertTrue(page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"))
         wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
-        page.wait_for_timeout(700)
         page.reload()
         expect(self.text.get_by_text("Mountain, paragraph 12.")).to_be_in_viewport()
         self.assertEqual(self.foreign, [])
