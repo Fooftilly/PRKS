@@ -59,8 +59,9 @@ function sheet(text: string): CSSStyleSheet {
   return made
 }
 
+/** The rules reach only what stands in the section, never the parts of the reader. `:where` leaves their weight as the book has it. */
 export function bookSheet(styles: readonly string[]): CSSStyleSheet {
-  return sheet(styles.map((text) => rulesOf(sheet(text).cssRules)).join(''))
+  return sheet(`:where(.section) {\n${styles.map((text) => rulesOf(sheet(text).cssRules)).join('')}}`)
 }
 
 export function applyInlineStyles(root: HTMLElement): void {
