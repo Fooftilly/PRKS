@@ -595,12 +595,17 @@ class State:
     unjudged: dict[str, int] = field(default_factory=dict)
 
 
+#: The benchmark tiers of every weekly run. The large tier runs once a month.
+WEEKLY_TIERS = ("small", "medium")
+
+
 def read_state(data: Any, period: str = "", refs: Mapping[str, str] | None = None) -> State:
     """History and finding counts from the report's state block; anything malformed starts over.
 
     A report for the period the state already holds starts from the state before
     that period, so publishing one week twice advances nothing twice. A week
-    with no published report is a gap in the history, never an adjacent point.
+    with no published report is a gap in the history, never an adjacent point,
+    and it ends the unjudged weeks in a row of a tier that every week measures.
     A scope measured against another accepted reference (``refs``) starts over:
     its old findings are neither confirmed nor resolved by the new comparison.
     """
@@ -619,6 +624,7 @@ def read_state(data: Any, period: str = "", refs: Mapping[str, str] | None = Non
     if now is not None and then is not None and now - then > 1:
         skipped = min(now - then - 1, HISTORY)
         history = {metric: (values + [None] * skipped)[-HISTORY:] for metric, values in history.items()}
+        unjudged = {tier: weeks for tier, weeks in unjudged.items() if tier not in WEEKLY_TIERS}
     superseded: tuple[str, ...] = ()
     if refs is not None:
         stale = {scope_of(metric) for metric in (*history, *counts)} - {

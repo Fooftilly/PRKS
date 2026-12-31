@@ -40,6 +40,7 @@ on:
       - "scripts/ci/pull_postgres.sh"
       - "tests/test_perf_bench.py"
       # SCENARIO_SOURCES in scripts/b5_browser_baselines.py.
+      - "frontend/index.html"
       - "frontend/js/components/research-graph.js"
       - "frontend/js/components/works-pdf.js"
       - "frontend/js/components/works.js"
@@ -66,6 +67,7 @@ on:
       - "frontend-app/src/features/work/main-surface.ts"
       - "frontend-app/src/features/work/notes-editor.ts"
       - "frontend-app/src/features/work/pdf-adapter.ts"
+      - "frontend-app/src/workspace-shell/WorkspacePaneFrame.vue"
       - "tools/pdf-viewer/src/page-view.tsx"
       - "tools/pdf-viewer/src/viewer.tsx"
 

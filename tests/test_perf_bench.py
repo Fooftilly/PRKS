@@ -307,6 +307,36 @@ class BrowserStepTests(unittest.TestCase):
         self.assertEqual(calls, ["reset", "first", "reset", "recover", "reset", "last"])
         self.assertEqual(failures, {"broken": "TimeoutError: the button is gone"})
 
+    def test_only_a_page_with_more_tabs_needs_tab_cleanup(self):
+        tabs = 1
+        opened: list[str] = []
+
+        def evaluate(script: str, *_: Any) -> Any:
+            if "prksWorkspaceCloseOtherTabs" in script:
+                raise RuntimeError("prksWorkspaceCloseOtherTabs is not a function")
+            return tabs if ".tabs || []).length" in script else None
+
+        def goto(url: str, **_: Any) -> None:
+            nonlocal tabs
+            opened.append(url)
+            tabs = 1
+
+        def split() -> None:
+            nonlocal tabs
+            tabs = 2
+
+        real = b5.run_steps
+        page = mock.Mock()
+        page.evaluate.side_effect = evaluate
+        page.goto.side_effect = goto
+        seed = {key: key for key in ("work_a", "work_b", "library_id", "batch_id")}
+        for steps, visits in (([("one", mock.Mock()), ("two", mock.Mock())], 0), ([("split", split), ("after", mock.Mock())], 2)):
+            opened.clear()
+            with (self.subTest(visits=visits), mock.patch.object(b5, "_http_json"),
+                  mock.patch.object(b5, "run_steps", lambda _, steps=steps, **kept: real(steps, **kept))):
+                measured = b5.measure(page, "http://127.0.0.1:1", seed, mock.Mock())
+                self.assertEqual((measured["failures"], len(opened)), ({}, visits))
+
     def _measure(self, failures: dict[str, str]) -> tuple[list[str], dict[str, Any]]:
         """The names of the steps, and the result when the page and the server are gone at the end."""
         names: list[str] = []
@@ -382,6 +412,30 @@ class ReportTests(unittest.TestCase):
             notices += [(week, change) for change, _ in part.notices if "large" in change]
             previous = {"perf": json.loads(json.dumps(part.state))}
         self.assertEqual(notices, [(41, "perf:app:large:unjudged")])
+
+    def _unjudged(self, weeks: list[tuple[int, report.BenchWeek | None]]) -> tuple[list[tuple[int, str]], dict[str, int]]:
+        previous: dict[str, Any] | None = None
+        notices = []
+        for week, bench in weeks:
+            part = self._part(previous, f"2026-W{week}", bench)
+            notices += [(week, change) for change, _ in part.notices]
+            previous = {"perf": json.loads(json.dumps(part.state))}
+        assert previous is not None
+        return notices, previous["perf"]["u"]
+
+    def test_a_repeated_report_that_cannot_read_the_records_keeps_the_judgement(self):
+        good, broken = self._bench(BASE), self._bench(BASE)
+        broken.tiers["small"].update(complete=False, failed=["browser:searchBatch"])
+        unread = report.BenchWeek("", "", {}, "benchmark runs unread")
+        self.assertEqual(self._unjudged([(40, broken), (41, good), (41, unread)]), ([], {}))
+        self.assertEqual(self._unjudged([(40, broken), (40, unread)]), ([], {"small": 1}))
+
+    def test_a_week_without_a_report_ends_the_row_of_a_weekly_tier(self):
+        broken = self._bench(BASE)
+        broken.tiers["small"].update(complete=False, failed=["browser:searchBatch"])
+        self.assertEqual(self._unjudged([(40, broken), (42, broken)]), ([], {"small": 1}))
+        self.assertEqual(self._unjudged([(40, broken), (42, broken), (43, broken)]),
+                         ([(43, "perf:app:small:unjudged")], {"small": 2}))
 
     def test_the_reason_why_a_tier_is_not_judged(self):
         bench = self._bench(BASE)

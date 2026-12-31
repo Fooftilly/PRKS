@@ -765,8 +765,9 @@ def _wait_http(base: str, timeout: float = 25.0) -> None:
 
 
 #: What the page of each scenario comes from. The benchmark workflow runs for a change to one of these.
-_SHELL = ("frontend/js/navigation.js", "frontend/js/tab-context.js", "frontend/js/workspace-tabs.js",
-          "frontend/js/request-coordinator.js", "frontend-app/src/features/tags/TagsRoute.vue")
+_SHELL = ("frontend/index.html", "frontend/js/navigation.js", "frontend/js/tab-context.js", "frontend/js/workspace-tabs.js",
+          "frontend/js/request-coordinator.js", "frontend-app/src/features/tags/TagsRoute.vue",
+          "frontend-app/src/workspace-shell/WorkspacePaneFrame.vue")
 _CARDS = ("frontend-app/src/components/PrksWorkList.vue", "frontend-app/src/components/PrksWorkCard.vue")
 _FOLDERS = ("frontend-app/src/features/folder-library/FolderLibraryRoute.vue",)
 _FOLDER = ("frontend-app/src/features/folder-detail/FolderDetailRoute.vue",)
@@ -807,6 +808,14 @@ def open_app(page, base: str) -> None:
     page.goto(base + "/", wait_until="domcontentloaded", timeout=60000)
     _wait_ready(page)
     page.evaluate(INSTALL_HOOKS)
+
+
+def open_alone(page, base: str) -> None:
+    """The application with one tab, whatever tabs the page had."""
+    # Leaving the application saves its tabs, so they are cleared from a page of the origin that runs nothing.
+    page.goto(base + "/js/navigation.js", wait_until="domcontentloaded", timeout=60000)
+    page.evaluate("() => localStorage.clear()")
+    open_app(page, base)
 
 
 def run_steps(steps: Sequence[tuple[str, Callable[[], object]]], *, reset: Callable[[], object],
@@ -901,8 +910,13 @@ def measure(page, base: str, seed: dict, tap: RequestTap) -> dict:  # noqa: C901
         )
 
     def close_other_tabs():
-        page.evaluate("() => prksWorkspaceCloseOtherTabs(prksWorkspaceSnapshot().mainTabId)")
-        page.wait_for_function("() => (prksWorkspaceSnapshot().tabs || []).length === 1", timeout=10000)
+        if page.evaluate("() => (prksWorkspaceSnapshot().tabs || []).length") == 1:
+            return
+        try:
+            page.evaluate("() => prksWorkspaceCloseOtherTabs(prksWorkspaceSnapshot().mainTabId)")
+            page.wait_for_function("() => (prksWorkspaceSnapshot().tabs || []).length === 1", timeout=10000)
+        except Exception:  # noqa: BLE001 - a scenario must not fail because tabs do not close
+            open_alone(page, base)
 
     def open_split():
         _go_neutral(page)
@@ -1307,7 +1321,7 @@ def measure(page, base: str, seed: dict, tap: RequestTap) -> dict:  # noqa: C901
         ("pdfWarmResume", pdf_warm_resume),
         ("resourceLifetime", resource_lifetime),
     ]
-    failures = run_steps(steps, reset=reset, recover=lambda: open_app(page, base))
+    failures = run_steps(steps, reset=reset, recover=lambda: open_alone(page, base))
 
     perf = coord = None
     # The measured scenarios stay, also when the page or the server is gone.
@@ -1721,8 +1735,9 @@ def main() -> int:  # noqa: C901
             page = context.new_page()
             tap = RequestTap(page)
             open_app(page, base)
-            measured = measure(page, base, seed, tap)
+            # A scenario can leave the page unusable, so its identity is read first.
             ua = page.evaluate("() => ({ua: navigator.userAgent, chrome: navigator.userAgentData && navigator.userAgentData.brands})")
+            measured = measure(page, base, seed, tap)
             chrome_version = None
             try:
                 chrome_version = browser.version

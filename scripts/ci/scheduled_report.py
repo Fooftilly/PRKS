@@ -1388,8 +1388,6 @@ class PerfPart:
     notices: list[tuple[str, str]]
 
 
-#: The tiers of every weekly run. The large tier runs once a month, so only a week with its record counts for it.
-WEEKLY_TIERS = ("small", "medium")
 UNJUDGED_WEEKS = 2
 
 
@@ -1401,7 +1399,7 @@ def unjudged_tiers(bench: BenchWeek | None, reference: Mapping[str, perf_signal.
     for tier in bench_results.TIERS:
         record = found.get(tier)
         if record is None:
-            if tier in WEEKLY_TIERS:
+            if tier in ci_timing.WEEKLY_TIERS:
                 reasons[tier] = "no record"
         elif not any(name.startswith(f"{tier}:") for name in reference):
             reasons[tier] = "no accepted baseline"
@@ -1485,8 +1483,11 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
                   + ", ".join(f"`{metric}`" for metric in unmeasured[:12])
                   + (" …" if len(unmeasured) > 12 else "") + "."]
     reasons = unjudged_tiers(bench, bench_reference or {}, other_workload)
-    # A repeated report that cannot read a tier keeps the count that the week already published.
-    published = ci_timing.read_state(stored).unjudged if repeat else state.unjudged
+    published = state.unjudged
+    if repeat:
+        # A repeated report without a tier's record keeps the count that the week already published.
+        reasons = {tier: reason for tier, reason in reasons.items() if bench is not None and tier in bench.tiers}
+        published = ci_timing.read_state(stored).unjudged
     unjudged = {tier: weeks for tier, weeks in published.items() if tier not in reasons}
     unjudged |= {tier: state.unjudged.get(tier, 0) + 1 for tier, reason in reasons.items() if reason}
     blind = {f"{_APP}{tier}:unjudged": (tier, reasons[tier]) for tier, weeks in unjudged.items()
