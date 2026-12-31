@@ -68,7 +68,11 @@ export function drawnCover(title: string, type: string | null | undefined): Draw
 const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 const split = (text: string): string[] => Array.from(letters.segment(text), (part) => part.segment)
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}]/u
-const width = (text: string): number => split(text).reduce((sum, letter) => sum + (WIDE.test(letter) ? 1.8 : 1), 0)
+/** Broad letters of an alphabet, then its capitals. */
+const BROAD = /[MWmw@%—…ЖМШЩЮФЫЉЊжмшщюфыљњ]/u
+const CAPITAL = /\p{Lu}/u
+const widthOf = (letter: string): number => (WIDE.test(letter) ? 1.8 : BROAD.test(letter) ? 1.75 : CAPITAL.test(letter) ? 1.3 : 1)
+const width = (text: string): number => split(text).reduce((sum, letter) => sum + widthOf(letter), 0)
 
 /** The longest start of `text` that is not wider than `room`. */
 function start(text: string, room: number): string {
