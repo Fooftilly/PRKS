@@ -121,6 +121,8 @@ describe('openSection', () => {
   it('gives words as a person reads them', async () => {
     const { section } = await sectionOf('<p>One\n   two</p>\n<p>three</p>')
     expect(readable(section, 0, section.text.length)).toBe('One two\n\nthree')
+    const verse = (await sectionOf('<p>The one<br/>two <i>ships<br/></i>sank</p>')).section
+    expect(readable(verse, 0, verse.text.length)).toBe('The one two ships sank')
     expect(trimmed('  a b ', 0, 6)).toEqual({ start: 2, end: 5 })
     expect(trimmed('   ', 0, 3)).toBeNull()
   })
@@ -304,6 +306,21 @@ describe('the comment of a highlight', () => {
     expect(read).not.toHaveBeenCalled()
     changed(sent('W-1', 'SET_PDF_ANNOTATION'))
     await vi.waitFor(() => { expect(read).toHaveBeenCalledTimes(1) })
+    box.unmount()
+  })
+
+  it('stays open for what the user typed while it was saved', async () => {
+    const { box, marking } = await shown()
+    let kept = () => {}
+    save.mockImplementationOnce(() => new Promise((resolve) => { kept = () => { resolve({ revision: 1 }) } }))
+    marking.onDraft('one')
+    const saving = marking.saveComment('one')
+    marking.onDraft('one two')
+    kept()
+    await saving
+    expect(marking.popup.open).toBe(true)
+    await marking.saveComment('one two')
+    expect(marking.popup.open).toBe(false)
     box.unmount()
   })
 
