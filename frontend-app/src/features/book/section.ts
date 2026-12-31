@@ -308,14 +308,20 @@ export function pieceAt(section: Pick<Section, 'pieces'>, at: number): TextPiece
   return pieces[low] ?? null
 }
 
-/** The text as a person reads it: one space between words, and an empty line between paragraphs. */
+/** Whether the styles of the book hide the piece. A section that is not on the page yet hides nothing. */
+export function isHidden({ shown }: TextPiece): boolean {
+  for (let element = shown.parentElement; element; element = element.parentElement) if (getComputedStyle(element).display === 'none') return true
+  return false
+}
+
+/** The text as a person reads it: without what the book hides, one space between words, and an empty line between paragraphs. */
 export function readable({ pieces, text }: Pick<Section, 'pieces' | 'text'>, start: number, end: number): string {
   const parts: string[] = []
   let block: Element | null = null
   for (const piece of pieces) {
     if (piece.end <= start || piece.start >= end) continue
     const words = text.slice(Math.max(start, piece.start), Math.min(end, piece.end))
-    if (!words.trim() && piece.block !== block) continue
+    if ((!words.trim() && piece.block !== block) || isHidden(piece)) continue
     if (block && piece.block !== block) parts.push('\n\n')
     else if (piece.afterBreak) parts.push(' ')
     block = piece.block
