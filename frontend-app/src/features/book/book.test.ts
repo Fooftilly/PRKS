@@ -171,6 +171,16 @@ describe('a marked text', () => {
     section.shown.remove()
   })
 
+  it('leaves out what a style of the book hides by its id', async () => {
+    const { section } = await sectionOf('<p>one <span id="alternative">omitted</span> two</p>', {})
+    const style = document.createElement('style')
+    style.textContent = '#alternative { display: none }'
+    document.body.append(style, section.shown)
+    expect(readable(section, 0, section.text.length)).toBe('one two')
+    style.remove()
+    section.shown.remove()
+  })
+
   it('goes to the annotation store and comes back', () => {
     const place = { section: 2, start: 5, end: 9, cfi: 'epubcfi(/6/2!/4,/1:5,/1:9)', quote: 'wind', prefix: 'the ', color: '#ffcd45', meaning: 'important', chapter: 'Storm' }
     const stored = storedHighlight('H1', { ...place, suffix: ' rose' })
