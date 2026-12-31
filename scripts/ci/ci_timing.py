@@ -591,6 +591,8 @@ class State:
     superseded: tuple[str, ...] = ()
     #: The fingerprints of the references the state was measured against.
     refs: dict[str, str] = field(default_factory=dict)
+    #: Weeks in a row that a benchmark tier was not fully judged.
+    unjudged: dict[str, int] = field(default_factory=dict)
 
 
 def read_state(data: Any, period: str = "", refs: Mapping[str, str] | None = None) -> State:
@@ -609,6 +611,7 @@ def read_state(data: Any, period: str = "", refs: Mapping[str, str] | None = Non
         history = {str(metric): [None if value is None else float(value) for value in values][-HISTORY:]
                    for metric, values in (data or {}).get("h", {}).items()}
         counts = {str(metric): int(value) for metric, value in (data or {}).get("c", {}).items() if int(value) > 0}
+        unjudged = {str(tier): int(weeks) for tier, weeks in ((data or {}).get("u") or {}).items() if int(weeks) > 0}
         stored_refs = {str(scope): str(value) for scope, value in ((data or {}).get("r") or {}).items()}
     except (ValueError, TypeError, AttributeError):
         return State({}, {})
@@ -623,7 +626,7 @@ def read_state(data: Any, period: str = "", refs: Mapping[str, str] | None = Non
         superseded = tuple(sorted(stale))
         history = {metric: values for metric, values in history.items() if scope_of(metric) not in stale}
         counts = {metric: count for metric, count in counts.items() if scope_of(metric) not in stale}
-    return State(history, counts, superseded, stored_refs)
+    return State(history, counts, superseded, stored_refs, unjudged)
 
 
 def keep_unmeasured(counts: Mapping[str, int], latest: Mapping[str, int],
@@ -657,10 +660,12 @@ def compact_state(state: Mapping[str, Any]) -> dict[str, Any]:
 def next_state(history: Mapping[str, Sequence[float | None]], current: Mapping[str, perf_signal.Stat],
                counts: Mapping[str, int], assessments: Mapping[str, perf_signal.Assessment] | None = None,
                *, period: str = "", before: Mapping[str, int] | None = None,
-               notified: Iterable[str] = (), refs: Mapping[str, str] | None = None) -> dict[str, Any]:
+               notified: Iterable[str] = (), refs: Mapping[str, str] | None = None,
+               unjudged: Mapping[str, int] | None = None, unjudged_before: Mapping[str, int] | None = None) -> dict[str, Any]:
     """The state for the next report. A metric whose week was not eligible gets a gap, never a point.
 
     So does a kept metric with no verdict at all: its reference was unavailable this week.
+    ``unjudged`` counts each benchmark tier's weeks in a row without a full judgement.
     """
     merged: dict[str, list[float | None]] = {metric: list(values) for metric, values in history.items()}
     for metric, values in merged.items():
@@ -675,11 +680,13 @@ def next_state(history: Mapping[str, Sequence[float | None]], current: Mapping[s
     state: dict[str, Any] = {"h": trimmed, "c": dict(sorted(counts.items()))}
     if refs is not None:
         state["r"] = dict(sorted(refs.items()))
+    state["u"] = dict(sorted((unjudged or {}).items()))
     if period:
         state["p"] = period
         state["n"] = sorted(set(notified))
         state["b"] = {"h": {metric: list(values) for metric, values in sorted(history.items())},
-                      "c": dict(sorted((before or {}).items()))}
+                      "c": dict(sorted((before or {}).items())),
+                      "u": dict(sorted((unjudged_before or {}).items()))}
         if refs is not None:
             state["b"]["r"] = dict(sorted(refs.items()))
     return state

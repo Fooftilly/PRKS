@@ -12,6 +12,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import platform
@@ -26,6 +27,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse, urlunparse
@@ -759,6 +762,28 @@ def _wait_http(base: str, timeout: float = 25.0) -> None:
     raise RuntimeError("server did not become ready: %s" % last)
 
 
+def open_app(page, base: str) -> None:
+    page.goto(base + "/", wait_until="domcontentloaded", timeout=60000)
+    _wait_ready(page)
+    page.evaluate(INSTALL_HOOKS)
+
+
+def run_steps(steps: Sequence[tuple[str, Callable[[], object]]], *, reset: Callable[[], object],
+              recover: Callable[[], object]) -> dict[str, str]:
+    """Run each step from the same start; the reason of each one that failed, by its name."""
+    failures = {}
+    for name, step in steps:
+        try:
+            reset()
+            step()
+        except Exception as exc:  # noqa: BLE001 - one failed step leaves the others measured
+            failures[name] = f"{type(exc).__name__}: {str(exc)[:200]}"
+            # A page that does not open again fails the next step's reset, which names it.
+            with contextlib.suppress(Exception):
+                recover()
+    return failures
+
+
 def measure(page, base: str, seed: dict, tap: RequestTap) -> dict:  # noqa: C901
     aliases = {
         seed["work_a"]: "WORK_A",
@@ -775,24 +800,26 @@ def measure(page, base: str, seed: dict, tap: RequestTap) -> dict:  # noqa: C901
     lib = "#/folders/" + seed["library_id"]
     work_a_id = seed["work_a"]
     work_b_id = seed["work_b"]
-    scenarios = {}
+    scenarios: dict = {}
+    lifetime: dict = {}
 
-    nav = page.evaluate(
-        """() => {
-          const t = performance.getEntriesByType('navigation')[0];
-          const paints = performance.getEntriesByType('paint');
-          const by = {};
-          paints.forEach((p) => { by[p.name] = p.startTime; });
-          return t ? {
-            durationMs: t.duration,
-            domContentLoadedMs: t.domContentLoadedEventEnd,
-            transferSize: t.transferSize,
-            fpMs: by['first-paint'] || null,
-            fcpMs: by['first-contentful-paint'] || null,
-          } : null;
-        }"""
-    )
-    scenarios["initialLoad"] = {"method": "Navigation Timing on /", "result": nav}
+    def initial_load():
+        nav = page.evaluate(
+            """() => {
+              const t = performance.getEntriesByType('navigation')[0];
+              const paints = performance.getEntriesByType('paint');
+              const by = {};
+              paints.forEach((p) => { by[p.name] = p.startTime; });
+              return t ? {
+                durationMs: t.duration,
+                domContentLoadedMs: t.domContentLoadedEventEnd,
+                transferSize: t.transferSize,
+                fpMs: by['first-paint'] || null,
+                fcpMs: by['first-contentful-paint'] || null,
+              } : null;
+            }"""
+        )
+        scenarios["initialLoad"] = {"method": "Navigation Timing on /", "result": nav}
 
     def timed_main(name, hash_path, selector, n=5, warmup=1, after_wait=None):
         samples = []
@@ -816,11 +843,12 @@ def measure(page, base: str, seed: dict, tap: RequestTap) -> dict:  # noqa: C901
         }
 
     def wait_cards():
+        # A list draws its first cards together, and the next ones when they come near the viewport.
         page.wait_for_function(
             """() => {
               const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
               if (!ctx || !ctx.root) return false;
-              return ctx.root.querySelectorAll('.project-card--work-card').length >= 100;
+              return !!ctx.root.querySelector('.project-card--work-card');
             }""",
             timeout=30000,
         )
@@ -831,414 +859,414 @@ def measure(page, base: str, seed: dict, tap: RequestTap) -> dict:  # noqa: C901
             timeout=30000,
         )
 
-    timed_main("routeFolderLibrary", "#/folders", "[data-prks-folder-library-view]")
-    timed_main("routeRecent", "#/recent", "[data-prks-recent-view]")
-    timed_main("routeProgress", "#/progress?status=Not%20Started", "[data-prks-progress-view]")
-    timed_main("routePeople", "#/people", "[data-prks-people-index-view]")
-    timed_main("routeConcepts", "#/concepts", "[data-prks-concepts-index-view]")
-    timed_main("routeGraphChrome", "#/graph", "[data-prks-role='graph-body']")
-    timed_main("routeFolderDetail", lib, "[data-prks-folder-detail-view]")
-    timed_main(
-        "largeFolderCollection",
-        batch,
-        "[data-prks-folder-detail-view]",
-        after_wait=wait_cards,
-    )
-    timed_main(
-        "searchBatch",
-        "#/search?q=Batch",
-        "[data-prks-search-view]",
-        after_wait=wait_cards,
-    )
-    timed_main(
-        "researchGraphMount",
-        "#/graph",
-        "[data-prks-role='graph-body']",
-        after_wait=wait_graph_cy,
-    )
+    def close_other_tabs():
+        page.evaluate("() => prksWorkspaceCloseOtherTabs(prksWorkspaceSnapshot().mainTabId)")
+        page.wait_for_function("() => (prksWorkspaceSnapshot().tabs || []).length === 1", timeout=10000)
 
-    large_cards = page.evaluate("() => document.querySelectorAll('.project-card--work-card').length")
-    if scenarios.get("largeFolderCollection"):
-        scenarios["largeFolderCollection"]["cardCount"] = large_cards
-
-    _go_neutral(page)
-    page.evaluate("h => prksNavigate(h)", lib)
-    _wait_main_route(page, lib, "[data-prks-folder-detail-view]")
-    _mark_start(page)
-    page.evaluate("h => prksNavigate(h, {target: 'tile'})", lib)
-    page.wait_for_function(
-        "() => document.querySelectorAll('.prks-tile[data-prks-tab-id]').length >= 2",
-        timeout=30000,
-    )
-    _wait_tile_route(page, "folder-detail", "[data-prks-folder-detail-view]", True)
-    split_ms = _elapsed(page)
-    scenarios["splitOpen"] = {
-        "method": "prksNavigate(folder-detail, {target:'tile'}); settle on Secondary lastResolvedRoute folder-detail + view root",
-        "samplesMs": [round(split_ms, 3)],
-        "medianMs": round(split_ms, 3),
-    }
-
-    person_hash = "#/people/" + seed["person_a"]
-    concept_hash = "#/concepts/" + seed["concept_one"]
-    if not seed.get("person_a") or not seed.get("concept_one"):
-        raise RuntimeError("seed missing person_a/concept_one for Secondary nav")
-
-    side_samples = []
-    for i in range(4):
-        dest = person_hash if i % 2 == 0 else concept_hash
-        dest_name = "person" if dest == person_hash else "concept-detail"
-        dest_sel = (
-            "[data-prks-person-detail-view]"
-            if dest_name == "person"
-            else "[data-prks-concept-detail-view]"
-        )
-        secondary_id = page.evaluate(
-            """() => {
-              const snap = prksWorkspaceSnapshot();
-              if (!snap) return null;
-              const tab = (snap.tabs || []).find((t) => t.id !== snap.mainTabId);
-              return tab ? tab.id : null;
-            }"""
-        )
-        if not secondary_id:
-            raise RuntimeError("no Secondary tab for in-place tile nav")
-        _mark_start(page)
-        page.evaluate(
-            "({h, id}) => prksNavigate(h, {tabId: id})",
-            {"h": dest, "id": secondary_id},
-        )
-        _wait_tile_route(page, dest_name, dest_sel, True)
-        ms = _elapsed(page)
-        if i > 0:
-            side_samples.append(ms)
-    scenarios["secondaryNavWhileSplit"] = {
-        "method": (
-            "in-place prksNavigate(person-detail|concept-detail, {tabId: secondary}); "
-            "people/concepts indexes are not tile-capable. Settle on Secondary lastResolvedRoute + view root"
-        ),
-        "warmupDropped": 1,
-        "samplesMs": [round(s, 3) for s in side_samples],
-        "medianMs": round(_median(side_samples) or 0.0, 3),
-    }
-
-    page.evaluate(
-        """() => {
-          const snap = prksWorkspaceSnapshot();
-          if (snap.tabs && snap.tabs.length > 1 && typeof prksWorkspaceCloseOtherTabs === 'function') {
-            return prksWorkspaceCloseOtherTabs(snap.mainTabId);
-          }
-          return false;
-        }"""
-    )
-    time.sleep(0.3)
-
-    _go_neutral(page)
-    page.evaluate("h => prksNavigate(h)", "#/folders")
-    _wait_main_route(page, "#/folders", "[data-prks-folder-library-view]")
-    page.evaluate("h => prksWorkspaceOpenTab(h, {activate: true})", "#/recent")
-    page.wait_for_function(
-        "() => location.hash === '#/recent' && !!document.querySelector('[data-prks-recent-view]')",
-        timeout=15000,
-    )
-    tab_samples = []
-    for i in range(7):
-        target = "#/folders" if i % 2 == 0 else "#/recent"
-        sel = "[data-prks-folder-library-view]" if target == "#/folders" else "[data-prks-recent-view]"
-        _mark_start(page)
-        page.evaluate(
-            """h => {
-              const snap = prksWorkspaceSnapshot();
-              const tab = (snap.tabs || []).find((t) => t.route === h);
-              if (!tab) return false;
-              return prksWorkspaceActivateTab(tab.id);
-            }""",
-            target,
-        )
-        page.wait_for_function(
-            """({hashPath, selector}) => {
-              if (location.hash !== hashPath) return false;
-              const mark = window.__prksB5Mark;
-              const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-              if (!ctx || !ctx.root || !mark) return false;
-              if (!ctx.root.querySelector(selector)) return false;
-              const prev = mark.gens[String(ctx.tabId)];
-              if (typeof prev === 'number') return ctx.generation > prev || (ctx.tabId !== mark.focusedTabId && ctx.suspended === false);
-              return ctx.tabId !== mark.focusedTabId;
-            }""",
-            arg={"hashPath": target, "selector": sel},
-            timeout=15000,
-        )
-        ms = _elapsed(page)
-        if i > 0:
-            tab_samples.append(ms)
-    scenarios["tabSwitch"] = {
-        "method": "activateTab between parked Folders and Recent; settle on destination view root",
-        "warmupDropped": 1,
-        "samplesMs": [round(s, 3) for s in tab_samples],
-        "medianMs": round(_median(tab_samples) or 0.0, 3),
-    }
-
-    _go_neutral(page)
-    _mark_start(page)
-    page.evaluate("h => prksNavigate(h)", work_a)
-    _wait_pdf_work(page, work_a_id)
-    pdf_open = _elapsed(page)
-    scenarios["pdfOpenCold"] = {
-        "method": "first prksNavigate(Work A) until focused ctx work/pdf.workId match and a page under ctx.root",
-        "samplesMs": [round(pdf_open, 3)],
-        "medianMs": round(pdf_open, 3),
-        "warmup": "none (cold open)",
-    }
-
-    notes_samples = []
-    for i in range(4):
+    def open_split():
         _go_neutral(page)
+        page.evaluate("h => prksNavigate(h)", lib)
+        _wait_main_route(page, lib, "[data-prks-folder-detail-view]")
         _mark_start(page)
-        page.evaluate("h => prksNavigate(h)", work_a)
-        _wait_pdf_work(page, work_a_id)
+        page.evaluate("h => prksNavigate(h, {target: 'tile'})", lib)
         page.wait_for_function(
-            "() => document.querySelectorAll('.EasyMDEContainer, .work-notes-pane').length > 0",
+            "() => document.querySelectorAll('.prks-tile[data-prks-tab-id]').length >= 2",
             timeout=30000,
         )
-        ms = _elapsed(page)
-        if i > 0:
-            notes_samples.append(ms)
-    scenarios["researchNotesMount"] = {
-        "method": "leave tags, open Work A until notes/EasyMDE settle",
-        "warmupDropped": 1,
-        "samplesMs": [round(s, 3) for s in notes_samples],
-        "medianMs": round(_median(notes_samples) or 0.0, 3),
-    }
+        _wait_tile_route(page, "folder-detail", "[data-prks-folder-detail-view]", True)
 
-    close_samples = []
-    for i in range(4):
+    def split_open():
+        open_split()
+        split_ms = _elapsed(page)
+        scenarios["splitOpen"] = {
+            "method": "prksNavigate(folder-detail, {target:'tile'}); settle on Secondary lastResolvedRoute folder-detail + view root",
+            "samplesMs": [round(split_ms, 3)],
+            "medianMs": round(split_ms, 3),
+        }
+
+    def secondary_nav():
+        person_hash = "#/people/" + seed["person_a"]
+        concept_hash = "#/concepts/" + seed["concept_one"]
+        if not seed.get("person_a") or not seed.get("concept_one"):
+            raise RuntimeError("seed missing person_a/concept_one for Secondary nav")
+
+        open_split()
+        side_samples = []
+        for i in range(4):
+            dest = person_hash if i % 2 == 0 else concept_hash
+            dest_name = "person" if dest == person_hash else "concept-detail"
+            dest_sel = (
+                "[data-prks-person-detail-view]"
+                if dest_name == "person"
+                else "[data-prks-concept-detail-view]"
+            )
+            secondary_id = page.evaluate(
+                """() => {
+                  const snap = prksWorkspaceSnapshot();
+                  if (!snap) return null;
+                  const tab = (snap.tabs || []).find((t) => t.id !== snap.mainTabId);
+                  return tab ? tab.id : null;
+                }"""
+            )
+            if not secondary_id:
+                raise RuntimeError("no Secondary tab for in-place tile nav")
+            _mark_start(page)
+            page.evaluate(
+                "({h, id}) => prksNavigate(h, {tabId: id})",
+                {"h": dest, "id": secondary_id},
+            )
+            _wait_tile_route(page, dest_name, dest_sel, True)
+            ms = _elapsed(page)
+            if i > 0:
+                side_samples.append(ms)
+        scenarios["secondaryNavWhileSplit"] = {
+            "method": (
+                "in-place prksNavigate(person-detail|concept-detail, {tabId: secondary}); "
+                "people/concepts indexes are not tile-capable. Settle on Secondary lastResolvedRoute + view root"
+            ),
+            "warmupDropped": 1,
+            "samplesMs": [round(s, 3) for s in side_samples],
+            "medianMs": round(_median(side_samples) or 0.0, 3),
+        }
+
+    def tab_switch():
         _go_neutral(page)
-        page.evaluate("h => prksNavigate(h)", work_a)
-        _wait_pdf_work(page, work_a_id)
-        _mark_start(page)
         page.evaluate("h => prksNavigate(h)", "#/folders")
         _wait_main_route(page, "#/folders", "[data-prks-folder-library-view]")
+        page.evaluate("h => prksWorkspaceOpenTab(h, {activate: true})", "#/recent")
         page.wait_for_function(
-            "() => document.querySelectorAll('.prks-tile--main [data-prks-role=\"pdf-viewer\"]').length === 0",
-            timeout=20000,
+            "() => location.hash === '#/recent' && !!document.querySelector('[data-prks-recent-view]')",
+            timeout=15000,
         )
-        ms = _elapsed(page)
-        if i > 0:
-            close_samples.append(ms)
-    scenarios["pdfClose"] = {
-        "method": "navigate away to folders (cold unmount of current route)",
-        "warmupDropped": 1,
-        "samplesMs": [round(s, 3) for s in close_samples],
-        "medianMs": round(_median(close_samples) or 0.0, 3),
-    }
+        tab_samples = []
+        for i in range(7):
+            target = "#/folders" if i % 2 == 0 else "#/recent"
+            sel = "[data-prks-folder-library-view]" if target == "#/folders" else "[data-prks-recent-view]"
+            _mark_start(page)
+            page.evaluate(
+                """h => {
+                  const snap = prksWorkspaceSnapshot();
+                  const tab = (snap.tabs || []).find((t) => t.route === h);
+                  if (!tab) return false;
+                  return prksWorkspaceActivateTab(tab.id);
+                }""",
+                target,
+            )
+            page.wait_for_function(
+                """({hashPath, selector}) => {
+                  if (location.hash !== hashPath) return false;
+                  const mark = window.__prksB5Mark;
+                  const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+                  if (!ctx || !ctx.root || !mark) return false;
+                  if (!ctx.root.querySelector(selector)) return false;
+                  const prev = mark.gens[String(ctx.tabId)];
+                  if (typeof prev === 'number') return ctx.generation > prev || (ctx.tabId !== mark.focusedTabId && ctx.suspended === false);
+                  return ctx.tabId !== mark.focusedTabId;
+                }""",
+                arg={"hashPath": target, "selector": sel},
+                timeout=15000,
+            )
+            ms = _elapsed(page)
+            if i > 0:
+                tab_samples.append(ms)
+        scenarios["tabSwitch"] = {
+            "method": "activateTab between parked Folders and Recent; settle on destination view root",
+            "warmupDropped": 1,
+            "samplesMs": [round(s, 3) for s in tab_samples],
+            "medianMs": round(_median(tab_samples) or 0.0, 3),
+        }
 
-    cold_reopen = []
-    for _i in range(3):
+    def pdf_open_cold():
         _go_neutral(page)
-        page.evaluate("h => prksNavigate(h)", "#/folders")
-        _wait_main_route(page, "#/folders", "[data-prks-folder-library-view]")
         _mark_start(page)
         page.evaluate("h => prksNavigate(h)", work_a)
         _wait_pdf_work(page, work_a_id)
-        cold_reopen.append(_elapsed(page))
-    scenarios["pdfColdReopenAfterFolders"] = {
-        "method": "reopen Work A after folders — cold route replacement, not warm resume",
-        "label": "cold reopen",
-        "warmupDropped": 0,
-        "samplesMs": [round(s, 3) for s in cold_reopen],
-        "medianMs": round(_median(cold_reopen) or 0.0, 3),
-    }
+        pdf_open = _elapsed(page)
+        scenarios["pdfOpenCold"] = {
+            "method": "first prksNavigate(Work A) until focused ctx work/pdf.workId match and a page under ctx.root",
+            "samplesMs": [round(pdf_open, 3)],
+            "medianMs": round(pdf_open, 3),
+            "warmup": "none (cold open)",
+        }
 
-    ab_samples = []
-    _go_neutral(page)
-    page.evaluate("h => prksNavigate(h)", work_a)
-    _wait_pdf_work(page, work_a_id)
-    for i in range(6):
-        dest_hash = work_b if i % 2 == 0 else work_a
-        dest_id = work_b_id if i % 2 == 0 else work_a_id
-        _mark_start(page)
-        page.evaluate("h => prksNavigate(h)", dest_hash)
-        _wait_pdf_work(page, dest_id)
-        ab_samples.append(_elapsed(page))
-    scenarios["workAToB"] = {
-        "method": "hash A↔B until focused ctx work id + pdf.workId match dest and a page exists under ctx.root",
-        "warmupDropped": 0,
-        "samplesMs": [round(s, 3) for s in ab_samples],
-        "medianMs": round(_median(ab_samples) or 0.0, 3),
-    }
+    def research_notes_mount():
+        notes_samples = []
+        for i in range(4):
+            _go_neutral(page)
+            _mark_start(page)
+            page.evaluate("h => prksNavigate(h)", work_a)
+            _wait_pdf_work(page, work_a_id)
+            page.wait_for_function(
+                "() => document.querySelectorAll('.EasyMDEContainer, .work-notes-pane').length > 0",
+                timeout=30000,
+            )
+            ms = _elapsed(page)
+            if i > 0:
+                notes_samples.append(ms)
+        scenarios["researchNotesMount"] = {
+            "method": "leave tags, open Work A until notes/EasyMDE settle",
+            "warmupDropped": 1,
+            "samplesMs": [round(s, 3) for s in notes_samples],
+            "medianMs": round(_median(notes_samples) or 0.0, 3),
+        }
 
-    page.evaluate(
-        """() => {
-          const snap = prksWorkspaceSnapshot();
-          if (snap.tabs && snap.tabs.length > 1 && typeof prksWorkspaceCloseOtherTabs === 'function') {
-            return prksWorkspaceCloseOtherTabs(snap.mainTabId);
-          }
-          return false;
-        }"""
-    )
-    time.sleep(0.2)
+    def pdf_close():
+        close_samples = []
+        for i in range(4):
+            _go_neutral(page)
+            page.evaluate("h => prksNavigate(h)", work_a)
+            _wait_pdf_work(page, work_a_id)
+            _mark_start(page)
+            page.evaluate("h => prksNavigate(h)", "#/folders")
+            _wait_main_route(page, "#/folders", "[data-prks-folder-library-view]")
+            page.wait_for_function(
+                "() => document.querySelectorAll('.prks-tile--main [data-prks-role=\"pdf-viewer\"]').length === 0",
+                timeout=20000,
+            )
+            ms = _elapsed(page)
+            if i > 0:
+                close_samples.append(ms)
+        scenarios["pdfClose"] = {
+            "method": "navigate away to folders (cold unmount of current route)",
+            "warmupDropped": 1,
+            "samplesMs": [round(s, 3) for s in close_samples],
+            "medianMs": round(_median(close_samples) or 0.0, 3),
+        }
 
-    page.evaluate("h => prksNavigate(h)", work_a)
-    _wait_pdf_work(page, work_a_id)
-    page.evaluate(INSTALL_HOOKS)
+    def pdf_cold_reopen():
+        cold_reopen = []
+        for _i in range(3):
+            _go_neutral(page)
+            page.evaluate("h => prksNavigate(h)", "#/folders")
+            _wait_main_route(page, "#/folders", "[data-prks-folder-library-view]")
+            _mark_start(page)
+            page.evaluate("h => prksNavigate(h)", work_a)
+            _wait_pdf_work(page, work_a_id)
+            cold_reopen.append(_elapsed(page))
+        scenarios["pdfColdReopenAfterFolders"] = {
+            "method": "reopen Work A after folders — cold route replacement, not warm resume",
+            "label": "cold reopen",
+            "warmupDropped": 0,
+            "samplesMs": [round(s, 3) for s in cold_reopen],
+            "medianMs": round(_median(cold_reopen) or 0.0, 3),
+        }
 
-    page.evaluate("h => prksWorkspaceOpenTab(h, {activate: false})", "#/folders")
-    page.wait_for_function(
-        "() => (prksWorkspaceSnapshot().tabs || []).length >= 2",
-        timeout=10000,
-    )
+    def work_a_to_b():
+        ab_samples = []
+        _go_neutral(page)
+        page.evaluate("h => prksNavigate(h)", work_a)
+        _wait_pdf_work(page, work_a_id)
+        for i in range(6):
+            dest_hash = work_b if i % 2 == 0 else work_a
+            dest_id = work_b_id if i % 2 == 0 else work_a_id
+            _mark_start(page)
+            page.evaluate("h => prksNavigate(h)", dest_hash)
+            _wait_pdf_work(page, dest_id)
+            ab_samples.append(_elapsed(page))
+        scenarios["workAToB"] = {
+            "method": "hash A↔B until focused ctx work id + pdf.workId match dest and a page exists under ctx.root",
+            "warmupDropped": 0,
+            "samplesMs": [round(s, 3) for s in ab_samples],
+            "medianMs": round(_median(ab_samples) or 0.0, 3),
+        }
 
-    def probe_work_tab(work_hash):
-        return page.evaluate(
-            """ha => {
-              const stamp = window.__prksB5Stamp || (() => null);
-              const snap = prksWorkspaceSnapshot();
-              const tab = (snap.tabs || []).find((t) => t.route === ha);
-              const ctx = tab && typeof prksGetTabContext === 'function' ? prksGetTabContext(tab.id) : null;
-              const pdf = ctx && typeof ctx.getResource === 'function' ? ctx.getResource('pdf') : null;
-              return {
-                tabId: tab ? tab.id : null,
-                ctxStamp: stamp(ctx),
-                ctxRootStamp: ctx ? stamp(ctx.root) : null,
-                ctxMounted: !!(ctx && ctx.mounted),
-                ctxSuspended: !!(ctx && ctx.suspended),
-                pdfRuntimeStamp: stamp(pdf),
-                pdfViewerStamp: pdf ? stamp(pdf.viewer) : null,
-                pdfViewerSetupToken: pdf && typeof pdf.viewerSetupToken === 'number' ? pdf.viewerSetupToken : null,
-              };
-            }""",
-            work_hash,
+    def pdf_warm_resume():
+        page.evaluate("h => prksNavigate(h)", work_a)
+        _wait_pdf_work(page, work_a_id)
+        page.evaluate(INSTALL_HOOKS)
+
+        page.evaluate("h => prksWorkspaceOpenTab(h, {activate: false})", "#/folders")
+        page.wait_for_function(
+            "() => (prksWorkspaceSnapshot().tabs || []).length >= 2",
+            timeout=10000,
         )
 
-    warm_samples = []
-    identity_rows = []
-    for i in range(6):
-        page.evaluate("h => prksNavigate(h)", work_a)
-        _wait_pdf_work(page, work_a_id)
-        before_park = probe_work_tab(work_a)
-        folders_tab = page.evaluate(
+        def probe_work_tab(work_hash):
+            return page.evaluate(
+                """ha => {
+                  const stamp = window.__prksB5Stamp || (() => null);
+                  const snap = prksWorkspaceSnapshot();
+                  const tab = (snap.tabs || []).find((t) => t.route === ha);
+                  const ctx = tab && typeof prksGetTabContext === 'function' ? prksGetTabContext(tab.id) : null;
+                  const pdf = ctx && typeof ctx.getResource === 'function' ? ctx.getResource('pdf') : null;
+                  return {
+                    tabId: tab ? tab.id : null,
+                    ctxStamp: stamp(ctx),
+                    ctxRootStamp: ctx ? stamp(ctx.root) : null,
+                    ctxMounted: !!(ctx && ctx.mounted),
+                    ctxSuspended: !!(ctx && ctx.suspended),
+                    pdfRuntimeStamp: stamp(pdf),
+                    pdfViewerStamp: pdf ? stamp(pdf.viewer) : null,
+                    pdfViewerSetupToken: pdf && typeof pdf.viewerSetupToken === 'number' ? pdf.viewerSetupToken : null,
+                  };
+                }""",
+                work_hash,
+            )
+
+        warm_samples = []
+        identity_rows = []
+        for i in range(6):
+            page.evaluate("h => prksNavigate(h)", work_a)
+            _wait_pdf_work(page, work_a_id)
+            before_park = probe_work_tab(work_a)
+            folders_tab = page.evaluate(
+                """() => {
+                  const snap = prksWorkspaceSnapshot();
+                  const tab = (snap.tabs || []).find((t) => t.route === '#/folders' || t.route.indexOf('#/folders') === 0);
+                  return tab ? tab.id : null;
+                }"""
+            )
+            if not folders_tab:
+                raise RuntimeError("no folders tab for warm-park counterpart")
+            page.evaluate("id => prksWorkspaceActivateTab(id)", folders_tab)
+            page.wait_for_function(
+                "() => document.querySelector('#prks-tab-warm-parking [data-prks-role=\"pdf-viewer\"]')",
+                timeout=20000,
+            )
+            parked = probe_work_tab(work_a)
+            if not parked.get("ctxSuspended"):
+                raise RuntimeError("Work A TabContext was not suspended after folders activate")
+            time.sleep(0.15)
+            req0 = tap.snapshot()
+            work_tab = parked.get("tabId")
+            _mark_start(page)
+            page.evaluate("id => prksWorkspaceActivateTab(id)", work_tab)
+            _wait_pdf_work(page, work_a_id)
+            ms = _elapsed(page)
+            after = probe_work_tab(work_a)
+            req_delta = tap.delta_since(req0)
+            token_pre = before_park.get("pdfViewerSetupToken")
+            token_post = after.get("pdfViewerSetupToken")
+            row = {
+                "resumeMs": round(ms, 3),
+                "sameTabContext": before_park.get("ctxStamp") == after.get("ctxStamp") and after.get("ctxStamp") is not None,
+                "samePdfRuntime": before_park.get("pdfRuntimeStamp") == after.get("pdfRuntimeStamp")
+                and after.get("pdfRuntimeStamp") is not None,
+                "samePdfViewer": before_park.get("pdfViewerStamp") == after.get("pdfViewerStamp")
+                and after.get("pdfViewerStamp") is not None,
+                "viewerSetupTokenPre": token_pre,
+                "viewerSetupTokenPost": token_post,
+                "viewerSetupTokenUnchanged": token_pre is not None and token_pre == token_post,
+                "workDetailGetDelta": req_delta.get("workDetailGet", 0),
+                "pdfRequestDelta": req_delta.get("pdfGet", 0),
+                "requestDelta": {
+                    "total": req_delta.get("total"),
+                    "byKind": req_delta.get("byKind"),
+                    "events": req_delta.get("events"),
+                },
+                "ctxSuspendedAfterPark": parked.get("ctxSuspended"),
+            }
+            if i > 0:
+                warm_samples.append(ms)
+                identity_rows.append(row)
+            else:
+                identity_rows.append({"warmup": True, **row})
+
+        measured_rows = [r for r in identity_rows if not r.get("warmup")]
+        scenarios["pdfWarmResume"] = {
+            "method": "warm-park via activateTab(folders) then prksResumeWarmTabContext via activateTab(Work A)",
+            "warmupDropped": 1,
+            "samplesMs": [round(s, 3) for s in warm_samples],
+            "medianMs": round(_median(warm_samples) or 0.0, 3),
+            "identity": identity_rows,
+            "invariants": {
+                "sameTabContext": all(r.get("sameTabContext") for r in measured_rows),
+                "samePdfRuntime": all(r.get("samePdfRuntime") for r in measured_rows),
+                "samePdfViewer": all(r.get("samePdfViewer") for r in measured_rows),
+                "viewerSetupTokenUnchanged": all(r.get("viewerSetupTokenUnchanged") for r in measured_rows),
+                "workDetailGetDeltaZero": all(r.get("workDetailGetDelta") == 0 for r in measured_rows),
+                "pdfRequestDeltaZero": all(r.get("pdfRequestDelta") == 0 for r in measured_rows),
+            },
+        }
+
+    def resource_lifetime():
+        def wait_folder_surface():
+            _mark_start(page)
+            page.evaluate("h => prksNavigate(h)", batch)
+            _wait_main_route(page, batch, "[data-prks-folder-detail-view]")
+            wait_cards()
+            time.sleep(0.3)
+
+        def wait_graph_surface():
+            _mark_start(page)
+            page.evaluate("h => prksNavigate(h)", "#/graph")
+            _wait_main_route(page, "#/graph", "[data-prks-role='graph-body']")
+            wait_graph_cy()
+            time.sleep(0.2)
+
+        wait_folder_surface()
+        pre_folder = _lifetime_keys(_probe(page))
+        wait_graph_surface()
+        pre_graph = _lifetime_keys(_probe(page))
+
+        for _ in range(10):
+            wait_folder_surface()
+            _mark_start(page)
+            page.evaluate("h => prksNavigate(h)", work_a)
+            _wait_pdf_work(page, work_a_id)
+            wait_graph_surface()
+            _mark_start(page)
+            page.evaluate("h => prksNavigate(h)", "#/recent")
+            _wait_main_route(page, "#/recent", "[data-prks-recent-view]")
+
+        wait_folder_surface()
+        post_folder = _lifetime_keys(_probe(page))
+        folder_cards = page.evaluate(
             """() => {
-              const snap = prksWorkspaceSnapshot();
-              const tab = (snap.tabs || []).find((t) => t.route === '#/folders' || t.route.indexOf('#/folders') === 0);
-              return tab ? tab.id : null;
+              const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+              const root = ctx && ctx.root ? ctx.root : document;
+              return root.querySelectorAll('.project-card--work-card').length;
             }"""
         )
-        if not folders_tab:
-            raise RuntimeError("no folders tab for warm-park counterpart")
-        page.evaluate("id => prksWorkspaceActivateTab(id)", folders_tab)
-        page.wait_for_function(
-            "() => document.querySelector('#prks-tab-warm-parking [data-prks-role=\"pdf-viewer\"]')",
-            timeout=20000,
-        )
-        parked = probe_work_tab(work_a)
-        if not parked.get("ctxSuspended"):
-            raise RuntimeError("Work A TabContext was not suspended after folders activate")
-        time.sleep(0.15)
-        req0 = tap.snapshot()
-        work_tab = parked.get("tabId")
-        _mark_start(page)
-        page.evaluate("id => prksWorkspaceActivateTab(id)", work_tab)
-        _wait_pdf_work(page, work_a_id)
-        ms = _elapsed(page)
-        after = probe_work_tab(work_a)
-        req_delta = tap.delta_since(req0)
-        token_pre = before_park.get("pdfViewerSetupToken")
-        token_post = after.get("pdfViewerSetupToken")
-        row = {
-            "resumeMs": round(ms, 3),
-            "sameTabContext": before_park.get("ctxStamp") == after.get("ctxStamp") and after.get("ctxStamp") is not None,
-            "samePdfRuntime": before_park.get("pdfRuntimeStamp") == after.get("pdfRuntimeStamp")
-            and after.get("pdfRuntimeStamp") is not None,
-            "samePdfViewer": before_park.get("pdfViewerStamp") == after.get("pdfViewerStamp")
-            and after.get("pdfViewerStamp") is not None,
-            "viewerSetupTokenPre": token_pre,
-            "viewerSetupTokenPost": token_post,
-            "viewerSetupTokenUnchanged": token_pre is not None and token_pre == token_post,
-            "workDetailGetDelta": req_delta.get("workDetailGet", 0),
-            "pdfRequestDelta": req_delta.get("pdfGet", 0),
-            "requestDelta": {
-                "total": req_delta.get("total"),
-                "byKind": req_delta.get("byKind"),
-                "events": req_delta.get("events"),
-            },
-            "ctxSuspendedAfterPark": parked.get("ctxSuspended"),
-        }
-        if i > 0:
-            warm_samples.append(ms)
-            identity_rows.append(row)
-        else:
-            identity_rows.append({"warmup": True, **row})
-
-    measured_rows = [r for r in identity_rows if not r.get("warmup")]
-    scenarios["pdfWarmResume"] = {
-        "method": "warm-park via activateTab(folders) then prksResumeWarmTabContext via activateTab(Work A)",
-        "warmupDropped": 1,
-        "samplesMs": [round(s, 3) for s in warm_samples],
-        "medianMs": round(_median(warm_samples) or 0.0, 3),
-        "identity": identity_rows,
-        "invariants": {
-            "sameTabContext": all(r.get("sameTabContext") for r in measured_rows),
-            "samePdfRuntime": all(r.get("samePdfRuntime") for r in measured_rows),
-            "samePdfViewer": all(r.get("samePdfViewer") for r in measured_rows),
-            "viewerSetupTokenUnchanged": all(r.get("viewerSetupTokenUnchanged") for r in measured_rows),
-            "workDetailGetDeltaZero": all(r.get("workDetailGetDelta") == 0 for r in measured_rows),
-            "pdfRequestDeltaZero": all(r.get("pdfRequestDelta") == 0 for r in measured_rows),
-        },
-    }
-
-    def wait_folder_surface():
-        _mark_start(page)
-        page.evaluate("h => prksNavigate(h)", batch)
-        _wait_main_route(page, batch, "[data-prks-folder-detail-view]")
-        wait_cards()
-        time.sleep(0.3)
-
-    def wait_graph_surface():
-        _mark_start(page)
-        page.evaluate("h => prksNavigate(h)", "#/graph")
-        _wait_main_route(page, "#/graph", "[data-prks-role='graph-body']")
-        wait_graph_cy()
-        time.sleep(0.2)
-
-    wait_folder_surface()
-    pre_folder = _lifetime_keys(_probe(page))
-    wait_graph_surface()
-    pre_graph = _lifetime_keys(_probe(page))
-
-    for _ in range(10):
-        wait_folder_surface()
-        _mark_start(page)
-        page.evaluate("h => prksNavigate(h)", work_a)
-        _wait_pdf_work(page, work_a_id)
         wait_graph_surface()
-        _mark_start(page)
-        page.evaluate("h => prksNavigate(h)", "#/recent")
-        _wait_main_route(page, "#/recent", "[data-prks-recent-view]")
+        post_graph = _lifetime_keys(_probe(page))
 
-    wait_folder_surface()
-    post_folder = _lifetime_keys(_probe(page))
-    folder_cards = page.evaluate(
-        """() => {
-          const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-          const root = ctx && ctx.root ? ctx.root : document;
-          return root.querySelectorAll('.project-card--work-card').length;
-        }"""
+        lifetime.update({
+            "cycles": 10,
+            "folderCards": folder_cards,
+            "sequence": "Large Batch folder → Work A → Graph → Recent; Pre/Post taken on folder then graph after a generation-bumped paint",
+            "leakProbes": (
+                "Global live Resize/Intersection/MutationObserver counts; long-lived EventTarget "
+                "listeners on window/document/body/shell/tile/tab-root only (WeakRef map; once/abort "
+                "release; disconnected tile/tab-root hosts are dropped). __prksResearchGraphLiveCount; "
+                "lazy-thumb tracked targets. Focused-runtime graph debug fields are not leak evidence."
+            ),
+            "folderSurface": {"pre": pre_folder, "post": post_folder, "delta": _delta(pre_folder, post_folder)},
+            "graphSurface": {"pre": pre_graph, "post": post_graph, "delta": _delta(pre_graph, post_graph)},
+        })
+
+    def reset():
+        close_other_tabs()
+        _go_neutral(page)
+
+    routes = (
+        ("routeFolderLibrary", "#/folders", "[data-prks-folder-library-view]", None),
+        ("routeRecent", "#/recent", "[data-prks-recent-view]", None),
+        ("routeProgress", "#/progress?status=Not%20Started", "[data-prks-progress-view]", None),
+        ("routePeople", "#/people", "[data-prks-people-index-view]", None),
+        ("routeConcepts", "#/concepts", "[data-prks-concepts-index-view]", None),
+        ("routeGraphChrome", "#/graph", "[data-prks-role='graph-body']", None),
+        ("routeFolderDetail", lib, "[data-prks-folder-detail-view]", None),
+        ("largeFolderCollection", batch, "[data-prks-folder-detail-view]", wait_cards),
+        ("searchBatch", "#/search?q=Batch", "[data-prks-search-view]", wait_cards),
+        ("researchGraphMount", "#/graph", "[data-prks-role='graph-body']", wait_graph_cy),
     )
-    wait_graph_surface()
-    post_graph = _lifetime_keys(_probe(page))
-
-    lifetime = {
-        "cycles": 10,
-        "sequence": "Large Batch folder → Work A → Graph → Recent; Pre/Post taken on folder then graph after a generation-bumped paint",
-        "leakProbes": (
-            "Global live Resize/Intersection/MutationObserver counts; long-lived EventTarget "
-            "listeners on window/document/body/shell/tile/tab-root only (WeakRef map; once/abort "
-            "release; disconnected tile/tab-root hosts are dropped). __prksResearchGraphLiveCount; "
-            "lazy-thumb tracked targets. Focused-runtime graph debug fields are not leak evidence."
-        ),
-        "folderSurface": {"pre": pre_folder, "post": post_folder, "delta": _delta(pre_folder, post_folder)},
-        "graphSurface": {"pre": pre_graph, "post": post_graph, "delta": _delta(pre_graph, post_graph)},
-    }
+    steps: list[tuple[str, Callable[[], object]]] = [("initialLoad", initial_load)]
+    steps += [(name, partial(timed_main, name, route, selector, after_wait=wait))
+              for name, route, selector, wait in routes]
+    steps += [
+        ("splitOpen", split_open),
+        ("secondaryNavWhileSplit", secondary_nav),
+        ("tabSwitch", tab_switch),
+        ("pdfOpenCold", pdf_open_cold),
+        ("researchNotesMount", research_notes_mount),
+        ("pdfClose", pdf_close),
+        ("pdfColdReopenAfterFolders", pdf_cold_reopen),
+        ("workAToB", work_a_to_b),
+        ("pdfWarmResume", pdf_warm_resume),
+        ("resourceLifetime", resource_lifetime),
+    ]
+    failures = run_steps(steps, reset=reset, recover=lambda: open_app(page, base))
 
     perf = _http_json("GET", base + "/api/diagnostics/performance")
     coord = page.evaluate(
@@ -1246,10 +1274,11 @@ def measure(page, base: str, seed: dict, tap: RequestTap) -> dict:  # noqa: C901
     )
     out = {
         "scenarios": scenarios,
+        "failures": failures,
         "lifetime": lifetime,
         "serverDiagnostics": perf,
         "coordinatorAfterScenarios": coord,
-        "largeFolderCardCount": folder_cards,
+        "largeFolderCardCount": lifetime.pop("folderCards", None),
     }
     return _sanitize_id_mapping(out, aliases)
 
@@ -1646,9 +1675,7 @@ def main() -> int:  # noqa: C901
             context.add_init_script(INIT_SCRIPT)
             page = context.new_page()
             tap = RequestTap(page)
-            page.goto(base + "/", wait_until="domcontentloaded", timeout=60000)
-            _wait_ready(page)
-            page.evaluate(INSTALL_HOOKS)
+            open_app(page, base)
             measured = measure(page, base, seed, tap)
             ua = page.evaluate("() => ({ua: navigator.userAgent, chrome: navigator.userAgentData && navigator.userAgentData.brands})")
             chrome_version = None
@@ -1696,8 +1723,8 @@ def main() -> int:  # noqa: C901
                 "neutralLeave": "#/tags + focused ctx [data-prks-tags-page]",
                 "routeMount": "location.hash + focused ctx.generation > mark + ctx.root querySelector(route root)",
                 "pdfWork": "focused ctx work.id and pdf.workId match dest; page under ctx.root",
-                "largeFolder": "focused ctx .project-card--work-card count >= 100 after folder-detail root",
-                "search": "[data-prks-search-view] after leave-to-tags, then same card count on focused ctx",
+                "largeFolder": "the first drawn .project-card--work-card of the focused ctx after folder-detail root",
+                "search": "[data-prks-search-view] after leave-to-tags, then the first drawn card of the focused ctx",
                 "graphCy": "generation bump + [data-prks-role=graph-body] + prksGetResearchGraphDebug().cy",
                 "splitOpen": "second tile exists AND Secondary ctx lastResolvedRoute.name=folder-detail AND [data-prks-folder-detail-view] in that ctx.root",
                 "secondaryNav": "in-place Secondary tabId to person|concept-detail; lastResolvedRoute.name + matching detail view in that ctx.root (indexes are not tile-capable)",
@@ -1715,7 +1742,9 @@ def main() -> int:  # noqa: C901
         write_markdown(artifact, md_path)
         print("wrote", out_path)
         print("wrote", md_path)
-        return 0
+        for name, reason in measured["failures"].items():
+            print(f"failed: {name}: {reason}", file=sys.stderr)
+        return 1 if measured["failures"] else 0
     finally:
         if not args.keep_server:
             proc.terminate()

@@ -1189,6 +1189,10 @@ def bench_lines(bench: BenchWeek | None, verdicts: dict[str, perf_signal.Assessm
                       + (f" ({source})" if source != bench.url else ""))
     lines.append(f"Run: {bench.url} on `{bench.sha}`. Tiers: {', '.join(states)}."
                  + (f" {bench.note}." if bench.note else ""))
+    for tier in bench_results.TIERS:
+        failed = (bench.tiers.get(tier) or {}).get("failed") or []
+        if failed:
+            lines.append(f"Failed scenarios in {tier}: " + ", ".join(f"`{name}`" for name in failed) + ".")
     counts: dict[str, int] = {}
     for verdict in verdicts.values():
         counts[verdict.status] = counts.get(verdict.status, 0) + 1
@@ -1384,6 +1388,30 @@ class PerfPart:
     notices: list[tuple[str, str]]
 
 
+#: The tiers of every weekly run. The large tier runs once a month, so only a week with its record counts for it.
+WEEKLY_TIERS = ("small", "medium")
+UNJUDGED_WEEKS = 2
+
+
+def unjudged_tiers(bench: BenchWeek | None, reference: Mapping[str, perf_signal.Stat],
+                   other_workload: Sequence[str]) -> dict[str, str | None]:
+    """Each tier due this week, with the reason why it was not fully judged; None for one that was."""
+    found = bench.tiers if bench is not None else {}
+    reasons: dict[str, str | None] = {}
+    for tier in bench_results.TIERS:
+        record = found.get(tier)
+        if record is None:
+            if tier in WEEKLY_TIERS:
+                reasons[tier] = "no record"
+        elif not any(name.startswith(f"{tier}:") for name in reference):
+            reasons[tier] = "no accepted baseline"
+        elif tier in other_workload:
+            reasons[tier] = "another workload than the accepted baseline"
+        else:
+            reasons[tier] = None if record["complete"] else "incomplete"
+    return reasons
+
+
 def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
               reference: dict[str, perf_signal.Stat], reference_meta: dict[str, Any], period: str = "",
               bench: BenchWeek | None = None,
@@ -1456,15 +1484,23 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
         lines += ["", f"No verdict this week: missing, too few samples or no reference ({len(unmeasured)} metrics): "
                   + ", ".join(f"`{metric}`" for metric in unmeasured[:12])
                   + (" …" if len(unmeasured) > 12 else "") + "."]
+    reasons = unjudged_tiers(bench, bench_reference or {}, other_workload)
+    unjudged = {tier: weeks for tier, weeks in state.unjudged.items() if tier not in reasons}
+    unjudged |= {tier: state.unjudged.get(tier, 0) + 1 for tier, reason in reasons.items() if reason}
+    blind = {f"{_APP}{tier}:unjudged": (tier, reasons[tier]) for tier, weeks in unjudged.items()
+             if weeks == UNJUDGED_WEEKS and reasons.get(tier)}
     fresh = [finding for finding in perf_signal.notices(findings) if finding.metric not in notified]
     notices = [(f"perf:{finding.metric}",
                 f"| confirmed slowdown | {finding.metric} | "
                 f"{'-' if finding.assessment.ratio is None else f'{finding.assessment.ratio - 1:+.0%}'} | "
                 f"band {'-' if finding.assessment.band is None else f'±{finding.assessment.band:.0%}'} |")
                for finding in fresh]
+    notices += [(f"perf:{key}", f"| benchmark not judged | {_APP}{tier} | {UNJUDGED_WEEKS} weeks in a row | {reason} |")
+                for key, (tier, reason) in blind.items() if key not in notified]
     return PerfPart(lines, ci_timing.next_state(history, verdicts.current, counts, verdicts.assessments,
                                                 period=period, before=before, refs=refs,
-                                                notified=notified | {finding.metric for finding in fresh}), notices)
+                                                notified=notified | {finding.metric for finding in fresh} | set(blind),
+                                                unjudged=unjudged, unjudged_before=state.unjudged), notices)
 
 
 def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,

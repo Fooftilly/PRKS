@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -12,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from scripts import b5_browser_baselines as b5
 from scripts.ci import perf_signal
 from scripts.ci import scheduled_report as report
 from scripts.perf import library, results
@@ -124,6 +127,9 @@ class RecordTests(unittest.TestCase):
         (annotation,) = self._annotations(data)
         parsed = results.parse_records([annotation])["small"]
         self.assertFalse(parsed["complete"])
+        self.assertEqual(parsed["failed"], ["api:search_any:ms"])
+        annotation["message"] = annotation["message"].replace('"f":["api:search_any:ms"]', '"f":["a|b","ok:x",3]')
+        self.assertEqual(results.parse_records([annotation])["small"]["failed"], ["ok:x"])
         self.assertEqual(parsed["metrics"]["small:api:works_catalog:ms"].median, 90.0)
 
     def test_a_record_keeps_the_tail_of_a_long_metric(self):
@@ -290,14 +296,47 @@ class RecorderTests(unittest.TestCase):
         self.assertIn("no SQL call was counted", str(rec.failures))
 
 
+class BrowserStepTests(unittest.TestCase):
+    def test_a_failed_step_leaves_the_others_measured(self):
+        calls: list[str] = []
+
+        def gone() -> None:
+            raise TimeoutError("the button is gone")
+
+        def unreachable() -> None:
+            calls.append("recover")
+            raise RuntimeError("the page did not open")
+
+        failures = b5.run_steps([("first", lambda: calls.append("first")), ("broken", gone),
+                                 ("last", lambda: calls.append("last"))],
+                                reset=lambda: calls.append("reset"), recover=unreachable)
+        self.assertEqual(calls, ["reset", "first", "reset", "recover", "reset", "last"])
+        self.assertEqual(failures, {"broken": "TimeoutError: the button is gone"})
+
+    def test_a_change_to_what_the_scenarios_wait_for_runs_the_benchmark(self):
+        workflow = (ROOT / ".github" / "workflows" / "performance-benchmarks.yml").read_text(encoding="utf-8")
+        paths = re.findall(r'^      - "((?:frontend|frontend-app|tools)/[^"*]+)"$', workflow, re.M)
+        sources = {path: (ROOT / path).read_text(encoding="utf-8") for path in paths}
+        measured = inspect.getsource(b5)
+        measured = measured[measured.index("def _wait_ready"):measured.index("def _fmt_ms")]
+        names = {*re.findall(r"data-prks-[a-z-]+-(?:view|page)\b", measured), *re.findall(r"\bprks[A-Z]\w+(?=\()", measured),
+                 "__prksWorkspaceReady", "graph-body", "project-card--work-card", "prks-tab-warm-parking"}
+        self.assertGreater(len(names), 20)
+        missing = sorted(name for name in names if not any(name in text for text in sources.values()))
+        self.assertEqual(missing, [], "no file in the workflow's paths has these names")
+        unused = sorted(path for path, text in sources.items() if not any(name in text for name in names))
+        self.assertEqual(unused, [])
+
+
 class ReportTests(unittest.TestCase):
     def _bench(self, medians: dict[str, float]) -> report.BenchWeek:
-        data = _result(medians)
-        tiers = {"small": {"sha": "a" * 12, "complete": True, "metrics": _stats(data)}}
+        tiers = {tier: {"sha": "a" * 12, "complete": True, "metrics": _stats(_result(values, tier=tier))}
+                 for tier, values in (("small", medians), ("medium", BASE))}
         return report.BenchWeek("https://github.com/o/r/actions/runs/1", "a" * 12, tiers)
 
     def _part(self, previous: dict[str, Any] | None, period: str, bench: report.BenchWeek | None) -> report.PerfPart:
-        return report.perf_part([], previous, {}, {}, period, bench, _stats(_result(BASE)))
+        return report.perf_part([], previous, {}, {}, period, bench,
+                                {**_stats(_result(BASE)), **_stats(_result(BASE, tier="medium"))})
 
     def test_an_app_regression_notifies_once_when_confirmed(self):
         slow = self._bench({**BASE, "api:works_catalog:ms": 150.0})
@@ -309,6 +348,28 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(again.notices, [])
         third = self._part({"perf": second.state}, "2026-W51", slow)
         self.assertEqual(third.notices, [])
+
+    def test_a_tier_without_a_judgement_notifies_once_after_two_weeks(self):
+        good, broken = self._bench(BASE), self._bench(BASE)
+        broken.tiers["small"].update(complete=False, failed=["browser:searchBatch"])
+        previous, notices = None, []
+        for week, bench in enumerate((good, broken, broken, broken, broken, good, broken, None, broken), 40):
+            for _ in range(2):  # a second report for one week counts nothing twice
+                part = self._part(previous, f"2026-W{week}", bench)
+                notices += [(week, change) for change, _ in part.notices]
+                previous = {"perf": json.loads(json.dumps(part.state))}
+        self.assertEqual(notices, [(42, "perf:app:small:unjudged"), (47, "perf:app:small:unjudged")])
+        self.assertIn("Failed scenarios in small: `browser:searchBatch`.", self._part(None, "2026-W40", broken).lines)
+
+    def test_the_reason_why_a_tier_is_not_judged(self):
+        bench = self._bench(BASE)
+        small = _stats(_result(BASE))
+        self.assertEqual(report.unjudged_tiers(bench, small, ()), {"small": None, "medium": "no accepted baseline"})
+        self.assertEqual(report.unjudged_tiers(bench, small, ("small",))["small"],
+                         "another workload than the accepted baseline")
+        self.assertEqual(report.unjudged_tiers(None, small, ()), {"small": "no record", "medium": "no record"})
+        bench.tiers["large"] = {**bench.tiers["small"], "complete": False}
+        self.assertEqual(report.unjudged_tiers(bench, _stats(_result(BASE, tier="large")), ())["large"], "incomplete")
 
     def test_a_week_without_a_benchmark_run_is_missing(self):
         part = self._part(None, "2026-W49", None)
