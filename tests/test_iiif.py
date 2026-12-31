@@ -10,7 +10,7 @@ from unittest import mock
 
 from backend.domain.works import iiif_images, iiif_manifest, iiif_sources
 from backend.runtime import outbound, security_events
-from tests.iiif_library import HITS, HOST, INFO, MANIFEST, SIDE, Library, library, manifest2, manifest3
+from tests.iiif_library import FREE, HITS, HOST, INFO, MANIFEST, SIDE, Library, library, manifest2, manifest3
 
 
 def _picture(version: int = 3, **more: Any) -> iiif_images.Picture:
@@ -54,6 +54,35 @@ class ManifestTests(unittest.TestCase):
         del body["width"], manifest["items"][1]["width"]
         (page,) = iiif_manifest.read(manifest).pages
         self.assertEqual((page.version, page.image), (0, HOST + "/image/1/full/max/0/default.jpg"))
+
+    def test_a_place_without_a_picture_is_counted_and_the_other_pages_keep_their_numbers(self) -> None:
+        manifest = manifest3(3)
+        for item in manifest["items"]:
+            del item["label"]
+        manifest["items"][1]["items"] = [{"type": "AnnotationPage", "id": HOST + "/annotations/2"}]
+        found = iiif_manifest.read(manifest)
+        self.assertEqual(([page.name for page in found.pages], found.left_out), (["1", "3"], 1))
+        self.assertEqual(iiif_manifest.read(manifest3()).left_out, 0)
+
+    def test_the_terms_of_a_page_count_beside_those_of_its_source(self) -> None:
+        closed = "http://rightsstatements.org/vocab/InC/1.0/"
+
+        def kept(source: object, place: str, terms: object) -> list[bool]:
+            manifest = manifest3(2)
+            manifest["rights"] = source
+            canvas = manifest["items"][0]
+            annotation = canvas["items"][0]["items"][0]
+            {"canvas": canvas, "annotation": annotation, "body": annotation["body"]}[place]["rights"] = terms
+            found = iiif_manifest.read(manifest)
+            return [iiif_manifest.may_keep(found.rights_url, page.rights) for page in found.pages]
+
+        for source, place, terms, expected in (
+                (FREE, "canvas", closed, [False, True]), (FREE, "annotation", closed, [False, True]), (FREE, "body", closed, [False, True]),
+                (FREE, "body", FREE, [True, True]), (FREE, "canvas", "Ask us\0 first", [False, True]), (FREE, "canvas", {"note": 1}, [False, True]),
+                (FREE, "body", [FREE, closed], [False, True]), (None, "canvas", FREE, [True, False]), (closed, "canvas", FREE, [False, False]),
+                ("Ask us first", "canvas", FREE, [False, False]), ([FREE, "Ask us first"], "canvas", FREE, [False, False])):
+            with self.subTest(source=source, place=place, terms=terms):
+                self.assertEqual(kept(source, place, terms), expected)
 
     def test_what_is_no_source_with_pages_is_refused(self) -> None:
         empty = manifest3()

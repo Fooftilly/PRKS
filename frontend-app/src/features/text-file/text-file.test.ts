@@ -5,8 +5,9 @@ import katexSource from '../../../../frontend/vendor/katex/katex.min.js?raw'
 import sanitizeSource from '../../../../frontend/js/markdown-sanitize.js?raw'
 import { asKnown, fileKind } from '../add-source/file-kind'
 import { refusal } from '../add-source/refusal'
-import { openSection, readSection } from '../book/section'
+import { openSection, readSection, sectionText } from '../book/section'
 import { lineAt } from '../book/place'
+import { renderNoteMarkdown } from '../../note-markdown/render'
 import { copyIntoNote, fitsNote } from './copy-into-note'
 import { decodeText } from './decode'
 import { textTitle } from './formats'
@@ -90,6 +91,15 @@ describe('Markdown', () => {
     expect(section.text).toMatch(/☐\s*write/)
   })
 
+  it('counts the letters after a formula the same without KaTeX', async () => {
+    const opened = shown('Area $x^2$ and $\\sqrt{y}$ end\n')
+    await vi.waitFor(() => expect(document.querySelector('script[src*="katex"]')).not.toBeNull())
+    document.querySelector('script[src*="katex"]')!.dispatchEvent(new Event('error'))
+    const { section } = await opened
+    expect(section.shown.querySelector('math')).toBeNull()
+    expect(section.text).toBe('Area x^2 and \\sqrt{y} end\n')
+  })
+
   it('shows formulas as MathML, and one that cannot be read as it was written', async () => {
     const opened = shown('Area $x^2$ and $\\frac{1$ end\n\n$$\\sqrt{y}$$\n')
     await vi.waitFor(() => expect(document.querySelector('script[src*="katex"]')).not.toBeNull())
@@ -98,7 +108,19 @@ describe('Markdown', () => {
     const { section } = await opened
     expect(section.shown.querySelector('math msup')?.textContent).toBe('x2')
     expect(section.shown.querySelector('math[display="block"] msqrt')?.textContent).toBe('y')
-    expect(section.text).toBe('Area x2 and \\frac{1 end\ny\n')
+    expect(section.text).toBe('Area x^2 and \\frac{1 end\n\\sqrt{y}\n')
+    expect(sectionText(section.source).text).toBe(section.text)
+    expect(section.shown.querySelector('.note-math__tex')?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('names the columns again in each part of a long table', () => {
+    const rows = Array.from({ length: 40 }, (_, number) => `| ship ${number} | ${number} |`)
+    const { parts } = markdownParts(`Ships\n\n| Name | Tons |\n|---|---:|\n${rows.join('\n')}\n\nAfter | all`, 60, 200)
+    expect(parts.length).toBeGreaterThan(2)
+    const read = parts.map((part) => new DOMParser().parseFromString(renderNoteMarkdown(part), 'text/html'))
+    for (const part of read.filter(({ body }) => body.textContent.includes('ship '))) expect([...part.querySelectorAll('th')].map((one) => one.textContent)).toEqual(['Name', 'Tons'])
+    expect(read.flatMap((part) => [...part.querySelectorAll('tbody tr')])).toHaveLength(40)
+    expect(read.at(-1)!.body.textContent).toContain('After | all')
   })
 
   it('cuts a long text at headings, never in code, and keeps the addresses of its links', async () => {
