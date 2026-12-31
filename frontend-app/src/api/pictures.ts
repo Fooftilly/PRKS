@@ -28,7 +28,7 @@ export async function pictureSize(assetId: string, signal?: AbortSignal): Promis
   return await prksApiRequest(path(assetId), { signal }) as PictureSize
 }
 
-/** The picture without the place where it was taken. Only a picture with `has_place` has it. */
+/** The picture without the place where it was taken. Only a picture with `has_copy` has it. */
 export function pictureCopyUrl(assetId: string): string {
   return `${path(assetId)}/copy`
 }
