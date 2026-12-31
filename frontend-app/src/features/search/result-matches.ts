@@ -1,7 +1,7 @@
 import { t, type PlainMessageKey } from '../../i18n'
 import type { SearchMatch } from '../../api/generated/openapi'
-import { keyHas, nameFilterKey } from '../name-filter'
 import { parseBangs } from './bangs'
+import { matchParts, type MatchPart } from './found-text'
 import type { SearchResultRow } from './types'
 
 type Named = Exclude<SearchMatch['field'], 'abstract' | 'summary' | 'notes' | 'pdf'>
@@ -23,34 +23,10 @@ const PLACES: Record<Exclude<SearchMatch['field'], Named>, PlainMessageKey> = {
   pdf: 'search.match.pdf',
 }
 
-export interface MatchPart {
-  readonly text: string
-  /** The words of the search. */
-  readonly hit: boolean
-}
-
 /** Where the search found a file: a named field with its value, or a longer text without it. */
 export interface MatchFact {
   readonly label: string
   readonly parts: readonly MatchPart[]
-}
-
-/** `text` in parts: each run of words that hold a word of the search is one hit. */
-export function matchParts(text: string, query: string): MatchPart[] {
-  const wanted = query.split(/[\s\-_\p{P}\p{S}]+/u).map(nameFilterKey).filter(Boolean)
-  const parts: { text: string, hit: boolean }[] = []
-  for (const piece of text.split(/([^\p{L}\p{N}\p{M}]+)/u).filter(Boolean)) {
-    const word = /[\p{L}\p{N}]/u.test(piece)
-    const key = word ? nameFilterKey(piece) : ''
-    const hit = word && wanted.some((needle) => keyHas(key, needle))
-    const last = parts.at(-1)
-    const gap = parts.at(-2)
-    if (hit && last && !last.hit && gap?.hit && !/[\p{L}\p{N}]/u.test(last.text)) {
-      parts.splice(-2, 2, { text: gap.text + last.text + piece, hit: true })
-    } else if (last && last.hit === hit) last.text += piece
-    else parts.push({ text: piece, hit })
-  }
-  return parts
 }
 
 export function searchMatches(work: SearchResultRow, query: string): MatchFact[] {

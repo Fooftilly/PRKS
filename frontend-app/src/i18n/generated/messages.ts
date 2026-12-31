@@ -2954,6 +2954,9 @@ export interface MessageParams {
   'search.folders': never
   'search.fromView': never
   'search.fromViewDeleted': never
+  'search.highlights.none': never
+  'search.highlights.page': { page: string | number }
+  'search.highlights.passage': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
   'search.match.abstract': never
@@ -2998,6 +3001,9 @@ export interface MessageParams {
   'search.summary.publisher': { publisher: string | number }
   'search.summary.separator': never
   'search.summary.tag': { tag: string | number }
+  'search.tabs.files': never
+  'search.tabs.highlights': never
+  'search.tabs.label': never
   'search.title.andOnPaper': { title: string | number }
   'search.title.andOnPaperAt': { place: string | number; title: string | number }
   'search.title.author': { author: string | number }

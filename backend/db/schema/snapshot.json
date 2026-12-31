@@ -198,6 +198,59 @@
     "prks"
   ],
   "tables": {
+    "derived.annotation_search": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "asset_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "annotation_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "source",
+          "not_null": true,
+          "type": "bytea"
+        },
+        {
+          "name": "words",
+          "not_null": true,
+          "type": "text"
+        }
+      ],
+      "constraints": {
+        "annotation_search_annotation_fkey": "FOREIGN KEY (library_id, asset_id, annotation_id) REFERENCES prks.annotations(library_id, asset_id, id) ON DELETE CASCADE",
+        "annotation_search_annotation_id_not_null": "NOT NULL annotation_id",
+        "annotation_search_asset_id_not_null": "NOT NULL asset_id",
+        "annotation_search_library_id_not_null": "NOT NULL library_id",
+        "annotation_search_pkey": "PRIMARY KEY (asset_id, annotation_id)",
+        "annotation_search_source_not_null": "NOT NULL source",
+        "annotation_search_words_not_null": "NOT NULL words"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "annotation_search_annotation": "CREATE INDEX annotation_search_annotation ON derived.annotation_search USING btree (library_id, asset_id, annotation_id)",
+        "annotation_search_pkey": "CREATE UNIQUE INDEX annotation_search_pkey ON derived.annotation_search USING btree (asset_id, annotation_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
     "derived.argument_mentions": {
       "columns": [
         {
@@ -504,6 +557,53 @@
       "indexes": {
         "note_links_pkey": "CREATE UNIQUE INDEX note_links_pkey ON derived.note_links USING btree (work_id, start_offset)",
         "note_links_target": "CREATE INDEX note_links_target ON derived.note_links USING btree (library_id, target_kind, md5(target))"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "derived.passage_search": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "passage_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "source",
+          "not_null": true,
+          "type": "bytea"
+        },
+        {
+          "name": "words",
+          "not_null": true,
+          "type": "text"
+        }
+      ],
+      "constraints": {
+        "passage_search_library_id_not_null": "NOT NULL library_id",
+        "passage_search_passage_fkey": "FOREIGN KEY (library_id, passage_id) REFERENCES prks.passages(library_id, id) ON DELETE CASCADE",
+        "passage_search_passage_id_not_null": "NOT NULL passage_id",
+        "passage_search_pkey": "PRIMARY KEY (passage_id)",
+        "passage_search_source_not_null": "NOT NULL source",
+        "passage_search_words_not_null": "NOT NULL words"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "passage_search_passage": "CREATE INDEX passage_search_passage ON derived.passage_search USING btree (library_id, passage_id)",
+        "passage_search_pkey": "CREATE UNIQUE INDEX passage_search_pkey ON derived.passage_search USING btree (passage_id)"
       },
       "policies": {
         "library_isolation": [

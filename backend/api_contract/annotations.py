@@ -57,14 +57,29 @@ class HighlightWork(BaseModel):
     linked_people: list[HighlightAuthor]
 
 
+class HighlightPassage(BaseModel):
+    """What a Passage shows in a row of its own."""
+
+    model_config = _FORBID
+
+    title: str
+    text: str
+    page_index: int
+    page_label: str
+    text_state: Literal["read", "earlier"]
+
+
 class Highlight(BaseModel):
     """One marked text of a file: a highlight, an underline, a squiggly line or a strikeout."""
 
     model_config = _FORBID
 
-    id: str
+    id: str = Field(description="The annotation, or the Passage for the type ``passage``.")
+    passage_id: str = Field(description="The newest Passage kept from it, only with ``passages=1``; empty when none.")
+    passage: Optional[HighlightPassage] = Field(description=(
+        "That Passage, for a browser whose unsent change takes the highlight away; null for the type ``passage``."))
     work_id: str
-    type: str = Field(description="The PDF subtype number (9: highlight), or its name.")
+    type: str = Field(description="The PDF subtype number (9: highlight), its name, or ``passage``.")
     page_index: int
     page_label: str = Field(description="The label the page shows; empty when it has none or PRKS has not read it.")
     color: str

@@ -360,12 +360,12 @@
         return fields.filter(function (field) { return !field.closest('[role="search"]'); });
     }
 
-    /** The chosen tab of the Folder Library, whose address does not say which list it shows. */
+    /** The chosen tab of the Folder Library or of a search, whose address does not say which list it shows. */
     function prksPageTab(ctx) {
         const tab = ctx.root && ctx.root.querySelector
-            ? ctx.root.querySelector('.prks-folder-library__tabs [aria-selected="true"]')
+            ? ctx.root.querySelector('.prks-folder-library__tabs [aria-selected="true"], .search-tabs [aria-selected="true"]')
             : null;
-        return tab ? tab.dataset.tab : '';
+        return tab ? tab.dataset.tab || tab.dataset.searchTab : '';
     }
 
     function prksWorkListsOf(ctx) {
@@ -398,11 +398,12 @@
         if (ctx && ctx.navigation && ctx.navigation.routeStates && typeof ctx.navigation.routeStates.set === 'function') {
             const fields = prksPageFilterFields(ctx);
             const lists = prksWorkListsOf(ctx);
+            const tab = prksPageTab(ctx);
             // A page that could not load is refreshed to the place the user left.
-            if (options && options.refresh && !fields.length && !lists.length) return;
+            if (options && options.refresh && !fields.length && !lists.length && !tab) return;
             ctx.navigation.routeStates.set(ctx.visit || prksVisitKey(ctx, key), {
                 tops: tops,
-                tab: prksPageTab(ctx),
+                tab: tab,
                 filters: fields.map(function (field) { return field.value; }),
                 drawn: Math.max.apply(null, [0].concat(lists.map(function (list) { return list.drawn(); }))),
             });

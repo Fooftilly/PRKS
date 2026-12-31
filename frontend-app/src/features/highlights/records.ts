@@ -1,6 +1,6 @@
 /** Reads the highlights of a scope: from the server, else the first part that this device keeps. */
 import { isAbortError, noteFinalPrksTransportFailure, prksApiRequest, PrksApiError } from '../../api/http'
-import { isHighlightList, scopeKey, scopeQuery, type HighlightList, type HighlightScope, type HighlightWork, type Unsent } from './model'
+import { isHighlightList, scopeKey, scopeQuery, type HighlightList, type HighlightScope, type HighlightWork, type Unsent, type UnsentPassages } from './model'
 
 /** As many as the server gives at once. The unfiltered first part stays on the device. */
 export const PART = 200
@@ -9,6 +9,8 @@ export interface HighlightQuery {
   scope: HighlightScope
   words: string
   meaning: string
+  /** Also the saved Passages. */
+  passages?: boolean
 }
 
 /** From the device the list is not searched yet: unsent changes come first. `partial`: it is not the whole list. */
@@ -24,10 +26,11 @@ function invalid(): PrksApiError {
   return new PrksApiError('The highlights could not be read.', 200, 'invalid_response')
 }
 
-async function fromServer({ scope, words, meaning }: HighlightQuery, offset: number, signal: AbortSignal): Promise<HighlightList> {
+async function fromServer({ scope, words, meaning, passages }: HighlightQuery, offset: number, signal: AbortSignal): Promise<HighlightList> {
   const query: Record<string, string> = { ...scopeQuery(scope), limit: String(PART), offset: String(offset) }
   if (words) query.q = words
   if (meaning) query.meaning = meaning
+  if (passages) query.passages = '1'
   const value = await prksApiRequest('/api/highlights', { query, signal })
   if (!isHighlightList(value)) throw invalid()
   return value
@@ -38,8 +41,9 @@ async function kept(scope: HighlightScope): Promise<HighlightList | null> {
   return isHighlightList(held) ? held : null
 }
 
-function fromDevice(list: HighlightList): HighlightRead {
-  return { list, source: 'device', partial: list.total > list.highlights.length }
+/** The device keeps no list of the saved Passages. */
+function fromDevice(list: HighlightList, passages = false): HighlightRead {
+  return { list, source: 'device', partial: passages || list.total > list.highlights.length }
 }
 
 /** The sources with the changes that this device still sends, as `readUnsent` last found them. */
@@ -75,7 +79,7 @@ export async function readHighlights(query: HighlightQuery, signal: AbortSignal)
     noteFinalPrksTransportFailure(error)
     const list = await kept(scope)
     if (!list) return null
-    return fromDevice(list)
+    return fromDevice(list, query.passages)
   }
 }
 
@@ -102,9 +106,12 @@ export interface UnsentHighlights {
   changes: ReadonlyMap<string, Unsent>
   /** New highlights by Work: their text is read only after they are sent. */
   created: ReadonlyMap<string, number>
+  passages: UnsentPassages
 }
 
-const NOTHING_UNSENT: UnsentHighlights = { changes: new Map(), created: new Map() }
+export const NOTHING_UNSENT: UnsentHighlights = {
+  changes: new Map(), created: new Map(), passages: { titles: new Map(), gone: new Set() },
+}
 
 /** What this device still sends about highlights and their sources, or null while the browser cannot read it. */
 export async function readUnsent(): Promise<UnsentHighlights | null> {
@@ -116,7 +123,9 @@ export async function readUnsent(): Promise<UnsentHighlights | null> {
     window.prksRefreshPendingPersonNames?.(),
   ])
   if (queue === null) return null
-  if (!fields || !Array.isArray(queue)) return NOTHING_UNSENT
+  if (!Array.isArray(queue)) return NOTHING_UNSENT
+  const passages = window.prksPendingPassages?.(queue) ?? NOTHING_UNSENT.passages
+  if (!fields) return { ...NOTHING_UNSENT, passages }
   const latest = new Map<string, AnnotationOperation & { created: boolean }>()
   const sent = (queue as AnnotationOperation[])
     .filter((op) => /_PDF_ANNOTATION$/.test(String(op.operation)) && op.status !== 'acknowledged' && op.payload?.annotation_id)
@@ -152,11 +161,11 @@ export async function readUnsent(): Promise<UnsentHighlights | null> {
       samePlaceAs: was?.place === now.place && typeof revision === 'number' ? revision : null,
     })
   }
-  return { changes, created }
+  return { changes, created, passages }
 }
 
-/** Changes of the files that a folder or a project has. */
-const MOVES_FILES = /^(SET_WORK_FOLDER|(CREATE|MOVE|DELETE)_PROJECT_LINK|DELETE_PROJECT_QUESTION)$/
+/** Changes of the files that a folder or a project has, and of the Passages. */
+const MOVES_ROWS = /^(SET_WORK_FOLDER|(CREATE|MOVE|DELETE)_PROJECT_LINK|DELETE_PROJECT_QUESTION|(CREATE|DELETE)_PASSAGE|SET_PASSAGE_FIELDS)$/
 /** Records that are gone: the highlights of a file, or the files of a scope. */
 const GONE = /^(DELETE_(WORK|FOLDER|PROJECT|PASSAGE)|MERGE_WORKS)$/
 /** Changes of what a citation says. */
@@ -167,7 +176,7 @@ interface SentOperation { operation?: unknown; payload?: { field?: unknown } | n
 
 function changesList(op: SentOperation): boolean {
   const operation = String(op.operation)
-  return MOVES_FILES.test(operation) || GONE.test(operation) || NAMES_SOURCE.test(operation)
+  return MOVES_ROWS.test(operation) || GONE.test(operation) || NAMES_SOURCE.test(operation)
     || (operation === 'SET_WORK_METADATA_FIELD' && CITED_FIELDS.includes(String(op.payload?.field)))
 }
 
