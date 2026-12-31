@@ -6,6 +6,7 @@ import io
 import os
 import threading
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Any, Optional
@@ -13,6 +14,7 @@ from unittest import mock
 
 from PIL import Image
 
+from backend.api.pdfs import CHUNK_BYTES
 from backend.domain.identity.library_scope import (
     Capability,
     library_command,
@@ -20,7 +22,7 @@ from backend.domain.identity.library_scope import (
 )
 from backend.domain.objects import lifecycle, media_files
 from backend.domain.works import pictures, reading_places
-from backend.media import picture_tiles
+from backend.media import picture_cache, picture_tiles
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
     LocalFilesystemStorage,
@@ -305,6 +307,48 @@ class CopiesTests(PicturesTestCase):
         asset = self.asset(self.upload_pdf(original.getvalue(), "scan.tif", "image/tiff"))
         self.assertEqual(self.place(asset), ("held", True))
         self.assertTrue(near(self.image(f"/api/assets/{asset}/picture/copy").getpixel((5, 5)), RED))
+
+    def test_a_place_that_an_animation_can_hold_behind_its_first_frame_is_told(self) -> None:
+        data = io.BytesIO()
+        Image.new("RGB", (60, 40), RED).save(data, format="PNG", save_all=True, append_images=[Image.new("RGB", (60, 40), BLUE)])
+        whole = data.getvalue()
+        end = whole.rindex(b"IEND") - 4
+
+        def chunk(kind: bytes, content: bytes) -> bytes:
+            return len(content).to_bytes(4, "big") + kind + content + zlib.crc32(kind + content).to_bytes(4, "big")
+
+        for kind, content, place in ((b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0" + XMP, "unknown"), (b"eXIf", b"Exif", "unknown"),
+                                     (b"tEXt", b"Comment\0XML:com.adobe.xmp", "none")):
+            with self.subTest(kind=kind):
+                late = whole[:end] + chunk(kind, content) + whole[end:]
+                self.assertEqual(self.place(self.asset(self.upload_pdf(late, "moves.png", "image/png"))), (place, place == "unknown"))
+
+    def test_the_copy_is_sent_in_parts(self) -> None:
+        noise = Image.effect_noise((2000, 1500), 120).convert("RGB")
+        data = io.BytesIO()
+        noise.save(data, format="JPEG", quality=95, xmp=XMP)
+        asset = self.asset(self.upload_pdf(data.getvalue(), "noise.jpg", "image/jpeg"))
+        read: list[int] = []
+
+        class Counted(io.BufferedReader):
+            def read(self, size: Optional[int] = -1, /) -> bytes:
+                read.append(size or 0)
+                return super().read(size)
+
+        opened = picture_cache.open_tiles
+
+        def counted(*args: Any) -> Any:
+            tiles = opened(*args)
+            assert tiles is not None
+            tiles.close()
+            return Counted(io.FileIO(tiles.name))
+
+        with mock.patch.object(picture_cache, "open_tiles", counted):
+            copy = self.get(f"/api/assets/{asset}/picture/copy")
+        self.assertGreater(len(copy.raw), 2 * CHUNK_BYTES)
+        self.assertEqual(copy.header("Content-Length"), [str(len(copy.raw))])
+        self.assertLessEqual(max(read), CHUNK_BYTES)
+        self.assertEqual(Image.open(io.BytesIO(copy.raw)).size, noise.size)
 
     def test_a_picture_too_long_for_a_jpeg_is_shown_without_a_copy(self) -> None:
         exif = Image.Exif()

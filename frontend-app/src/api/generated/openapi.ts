@@ -4623,6 +4623,46 @@ export interface components {
             /** Work Id */
             work_id: string;
         };
+        /** @description A page in the answer of a write. Only the pages that the write concerns have their regions. */
+        AnsweredPage: {
+            /** Asset Id */
+            asset_id: string;
+            /** Byte Size */
+            byte_size: number | null;
+            /**
+             * Changed
+             * @description When the page got its place, or something on it changed, in microseconds. Of two answers for one Work, the one with the newest page is the newer one.
+             */
+            changed: number;
+            /** Format */
+            format: ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | null;
+            /**
+             * Name
+             * @description The name that the file had where it came from.
+             */
+            name: string;
+            /**
+             * Regions
+             * @description Null for a page that the write does not concern. The client has its regions, unless ``changed`` is another one.
+             */
+            regions: components["schemas"]["PictureRegion"][] | null;
+            /**
+             * Transcription Revision
+             * @description The revision of the text that a user typed from the page; 0 before the first.
+             */
+            transcription_revision: number;
+            /**
+             * Turn
+             * @description Degrees to the right, after what the file itself says.
+             * @enum {integer}
+             */
+            turn: 0 | 90 | 180 | 270;
+            /**
+             * Url
+             * @description Where the original bytes are, with `Range` support. Null for a page that stays at a library: ``/api/assets/{id}/iiif-picture`` shows it.
+             */
+            url: string | null;
+        };
         /** @description Standard JSON error body at the HTTP adapter boundary. */
         ApiErrorEnvelope: {
             /**
@@ -7655,6 +7695,10 @@ export interface components {
              * @enum {string}
              */
             type: "work" | "project";
+        };
+        PageAnswer: {
+            /** Pages */
+            pages: components["schemas"]["AnsweredPage"][];
         };
         PageArrangement: {
             /** Asset Id */
@@ -10890,7 +10934,7 @@ export interface components {
              * @description Left out for `TOO_MANY_REGIONS` and `TOO_MANY_LINKS`.
              * @default null
              */
-            pages?: components["schemas"]["PicturePage"][] | null;
+            pages?: components["schemas"]["AnsweredPage"][] | null;
         };
         /** @description PUT /api/assets/{id}/regions/{id}. */
         RegionDraft: {
@@ -12175,7 +12219,7 @@ export interface components {
             /** Error */
             error: string;
             /** Pages */
-            pages: components["schemas"]["PicturePage"][];
+            pages: components["schemas"]["AnsweredPage"][];
             /** Revision */
             revision: number;
             /** Text */
@@ -13414,6 +13458,7 @@ export type AnnotationsReplaced = components['schemas']['AnnotationsReplaced'];
 export type AnnotationsReplaceRequest = components['schemas']['AnnotationsReplaceRequest'];
 export type AnnotationsSnapshot = components['schemas']['AnnotationsSnapshot'];
 export type AnnotationsState = components['schemas']['AnnotationsState'];
+export type AnsweredPage = components['schemas']['AnsweredPage'];
 export type ApiErrorEnvelope = components['schemas']['ApiErrorEnvelope'];
 export type AppSettings = components['schemas']['AppSettings'];
 export type AppSettingsPatch = components['schemas']['AppSettingsPatch'];
@@ -13619,6 +13664,7 @@ export type NoticesDismissed = components['schemas']['NoticesDismissed'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type OpenedRecord = components['schemas']['OpenedRecord'];
 export type OpenedRecordInput = components['schemas']['OpenedRecordInput'];
+export type PageAnswer = components['schemas']['PageAnswer'];
 export type PageArrangement = components['schemas']['PageArrangement'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
 export type PageLabels = components['schemas']['PageLabels'];
@@ -16594,7 +16640,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PicturePages"];
+                    "application/json": components["schemas"]["PageAnswer"];
                 };
             };
             /** @description The id or a field is not valid. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
@@ -16656,7 +16702,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PicturePages"];
+                    "application/json": components["schemas"]["PageAnswer"];
                 };
             };
             /** @description The revision is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
@@ -16714,7 +16760,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PicturePages"];
+                    "application/json": components["schemas"]["PageAnswer"];
                 };
             };
             /** @description The kind or the id is not valid. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
@@ -16772,7 +16818,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PicturePages"];
+                    "application/json": components["schemas"]["PageAnswer"];
                 };
             };
             /** @description The kind or the id is not valid. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
@@ -16832,7 +16878,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PicturePages"];
+                    "application/json": components["schemas"]["PageAnswer"];
                 };
             };
             /** @description The kind or the id is not valid. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
@@ -16894,7 +16940,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PicturePages"];
+                    "application/json": components["schemas"]["PageAnswer"];
                 };
             };
             /** @description The text or the revision is not valid. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
