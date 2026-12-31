@@ -99,6 +99,9 @@ class AnnotationLocations(BaseModel):
     model_config = _FORBID
 
     locations: list[AnnotationLocation]
+    named_work_id: Optional[str] = Field(
+        description="The Work that ``work_id`` names now: after a merge, the Work that was kept. "
+                    "Null when the Library has no such Work, or none was named.")
 
 
 class AnnotationRevision(BaseModel):

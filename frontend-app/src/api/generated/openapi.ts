@@ -3773,6 +3773,11 @@ export interface components {
         AnnotationLocations: {
             /** Locations */
             locations: components["schemas"]["AnnotationLocation"][];
+            /**
+             * Named Work Id
+             * @description The Work that ``work_id`` names now: after a merge, the Work that was kept. Null when the Library has no such Work, or none was named.
+             */
+            named_work_id: string | null;
         };
         AnnotationRevision: {
             /** Annotation Id */
@@ -13085,7 +13090,10 @@ export interface operations {
     };
     getAnnotationLocations: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The Work that the link names. It comes first; an id that was merged away means the Work that was kept. */
+                work_id?: string;
+            };
             header?: never;
             path: {
                 annotation_id: string;

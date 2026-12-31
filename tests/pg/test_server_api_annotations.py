@@ -23,8 +23,10 @@ from tests.pg.server_api_fixtures import ServerApiTestCase
 from tests.pg.test_annotations_materialize import rendered
 from tests.pg.test_search_text import pdf_bytes
 from backend.domain.annotations import annotation_commands
+from backend.domain.works import work_commands
 from tests.acting_context import current_context
 from tests.narrowing import require
+from tests.request_keys import test_key
 
 
 def row(ann_id: str, contents: str) -> dict[str, Any]:
@@ -91,10 +93,26 @@ class RoleTests(AnnotationHttpTestCase):
                          [{"work_id": second, "page_index": 2}, {"work_id": first, "page_index": 0}])
         self.assertEqual(self.ok(self.get("/api/annotations/only%20second"))["locations"],
                          [{"work_id": second, "page_index": 0}])
+        named = self.ok(self.get(f"/api/annotations/shared?work_id={first}"))
+        self.assertEqual(([one["work_id"] for one in named["locations"]], named["named_work_id"]), ([first, second], first))
         self.save(second, [row("only second", "b")])
         self.assertEqual(self.ok(self.get("/api/annotations/shared"))["locations"],
                          [{"work_id": first, "page_index": 0}])
         self.assertEqual(self.get("/api/annotations/gone").status, 404)
+
+    def test_a_link_that_names_a_merged_work_leads_to_the_work_kept(self) -> None:
+        copy, kept, source = self.pdf_work("Copy"), self.pdf_work("Kept"), self.pdf_work("Source")
+        for work_id in (copy, kept, source):
+            self.save(work_id, [row("shared", "a")])
+        with self.acting():
+            db, ctx = self.facade.database, current_context()
+            preview = work_commands.merge_preview(db, ctx, source, kept)
+            work_commands.merge_works(db, ctx, source, kept, preview["plan_token"],
+                                      {name: "target" for name in preview["choices"]},
+                                      test_key("POST /api/works/{work_id}/merge"))
+        found = self.ok(self.get(f"/api/annotations/shared?work_id={source}"))
+        self.assertEqual(found, {"named_work_id": kept, "locations": [
+            {"work_id": kept, "page_index": 0}, {"work_id": copy, "page_index": 0}]})
 
     def test_a_role_is_added_and_removed_once_beside_annotations(self) -> None:
         person_id = self.person("Role", "Owner")

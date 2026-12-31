@@ -147,6 +147,14 @@ describe('citations', () => {
     expect(text[1]).toContain('(Čolić, 1999, p. iii)')
   })
 
+  it('cites the file that was kept when the named one was merged', async () => {
+    vi.stubGlobal('prksLocatePdfAnnotation', async () => ({}))
+    vi.mocked(fetch).mockImplementationOnce(async () => json({ locations: [{ work_id: 'W-1', page_index: 2 }], named_work_id: 'W-1' }))
+    LINKS['pdf:AN-8@W-0|Low water'] = { text: 'Low water', annotation: 'AN-8', file: 'W-0' }
+    const text = paragraphs(part(await save('[[pdf:AN-8@W-0|Low water]]', 'docx'), 'word/document.xml'))
+    expect(text[1]).toContain('(Čolić, 1999, p. iii)')
+  })
+
   it('names a file that is gone as the note does', async () => {
     expect(paragraphs(part(await save('See [[work:W-9|A lost book]].', 'docx'), 'word/document.xml'))).toEqual(['Tides: a/b', 'See A lost book.'])
   })
