@@ -194,6 +194,27 @@ describe('a tour through pictures', () => {
     expect(asked.at(-1)!.body.steps.map((one) => one.title)).toEqual(['One', 'Two'])
   })
 
+  it('never takes an equal step for the one of the form', async () => {
+    const [one, two] = [step('A', 'One'), step('B', 'Two')]
+    const pane = await open([tour([one, two, one])])
+    const change = (next: TourStep[], revision: number) => {
+      kept = { tours: [tour(next, { revision })], changes: revision }
+      takeTours(pane.props('workId'), kept)
+    }
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-step-at="2"] [data-step-edit]')
+    change([step('B', 'Theirs'), one, two, one], 2)
+    await fill(pane, 'Mine')
+    expect(asked.at(-1)!.body.steps.map(({ title }) => title)).toEqual(['Theirs', 'One', 'Two', 'Mine'])
+    change([one, two, one], 5)
+    await flushPromises()
+    await press(pane, '[data-step-at="0"] [data-step-edit]')
+    change([two, one], 6)
+    const before = asked.length
+    await fill(pane, 'Mine')
+    expect([asked.length, alert(pane)]).toEqual([before, expect.stringContaining('deleted')])
+  })
+
   it('tells a name that another pane gave the tour, before it is replaced', async () => {
     const pane = await open([tour([])])
     const workId = pane.props('workId')
