@@ -13,6 +13,8 @@ import { decodeText } from './decode'
 
 /** About as much text as the page lays out at once without a wait. A shorter file is one part. */
 const PART = 300_000
+/** A part is never longer, also without a blank line: the place in a part has room for a million letters. */
+const MOST = PART * 3
 const HEADING = /^ {0,3}#{1,6}[ \t]/
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 
@@ -58,24 +60,52 @@ const wordsOf = (tokens: readonly Token[]): string => tokens.map((token) => {
   return 'tokens' in token && token.tokens ? wordsOf(token.tokens) : decoded(String('text' in token ? token.text : token.raw))
 }).join('')
 
-/** The parts of a Markdown text and its headings. A part never starts inside of a block of code. */
-export function markdownParts(text: string, size = PART): { parts: string[]; headings: Heading[]; definitions: string[][] } {
+/** A line in pieces that end with a space where there is one, never between the two halves of one sign. */
+function pieces(line: string, size: number): string[] {
+  const found: string[] = []
+  let from = 0
+  while (line.length - from > size) {
+    const space = line.lastIndexOf(' ', from + size - 1) + 1
+    let to = space > from ? space : from + size
+    if (/[\uD800-\uDBFF]/.test(line[to - 1]!)) to += 1
+    found.push(line.slice(from, to))
+    from = to
+  }
+  return [...found, line.slice(from)]
+}
+
+/** The parts of a Markdown text and its headings. Only a block of code that is longer than `most` goes on in a next part, as a block of its own. */
+export function markdownParts(text: string, size = PART, most = MOST): { parts: string[]; headings: Heading[]; definitions: string[][] } {
   const parts: string[] = []
   let lines: string[] = []
   let long = 0
   let fence = ''
+  let opened = ''
   const cut = () => {
     if (lines.length) parts.push(lines.join('\n'))
     lines = []
     long = 0
   }
+  const cutAnywhere = () => {
+    if (fence) lines.push(fence)
+    cut()
+    if (fence) lines.push(opened)
+  }
   for (const line of text.split('\n')) {
     const mark = FENCE.exec(line)?.[1]
     const heading = !fence && !mark && HEADING.test(line)
     if (fence ? mark && mark.startsWith(fence) && !line.trim().slice(mark.length).trim() : mark) fence = fence ? '' : mark!
+    if (mark && fence && !opened) opened = line
+    else if (!fence) opened = ''
     if (!fence && !mark && long > size && (heading || (long > size * 2 && !line.trim()))) cut()
-    lines.push(line)
-    long += line.length + 1
+    else if (!mark && lines.length && long + line.length > most) cutAnywhere()
+    const [first, ...rest] = line.length > most / 2 ? pieces(line, Math.floor(most / 3)) : [line]
+    lines.push(first!)
+    for (const piece of rest) {
+      cutAnywhere()
+      lines.push(piece)
+    }
+    long += (rest.at(-1) ?? line).length + 1
   }
   cut()
   // The parser of the notes, so that these are the headings that the part shows.
