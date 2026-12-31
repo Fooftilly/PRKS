@@ -136,7 +136,8 @@ let asked = new AbortController()
 /** Why the picture did not come: the library and PRKS can each be out of reach. */
 const noPicture = (): LiveText => (atLibrary(page.value) && connected.value ? () => t('pictures.library.noPicture') : () => t('pictures.offline'))
 
-async function showPicture(): Promise<void> {
+/** `again`: the same page opens once more, so a running tour keeps its part of it. */
+async function showPicture(again = false): Promise<void> {
   asked.abort()
   asked = new AbortController()
   const { signal } = asked
@@ -164,6 +165,7 @@ async function showPicture(): Promise<void> {
       return
     }
     view.value = held
+    if (again) wanted ??= partOfStep()
     held.open(id, found, page.value.turn)
     opening.value = false
   } catch (error) {
@@ -174,15 +176,19 @@ async function showPicture(): Promise<void> {
   }
 }
 watch(() => [current.value, page.value.url] as const, ([id, url], [before, was]) => {
-  if (id === before && url !== was) void showPicture()
+  if (id === before && url !== was) void showPicture(true)
 })
 watch(current, () => {
   marking.cancel()
   matrix.value = null
   void showPicture()
 })
-watch(() => page.value.turn, (turn, before) => { if (turn !== before) view.value?.turn(turn) })
-watch(connected, (now) => { if (now && problem.value) void showPicture() })
+watch(() => page.value.turn, (turn, before) => {
+  if (turn === before) return
+  if (matrix.value) wanted ??= partOfStep()
+  view.value?.turn(turn)
+})
+watch(connected, (now) => { if (now && problem.value) void showPicture(true) })
 
 const percent = computed(() => zoom.value ? formatters().number(zoom.value, { style: 'percent', maximumFractionDigits: 0 }) : '')
 
@@ -337,8 +343,18 @@ function showStep({ steps }: PictureTour, at: number): void {
   if (matrix.value) view.value?.fill(part)
   else wanted = { on: current.value, box: part, fills: true }
 }
+function partOfStep(): typeof wanted {
+  const step = tours.now.value?.step
+  if (step?.asset_id !== current.value) return null
+  const [left, top, right, bottom] = step.box as [number, number, number, number]
+  return { on: step.asset_id, box: { left, top, right, bottom }, fills: true }
+}
+/** Each start gives a new card, which takes the focus. */
+const run = ref(0)
 function startTour(tour: PictureTour): void {
   if (!tour.steps.length) {
+    endTour()
+    wanted = null
     tours.opened.value = tour.id
     panel.value = true
     return
@@ -348,6 +364,7 @@ function startTour(tour: PictureTour): void {
     panel.value = false
     hidPanel = true
   }
+  run.value += 1
   tours.running.value = { tour: tour.id, at: 0 }
   // The picture has its new size then.
   void nextTick(() => showStep(tour, 0))
@@ -666,10 +683,10 @@ onBeforeUnmount(() => {
         <p :id="keysId" class="prks-sr-only">{{ t('pictures.keys') }}</p>
         <div v-if="problem" class="work-pictures__problem" role="alert">
           <p>{{ problem() }}</p>
-          <PrksButton size="sm" @click="showPicture">{{ t('common.action.retry') }}</PrksButton>
+          <PrksButton size="sm" @click="showPicture(true)">{{ t('common.action.retry') }}</PrksButton>
         </div>
       </div>
-      <TourCard v-if="tours.now.value" :tour="tours.now.value.tour" :at="tours.now.value.at" :gone="!pages.some((one) => one.asset_id === tours.now.value!.step.asset_id)" @step="stepTour" @end="endHere" />
+      <TourCard v-if="tours.now.value" :key="run" :tour="tours.now.value.tour" :at="tours.now.value.at" :gone="!pages.some((one) => one.asset_id === tours.now.value!.step.asset_id)" @step="stepTour" @end="endHere" />
       </div>
       <div v-show="panel" :id="panelId" class="work-pictures__panel" role="region" :aria-label="t('pictures.panel')" data-picture-panel>
         <LibrarySearch v-if="from?.may_search" :work-id="workId" :pages="pages" @show="showHit" />

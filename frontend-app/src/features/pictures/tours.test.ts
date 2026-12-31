@@ -16,7 +16,7 @@ let tell: PictureViewEvents
 vi.mock('./viewer', () => ({ MOST_ZOOM: 8, pictureView: async (_host: HTMLElement, on: PictureViewEvents) => { tell = on; return view } }))
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
-const page = (id: string): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, changed: 1, regions: [], transcription_revision: 0 })
+const page = (id: string): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, may_keep: false, changed: 1, regions: [], transcription_revision: 0 })
 const ID = `PT-${'A'.repeat(32)}`
 const step = (asset_id: string, title: string, over: Partial<TourStep> = {}): TourStep => ({ asset_id, box: [0.1, 0.2, 0.5, 0.4], title, note: '', ...over })
 const tour = (steps: TourStep[], over: Partial<PictureTour> = {}): PictureTour => ({ id: ID, title: 'Two lists', steps, revision: 1, ...over })
@@ -160,6 +160,55 @@ describe('a tour through pictures', () => {
     await placed()
     await new Promise(requestAnimationFrame)
     expect([current(pane), pane.find('[data-tour-card]').exists(), view.fill.mock.calls]).toEqual(['A', false, []])
+  })
+
+  it('gives the focus to the card at each start', async () => {
+    const other = `PT-${'B'.repeat(32)}`
+    const pane = await open([tour([step('A', 'One')]), tour([step('A', 'First')], { id: other, title: 'Hands' })])
+    for (const id of [ID, other]) {
+      await press(pane, `[data-tour="${id}"]`)
+      pane.get<HTMLElement>('[data-tour-start]').element.focus()
+      await press(pane, '[data-tour-start]')
+      expect(document.activeElement).toBe(pane.get('[data-tour-card]').element)
+    }
+    expect(pane.get('[data-tour-card]').text()).toContain('First')
+  })
+
+  it('ends when a link opens a tour without steps', async () => {
+    const other = `PT-${'B'.repeat(32)}`
+    const pane = await open([tour([step('A', 'One')]), tour([], { id: other, title: 'Hands' })])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-start]')
+    const root = document.createElement('div')
+    root.getClientRects = () => [{}] as unknown as DOMRectList
+    pane.element.before(root)
+    root.append(pane.element)
+    vi.stubGlobal('prksForEachLiveTabContext', (run: (owner: unknown) => void) => { run({ root, tabId: 't', getEntity: () => ({ id: pane.props('workId') }), getResource: () => null }) })
+    const link = document.createElement('a')
+    link.setAttribute('href', `#/works/${pane.props('workId')}`)
+    link.dataset.prksPlace = `tour=${other}`
+    expect(followPlaceLink(link, 't')).toBe('shown')
+    await flushPromises()
+    expect(pane.find('[data-tour-card]').exists()).toBe(false)
+    expect(pane.get(`[data-tour="${other}"]`).attributes('aria-expanded')).toBe('true')
+  })
+
+  it.each([
+    ['is saved in PRKS', (workId: string) => { putPages(workId, [{ ...page('A'), url: '/api/assets/A/content?v=2', changed: 2 }, { ...page('B'), changed: 2 }]) }],
+    ['is turned', (workId: string) => { putPages(workId, [{ ...page('A'), turn: 90, changed: 2 }, { ...page('B'), changed: 2 }]) }],
+    ['did not come and is asked for again', () => { tell.failed() }],
+  ] as [string, (workId: string) => void][])('keeps the part of its step when the picture %s', async (_name, change) => {
+    const pane = await open([tour([step('A', 'One')])])
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => { run() })
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-start]')
+    await placed()
+    view.fill.mockClear()
+    change(`W-T${number}`)
+    await flushPromises()
+    if (pane.find('.work-pictures__problem button').exists()) await press(pane, '.work-pictures__problem button')
+    await placed()
+    expect(view.fill.mock.calls).toEqual([[{ left: 0.1, top: 0.2, right: 0.5, bottom: 0.4 }, true]])
   })
 
   it('changes, moves and deletes steps', async () => {
