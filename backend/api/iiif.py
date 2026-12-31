@@ -147,7 +147,7 @@ def size(req: Request) -> Response:
     except iiif_images.Unavailable:
         return _unavailable(req)
     return json_response(req, 200, {"width": found.width, "height": found.height, "tile": found.tile, "levels": found.levels,
-                                    "frames": 1, "has_place": False})
+                                    "frames": 1, "place": "none", "has_copy": False})
 
 
 def _number(text: str) -> int:
