@@ -6570,9 +6570,8 @@
         /** @type {(() => void)[]} */
         const mergeLearners = [];
 
-        /** Calls `fn` after each merge this page learns of after the fact: one
-         * another page of this scope committed, or one whose answer was lost
-         * and that a close proved committed.
+        /** Calls `fn` after each merge that committed: in this page, once its
+         * cache repair ran, or in another page of this scope.
          * @param {() => void} fn
          */
         function onMergeLearned(fn) {
@@ -6806,6 +6805,7 @@
             announceMerge(pair);
             const recorded = recordMergeRepair(pair);
             const ok = await repairMergedWork(pair, recorded, 0);
+            tellMergeLearned();
             if (ok || await recorded) await clearMergeAttempt(attempt);
             else retryAttempt(attempt, commitMerge);
             return ok;
@@ -6893,7 +6893,6 @@
             if (!openAttempts.has(attempt.attempt_id)) return true;
             if (body.outcome === 'committed') {
                 await commitMerge(attempt);
-                tellMergeLearned();
             } else {
                 await clearMergeAttempt(attempt);
             }
