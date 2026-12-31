@@ -99,6 +99,21 @@ describe('a copy of an outside source for a Work without a PDF', () => {
     expect(to(IMPORT)).toHaveLength(1)
   })
 
+  it('repeats the same import when no answer came', async () => {
+    await show('https://archive.org/details/goody')
+    await press('[data-prks-save-copy-open]')
+    answers[IMPORT] = { status: 500, body: { error: 'lost' } }
+    await press('[data-prks-save-copy-now]')
+    // PRKS had stored the PDF: the item is imported, and the Library has the file.
+    const stored = uploaded({ ...NONE, works: [{ id: 'W1', title: 'Goody' }] } as unknown as typeof NONE)
+    stored.body.item = processingItemRow({ id: 'I', revision: 1, status: 'imported', imported_work_id: 'W1' })
+    answers[TAKE] = stored
+    answers[IMPORT] = { status: 200, body: {} }
+    await press('[data-prks-save-copy-now]')
+    expect(to(IMPORT).map((one) => one.body)).toEqual([{ work_id: 'W1', revision: 0 }, { work_id: 'W1', revision: 0 }])
+    expect(navigate).toHaveBeenCalledOnce()
+  })
+
   it.each([
     ['the box closes', () => press('[data-prks-save-copy-open]')],
     ['the page is left', async () => { wrapper.unmount(); await flushPromises() }],

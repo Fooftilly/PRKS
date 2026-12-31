@@ -48,6 +48,8 @@ export interface CopyAttempt {
   copyShown: boolean
   /** The PDF in Files for Processing that waits for the next press, or ''. */
   waiting: string
+  /** The item's revision that this attempt imports: a repeated import names it again. */
+  revision: number
 }
 
 /** The person does not press again: the PDF that waits leaves the queue. */
@@ -76,14 +78,18 @@ async function takeCopy(workId: string, attempt: CopyAttempt, send: () => Promis
     }
     throw error
   }
-  const [same] = sent.duplicates.works
-  if (same && !attempt.copyShown) {
-    attempt.copyShown = true
-    attempt.waiting = sent.item.id
-    throw new CopyRefused(() => t('work.saveCopy.sameFile', { title: same.title }))
+  // An imported item is the answer to an import that this page did not hear of.
+  if (sent.item.status !== 'imported') {
+    const [same] = sent.duplicates.works
+    if (same && !attempt.copyShown) {
+      attempt.copyShown = true
+      attempt.waiting = sent.item.id
+      throw new CopyRefused(() => t('work.saveCopy.sameFile', { title: same.title }))
+    }
+    attempt.revision = sent.item.revision
   }
   attempt.waiting = ''
-  await addQueuedPdf(workId, sent.item.id, sent.item.revision, savedFrom)
+  await addQueuedPdf(workId, sent.item.id, attempt.revision, savedFrom)
 }
 
 /** Give a Work the PDF of an outside source, which the server downloads. A press after a failure repeats it. */

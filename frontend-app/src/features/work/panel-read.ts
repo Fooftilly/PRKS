@@ -165,20 +165,23 @@ function record(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>
 }
 
-export interface WorkPanelSavedFrom {
-  readonly href: string
-  readonly text: string
-}
+/** Where the PDF was saved from, as the server stores it. */
+export type WorkPanelSavedFrom = Readonly<Record<'source' | 'id' | 'url' | 'version' | 'rights' | 'date', string>>
 
 function savedFromOf(work: Record<string, unknown> | null): WorkPanelSavedFrom | null {
   const from = record(work?.saved_from)
   if (!from) return null
-  const version = text(from.version)
+  return Object.freeze({
+    source: text(from.source), id: text(from.id), url: text(from.url), version: text(from.version), rights: text(from.rights), date: text(from.date),
+  })
+}
+
+export function savedFromLine(from: WorkPanelSavedFrom): { href: string; text: string } {
   const said = [
-    sourceOf(from.source)?.name ?? text(from.source), text(from.id), version && t('addSource.item.version', { version }), rightsText(text(from.rights)),
-    formatters().date(parseServerInstant(text(from.date))),
+    sourceOf(from.source)?.name ?? from.source, from.id, from.version && t('addSource.item.version', { version: from.version }), rightsText(from.rights),
+    formatters().date(parseServerInstant(from.date)),
   ]
-  return Object.freeze({ href: safeHttpUrl(text(from.url)), text: joinFacts(said) })
+  return { href: safeHttpUrl(from.url), text: joinFacts(said) }
 }
 
 function editorFields(work: Record<string, unknown> | null): Record<string, string> {
@@ -498,6 +501,7 @@ export function refreshWorkPanelDisplay(
       playlist_title: current.editor.playlistTitle,
       file_path: current.editor.filePath,
       pdf_without_text: current.editor.pdfWithoutText,
+      saved_from: current.editor.savedFrom,
     },
     effectiveWork,
     tags: patch.tags != null ? patch.tags : current.display.tags,

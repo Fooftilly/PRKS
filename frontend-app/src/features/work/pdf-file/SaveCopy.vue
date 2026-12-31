@@ -72,7 +72,7 @@ function forget(): void {
 onBeforeUnmount(forget)
 
 async function saved(of: object, make: (attempt: CopyAttempt) => Promise<void>): Promise<void> {
-  const attempt = attempts.get(of) ?? { key: newUploadKey(), copyShown: false, waiting: '' }
+  const attempt = attempts.get(of) ?? { key: newUploadKey(), copyShown: false, waiting: '', revision: 0 }
   attempts.set(of, attempt)
   if (await change('save', () => make(attempt))) reload()
   // The page was left while the PDF was on its way.

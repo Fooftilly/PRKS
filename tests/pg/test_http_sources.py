@@ -168,6 +168,9 @@ class SaveTests(SourceTestCase):
         item = self.taken("k1", data)
         for _attempt in range(2):
             self.assertEqual(self.ok(self.import_item(item, work_id=work_id))["work_id"], work_id)
+        with invented(data):
+            repeated = self.ok(self.take("k1"))["item"]
+        self.assertEqual((repeated["id"], repeated["status"], repeated["revision"]), (item["id"], "imported", item["revision"] + 1))
         after = self.detail(work_id)
         self.assertEqual((self.shown(work_id), after["source_url"], after["private_notes"], after["publisher"]),
                          (data, address, "My note", "Coast Press"))
