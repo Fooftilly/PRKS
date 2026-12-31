@@ -31,11 +31,41 @@ export const heldFiles = (workId: string): HeldFiles | undefined => held.get(wor
 /** The file that a tab shows in place of the main one. */
 const open = reactive(new Map<string, { workId: string; assetId: string }>())
 
-export function openFile(tabId: string, workId: string, assetId: string): void {
-  open.set(tabId, { workId, assetId })
+/** What the user typed in the shown file, which goes with it. */
+interface Typed {
+  readonly dirty: () => boolean
+  readonly confirmDiscard: () => Promise<boolean>
+}
+const typed = new Map<string, Typed>()
+
+/** The pane of a file tells what it would lose. Returns the end of that. */
+export function askBeforeLeaving(tabId: string, what: Typed): () => void {
+  typed.set(tabId, what)
+  return () => { if (typed.get(tabId) === what) typed.delete(tabId) }
 }
 
-export function closeFile(tabId: string): void {
+function leave(tabId: string, then: () => void): void {
+  const what = typed.get(tabId)
+  if (!what?.dirty()) then()
+  else void what.confirmDiscard().then((gone) => { if (gone) then() })
+}
+
+export function openFile(tabId: string, workId: string, assetId: string): void {
+  const shown = open.get(tabId)
+  if (shown?.workId === workId && shown.assetId === assetId) return
+  leave(tabId, () => { open.set(tabId, { workId, assetId }) })
+}
+
+/** Shows the main file again, and then runs `then`; neither when the user keeps what is typed. */
+export function closeFile(tabId: string, then?: () => void): void {
+  leave(tabId, () => {
+    open.delete(tabId)
+    then?.()
+  })
+}
+
+/** Without a question: the page ends, or the user was asked. */
+export function dropFile(tabId: string): void {
   open.delete(tabId)
 }
 

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /** A further file of a source, beside the notes, in the place of the main file. */
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { MoreFile } from '../../api/more-files'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { t } from '../../i18n'
 import WorkBookPane from '../book/WorkBookPane.vue'
+import { detailEditOwnerKey, useEditsBelow } from '../detail-edit-leave'
 import { soundOfFile } from '../sound/recordings'
 import WorkSoundPane from '../sound/WorkSoundPane.vue'
 import WorkVideoFilePane from '../video-file/WorkVideoFilePane.vue'
@@ -13,10 +14,14 @@ import FilePdf from './FilePdf.vue'
 import FilePicture from './FilePicture.vue'
 import FileProblem from './FileProblem.vue'
 import FileTable from './FileTable.vue'
+import { askBeforeLeaving } from './files'
 import { iconOf, madeOn, viewOf } from './kinds'
 
 const props = defineProps<{ workId: string; file: MoreFile; title: string }>()
 const emit = defineEmits<{ close: [] }>()
+
+const edits = useEditsBelow()
+onBeforeUnmount(askBeforeLeaving(String(inject(detailEditOwnerKey, null)?.tabId ?? ''), edits))
 
 const view = computed(() => viewOf(props.file))
 const sound = computed(() => soundOfFile(props.workId, props.file))
@@ -27,6 +32,7 @@ onMounted(async () => {
   back.value?.focus({ preventScroll: true })
 })
 async function close(): Promise<void> {
+  if (!(await edits.confirmDiscard())) return
   const row = document.querySelector<HTMLElement>(`[data-more-files] [data-file="${props.file.asset_id}"]`)
   emit('close')
   await nextTick()

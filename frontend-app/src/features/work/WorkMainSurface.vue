@@ -18,9 +18,10 @@ import type { WorkBook } from '../book/book'
 import WorkBookPane from '../book/WorkBookPane.vue'
 import WorkPicturesPane from '../pictures/WorkPicturesPane.vue'
 import WorkSoundPane from '../sound/WorkSoundPane.vue'
+import { pause, player } from '../sound/player'
 import WorkVideoFilePane from '../video-file/WorkVideoFilePane.vue'
 import FilePane from '../more-files/FilePane.vue'
-import { closeFile, shownFile } from '../more-files/files'
+import { closeFile, dropFile, shownFile } from '../more-files/files'
 import { showFurtherFile } from '../places/open'
 import { detailEditOwnerKey } from '../detail-edit-leave'
 import AddedAnyway from '../alike/AddedAnyway.vue'
@@ -61,13 +62,20 @@ const original = computed(() => {
 const tabId = String(inject(detailEditOwnerKey, null)?.tabId ?? '')
 const further = computed(() => shownFile(tabId, props.workId))
 const workspace = ref<HTMLElement | null>(null)
-const showMain = () => closeFile(tabId)
+const showMain = (event: Event) => {
+  if (!(event as CustomEvent<{ further?: boolean }>).detail?.further) closeFile(tabId)
+}
+// A video plays only while a pane shows it. The pane of the main file stays, but it is covered.
+watch(() => further.value?.asset_id, (now) => {
+  const screen = player.sound?.screen
+  if (now && screen && workspace.value?.contains(screen as HTMLVideoElement)) pause()
+})
 onMounted(() => {
   // A place in the main file is asked for: a highlight, a Passage, a page.
   workspace.value?.addEventListener('prks:work-pdf-reveal', showMain)
   if (props.place?.kind === 'file') showFurtherFile(tabId, props.workId, props.place)
 })
-onBeforeUnmount(showMain)
+onBeforeUnmount(() => dropFile(tabId))
 
 const problem = shallowRef<PdfProblem | null>(null)
 /** The PDF reader (`works-pdf.js`) says what stands in place of the PDF. */
@@ -104,7 +112,7 @@ function showProblem(event: Event): void {
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
             <WorkPdfEmpty :work-id="workId" :paper="paper" :web-page="webPage" />
           </div>
-          <FilePane v-if="further" :key="further.asset_id" :work-id="workId" :file="further" :title="title" @close="showMain" />
+          <FilePane v-if="further" :key="further.asset_id" :work-id="workId" :file="further" :title="title" @close="dropFile(tabId)" />
           <div
             class="work-split-handle"
             role="separator"
