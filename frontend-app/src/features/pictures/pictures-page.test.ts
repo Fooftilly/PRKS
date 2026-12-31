@@ -908,6 +908,18 @@ describe('pages that stay at a library', () => {
     expect(document.querySelector('[data-page-action="download"]')).not.toBeNull()
   })
 
+  it('shows a page from PRKS that another pane saved meanwhile', async () => {
+    answer = ({ path }) => (path.endsWith('/iiif-picture') ? json(size) : null)
+    const pane = await show(['A', 'B'], null, library)
+    await pane.get('[data-page="B"]').trigger('click')
+    await flushPromises()
+    putPages(`W-${number}`, [page('A'), page('B', { url: null })])
+    await flushPromises()
+    await pane.get('[data-page="A"]').trigger('click')
+    await flushPromises()
+    expect(view.open).toHaveBeenLastCalledWith('A', expect.objectContaining({ width: 1800 }), 0)
+  })
+
   it('offers no copy when the terms or the role do not allow one', async () => {
     const closed = await show(['A', 'B'], null, { ...library, may_keep: false })
     closed.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))

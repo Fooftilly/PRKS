@@ -110,6 +110,7 @@ const zoom = ref(0)
 const opening = ref(true)
 const problem = shallowRef<LiveText | null>(null)
 const size = shallowRef<ShownPicture | null>(null)
+/** By page and source: a page that somebody saves in PRKS has other tiles from then on. */
 const sizes = new Map<string, ShownPicture>()
 let asked = new AbortController()
 
@@ -121,14 +122,15 @@ async function showPicture(): Promise<void> {
   asked = new AbortController()
   const { signal } = asked
   const id = current.value
+  const source = `${id} ${page.value.url}`
   opening.value = true
   matrix.value = null
   problem.value = null
   try {
-    size.value = sizes.get(id) ?? null
+    size.value = sizes.get(source) ?? null
     const found = size.value ?? await pictureSize(id, signal, atLibrary(page.value))
     if (signal.aborted) return
-    sizes.set(id, found)
+    sizes.set(source, found)
     const held = view.value ?? await pictureView(stage.value!, {
       zoomed: (ratio) => { zoom.value = ratio },
       failed: () => { problem.value = noPicture() },
@@ -152,11 +154,8 @@ async function showPicture(): Promise<void> {
       : error instanceof PrksApiError && error.status === 503 ? () => t('pictures.cannotShow') : requestFailureText(error, () => t('pictures.offline'))
   }
 }
-// A page that was saved in PRKS has other tiles now.
 watch(() => [current.value, page.value.url] as const, ([id, url], [before, was]) => {
-  if (id !== before || url === was) return
-  sizes.delete(id)
-  void showPicture()
+  if (id === before && url !== was) void showPicture()
 })
 watch(current, () => {
   marking.cancel()
