@@ -10,10 +10,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, BinaryIO, Optional
 
 from backend.api.common import objects
+from backend.api.pdfs import file_answer
 from backend.api.thumbnails import image_answer
 from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, Param, body, error, ok
 from backend.api_contract.pictures import (
     MapPlaces,
+    PageAnswer,
     PageTranscriptions,
     PicturePages,
     PicturePagesConflict,
@@ -47,8 +49,14 @@ def _shown(req: Request, answer: "Callable[[BinaryIO], Optional[Response]]") -> 
     tiles = picture_cache.open_tiles(objects(req), StorageKey(NAMESPACE_ASSET_OBJECTS, name), req.app.thumbs_dir)
     if tiles is None:
         return json_response(req, 503, {"error": "PRKS cannot show this picture now."})
-    with tiles:
-        return answer(tiles) or missing
+    try:
+        found = answer(tiles) or missing
+    except BaseException:
+        tiles.close()
+        raise
+    if found.cleanup is None:
+        tiles.close()
+    return found
 
 
 def size(req: Request) -> Response:
@@ -84,8 +92,8 @@ def small(req: Request) -> Response:
 
 def copy(req: Request) -> Response:
     def answer(tiles: BinaryIO) -> Optional[Response]:
-        found = picture_tiles.copy_without_place(tiles)
-        return None if found is None else image_answer(found, JPEG, "picture")
+        length = picture_tiles.seek_copy(tiles)
+        return file_answer(tiles, length, JPEG, "picture.jpeg") if length else None
 
     return _shown(req, answer)
 
@@ -208,7 +216,7 @@ _REGION = "/api/assets/{asset_id}/regions/{region_id}"
 _PLACE_LINK = _REGION + "/links/{kind}/{target_id}"
 _NOT_FOUND = error("The Library has no such picture.")
 _LINK_ANSWERS = {
-    200: ok(PicturePages, "The pages of this map as they are now."), 400: error("The kind or the id is not valid."),
+    200: ok(PageAnswer, "The pages of this map as they are now."), 400: error("The kind or the id is not valid."),
     404: error("The picture has no such place, or the Library no such record."),
     409: error("The place has too many links (`TOO_MANY_LINKS`). Nothing is changed.", RegionConflict)}
 _UNAVAILABLE = error("The server cannot decode pictures now.")
@@ -237,13 +245,13 @@ ROUTES = (
         description="New pages come through Files for Processing: import the item with ``work_id``.")),
     route("PUT", _REGION, put_region, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putPictureRegion", "Mark a region of a picture, or change one", "works",
-        {200: ok(PicturePages, "The pages as they are now."), 400: error("The id or a field is not valid."), 404: _NOT_FOUND,
+        {200: ok(PageAnswer, "The pages as they are now."), 400: error("The id or a field is not valid."), 404: _NOT_FOUND,
          409: error("Another write came first (`REGION_CHANGED`), or the picture has too many regions "
                     "(`TOO_MANY_REGIONS`). Nothing is changed.", RegionConflict)},
         request=body(RegionDraft), description="The client makes the id of a region: `RG-` and 32 hexadecimal digits.")),
     route("DELETE", _REGION, delete_region, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deletePictureRegion", "Delete a region of a picture; deleting it again changes nothing", "works",
-        {200: ok(PicturePages, "The pages as they are now."), 400: error("The revision is not a number."), 404: _NOT_FOUND,
+        {200: ok(PageAnswer, "The pages as they are now."), 400: error("The revision is not a number."), 404: _NOT_FOUND,
          409: error("The region was changed since that revision.", RegionConflict)},
         params=(Param("revision", required=True, description="The revision that the client shows."),))),
     route("PUT", _PLACE_LINK, add_place_link, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
@@ -260,7 +268,7 @@ ROUTES = (
                 Param("id", description="The record, with ``kind``.")))),
     route("PUT", "/api/assets/{asset_id}/transcription", write_transcription, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putPictureTranscription", "Keep the text that a user typed from a picture", "works",
-        {200: ok(PicturePages, "The pages as they are now."), 400: error("The text or the revision is not valid."), 404: _NOT_FOUND,
+        {200: ok(PageAnswer, "The pages as they are now."), 400: error("The text or the revision is not valid."), 404: _NOT_FOUND,
          409: error("Another text came first. Nothing is changed.", TranscriptionConflict)},
         request=body(TranscriptionDraft))),
     route("GET", "/api/works/{work_id}/transcriptions", read_transcriptions, contract=Operation(
