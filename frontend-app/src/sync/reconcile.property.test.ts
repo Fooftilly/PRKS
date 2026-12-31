@@ -411,14 +411,14 @@ describe('reconcile properties (#1472)', () => {
   const cores: Array<[string, Core]> = [['reconcile.ts', source], ['sync-reconcile.js', classic]]
   for (const [label, core] of cores) {
     describe(label, () => {
-      for (const p of PROPERTIES) it(p.name, () => fc.assert(p.build(core), PARAMS))
+      for (const p of PROPERTIES) it(p.name, () => expect(fc.assert(p.build(core), PARAMS)).resolves.toBeUndefined())
     })
   }
 
   // Stryker instruments reconcile.ts, so its ?raw text is not production source.
   const underStryker = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.PRKS_STRYKER === '1'
   it.skipIf(underStryker)('the transpiled source agrees with the module, so mutants start from production', async () => {
-    for (const p of PROPERTIES) await fc.assert(p.build(mutate([])), MUTANT_PARAMS)
+    for (const p of PROPERTIES) await expect(fc.assert(p.build(mutate([])), MUTANT_PARAMS)).resolves.toBeUndefined()
   })
 
   it('every spec branch is reached', () => {
