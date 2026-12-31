@@ -26,11 +26,14 @@ export interface AnnotationBase {
   annotation_id: string
   present: boolean
   revision: number
+  asset_id?: string
 }
 
 /** What the store of annotations reads and writes of an open book. */
 export interface AnnotationRuntime {
   readonly workId: string
+  /** Names the file: a change of another file of the Work is not for this list. */
+  readonly filePath: string
   annotationCache?: { items: StoredAnnotation[] } | null
   annotationState?: unknown
 }
@@ -77,7 +80,7 @@ function ofAnotherFile(snapshot: unknown, assetId: string): boolean {
 }
 
 export function useHighlights(workId: string, assetId: string) {
-  const runtime: AnnotationRuntime = { workId }
+  const runtime: AnnotationRuntime = { workId, filePath: `/api/assets/${assetId}/content` }
   const list = shallowRef<readonly BookHighlight[]>([])
   /** False until the server or this device told which highlights there are. Nothing can be written before. */
   const known = shallowRef(false)
@@ -89,7 +92,7 @@ export function useHighlights(workId: string, assetId: string) {
   async function show(): Promise<void> {
     await window.prksRefreshPendingPdfAnnotations?.()
     if (stopped) return
-    const all = window.prksEffectiveWorkAnnotations?.(items(), workId) ?? []
+    const all = window.prksEffectiveWorkAnnotations?.(items(), workId, assetId) ?? []
     list.value = all.flatMap((one) => highlightOf(one) ?? [])
       .sort((a, b) => a.section - b.section || a.start - b.start || a.end - b.end)
   }
@@ -131,7 +134,7 @@ export function useHighlights(workId: string, assetId: string) {
       throw new Error('the highlights are not read')
     }
     await window.prksSavePdfAnnotationDurably(workId, annotation && { annotation_id: id, annotation },
-      () => window.prksPdfAnnotationBaseForWrite!(runtime, id, seen, baseOf(id)!))
+      () => ({ ...window.prksPdfAnnotationBaseForWrite!(runtime, id, seen, baseOf(id)!), asset_id: assetId }))
     await show()
   }
 

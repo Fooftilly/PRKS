@@ -40,11 +40,14 @@ from backend.pdf.pdf_materialization import DOCUMENT_REPLACED_CODE, STALE_CODE
 Result = tuple[int, dict[str, Any]]
 
 
-def _locked(scope: LibraryScope, work_id: str, result: dict[str, Any]) -> Target | Result:
-    target = store.lock_target(scope, work_id, books=True)
+def _locked(scope: LibraryScope, work_id: str, payload: dict[str, Any], result: dict[str, Any]) -> Target | Result:
+    """The file on which the user drew: another client can make a different file the main one before this arrives."""
+    target = store.lock_target(scope, work_id, payload.get("asset_id"), books=True)
     if target is None or target.asset_id is None:
         result["code"] = "ENTITY_NOT_FOUND"
         return 404, result
+    if "asset_id" in payload:
+        result["main_file"] = store.is_main(scope, target)
     return target
 
 
@@ -55,7 +58,7 @@ def apply_create(scope: LibraryScope, work_id: str, payload: dict[str, Any]) -> 
     annotation_id = payload["annotation_id"]
     desired = rules._payload_annotation(payload, annotation_id)
     result: dict[str, Any] = {"work_id": work_id, "annotation_id": annotation_id}
-    target = _locked(scope, work_id, result)
+    target = _locked(scope, work_id, payload, result)
     if not isinstance(target, Target):
         return target
     asset_id = store.require_pdf(target)
@@ -82,7 +85,7 @@ def apply_set(scope: LibraryScope, work_id: str, payload: dict[str, Any], base: 
     annotation_id = payload["annotation_id"]
     desired = rules._payload_annotation(payload, annotation_id)
     result: dict[str, Any] = {"work_id": work_id, "annotation_id": annotation_id}
-    target = _locked(scope, work_id, result)
+    target = _locked(scope, work_id, payload, result)
     if not isinstance(target, Target):
         return target
     asset_id = store.require_pdf(target)
@@ -108,9 +111,10 @@ def apply_set(scope: LibraryScope, work_id: str, payload: dict[str, Any], base: 
     return 200, result
 
 
-def apply_delete(scope: LibraryScope, work_id: str, annotation_id: str, base: int) -> Result:
+def apply_delete(scope: LibraryScope, work_id: str, payload: dict[str, Any], base: int) -> Result:
+    annotation_id = payload["annotation_id"]
     result: dict[str, Any] = {"work_id": work_id, "annotation_id": annotation_id}
-    target = _locked(scope, work_id, result)
+    target = _locked(scope, work_id, payload, result)
     if not isinstance(target, Target):
         return target
     asset_id = store.require_pdf(target)

@@ -376,7 +376,7 @@ class ConcurrencyTests(ReplaceTestCase):
         written = self.written(NEW)
         done, deleted = self.hold_work_then(
             lambda scope: self.replace_in(scope, work_id, written),
-            lambda scope: operations.apply_delete(scope, work_id, "ann-1", 0))
+            lambda scope: operations.apply_delete(scope, work_id, {"annotation_id": "ann-1"}, 0))
         self.assertEqual((done.canonical, done.materialized), (2, 0))
         self.assertEqual(deleted[1]["code"], "ACKNOWLEDGED")
         after = self.full_asset(work_id)
