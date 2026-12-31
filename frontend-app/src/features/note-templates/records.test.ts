@@ -72,6 +72,14 @@ it('puts changed text into the template that a create without an answer made', a
   expect(JSON.parse(request.mock.calls[3]![1].body)).toEqual({ base_revision: 3, ...NEW })
 })
 
+it('settles a create without an answer before it sends a name with other spaces', async () => {
+  const { create } = noteTemplateCreator(client)
+  request.mockImplementationOnce(lost).mockImplementationOnce(closed({ outcome: 'committed', response: HELD }))
+  await expect(create({ ...HELD, name: 'My  letters' })).rejects.toThrow()
+  await create({ ...HELD, name: 'My letters' })
+  expect(sentTo()).toEqual(['POST /api/note-templates', 'POST /api/request-outcomes/key/close', 'PATCH /api/note-templates/NT-1'])
+})
+
 it.each([
   ['the same text', NEW],
   ['the text of the create', { name: HELD.name, body: HELD.body }],

@@ -70,6 +70,7 @@ const textOf = ({ name, body }: NoteTemplateInput) => JSON.stringify([name.trim(
  * and what an earlier form made then stays as it is.
  */
 export function noteTemplateCreator(client: QueryClient = prksQueryClient()) {
+  /** `input`: the create as it was sent, because its key stands for that text only. */
   let open: { input: string, key: string, earlierForm: boolean, changes: string[] } | null = null
 
   /** The template as this form left it, also when the answer to one of its changes was lost. */
@@ -79,13 +80,14 @@ export function noteTemplateCreator(client: QueryClient = prksQueryClient()) {
     return now && changes.includes(textOf(now)) ? now : made
   }
 
-  async function send(input: NoteTemplateInput, same: string): Promise<NoteTemplate> {
+  async function send(input: NoteTemplateInput): Promise<NoteTemplate> {
+    const same = JSON.stringify([input.name, input.body])
     if (open && (open.input !== same || open.changes.length)) {
       const { key, earlierForm, changes } = open
       const made = await closeNoteTemplateCreate(key)
       if (made && !earlierForm) {
         const { revision } = await asLeft(made, changes)
-        changes.push(same)
+        changes.push(textOf(input))
         return updateNoteTemplate(made.id, input, revision)
       }
       open = null
@@ -96,7 +98,7 @@ export function noteTemplateCreator(client: QueryClient = prksQueryClient()) {
 
   async function create(input: NoteTemplateInput): Promise<NoteTemplate> {
     try {
-      const made = await write(() => send(input, textOf(input)),
+      const made = await write(() => send(input),
         (list, one) => [...list.filter(({ id }) => id !== one.id), one], client)
       open = null
       return made

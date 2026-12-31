@@ -496,6 +496,7 @@
         scope.subscribe(event => {
             if (!event || event.type !== 'retired') return;
             for (const section of document.querySelectorAll('[data-sync-diagnostics]')) section.replaceChildren();
+            forgetCopies([]);
         });
     }
 
@@ -717,13 +718,23 @@
             }
             try {
                 await root.prksCopyTextToClipboard(copyableText(op));
+                if (!copyButtons.has(op.op_id)) return;
                 copiedOperations.add(op.op_id);
                 copyButtons.get(op.op_id).textContent = root.prksI18n.t('common.status.copied');
             } catch (_) {
-                copyButtons.get(op.op_id).textContent = root.prksI18n.t('sync.copyRetry');
+                const shown = copyButtons.get(op.op_id);
+                if (shown) shown.textContent = root.prksI18n.t('sync.copyRetry');
             }
         };
         return copy;
+    }
+
+    function forgetCopies(operations) {
+        const listed = new Set(operations.map(op => op.op_id));
+        for (const id of [...copyButtons.keys()].filter(id => !listed.has(id))) {
+            copyButtons.delete(id);
+            copiedOperations.delete(id);
+        }
     }
 
     // A preview can hide the only difference. Decisions here require two
@@ -907,6 +918,7 @@
             .filter(op => op.status !== 'acknowledged');
         if (scopeRetired() || !current()) return;
         section.replaceChildren();
+        forgetCopies(operations);
         // Decisions stay ahead of routine queue traffic, in their original relative order.
         operations.sort((a, b) => Number(b.status === 'conflict') - Number(a.status === 'conflict'));
         for (const op of operations) {

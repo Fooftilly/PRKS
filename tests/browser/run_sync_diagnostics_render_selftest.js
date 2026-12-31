@@ -175,6 +175,13 @@ async function main() {
     check('a row drawn again during the copy tells of it', buttons()[0].textContent, 'common.status.copied');
     await render([drawnAgain]);
     check('and a row drawn again later', buttons()[0].textContent, 'common.status.copied');
+    global.prksCopyTextToClipboard = () => new Promise((_resolve, reject) => { finishCopy = reject; });
+    const late = buttons()[0].onclick();
+    await render([]);
+    finishCopy(new Error('no clipboard'));
+    await late;
+    await render([drawnAgain]);
+    check('a change that left the list is forgotten, also when its copy ends later', buttons()[0].textContent, 'sync.copyText');
     global.prksCopyTextToClipboard = async (text) => { copied.push(text); };
     await render([field]);
     const fieldCopy = buttons().find(el => el.textContent === 'sync.copyText');
