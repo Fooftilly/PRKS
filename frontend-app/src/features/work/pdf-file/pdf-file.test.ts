@@ -363,6 +363,30 @@ describe('pages from a library for a file without one', () => {
     expect(navigate).toHaveBeenCalledWith('#/works/W1', { replace: true, tabId: 'tab-2' })
   })
 
+  it.each([
+    ['closed', () => button('Pages from a library').trigger('click'), 1],
+    ['left with its page', async () => wrapper!.unmount(), 0],
+  ])('tells every view about the pages when the form was %s before the answer', async (_name, leave, shownAgain) => {
+    const passages = vi.fn()
+    vi.stubGlobal('prksPassageSourceChanged', passages)
+    vi.stubGlobal('prksContextFromElement', (element: Element | null) => element && ({ tabId: 'tab-2', lastResolvedRoute: { canonicalHash: '#/works/W1' } }))
+    let respond = (_response: Response) => {}
+    await empty()
+    await button('Pages from a library').trigger('click')
+    const form = wrapper!.get('[data-library-address]')
+    await form.get('input').setValue(typed)
+    const later = vi.fn(() => new Promise<Response>((resolve) => { respond = resolve }))
+    vi.stubGlobal('fetch', later)
+    installCoordinator(later)
+    await form.trigger('submit')
+    await flushPromises()
+    await leave()
+    expect(document.querySelector('[data-library-address]')).toBeNull()
+    respond(new Response(JSON.stringify({ pages: [] })))
+    await flushPromises()
+    expect([passages.mock.calls, navigate.mock.calls.length]).toEqual([[['W1']], shownAgain])
+  })
+
   it('offers the address again that the library did not answer to', async () => {
     triedManifests.set('W1', typed)
     await empty()

@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 import { saveMeasure } from '../../api/recordings'
 import { readShape, type SoundShape } from './shape'
-import { takeState, type WorkSound } from './recordings'
+import { takeCardState, type WorkSound } from './recordings'
 
 /** A larger file is read only when the user asks for its shape. */
 const MOST_UNASKED = 200 * 1024 * 1024
@@ -56,7 +56,7 @@ export async function measure(sound: WorkSound, signal: AbortSignal): Promise<bo
     const duration = Math.max(1, Math.round(length * 1000))
     const state = await saveMeasure(assetId, duration, shape?.bars ?? null, signal)
     if (shape) recording.bars = shape.bars
-    takeState(sound, state)
+    takeCardState(sound, state)
     if (failure) throw failure
     return !!shape
   } finally {
