@@ -23,6 +23,13 @@ describe('readYear', () => {
     expect(readYear(value)).toBeNull()
   })
 
+  it.each([
+    ['1950-02-31', null], ['1950-13-01', null], ['1950-01-00', null], ['1950-00-10', null], ['1900-02-29', null],
+    ['2000-02-29', [2, 29]], ['1500-02-29', [2, 29]], ['1950-12-31', [12, 31]],
+  ])('knows the day of %s only when the calendar has it', (value, day) => {
+    expect(readYear(value)).toMatchObject({ year: Number(value.slice(0, 4)), day })
+  })
+
   it('writes years before our era with their era', () => {
     expect(yearText(readYear('-428')!.year)).toBe('428 BC')
     expect(dateYearText(readYear('1844?')!)).toBe('around 1844')
@@ -47,6 +54,13 @@ describe('buildTimeline', () => {
     expect(rows.map((row) => [row.personId, row.marks.map((mark) => mark.workId)])).toEqual([['a', ['other']], ['b', ['w']], ['', ['alone']]])
   })
 
+  it('keeps the file of a person that the list of people does not have', () => {
+    const file = { id: 'w', title: 'w', year: '1950', linked_people: [{ person_id: 'new', role_type: 'Author', first_name: 'Ana', last_name: 'Lee' }] }
+    const [row] = buildTimeline({ people: ['gone'], works: ['w'] }, [person('a')], [file])
+    expect(row).toMatchObject({ personId: 'new', name: 'Ana Lee', birth: null })
+    expect(row!.marks.map((mark) => mark.workId)).toEqual(['w'])
+  })
+
   it('knows an entry without a file', () => {
     const [row] = buildTimeline({ people: ['a'] }, [person('a')], [
       work('entry', '1', [['a', 'Author']]), work('paper', '2', [['a', 'Author']], { copy_kind: 'paper' }),
@@ -64,7 +78,9 @@ describe('a lifetime', () => {
   it('fades out after the last file without a death, and never after this year', () => {
     expect(lifetimeOf(one('1937', '', '1974'), 2026, 10)).toMatchObject({ to: 1984, softEnd: true })
     expect(lifetimeOf(one('1966', '', '2024'), 2026, 10)).toMatchObject({ to: 2026, softEnd: true })
-    expect(lifetimeOf(one('1966', '', '2030'), 2026, 10)).toMatchObject({ to: 2030 })
+    expect(lifetimeOf(one('1966', '', '2030'), 2026, 10)).toMatchObject({ to: 2026 })
+    expect(lifetimeOf(one('2028', ''), 2026, 10)).toMatchObject({ from: 2028, to: 2028 })
+    expect(yearsOf([one('1966', '', '2030')], 2026)!.to).toBeGreaterThan(2030)
   })
 
   it('has soft ends for uncertain dates, and no bar without a birth', () => {
@@ -84,6 +100,11 @@ describe('ageAt', () => {
     ['1900-01-01', '1950-02-01', '1950-02-01', { kind: 'age', years: 50, exact: true }],
     ['1900-01-01', '1950-02-01', '1950', { kind: 'age', years: 50, exact: false }],
     ['1900-01-01', '1950', '1950-03-01', { kind: 'age', years: 50, exact: true }],
+    ['1900', '1950', '1951?', null],
+    ['1900', '1950', 'c. 1951', null],
+    ['1900', '1950?', '1951', null],
+    ['1900', '1950', '1949?', { kind: 'age', years: 49, exact: false }],
+    ['1900-03-01', '', '1950-02-31', { kind: 'age', years: 50, exact: false }],
     ['1942', '', '1940', null],
     ['', '', '1940', null],
   ])('born %s, died %s, file %s', (birth, death, year, expected) => {

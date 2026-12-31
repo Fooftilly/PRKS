@@ -115,6 +115,29 @@ describe('PeopleTimeline', () => {
     wrapper.unmount()
   })
 
+  it('says that the timeline can be out of date when it cannot read again', async () => {
+    let tell = (_event?: unknown) => {}
+    window.prksPeopleAndWorks = async () => records
+    vi.stubGlobal('prksSync', { subscribe: (listener: typeof tell) => { tell = listener; return () => {} } })
+    vi.useFakeTimers()
+    try {
+      const wrapper = await open()
+      expect(wrapper.find('[data-timeline-retry]').exists()).toBe(false)
+      window.prksPeopleAndWorks = async () => null
+      tell({ op: { entity_type: 'work' } })
+      await vi.runAllTimersAsync()
+      expect(wrapper.text()).toContain('The timeline can be out of date.')
+      expect(wrapper.find('.timeline__mark').exists()).toBe(true)
+      window.prksPeopleAndWorks = async () => records
+      await wrapper.get('[data-timeline-retry]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('out of date')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('says what is missing when nobody has a date', async () => {
     const wrapper = await open(['P-2'])
     expect(wrapper.text()).toContain('No person or file here has a date.')

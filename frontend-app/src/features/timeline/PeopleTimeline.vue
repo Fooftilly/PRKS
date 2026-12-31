@@ -49,7 +49,7 @@ async function read(): Promise<void> {
   if (answer) {
     closeTip()
     records.value = answer
-  } else failed.value = !records.value
+  } else failed.value = true
 }
 onMounted(read)
 useConnected(() => void read())
@@ -243,11 +243,11 @@ const dateCell = (date: YearOf | null, stored: string): string => (date ? dateYe
 <template>
   <div ref="root" class="timeline" data-prks-role="people-timeline">
     <PrksInlineMessage v-if="failed" tone="error" status>
-      {{ t('timeline.failed') }}
-      <PrksButton size="sm" @click="read">{{ t('timeline.retry') }}</PrksButton>
+      {{ t(records ? 'timeline.old' : 'timeline.failed') }}
+      <PrksButton size="sm" data-timeline-retry @click="read">{{ t('timeline.retry') }}</PrksButton>
     </PrksInlineMessage>
     <PrksState v-else-if="!records" kind="loading" :message="t('timeline.loading')" />
-    <template v-else>
+    <template v-if="records">
       <div v-if="years" class="timeline__tools">
         <p class="timeline__summary">{{ [t('timeline.summary.people', { count: personCount }), t('timeline.summary.files', { count: fileCount })].join(' · ') }}</p>
         <select v-model="sort" class="prks-input timeline__sort" :aria-label="t('timeline.sort.label')" :title="t('timeline.sort.label')">

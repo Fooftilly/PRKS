@@ -78,6 +78,20 @@ function creditsOf(work: Row): Map<string, string[]> {
   return credits
 }
 
+/** The lists are read apart: a file can credit a person that the list of people does not have yet. The credit names them. */
+function missingPeople(people: readonly Row[], marks: ReadonlyMap<string, readonly TimelineMark[]>, works: readonly Row[]): Row[] {
+  const wanted = new Map([...marks].filter(([, own]) => own.length).map(([id]) => [id, null as Row | null]))
+  for (const person of people) wanted.delete(text(person.id))
+  if (!wanted.size) return []
+  for (const work of works) {
+    for (const credit of Array.isArray(work.linked_people) ? work.linked_people as Row[] : []) {
+      const id = text(credit?.person_id)
+      if (wanted.has(id)) wanted.set(id, credit)
+    }
+  }
+  return [...wanted].map(([id, credit]) => ({ id, first_name: credit?.first_name, last_name: credit?.last_name }))
+}
+
 export function buildTimeline(scope: TimelineScope, people: readonly Row[], works: readonly Row[]): TimelineRow[] {
   const whole = new Set(scope.people)
   const named = new Set(scope.works ?? [])
@@ -95,7 +109,7 @@ export function buildTimeline(scope: TimelineScope, people: readonly Row[], work
     }
   }
   const rows: TimelineRow[] = []
-  for (const person of people) {
+  for (const person of [...people, ...missingPeople(people, marks, works)]) {
     const own = marks.get(text(person.id))
     if (!own) continue
     const birthText = text(person.birth_date)
@@ -138,15 +152,16 @@ export interface Lifetime {
 
 /**
  * The bar of a person with a birth date. Without a date of death it ends soft
- * after the last file: PRKS does not say that somebody is alive.
+ * after the last file, and never after this year: PRKS does not say that
+ * somebody is alive.
  */
 export function lifetimeOf(row: TimelineRow, thisYear: number, tail: number): Lifetime | null {
   if (!row.birth) return null
   const from = row.birth.year
   const softStart = row.birth.uncertain
   if (row.death) return { from, to: Math.max(from, row.death.year), softStart, softEnd: row.death.uncertain }
-  const last = Math.max(from, ...row.marks.map((mark) => mark.date?.year ?? from))
-  return { from, to: Math.max(last, Math.min(last + tail, thisYear)), softStart, softEnd: true }
+  const last = row.marks.reduce((year, mark) => Math.max(year, mark.date?.year ?? year), from)
+  return { from, to: Math.max(from, Math.min(last + tail, thisYear)), softStart, softEnd: true }
 }
 
 /** The first and last year that something is at, with a little room, and how long an open lifetime goes on after the last file. */
@@ -167,7 +182,9 @@ export type Age = { readonly kind: 'age'; readonly years: number; readonly exact
 
 export function ageAt(row: TimelineRow, mark: TimelineMark): Age | null {
   if (!mark.date) return null
-  if (row.death && !row.death.uncertain && isAfter(mark.date, row.death)) return { kind: 'after-death' }
+  if (row.death && isAfter(mark.date, row.death)) return { kind: 'after-death' }
+  // An uncertain year after the death can be before it: neither an age nor "after death" is known.
+  if (row.death && mark.date.year > row.death.year) return null
   if (!row.birth) return null
   const { years, exact } = yearsBetween(row.birth, mark.date)
   return years > 0 ? { kind: 'age', years, exact } : null

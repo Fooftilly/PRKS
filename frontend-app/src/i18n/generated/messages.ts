@@ -4700,6 +4700,7 @@ export interface MessageParams {
   'timeline.missing.title': never
   'timeline.noName': never
   'timeline.noPerson': never
+  'timeline.old': never
   'timeline.retry': never
   'timeline.role': { name: string | number; role: string | number }
   'timeline.showTable': never

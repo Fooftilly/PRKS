@@ -18,6 +18,7 @@
   "hideTable": "Hide table",
   "loading": "Loading the timeline…",
   "failed": "PRKS could not load the timeline.",
+  "old": "PRKS could not read the people and files again. The timeline can be out of date.",
   "retry": "Try again",
   "empty": "No person or file here has a date. Add dates of birth and death, or the years of files, to see a timeline.",
   "noPerson": "Files without a linked person",
