@@ -45,6 +45,7 @@ from backend.api_contract.annotations import (
 )
 from backend.api_contract.operation import BINARY, PDF, Operation, Param, body, error, ok
 from backend.api_contract.operation import revalidated as revalidated_read
+from backend.domain.annotations.store import Document
 from backend.domain.objects.content_url import parse_content_url
 from backend.pdf.pdf_annotations import WorkAnnotationError
 from backend.pdf.work_pdf_replace import stale_materialization_body
@@ -57,6 +58,7 @@ from backend.web.upload_body import (
 
 
 _SAFE_FLOAT = 2 ** 53
+_ASSET_ID = re.compile("AS-[0-9A-Za-z-]{1,64}")
 _SHA256 = re.compile("[0-9a-f]{64}")
 
 
@@ -117,12 +119,12 @@ def adopt(req: Request) -> Response:
     if not isinstance(viewer_annotations, list):
         return json_response(req, 400, {"error": "viewer_annotations must be a JSON list",
                                         "code": "malformed_annotation_payload"})
-    source = req.data.get("source_sha256")
-    if not isinstance(source, str) or not _SHA256.fullmatch(source):
-        return json_response(req, 400, {"error": "source_sha256 must name the document the annotations were read from",
+    document = _document(req.data.get("asset_id"), req.data.get("source_sha256"))
+    if document is None:
+        return json_response(req, 400, {"error": "asset_id and source_sha256 must name the document the annotations were read from",
                                         "code": "malformed_annotation_payload"})
     try:
-        result = annotation_commands.adopt(*req.actor, req.params["work_id"], viewer_annotations, source)
+        result = annotation_commands.adopt(*req.actor, req.params["work_id"], viewer_annotations, document)
     except WorkAnnotationError as e:
         return json_response(req, e.http_status, {"error": str(e), "code": e.code})
     return json_response(req, 200, result)
@@ -150,10 +152,18 @@ def _claimed_revision(query: dict[str, list[str]]) -> tuple[Optional[int], bool]
     return int(raw[0]), True
 
 
-def _rendered_source(query: dict[str, list[str]]) -> Optional[str]:
-    """The ``source_sha256`` query value; None unless it is one lowercase SHA-256."""
-    raw = query.get("source_sha256", [])
-    return raw[0] if len(raw) == 1 and _SHA256.fullmatch(raw[0]) else None
+def _document(asset_id: object, source_sha256: object) -> Optional[Document]:
+    """The document a viewer shows; None unless both name it."""
+    if not isinstance(asset_id, str) or not _ASSET_ID.fullmatch(asset_id):
+        return None
+    if not isinstance(source_sha256, str) or not _SHA256.fullmatch(source_sha256):
+        return None
+    return Document(asset_id, source_sha256)
+
+
+def _rendered_document(query: dict[str, list[str]]) -> Optional[Document]:
+    asset_ids, sources = query.get("asset_id", []), query.get("source_sha256", [])
+    return _document(asset_ids[0], sources[0]) if len(asset_ids) == len(sources) == 1 else None
 
 
 def _names_version(url: object) -> bool:
@@ -168,7 +178,7 @@ def post_pdf(req: Request) -> Response:
     The body is the PDF, streamed to storage. With the
     ``materialized_annotation_set_revision`` query parameter the bytes are
     the viewer's rendered annotations and mark the Work materialized: the
-    ``source_sha256`` parameter then names the document it rendered.
+    ``asset_id`` and ``source_sha256`` then name the document it rendered.
     Without it they replace the Work's PDF, only the one ``replaces`` names
     when that parameter is there. With ``first=true`` they become
     the PDF of a Work that has no file, and never replace one.
@@ -183,17 +193,17 @@ def post_pdf(req: Request) -> Response:
     claimed_set_rev, well_formed = _claimed_revision(query)
     if not well_formed:
         return json_response(req, 400, {"error": "Invalid materialization revision"})
-    source = _rendered_source(query)
-    if (source is None) != (claimed_set_rev is None) or ("source_sha256" in query and source is None):
-        return json_response(req, 400, {"error": "source_sha256 and the materialization revision go together"})
+    document = _rendered_document(query)
+    if (document is None) != (claimed_set_rev is None) or (document is None and query.keys() & {"asset_id", "source_sha256"}):
+        return json_response(req, 400, {"error": "asset_id, source_sha256 and the materialization revision go together"})
     keep = query.get("keep_page_labels", ["false"])
     if keep not in (["true"], ["false"]):
         return json_response(req, 400, {"error": "keep_page_labels is true or false"})
     first = query.get("first", ["false"])
-    if first not in (["true"], ["false"]) or (first == ["true"] and (source is not None or "keep_page_labels" in query)):
+    if first not in (["true"], ["false"]) or (first == ["true"] and (document is not None or "keep_page_labels" in query)):
         return json_response(req, 400, {"error": "first is true or false, and stands alone"})
     replaces = query.get("replaces", [])
-    if replaces and (len(replaces) > 1 or not _names_version(replaces[0]) or source is not None or first == ["true"]):
+    if replaces and (len(replaces) > 1 or not _names_version(replaces[0]) or document is not None or first == ["true"]):
         return json_response(req, 400, {"error": "replaces names one version of a PDF, on a replacement only"})
     try:
         content_length = pdf_content_length(req)
@@ -207,13 +217,13 @@ def post_pdf(req: Request) -> Response:
         write = pdf_body_writer(TimedBody(req.body, content_length), content_length, MAX_PDF_BYTES)
         if first == ["true"]:
             result = annotation_commands.add_pdf(database, ctx, objects(req), work_id, write)
-        elif claimed_set_rev is None or source is None:
+        elif claimed_set_rev is None or document is None:
             result = annotation_commands.replace_pdf(database, ctx, objects(req), work_id, write,
                                                      shown=replaces[0] if replaces else None,
                                                      keep_page_labels=keep == ["true"])
         else:
             result = annotation_commands.materialize_pdf(database, ctx, objects(req), work_id, write,
-                                                         claimed_set_rev, source)
+                                                         claimed_set_rev, document)
     except UploadTimedOut:
         return json_response(req, 408, {"error": "The PDF upload stalled or was too slow; send it again.",
                                         "code": "PDF_UPLOAD_TIMEOUT"})
@@ -337,7 +347,7 @@ ROUTES = (
     route("POST", _WORK + "/annotations/adopt", adopt, outcome=Outcome.UNPROTECTED, contract=Operation(
         "adoptAnnotations", "Store the user markup only the PDF bytes hold", _TAG,
         {200: ok(Adopted, "Adopted, with what was skipped."),
-         400: error("A malformed list, annotation or source_sha256 (malformed_annotation_payload)."),
+         400: error("A malformed list, annotation, asset_id or source_sha256 (malformed_annotation_payload)."),
          404: error("No such Work, or it has no managed PDF."),
          409: error("The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE), or the Work's document was "
                     "replaced since the viewer loaded it (ANNOTATION_DOCUMENT_REPLACED).")},
@@ -360,8 +370,8 @@ ROUTES = (
     route("POST", _WORK + "/pdf", post_pdf, Body.STREAM, outcome=Outcome.UNPROTECTED, cost=Cost.RENDER, contract=Operation(
         "writeWorkPdf", "Add or replace a Work's PDF, or store its annotated rendering", _TAG,
         {200: ok(PdfWritten, "Stored; what the Asset now holds."),
-         400: error("An invalid materialization revision, a materialization revision or a source_sha256 "
-                    "without the other, a keep_page_labels that is not true or false, a replaces that names no "
+         400: error("An invalid materialization revision, a materialization revision without the asset_id "
+                    "and source_sha256 of the document or these without it, a keep_page_labels that is not true or false, a replaces that names no "
                     "version of a PDF or stands beside first or a set revision, a bad "
                     "Content-Length (invalid_request), a body shorter than Content-Length "
                     "(PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF "
@@ -385,6 +395,9 @@ ROUTES = (
         params=(Param("materialized_annotation_set_revision", schema={"type": "integer", "minimum": 0},
                       description="The set revision the bytes render: they are the viewer's annotated PDF. "
                                   "Left out: the bytes replace the Work's PDF."),
+                Param("asset_id", schema={"type": "string", "pattern": "^AS-[0-9A-Za-z-]{1,64}$"},
+                      description="Required with the set revision: the file the viewer rendered. Two files of one "
+                                  "Work can hold the same document."),
                 Param("source_sha256", schema={"type": "string", "pattern": "^[0-9a-f]{64}$"},
                       description="Required with the set revision: the document the viewer rendered, as the "
                                   "annotations snapshot names it."),

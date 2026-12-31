@@ -56,6 +56,16 @@ async function main() {
             'a delayed SET keeps the newer body and revision');
         assert.equal((await cache.getEntity(KIND, 'W')).value.canonical_annotation_set_revision, 5);
     }
+    /* The main file changed before the answer came, and both files hold an annotation A. */
+    {
+        const { cache, offline } = setup();
+        const of = asset => ({ ...createdNow(), payload: { annotation_id: 'A', asset_id: asset } });
+        await cache.putEntity(KIND, 'W', { ...snapshot([['A', 1, 'of B']], {}, 5), file_path: '/api/assets/AS-B/content?v=1' });
+        assert.equal(await offline.reconcilePdfAnnotation(ack('A', 2, 'of A'), of('AS-A')), true, 'the operation retires');
+        assert.deepEqual(await held(cache, 'A'), { revision: 1, text: 'of B', absent: null });
+        assert(await offline.reconcilePdfAnnotation(ack('A', 2, 'new in B'), of('AS-B')));
+        assert.deepEqual(await held(cache, 'A'), { revision: 2, text: 'new in B', absent: null });
+    }
     /* DELETE: the snapshot holds A live at revision 3; a revision-2 DELETE is late. */
     {
         const { cache, offline } = setup();

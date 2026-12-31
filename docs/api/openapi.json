@@ -22123,7 +22123,7 @@
             }
           },
           "400": {
-            "description": "A malformed list, annotation or source_sha256 (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "A malformed list, annotation, asset_id or source_sha256 (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -23667,6 +23667,16 @@
             "description": "The set revision the bytes render: they are the viewer's annotated PDF. Left out: the bytes replace the Work's PDF."
           },
           {
+            "name": "asset_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^AS-[0-9A-Za-z-]{1,64}$"
+            },
+            "description": "Required with the set revision: the file the viewer rendered. Two files of one Work can hold the same document."
+          },
+          {
             "name": "source_sha256",
             "in": "query",
             "required": false,
@@ -23757,7 +23767,7 @@
             }
           },
           "400": {
-            "description": "An invalid materialization revision, a materialization revision or a source_sha256 without the other, a keep_page_labels that is not true or false, a replaces that names no version of a PDF or stands beside first or a set revision, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "An invalid materialization revision, a materialization revision without the asset_id and source_sha256 of the document or these without it, a keep_page_labels that is not true or false, a replaces that names no version of a PDF or stands beside first or a set revision, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -25593,6 +25603,12 @@
             "title": "Viewer Annotations",
             "type": "array"
           },
+          "asset_id": {
+            "description": "The file the viewer shows.",
+            "pattern": "^AS-[0-9A-Za-z-]{1,64}$",
+            "title": "Asset Id",
+            "type": "string"
+          },
           "source_sha256": {
             "description": "The document the viewer shows, as the annotations snapshot names it.",
             "pattern": "^[0-9a-f]{64}$",
@@ -25602,6 +25618,7 @@
         },
         "required": [
           "viewer_annotations",
+          "asset_id",
           "source_sha256"
         ],
         "type": "object"
