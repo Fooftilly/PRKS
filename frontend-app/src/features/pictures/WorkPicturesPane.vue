@@ -5,6 +5,7 @@ import { requestFailureText } from '../../api/failure-text'
 import { isAbortError, PrksApiError } from '../../api/http'
 import { arrangePages, atLibrary, keepPage, PagesChanged, pictureCopyUrl, pictureSize, readPages, smallPictureUrl, type LibraryHit, type PageTurn, type PicturePage, type PictureRegion, type PictureTour, type ShownPicture } from '../../api/pictures'
 import { coverChanged } from '../../components/work-card'
+import { managedPdfChanged } from '../work/managed-pdf-changed'
 import { processingErrorMessage } from '../../api/processing-items'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
@@ -343,11 +344,18 @@ function startTour(tour: PictureTour): void {
   // The picture has its new size then.
   void nextTick(() => showStep(tour, 0))
 }
+function goToStep(tour: PictureTour, at: number): void {
+  tours.running.value = { tour: tour.id, at }
+  showStep(tour, at)
+}
 function stepTour(by: number): void {
   const now = tours.now.value
-  if (!now?.tour.steps[now.at + by]) return
-  tours.running.value = { tour: now.tour.id, at: now.at + by }
-  showStep(now.tour, now.at + by)
+  if (now?.tour.steps[now.at + by]) goToStep(now.tour, now.at + by)
+}
+/** The card and the picture never show different steps. */
+function chooseStep(tour: PictureTour, at: number): void {
+  if (tours.now.value) goToStep(tour, at)
+  else showStep(tour, at)
 }
 function endTour(): void {
   const now = tours.running.value
@@ -396,11 +404,6 @@ const said = shallowRef<LiveText | null>(null)
 const canEdit = computed(() => !readOnly.value)
 const locked = computed(() => busy.value || !connected.value)
 
-/** The copy for offline use still has the pages from before the change. */
-function dropOlderCopy(): void {
-  window.prksOfflineMarkEntityChanged?.('work', props.workId, { refill: true })
-}
-
 async function change(run: () => Promise<PicturePage[]>, explain: (error: unknown) => LiveText): Promise<boolean> {
   if (locked.value) return false
   busy.value = true
@@ -413,16 +416,15 @@ async function change(run: () => Promise<PicturePage[]>, explain: (error: unknow
     putPages(props.workId, await run())
     mapPlacesChanged()
     others.forEach(refreshOpenPages)
-    dropOlderCopy()
+    managedPdfChanged(props.workId)
     coverChanged(props.workId)
-    window.prksMarkWorksBrowseChanged?.()
     return true
   } catch (error) {
     if (error instanceof PagesChanged) {
       if (error.now.length) putPages(props.workId, error.now)
       failure.value = () => t('pictures.changed')
     } else if (error instanceof PagesNotRead) {
-      dropOlderCopy()
+      managedPdfChanged(props.workId)
       unread.value = true
       failure.value = () => t('pictures.notRead')
     } else failure.value = explain(error)
@@ -654,7 +656,7 @@ onBeforeUnmount(() => {
         <LibrarySearch v-if="from?.may_search" :work-id="workId" :pages="pages" @show="showHit" />
         <PageRegions ref="regionList" :work-id="workId" :page="page" :regions="regions" :editable="canEdit" :locked="!connected" @show="showRegion" @insert="insert" @again="mark" />
         <PageTranscription ref="transcription" :work-id="workId" :pages="pages" :page="page" :number="at + 1" :editable="canEdit" :shown="panel" :found="found" @open="open" />
-        <PageTours v-if="canEdit || tours.tours.tours.length" ref="list" :tours="tours" :pages="pages" :editable="canEdit" :locked="!connected" :view="viewNow" @start="startTour" @show="showStep" @insert="insertPlace" />
+        <PageTours v-if="canEdit || tours.tours.tours.length" ref="list" :tours="tours" :pages="pages" :editable="canEdit" :locked="!connected" :view="viewNow" @start="startTour" @show="chooseStep" @insert="insertPlace" />
       </div>
     </div>
     <PageStrip v-if="canEdit || pages.length > 1" :class="{ 'work-pictures__strip--panel': panel, 'work-pictures__strip--tour': !!tours.now.value }" :pages="rows" :current="current" :editable="canEdit" :busy="locked" @open="open" @move="move" @add="add" />

@@ -122,6 +122,7 @@ describe('plain text', () => {
 describe('adding', () => {
   it.each([
     ['a.txt', 'plain words', 'text/plain'], ['a.md', '# One', 'text/markdown'], ['A.MARKDOWN', 'x', 'text/markdown'], ['old.txt', WINDOWS_1250, 'text/plain'],
+    ['windows.txt', new Uint8Array([0xff, 0xfe, 0x0c, 0x01, 0x61, 0x00]), 'text/plain'],
   ])('takes %s', async (name, content, type) => {
     const file = new File([content as BlobPart], name)
     const known = await fileKind(file)
