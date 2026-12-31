@@ -309,6 +309,7 @@ const list = ref<InstanceType<typeof PageTours> | null>(null)
 const body = ref<HTMLElement | null>(null)
 /** The panel stood over a part of a narrow pane before the tour began. */
 let hidPanel = false
+let drawnRun: typeof tours.running.value = null
 const viewNow = (): TourView | null => (matrix.value && stage.value
   ? { asset_id: current.value, box: viewBox(matrix.value, { width: stage.value.clientWidth, height: stage.value.clientHeight }) } : null)
 function showStep({ steps }: PictureTour, at: number): void {
@@ -356,7 +357,13 @@ function endHere(): void {
   if (id && panel.value) void list.value?.focusStart(id)
   else stage.value?.focus()
 }
-watch(tours.now, (now) => { if (!now) endTour() })
+watch(tours.now, (now, before) => {
+  if (!now) return endTour()
+  // Another pane or member changed what the card describes.
+  const moves = before?.tour.id !== now.tour.id || drawnRun !== tours.running.value
+  drawnRun = tours.running.value
+  if (!moves && (before!.step.asset_id !== now.step.asset_id || before!.step.box.join() !== now.step.box.join())) showStep(now.tour, now.at)
+})
 function tourKey({ key }: KeyboardEvent): boolean {
   if (!tours.now.value) return false
   if (key === 'Escape') endHere()

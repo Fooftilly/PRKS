@@ -2510,6 +2510,7 @@ export interface MessageParams {
   'pictures.tour.previous': never
   'pictures.tour.rename': { title: string | number }
   'pictures.tour.renameTitle': never
+  'pictures.tour.renamed': { title: string | number }
   'pictures.tour.runs': { title: string | number }
   'pictures.tour.shows': { page: string | number }
   'pictures.tour.showsNow': { page: string | number }
