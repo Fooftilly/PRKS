@@ -181,7 +181,7 @@ export interface ProcessingItemUploaded {
 export async function uploadProcessingItem(
   file: Blob & { name?: string },
   key: string,
-  options: { folderId?: string; signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {},
+  options: { folderId?: string; onProgress?: (sent: number, total: number) => void } = {},
 ): Promise<ProcessingItemUploaded> {
   const typed = file.type === 'application/pdf' || isSoundType(file.type) || isVideoType(file.type) || isPictureType(file.type)
   if (file.size > LARGE_FILE_BYTES && file instanceof File) {
@@ -197,7 +197,6 @@ export async function uploadProcessingItem(
       'PRKS-Filename': encodeURIComponent(file.name || 'upload.pdf'),
       ...(options.folderId ? { 'PRKS-Folder-Id': options.folderId } : {}),
     },
-    signal: options.signal,
     readError: readRefusal,
     onUploadProgress: options.onProgress,
   }))
