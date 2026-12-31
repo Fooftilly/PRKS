@@ -12,6 +12,7 @@ import {
     prksBeginAnnotationMaterializationGate,
     prksBeginMaterializationHandoff,
     prksEndAnnotationMaterializationGate,
+    prksSnapshotDocument,
     prksViewerShowsSnapshotDocument,
     prksWaitOutAnnotationMaterialization,
 } from '/js/pdf-managed-write.js';
@@ -290,7 +291,7 @@ export function createPdfAnnotationCatchUp(deps) {
             if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
             let adoptBlocked = window.prksPdfAnnotationBytesBehind(runtime) || !viewerShowsAnnotationDocument();
             // The document may be replaced while the request waits.
-            const source = adoptBlocked ? '' : runtime.annotationDocument.source_sha256;
+            const shown = adoptBlocked ? null : prksSnapshotDocument(runtime.annotationDocument);
             if (!adoptBlocked &&
                 typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {
                 try {
@@ -326,7 +327,7 @@ export function createPdfAnnotationCatchUp(deps) {
                             {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ viewer_annotations: viewerItems, source_sha256: source }),
+                                body: JSON.stringify({ viewer_annotations: viewerItems, ...shown }),
                                 signal: controller.signal,
                             },
                             { dedupe: false, retry: false, freshForMs: 0, cancellableMutation: true }

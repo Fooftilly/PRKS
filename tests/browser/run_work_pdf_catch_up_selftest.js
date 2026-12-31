@@ -314,7 +314,7 @@ async function theExportHoldsTheAcknowledgedSet() {
     const post = held(() => ok({ file_path: FILE }));
     const world = await openBehind(post.wait);
     const [request] = world.sent('pdf');
-    assert.equal(request.url, `/api/works/${WORK}/pdf?materialized_annotation_set_revision=2&source_sha256=${SOURCE}`);
+    assert.equal(request.url, `/api/works/${WORK}/pdf?materialized_annotation_set_revision=2&asset_id=AS-1&source_sha256=${SOURCE}`);
     assert.equal(world.viewer.enabled, false, 'no edit while the file is written');
     const list = world.runtime.annotationList;
     let gateHeld = null;
@@ -510,7 +510,7 @@ async function aReplacedDocumentOpensBeforeAnyExport() {
     assert.equal(oldViewer.destroyed, true);
     assert.ok(next.options.src.startsWith(NEW_FILE + '?'));
     assert.deepEqual(world.sent('pdf').map((request) => request.url),
-        [`/api/works/${WORK}/pdf?materialized_annotation_set_revision=2&source_sha256=${OTHER_SOURCE}`]);
+        [`/api/works/${WORK}/pdf?materialized_annotation_set_revision=2&asset_id=AS-2&source_sha256=${OTHER_SOURCE}`]);
     assert.equal(next.text('a'), 'first');
     assert.equal(next.enabled, true);
 }
@@ -683,7 +683,7 @@ async function aRenderRefusedForItsDocumentReadsTheSetAgain() {
 
 async function aNewFileOfTheSameDocumentKeepsTheViewer() {
     const world = await open();
-    changeElsewhere(world, [highlight('a', 'theirs')], { materialized: 2, path: NEW_FILE });
+    changeElsewhere(world, [highlight('a', 'theirs')], { materialized: 2, path: FILE + '?v=2' });
     world.notify({});
     await settle();
     assert.equal(world.viewers.length, 1);
@@ -735,6 +735,12 @@ async function markupOfAReplacedDocumentIsNotAdopted() {
     const world = await open({ ...MARKUP_PER_DOCUMENT, server: { path: NEW_FILE, source: OTHER_SOURCE } });
     assert.deepEqual(adoptedIds(world), ['in-new-file']);
     assert.equal(world.viewers.length, 2);
+}
+
+async function markupOfACopyWithTheSameBytesIsNotAdopted() {
+    const world = await open({ ...MARKUP_PER_DOCUMENT, server: { path: NEW_FILE } });
+    assert.deepEqual(adoptedIds(world), ['in-new-file']);
+    assert.deepEqual(world.sent('adopt').map((request) => JSON.parse(request.init.body).asset_id), ['AS-2']);
 }
 
 async function markupInADocumentThatOpensLaterIsAdopted() {
@@ -1024,6 +1030,7 @@ void run('Work PDF catch-up', [
     aCommentStartedLateKeepsTheOldDocument,
     aCachedSetShownLateLeavesTheLockToTheCatchUp,
     markupOfAReplacedDocumentIsNotAdopted,
+    markupOfACopyWithTheSameBytesIsNotAdopted,
     markupInADocumentThatOpensLaterIsAdopted,
     aRefusedAdoptionKeepsMarkupLockedUntilTheNextDocumentOpens,
     aRefusedAdoptionAtTheFirstOpenKeepsMarkupLocked,
