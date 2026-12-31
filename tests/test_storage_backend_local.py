@@ -160,6 +160,10 @@ class TestLocalSpecifics(LocalStorageTestCase):
                 self.assertRaises(StorageFull):
             backend.append_partial(part, 8, b"lost")
         self.assertEqual(backend.partial_size(part), 8)
+        with patch("backend.storage.objects.os.replace", side_effect=OSError(errno.EDQUOT, "full")), \
+                self.assertRaises(StorageFull):
+            backend.append_partial(part, 8, b"lost")
+        self.assertEqual(backend.partial_size(part), 8)
         self.assertEqual(backend.append_partial(part, 8, b"three"), 13)
         self.assertEqual(list(backend.iter_keys(NAMESPACE_ASSET_OBJECTS)), [])
 

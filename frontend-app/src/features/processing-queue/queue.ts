@@ -331,16 +331,16 @@ export class ProcessingQueue {
 
   /**
    * A page read after every pending write has answered, and taken again when
-   * a write starts or ends while it is in flight, so a read never paints over
+   * a write starts or ends, or an upload of a closed page arrives, while it is in flight, so a read never paints over
    * a newer save, import, removal or upload. Null when writes kept overtaking
    * it: what is painted already holds their answers.
    */
   private async freshPage(cursor: string | null): Promise<ProcessingItemPage | null> {
     for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
       await this.settled()
-      const epoch = this.epoch
+      const epoch = this.epoch + arrived.value
       const page = await this.api.list({ cursor })
-      if (epoch === this.epoch) return page
+      if (epoch === this.epoch + arrived.value) return page
     }
     return null
   }
@@ -350,6 +350,7 @@ export class ProcessingQueue {
     if (this.state.loading) return
     if (more && !this.state.nextCursor) return
     this.state.loading = true
+    const before = arrived.value
     try {
       const page = await this.freshPage(more ? this.state.nextCursor : null)
       if (!page) return
@@ -379,6 +380,8 @@ export class ProcessingQueue {
       this.state.loadError = errorText(error, LOAD_FAILURE)
     } finally {
       this.state.loading = false
+      // A next page does not list what arrived.
+      if (more && before !== arrived.value) void this.load()
     }
   }
 
