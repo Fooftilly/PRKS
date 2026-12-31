@@ -136,7 +136,7 @@ class WithoutRecordingsTests(RestoreTestCase):
         self.restore(small.path)
         self.assertEqual(self.restore(empty.path).objects_held, 0)
 
-    def test_a_recording_that_a_failed_restore_stored_is_held_when_it_is_replaced(self) -> None:
+    def test_a_recording_that_a_failed_restore_stored_is_there_and_is_held_when_it_is_replaced(self) -> None:
         full, small = self.backup(), self.backup(without_recordings=True)
         work_commands.delete(self.db, self.ctx, self.talk)
         empty = self.backup()
@@ -147,7 +147,7 @@ class WithoutRecordingsTests(RestoreTestCase):
 
         with self.assertRaises(restore.RestoreFailed):
             self.restore(full.path, hooks={restore.HOOK_COMMITTING: fail})
-        self.assertEqual((self.recorded(), self.stored_size(self.key)), ([self.key.name], len(SOUND)))
+        self.assertEqual((self.recorded(), self.stored_size(self.key), self.left_out_of(self.talk)), ([], len(SOUND), False))
         self.assertEqual(self.restore(empty.path).objects_held, 1)
         self.assertEqual(self.sql("SELECT name, hold FROM prks.object_cleanup_claims"), [{"name": self.key.name, "hold": True}])
 
