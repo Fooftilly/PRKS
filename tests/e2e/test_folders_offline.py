@@ -9,8 +9,6 @@ import os
 import unittest
 from urllib.parse import quote, urlparse
 
-from playwright.sync_api import expect
-
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import (
     FOLDER_CHILD_TITLE,
@@ -744,6 +742,8 @@ class FoldersOfflineTests(unittest.TestCase):
         self.assertEqual(cached['value']['folder_id'], ids['folder_child'])
 
     def test_work_creation_invalidates_folders_with_no_folder_chosen(self):
+        from playwright.sync_api import expect
+
         server, page, context, _c = self.start()
         ids = server.ids
         self.cache(page, ids, all_domains=True)

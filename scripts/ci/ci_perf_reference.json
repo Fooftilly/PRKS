@@ -1,5 +1,13 @@
 {
  "accepted": "2026-12-31",
+ "cohorts": {
+  "deployment-validation.yml": "2026-12-27T00:00:00Z",
+  "e2e-classic-distribution-gate.yml": "2026-12-27T00:00:00Z",
+  "e2e-gate.yml": "2026-12-27T00:00:00Z",
+  "sonarcloud.yml": "2026-12-27T00:00:00Z",
+  "static-analysis.yml": "2026-12-27T00:00:00Z",
+  "test-gate.yml": "2026-12-27T00:00:00Z"
+ },
  "configuration": "master full-gate runs that passed (workflow_dispatch by master-ci.yml); GitHub-hosted ubuntu runners as each workflow names them",
  "metrics": {
   "deployment-validation.yml:control": {

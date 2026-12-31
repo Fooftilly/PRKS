@@ -4,8 +4,6 @@ import os
 import unittest
 from urllib.parse import urlparse
 
-from playwright.sync_api import expect
-
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import (
     PLAYLIST_A_DESCRIPTION,
@@ -149,6 +147,8 @@ class PlaylistsOfflineTests(unittest.TestCase):
     def create_video_work_through_the_modal(self, page, title, playlist_title=None):
         """Drives the real New File modal, so the create handler's own hooks are
         what is under test -- not a helper called by the test itself."""
+        from playwright.sync_api import expect
+
         describe_videos(page, title, PLAYLIST_CHANNEL)
         page.locator('#prks-ribbon-new-file').click()
         page.wait_for_selector('#work-modal:not(.hidden):not([inert])')
