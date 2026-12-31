@@ -42,6 +42,7 @@ _MAX_COPY_SIDE: Final = 65_500
 #: These formats describe the file once. In the others each frame can have a place of its own.
 _ONE_DESCRIPTION: Final = ("GIF", "PNG", "WEBP", "AVIF")
 _MAX_FRAMES_CHECKED: Final = 2000
+_MAX_CHUNKS_CHECKED: Final = 1_000_000
 
 #: Whether any picture of the original holds the place where it was taken. ``unknown``: PRKS could not check all of them.
 PlaceState = Literal["none", "held", "unknown"]
@@ -146,13 +147,12 @@ def small(tiles: BinaryIO, turn: int) -> bytes:
     return tiles.read(index.small[place])
 
 
-def copy_without_place(tiles: BinaryIO) -> Optional[bytes]:
-    """The shown picture as a JPEG that says nothing about where it was taken; None when the original does not either, or is too long for a JPEG."""
+def seek_copy(tiles: BinaryIO) -> int:
+    """Stand before the shown picture as a JPEG that says nothing about where it was taken, and answer its length.
+    0 when the original does not say it either, or is too long for a JPEG."""
     index = read_index(tiles)
-    if not index.copy:
-        return None
     tiles.seek(sum(map(sum, index.levels)) + sum(index.small))
-    return tiles.read(index.copy)
+    return index.copy
 
 
 def build_bounded(picture_path: str, target: str) -> str:
@@ -216,6 +216,29 @@ def _holds_place(picture: Picture) -> bool:
             or b"GPSLatitude" in (xmp.encode() if isinstance(xmp, str) else xmp))
 
 
+def _describes_after_first_frame(path: str) -> bool:
+    """Whether the PNG at ``path`` can hold a place behind the first frame of its animation, where Pillow does not read it."""
+    shown = framed = False
+    with open(path, "rb") as file:
+        file.seek(8)
+        for _ in range(_MAX_CHUNKS_CHECKED):
+            head = file.read(8)
+            if len(head) < 8 or head[4:] == b"IEND":
+                return False
+            length, kind = int.from_bytes(head[:4], "big"), head[4:]
+            if framed and kind == b"eXIf":
+                return True
+            if framed and kind in (b"iTXt", b"tEXt", b"zTXt"):
+                keyword = file.read(min(length, 80))
+                if keyword.startswith((b"XML:com.adobe.xmp\0", b"Raw profile type ")):
+                    return True
+                length -= len(keyword)
+            shown = shown or kind == b"IDAT"
+            framed = framed or (shown and kind == b"fcTL")
+            file.seek(length + 4, os.SEEK_CUR)
+    return True
+
+
 def _place(picture: Picture, path: str, frames: int) -> PlaceState:
     """Whether any frame of the file at ``path``, whose loaded one is ``picture``, holds a place."""
     from PIL import Image
@@ -223,8 +246,10 @@ def _place(picture: Picture, path: str, frames: int) -> PlaceState:
     try:
         if _holds_place(picture):
             return "held"
-        if frames == 1 or picture.format in _ONE_DESCRIPTION:
+        if frames == 1:
             return "none"
+        if picture.format in _ONE_DESCRIPTION:
+            return "unknown" if picture.format == "PNG" and _describes_after_first_frame(path) else "none"
         # The shown picture stays at its own frame.
         with Image.open(path, formats=_FORMATS) as again:
             for frame in range(min(frames, _MAX_FRAMES_CHECKED)):

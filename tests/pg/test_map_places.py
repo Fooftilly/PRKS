@@ -43,7 +43,7 @@ class MapPlaceTests(RegionsTestCase):
         return self.one(pages, region)
 
     def one(self, pages: list[dict[str, Any]], region: str) -> dict[str, Any]:
-        return next(one for page in pages for one in page["regions"] if one["id"] == region)
+        return next(one for page in pages for one in page["regions"] or () if one["id"] == region)
 
     def link(self, asset: str, region: str, kind: str, target: str, method: str = "PUT"):
         return self.call(method, f"/api/assets/{asset}/regions/{region}/links/{kind}/{target}",

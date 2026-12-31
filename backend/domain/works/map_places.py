@@ -225,7 +225,7 @@ def _changed(scope: LibraryScope, own: Any, regions: list[Any]) -> list[dict[str
     if regions:
         scope.execute(_CHANGED_SQL, {"asset_ids": sorted({row["asset_id"] for row in regions})})
         revisions.touch_works(scope, sorted({row["work_id"] for row in regions}))
-    return pages_of(scope, own["manifestation_id"])
+    return pages_of(scope, own["manifestation_id"], [own["asset_id"]])
 
 
 def _give(scope: LibraryScope, regions: list[Any], more: Optional[_Target] = None, *, limited: bool = True) -> bool:
