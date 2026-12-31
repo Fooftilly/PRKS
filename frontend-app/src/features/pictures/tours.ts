@@ -38,8 +38,9 @@ export function useTours(workId: string, tours: PictureTours) {
   const edit = reactive({
     kind: '' as '' | 'tour' | 'step', tour: '', title: '', note: '', wasTitle: '', wasNote: '',
     view: null as TourView | null, wasView: null as TourView | null,
-    /** The step as it was when the form opened, or null for a new one; and what was sent: the server may have it. */
-    step: null as TourStep | null, sent: [] as TourStep[], at: -1,
+    /** The step as it was when the form opened, or null for a new one; and what was sent: the server may have it.
+     *  `others` counts the equal steps from before, which are not the one of the form. */
+    step: null as TourStep | null, sent: [] as { step: TourStep; others: number }[], at: -1,
     /** The names of the tour that the user knows of: the first one, those sent, and those that a message told. */
     names: [] as string[],
   })
@@ -135,10 +136,14 @@ export function useTours(workId: string, tours: PictureTours) {
   }
   /** Where the step of the form stands now: another pane or member can have moved it. */
   function placeOfStep(steps: readonly TourStep[]): number {
-    const known = [...edit.sent, ...(edit.step ? [edit.step] : [])]
+    const known = [...edit.sent, ...(edit.step ? [{ step: edit.step, others: 0 }] : [])]
     const there = steps[edit.at]
-    if (there && known.some((one) => same(one, there))) return edit.at
-    return known.map((one) => steps.findIndex((step) => same(one, step))).find((at) => at >= 0) ?? -1
+    if (there && known.some(({ step }) => same(step, there))) return edit.at
+    for (const { step, others } of known) {
+      const equal = steps.flatMap((one, at) => (same(step, one) ? [at] : []))
+      if (equal.length > others) return equal.at(-1)!
+    }
+    return -1
   }
   /** The step whose place the form takes in the list, or -1 for a new one. */
   const formAt = computed(() => (edit.kind === 'step' ? placeOfStep(find(edit.tour)?.steps ?? []) : -1))
@@ -152,7 +157,7 @@ export function useTours(workId: string, tours: PictureTours) {
       return false
     }
     const step = { asset_id: edit.view.asset_id, box: edit.view.box.map(kept) as TourStep['box'], title: edit.title.trim().replace(/\s+/g, ' '), note: edit.note.trim() }
-    edit.sent.unshift(step)
+    edit.sent.unshift({ step, others: tour.steps.filter((one, place) => place !== at && same(one, step)).length })
     return put(tour, { steps: at < 0 ? [...tour.steps, step] : tour.steps.map((one, place) => (place === at ? step : one)) })
   }
   async function submit(): Promise<boolean> {

@@ -49,6 +49,12 @@ describe('Markdown', () => {
     expect(book.contents.map(({ id }) => id)).toEqual(['start', 'the-end', 'the-end-1'])
   })
 
+  it('gives no two headings one name, also when a heading is called like a made name', async () => {
+    const names = async (text: string) => (await shown(text)).book.contents.map(({ id }) => id)
+    expect(await names('# Part\n\n# Part\n\n# Part-1\n\n# Part\n')).toEqual(['part', 'part-1', 'part-1-1', 'part-2'])
+    expect(await names('# Part-1\n\n# Part\n\n# Part\n')).toEqual(['part-1', 'part', 'part-2'])
+  })
+
   it('gives each heading its own name, also beside HTML and over two lines', async () => {
     const { book, section } = await shown('<h1>Logo</h1>\n\nFirst line\nsecond line\n---\n\n# End\n\n<h1>Seal</h1>\n\n# *Late* end\n')
     expect(book.contents.map(({ label, level, id }) => [label.replace(/\s+/g, ' '), level, id])).toEqual([
