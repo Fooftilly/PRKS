@@ -74,8 +74,6 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     try {
       answered = await run()
       putPages(workId, answered)
-      mapPlacesChanged()
-      for (const other of new Set([...before, ...onOtherMaps(id)])) refreshOpenPages(other)
       window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
       return true
     } catch (error) {
@@ -93,6 +91,9 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
       } else problem.value = requestFailureText(error, failed)
       return false
     } finally {
+      // Without an answer the change can be kept too.
+      mapPlacesChanged()
+      for (const other of new Set([...before, ...onOtherMaps(id)])) refreshOpenPages(other)
       busy.value = false
     }
   }

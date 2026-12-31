@@ -159,7 +159,7 @@
             const annotationId = op.payload && op.payload.annotation_id;
             if (!annotationId) return;
             /* Highest sequence wins when SENT + successor share a scope. */
-            next.set(scopeKey(op.entity_id, annotationId), {
+            next.set(scopeKey(op.entity_id, annotationId) + ':' + (op.payload.asset_id || ''), {
                 work_id: op.entity_id,
                 annotation_id: annotationId,
                 asset_id: op.payload.asset_id || '',
@@ -268,6 +268,11 @@
 
     function otherFile(named, shown) {
         return !!named && !!shown && named !== shown;
+    }
+
+    /** Whether the operation is for another file of the Work than the one that the reader shows. */
+    function ofOtherFile(op, runtime) {
+        return !!(op && op.payload) && otherFile(op.payload.asset_id, pdfAssetOf(runtime));
     }
 
     async function hasCachedManagedPdf(filePath) {
@@ -842,11 +847,8 @@
             return [];
         }
         const touched = [];
-        const ofOtherFile = function (runtime) {
-            return !!(op && op.payload) && otherFile(op.payload.asset_id, pdfAssetOf(runtime));
-        };
         readerRuntimes.forEach(function (runtime) {
-            if (runtime.workId === String(data.work_id) && !ofOtherFile(runtime) && patchRuntimeAcknowledged(runtime, data, op)) touched.push(runtime);
+            if (runtime.workId === String(data.work_id) && !ofOtherFile(op, runtime) && patchRuntimeAcknowledged(runtime, data, op)) touched.push(runtime);
         });
         function visit(ctx) {
             const runtime = ctx && typeof ctx.getResource === 'function'
@@ -854,7 +856,7 @@
                 : null;
             if (!runtime || runtime._destroyed) return;
             if (String(runtime.workId) !== String(data.work_id)) return;
-            if (ofOtherFile(runtime)) return;
+            if (ofOtherFile(op, runtime)) return;
             if (!patchRuntimeAcknowledged(runtime, data, op)) return;
             touched.push(runtime);
             if (typeof root.prksReconcileViewerAnnotations === 'function' && runtime.viewer) {
@@ -1004,6 +1006,7 @@
         prksRoundTripPdfAnnotation: roundTripAnnotation,
         prksEffectiveWorkAnnotations: effectiveWorkAnnotations,
         prksPdfAssetOf: pdfAssetOf,
+        prksAnnotationOfOtherFile: ofOtherFile,
         prksAcknowledgedPdfAnnotationBase: acknowledgedBase,
         prksPdfAnnotationBaseForWrite: baseForWrite,
         prksPdfAnnotationBaseUnavailable: pdfAnnotationBaseUnavailable,
