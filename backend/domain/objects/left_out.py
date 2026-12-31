@@ -1,7 +1,7 @@
 """The files that a Library names and its data root does not hold, because a backup left them out (#2364; §11.4).
 
 A row says that the object is not in the store: a restore writes the rows
-anew, and the entry point that stores such an object deletes its row.
+anew, and the code that stores such an object deletes its row.
 """
 
 from __future__ import annotations
