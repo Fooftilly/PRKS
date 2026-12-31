@@ -12,6 +12,7 @@ import socket
 import ssl
 import threading
 import time
+from typing import Optional
 
 
 def client_tls_context(cafile: str | None = None) -> ssl.SSLContext:

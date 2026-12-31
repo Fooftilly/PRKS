@@ -246,24 +246,26 @@ def decode_and_transcode(
         return None
 
 
-def fetch_and_prepare(url: str, max_edge: int = PRKS_PORTRAIT_MAX_EDGE) -> PortraitImage | None:
+def fetch_and_prepare(url: str, max_edge: int = PRKS_PORTRAIT_MAX_EDGE,
+                      limit: outbound.Limit | None = None) -> PortraitImage | None:
     """Validate, fetch, and transcode a remote image. Never returns raw bytes.
 
     Portraits keep the default edge; saved remote images
-    (``backend.domain.objects.remote_images``) pass their own.
+    (``backend.domain.objects.remote_images``) pass their own. ``limit`` is
+    that of the site, when it has one.
     """
     with perf_span("portrait_fetch"):
-        return _fetch_and_prepare_inner(url, max_edge)
+        return _fetch_and_prepare_inner(url, max_edge, IMAGES if limit is None else IMAGES.within(limit))
 
 
-def _fetch_and_prepare_inner(url: str, max_edge: int) -> PortraitImage | None:
+def _fetch_and_prepare_inner(url: str, max_edge: int, service: outbound.Service) -> PortraitImage | None:
     try:
         normalized = normalize_person_image_url(url)
     except PersonImageUrlError:
         return None
     if not normalized:
         return None
-    fetched = _fetch_remote_response(normalized)
+    fetched = _fetch_remote_response(normalized, service)
     if fetched is None:
         return None
     raw, content_type = fetched
@@ -511,6 +513,7 @@ def _http_exchange(
     port: int,
     target: str,
     deadline: float,
+    service: outbound.Service,
 ) -> tuple[bytes, str | None] | None:
     left = remaining(deadline)
     if left is None:
@@ -535,7 +538,7 @@ def _http_exchange(
         resp = conn.getresponse()
         status = int(resp.status)
         if status != 200:
-            return None
+            raise outbound.refused(service, status, resp.msg.get("Retry-After"))
         framing = _parse_response_framing(resp.msg)
         if framing is None:
             return None
@@ -562,6 +565,7 @@ def _fetch_via_record(
     port: int,
     target: str,
     deadline: float,
+    service: outbound.Service,
 ) -> tuple[str, tuple[bytes, str | None] | None]:
     """Return ('connect_fail'|'done', payload). 'done' means HTTP ran; do not retry IPs."""
     fam, typ, proto, _canon, sockaddr = record
@@ -589,7 +593,7 @@ def _fetch_via_record(
             return "connect_fail", None
         sock = wrapped
         result = _http_exchange(
-            sock, host_header, constructor_host, port, target, deadline
+            sock, host_header, constructor_host, port, target, deadline, service
         )
         return "done", result
     finally:
@@ -597,15 +601,15 @@ def _fetch_via_record(
         close_socket(sock)
 
 
-def _fetch_remote_response(url: str) -> tuple[bytes, str | None] | None:
+def _fetch_remote_response(url: str, service: outbound.Service = IMAGES) -> tuple[bytes, str | None] | None:
     try:
-        with IMAGES.slot() as deadline:
-            return _fetch_pinned(url, deadline)
+        with service.slot() as deadline:
+            return _fetch_pinned(url, deadline, service)
     except outbound.Busy:
         return None
 
 
-def _fetch_pinned(url: str, deadline: float) -> tuple[bytes, str | None] | None:
+def _fetch_pinned(url: str, deadline: float, service: outbound.Service) -> tuple[bytes, str | None] | None:
     try:
         parsed = urlsplit(url)
     except ValueError:
@@ -635,7 +639,7 @@ def _fetch_pinned(url: str, deadline: float) -> tuple[bytes, str | None] | None:
         if remaining(deadline) is None:
             return None
         outcome, payload = _fetch_via_record(
-            rec, tls_host, host_header, tls_host, port, target, deadline
+            rec, tls_host, host_header, tls_host, port, target, deadline, service
         )
         if outcome == "connect_fail":
             continue

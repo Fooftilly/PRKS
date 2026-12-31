@@ -57,6 +57,12 @@ export function usePdfFile(workId: () => string, root: Ref<HTMLElement | null>, 
     const before = present()
     working.value = name
     failure.value = NO_TEXT
+    // A Work made a moment ago is on this device only until PRKS has stored it.
+    if (await window.prksWaitForWorkOnServer?.(id) === false) {
+      working.value = ''
+      failure.value = () => t('work.pdfFile.notStoredYet')
+      return false
+    }
     try {
       await make()
     } catch (error) {
