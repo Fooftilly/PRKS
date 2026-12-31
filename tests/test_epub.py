@@ -73,6 +73,8 @@ class EpubTests(unittest.TestCase):
             "cut": whole[:len(whole) // 2],
             "no archive": b"PK\x03\x04" + b"\0" * 200,
             "entities": book(files={"OEBPS/package.opf": bomb}),
+            "declarations": book(files={"OEBPS/package.opf": '<!DOCTYPE package [<!ATTLIST package a CDATA "b">]><package/>'}),
+            "a hidden declaration": book(files={"OEBPS/package.opf": '<!DOCTYPE package SYSTEM ">" [<!ENTITY a "b">]><package/>'}),
             "no package": book(files={"META-INF/container.xml": "<container/>"}),
             "not xml": book(files={"OEBPS/package.opf": "<package"}),
         }.items():
