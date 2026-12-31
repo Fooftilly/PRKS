@@ -11,8 +11,11 @@ import { newDomId } from '../../components/dom-id'
 import { t, type LiveText } from '../../i18n'
 import { triedManifests } from './tried-manifests'
 
-const props = defineProps<{ workId: string }>()
-const emit = defineEmits<{ added: [] }>()
+const props = defineProps<{
+  workId: string
+  /** No event: an event of a form that was closed during the request reaches nobody. */
+  added: (workId: string) => void
+}>()
 
 const fieldId = newDomId()
 const field = ref<HTMLInputElement | null>(null)
@@ -30,12 +33,13 @@ async function add(): Promise<void> {
   if (busy.value) return
   const url = address.value.trim()
   if (!url) return field.value?.focus()
+  const { workId, added } = props
   busy.value = true
   problem.value = null
   try {
-    await addLibraryPages(props.workId, url)
-    triedManifests.delete(props.workId)
-    emit('added')
+    await addLibraryPages(workId, url)
+    triedManifests.delete(workId)
+    added(workId)
   } catch (error) {
     const code = error instanceof PrksApiError ? error.code ?? '' : ''
     problem.value = PROBLEMS[code] ?? (code.startsWith('IIIF_') ? () => t('pictures.library.noManifest') : requestFailureText(error, () => t('work.pdfFile.noAnswer')))
