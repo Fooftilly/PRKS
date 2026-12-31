@@ -573,6 +573,10 @@ describe('the transcription', () => {
     const word = await open(pages, { found: ['art'] })
     expect([now(word), word.findAll('mark').map((one) => one.text())]).toEqual(['B', ['artist']])
     expect(now(await open(pages, { found: ['first list', 'list'] }))).toBe('B')
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'The first listing', 1], ['B', 'The first list', 1]) : null)
+    expect(now(await open(pages, { found: ['first list', 'list'] }))).toBe('B')
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'A list, the first', 1], ['B', 'The first listing', 1]) : null)
+    expect(now(await open(pages, { found: ['first list', 'list'] }))).toBe('B')
   })
 
   it('reads a text that another pane saved before it is changed', async () => {

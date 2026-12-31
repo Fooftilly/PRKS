@@ -51,18 +51,21 @@ const keysOf = (text: string) => text.split(/[^\p{L}\p{N}\p{M}]+/u).map(nameFilt
 
 /**
  * Which of the `pages` the search found, by the first of `wanted` that one holds: its words one after the
- * other, then anywhere. As for the server, a word is found by its start.
+ * other, then with the last one as the start of a word, then anywhere. A phrase in quotes ends with a whole
+ * word for the server; every other word is found by its start.
  */
 export function foundOn(pages: readonly string[], wanted: readonly string[]): { readonly at: number; readonly text: string } | null {
   const keys = pages.map(keysOf)
   for (const text of wanted) {
     const words = keysOf(text)
     if (!words.length) continue
-    const together = (page: string[]) => page.some((_, from) => words.every((word, nth) =>
-      page[from + nth] !== undefined && (nth < words.length - 1 ? keyIs : keyStarts)(page[from + nth]!, word)))
+    const together = (last: typeof keyIs) => (page: string[]) => page.some((_, from) => words.every((word, nth) =>
+      page[from + nth] !== undefined && (nth < words.length - 1 ? keyIs : last)(page[from + nth]!, word)))
     const apart = (page: string[]) => words.every((word) => page.some((key) => keyStarts(key, word)))
-    const at = keys.some(together) ? keys.findIndex(together) : keys.findIndex(apart)
-    if (at >= 0) return { at, text }
+    for (const holds of [together(keyIs), together(keyStarts), apart]) {
+      const at = keys.findIndex(holds)
+      if (at >= 0) return { at, text }
+    }
   }
   return null
 }
