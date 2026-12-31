@@ -63,7 +63,7 @@ export function decoded(bytes: Uint8Array): string {
 
 async function xml(zip: Zip, name: string): Promise<Document> {
   const text = decoded(await zip.bytes(name, MOST_XML))
-  if (/<!\s*ENTITY/i.test(text)) throw new BookProblem('damaged')
+  if (/<!\s*(?:ENTITY|DOCTYPE[^>[]*\[)/i.test(text)) throw new BookProblem('damaged')
   const read = new DOMParser().parseFromString(text, 'application/xml')
   if (read.querySelector('parsererror')) throw new BookProblem('damaged')
   return read
