@@ -452,7 +452,9 @@ class AppShellAndNavigationTests(_BrowserE2E):
             page.evaluate("hash => void prksNavigate(hash)", route)
             page.wait_for_function("hash => location.hash === hash", arg=route)
             for label in labels:
-                buttons = page.get_by_role("button", name=label, exact=True).filter(visible=True)
+                # The Definition of a Concept is edited in its page.
+                buttons = page.get_by_role("button", name=label, exact=True).filter(visible=True).and_(
+                    page.locator(":not(#prks-concept-edit-def)"))
                 buttons.first.wait_for()
                 for index in range(buttons.count()):
                     with self.subTest(route=route, label=label, index=index):
