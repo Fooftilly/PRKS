@@ -118,6 +118,11 @@ class FieldRefused(ValueError):
         self.code = code
 
 
+def lock_work(scope: LibraryScope, work_id: str) -> bool:
+    """Lock the Work row, as every Works command does first; False when there is no such Work."""
+    return scope.execute(_LOCK_WORK_SQL, {"work_id": work_id}).fetchone() is not None
+
+
 def target(scope: LibraryScope, work_id: str, *, for_update: bool) -> Optional[dict[str, Any]]:
     """The Work with its primary Manifestation and Asset; locked when writing.
 
@@ -125,7 +130,7 @@ def target(scope: LibraryScope, work_id: str, *, for_update: bool) -> Optional[d
     the ones the previous lock holder committed.
     """
     params = {"work_id": work_id}
-    if for_update and scope.execute(_LOCK_WORK_SQL, params).fetchone() is None:
+    if for_update and not lock_work(scope, work_id):
         return None
     row = scope.execute(_TARGET_SQL, params).fetchone()
     return None if row is None else dict(row)
