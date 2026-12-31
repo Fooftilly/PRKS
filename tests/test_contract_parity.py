@@ -501,10 +501,12 @@ def js_bibtex_field_ids(source: str) -> tuple[str, ...]:
 def js_number(source: str, name: str) -> int:
     """``const NAME = N`` or a product of whole numbers such as ``8 * 1024 * 1024``."""
     match = _require_exactly_one_span(
-        source, r"\bconst\s+" + re.escape(name) + r"\s*=([^;\n]*)", f"number {name}",
+        source, r"\bconst\s+" + re.escape(name) + r"\s*=([^;\n]*)(;|\s*\S?)", f"number {name}",
     )
     factors = [factor.strip() for factor in match.group(1).split("*")]
-    if not all(re.fullmatch(r"\d+(?:_\d+)*", factor) for factor in factors):
+    # Without a semicolon, an operator on the next line continues the expression.
+    ended = re.fullmatch(r";|\s*[\w@}]?", match.group(2))
+    if not ended or not all(re.fullmatch(r"\d+(?:_\d+)*", factor) for factor in factors):
         raise AssertionError(f"unsupported syntax in JavaScript number {name}: expected a product of whole numbers")
     return math.prod(int(factor) for factor in factors)
 
@@ -550,6 +552,7 @@ class ContractParityTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(js_number(text, "MAX"), expected)
         for text in ("const MAX = 8 * KIB;", "const MAX = 8 + 1;", "const MAX = 1.5;", "const MAX = 8 *\n 1024;",
+                     "const MAX = 25\n + 15;", "const MAX = 8\n\n  // KiB\n  * 1024;",
                      "const MAX = 1, B = 2;", "const MAX = '15';", "const MAX = ;"):
             with self.subTest(text=text), self.assertRaisesRegex(AssertionError, "unsupported syntax"):
                 js_number(text, "MAX")
