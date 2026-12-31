@@ -53,6 +53,21 @@ function rulesOf(rules: CSSRuleList): string {
   return text
 }
 
+/** Whether a rule of the book can hide an element of the section. A later rule can still show it. */
+export function mayHide(styles: readonly string[], source: Document): boolean {
+  const hides = (rules: CSSRuleList): boolean => [...rules].some((rule) => {
+    if (rule instanceof CSSMediaRule) return hides(rule.cssRules)
+    if (!(rule instanceof CSSStyleRule) || rule.style.getPropertyValue('display').trim() !== 'none') return false
+    try {
+      return !!source.querySelector(rule.selectorText)
+    } catch {
+      return true
+    }
+  })
+  return [...source.querySelectorAll('[style]')].some((one) => /display\s*:\s*none/i.test(one.getAttribute('style')!))
+    || styles.some((text) => hides(sheet(text).cssRules))
+}
+
 function sheet(text: string): CSSStyleSheet {
   const made = new CSSStyleSheet()
   made.replaceSync(text)
