@@ -661,7 +661,8 @@ class LocalFilesystemStorage:
                     _remove_quietly(path)
                 raise
             end = offset + len(data)
-            os.replace(path, self._partial_path(directory, partial, end))
+            with _room():
+                os.replace(path, self._partial_path(directory, partial, end))
         if not fsync_directory(directory):
             LOGGER.warning("storage_dir_sync_failed op=append_partial")
         return end
@@ -686,7 +687,8 @@ class LocalFilesystemStorage:
                         digest.update(chunk)
                     if handle.tell() != size:
                         raise ObjectIntegrityError("the partial write lost bytes")
-                self._publish_exclusive(path, final)
+                with _room():
+                    self._publish_exclusive(path, final)
             finally:
                 _remove_quietly(path)
         if not fsync_directory(directory):
