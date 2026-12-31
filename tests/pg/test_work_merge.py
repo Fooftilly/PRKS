@@ -396,22 +396,28 @@ class MergeWritesTests(WorkMergeTestCase):
         self.assertEqual(require(work_commands.detail(self.db, self.ctx, first, follow=True))["id"], third)
 
     def test_another_librarys_work_is_never_merged(self) -> None:
-        def summary(work: str) -> str:
-            return self.sql("SELECT my_summary FROM prks.works WHERE id = %s", (work,))[0]["my_summary"]
+        def stored(work: str) -> dict[str, Any]:
+            return self.sql("SELECT my_summary, copy_kind, copy_place, borrowed_until FROM prks.works WHERE id = %s", (work,))[0]
 
+        my_copy = {"copy_kind": "paper", "copy_place": "My shelf", "borrowed_until": "2027-01-20"}
+        their_copy = {"copy_kind": "paper", "copy_place": "Their shelf", "borrowed_until": "2027-02-03"}
         mine = self.summarized("Mine", "My words")
+        work_commands.update_metadata(self.db, self.ctx, mine, my_copy)
         other = self.other_actor()
         with self.acting(other.context):
             theirs = self.summarized("Theirs", "Their words")
+            work_commands.update_metadata(self.db, other.context, theirs, their_copy)
         for source, target in ((mine, theirs), (theirs, mine)):
             with self.subTest(source=source):
                 with self.assertRaises(merge.MergeRefused) as caught:
                     self.preview(source, target)
                 self.assertEqual((caught.exception.status, caught.exception.result["work_id"]), (404, theirs))
                 with self.assertRaises(merge.MergeRefused) as caught:
-                    work_commands.merge_works(self.db, self.ctx, source, target, "0" * 64, {}, test_key("POST /api/works/{work_id}/merge"))
+                    work_commands.merge_works(self.db, self.ctx, source, target, "0" * 64, {"paper": "source"},
+                                              test_key("POST /api/works/{work_id}/merge"))
                 self.assertEqual(caught.exception.status, 404)
-        self.assertEqual((summary(mine), summary(theirs)), ("My words", "Their words"))
+        self.assertEqual((stored(mine), stored(theirs)),
+                         ({"my_summary": "My words", **my_copy}, {"my_summary": "Their words", **their_copy}))
 
 
 class ReadsFollowTests(WorkMergeTestCase):

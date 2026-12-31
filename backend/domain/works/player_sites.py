@@ -36,7 +36,7 @@ from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.works.video_details import VideoDetails, from_oembed
-from backend.domain.works.video_sites import SITES
+from backend.domain.works.video_sites import is_player_host, PLAYER_PROVIDERS
 from backend.runtime import outbound, security_events
 from backend.runtime.security_events import Event, Outcome
 from backend.runtime.socket_deadline import certificate_refused
@@ -258,7 +258,7 @@ def learn(url: str, *, own_network: bool, origin: str) -> Learned:
     except ValueError:
         raise SiteRefused("PLAYER_SITE_ADDRESS") from None
     host = outbound.site_host(address)
-    if any(host in site.hosts for site in SITES.values()):
+    if is_player_host(host):
         raise SiteRefused("PLAYER_SITE_KNOWN")
     private = host if own_network else ""
     page = _visit(address, private, _HTML)
@@ -364,7 +364,7 @@ DELETE FROM prks.player_sites_off WHERE library_id = %(library_id)s AND provider
 def listed(db: Database, ctx: RequestContext) -> dict[str, object]:
     def read(scope: LibraryScope) -> dict[str, object]:
         off = [str(row["provider"]) for row in scope.execute(_OFF_SQL).fetchall()]
-        return {"off": [provider for provider in off if provider in SITES], "added": [{
+        return {"off": [provider for provider in off if provider in PLAYER_PROVIDERS], "added": [{
             "id": str(row["id"]), "host": str(row["page_host"]),
             "player_host": str(urlsplit(str(row["player_form"])).hostname),
             "page_forms": list(_page_forms(str(row["page_form"]), str(row["player_form"]))),
@@ -401,7 +401,7 @@ def added(db: Database, ctx: RequestContext, site: Learned) -> str:
 def switched(db: Database, ctx: RequestContext, site_id: str, enabled: bool) -> bool:
     """Switch a known or an added site on or off; False for no such site."""
     def switch(scope: LibraryScope) -> bool:
-        if site_id in SITES:
+        if site_id in PLAYER_PROVIDERS:
             scope.execute(_SWITCH_ON_SQL if enabled else _SWITCH_OFF_SQL, {"provider": site_id})
             return True
         return bool(_SITE_ID_RE.fullmatch(site_id)) \

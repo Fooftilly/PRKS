@@ -73,7 +73,7 @@
     "alias": "{{name}} (also {{alias}})",
     "abstract": "In the abstract",
     "summary": "In My summary",
-    "notes": "In the Research Notes",
+    "notes": "In the file notes",
     "pdf": "In the text of the PDF"
   },
   "unsavable": "This search combination cannot be saved as a view.",
@@ -91,7 +91,7 @@
       "year": "Year",
       "journal": "Journal",
       "tag": "Tag",
-      "notes": "Research Notes",
+      "notes": "File notes",
       "pdf": "Text of the PDF",
       "status": "Status",
       "type": "Document type"
@@ -101,7 +101,7 @@
       "year": "Year or span, for example !y 1970-1980",
       "journal": "Journal or book title, for example !j mind",
       "tag": "Tag, for example !t qualia",
-      "notes": "Only the Research Notes",
+      "notes": "Only the file notes",
       "pdf": "Only the text of PDFs",
       "status": "Progress, for example !s planned",
       "type": "Document type, for example !type book"

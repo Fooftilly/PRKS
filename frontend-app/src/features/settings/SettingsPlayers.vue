@@ -7,7 +7,7 @@ import type { PlayerSiteCheck } from '../../api/generated/openapi'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
-import { VIDEO_PROVIDERS, videoPlayerHost, videoSiteName } from '../../domain/video-sites'
+import { VIDEO_PROVIDERS, videoKeepsDocType, videoPlayerHost, videoSiteName } from '../../domain/video-sites'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { playerSites, readChangedPlayerSites, readPlayerSites, takePlayerSites } from '../player-sites/sites'
 import { allowEveryPlayer, everyPlayerAllowed } from '../work/allowed-players'
@@ -34,7 +34,7 @@ const rows = computed<Row[]>(() => {
       const host = videoPlayerHost(id)
       return {
         id, name: videoSiteName(id), on: !sites.off.includes(id), added: false,
-        detail: id === 'archive' ? t('settings.players.alsoSound', { host }) : host,
+        detail: videoKeepsDocType(id) ? t('settings.players.alsoSound', { host }) : host,
       }
     }),
     ...sites.added.map((site) => ({

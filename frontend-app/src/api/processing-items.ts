@@ -5,6 +5,7 @@
  * parsers still check response shape. This module does not own caching or
  * write sequencing: the queue page does.
  */
+import type { SavedFrom } from './sources'
 import { PrksApiError, prksApiRequest, serverExplanation } from './http'
 import type { components } from './generated/openapi'
 
@@ -198,11 +199,11 @@ function uploadedAnswer(payload: Record<string, unknown> | null): ProcessingItem
   return { item: requireItem(payload.item), created: payload.created, duplicates: parseDuplicates(payload.duplicates) }
 }
 
-/** The server downloads a PDF of the Internet Archive into the queue. `key` is as for an upload. */
-export async function takeArchivePdf(pdf: { identifier: string; name: string }, key: string): Promise<ProcessingItemUploaded> {
-  return uploadedAnswer(record(await prksApiRequest(`${PROCESSING_ITEMS_PATH}/from-archive`, {
+/** The server downloads a PDF of an outside source into the queue. `key` is as for an upload. */
+export async function takeSourcePdf(pdf: { source: string; id: string; name: string }, key: string): Promise<ProcessingItemUploaded> {
+  return uploadedAnswer(record(await prksApiRequest(`${PROCESSING_ITEMS_PATH}/from-source`, {
     method: 'POST',
-    body: JSON.stringify({ identifier: pdf.identifier, file: pdf.name }),
+    body: JSON.stringify({ source: pdf.source, id: pdf.id, file: pdf.name }),
     headers: { 'Idempotency-Key': key },
     readError: readRefusal,
   })))
@@ -268,6 +269,14 @@ export async function deleteProcessingItem(id: string, revision?: number): Promi
   return requireItem(await prksApiRequest(itemPath(id), { method: 'DELETE', query, readError: readRefusal }))
 }
 
+/** The revision of an uploaded item that nobody has edited. */
+export const UNTOUCHED = 0
+
+/** Take an uploaded item that nothing needs out of the queue, unless somebody edited it there. */
+export async function dropUntouchedItem(id: string): Promise<void> {
+  await deleteProcessingItem(id, UNTOUCHED).catch(() => undefined)
+}
+
 export interface ProcessingItemImported {
   itemId: string
   workId: string
@@ -291,12 +300,14 @@ export interface ProcessingImportChoice {
   personIds: readonly string[]
   tagIds: readonly string[]
   newPeople: readonly ProcessingNewPerson[]
+  /** The outside source a person took the PDF from. */
+  savedFrom?: SavedFrom | null
 }
 
 export async function importProcessingItem(id: string, chosen?: ProcessingImportChoice | { revision: number }): Promise<ProcessingItemImported> {
   const body = JSON.stringify(chosen && 'targetFolderId' in chosen
     ? { revision: chosen.revision, target_folder_id: chosen.targetFolderId, person_ids: chosen.personIds, tag_ids: chosen.tagIds,
-      new_people: chosen.newPeople }
+      new_people: chosen.newPeople, ...(chosen.savedFrom ? { saved_from: chosen.savedFrom } : {}) }
     : { revision: chosen?.revision })
   const payload = record(await prksApiRequest(itemPath(id, '/import'), { method: 'POST', body, readError: readRefusal }))
   if (!payload || !text(payload.item_id) || !text(payload.work_id) || !text(payload.title) || typeof payload.created !== 'boolean') {

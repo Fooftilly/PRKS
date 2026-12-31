@@ -105,6 +105,13 @@ class AlikeWorkTests(AlikeTestCase):
         found = self.find(item_id=self.item(data), title=_TITLE, year="1995")
         self.assertEqual(found, [(holder, "file"), (others[0], "same"), (others[1], "same")])
 
+    def test_the_same_bytes_from_the_same_address_are_the_same_file(self) -> None:
+        data, page = pdf(2), "https://archive.org/details/harbour"
+        holder = works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "a.pdf",
+                                                  lambda handle: handle.write(data), title="Scan 0001", source_url=page)
+        self.assertEqual(self.find(video_url=page), [(holder, "same")])
+        self.assertEqual(self.find(item_id=self.item(data), video_url=page), [(holder, "file")])
+
     def test_another_address_of_the_same_video_is_found_in_this_library_only(self) -> None:
         def video(ctx: Any, url: str) -> str:
             return works_fixtures.add_work(self.db, ctx, self.storage, "Clocks", source_kind="video", source_url=url)

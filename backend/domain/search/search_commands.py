@@ -84,33 +84,53 @@ def keyword_rows(scope: LibraryScope, search_term: str, filters: Filters = Filte
     return summaries(scope, ids)
 
 
-def any_rows(scope: LibraryScope, term: str) -> List[dict]:
+def _any_ids(scope: LibraryScope, term: str) -> tuple[List[str], set[str], dict[str, str]]:
     """One term, OR-ed across the keyword search and the author, publisher and place filters.
 
     Keyword hits come first in their order, then the Works only a filter
     match adds, most recently updated first. A phrase in quotation marks is
-    a rule for the text as a whole, so those filters add nothing.
+    a rule for the text as a whole, so those filters add nothing. The second
+    answer names the Works that only their publisher adds, the third the place
+    of those that only their place adds.
     """
     from backend.domain.search import queries
 
     t = (term or "").strip()
     if not t:
-        return []
+        return [], set(), {}
     ids = queries.keyword_work_ids(scope, t)
     if queries.parse_query(t).phrases:
-        return summaries(scope, ids)
+        return ids, set(), {}
     seen = set(ids)
     by_author = set(queries.author_work_ids(scope, t)) - seen
     by_publisher = set(queries.publisher_work_ids(scope, t)) - by_author - seen
     places = queries.on_paper(scope, t)
     by_place = set(places) - by_author - by_publisher - seen
-    rows = summaries(scope, ids + queries.by_recency(scope, sorted(by_author | by_publisher | by_place)))
+    return (ids + queries.by_recency(scope, sorted(by_author | by_publisher | by_place)), by_publisher,
+            {work: places[work] for work in by_place})
+
+
+def any_rows(scope: LibraryScope, term: str) -> List[dict]:
+    """The Works that :func:`_any_ids` finds."""
+    ids, by_publisher, by_place = _any_ids(scope, term)
+    rows = summaries(scope, ids)
     for row in rows:
         if row["id"] in by_publisher:
             row["matches"] = [{"field": "publisher", "text": row["publisher"], "alias": None}]
         elif row["id"] in by_place:
-            row["matches"] = [{"field": "copy_place", "text": places[row["id"]], "alias": None}]
+            row["matches"] = [{"field": "copy_place", "text": by_place[row["id"]], "alias": None}]
     return rows
+
+
+def files_with(scope: LibraryScope, term: str) -> Optional[int]:
+    """How many Works a search of all fields and the PDF text finds; ``None`` for a term the search refuses."""
+    from backend.domain.search import queries, text
+
+    try:
+        queries.split_query(term)
+    except queries.QueryRefused:
+        return None
+    return len({*_any_ids(scope, term)[0], *map(str, text.pdf_text_work_ids(scope, term, PDF_TEXT_LIMIT))})
 
 
 def tagged_rows(scope: LibraryScope, tag_name: str) -> List[dict]:

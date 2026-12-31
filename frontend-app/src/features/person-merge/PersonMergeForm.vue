@@ -211,6 +211,8 @@ async function onMerge(): Promise<void> {
   const finished = async (merged: { person_id: string, target_person_id: string }, ours: boolean): Promise<void> => {
     await (ours ? runtime().prksOfflineCommitMerge?.(attempt) : runtime().prksOfflineSettleMergedPerson?.(merged))
       ?.catch(() => false)
+    // A pin of the source names the target now.
+    void window.prksPins?.refresh()
     if (merged.person_id !== from.id || merged.target_person_id !== plan.target.id) return
     // Closing runs `closed()`, which starts a new opening: read it first.
     const current = mine === opening

@@ -8,6 +8,7 @@ import { t } from '../../i18n'
 import { readOnly } from '../library-role/role'
 import I18nText from '../../i18n/I18nText'
 import { computed } from 'vue'
+import PinButton from '../pins/PinButton.vue'
 import PrksDocType from '../../components/PrksDocType.vue'
 import PrksStatusBadge from '../../components/PrksStatusBadge.vue'
 import WorkPeopleList from './WorkPeopleList.vue'
@@ -17,7 +18,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import WorkTagList from './WorkTagList.vue'
 import WorkCitation from '../citations/WorkCitation.vue'
 import { paperSearchHref } from './paper-copy'
-import { workPanelBibFields, type WorkPanelReadModel } from './panel-read'
+import { savedFromLine, workPanelBibFields, type WorkPanelReadModel } from './panel-read'
 
 const props = defineProps<{
   model: WorkPanelReadModel
@@ -38,6 +39,8 @@ const props = defineProps<{
     passages: boolean
   }
 }>()
+
+const savedFrom = computed(() => props.model.editor.savedFrom && savedFromLine(props.model.editor.savedFrom))
 
 /* What the formatted citation is built from; a change re-reads it. */
 const citationRevision = computed(() => {
@@ -94,7 +97,10 @@ function publisherHref(value: string): string {
   </Teleport>
 
   <Teleport v-if="slots.identity" to="[data-prks-role='work-panel-identity']">
-    <p class="card-title">{{ model.display.title }}</p>
+    <div class="prks-pin-title">
+      <p class="card-title">{{ model.display.title }}</p>
+      <PinButton type="work" :id="model.workId" :title="model.display.title" />
+    </div>
     <div class="card-heading-row card-heading-row--wrap">
       <span class="meta-row">{{ t('work.panel.status') }}</span>
       <PrksStatusBadge v-if="readOnly" :status="model.display.status" />
@@ -141,6 +147,11 @@ function publisherHref(value: string): string {
       <strong>{{ t('work.panel.sourceUrlLabel') }}</strong>{{ ' ' }}
       <a v-if="model.display.sourceUrlHref" :href="model.display.sourceUrlHref" target="_blank" rel="noopener noreferrer">{{ model.display.sourceUrl }}</a>
       <template v-else>{{ model.display.sourceUrl }}</template>
+    </p>
+    <p v-if="savedFrom" class="meta-row" data-prks-saved-from>
+      <strong>{{ t('work.panel.savedFrom') }}</strong>{{ ' ' }}
+      <a v-if="savedFrom.href" :href="savedFrom.href" target="_blank" rel="noopener noreferrer">{{ savedFrom.text }}</a>
+      <template v-else>{{ savedFrom.text }}</template>
     </p>
     <p v-if="model.display.abstract" class="meta-row"><strong>{{ t('work.panel.abstract') }}</strong> {{ model.display.abstract }}</p>
     <p

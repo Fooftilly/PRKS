@@ -276,10 +276,11 @@ class PdfPageLabelTests(unittest.TestCase):
                 # A reader opens in preview mode, whose toolbar has other controls.
                 viewer.get_by_role("button", name="More tools").wait_for()
                 self.assertEqual((above.inner_text(), inside.is_visible()), (WORK_B_TITLE, False))
-                self.assertEqual(viewer.locator(".prks-pdf-toolbar").evaluate(
-                    "bar => new Set([...bar.querySelectorAll('button, input')].filter(el => el.offsetParent)"
-                    ".map(el => el.getBoundingClientRect().top)).size"
-                ), 1)
+                controls = viewer.locator(".prks-pdf-toolbar").evaluate(
+                    "bar => [...bar.querySelectorAll('button, input')].filter(el => el.offsetParent)"
+                    ".map(el => [el.getAttribute('aria-label'), el.getBoundingClientRect().top])"
+                )
+                self.assertEqual(len({top for _label, top in controls}), 1, controls)
 
         zoom = viewer.locator(".prks-pdf-toolbar__zoom")
         percent = "() => parseInt(document.querySelector('%s .prks-pdf-toolbar__zoom-pct').textContent, 10)" % _VIEWER
@@ -295,7 +296,8 @@ class PdfPageLabelTests(unittest.TestCase):
         viewer.get_by_role("button", name="More tools").click()
         self.assertEqual(
             viewer.locator(".prks-pdf-toolbar__menu button").all_inner_texts(),
-            ["Previous page", "Next page", "Pointer", "Pan", "Highlight", "Underline", "Undo", "Redo", "Download PDF"],
+            ["Previous page", "Next page", "Pointer", "Pan", "Highlight", "Underline", "Undo", "Redo", "Download PDF",
+             "Select by sentence"],
         )
         previous = viewer.get_by_role("button", name="Previous page")
         self.assertTrue(previous.is_disabled())

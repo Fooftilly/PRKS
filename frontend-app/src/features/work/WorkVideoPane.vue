@@ -6,7 +6,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
-import { sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
+import { saySiteHasNoStart, sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { listening, youtubePlayer, type VideoPlayer } from '../places/video-player'
 import { readPlayerSites, usePlayerSites } from '../player-sites/sites'
@@ -19,9 +19,12 @@ import {
   VIDEO_IFRAME_TITLE,
   type WorkVideoSource,
 } from './video-embed'
+import SaveCopy from './pdf-file/SaveCopy.vue'
 
 const props = defineProps<{
   source: WorkVideoSource | null
+  workId?: string
+  docType?: string
   /** Where a followed link starts the video. */
   place?: SourcePlace | null
 }>()
@@ -31,8 +34,10 @@ const presentation = computed(() =>
   resolveWorkVideoEmbed(props.source ?? { provider: '', providerId: '', sourceUrl: '' }, sites.value),
 )
 const player = computed(() => (presentation.value.state === 'embed' ? presentation.value.player : null))
-/** The Internet Archive has books and sound too, and its player lists the recordings under it. */
-const archived = computed(() => player.value?.site === 'archive')
+/** A source with books and sound: a person opens an item, and its player lists the parts under it. */
+const opens = computed(() => !!player.value?.opens)
+/** The page of what can be saved as a PDF: not a video or a recording. */
+const copyOf = computed(() => (player.value && opens.value && props.workId && props.docType !== 'online' ? player.value.page : ''))
 const linkHref = computed(() => (presentation.value.state === 'link' ? presentation.value.href : ''))
 const site = computed(() => player.value?.name ?? '')
 const host = computed(() => player.value?.host ?? '')
@@ -42,6 +47,8 @@ const key = computed(() => player.value?.key ?? '')
 const askedFor = ref('')
 const autoplayFor = ref('')
 const start = ref<number>()
+/** A followed link loads the frame again: a new `#t=` in the address of a Vimeo player does not move it. */
+const turn = ref(0)
 const allowed = computed(() => !!player.value && playerAllowed(player.value.site))
 // Without the list of the Library's sites, a site that is switched off must not load.
 const playerSrc = computed(() => {
@@ -102,8 +109,13 @@ function checkLength(length: number): void {
 }
 /** A link to a time is a Play for that video. */
 function playAt(place: TimePlace): void {
+  if (player.value && place.from && !player.value.takesStart) {
+    saySiteHasNoStart(place, site.value)
+    if (frame.value) return
+  }
   asked = place
   start.value = place.from
+  turn.value += 1
   play()
 }
 watch(frame, (element) => {
@@ -119,6 +131,7 @@ onMounted(() => {
   if (!pane.value) return
   shownVideo(pane.value, {
     time: () => live?.time() ?? null,
+    silentSite: () => (player.value?.site === 'youtube' ? '' : site.value),
     show(place) {
       if (!live) return playAt(place)
       asked = place
@@ -137,9 +150,10 @@ onBeforeUnmount(() => { live?.stop() })
       <PrksButton @click="retry">{{ t('work.surface.videoRetry') }}</PrksButton>
     </PrksPictureState>
     <template v-else>
-      <div class="prks-work-video-frame" :class="{ 'prks-work-video-frame--fill': archived }">
+      <div class="prks-work-video-frame" :class="{ 'prks-work-video-frame--fill': opens }">
         <iframe
           v-if="playerSrc"
+          :key="turn"
           ref="frame"
           :src="playerSrc"
           :allow="VIDEO_IFRAME_ALLOW"
@@ -151,15 +165,16 @@ onBeforeUnmount(() => { live?.stop() })
           <img v-if="picture && picture !== brokenPicture" :src="picture" alt="" @error="brokenPicture = picture">
           <button type="button" class="work-video-poster__play" data-prks-video-play :aria-describedby="noticeId" @click="play">
             <span class="work-video-poster__symbol" aria-hidden="true"><PrksIcon name="play" /></span>
-            {{ t(archived ? 'work.surface.openFrom' : 'work.surface.playFrom', { host }) }}
+            {{ t(opens ? 'work.surface.openFrom' : 'work.surface.playFrom', { host }) }}
           </button>
-          <p :id="noticeId" class="work-video-poster__notice">{{ t(archived ? 'work.surface.openNotice' : 'work.surface.playNotice', { site }) }}</p>
+          <p :id="noticeId" class="work-video-poster__notice">{{ t(opens ? 'work.surface.openNotice' : 'work.surface.playNotice', { site }) }}</p>
         </div>
       </div>
       <label v-if="!everyPlayerAllowed()" class="work-video-always">
         <input type="checkbox" :checked="allowed" @change="setAlways">
-        {{ t(archived ? 'work.surface.alwaysOpen' : 'work.surface.alwaysPlay', { site }) }}
+        {{ t(opens ? 'work.surface.alwaysOpen' : 'work.surface.alwaysPlay', { site }) }}
       </label>
+      <SaveCopy v-if="copyOf" :key="copyOf" :work-id="workId!" :address="copyOf" drop />
     </template>
   </div>
   <div v-else class="work-pdf-pane work-pdf-pane--empty">

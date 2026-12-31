@@ -17,6 +17,7 @@ from collections.abc import Callable, Collection, Iterable
 from typing import Any, LiteralString
 
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.notes.rules import EXCERPT_CHARS
 from backend.domain.research.research_markup import (
     RecordLink,
     ResearchMarkup,
@@ -136,7 +137,7 @@ Spans = Callable[[ResearchMarkup], list[tuple[int, int]]]
 
 
 def _mentions(scope: LibraryScope, links: Collection[str], spans: Spans) -> list[dict[str, Any]]:
-    """``{note_id, title, occurrences}`` of each Note that names one of ``links``, the one changed last first."""
+    """``{note_id, title, excerpt, occurrences}`` of each Note that names one of ``links``, the one changed last first."""
     if not links:
         return []
     found = []
@@ -147,7 +148,8 @@ def _mentions(scope: LibraryScope, links: Collection[str], spans: Spans) -> list
             snippet, snippet_start = note_snippet(body, start, end)
             occurrences.append({"start": start, "end": end, "snippet": snippet, "snippet_start": snippet_start})
         if occurrences:
-            found.append({"note_id": str(note["id"]), "title": str(note["title"]), "occurrences": occurrences})
+            found.append({"note_id": str(note["id"]), "title": str(note["title"]), "excerpt": body[:EXCERPT_CHARS],
+                          "occurrences": occurrences})
     return found
 
 

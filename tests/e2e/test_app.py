@@ -417,7 +417,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
             prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.options.extraKeys
         ).filter((key) => !key.includes('+') && !['Enter', 'Tab', 'Shift-Tab', 'Esc'].includes(key))""")
         page.evaluate("() => openModal('shortcuts-modal')")
-        group = page.locator("#shortcuts-modal section", has=page.get_by_role("heading", name="In Research Notes"))
+        group = page.locator("#shortcuts-modal section", has=page.get_by_role("heading", name="In notes"))
         group.wait_for()
         listed = group.locator(".shortcuts__combo").evaluate_all(
             "combos => combos.map((combo) => [...combo.children].map((key) => key.textContent).join('-'))"
@@ -453,7 +453,9 @@ class AppShellAndNavigationTests(_BrowserE2E):
             page.evaluate("hash => void prksNavigate(hash)", route)
             page.wait_for_function("hash => location.hash === hash", arg=route)
             for label in labels:
-                buttons = page.get_by_role("button", name=label, exact=True).filter(visible=True)
+                # The Definition of a Concept is edited in its page.
+                buttons = page.get_by_role("button", name=label, exact=True).filter(visible=True).and_(
+                    page.locator(":not(#prks-concept-edit-def)"))
                 buttons.first.wait_for()
                 for index in range(buttons.count()):
                     with self.subTest(route=route, label=label, index=index):
@@ -554,7 +556,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
                 };
             }"""
         )
-        self.assertEqual(grid["rows"], 15)
+        self.assertEqual(grid["rows"], 16)
         for part in ("icons", "labels", "heights", "chevrons"):
             self.assertEqual(len(grid[part]), 1, grid)
         self.assertLessEqual(grid["overflow"], 0, grid)
@@ -577,7 +579,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.locator(".prks-quick-nav--compact").wait_for()
         self.assertEqual(page.evaluate(surface, ".prks-quick-nav"), sidebar)
         for size, names in (
-            ({"width": 820, "height": 1180}, ["Recent", "Files for Processing", "Projects", "Graph", "Folders", "People", "Tags", "Saved Views"]),
+            ({"width": 820, "height": 1180}, ["Recent", "Files for Processing", "Projects", "Graph", "Folders", "Notes", "People", "Tags", "Saved Views"]),
             ({"width": 390, "height": 844}, ["Library", "Projects"]),
         ):
             page.set_viewport_size(size)
@@ -4495,7 +4497,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
         _server, page, _collector = self._start_app()
         _open_work_from_home(page, WORK_A_TITLE)
         page.locator("#panel-content .card-title", has_text=WORK_A_TITLE).wait_for()
-        self.assertFalse(page.locator("#right-panel .tabs").is_visible())
+        self.assertEqual(page.locator("#right-panel .tabs button:visible").all_inner_texts(), ["Details", "Highlights"])
         self.assertEqual(page.locator(".right-panel-work-actions").count(), 0)
         self.assertGreaterEqual(page.locator("#panel-content", has_text="Status").count(), 1)
         self.assertGreaterEqual(page.locator("#panel-content", has_text="Document type").count(), 1)
@@ -5107,7 +5109,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertFalse(page.locator(".work-notes-more-tools").is_visible())
 
         more.focus()
-        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '720px'; }")
+        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '800px'; }")
         page.wait_for_selector(".editor-toolbar > .heading")
         self.assertTrue(more.is_hidden())
         # The tools stay one Tab stop, and focus does not fall to the page.
@@ -6091,9 +6093,9 @@ class ResearchGraphContextTests(_BrowserE2E):
             """(eid) => { window.selectGraphEdge(eid); }""",
             arg=hover["labeled"][0]["id"],
         )
-        page.locator("#prks-graph-inspector-title", has_text="Mentioned in research notes").wait_for()
+        page.locator("#prks-graph-inspector-title", has_text="Mentioned in notes").wait_for()
         inspector = page.locator("#prks-graph-inspector").inner_text()
-        self.assertIn("Mentioned in research notes", inspector)
+        self.assertIn("Mentioned in notes", inspector)
         self.assertIn(WORK_A_TITLE, inspector)
         self.assertTrue("Culture" in inspector or "Philosophy" in inspector)
         page.evaluate("() => window.clearGraphSelection()")
@@ -6899,7 +6901,7 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
             "Search keys / aliases",
             "Parent concepts",
             "Subconcepts",
-            "Mentioned in research notes",
+            "Mentioned in notes",
         ):
             page.locator(".research-entity__section h2", has_text=heading).wait_for()
         self.assertIn("Adorno and Horkheimer coinage.", page.locator(".research-entity").inner_text())
@@ -11843,10 +11845,10 @@ class WorkspaceTabsTests(_BrowserE2E):
         page.evaluate("id => window.prksNavigate('#/concepts/' + id, { target: 'tile' })", arg=concept_id)
         page.wait_for_function("() => window.prksWorkspaceSnapshot().mode === 'tiled'")
         page.locator(".prks-tile--secondary #prks-concept-edit-def").click()
-        page.locator("#prks-modal-confirm .prks-modal-prompt__input").fill("OWNER-SAFE-DEFINITION")
+        page.locator(".prks-tile--secondary [data-prks-role='research-text-form'] textarea").fill("OWNER-SAFE-DEFINITION")
         page.route("**/api/concepts/**", hold_concept_base)
         try:
-            page.locator("#prks-modal-confirm-ok").click()
+            page.locator("[data-prks-role='research-text-save']").click()
             deadline = time.time() + 8
             while time.time() < deadline and not held:
                 page.wait_for_timeout(50)
@@ -19524,9 +19526,10 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.wait_for_selector("#prks-create-menu:not([hidden])")
         labels = [t.strip() for t in page.locator("#prks-create-menu [role='menuitem']").all_text_contents()]
         self.assertEqual(labels, [
-            "New File", "Book on paper", "New Folder", "New Playlist", "New Person", "New Group", "New Project", "New Concept",
+            "New File", "Book on paper", "New Note", "New Folder", "New Playlist", "New Person", "New Group", "New Project", "New Concept",
             "New Position", "New Argument", "Import PDFs or citations",
         ])
+        page.keyboard.press("ArrowDown")
         page.keyboard.press("ArrowDown")
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
@@ -20774,16 +20777,14 @@ class WorkCreateWorkflowTests(_BrowserE2E):
     def test_the_first_step_works_with_the_keyboard(self):
         """#2365: the files, then the field, then a file without a source."""
         server, page, _collector = self._start_app()
+        # `expect_file_chooser` alone does not wait until the browser reports choosers, so a fast one is lost.
+        page.on("filechooser", lambda _chooser: None)
         describe_videos(page, "Stub Lecture", "Stub Channel")
         self._open_new_file_ready(page)
         focused = "() => document.activeElement.id"
         self.assertEqual(page.evaluate(focused), "upload-drop-zone")
-        page.evaluate("""() => document.getElementById('work-file').addEventListener('click', event => {
-            event.preventDefault();
-            window.askedForFiles = true;
-        })""")
-        page.keyboard.press("Enter")
-        page.wait_for_function("() => window.askedForFiles === true")
+        with page.expect_file_chooser():
+            page.keyboard.press("Enter")
         page.keyboard.press("Tab")
         self.assertEqual(page.evaluate(focused), "work-source-address")
         page.keyboard.type("not a source")

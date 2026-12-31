@@ -2,6 +2,7 @@
 import { t } from '../../i18n'
 import type { SourcePlace } from '../places/place'
 import PrksDocType from '../../components/PrksDocType.vue'
+import PinButton from '../pins/PinButton.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
 import { computed, ref, shallowRef, watch } from 'vue'
@@ -51,7 +52,10 @@ function showProblem(event: Event): void {
   <div ref="root" class="work-detail">
     <div v-if="showHeader" class="prks-page-header page-header page-header--work">
       <div class="card-heading-row card-heading-row--wrap">
-        <h1 class="page-header--work-title">{{ title }}</h1>
+        <div class="prks-pin-title">
+          <h1 class="page-header--work-title">{{ title }}</h1>
+          <PinButton type="work" :id="workId" :title="title" />
+        </div>
         <PrksDocType data-prks-role="work-header-doc-type" :type="docType" />
         <a v-if="original" class="work-video-original" :href="original.href" target="_blank" rel="noopener noreferrer">{{ t('work.surface.openOnSite', { site: original.name }) }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
       </div>
@@ -67,7 +71,7 @@ function showProblem(event: Event): void {
             <WorkPdfProblem v-if="problem" :key="problem.kind" :work-id="workId" :problem="problem" />
             <div data-prks-role="pdf-annotation-popup-host"></div>
           </div>
-          <WorkVideoPane v-else-if="kind === 'video' || added" :source="added ? { provider: '', providerId: '', sourceUrl: webPage } : video" :place="place" />
+          <WorkVideoPane v-else-if="kind === 'video' || added" :work-id="workId" :doc-type="docType" :source="added ? { provider: '', providerId: '', sourceUrl: webPage } : video" :place="place" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
             <WorkPdfEmpty :work-id="workId" :paper="paper" :web-page="webPage" />
           </div>

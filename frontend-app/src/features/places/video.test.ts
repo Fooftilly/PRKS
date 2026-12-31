@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { takePlayerSites } from '../player-sites/sites'
+import { nextTick } from 'vue'
 import { allowPlayer } from '../work/allowed-players'
 import WorkVideoPane from '../work/WorkVideoPane.vue'
 import { expectPlaceInFile, followPlaceLink, movePlaceToMergedFile, openPlaces, takePageOnOpen, takePlaceOnOpen } from './open'
@@ -77,6 +78,56 @@ describe('the time of a video', () => {
     pane.unmount()
     vi.advanceTimersByTime(60_000)
     expect(sent).toHaveBeenCalledTimes(41)
+  })
+})
+
+describe('a video of another site', () => {
+  const show = (provider: 'vimeo' | 'dailymotion' | 'ted', id: string) => {
+    allowPlayer(provider, true)
+    const pane = mount(WorkVideoPane, {
+      props: { source: { provider, providerId: id, sourceUrl: '' } },
+      attachTo: document.body.appendChild(document.createElement('div')),
+    })
+    allowPlayer(provider, false)
+    owners.push(owner('tab-1', 'W-1', pane.element.parentElement!))
+    return pane
+  }
+  const follow = async (time: string) => {
+    expect(followPlaceLink(link('#/works/W-1', time), 'tab-1')).toBe('shown')
+    await nextTick()
+  }
+
+  it('says that its player tells no time', () => {
+    show('vimeo', '12')
+    expect(openPlaces('tab-1')).toMatchObject([
+      { place: null, label: 'Vimeo does not tell PRKS its time. You can type the link yourself.' },
+    ])
+  })
+
+  it.each([
+    ['vimeo', '12', 'https://player.vimeo.com/video/12?autoplay=1#t=30s'],
+    ['dailymotion', 'x1', 'https://geo.dailymotion.com/player.html?video=x1&startTime=30'],
+  ] as const)('loads the player of %s again for each followed link', async (provider, id, src) => {
+    const pane = show(provider, id)
+    const frames = new Set([pane.get('iframe').element])
+    await follow('t=600')
+    frames.add(pane.get('iframe').element)
+    await follow('t=30')
+    frames.add(pane.get('iframe').element)
+    expect(pane.get('iframe').attributes('src')).toBe(src)
+    await follow('t=30')
+    frames.add(pane.get('iframe').element)
+    expect(frames.size).toBe(4)
+    expect(alert).not.toHaveBeenCalled()
+  })
+
+  it('names the time for TED, whose player takes none, and leaves the video alone', async () => {
+    const pane = show('ted', 'clocks')
+    const frame = pane.get('iframe').element
+    await follow('t=754')
+    expect(pane.get('iframe').element).toBe(frame)
+    expect(alert).toHaveBeenCalledExactlyOnceWith(
+      'The player of TED starts each video from the beginning. Go to 12:34 in the player.', 'PRKS cannot go to 12:34')
   })
 })
 

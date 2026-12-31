@@ -106,6 +106,7 @@ class LearnTests(unittest.TestCase):
         for url in ("", "http://media.example.org/v/1", "https://10.0.0.1/v/1", "javascript:alert(1)"):
             self.refused(nothing, url, "PLAYER_SITE_ADDRESS")
         self.refused(nothing, "https://vimeo.com/12", "PLAYER_SITE_KNOWN")
+        self.refused(nothing, "https://archive.org/details/harbour", "PLAYER_SITE_KNOWN")
         self.refused(nothing, "https://media.example.org/v/1", "PLAYER_SITE_UNREACHABLE")
         self.assertEqual([url for url, _own in nothing.asked], ["https://media.example.org/v/1"])
 

@@ -63,6 +63,7 @@ _VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 _HIGHLIGHT: dict[str, Any] = {
     "type": 9, "pageIndex": 0, "color": "#FFCD45", "opacity": 0.5,
     "rect": {"origin": {"x": 72, "y": 700}, "size": {"width": 160, "height": 14}},
+    "segmentRects": [{"origin": {"x": 72, "y": 700}, "size": {"width": 160, "height": 14}}],
 }
 
 
@@ -313,6 +314,7 @@ _ROLE = {"person_id": "@person", "role_type": "Author"}
 _LINK_ROLE = _link("POST", "/api/roles", {**_ROLE, "work_id": "@work"})
 _LINK_TAG = _link("POST", "/api/works/@work/tags", {"tag_id": "@tag"})
 _SOURCE = {"work_id": "@work", "manifestation_id": "@work.version", "pages": ""}
+_QUOTING_SOURCE = {"work_id": "@passage.work", "pages": "1", "passage_id": "@passage"}
 _PASSAGE = {"page_index_start": 0, "page_index_end": 0, "quote": "Xlib quote", "capture_method": "pdf_text",
             "geometry": [{"page_index": 0, "rects": [[10, 10, 90, 20]]}]}
 _POSITION_TARGET = {"type": "position", "id": "@position", "verdict_id": "supports"}
@@ -332,7 +334,8 @@ def _state(collection: str, param: str, kind: str, *suffixes: str) -> dict[str, 
 CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     **_work_routes("", "/metadata-state", "/source-state", "/notes-state", "/people-state", "/folder-state",
                    "/note-mentions", "/playlist-state", "/annotations-state", "/annotations-snapshot", "/pdf-materialization"),
-    "GET /api/annotations/{annotation_id}": Case(path={"annotation_id": "@pdfwork.annotation"}),
+    "GET /api/annotations/{annotation_id}": Case(path={"annotation_id": "@pdfwork.annotation"},
+                                                      query={"work_id": "@pdfwork"}, shows="@pdfwork"),
     "GET /api/works/{work_id}/annotations": Case(path={"work_id": "@pdfwork"}, shows="@pdfwork.annotation"),
     # A Folder holding another Work credited to the same Person.
     "GET /api/works/{work_id}/related_folders": Case(path={"work_id": "@work"}, shows="@folder", setup=_steps(
@@ -371,6 +374,12 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         path={"asset_id": "@pdfwork.asset"}, body={"user_id": "@account", "page": 1, "age_ms": 0}),
     "PUT /api/activity": Case(body={"user_id": "@account", "opened": [
         {"type": "work", "id": "@work", "age_ms": 0}, {"type": "project", "id": "@project", "age_ms": 0}]}, shows="@work.name"),
+    # A key counts once, so the control after a crossed change does not list its record.
+    "PUT /api/pins": Case(body={"user_id": "@account", "changes": [
+        {"key": "@work.name", "type": "work", "id": "@work", "pinned": True}, {"key": "@project.name", "type": "project", "id": "@project", "pinned": True},
+        {"key": "@person.name", "type": "person", "id": "@person", "pinned": True}, {"key": "@playlist.name", "type": "playlist", "id": "@playlist", "pinned": True},
+        {"key": "@view.name", "type": "saved_view", "id": "@view", "pinned": True},
+        {"key": "@folder.name", "type": "folder", "id": "@folder", "pinned": True, "before": {"type": "folder", "id": "@folder2"}}]}),
     "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
     # tests/pg/test_works_alike.py has the item whose bytes another Library's Work holds.
     "POST /api/works/alike": Case(body={"processing_item_id": "@item"}),
@@ -444,16 +453,18 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "GET /api/arguments/{argument_id}/usage": Case(path={"argument_id": "@argument"}),
     "PATCH /api/arguments/{argument_id}": Case(path={"argument_id": "@argument"}, body={"main_text": "Edited"}),
     "DELETE /api/arguments/{argument_id}": Case(path={"argument_id": "@argument"}),
-    "PUT /api/arguments/{argument_id}/sources": Case(path={"argument_id": "@argument"},
-                                                     body={"sources": [_SOURCE]}),
     **_state("positions", "position_id", "position", "", "/sync-state"),
     "PATCH /api/positions/{position_id}": Case(path={"position_id": "@position"}, body={"description": "Edited"}),
     "DELETE /api/positions/{position_id}": Case(path={"position_id": "@position"}),
     **_state("notes", "note_id", "note", "", "/note-mentions"),
     **_state("saved-views", "view_id", "view", ""),
+    "PATCH /api/note-templates/{template_id}": Case(path={"template_id": "@template"},
+                                                    body={"base_revision": 0, "name": "Edited", "body": "Edited"}),
+    "DELETE /api/note-templates/{template_id}": Case(path={"template_id": "@template"}),
     "PATCH /api/saved-views/{view_id}": Case(path={"view_id": "@view"}, body={"base_revision": 0, "name": "Edited"}),
     "DELETE /api/saved-views/{view_id}": Case(path={"view_id": "@view"}),
     "GET /api/works": Case(query={"projection": "browse", "ids": "@work"}, shows="@work"),
+    "GET /api/dictionaries/word": Case(query={"text": "Xlib", "work": "@work"}),
     "GET /api/projects/references": Case(query={"type": "person", "id": "@link.person"}, shows="@link.project"),
     **_state("projects", "project_id", "project", ""),
     "PATCH /api/projects/{project_id}": Case(path={"project_id": "@project"},
@@ -507,7 +518,11 @@ CASES.update({
     "POST /api/arguments": (
         Case(body={"name": "Xlib new argument", "kind": "argument", "sources": [_SOURCE],
                    "targets": [_POSITION_TARGET]}, ok=(201,)),
-        Case(body={"name": "Xlib new argument", "kind": "argument", "targets": [_ARGUMENT_TARGET]}, ok=(201,))),
+        Case(body={"name": "Xlib new argument", "kind": "argument", "targets": [_ARGUMENT_TARGET]}, ok=(201,)),
+        Case(body={"name": "Xlib new argument", "kind": "argument", "sources": [_QUOTING_SOURCE]}, ok=(201,))),
+    "PUT /api/arguments/{argument_id}/sources": (
+        Case(path={"argument_id": "@argument"}, body={"sources": [_SOURCE]}),
+        Case(path={"argument_id": "@argument"}, body={"sources": [_QUOTING_SOURCE]})),
     "PUT /api/arguments/{argument_id}/targets": (
         Case(path={"argument_id": "@argument"}, body={"targets": [_POSITION_TARGET]}),
         Case(path={"argument_id": "@argument"}, body={"targets": [_ARGUMENT_TARGET]})),
@@ -550,6 +565,13 @@ CASES.update({
     "GET /api/folders": (
         Case(query={"tag": "@tag.name"}, shows="@folder",
              setup=_link("POST", "/api/folders/@folder/tags", {"tag_id": "@tag"})),),
+    "GET /api/highlights": (
+        Case(query={"work_id": "@pdfwork"}, shows="@pdfwork.annotation"),
+        Case(query={"q": "@pdfwork.name"}, shows="@pdfwork.annotation"),
+        Case(query={"folder_id": "@folder"}, shows="@pdfwork.annotation",
+             setup=_link("PATCH", "/api/works/@pdfwork", {"folder_id": "@folder"})),
+        Case(query={"project_id": "@project"}, shows="@pdfwork.annotation",
+             setup=_link("POST", "/api/projects/@project/links", {"target": {"type": "work", "id": "@pdfwork"}}))),
     "GET /api/notes": (Case(query={"q": "@note.name"}, shows="@note"),),
     "GET /api/search": (
         Case(query={"q": "@work.name"}, shows="@work"),
@@ -563,7 +585,8 @@ CASES.update({
 
 
 # What an id names depends on its item's ``type``, from this vocabulary.
-_TYPED = {"body.opened[].id": ("work", "project"), "body.targets[].id": argument_rules.TARGET_TYPES,
+_TYPED = {"body.changes[].id": ("work", "project", "person", "playlist", "saved_view", "folder"),
+          "body.opened[].id": ("work", "project"), "body.targets[].id": argument_rules.TARGET_TYPES,
           "body.target.id": project_rules.TARGET_TYPES}
 
 # Inputs that name no row of a Library: for every route, then by route.
@@ -572,6 +595,11 @@ _REQUEST_KEY = ("a client-made request key: prks.request_outcomes is keyed by Li
 NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "*": {
         "query.limit": "a page size",
+        "query.offset": "a position in the list",
+        "query.meaning": "an id in the Library's own setting highlight_meanings, compared as text",
+        "path.language": "a language code from a fixed list, the same for every Library",
+        "query.text": "a text of the reader, answered from public data and a count of the Library's own Files",
+        "query.app": "a language code from a fixed list, the same for every Library",
         "query.tags": "a flag",
         "query.revision": "a number compared with the item's own",
         "query.v": "a cache-busting version the client sends back",
@@ -604,6 +632,9 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "PUT /api/note-images/{picture_id}": {
         "path.picture_id": "a client-made id: prks.remote_images is keyed by Library and URL"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
+    "POST /api/sources/describe": {"body.id": "an item of an outside source"},
+    "POST /api/processing-items/from-source": {"body.id": "an item of an outside source"},
+    "POST /api/processing-items/{item_id}/import": {"body.saved_from.id": "an item of an outside source"},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
     "POST /api/works/{work_id}/pdf": {"query.materialized_annotation_set_revision": "a revision of the Work's own set",
                                       "query.source_sha256": "compared with the Work's own document",
@@ -672,6 +703,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/passages/{passage_id}": {"path.passage_id": (404, "not_found")},
     "GET /api/projects/references": {"query.id": (200, None)},
     "GET /api/works": {"query.ids": (200, None)},
+    "GET /api/dictionaries/word": {"query.work": (200, None)},
     "GET /api/projects/{project_id}": {"path.project_id": (404, "not_found")},
     "PATCH /api/passages/{passage_id}": {"path.passage_id": (404, "not_found")},
     "PATCH /api/projects/{project_id}": {"path.project_id": (404, "not_found")},
@@ -709,6 +741,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.publisher_id": (404, "alias not found"),
         "query.alias": (404, "alias not found"),
     },
+    "DELETE /api/note-templates/{template_id}": {"path.template_id": (404, "Template not found.")},
+    "PATCH /api/note-templates/{template_id}": {"path.template_id": (404, "Template not found.")},
     "DELETE /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},
     "DELETE /api/tags/{tag_id}": {"path.tag_id": (404, "tag not found")},
     "DELETE /api/tags/{tag_id}/aliases": {
@@ -735,6 +769,11 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "body.user_id": (409, "Another account did this."),
         **{f"body.opened[].id({kind})": Writes(200, None, frozenset({"prks.recent_records", "prks.recent_activity"}))
            for kind in ("work", "project")}},
+    "PUT /api/pins": {
+        "body.user_id": (409, "Another account pinned this."),
+        "body.changes[].before.id": Writes(200, None, frozenset({"prks.pin_lists"})),
+        **{f"body.changes[].id({kind})": Writes(200, None, frozenset({"prks.pin_lists"}))
+           for kind in ("work", "project", "person", "playlist", "saved_view", "folder")}},
     "GET /api/backups/download": {"query.token": (404, "Backup is not available.")},
     "GET /api/bibtex/{work_id}": {"path.work_id": (200, None)},
     "GET /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},
@@ -763,6 +802,12 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/remote-images": {"query.url": (404, "IMAGE_NOT_AVAILABLE")},
     "GET /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},
     "GET /api/folders": {"query.tag": (200, None)},
+    "GET /api/highlights": {
+        "query.folder_id": (200, None),
+        "query.project_id": (200, None),
+        "query.q": (200, None),
+        "query.work_id": (200, None),
+    },
     "GET /api/notes": {"query.q": (200, None)},
     "GET /api/search": {
         "query.author": (200, None),
@@ -773,7 +818,10 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     },
     "GET /api/works/{owner_id}/tag-options": {"path.owner_id": (404, "Work not found")},
     "GET /api/works/{work_id}": {"path.work_id": (404, "Work not found")},
-    "GET /api/annotations/{annotation_id}": {"path.annotation_id": (404, "Annotation not found")},
+    "GET /api/annotations/{annotation_id}": {
+        "path.annotation_id": (404, "Annotation not found"),
+        "query.work_id": (200, None),
+    },
     "GET /api/works/{work_id}/annotations": {"path.work_id": (200, None)},
     "GET /api/works/{work_id}/annotations-snapshot": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/passages": {"path.work_id": (404, "not_found")},
@@ -827,6 +875,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     },
     "POST /api/arguments": {
         "body.sources[].manifestation_id": (404, "argument_source_version_not_found"),
+        "body.sources[].passage_id": (404, "argument_source_passage_not_found"),
         "body.sources[].work_id": (404, "work_not_found"),
         "body.targets[].id(argument)": (404, "argument_not_found"),
         "body.targets[].id(position)": (404, "position_not_found"),
@@ -901,6 +950,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
                                         "body.target_work_id": (404, "ENTITY_NOT_FOUND")},
     "PUT /api/arguments/{argument_id}/sources": {
         "body.sources[].manifestation_id": (404, "argument_source_version_not_found"),
+        "body.sources[].passage_id": (404, "argument_source_passage_not_found"),
         "body.sources[].work_id": (404, "work_not_found"),
         "path.argument_id": (404, "not_found"),
     },
@@ -930,12 +980,13 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/recent": ("",), "/api/recently-added": ("",), "/api/tags": ("", "?usage=1"), "/api/folders": ("",),
     "/api/playlists": ("",), "/api/persons": ("",), "/api/person-groups": ("",),
     "/api/publishers": ("", "?used=1"), "/api/concepts": ("",), "/api/argument-verdicts": ("",),
-    "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/notes": ("", "?q=Xlib"),
-    "/api/research-graph": ("", "?people=1"),
+    "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/notes": ("", "?q=Xlib"), "/api/note-templates": ("",),
+    "/api/research-graph": ("", "?people=1"), "/api/pins": ("",),
     "/api/saved-views": ("",), "/api/activity": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
     "/api/player-sites": ("",), "/api/player-sites/test-frame": ("?player=https://media.example.org/embed/1",),
+    "/api/dictionaries": ("",), "/api/dictionaries/word": ("?text=Xlib",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
-    "/api/members": ("",), "/api/works/copy-places": ("",), "/api/backups": ("",),
+    "/api/highlights": ("", "?q=Xlib"), "/api/members": ("",), "/api/works/copy-places": ("",), "/api/backups": ("",),
 }
 # This test's servers run no job worker and no readiness probe: those routes answer so.
 _UNSERVED = {"/api/diagnostics/jobs": 404, "/readyz": 503}
@@ -970,7 +1021,7 @@ _ACCOUNTS_SQL = (
     "   FROM prks.sessions s WHERE s.user_id = u.id AND s.library_id = %(library)s)) AS v"
     " FROM prks.users u JOIN prks.library_memberships m ON m.user_id = u.id AND m.library_id = %(library)s) a"
 )
-_WORLD_KINDS = ("playersite", "video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "note", "member")
+_WORLD_KINDS = ("playersite", "video", "portrait", "view", "template", "style", "item", "backup", "work", "link", "passage", "note", "member")
 
 
 # Kinds one POST makes: the route and the body for a name.
@@ -988,6 +1039,7 @@ _MADE_BY_POST: dict[str, tuple[str, Callable[[str], dict[str, Any]]]] = {
     "argument": ("/api/arguments", lambda name: {"name": name, "kind": "argument"}),
     "view": ("/api/saved-views", lambda name: {"name": name, "search": {
         "mode": "all", "q": name, "tag": "", "author": "", "publisher": "", "copy_kind": "", "copy_place": ""}}),
+    "template": ("/api/note-templates", lambda name: {"name": name, "body": name}),
     "style": ("/api/citation-styles", lambda name: {"csl": _CSL.format(title=name)}),
     "project": ("/api/projects", lambda name: {"title": name}),
 }

@@ -24,6 +24,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import ingest, lifecycle, malware_scan
 from backend.domain.objects.lifecycle import ObjectMissing
 from backend.domain.processing import imports, items, uploads
+from backend.domain.sources.registry import SavedFrom
 from backend.runtime.log_safety import safe_error_type
 from backend.storage.objects import StorageBackend
 
@@ -83,7 +84,7 @@ def uploaded(db: Database, ctx: RequestContext, upload_key: str) -> Optional[Upl
 
 def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload_key: str, filename: str,
            body: ingest.PdfBody, content_length: int, max_bytes: int, item_id: Optional[str] = None,
-           folder_id: str = "") -> Uploaded:
+           folder_id: str = "", saved_from: Optional[SavedFrom] = None) -> Uploaded:
     """One file into the queue (§11.5 steps 1-5).
 
     Before reading the body: the key and filename are checked, the actor's
@@ -108,7 +109,7 @@ def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload
     new_id = item_id or generate("PI")
     registered = _command(db, ctx, lambda scope: uploads.register(
         scope, storage, stored, item_id=new_id, upload_key=upload_key, filename=filename,
-        uploaded_by=ctx.user_id, folder_id=folder_id))
+        uploaded_by=ctx.user_id, folder_id=folder_id, saved_from=saved_from))
     return _answer(registered, True)
 
 

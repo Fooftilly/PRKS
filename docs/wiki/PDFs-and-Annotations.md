@@ -46,6 +46,22 @@ name of the meaning. Other programs can read both. A subject that another progra
 wrote stays. When an owner changes a name, the subject changes the next time that
 you choose a meaning for the highlight.
 
+You can also select text without a mouse. Click in the pages or move the focus
+to them, and press **S**, or choose **Select by sentence** in More tools (⋯).
+The first sentence in view gets a frame.
+
+- Down and Up go to the next and the previous sentence.
+- Shift+Down and Shift+Up add and remove a sentence, also over the end of a
+  column or a page. A sentence that goes on on the next page has two parts:
+  Shift+Down adds the second one.
+- Right and Left add and remove a word at the end.
+- Enter opens the actions: highlight, underline, save as a Passage, copy. The
+  keys 1 to 4 highlight at once, and Ctrl/Cmd+C copies.
+- Esc ends it, and the arrow keys scroll again.
+
+A scan has no text to select. The switch in **Keyboard shortcuts** (press `?`)
+turns the key S off.
+
 To see your comments while you read, press **Comments** above the notes beside
 the PDF. Each comment stands beside its text, with a thin line to it, and moves
 with the pages. Press a comment to find its highlight and to change the comment
@@ -58,6 +74,11 @@ longer, the highlight gets longer and keeps its comment. Undo takes this back.
 Underlines work in the same way. Highlights from other programs do not change.
 To start the new selection on highlighted text, choose Highlight in the toolbar
 first. With the Pointer, a click there opens the highlight.
+
+PRKS keeps the marked text with each highlight and underline. It reads the text
+from the stored PDF in the background, also for highlights that you made without
+a connection or that came with the file. A scan without a text layer has none.
+When you replace the PDF, a highlight keeps the text of the old file.
 
 ## PDF text search
 
@@ -72,6 +93,14 @@ PDF linearization for faster loading is unavailable for existing files.
 The Work page mounts the PRKS PDF viewer for managed PDF Works. Viewer lifecycle is scoped to the Work's TabContext, which matters when several Works are open or visible in split panes.
 
 The Outline control in the PDF toolbar shows the PDF's bookmarks as a tree. Choosing an entry jumps to it and keeps the zoom. In a narrow pane the outline closes after the jump, and the outline and Find in document close each other. A PDF without an outline says so. Ctrl/Cmd+F in the PDF pane, or the Find in document control in the toolbar, opens Find in document. It counts matches and scrolls to each one as you step through them. Closing it returns focus to the pages.
+
+A PDF with 10 pages or more has a map at its right edge, a narrow strip that stands
+for the whole file. Blocks in two greys are the chapters, short marks are your
+annotations in their colors, and the frame is the part that you see. While Find in
+document has results, thin lines show where they are. Point at the map to read the
+chapter, the page and the start of the text. Click to go there; **Back to page**
+brings you back. **Map of the document** in More tools (⋯) turns the map off on this
+device. Phones and narrow tiles do not show it.
 
 A PDF first opens at the width of the pane, but not larger than 150%. After you choose a zoom, PRKS uses that zoom for this file. In the zoom menu you can also choose One page, Two pages, or Two pages with a cover. With a cover the first page stands alone, so that the left and right pages of a book are correct. Page Up and Page Down then move by two pages. Two pages need a wide pane: a narrow one shows one page until there is room again. The choice stays with the file on this device.
 
@@ -110,13 +139,15 @@ Each save writes the labels into the stored PDF in the background, so other PDF 
 
 Page labels and page numbering need a connection to PRKS. Without one, the reader shows positions.
 
-The annotation list opens from the PDF toolbar on that pane. It lists annotations, jumps to one, edits its comment, deletes it, and copies a `[[pdf:id]]` link. The link works in the Research Notes of every Work: when the annotation belongs to another Work, that Work opens at the annotation. Overlay does not change the PDF's width, zoom, or reading position. Pin, on a wide pane, narrows the viewer and remembers the list width; Fit Width and Fit Page follow the new box, and a chosen percentage stays. A narrow pane stays overlay. A small window uses a full-pane list. Work Details remains the metadata panel.
+The annotation list opens from the PDF toolbar on that pane. It lists annotations, jumps to one, edits its comment, deletes it, and copies a `[[pdf:id]]` link. The link works in the file notes of every Work: when the annotation belongs to another Work, that Work opens at the annotation. A link that the Highlights tab inserts also names the Work, as in `[[pdf:id@W-…]]`, because copies of one PDF can hold the same annotation id. Overlay does not change the PDF's width, zoom, or reading position. Pin, on a wide pane, narrows the viewer and remembers the list width; Fit Width and Fit Page follow the new box, and a chosen percentage stays. A narrow pane stays overlay. A small window uses a full-pane list. Work Details remains the metadata panel.
 
 ## Quote a Passage in your notes
 
 1. Select text in the PDF and choose **Save as Passage**.
 2. Choose **Insert in notes** beside `Passage saved`. The quote goes to the caret in your notes, with a link that names the author, the year and the page. Undo removes it.
 3. In the preview of the note, choose the link. The PDF opens at the Passage.
+
+Choose **Use in an argument** to make the passage a source of an Argument or Stance: see [Research Network](Research-Network.md#arguments-and-stances).
 
 The comment box of a highlight offers the same after **Save as Passage**. You can copy the link into the note of another file. Without a connection, that link opens only when this device still holds the Passage.
 

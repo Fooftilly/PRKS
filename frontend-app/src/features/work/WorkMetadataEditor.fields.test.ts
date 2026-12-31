@@ -30,7 +30,7 @@ describe('WorkMetadataEditor field inputs', () => {
     }
     const wrapper = mount(WorkMetadataEditor, {
       attachTo: document.body,
-      props: { workId: 'W-1', sourceKind: 'pdf', draft, chrome },
+      props: { workId: 'W-1', formKind: 'pdf', draft, chrome },
     })
     try {
       const radios = wrapper.findAll('[role="radio"]')
@@ -48,6 +48,39 @@ describe('WorkMetadataEditor field inputs', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+
+  it('offers the languages by name', async () => {
+    vi.stubGlobal('PRKS_WORK_LANGUAGES', ['de', 'sr', 'grc'])
+    const wrapper = mount(WorkMetadataEditor, {
+      props: {
+        workId: 'W-1', formKind: 'pdf', draft: { ...blankWorkMetaDraft(), language: 'de' },
+        chrome: { fieldError: null, groups: { identity: group([], ''), status: group([], ''), bib: group(['language'], '') } },
+      },
+    })
+    const select = wrapper.get<HTMLSelectElement>('#meta-language')
+    expect(select.element.value).toBe('de')
+    expect(select.findAll('option').map((option) => option.text())).toEqual(['Not set: Look up follows the app', 'Ancient Greek', 'German', 'Serbian'])
+    await select.setValue('sr')
+    expect(wrapper.emitted('updateField')).toEqual([['language', 'sr']])
+    vi.unstubAllGlobals()
+  })
+
+  it('edits a book in a player as a publication, with the address of the item', () => {
+    const fields = workMetaGroupFields('bib', 'reader')
+    const wrapper = mount(WorkMetadataEditor, {
+      props: {
+        workId: 'W-1', formKind: 'reader', draft: { ...blankWorkMetaDraft(), doc_type: 'book', copy_kind: 'paper' },
+        chrome: { fieldError: null, groups: { identity: group(['title', 'doc_type'], ''), status: group([], ''), source: group(['source_url'], ''), bib: group(fields, '') } },
+      },
+    })
+    expect(wrapper.get('#meta-doc-type-trigger').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('[data-prks-role="work-source-editor"]').text()).not.toContain('video')
+    expect(wrapper.findAll('[data-prks-role="work-bib-editor"] [data-prks-work-field]').map((one) => one.attributes('data-prks-work-field')).sort())
+      .toEqual([...fields].sort())
+    expect(fields).toContain('publisher')
+    expect(fields).not.toContain('source_url')
+    wrapper.unmount()
   })
 
   it('jumps between decisions in panel order and pairs each value with the right operation', async () => {
@@ -70,7 +103,7 @@ describe('WorkMetadataEditor field inputs', () => {
     }]))
     const wrapper = mount(WorkMetadataEditor, {
       attachTo: document.body,
-      props: { workId: 'W-1', sourceKind: 'video', draft: blankWorkMetaDraft(), chrome: { groups, fieldError: null } },
+      props: { workId: 'W-1', formKind: 'video', draft: blankWorkMetaDraft(), chrome: { groups, fieldError: null } },
     })
     try {
       const jump = wrapper.get('button[aria-label*="next conflict"]')
@@ -128,7 +161,7 @@ describe('WorkMetadataEditor field inputs', () => {
       }],
     }
     const wrapper = mount(WorkMetadataEditor, {
-      props: { workId: 'W-1', sourceKind: 'pdf', draft: blankWorkMetaDraft(), chrome: { groups: { bib }, fieldError: null } },
+      props: { workId: 'W-1', formKind: 'pdf', draft: blankWorkMetaDraft(), chrome: { groups: { bib }, fieldError: null } },
     })
     const refusal = wrapper.get('[data-prks-work-field-conflict="doi"]')
     expect(refusal.text()).toContain('No longer available')
@@ -139,7 +172,7 @@ describe('WorkMetadataEditor field inputs', () => {
   it('keeps publication inputs mounted and opens them for a conflict on one of them', async () => {
     const chrome: WorkMetadataChrome = { groups: {}, fieldError: null }
     const wrapper = mount(WorkMetadataEditor, {
-      props: { workId: 'W-1', sourceKind: 'pdf', draft: blankWorkMetaDraft(), chrome },
+      props: { workId: 'W-1', formKind: 'pdf', draft: blankWorkMetaDraft(), chrome },
     })
     const details = wrapper.get('details.work-publication')
     const journal = details.get('#meta-journal').element
@@ -158,7 +191,7 @@ describe('WorkMetadataEditor field inputs', () => {
 
   it('takes no line break in the title, but lets Enter confirm composed text', () => {
     const wrapper = mount(WorkMetadataEditor, {
-      props: { workId: 'W-1', sourceKind: 'pdf', draft: blankWorkMetaDraft(), chrome: { groups: {}, fieldError: null } },
+      props: { workId: 'W-1', formKind: 'pdf', draft: blankWorkMetaDraft(), chrome: { groups: {}, fieldError: null } },
     })
     const enter = (isComposing: boolean) => {
       const event = new KeyboardEvent('keydown', { key: 'Enter', isComposing, bubbles: true, cancelable: true })
@@ -172,7 +205,7 @@ describe('WorkMetadataEditor field inputs', () => {
 
   it('has one control for every field', () => {
     const wrapper = mount(WorkMetadataEditor, {
-      props: { workId: 'W-1', sourceKind: 'pdf', draft: onPaper(), chrome: { groups: {}, fieldError: null } },
+      props: { workId: 'W-1', formKind: 'pdf', draft: onPaper(), chrome: { groups: {}, fieldError: null } },
     })
     const fields = wrapper.findAll('[data-prks-work-field]').map((control) => control.attributes('data-prks-work-field'))
     expect(fields.sort()).toEqual(Object.keys(blankWorkMetaDraft()).sort())
@@ -197,7 +230,7 @@ describe('WorkMetadataEditor field inputs', () => {
         },
       }
       const wrapper = mount(WorkMetadataEditor, {
-        props: { workId: 'W-1', sourceKind: 'pdf', draft: onPaper(), chrome },
+        props: { workId: 'W-1', formKind: 'pdf', draft: onPaper(), chrome },
       })
       const inputs = wrapper.findAll('input[data-prks-work-field]:not([type=hidden]), textarea[data-prks-work-field]')
       if (inputs.some((input) => input.attributes('data-prks-work-field') === held)) checked.push(held)
@@ -212,7 +245,7 @@ describe('WorkMetadataEditor field inputs', () => {
 
   it('drops the place and the date with the paper copy', async () => {
     const wrapper = mount(WorkMetadataEditor, {
-      props: { workId: 'W-1', sourceKind: 'pdf', draft: { ...onPaper(), copy_place: 'Home', borrowed_until: '12/01/2027' }, chrome: { groups: { bib: group(workMetaGroupFields('bib', 'pdf'), '') }, fieldError: null } },
+      props: { workId: 'W-1', formKind: 'pdf', draft: { ...onPaper(), copy_place: 'Home', borrowed_until: '12/01/2027' }, chrome: { groups: { bib: group(workMetaGroupFields('bib', 'pdf'), '') }, fieldError: null } },
     })
     await wrapper.get('#meta-copy-kind').setValue(false)
     expect(wrapper.emitted('updateField')).toEqual([['copy_kind', ''], ['copy_place', ''], ['borrowed_until', '']])
