@@ -8,7 +8,7 @@ Rebuild:
 python scripts/build_frontend.py --island pdf-viewer
 ```
 
-Pins EmbedPDF **3.6.0** (`@embedpdf/react` and `@embedpdf/engine`, one exact version) and React **19.3.1** / React DOM **19.3.1**. React exists only inside the generated bundle.
+`package.json` pins one exact version of all `@embedpdf` packages, and exact versions of React and React DOM. React exists only inside the generated bundle.
 
 The build copies the engine files from `node_modules` into the output folder: `embedpdf.wasm`, `embedpdf-worker.js` and `encoder-worker.js`. `src/plugins.ts` names each of them, so the engine never falls back to a CDN. `defaultFallbackFonts` is `false`: the reader does not load the Hebrew and Arabic fallback fonts at start. esbuild splits the code the engine loads on demand into `chunks/`. `BUILD-MANIFEST.json` lists every chunk with its SHA-256. The service worker reads that list when it caches `prks-pdf-viewer.js` and caches every engine file and chunk, so a document opened offline later finds the parts it needs. A part that fails does not stop the fill. Each viewer opened online in a page that a service worker controls asks the worker to fill again, until one pass caches every part. Until such a pass, a document opened offline can miss a part.
 

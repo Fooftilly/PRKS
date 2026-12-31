@@ -87,6 +87,8 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.saved_views",
     "prks.library_settings",
     "prks.citation_styles",
+    "prks.player_sites",
+    "prks.player_sites_off",
     # Research (130_research.sql).
     "prks.concepts",
     "prks.concept_aliases",

@@ -89,6 +89,7 @@ export interface MessageParams {
   'addSource.item.playerHint': never
   'addSource.item.publicDomain': never
   'addSource.item.read': { host: string | number }
+  'addSource.item.rightsUnknown': never
   'addSource.item.sameFile': never
   'addSource.item.silent': { site: string | number }
   'addSource.item.unavailable': { site: string | number }
@@ -110,6 +111,7 @@ export interface MessageParams {
   'addSource.onPaper': never
   'addSource.or': never
   'addSource.paper': never
+  'addSource.playsHere': { site: string | number }
   'addSource.refused.archive': { format: string | number }
   'addSource.refused.audio': { format: string | number }
   'addSource.refused.brokenPdf': never
@@ -1856,6 +1858,7 @@ export interface MessageParams {
   'palette.words.import': never
   'palette.words.maintenance': never
   'palette.words.members': never
+  'palette.words.players': never
   'palette.words.reading': never
   'palette.words.signOut': never
   'palette.words.storage': never
@@ -3197,6 +3200,7 @@ export interface MessageParams {
   'settings.category.general': never
   'settings.category.maintenance': never
   'settings.category.members': never
+  'settings.category.players': never
   'settings.category.reading': never
   'settings.category.storage': never
   'settings.deployment.allCount': { total: string | number }
@@ -3444,6 +3448,44 @@ export interface MessageParams {
   'settings.passkeys.save': never
   'settings.passkeys.saving': never
   'settings.passkeys.tooMany': never
+  'settings.players.add': never
+  'settings.players.addHint': never
+  'settings.players.added': never
+  'settings.players.address': never
+  'settings.players.addressPlaceholder': never
+  'settings.players.afterPlay': never
+  'settings.players.afterPlayHint': never
+  'settings.players.allow': { host: string | number }
+  'settings.players.allowed': { host: string | number }
+  'settings.players.alsoSound': { host: string | number }
+  'settings.players.cancel': never
+  'settings.players.check': never
+  'settings.players.checking': never
+  'settings.players.hint': never
+  'settings.players.loadFailed': never
+  'settings.players.ownNetwork': never
+  'settings.players.peertube': never
+  'settings.players.playerFrom': { host: string | number }
+  'settings.players.refused.address': never
+  'settings.players.refused.changed': never
+  'settings.players.refused.forbids': never
+  'settings.players.refused.known': never
+  'settings.players.refused.limit': never
+  'settings.players.refused.noPlayer': never
+  'settings.players.refused.private': never
+  'settings.players.refused.privateElsewhere': never
+  'settings.players.refused.shortLink': never
+  'settings.players.refused.silent': never
+  'settings.players.remove': { site: string | number }
+  'settings.players.removeConfirm': never
+  'settings.players.removeMessage': { site: string | number }
+  'settings.players.removeTitle': never
+  'settings.players.stateOff': never
+  'settings.players.stateOn': never
+  'settings.players.test': { host: string | number; playerHost: string | number }
+  'settings.players.testFrame': never
+  'settings.players.title': never
+  'settings.players.unreachable': never
   'settings.reading.forceMobile': never
   'settings.reading.forceMobileHint': never
   'settings.reading.notesBeside': never
@@ -3733,6 +3775,8 @@ export interface MessageParams {
   'shell.ribbon.noIndexedDBDetail': never
   'shell.ribbon.noServiceWorker': never
   'shell.ribbon.noServiceWorkerDetail': never
+  'shell.ribbon.notSecure': never
+  'shell.ribbon.notSecureDetail': never
   'shell.ribbon.offline': never
   'shell.ribbon.openDiagnostics': never
   'shell.ribbon.openNavigation': never
@@ -4832,6 +4876,7 @@ export interface MessageParams {
   'work.surface.researchNotes': never
   'work.surface.resize': never
   'work.surface.restorePdf': never
+  'work.surface.siteOff': { site: string | number }
   'work.surface.untitled': never
   'work.surface.videoOffline': never
   'work.surface.videoOfflineText': never

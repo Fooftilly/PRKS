@@ -4569,6 +4569,128 @@
       },
       "row_security": true
     },
+    "prks.player_sites": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "page_host",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "page_form",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "player_form",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "own_host",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "true",
+          "name": "enabled",
+          "not_null": true,
+          "type": "boolean"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "player_sites_check": "CHECK (own_host = ''::text OR own_host = page_host OR own_host = ('www.'::text || page_host))",
+        "player_sites_enabled_not_null": "NOT NULL enabled",
+        "player_sites_id_check": "CHECK (id ~ '^site-[0-9a-f]{32}$'::text)",
+        "player_sites_id_not_null": "NOT NULL id",
+        "player_sites_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "player_sites_library_id_not_null": "NOT NULL library_id",
+        "player_sites_library_id_page_host_page_form_key": "UNIQUE (library_id, page_host, page_form)",
+        "player_sites_own_host_not_null": "NOT NULL own_host",
+        "player_sites_page_form_check": "CHECK (page_form ~~ '/%{id}%'::text AND char_length(page_form) <= 2048)",
+        "player_sites_page_form_not_null": "NOT NULL page_form",
+        "player_sites_page_host_check": "CHECK (page_host ~ '^[a-z0-9.-]{3,253}$'::text)",
+        "player_sites_page_host_not_null": "NOT NULL page_host",
+        "player_sites_pkey": "PRIMARY KEY (library_id, id)",
+        "player_sites_player_form_check": "CHECK (player_form ~ '^https://[a-z0-9.-]{3,253}/'::text AND char_length(player_form) <= 2048)",
+        "player_sites_player_form_not_null": "NOT NULL player_form",
+        "player_sites_updated_at_not_null": "NOT NULL updated_at"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "player_sites_library_id_page_host_page_form_key": "CREATE UNIQUE INDEX player_sites_library_id_page_host_page_form_key ON prks.player_sites USING btree (library_id, page_host, page_form)",
+        "player_sites_pkey": "CREATE UNIQUE INDEX player_sites_pkey ON prks.player_sites USING btree (library_id, id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.player_sites_off": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "provider",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "player_sites_off_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "player_sites_off_library_id_not_null": "NOT NULL library_id",
+        "player_sites_off_pkey": "PRIMARY KEY (library_id, provider)",
+        "player_sites_off_provider_check": "CHECK (provider ~ '^[a-z]{1,40}$'::text)",
+        "player_sites_off_provider_not_null": "NOT NULL provider",
+        "player_sites_off_updated_at_not_null": "NOT NULL updated_at"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "player_sites_off_pkey": "CREATE UNIQUE INDEX player_sites_off_pkey ON prks.player_sites_off USING btree (library_id, provider)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
     "prks.playlist_items": {
       "columns": [
         {

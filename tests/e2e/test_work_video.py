@@ -217,6 +217,14 @@ class VideoSiteTests(unittest.TestCase):
 
 
 _PAGE = "https://archive.org/details/harbour"
+_PREPRINT = {
+    "source": "arxiv", "id": "hep-th/9901001v2", "url": "https://arxiv.org/abs/hep-th/9901001v2", "medium": "other",
+    "rights": "CC BY 4.0", "version": "2", "pages": 0,
+    "fields": {"title": "A small preprint", "doc_type": "unpublished", "author_text": "Ada Harbour", "year": "1999", "publisher": "arXiv",
+               "doi": "10.1143/PTP.101.1155"},
+    "pdfs": [{"name": "hep-th-9901001v2.pdf", "title": "", "size": 440320}], "parts": [],
+    "saving": "automatic", "why_not": "", "playable": False, "picture_url": "", "picture": None,
+}
 # The seeded library has the file without the last line.
 _PDF = MINIMAL_PDF.read_bytes() + b"%harbour\n"
 _ITEM = {
@@ -228,8 +236,8 @@ _ITEM = {
 }
 
 
-class InternetArchiveTests(unittest.TestCase):
-    """An item of the Internet Archive (#2368): its PDF, its player, or only the entry."""
+class OutsideSourceTests(unittest.TestCase):
+    """An item of an outside source (#2368, docs/sources.md): its PDF, its player, or only the entry."""
 
     def setUp(self):
         self.server = AppServer(seed_fn=seed_playlists_library)
@@ -245,6 +253,8 @@ class InternetArchiveTests(unittest.TestCase):
             route.fulfill(content_type="text/html", body="<p>book</p>")
 
         self.context.route("https://archive.org/**", answer)
+        self.context.route("https://*.arxiv.org/**", answer)
+        self.context.route("https://arxiv.org/**", answer)
 
     def _choose(self, item, url=_PAGE):
         self._describe(item)
@@ -285,6 +295,27 @@ class InternetArchiveTests(unittest.TestCase):
     def _work(self, *names):
         work = self.page.evaluate("() => prksFocusedEntity('work')")
         return [work[name] for name in names]
+
+    def test_a_preprint_is_read_by_its_identifier_and_saved_in_its_exact_version(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        taken = self._serve_pdf()
+        with page.expect_request("**/api/sources/describe") as asked:
+            self._choose(_PREPRINT, "arXiv:hep-th/9901001v2")
+        self.assertEqual(asked.value.post_data_json, {"source": "arxiv", "id": "hep-th/9901001v2"})
+        expect(page.locator("#upload-selected-file")).to_contain_text("Ada Harbour \u00b7 1999 \u00b7 Version 2 \u00b7 CC BY 4.0")
+        expect(page.get_by_role("radio", name="Save the PDF in PRKS")).to_be_checked()
+        expect(page.get_by_role("radio")).to_have_count(2)
+        expect(page.locator("#work-doi")).to_have_value("10.1143/PTP.101.1155")
+        expect(page.locator("#work-doc-type")).to_have_value("unpublished")
+        page.locator("#save-work-btn").click()
+        page.locator(".work-pdf-pane").wait_for()
+        [(_key, body)] = taken
+        self.assertEqual((body["source"], body["id"]), ("arxiv", "hep-th/9901001v2"))
+        self.assertEqual(self._work("title", "source_url", "doi"), [
+            "A small preprint", "https://arxiv.org/abs/hep-th/9901001v2", "10.1143/PTP.101.1155"])
+        self.assertEqual(self.asked, [])
 
     def test_a_download_that_failed_is_repeated_and_gives_one_file_with_its_pdf(self):
         from playwright.sync_api import expect
@@ -464,3 +495,114 @@ class InternetArchiveTests(unittest.TestCase):
         page.locator("#save-work-btn").click()
         page.wait_for_function("() => prksFocusedEntity('work')?.title === 'Harbour books'")
         self.assertEqual(page.evaluate("() => prksFocusedEntity('work').source_url"), _PAGE)
+
+
+_TUBE = "https://tube.example.org/w/kLm4NoPqRsTuVwXy"
+
+
+class PlayerSiteTests(unittest.TestCase):
+    """Players of other sites (#2367): the Owner decides, and a change needs no reload of the page."""
+
+    def setUp(self):
+        self.server = AppServer(seed_fn=seed_playlists_library)
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        self.page, self.context, collector = open_app_page(_BROWSER, self.server.origin, service_workers="allow")
+        self.addCleanup(self.context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        self.context.route("https://*.example.org/**", lambda route: route.fulfill(
+            content_type="text/html", body=f"<p>{route.request.url}</p><script>try{{top.document.title}}catch{{document.body.append('kept apart')}}</script>"))
+
+    def _allow(self):
+        """What the server stores once it has asked the site, which a test cannot reach."""
+        from backend.domain.works import player_sites
+        from tests.e2e.library_store import library_for
+
+        store = library_for(self.server)
+        site = player_sites.Learned("tube.example.org", "/w/{id}", "https://tube.example.org/videos/embed/{id}",
+                                    "https://tube.example.org/videos/embed/kLm4NoPqRsTuVwXy")
+        store.run(player_sites.added, site)
+        return store.run(player_sites.listed)
+
+    def _settings(self):
+        page = self.page
+        page.locator("button.settings-btn").click()
+        page.locator("#prks-settings-tab-players").click()
+        page.locator("[data-prks-player-site='youtube']").wait_for()
+
+    def _add_entry(self, title="Clocks"):
+        page = self.page
+        page.locator("#prks-ribbon-new-file").click()
+        page.locator("#work-source-address").fill(_TUBE)
+        page.locator("[data-look-up-source]").click()
+        page.locator("[data-prks-plays-here]").wait_for()
+        page.locator("#work-title").fill(title)
+        page.locator("#save-work-btn").click()
+
+    def test_a_site_plays_after_its_test_and_is_a_link_after_its_removal(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        answer = {"host": "tube.example.org", "player_host": "tube.example.org",
+                  "player": "https://tube.example.org/videos/embed/kLm4NoPqRsTuVwXy"}
+        page.route("**/api/player-sites/check", lambda route: route.fulfill(json=answer))
+        page.route("**/api/player-sites", lambda route: route.fulfill(json=self._allow())
+                   if route.request.method == "POST" else route.continue_())
+        self._settings()
+        page.locator("#prks-player-address").fill(_TUBE)
+        page.keyboard.press("Enter")
+        test = page.locator("[data-prks-player-test]")
+        expect(test).to_be_focused()
+        player = test.locator("iframe").content_frame.locator("iframe").content_frame
+        expect(player.locator("body")).to_contain_text("https://tube.example.org/videos/embed/kLm4NoPqRsTuVwXy")
+        expect(player.locator("body")).to_contain_text("kept apart")
+        page.locator("[data-prks-player-allow]").click()
+        site = page.locator("[data-prks-player-site^='site-']")
+        expect(site).to_contain_text("PeerTube")
+        page.keyboard.press("Escape")
+
+        self._add_entry()
+        page.get_by_role("button", name="Play from tube.example.org").click()
+        inner = page.locator(".work-video-pane iframe").content_frame.locator("iframe").content_frame
+        expect(inner.locator("body")).to_contain_text("https://tube.example.org/videos/embed/kLm4NoPqRsTuVwXy?autoplay=1")
+        expect(page.get_by_role("link", name="Open on tube.example.org")).to_have_attribute("href", _TUBE)
+
+        self._settings()
+        site.get_by_role("button", name="Remove tube.example.org").click()
+        page.locator("#prks-modal-confirm-ok").click()
+        expect(site).to_have_count(0)
+        page.keyboard.press("Escape")
+        expect(page.locator(".work-video-pane iframe")).to_have_count(0)
+        expect(page.get_by_role("link", name="Open the web page")).to_have_attribute("href", _TUBE)
+        self.assertEqual(page.evaluate("() => prksFocusedEntity('work').doc_type"), "online")
+
+    def test_notes_stand_open_beside_such_a_video_on_a_phone(self):
+        self._allow()
+        self._add_entry()
+        self.page.get_by_role("button", name="Play from tube.example.org").wait_for()
+        work = self.page.evaluate("() => prksFocusedEntity('work').id")
+        wait_for_async(self.page, "async () => !(await prksSync.store.listOperations()).length")
+        phone = _BROWSER.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+        self.addCleanup(phone.close)
+        page = phone.new_page()
+        page.goto(f"{self.server.origin}/#/works/{work}")
+        page.get_by_role("button", name="Play from tube.example.org").wait_for()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed)").wait_for()
+        self.assertEqual(page.locator('[data-prks-role="work-notes-collapse-btn"]').get_attribute("aria-expanded"), "true")
+
+    def test_a_reader_sees_which_sites_play_and_changes_nothing(self):
+        from playwright.sync_api import expect
+
+        from tests.e2e.library_store import library_for
+
+        self._allow()
+        library_for(self.server).execute("UPDATE prks.library_memberships SET role = 'reader'")
+        self.page.reload()
+        self.page.locator(".prks-folder-library").wait_for()
+        self._settings()
+        panel = self.page.locator(".prks-players")
+        expect(panel.locator("[data-prks-player-site^='site-']")).to_contain_text("tube.example.org")
+        expect(panel.get_by_role("switch")).to_have_count(1)
+        expect(panel.locator("form")).to_have_count(0)
+        self.assertEqual(self.page.evaluate("""async () => (await prksRequest('/api/player-sites/youtube', {
+            method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({enabled: false})})).status"""), 403)

@@ -1829,6 +1829,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/player-sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The video sites of the Library */
+        get: operations["listPlayerSites"];
+        put?: never;
+        /**
+         * Allow the players of a site
+         * @description Needs the Library owner.
+         */
+        post: operations["addPlayerSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/player-sites/{site_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove an added site
+         * @description Needs the Library owner.
+         */
+        delete: operations["removePlayerSite"];
+        options?: never;
+        head?: never;
+        /**
+         * Switch a site on or off
+         * @description ``site_id`` is the ``provider`` of a known site, or the id of an added one. Needs the Library owner.
+         */
+        patch: operations["switchPlayerSite"];
+        trace?: never;
+    };
+    "/api/player-sites/{site_id}/frame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        /** The player of one video on an added site, in a frame */
+        get: operations["getPlayerFrame"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/player-sites/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask a site for its player
+         * @description Needs the Library owner.
+         */
+        post: operations["checkPlayerSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/player-sites/test-frame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A player that is not allowed yet, in a frame
+         * @description Needs the Library owner.
+         */
+        get: operations["testPlayerSite"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/playlists": {
         parameters: {
             query?: never;
@@ -8320,6 +8426,90 @@ export interface components {
              */
             user_id: string;
         };
+        /** @description A site the Owner added. */
+        PlayerSite: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Host
+             * @description The site its pages are on, without ``www.``.
+             */
+            host: string;
+            /** Id */
+            id: string;
+            /**
+             * Own Network
+             * @description PRKS may ask this host in a private network.
+             */
+            own_network: boolean;
+            /**
+             * Page Forms
+             * @description The addresses of its videos: ``{id}`` names the video, ``*`` is any one part of a path.
+             */
+            page_forms: string[];
+            /** Peertube */
+            peertube: boolean;
+            /**
+             * Player Host
+             * @description The only host its players load from.
+             */
+            player_host: string;
+        };
+        PlayerSiteAddRequest: {
+            /**
+             * Own Network
+             * @description The Owner says that the site is in their own network.
+             * @default false
+             */
+            own_network?: boolean;
+            /**
+             * Player Host
+             * @description The host the Owner saw in the check.
+             */
+            player_host: string;
+            /** Url */
+            url: string;
+        };
+        /** @description What the site says about its player; nothing is stored. */
+        PlayerSiteCheck: {
+            /** Host */
+            host: string;
+            /**
+             * Player
+             * @description The player of this video, for ``GET /api/player-sites/test-frame``.
+             */
+            player: string;
+            /** Player Host */
+            player_host: string;
+        };
+        /** @description The address of one video on the site. */
+        PlayerSiteCheckRequest: {
+            /**
+             * Own Network
+             * @description The Owner says that the site is in their own network.
+             * @default false
+             */
+            own_network?: boolean;
+            /** Url */
+            url: string;
+        };
+        PlayerSiteRemoved: {
+            /** Deleted */
+            deleted: string;
+        };
+        PlayerSites: {
+            /** Added */
+            added: components["schemas"]["PlayerSite"][];
+            /**
+             * Off
+             * @description The ``provider`` of each known site that is switched off.
+             */
+            off: string[];
+        };
+        PlayerSiteSwitchRequest: {
+            /** Enabled */
+            enabled: boolean;
+        };
         /** @description ``GET /api/playlists``: a Playlist with its item count, last changed first. */
         PlaylistCard: {
             /** Created At */
@@ -12294,6 +12484,13 @@ export type PinnedRecord = components['schemas']['PinnedRecord'];
 export type Pins = components['schemas']['Pins'];
 export type PinsUpdated = components['schemas']['PinsUpdated'];
 export type PinsUpdateRequest = components['schemas']['PinsUpdateRequest'];
+export type PlayerSite = components['schemas']['PlayerSite'];
+export type PlayerSiteAddRequest = components['schemas']['PlayerSiteAddRequest'];
+export type PlayerSiteCheck = components['schemas']['PlayerSiteCheck'];
+export type PlayerSiteCheckRequest = components['schemas']['PlayerSiteCheckRequest'];
+export type PlayerSiteRemoved = components['schemas']['PlayerSiteRemoved'];
+export type PlayerSites = components['schemas']['PlayerSites'];
+export type PlayerSiteSwitchRequest = components['schemas']['PlayerSiteSwitchRequest'];
 export type PlaylistCard = components['schemas']['PlaylistCard'];
 export type PlaylistCreateRequest = components['schemas']['PlaylistCreateRequest'];
 export type PlaylistDetail = components['schemas']['PlaylistDetail'];
@@ -18708,6 +18905,334 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    listPlayerSites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The known sites that are off, and the added ones by host. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerSites"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    addPlayerSite: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayerSiteAddRequest"];
+            };
+        };
+        responses: {
+            /** @description Allowed: the sites of the Library. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerSites"];
+                };
+            };
+            /** @description Not the https address of a video on another site (PLAYER_SITE_ADDRESS), or a site PRKS knows (PLAYER_SITE_KNOWN). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description As for the check, or the player is on another host than ``player_host`` (PLAYER_SITE_CHANGED), or the Library holds the most sites (PLAYER_SITE_LIMIT). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description No player PRKS can use (PLAYER_SITE_NO_PLAYER), a short link to the page (PLAYER_SITE_SHORT_LINK), or the site forbids it (PLAYER_SITE_FORBIDS). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The site does not answer (PLAYER_SITE_UNREACHABLE). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    removePlayerSite: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed: its videos are links now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerSiteRemoved"];
+                };
+            };
+            400: components["responses"]["EpochRequired"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such site. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    switchPlayerSite: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayerSiteSwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description The sites of the Library. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerSites"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such site. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    getPlayerFrame: {
+        parameters: {
+            query: {
+                /** @description ``1`` starts the video where the site can. */
+                autoplay?: string;
+                /** @description The name of the video, as ``page_forms`` reads it. */
+                video: string;
+            };
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page that holds the player. Its ``frame-src`` names one host. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such site. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    checkPlayerSite: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayerSiteCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description The player the site names. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerSiteCheck"];
+                };
+            };
+            /** @description Not the https address of a video on another site (PLAYER_SITE_ADDRESS), or a site PRKS knows (PLAYER_SITE_KNOWN). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The site is in a private network and ``own_network`` is not set (PLAYER_SITE_PRIVATE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description No player PRKS can use (PLAYER_SITE_NO_PLAYER), a short link to the page (PLAYER_SITE_SHORT_LINK), or the site forbids it (PLAYER_SITE_FORBIDS). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The site does not answer (PLAYER_SITE_UNREACHABLE). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    testPlayerSite: {
+        parameters: {
+            query: {
+                /** @description The ``player`` of the check. */
+                player: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page that holds the player. Its ``frame-src`` names one host. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description No address of a site (PLAYER_SITE_ADDRESS). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            /** @description Not asked for by a page of PRKS (origin_not_allowed). Also: The session's role lacks the route's capability, or the Origin is not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     listPlaylists: {

@@ -12,7 +12,8 @@ that, while a test server serves it:
   is one whose status documents none; a streamed answer is not read, but its
   Content-Type is one the status documents;
 - the answer a client got is sent ``Cache-Control: no-store``, and one that
-  is not an HTML page carries the CSP ``sandbox`` directive;
+  is not an HTML page carries the CSP ``sandbox`` directive (the page of one
+  player on another site has its own policy);
 - the JSON body of a request answered with ``2xx`` validates against the
   route's request schema, and a request answered with ``2xx`` without a
   body is one whose body the contract marks optional, so a request model is
@@ -61,6 +62,12 @@ def _header_value(schema: dict[str, Any], text: str) -> Any:
     if schema.get("type") == "integer" and re.fullmatch(r"\s*-?[0-9]+\s*", text):
         return int(text)
     return text
+
+_PLAYER_FRAME = re.compile(r"^GET /api/player-sites/[^/]+(?:/frame)? -> 200$")
+# One host in a frame, and nothing else from anywhere.
+_PLAYER_POLICY = re.compile(
+    r"default-src 'none'; style-src 'sha256-[A-Za-z0-9+/=]+'; frame-src https://[a-z0-9.-]+; "
+    r"base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
 
 
 class ContractCheck:
@@ -192,9 +199,11 @@ class ContractCheck:
         if header("Cache-Control") != "no-store":
             self.violations.append(f"{where}: Cache-Control {header('Cache-Control')!r}, not no-store")
         page = (header("Content-Type") or "").split(";")[0].strip().lower() == "text/html"
+        framed = page and _PLAYER_FRAME.search(where) is not None
         policy = CONTENT_SECURITY_POLICY if page else SANDBOXED_POLICY
-        if header("Content-Security-Policy") != policy:
-            kind = "page" if page else "sandboxed"
+        sent = header("Content-Security-Policy") or ""
+        if (_PLAYER_POLICY.fullmatch(sent) is None) if framed else (sent != policy):
+            kind = "player" if framed else "page" if page else "sandboxed"
             self.violations.append(f"{where}: Content-Security-Policy is not the {kind} policy")
 
     def check_private_sent(self, method: str, path: str, status: int, headers: list[tuple[str, str]]) -> None:

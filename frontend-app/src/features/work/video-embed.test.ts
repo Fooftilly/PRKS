@@ -1,6 +1,6 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { MAX_PROVIDER_ID_CHARS, videoPlayer } from '../../domain/video-sites'
+import { MAX_PROVIDER_ID_CHARS } from '../../domain/video-sites'
 import {
   originalPage,
   resolveWorkVideoEmbed,
@@ -20,7 +20,7 @@ function source(over: Partial<WorkVideoSource> = {}): WorkVideoSource {
 }
 
 function expectEmbed(result: ReturnType<typeof resolveWorkVideoEmbed>, id: string) {
-  expect(result).toEqual({ state: 'embed', video: { provider: 'youtube', id } })
+  expect(result.state === 'embed' && result.player.src(false)).toBe(`https://www.youtube.com/embed/${id}`)
 }
 
 describe('resolveWorkVideoEmbed', () => {
@@ -164,12 +164,12 @@ describe('resolveWorkVideoEmbed', () => {
     expect(workVideoSourceFromWork(null)).toEqual({ provider: '', providerId: '', sourceUrl: '' })
   })
 
-  it('never emits an embed or link outside the safe shapes', () => {
-    fc.assert(
+  it('never emits an embed or link outside the safe shapes', async () => {
+    await fc.assert(
       fc.property(fc.string(), fc.string(), fc.string(), (provider, providerId, sourceUrl) => {
         const result = resolveWorkVideoEmbed({ provider, providerId, sourceUrl })
         if (result.state === 'embed') {
-          expect(videoPlayer(result.video)).toMatch(/^https:\/\/(www\.youtube|player\.vimeo|geo\.dailymotion|embed\.ted)\.com\/[\w/.?=-]+$/)
+          expect(result.player.src(false)).toMatch(/^https:\/\/(www\.youtube|player\.vimeo|geo\.dailymotion|embed\.ted)\.com\/[\w/.?=-]+$/)
         }
         if (result.state === 'link') {
           const url = new URL(result.href)
