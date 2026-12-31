@@ -10,6 +10,14 @@ it('makes a link of a place in a PDF and leaves the rest as text', () => {
   expect(page.find('a').attributes('data-pdf-ann-id')).toBe('a-1')
 })
 
+it('names a link that has no words of its own', () => {
+  window.prksDefaultLabelForPdfAnnId = (id) => `Highlight ${id}`
+  const page = mount(LinkedText, { props: { text: '[[pdf:a-1]] [[pdf:a-2|]]' } })
+  expect(page.text()).toBe('Highlight a-1 Highlight a-2')
+  delete window.prksDefaultLabelForPdfAnnId
+  expect(mount(LinkedText, { props: { text: '[[pdf:a-1]]' } }).get('a').text()).toBe('a-1')
+})
+
 it('follows a link in the pane that has it, but not in the notes of a file', () => {
   const pane = { tabId: 'main' }
   window.prksContextFromElement = () => pane

@@ -653,6 +653,8 @@ interface PrksClassicGlobals {
   prksWorkspaceNavigationIntent?: (event: MouseEvent) => 'current' | 'background' | 'tile' | 'ignore'
   /** Opens the highlights for a text field of the page of this tab; `null` ends them. */
   prksShowHighlightsForField?: (tabId: string | null) => void
+  /** The words for a link to a highlight that has none. */
+  prksDefaultLabelForPdfAnnId?: (id: string) => string
   prksJumpToPdfAnnotationFromNotes?: (id: string, pane: unknown, intent: 'current' | 'background' | 'tile') => Promise<void>
   prksOpenPassageFromNotes?: (id: string, pane: unknown, intent: 'current' | 'background' | 'tile') => Promise<void>
   prksInsertNoteParagraphs?: (pane: unknown, text: string) => 'caret' | 'end' | ''
