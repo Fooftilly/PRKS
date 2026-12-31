@@ -17,7 +17,7 @@ on:
         type: boolean
         default: false
       module_affinity:
-        description: "Manual soft module-affinity scheduling pilot (default gates unchanged)"
+        description: "Manual soft module-affinity scheduling (default gates unchanged)"
         type: boolean
         default: false
       shard_count:
@@ -400,7 +400,7 @@ jobs:
           args=(python tests/e2e/run.py --jobs "${PRKS_E2E_SHARD_JOBS}" --no-pointer-capture)
           if [[ "${PRKS_E2E_MODULE_AFFINITY_PILOT}" == "1" ]]; then
             if [[ "$mode" != "full" ]]; then
-              echo "::error::module affinity pilot requires full suite"
+              echo "::error::module affinity requires full suite"
               exit 1
             fi
             args+=(--module-affinity-pilot)

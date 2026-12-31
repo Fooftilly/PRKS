@@ -607,13 +607,6 @@ def parse_schemathesis(raw: bytes) -> set[Finding]:
     return {_finding(item["rule"], item["location"]) for item in data["findings"]}
 
 
-def parse_axe(raw: bytes) -> set[Finding]:
-    return {
-        _finding(rule["rule"], surface["surface"])
-        for surface in json.loads(raw)["surfaces"] for rule in surface["violations"]
-    }
-
-
 def parse_knip(raw: bytes) -> set[Finding]:
     found: set[Finding] = set()
     for row in json.loads(raw)["issues"]:
@@ -650,13 +643,12 @@ class Advisory:
 
 
 ADVISORIES = (
-    Advisory("grype", "runtime-sbom-pilot.yml", "prks-runtime-grype-advisory",
+    Advisory("grype", "runtime-sbom.yml", "prks-runtime-grype-advisory",
              "prks-runtime.grype.json", parse_grype, private=True),
-    Advisory("schemathesis", "schemathesis-readonly-pilot.yml", "schemathesis-readonly-summary",
+    Advisory("schemathesis", "schemathesis-readonly.yml", "schemathesis-readonly-summary",
              "prks-schemathesis-summary.json", parse_schemathesis, private=True),
     Advisory("schemathesis-mutations", "schemathesis-mutations.yml", "schemathesis-mutations-summary",
              "prks-schemathesis-summary.json", parse_schemathesis, private=True),
-    Advisory("axe", "axe-playwright-advisory.yml", "synthetic-axe-advisory", "prks-axe-advisory.json", parse_axe),
     Advisory("knip", "static-analysis.yml", "knip-advisory", "prks-knip.json", parse_knip,
              job="Knip unused code (advisory)"),
     Advisory("import-linter", "static-analysis.yml", "import-linter-advisory",

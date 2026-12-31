@@ -28,7 +28,7 @@ mutmut==3.10.0
 # so the pytest it runs under is pinned too.
 pytest==9.2.0
 
-# Read-only, manual/path-scoped synthetic OpenAPI fuzz pilot (#855).
+# Read-only, manual/path-scoped synthetic OpenAPI fuzz scan (#855).
 # Installed only by the dedicated Schemathesis workflow.
 schemathesis==4.36.0
 

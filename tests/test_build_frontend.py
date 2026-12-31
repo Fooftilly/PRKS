@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 from backend.runtime import frontend_inventory  # noqa: E402
 from scripts import build_classic_distribution, build_frontend, dependency_gate  # noqa: E402
 from scripts.ci.deploy_scope import image_sources  # noqa: E402
+from tests.e2e.axe_scan import AXE_JS  # noqa: E402
 
 
 def _stages(dockerfile: str) -> list[str]:
@@ -523,12 +524,11 @@ class CIFrontendBuildTests(unittest.TestCase):
         "e2e-classic-distribution-gate.yml": (
             "frontend-build", "worker-upgrade-rollback", "packaged-frontend", "packaged-smoke",
         ),
-        "axe-playwright-advisory.yml": ("axe-smoke",),
         "cross-browser-smoke.yml": ("browser-portability",),
         "performance-benchmarks.yml": ("benchmarks",),
         "e2e-coverage-map.yml": ("record",),
         "formal-dafny.yml": ("verify",),
-        "schemathesis-readonly-pilot.yml": ("publishers-get",),
+        "schemathesis-readonly.yml": ("publishers-get",),
         "schemathesis-mutations.yml": ("mutations",),
     }
 
@@ -538,6 +538,7 @@ class CIFrontendBuildTests(unittest.TestCase):
         key = next(step for step in steps if step.get("id") == "key")["run"]
         for flag in ("--fingerprint", "--node-version", "--outputs"):
             self.assertIn(f"python scripts/build_frontend.py {flag}", key)
+        self.assertIn(f'echo "{AXE_JS.relative_to(ROOT).as_posix()}"', key)
         restore = next(step for step in steps if step.get("id") == "restore")
         self.assertEqual(restore["with"]["key"], "frontend-build-v1-${{ steps.key.outputs.fingerprint }}")
         check = next(step for step in steps if step.get("id") == "restored")

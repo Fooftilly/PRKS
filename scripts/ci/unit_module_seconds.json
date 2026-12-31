@@ -193,7 +193,7 @@
  "test_runtime_sbom_summary": 0.1,
  "test_scheduled_report": 0.2,
  "test_schemathesis_mutations": 0.1,
- "test_schemathesis_pilot": 0.1,
+ "test_schemathesis_readonly": 0.1,
  "test_screenshot_freshness": 0.1,
  "test_settings_writer_boundary": 0.3,
  "test_sonarcloud_workflow": 0.1,

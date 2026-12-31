@@ -1,4 +1,4 @@
-"""Pure safeguards for the one-route/one-method Schemathesis pilot."""
+"""Pure safeguards for the one-route/one-method Schemathesis scan."""
 from __future__ import annotations
 
 import copy
@@ -11,13 +11,13 @@ from unittest import mock
 
 from backend.api_contract.openapi import openapi_document
 from scripts.ci.scheduled_report import ScanDidNotRun, parse_schemathesis
-from scripts.ci.schemathesis_pilot import (
+from scripts.ci.schemathesis_readonly import (
     CLI_TIMEOUT, DOCUMENT, MAX_EXAMPLES, METHOD, OPERATION, ROUTE,
     command, findings_of, read_json, scoped_contract, write_summary,
 )
 
 
-class SchemathesisPilotContracts(unittest.TestCase):
+class SchemathesisReadonlyContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.generated = openapi_document()
