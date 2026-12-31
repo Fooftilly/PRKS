@@ -66,7 +66,7 @@ export async function searchLibrary(workId: string, words: string, signal: Abort
   return await prksApiRequest(`/api/works/${encodeURIComponent(workId)}/iiif-search`, { query: { q: words }, signal }) as LibraryHits
 }
 
-/** The picture without the place where it was taken. Only a picture with `has_place` has it. */
+/** The picture without the place where it was taken. Only a picture with `has_copy` has it. */
 export function pictureCopyUrl(assetId: string): string {
   return `${path(assetId)}/copy`
 }
