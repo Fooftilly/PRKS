@@ -331,7 +331,9 @@ describe('a tour through pictures', () => {
     expect(now(pane)).toBe('Step 1 of 1')
     link.dataset.prksPlace = `tour=PT-${'B'.repeat(32)}`
     followPlaceLink(link, 't')
+    await flushPromises()
     expect(say).toHaveBeenCalledWith('Somebody deleted the tour. PRKS opened the file.', 'a tour is not in this file')
+    expect([current(pane), pane.find('[data-tour-card]').exists()]).toEqual(['A', false])
   })
 
   it('shows a Reader the tours without a change', async () => {
