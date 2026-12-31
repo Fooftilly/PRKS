@@ -786,6 +786,15 @@ function prksInferWorkSourceKind(work) {
 }
 
 /**
+ * What Edit metadata edits: the kind of the source, but 'reader' for a source
+ * whose player also shows books. Its file has the fields of a publication.
+ */
+function prksWorkFormKind(work) {
+    const kind = prksInferWorkSourceKind(work);
+    return kind === 'video' && window.prksVideoSites?.videoKeepsDocType(work.provider) ? 'reader' : kind;
+}
+
+/**
  * Marker on errors already surfaced by an offline mutation guard, so call
  * sites can skip a second, duplicate alert.
  */

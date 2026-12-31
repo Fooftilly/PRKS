@@ -24,8 +24,9 @@ from backend.db.database import Database
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.sources import registry
 from backend.domain.works.publication import Citation, identifier_keys
-from backend.domain.works.video_sites import read_video
+from backend.domain.works.video_sites import SITES, read_video
 
 LIMIT = 3
 _CANDIDATES = 50
@@ -81,8 +82,12 @@ WHERE library_id = %(library_id)s AND work_id = ANY(%(work_ids)s::text[])
 _SAME_VIDEO: LiteralString = _WORK + """
   AND EXISTS (
     SELECT 1 FROM prks.assets s
-    WHERE s.library_id = w.library_id AND s.work_id = w.id AND s.kind = 'external_stream'
-      AND s.provider = %(provider)s AND s.provider_id = %(provider_id)s)
+    CROSS JOIN LATERAL (VALUES (s.provider, s.provider_id), (s.origin_source, s.origin_ref)) AS o (source, id)
+    WHERE s.library_id = w.library_id AND s.work_id = w.id AND o.source = %(provider)s
+      AND (o.id = ANY(%(provider_ids)s::text[]) OR starts_with(o.id, %(inside)s::text))
+    UNION ALL
+    SELECT 1 FROM prks.manifestations v
+    WHERE v.library_id = w.library_id AND v.work_id = w.id AND v.url = ANY(%(pages)s::text[]))
 ORDER BY w.created_at, w.id
 LIMIT %(limit)s
 """
@@ -164,7 +169,7 @@ class Probe:
     volume: str = ""
     issue: str = ""
     item_id: Optional[str] = None
-    #: An address of a video; two addresses of one video name the same one.
+    #: An address of a video or an outside source; two addresses of one item name the same one.
     video_url: str = ""
 
     def fields(self) -> dict[str, str]:
@@ -218,10 +223,18 @@ def find(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
     if probe.item_id:
         for row in scope.execute(_SAME_FILE, {"item_id": probe.item_id, "limit": LIMIT}):
             found[row["id"]] = _answer(dict(row), "file")
-    video = read_video(probe.video_url)
-    if video is not None:
-        for row in scope.execute(_SAME_VIDEO, {"provider": video[0], "provider_id": video[1], "limit": LIMIT}):
-            found[row["id"]] = _answer(dict(row), "same")
+    named = registry.read_address(probe.video_url) or read_video(probe.video_url)
+    if named is not None:
+        provider, video_id = named
+        source = registry.SOURCES.get(provider)
+        # An item holds its parts: either stands for the other.
+        whole = video_id if source is None else source.item_of(video_id)
+        ids = list({video_id, whole})
+        page = SITES[provider].page if source is None else source.page_of
+        for row in scope.execute(_SAME_VIDEO, {
+                "provider": provider, "provider_ids": ids, "inside": f"{whole}/" if source is not None and source.has_parts and video_id == whole else None,
+                "pages": [page(one) for one in ids], "limit": LIMIT}):
+            found.setdefault(row["id"], _answer(dict(row), "same"))
     for row in _identified(scope, probe):
         found.setdefault(row["id"], _answer(row, "same"))
     ours = Citation.read(probe.title, cast(dict[str, Optional[str]], probe.fields()))

@@ -72,7 +72,7 @@ class VideoDetailsRouteTests(ServerApiTestCase):
         self.assertEqual(answer, {"title": "Clocks", "author": "Ada", "seconds": 61,
                                   "picture_url": "https://i.example/1.jpg", "picture": "data:image/webp;base64,YWJj"})
         fetch.assert_called_once()
-        image.assert_called_once_with("https://i.example/1.jpg", 320)
+        image.assert_called_once_with("https://i.example/1.jpg", 320, limit=None)
         self.assertEqual(int(self.sql("SELECT count(*) AS n FROM prks.works")[0]["n"]), 0)
         self.assertNotIn("abcdef", "\n".join(logs.output))
 

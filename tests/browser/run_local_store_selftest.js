@@ -852,8 +852,9 @@ async function run() {
 
     /* ---- CREATE_WORK + selected Tags: one local decision ---- */
     {
+        globalThis.prksVideoSites = require('../../frontend/js/video-sites.js');
         globalThis.prksCanonicalWorkSource = function (u) {
-            return { source_url: u };
+            return { source_url: u, provider: new URL(u).hostname === 'archive.org' ? 'archive' : 'youtube' };
         };
 
         function videoFields() {
@@ -886,6 +887,11 @@ async function run() {
                 [null, 'book', '9780195117899', 'Coast Press', '']);
             const video = await store.createWork(Object.assign(videoFields(), { isbn: '9780195117899' }));
             assert('a video takes no publication fields', !('isbn' in video.create.payload));
+            const read = await store.createWork(Object.assign(videoFields(), {
+                source: { kind: 'video', url: 'https://archive.org/details/harbour' }, doc_type: 'book', isbn: '9780195117899', source_url: 'https://example.org',
+            }));
+            assertEq('a book of the Internet Archive keeps them, and names no other page',
+                [read.create.payload.doc_type, read.create.payload.isbn, 'source_url' in read.create.payload], ['book', '9780195117899', false]);
         }
 
         function depsReady(op, byId) {

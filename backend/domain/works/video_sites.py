@@ -5,6 +5,9 @@ parser. ``frontend-app/src/domain/video-sites.ts`` holds the same rules for the
 browser, and ``tests/fixtures/video_sites.json`` checks both. Every address
 PRKS sends or loads (the page, the oEmbed question, the player) is built from
 the identifier, never copied from what a person or a site gave.
+
+An outside source with a player (``backend.domain.sources``) is a provider
+too: the functions below answer for both.
 """
 
 from __future__ import annotations
@@ -15,10 +18,10 @@ from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import parse_qs, quote, urlsplit
 
-#: The bound and the alphabet of every identifier. `source_rules.disagreement`
-#: reports it exactly, so it must fit the client's durable result, and `%` is
-#: in no identifier, so no address means two videos to two parsers.
-MAX_PROVIDER_ID_CHARS = 512
+from backend.domain.sources import registry
+from backend.domain.sources.interface import MAX_ID_CHARS
+
+MAX_PROVIDER_ID_CHARS = MAX_ID_CHARS
 _PROVIDER_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,%d}" % MAX_PROVIDER_ID_CHARS)
 
 
@@ -111,9 +114,14 @@ SITES: dict[str, Site] = {
 
 
 def is_video_id(provider: object, value: object) -> bool:
-    """Whether ``value`` is an identifier of a video on the site ``provider``."""
-    site = SITES.get(provider) if isinstance(provider, str) else None
-    return site is not None and isinstance(value, str) and bool(site.pattern.fullmatch(value))
+    """Whether ``value`` is an identifier of something the player of ``provider`` shows."""
+    if not isinstance(provider, str) or not isinstance(value, str):
+        return False
+    source = registry.SOURCES.get(provider)
+    if source is not None:
+        return source.player is not None and source.is_id(value)
+    site = SITES.get(provider)
+    return site is not None and bool(site.pattern.fullmatch(value))
 
 
 def read_video(url: object) -> Optional[tuple[str, str]]:
@@ -122,6 +130,9 @@ def read_video(url: object) -> Optional[tuple[str, str]]:
     Hosts are compared whole: ``notyoutube.com`` and ``youtube.com.example.org``
     are other sites.
     """
+    named = registry.read_address(url)
+    if named is not None:
+        return named if is_video_id(*named) else None
     try:
         parsed = urlsplit(str(url or "").strip())
         host = (parsed.hostname or "").lower()
@@ -136,6 +147,18 @@ def read_video(url: object) -> Optional[tuple[str, str]]:
             video_id = site.read(_Address(host, parts, query))
             return (provider, video_id) if is_video_id(provider, video_id) else None
     return None
+
+
+def keeps_doc_type(provider: str) -> bool:
+    """Whether what ``provider`` shows can be a book, and so is cited as its document type says."""
+    source = registry.SOURCES.get(provider)
+    return source is not None and source.keeps_doc_type
+
+
+def player_origins() -> tuple[str, ...]:
+    """The only origins that a page of PRKS may frame."""
+    return (*(site.player for site in SITES.values()),
+            *(source.player.origin for source in registry.SOURCES.values() if source.player is not None))
 
 
 def oembed_url(provider: str, video_id: str) -> str:

@@ -201,6 +201,19 @@ class WorkByteLimitedRevisions(BaseModel):
     title: int
 
 
+class SavedFrom(BaseModel):
+    """The outside source a Work's PDF was taken from, as it stated it that day."""
+
+    model_config = _FORBID
+
+    source: str = Field(description="Such as ``archive``.")
+    id: str
+    url: str = Field(description="The item's page.")
+    version: str = Field(description="The exact version, empty when the source has none.")
+    rights: str = Field(description="``public``, a Creative Commons licence, the source's own words, or empty.")
+    date: str = Field(description="UTC.")
+
+
 class WorkDetail(BaseModel):
     """``GET /api/works/:id``: the Work with its notes, credits, Tags and annotations."""
 
@@ -220,6 +233,7 @@ class WorkDetail(BaseModel):
         "True when PRKS read the managed PDF and found no text, as in a scan; false until it was read."))
     source_kind: Optional[Literal["pdf", "video"]]
     source_url: Optional[str]
+    saved_from: Optional[SavedFrom]
     source_mime: Optional[str]
     thumb_url: Optional[str]
     thumb_page: Optional[int]

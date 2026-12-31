@@ -19,14 +19,18 @@ from backend.domain.activity import pins
 from backend.domain.identity import password_policy
 from backend.domain.page_labels import rules as page_label_rules
 from backend.domain.passages import rules as passage_rules
-from backend.domain.people.role_rules import PEOPLE_ROLE_TYPES, PEOPLE_ROLE_TYPE_SET, ROLE_TYPES
+from backend.domain.people.role_rules import (
+    PEOPLE_ROLE_TYPE_SET,
+    PEOPLE_ROLE_TYPES,
+    ROLE_TYPES,
+)
 from backend.domain.research import argument_rules, concept_rules
 from backend.domain.settings import highlight_meanings
 from backend.domain.settings.rules import PRKS_BIBTEX_EXPORT_FIELD_IDS
+from backend.domain.sources import interface as source_interface
 from backend.domain.works import custom_citation_styles, work_commands
 from backend.domain.works.metadata_rules import WORK_STATUSES
 from backend.media import person_image
-
 
 ROOT = Path(__file__).resolve().parents[1]
 _WORK_STATUS = "frontend-app/src/domain/work-status.ts"
@@ -55,6 +59,7 @@ _COPIED_LIMITS = (
     (_FEATURES + "pins/pins.ts", "PINS_MAX", pins, "PINS_MAX"),
     (_FEATURES + "processing-queue/queue.ts", "PROCESSING_IMPORT_BATCH_LIMIT", processing_contract,
      "IMPORT_BATCH_MAX"),
+    ("frontend-app/src/domain/sources.ts", "MAX_SOURCE_ID_CHARS", source_interface, "MAX_ID_CHARS"),
     ("frontend-app/src/api/work-merge.ts", "WORK_FACTS_MAX", works_contract, "WORK_FACTS_MAX"),
     ("frontend-app/src/api/citation-styles.ts", "MAX_CSL_BYTES", custom_citation_styles, "MAX_CSL_BYTES"),
 )

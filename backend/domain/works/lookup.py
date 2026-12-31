@@ -128,7 +128,7 @@ def lookup(kind: str, value: str, fetch_url: Optional[Fetch] = None) -> dict[str
     fields = _crossref(data) if kind == "doi" else _open_library(data)
     if fields is None:
         raise not_found
-    kept = {name: text for name, text in fields.items() if text and _fits(name, text)}
+    kept = kept_fields(fields)
     if "title" not in kept:
         raise not_found
     return {"kind": kind, "service": {"name": service.name, "host": service.host}, "fields": kept}
@@ -144,6 +144,16 @@ def _fits(name: str, value: str) -> bool:
 
 def _text(value: Any) -> str:
     return re.sub(r"\s+", " ", str(value)).strip() if isinstance(value, (str, int)) else ""
+
+
+def plain_text(value: object) -> str:
+    """One line of plain text of a value from an outside record."""
+    return _markup(value) if isinstance(value, str) else _text(value)
+
+
+def kept_fields(fields: dict[str, str]) -> dict[str, str]:
+    """The fields a Work can hold: a value that is empty or too long is left out."""
+    return {name: text for name, text in fields.items() if text and _fits(name, text)}
 
 
 def _first(value: Any) -> str:
@@ -249,6 +259,12 @@ def _whole_day(year: int, month: int, day: int) -> str:
         return date(year, month, day).isoformat()
     except ValueError:
         return ""
+
+
+def whole_day_text(day: str) -> str:
+    """``YYYY-MM-DD`` when that day exists, else ""."""
+    year, month, number = day.split("-")
+    return _whole_day(int(year), int(month), int(number))
 
 
 _YEAR_RE = re.compile(r"\b(\d{4})\b")
