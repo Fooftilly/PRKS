@@ -142,8 +142,8 @@ class RouteCostTests(unittest.TestCase):
             ("GET", "/api/remote-images"): Cost.FETCH,
             ("GET", "/api/persons/{person_id}/profile-image"): Cost.FETCH,
             ("POST", "/api/works/lookup"): Cost.LOOKUP,
-            ("POST", "/api/works/archive-item"): Cost.LOOKUP,
-            ("POST", "/api/processing-items/from-archive"): Cost.LOOKUP,
+            ("POST", "/api/sources/describe"): Cost.LOOKUP,
+            ("POST", "/api/processing-items/from-source"): Cost.LOOKUP,
             ("POST", "/api/works/video-details"): Cost.LOOKUP,
         })
 
@@ -167,7 +167,7 @@ REVIEWED_CHILD_CALLS = {
     ("backend/api/remote_images.py", "_prepare"): "request",
     ("backend/api/remote_images.py", "paste_image"): "request",
     ("backend/api/thumbnails.py", "first_page"): "request",
-    ("backend/api/works.py", "_preview"): "request",
+    ("backend/api/common.py", "picture_preview"): "request",
     ("backend/api/thumbnails.py", "thumbnail"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_annotation_names"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_page_labels"): "request",
@@ -197,7 +197,7 @@ ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/processing-items/{item_id}/thumbnail"),
     ("GET", "/api/remote-images"),
     ("GET", "/api/persons/{person_id}/profile-image"),
-    ("POST", "/api/works/archive-item"),
+    ("POST", "/api/sources/describe"),
     ("POST", "/api/works/video-details"),
     ("GET", "/api/works/{work_id}/page-labels"),
     ("PUT", "/api/works/{work_id}/page-labels"),

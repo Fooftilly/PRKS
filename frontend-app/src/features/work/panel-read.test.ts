@@ -49,6 +49,17 @@ describe('untrusted presentation fields', () => {
   })
 })
 
+describe('where the PDF came from', () => {
+  const read = (saved_from: unknown) => projectWorkPanelRead({ ownerTabId: 'main', ownerGeneration: 1, workId: 'w', work: { id: 'w', saved_from } }).editor.savedFrom
+  const from = { source: 'archive', id: 'goody', url: 'https://archive.org/details/goody', version: '2', rights: 'public', date: '2026-12-31 09:00:00' }
+
+  it('names the source, the identifier, the version, the rights and the day', () => {
+    expect(read(from)).toEqual({ href: from.url, text: expect.stringMatching(/^Internet Archive · goody · Version 2 · Public domain · .*2026/) })
+    expect(read({ ...from, source: 'gone', url: 'javascript:alert(1)', version: '', rights: '' })).toEqual({ href: '', text: expect.stringMatching(/^gone · goody · [^·]*2026/) })
+    expect(read(null)).toBeNull()
+  })
+})
+
 describe('projectWorkPanelRead', () => {
   it('keeps the editor base separate from metadata and role overlays', () => {
     const model = projectWorkPanelRead({

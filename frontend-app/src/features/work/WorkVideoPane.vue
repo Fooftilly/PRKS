@@ -6,7 +6,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
-import { videoPlayer, videoSiteHost, videoSiteName, videoTakesStart } from '../../domain/video-sites'
+import { videoKeepsDocType, videoPage, videoPlayer, videoSiteHost, videoSiteInText, videoTakesStart } from '../../domain/video-sites'
 import { acknowledgedOperation } from '../arguments/work-arguments'
 import { saySiteHasNoStart, sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
@@ -19,9 +19,12 @@ import {
   VIDEO_IFRAME_TITLE,
   type WorkVideoSource,
 } from './video-embed'
+import SaveCopy from './pdf-file/SaveCopy.vue'
 
 const props = defineProps<{
   source: WorkVideoSource | null
+  workId?: string
+  docType?: string
   /** Where a followed link starts the video. */
   place?: SourcePlace | null
 }>()
@@ -30,10 +33,12 @@ const presentation = computed(() =>
   resolveWorkVideoEmbed(props.source ?? { provider: '', providerId: '', sourceUrl: '' }),
 )
 const video = computed(() => (presentation.value.state === 'embed' ? presentation.value.video : null))
-/** The Internet Archive has books and sound too, and its player lists the recordings under it. */
-const archived = computed(() => video.value?.provider === 'archive')
+/** A source with books and sound: a person opens an item, and its player lists the parts under it. */
+const opens = computed(() => !!video.value && videoKeepsDocType(video.value.provider))
+/** The page of what can be saved as a PDF: not a video or a recording. */
+const copyOf = computed(() => (video.value && opens.value && props.workId && props.docType !== 'online' ? videoPage(video.value) : ''))
 const linkHref = computed(() => (presentation.value.state === 'link' ? presentation.value.href : ''))
-const site = computed(() => (video.value ? videoSiteName(video.value.provider) : ''))
+const site = computed(() => (video.value ? videoSiteInText(video.value.provider) : ''))
 const host = computed(() => (video.value ? videoSiteHost(video.value.provider) : ''))
 
 const key = computed(() => (video.value ? `${video.value.provider} ${video.value.id}` : ''))
@@ -133,7 +138,7 @@ onBeforeUnmount(() => { live?.stop() })
       <PrksButton @click="retry">{{ t('work.surface.videoRetry') }}</PrksButton>
     </PrksPictureState>
     <template v-else>
-      <div class="prks-work-video-frame" :class="{ 'prks-work-video-frame--fill': archived }">
+      <div class="prks-work-video-frame" :class="{ 'prks-work-video-frame--fill': opens }">
         <iframe
           v-if="playerSrc"
           :key="turn"
@@ -148,15 +153,16 @@ onBeforeUnmount(() => { live?.stop() })
           <img v-if="picture && picture !== brokenPicture" :src="picture" alt="" @error="brokenPicture = picture">
           <button type="button" class="work-video-poster__play" data-prks-video-play :aria-describedby="noticeId" @click="play">
             <span class="work-video-poster__symbol" aria-hidden="true"><PrksIcon name="play" /></span>
-            {{ t(archived ? 'work.surface.openFrom' : 'work.surface.playFrom', { host }) }}
+            {{ t(opens ? 'work.surface.openFrom' : 'work.surface.playFrom', { host }) }}
           </button>
-          <p :id="noticeId" class="work-video-poster__notice">{{ t(archived ? 'work.surface.openNotice' : 'work.surface.playNotice', { site }) }}</p>
+          <p :id="noticeId" class="work-video-poster__notice">{{ t(opens ? 'work.surface.openNotice' : 'work.surface.playNotice', { site }) }}</p>
         </div>
       </div>
       <label class="work-video-always">
         <input type="checkbox" :checked="allowed" @change="setAlways">
-        {{ t(archived ? 'work.surface.alwaysOpen' : 'work.surface.alwaysPlay', { site }) }}
+        {{ t(opens ? 'work.surface.alwaysOpen' : 'work.surface.alwaysPlay', { site }) }}
       </label>
+      <SaveCopy v-if="copyOf" :key="copyOf" :work-id="workId!" :address="copyOf" drop />
     </template>
   </div>
   <div v-else class="work-pdf-pane work-pdf-pane--empty">

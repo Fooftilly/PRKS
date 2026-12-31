@@ -146,6 +146,11 @@ function publisherHref(value: string): string {
       <a v-if="model.display.sourceUrlHref" :href="model.display.sourceUrlHref" target="_blank" rel="noopener noreferrer">{{ model.display.sourceUrl }}</a>
       <template v-else>{{ model.display.sourceUrl }}</template>
     </p>
+    <p v-if="model.editor.savedFrom" class="meta-row" data-prks-saved-from>
+      <strong>{{ t('work.panel.savedFrom') }}</strong>{{ ' ' }}
+      <a v-if="model.editor.savedFrom.href" :href="model.editor.savedFrom.href" target="_blank" rel="noopener noreferrer">{{ model.editor.savedFrom.text }}</a>
+      <template v-else>{{ model.editor.savedFrom.text }}</template>
+    </p>
     <p v-if="model.display.abstract" class="meta-row"><strong>{{ t('work.panel.abstract') }}</strong> {{ model.display.abstract }}</p>
     <p
       v-if="!model.display.hasBibliographicText"

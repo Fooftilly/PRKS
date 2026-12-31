@@ -4340,14 +4340,14 @@
                 throw localStoreError('invalid_envelope', 'A video file needs the address of a video.');
             }
             let canonicalSource = null;
-            let archived = false;
+            let keepsDocType = false;
             if (!sourceIn) {
                 /* no source to read */
             } else if (typeof root.prksCanonicalWorkSource === 'function') {
                 const parsed = root.prksCanonicalWorkSource(sourceIn.url);
                 if (parsed && parsed.source_url) {
                     canonicalSource = { kind: 'video', url: parsed.source_url };
-                    archived = parsed.provider === 'archive';
+                    keepsDocType = !!root.prksVideoSites && root.prksVideoSites.videoKeepsDocType(parsed.provider);
                 }
             }
             if (!withoutFile && !canonicalSource) {
@@ -4383,7 +4383,7 @@
             const payload = {
                 title: str('title'),
                 status: status,
-                doc_type: withoutFile ? str('doc_type') || 'article' : archived && str('doc_type') || 'online',
+                doc_type: withoutFile ? str('doc_type') || 'article' : keepsDocType && str('doc_type') || 'online',
                 abstract: str('abstract'),
                 author_text: str('author_text'),
                 year: str('year'),
@@ -4396,7 +4396,7 @@
                 playlist_id: str('playlist_id').trim(),
                 roles: roles,
             };
-            const more = withoutFile ? WORK_REFERENCE_FIELDS : archived ? WORK_PUBLICATION_FIELDS : [];
+            const more = withoutFile ? WORK_REFERENCE_FIELDS : keepsDocType ? WORK_PUBLICATION_FIELDS : [];
             return Object.assign(payload, Object.fromEntries(more.map(name => [name, str(name)])));
         }
 

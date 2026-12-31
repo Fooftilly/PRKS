@@ -2046,7 +2046,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/processing-items/from-archive": {
+    "/api/processing-items/from-source": {
         parameters: {
             query?: never;
             header?: never;
@@ -2056,10 +2056,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Download one PDF of the Internet Archive into the queue
+         * Download one PDF of an outside source into the queue
          * @description The answer comes when the whole file is stored, which can take minutes.
          */
-        post: operations["takeArchivePdf"];
+        post: operations["takeSourcePdf"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2572,6 +2572,26 @@ export interface paths {
         put?: never;
         /** Choose the storage folder before setup completes */
         post: operations["chooseSetupStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sources/describe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What an outside source says about one item
+         * @description Sends requests from the server to the source, and one for the picture. Needs the right to edit.
+         */
+        post: operations["describeSourceItem"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3324,26 +3344,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/works/archive-item": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * What the Internet Archive says about one item
-         * @description Sends one request from the server to the archive, and one for the picture. Needs the right to edit.
-         */
-        post: operations["describeArchiveItem"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/works/bulk": {
         parameters: {
             query?: never;
@@ -4028,90 +4028,6 @@ export interface components {
              * @description The whole list, 1 to 8 meanings, each with its own id and color.
              */
             highlight_meanings?: components["schemas"]["HighlightMeaning"][];
-        };
-        ArchiveItemRequest: {
-            /**
-             * Url
-             * @description The address of an item of archive.org.
-             */
-            url: string;
-        };
-        ArchiveItemResult: {
-            /**
-             * Fields
-             * @description Work fields the record fills, as a lookup answers them.
-             */
-            fields: {
-                [key: string]: string;
-            };
-            /** Identifier */
-            identifier: string;
-            /**
-             * Lend Only
-             * @description The archive only lends this book: there is no PDF to save.
-             */
-            lend_only: boolean;
-            /**
-             * Medium
-             * @enum {string}
-             */
-            medium: "book" | "video" | "audio" | "other";
-            /** Pages */
-            pages: number | null;
-            /**
-             * Pdfs
-             * @description The PDFs anyone may download.
-             */
-            pdfs: components["schemas"]["ArchivePdf"][];
-            /**
-             * Picture
-             * @description A small copy of the picture as a ``data:`` URL.
-             */
-            picture: string | null;
-            /**
-             * Picture Url
-             * @description The picture's address, for ``thumb_url``.
-             */
-            picture_url: string;
-            /** Recordings */
-            recordings: components["schemas"]["ArchiveRecording"][];
-            /**
-             * Rights
-             * @description ``public``, a Creative Commons licence such as ``CC BY 4.0``, the archive's own words, or empty when it says nothing.
-             */
-            rights: string;
-            /**
-             * Url
-             * @description The item's page.
-             */
-            url: string;
-        };
-        ArchivePdf: {
-            /**
-             * Name
-             * @description The name inside the item, for ``POST /api/processing-items/from-archive``.
-             */
-            name: string;
-            /**
-             * Size
-             * @description In bytes.
-             */
-            size: number;
-            /** Title */
-            title: string;
-        };
-        ArchiveRecording: {
-            /** Name */
-            name: string;
-            /** Seconds */
-            seconds: number | null;
-            /** Title */
-            title: string;
-            /**
-             * Url
-             * @description The address of this one recording, for a video Work.
-             */
-            url: string;
         };
         /** @description ``GET /api/arguments``: an Argument with its lists and counts, by name. */
         ArgumentCard: {
@@ -8506,19 +8422,6 @@ export interface components {
              */
             name?: string;
         };
-        /** @description POST /api/processing-items/from-archive: one PDF of an item of the Internet Archive. */
-        ProcessingArchiveRequest: {
-            /**
-             * File
-             * @description The PDF's name inside the item.
-             */
-            file: string;
-            /**
-             * Identifier
-             * @description The item, as in its address.
-             */
-            identifier: string;
-        };
         /**
          * @description Other ``ready`` items and Works of this Library with the same bytes: a warning only.
          *
@@ -8747,6 +8650,11 @@ export interface components {
              */
             revision?: number | null;
             /**
+             * @description Where the person got this PDF, for a source that lets no program take it. A PDF that PRKS downloaded keeps what PRKS wrote down.
+             * @default null
+             */
+            saved_from?: components["schemas"]["ProcessingSavedFrom"] | null;
+            /**
              * Tag Ids
              * @description Tags the draft must still link; refused when a Tag was deleted.
              * @default []
@@ -8760,7 +8668,7 @@ export interface components {
             target_folder_id?: string | null;
             /**
              * Work Id
-             * @description Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft is dropped.
+             * @description Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft is dropped. A Work that plays an item of an outside source takes a PDF of that item in place of the player.
              * @default null
              */
             work_id?: string | null;
@@ -9039,6 +8947,47 @@ export interface components {
              * @default
              */
             last_name?: string;
+        };
+        ProcessingSavedFrom: {
+            /**
+             * Id
+             * @description Its identifier, as read from an address.
+             */
+            id: string;
+            /**
+             * Rights
+             * @description As the source stated them.
+             * @default
+             */
+            rights?: string;
+            /**
+             * Source
+             * @description The source, such as ``archive``.
+             */
+            source: string;
+            /**
+             * Version
+             * @default
+             */
+            version?: string;
+        };
+        /** @description POST /api/processing-items/from-source: one PDF of an item of an outside source. */
+        ProcessingSourceRequest: {
+            /**
+             * File
+             * @description The PDF's name inside the item.
+             */
+            file: string;
+            /**
+             * Id
+             * @description Its identifier, as read from an address.
+             */
+            id: string;
+            /**
+             * Source
+             * @description The source, such as ``archive``.
+             */
+            source: string;
         };
         /** @description ``POST /api/projects``. Omitted text is empty; the state defaults to ``active``. */
         ProjectCreateRequest: {
@@ -9809,6 +9758,36 @@ export interface components {
             /** Role Type */
             role_type: string;
         };
+        /** @description The outside source a Work's PDF was taken from, as it stated it that day. */
+        SavedFrom: {
+            /**
+             * Date
+             * @description UTC.
+             */
+            date: string;
+            /** Id */
+            id: string;
+            /**
+             * Rights
+             * @description ``public``, a Creative Commons licence, the source's own words, or empty.
+             */
+            rights: string;
+            /**
+             * Source
+             * @description Such as ``archive``.
+             */
+            source: string;
+            /**
+             * Url
+             * @description The item's page.
+             */
+            url: string;
+            /**
+             * Version
+             * @description The exact version, empty when the source has none.
+             */
+            version: string;
+        };
         /** @description One Saved View: GET list rows, GET by id, POST and PATCH bodies. */
         SavedView: {
             /** Created At */
@@ -10264,6 +10243,111 @@ export interface components {
             passage_id?: string | null;
             /** Work Id */
             work_id: string;
+        };
+        SourceItem: {
+            /**
+             * Fields
+             * @description Work fields the record fills, as a lookup answers them.
+             */
+            fields: {
+                [key: string]: string;
+            };
+            /** Id */
+            id: string;
+            /**
+             * Medium
+             * @enum {string}
+             */
+            medium: "book" | "video" | "audio" | "other";
+            /** Pages */
+            pages: number | null;
+            /** Parts */
+            parts: components["schemas"]["SourcePart"][];
+            /** Pdfs */
+            pdfs: components["schemas"]["SourcePdf"][];
+            /**
+             * Picture
+             * @description A small copy of the picture as a ``data:`` URL.
+             */
+            picture: string | null;
+            /**
+             * Picture Url
+             * @description The picture's address, for ``thumb_url``, or empty.
+             */
+            picture_url: string;
+            /**
+             * Playable
+             * @description Whether the source's player shows this item.
+             */
+            playable: boolean;
+            /**
+             * Rights
+             * @description ``public``, a Creative Commons licence such as ``CC BY 4.0``, the source's own words, or empty when it says nothing.
+             */
+            rights: string;
+            /**
+             * Saving
+             * @description How a PDF of this item may come into PRKS.
+             * @enum {string}
+             */
+            saving: "automatic" | "by_hand" | "none";
+            /** Source */
+            source: string;
+            /**
+             * Url
+             * @description The item's page.
+             */
+            url: string;
+            /**
+             * Version
+             * @description The exact version of the PDFs, empty when the source has none.
+             */
+            version: string;
+            /**
+             * Why Not
+             * @description Why PRKS does not save it by itself; empty when it does.
+             * @enum {string}
+             */
+            why_not: "" | "lent" | "closed" | "no_pdf" | "not_by_program";
+        };
+        SourceItemRequest: {
+            /**
+             * Id
+             * @description Its identifier, as read from an address.
+             */
+            id: string;
+            /**
+             * Source
+             * @description The source, such as ``archive``.
+             */
+            source: string;
+        };
+        SourcePart: {
+            /**
+             * Id
+             * @description The identifier of this one recording or volume, for a Work that plays it.
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Seconds */
+            seconds: number | null;
+            /** Title */
+            title: string;
+        };
+        SourcePdf: {
+            /**
+             * Name
+             * @description For ``POST /api/processing-items/from-source``.
+             */
+            name: string;
+            /**
+             * Size
+             * @description In bytes, 0 when the source does not say.
+             */
+            size: number;
+            /** Title */
+            title: string;
         };
         StagedSummary: {
             /** Annotations */
@@ -11048,6 +11132,7 @@ export interface components {
             research_refs: components["schemas"]["ResearchRefs"];
             /** Roles */
             roles: components["schemas"]["WorkRole"][];
+            saved_from: components["schemas"]["SavedFrom"] | null;
             /** Source Kind */
             source_kind: ("pdf" | "video") | null;
             /** Source Mime */
@@ -11731,10 +11816,6 @@ export type AnnotationsState = components['schemas']['AnnotationsState'];
 export type ApiErrorEnvelope = components['schemas']['ApiErrorEnvelope'];
 export type AppSettings = components['schemas']['AppSettings'];
 export type AppSettingsPatch = components['schemas']['AppSettingsPatch'];
-export type ArchiveItemRequest = components['schemas']['ArchiveItemRequest'];
-export type ArchiveItemResult = components['schemas']['ArchiveItemResult'];
-export type ArchivePdf = components['schemas']['ArchivePdf'];
-export type ArchiveRecording = components['schemas']['ArchiveRecording'];
 export type ArgumentCard = components['schemas']['ArgumentCard'];
 export type ArgumentCreateRequest = components['schemas']['ArgumentCreateRequest'];
 export type ArgumentDetail = components['schemas']['ArgumentDetail'];
@@ -12006,7 +12087,6 @@ export type PositionSyncFields = components['schemas']['PositionSyncFields'];
 export type PositionSyncFieldState = components['schemas']['PositionSyncFieldState'];
 export type PositionSyncState = components['schemas']['PositionSyncState'];
 export type PositionUpdateRequest = components['schemas']['PositionUpdateRequest'];
-export type ProcessingArchiveRequest = components['schemas']['ProcessingArchiveRequest'];
 export type ProcessingDuplicates = components['schemas']['ProcessingDuplicates'];
 export type ProcessingFileRole = components['schemas']['ProcessingFileRole'];
 export type ProcessingFileRoleInput = components['schemas']['ProcessingFileRoleInput'];
@@ -12026,6 +12106,8 @@ export type ProcessingItemUpdateRequest = components['schemas']['ProcessingItemU
 export type ProcessingItemUploaded = components['schemas']['ProcessingItemUploaded'];
 export type ProcessingNewCredit = components['schemas']['ProcessingNewCredit'];
 export type ProcessingNewPerson = components['schemas']['ProcessingNewPerson'];
+export type ProcessingSavedFrom = components['schemas']['ProcessingSavedFrom'];
+export type ProcessingSourceRequest = components['schemas']['ProcessingSourceRequest'];
 export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest'];
 export type ProjectDeleted = components['schemas']['ProjectDeleted'];
 export type ProjectDetail = components['schemas']['ProjectDetail'];
@@ -12067,6 +12149,7 @@ export type RoleAddRequest = components['schemas']['RoleAddRequest'];
 export type RoleCreditRequest = components['schemas']['RoleCreditRequest'];
 export type RoleDone = components['schemas']['RoleDone'];
 export type RoleScope = components['schemas']['RoleScope'];
+export type SavedFrom = components['schemas']['SavedFrom'];
 export type SavedView = components['schemas']['SavedView'];
 export type SavedViewCreateRequest = components['schemas']['SavedViewCreateRequest'];
 export type SavedViewDeleted = components['schemas']['SavedViewDeleted'];
@@ -12092,6 +12175,10 @@ export type SignedIn = components['schemas']['SignedIn'];
 export type SignedOut = components['schemas']['SignedOut'];
 export type SourceAuthor = components['schemas']['SourceAuthor'];
 export type SourceInput = components['schemas']['SourceInput'];
+export type SourceItem = components['schemas']['SourceItem'];
+export type SourceItemRequest = components['schemas']['SourceItemRequest'];
+export type SourcePart = components['schemas']['SourcePart'];
+export type SourcePdf = components['schemas']['SourcePdf'];
 export type StagedSummary = components['schemas']['StagedSummary'];
 export type SteppedUp = components['schemas']['SteppedUp'];
 export type StepUpRequest = components['schemas']['StepUpRequest'];
@@ -19442,7 +19529,7 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
-    takeArchivePdf: {
+    takeSourcePdf: {
         parameters: {
             query?: never;
             header: {
@@ -19456,7 +19543,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProcessingArchiveRequest"];
+                "application/json": components["schemas"]["ProcessingSourceRequest"];
             };
         };
         responses: {
@@ -19478,7 +19565,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemUploaded"];
                 };
             };
-            /** @description A bad Idempotency-Key, identifier or file name (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description A bad Idempotency-Key, source, identifier or file name (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -19489,7 +19576,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description The archive has no such PDF or only lends it (ARCHIVE_FILE_NOT_FREE), the key's item was deleted (PROCESSING_ITEM_DELETED), or the stored bytes are missing (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The source does not offer this PDF for download (SOURCE_FILE_NOT_OFFERED), the key's item was deleted (PROCESSING_ITEM_DELETED), or the stored bytes are missing (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -19526,7 +19613,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description The archive did not answer or the download broke; no item was registered (ARCHIVE_UNAVAILABLE). */
+            /** @description The source did not answer or the download broke; no item was registered (SOURCE_UNAVAILABLE). */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -19535,7 +19622,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description Scanning is required and the file got no clean verdict; no item was registered (MALWARE_SCAN_INCOMPLETE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            /** @description The source asks to wait (SOURCE_BUSY), or scanning is required and the file got no clean verdict (MALWARE_SCAN_INCOMPLETE); no item was registered. Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -21401,6 +21488,75 @@ export interface operations {
                 };
             };
             /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    describeSourceItem: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceItemRequest"];
+            };
+        };
+        responses: {
+            /** @description The record, the rights, the PDFs and the parts. Nothing was saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceItem"];
+                };
+            };
+            /** @description Another source, or no identifier of it (SOURCE_ITEM_INVALID). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The source has no such public item (SOURCE_ITEM_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The source did not answer (SOURCE_UNAVAILABLE). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The source or its limit asks to wait (SOURCE_BUSY); ``Retry-After`` says how long. Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -23642,67 +23798,6 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
-            503: components["responses"]["UnavailableOrMaintenance"];
-        };
-    };
-    describeArchiveItem: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
-                "PRKS-Library-Epoch": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArchiveItemRequest"];
-            };
-        };
-        responses: {
-            /** @description The record, the rights, the PDFs and the recordings. Nothing was saved. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArchiveItemResult"];
-                };
-            };
-            /** @description No address of an item of archive.org (ARCHIVE_URL_INVALID). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorEnvelope"];
-                };
-            };
-            401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
-            /** @description The archive has no such public item (ARCHIVE_ITEM_NOT_FOUND). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorEnvelope"];
-                };
-            };
-            409: components["responses"]["EpochChanged"];
-            411: components["responses"]["LengthRequired"];
-            413: components["responses"]["RequestTooLarge"];
-            415: components["responses"]["UnsupportedMediaType"];
-            /** @description The archive did not answer (ARCHIVE_UNAVAILABLE). */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorEnvelope"];
-                };
-            };
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };

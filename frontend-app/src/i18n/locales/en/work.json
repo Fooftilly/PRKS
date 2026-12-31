@@ -112,6 +112,7 @@
     "published": "Published:",
     "fieldLabel": "{{label}}:",
     "sourceUrlLabel": "Original URL:",
+    "savedFrom": "Saved from:",
     "abstract": "Abstract:",
     "noMetadata": "No metadata available.",
     "noPeople": "No persons linked.",
@@ -169,6 +170,7 @@
     "notRepairable": "No page of this PDF can be read. Replace the file.",
     "changedElsewhere": "The file was changed elsewhere. Reload the page to see it.",
     "noAnswer": "PRKS did not answer. Check the connection and try again.",
+    "notStoredYet": "PRKS has not stored this entry yet. Try again in a moment.",
     "maybeStored": "PRKS did not answer. The change may be stored. Check the connection, then reload the page.",
     "locked": "This PDF needs a password",
     "lockedHint": "The password is used only to show the file in this tab. Search and thumbnails do not work for this file.",
@@ -191,6 +193,16 @@
     "failedHint": "Something went wrong while the PDF was opened. Your notes and details are safe.",
     "lockedNotice": "This PDF needs a password. You can add it, but Search will not find its text.",
     "damagedNotice": "This PDF is damaged. You can add it, and then try to repair it on its page."
+  },
+  "saveCopy": {
+    "open": "Save a copy in PRKS",
+    "save": "Save the PDF",
+    "saveSize": "Save the PDF ({{size}})",
+    "saving": "Saving the PDF. This can take some minutes…",
+    "ownHow": "Download the PDF on the page, then choose it or drop it here. This entry keeps its notes and details.",
+    "missing": "There is no public item of {{site}} at this address any more.",
+    "silent": "No answer from {{site}}. Try again.",
+    "sameFile": "This Library has the same PDF already, in “{{title}}”. To save it here too, press the button again."
   },
   "surface": {
     "notFound": "File not found.",
@@ -217,8 +229,8 @@
     "videoOfflineText": "Your notes still work. The player comes back when PRKS is online.",
     "videoRetry": "Try again",
     "openFrom": "Open from {{host}}",
-    "openNotice": "Nothing is loaded from the {{site}} until you open it. It can then see your address and what you open.",
-    "alwaysOpen": "Always open the {{site}} here"
+    "openNotice": "Nothing is loaded from {{site}} until you open it. It can then see your address and what you open.",
+    "alwaysOpen": "Always open {{site}} here"
   },
   "comments": {
     "title": "Comments",

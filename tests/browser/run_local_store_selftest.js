@@ -852,6 +852,7 @@ async function run() {
 
     /* ---- CREATE_WORK + selected Tags: one local decision ---- */
     {
+        globalThis.prksVideoSites = require('../../frontend/js/video-sites.js');
         globalThis.prksCanonicalWorkSource = function (u) {
             return { source_url: u, provider: new URL(u).hostname === 'archive.org' ? 'archive' : 'youtube' };
         };

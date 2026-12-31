@@ -34,6 +34,7 @@ declare var prksArgumentListEditValue: ((name: 'sources' | 'targets', rows: unkn
 declare var prksAlertMessage: ((message: string, title?: string) => void) | undefined
 declare var prksI18n: { t: (key: string, params?: Record<string, unknown>) => string }
 declare var prksCanonicalWorkSource: ((url: unknown) => { source_url: string; provider: string } | null) | undefined
+declare var prksVideoSites: { videoKeepsDocType(provider: string): boolean } | undefined
 declare var PRKS_WORK_STATUSES: readonly string[] | undefined
 declare var prksPdfAnnotationsSemanticallyEqual: ((left: object, right: object) => boolean) | undefined
 declare var prksCanonicalConceptName: ((text: string) => string) | undefined

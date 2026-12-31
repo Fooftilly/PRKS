@@ -747,13 +747,13 @@ describe('New File sources', () => {
   it('has no second address beside the player of the Internet Archive', async () => {
     const url = 'https://archive.org/details/talks'
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
-      identifier: 'talks', url, medium: 'audio', fields: { title: 'Talks' }, rights: '', lend_only: false, pages: null,
-      picture_url: '', picture: null, pdfs: [], recordings: [],
+      source: 'archive', id: 'talks', url, medium: 'audio', fields: { title: 'Talks' }, rights: '', version: '', saving: 'none', why_not: 'no_pdf', playable: true, pages: null,
+      picture_url: '', picture: null, pdfs: [], parts: [],
     })))
     await enter(url)
     const row = byId('work-pdf-source-url-row')
     expect(row.classList).toContain('hidden')
-    document.querySelector<HTMLInputElement>('[name="new-file-archive-keep"][value="entry"]')!.click()
+    document.querySelector<HTMLInputElement>('[name="new-file-item-keep"][value="entry"]')!.click()
     await nextTick()
     expect(row.classList).not.toContain('hidden')
     expect(byId('work-pdf-source-url').value).toBe(url)
@@ -761,12 +761,12 @@ describe('New File sources', () => {
 
   it('changes only the title with the recording of an item, and forgets the choice at the next opening', async () => {
     const url = 'https://archive.org/details/talks'
-    const recordings = ['First', 'Second'].map((title) => ({ url: `${url}/${title}.mp3`, name: `${title}.mp3`, title, seconds: null }))
+    const parts = ['First', 'Second'].map((title) => ({ id: `talks/${title}.mp3`, name: `${title}.mp3`, title, seconds: null }))
     vi.stubGlobal('prksGenerateEntityId', () => 'P-NEW')
     vi.stubGlobal('fetchPersons', async () => [{ id: 'P-1', first_name: 'Edda', last_name: 'Berg' }])
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
-      identifier: 'talks', url, medium: 'audio', fields: { title: 'Talks', author_text: 'Ana Marín' }, rights: '', lend_only: false,
-      pages: null, picture_url: '', picture: null, pdfs: [], recordings,
+      source: 'archive', id: 'talks', url, medium: 'audio', fields: { title: 'Talks', author_text: 'Ana Marín' }, rights: '', version: '', saving: 'none', why_not: 'no_pdf', playable: true,
+      pages: null, picture_url: '', picture: null, pdfs: [], parts,
     })))
     open()
     await flushPromises()
@@ -777,8 +777,8 @@ describe('New File sources', () => {
     await nextTick()
     document.querySelector('#person-results .result-item--person-pick')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
     await nextTick()
-    byId<HTMLSelectElement>('new-file-archive-recording').value = recordings[1]!.url
-    byId('new-file-archive-recording').dispatchEvent(new Event('change', { bubbles: true }))
+    byId<HTMLSelectElement>('new-file-item-part').value = parts[1]!.id
+    byId('new-file-item-part').dispatchEvent(new Event('change', { bubbles: true }))
     await flushPromises()
     expect(byId('work-title').value).toBe('Second')
     expect(people()).toEqual(['Ana Marín', 'Edda Berg'])

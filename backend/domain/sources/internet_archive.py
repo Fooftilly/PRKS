@@ -1,89 +1,41 @@
-"""Items of the Internet Archive (#2368): what one is, and the PDF it lets anyone take.
+"""The Internet Archive (#2368): books, films and sound.
 
-:func:`item` sends one request, ``https://archive.org/metadata/<identifier>``,
-and reads the record, the rights, the PDFs and the recordings from it.
-:func:`open_pdf` asks again before it downloads, so a file that can only be
-borrowed is refused here, whatever a browser sent. The archive answers a
-download with a redirect to one of its own machines; no other redirect is
-followed. Nothing is written: the PDF becomes an upload of Files for
-Processing (``backend/api/processing.py``).
+One request, ``https://archive.org/metadata/<identifier>``, answers the
+record, the rights, the PDFs and the recordings of an item. The archive
+answers a download with a redirect to one of its own machines.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass, field
-from typing import Any, Literal, Optional, cast
+from contextlib import AbstractContextManager
+from typing import Any, Optional, cast
 from urllib.parse import quote
 
+from backend.domain.sources.interface import (
+    MAX_ID_CHARS, USER_AGENT, AddressRule, Item, Medium, Part, Pdf, Player, Source, Unavailable)
 from backend.domain.works import lookup
-from backend.domain.works.video_sites import MAX_PROVIDER_ID_CHARS, read_video
-from backend.runtime import outbound, security_events
-from backend.runtime.security_events import Event, Outcome
-from backend.runtime.socket_deadline import certificate_refused
+from backend.runtime import outbound
 
-_USER_AGENT = "PRKS (Internet Archive items; https://github.com/Fooftilly/PRKS)"
+LIMIT = outbound.Limit("archive", at_once=6)
 #: The record of a long concert or a much reviewed book has several MB.
 METADATA = outbound.Service("Internet Archive", hosts=("archive.org",), timeout_seconds=20,
                             max_answer_bytes=16 * 1024 * 1024, concurrency=4, accept="application/json",
-                            user_agent=_USER_AGENT)
+                            user_agent=USER_AGENT, limit=LIMIT)
 #: The answer's own length is the bound that `ingest` checks, so none is set here.
 DOWNLOAD = outbound.Service("Internet Archive download", hosts=("archive.org",), timeout_seconds=30 * 60,
-                            max_answer_bytes=0, concurrency=2, accept="application/pdf", user_agent=_USER_AGENT)
+                            max_answer_bytes=0, concurrency=2, accept="application/pdf", user_agent=USER_AGENT,
+                            limit=LIMIT, redirect_to=".archive.org")
 
-Medium = Literal["book", "video", "audio", "other"]
 _MEDIA: dict[str, Medium] = {"texts": "book", "movies": "video", "audio": "audio", "etree": "audio"}
 _PLAYED = {"video": (".mp4", ".webm", ".ogv", ".m4v", ".mov"), "audio": (".mp3", ".ogg", ".oga", ".m4a", ".flac")}
 
 
-class Unavailable(Exception):
-    """The archive did not answer, or not in a form PRKS reads."""
-
-
-class NotFree(Exception):
-    """The archive has no such PDF, or only lends it."""
-
-
-@dataclass(frozen=True)
-class File:
-    #: The name inside the item, as the archive writes it.
-    name: str
-    title: str = ""
-    size: int = 0
-    seconds: Optional[int] = None
-
-
-@dataclass(frozen=True)
-class Item:
-    identifier: str
-    medium: Medium
-    fields: dict[str, str] = field(default_factory=dict)
-    #: ``public``, a Creative Commons licence such as ``CC BY-NC 4.0``, or the archive's own words.
-    rights: str = ""
-    lend_only: bool = False
-    pages: Optional[int] = None
-    pdfs: tuple[File, ...] = ()
-    recordings: tuple[File, ...] = ()
-
-
-def identifier_of(url: object) -> Optional[str]:
-    """The item an address of the archive names, or None."""
-    named = read_video(url)
-    return named[1].split("/", 1)[0] if named and named[0] == "archive" else None
-
-
-def picture_url(identifier: str) -> str:
-    """The item's cover, which the archive answers without a redirect."""
-    return "https://archive.org/services/img/" + quote(identifier, safe="")
-
-
-def recording_id(identifier: str, name: str) -> str:
-    """The ``provider_id`` of one file of an item, or "" when it is too long for one."""
+def _part_id(identifier: str, name: str) -> str:
+    """The identifier of one file of an item, or "" when it is too long for one."""
     whole = f"{identifier}/{quote(name, safe='/')}"
-    return whole if len(whole) <= MAX_PROVIDER_ID_CHARS else ""
+    return whole if len(whole) <= MAX_ID_CHARS else ""
 
 
 def _strings(value: object) -> list[str]:
@@ -173,7 +125,7 @@ def _rank(row: dict[str, Any]) -> int:
     return {"Text PDF": 0, "Additional Text PDF": 1}.get(_first(row.get("format")), 2)
 
 
-def _pdfs(files: list[dict[str, Any]]) -> tuple[File, ...]:
+def _pdfs(files: list[dict[str, Any]]) -> tuple[Pdf, ...]:
     open_ones = [row for row in files if row["name"].lower().endswith(".pdf")
                  and _first(row.get("private")).lower() != "true" and "encrypted" not in _first(row.get("format")).lower() and _whole(row.get("size"))]
     # A grayscale or older copy of a scan is no second choice beside the one with text.
@@ -181,10 +133,10 @@ def _pdfs(files: list[dict[str, Any]]) -> tuple[File, ...]:
     for row in open_ones:
         best[_scan(row)] = min(_rank(row), best.get(_scan(row), _rank(row)))
     kept = [row for row in open_ones if _rank(row) == best[_scan(row)]]
-    return tuple(File(row["name"], _first(row.get("title")), _whole(row.get("size"))) for row in kept)
+    return tuple(Pdf(row["name"], _first(row.get("title")), _whole(row.get("size"))) for row in kept)
 
 
-def _recordings(files: list[dict[str, Any]], medium: Medium, identifier: str) -> tuple[File, ...]:
+def _recordings(files: list[dict[str, Any]], medium: Medium, identifier: str) -> tuple[Part, ...]:
     """One entry for each recording: the archive holds several formats of each.
 
     Its player also plays files that nobody may download. It knows a recording by the name of the file that was uploaded,
@@ -203,55 +155,49 @@ def _recordings(files: list[dict[str, Any]], medium: Medium, identifier: str) ->
             alone[row["name"]] = row
         elif _first(row.get("original")) in uploads:
             copied.setdefault(_first(row.get("original")), row)
-    return tuple(File(name, _first(uploads[name].get("title")) or _first(row.get("title")), _whole(row.get("size")),
+    return tuple(Part(_part_id(identifier, name), name, _first(uploads[name].get("title")) or _first(row.get("title")),
                       _seconds(row.get("length")))
-                 for name, row in sorted((copied or alone).items()) if recording_id(identifier, name))
+                 for name, row in sorted((copied or alone).items()) if _part_id(identifier, name))
 
 
-def item(identifier: str) -> Optional[Item]:
-    """What the archive says about ``identifier``; None when it has no such public item."""
-    try:
-        body = outbound.fetch(METADATA, "https://archive.org/metadata/" + quote(identifier, safe=""))
-        data = json.loads(body.decode("utf-8", errors="replace")) if body is not None else {}
-    except (OSError, ValueError, RecursionError) as exc:
-        if certificate_refused(exc):
-            security_events.record(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="archive_tls")
-        raise Unavailable from None
+def describe(identifier: str) -> Optional[Item]:
+    body = outbound.fetch(METADATA, "https://archive.org/metadata/" + quote(identifier, safe=""))
+    data = json.loads(body.decode("utf-8", errors="replace")) if body is not None else {}
     if not isinstance(data, dict):
         raise Unavailable
     meta = data.get("metadata")
     if data.get("is_dark") or not isinstance(meta, dict) or not meta:
         return None
     medium = _MEDIA.get(_first(meta.get("mediatype")), "other")
-    closed = _first(meta.get("access-restricted-item")).lower() == "true"
+    lent = _first(meta.get("access-restricted-item")).lower() == "true"
+    closed = lent or bool(data.get("nodownload"))
     files = _files(data.get("files"))
+    pdfs = () if closed else _pdfs(files)
     return Item(
-        identifier, medium, _fields(meta, medium), _rights(meta), lend_only=closed and medium == "book",
+        identifier, medium, _fields(meta, medium), _rights(meta),
         pages=(_whole(meta.get("imagecount")) or None) if medium == "book" else None,
-        pdfs=() if closed or data.get("nodownload") else _pdfs(files),
-        recordings=_recordings(files, medium, identifier))
+        parts=_recordings(files, medium, identifier), pdfs=pdfs, saving="automatic" if pdfs else "none",
+        why_not="" if pdfs else "lent" if lent and medium == "book" else "closed" if closed else "no_pdf",
+        playable=medium != "other",
+        # The cover, which the archive answers without a redirect.
+        picture_url="https://archive.org/services/img/" + quote(identifier, safe=""))
 
 
-@contextmanager
-def open_pdf(identifier: str, name: str) -> Iterator[tuple[outbound.Download, int]]:
-    """The PDF ``name`` of the item as a stream, and its length in bytes.
+def open_pdf(item: Item, pdf: Pdf) -> AbstractContextManager[outbound.Download]:
+    return outbound.download(DOWNLOAD, f"https://archive.org/download/{quote(item.id, safe='')}/{quote(pdf.name, safe='/')}")
 
-    Raises :class:`NotFree` for anything :func:`item` does not offer now,
-    and :class:`Unavailable` when the archive does not answer. A stream that
-    breaks raises :class:`outbound.DownloadBroken` from its ``read``.
-    """
-    found = item(identifier)
-    if found is None or name not in {pdf.name for pdf in found.pdfs}:
-        raise NotFree
-    url = f"https://archive.org/download/{quote(identifier, safe='')}/{quote(name, safe='/')}"
-    try:
-        opened = outbound.download(DOWNLOAD, url, redirect_to=".archive.org")
-        stream = opened.__enter__()
-    except (OSError, ValueError) as exc:
-        if certificate_refused(exc):
-            security_events.record(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="archive_tls")
-        raise Unavailable from None
-    try:
-        yield stream, stream.length
-    finally:
-        opened.__exit__(None, None, None)
+
+SOURCE = Source(
+    id="archive", name="Internet Archive", hosts=("archive.org", "www.archive.org"),
+    addresses=(
+        # `/details/<item>/page/n5` is a place in a book, and a download names a file, not a recording to play.
+        AddressRule(r"(?:details|embed)/([^/]+)/(?!page(?:/|$))([^/]+(?:/[^/]+)*)", "{1}/{2}"),
+        AddressRule(r"(?:details|embed)/([^/]+)(?:/page(?:/.*)?)?", "{1}"),
+        AddressRule(r"(?:download|stream)/([^/]+)(?:/.*)?", "{1}"),
+    ),
+    pattern=r"(?!.*/\.{1,2}(?:/|$))[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:/(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+)*",
+    page="https://archive.org/details/{id}",
+    player=Player("https://archive.org/embed/{id}", whole="playlist=1", autoplay="autoplay=1", start="start={seconds}"),
+    limit=LIMIT, services=(METADATA, DOWNLOAD), describe=describe, open_pdf=open_pdf,
+    name_in_text="the Internet Archive", saving="automatic", has_parts=True, keeps_doc_type=True,
+)

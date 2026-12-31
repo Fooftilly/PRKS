@@ -1,6 +1,7 @@
 """The page of a video: the shape of the player, Notes under it, and the way to YouTube."""
 from __future__ import annotations
 
+import json
 import os
 import unittest
 
@@ -216,10 +217,13 @@ class VideoSiteTests(unittest.TestCase):
 
 
 _PAGE = "https://archive.org/details/harbour"
+# The seeded library has the file without the last line.
+_PDF = MINIMAL_PDF.read_bytes() + b"%harbour\n"
 _ITEM = {
-    "identifier": "harbour", "url": _PAGE, "medium": "book", "rights": "public", "lend_only": False, "pages": 214,
+    "source": "archive", "id": "harbour", "url": _PAGE, "medium": "book", "rights": "public", "version": "", "pages": 214,
     "fields": {"title": "Harbour books", "doc_type": "book", "author_text": "Ada Harbour", "year": "1892", "publisher": "Coast Press"},
-    "pdfs": [{"name": "harbour books.pdf", "title": "", "size": 50331648}], "recordings": [],
+    "pdfs": [{"name": "harbour books.pdf", "title": "", "size": 50331648}], "parts": [],
+    "saving": "automatic", "why_not": "", "playable": True,
     "picture_url": "https://archive.org/services/img/harbour", "picture": _PICTURE,
 }
 
@@ -243,54 +247,151 @@ class InternetArchiveTests(unittest.TestCase):
         self.context.route("https://archive.org/**", answer)
 
     def _choose(self, item, url=_PAGE):
-        self.page.route("**/api/works/archive-item", lambda route: route.fulfill(json=item))
+        self._describe(item)
         self.page.locator("#prks-ribbon-new-file").click()
         self.page.locator("#work-source-address").fill(url)
         self.page.locator("[data-look-up-source]").click()
-        self.page.locator("[data-prks-archive-details]", has_text=item["fields"]["title"]).wait_for()
+        self.page.locator("[data-prks-source-details]", has_text=item["fields"]["title"]).wait_for()
+
+    def _describe(self, item):
+        self.page.route("**/api/sources/describe", lambda route: route.fulfill(json=item))
+
+    def _serve_pdf(self, failures=0):
+        """The archive is replaced: after ``failures`` the server stores the PDF as an upload under the same key."""
+        taken = []
+
+        def take(route):
+            headers = {name: value for name, value in route.request.headers.items() if name != "content-length"}
+            taken.append((headers["idempotency-key"], route.request.post_data_json))
+            if len(taken) <= failures:
+                route.fulfill(status=502, json={"error": "SOURCE_UNAVAILABLE", "code": "SOURCE_UNAVAILABLE", "message": "No.", "item": None})
+            else:
+                route.continue_(url=f"{self.server.origin}/api/processing-items", post_data=_PDF, headers={
+                    **headers, "content-type": "application/pdf", "prks-filename": "harbour%20books.pdf"})
+
+        self.page.route("**/api/processing-items/from-source", take)
+        return taken
+
+    def _keep_entry(self):
+        """A Work of the item without its PDF, with a note of its own."""
+        page = self.page
+        page.get_by_role("radio", name="Only the entry").check()
+        page.locator("#work-upload-more-details > summary").click()
+        page.locator("#work-private-notes").fill("Ask Ada about page 9")
+        page.locator("#save-work-btn").click()
+        page.locator("[data-prks-save-copy-open]").wait_for()
+        return page.evaluate("() => prksFocusedEntity('work').id")
+
+    def _work(self, *names):
+        work = self.page.evaluate("() => prksFocusedEntity('work')")
+        return [work[name] for name in names]
 
     def test_a_download_that_failed_is_repeated_and_gives_one_file_with_its_pdf(self):
         from playwright.sync_api import expect
 
         page = self.page
-        keys = []
-
-        def take(route):
-            headers = {name: value for name, value in route.request.headers.items() if name != "content-length"}
-            keys.append((headers["idempotency-key"], route.request.post_data_json))
-            if len(keys) == 1:
-                route.fulfill(status=502, json={"error": "ARCHIVE_UNAVAILABLE", "code": "ARCHIVE_UNAVAILABLE", "message": "No.", "item": None})
-            else:
-                route.continue_(url=f"{self.server.origin}/api/processing-items", post_data=MINIMAL_PDF.read_bytes(), headers={
-                    **headers, "content-type": "application/pdf", "prks-filename": "harbour%20books.pdf"})
-
-        page.route("**/api/processing-items/from-archive", take)
+        taken = self._serve_pdf(failures=1)
         self._choose(_ITEM)
         expect(page.locator("#upload-selected-file")).to_contain_text("Ada Harbour \u00b7 1892 \u00b7 214 pages \u00b7 Public domain")
         expect(page.get_by_role("radio", name="Save the PDF in PRKS")).to_be_checked()
-        expect(page.locator(".new-file-archive__choice--chosen")).to_contain_text("48 MB")
+        expect(page.locator(".new-file-item__choice--chosen")).to_contain_text("48 MB")
         expect(page.locator("#work-title")).to_have_value("Harbour books")
         expect(page.locator("#work-doc-type")).to_have_value("book")
         # Left from a PDF that was chosen before: this source does not show the field.
         page.locator("#work-thumb-page").evaluate("input => { input.value = '7' }")
         page.locator("#save-work-btn").click()
-        expect(page.locator("#upload-status-msg")).to_contain_text("The Internet Archive did not send the PDF.")
+        expect(page.locator("#upload-status-msg")).to_contain_text("The PDF did not come from the Internet Archive.")
         page.locator("#save-work-btn").click()
         page.locator(".work-pdf-pane").wait_for()
-        self.assertEqual([key for key, _body in keys], [keys[0][0]] * 2)
-        self.assertEqual(keys[1][1], {"identifier": "harbour", "file": "harbour books.pdf"})
-        work = page.evaluate("() => prksFocusedEntity('work')")
-        self.assertEqual([work[name] for name in ("title", "doc_type", "source_kind", "source_url", "publisher", "thumb_page")],
+        self.assertEqual([key for key, _body in taken], [taken[0][0]] * 2)
+        self.assertEqual(taken[1][1], {"source": "archive", "id": "harbour", "file": "harbour books.pdf"})
+        self.assertEqual(self._work("title", "doc_type", "source_kind", "source_url", "publisher", "thumb_page"),
                          ["Harbour books", "book", "pdf", _PAGE, "Coast Press", None])
+
+        # The same file again: the form says so once, and the person decides.
+        page.goto(f"{self.server.origin}/#/folders")
+        self._choose(_ITEM)
+        page.locator("#save-work-btn").click()
+        expect(page.locator("#upload-status-msg")).to_contain_text("This Library has the same PDF already.")
+        expect(page.locator("[data-prks-alike] [data-alike-match='file']")).to_have_count(1)
+        page.locator("#save-work-btn").click()
+        page.locator("#work-modal").wait_for(state="hidden")
+        self.assertEqual(taken[-1][0], taken[-2][0])
         self.assertEqual(self.asked, [])
+
+    def test_an_entry_gets_the_pdf_later_and_keeps_its_notes(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        taken = self._serve_pdf(failures=1)
+        self._choose(_ITEM)
+        work_id = self._keep_entry()
+        page.locator("[data-prks-save-copy-open]").click()
+        copy = page.locator("[data-prks-save-copy]")
+        expect(copy).to_contain_text("Harbour books \u00b7 Public domain")
+        self.assertEqual(taken, [])
+        page.get_by_role("button", name="Save the PDF (48 MB)").click()
+        expect(copy).to_contain_text("The PDF did not come from the Internet Archive.")
+        page.get_by_role("button", name="Save the PDF (48 MB)").click()
+        page.locator("[data-prks-role='pdf-viewer']").wait_for()
+        page.wait_for_function("() => !!prksFocusedEntity('work')?.file_path")
+        self.assertEqual(taken[0][0], taken[1][0])
+        self.assertEqual(self._work("id", "source_url", "private_notes", "publisher"), [work_id, _PAGE, "Ask Ada about page 9", "Coast Press"])
+
+    def test_the_pdf_takes_the_place_of_the_player(self):
+        page = self.page
+        self._serve_pdf()
+        self._choose(_ITEM)
+        page.get_by_role("radio", name="Read it at archive.org, inside PRKS").check()
+        page.locator("#save-work-btn").click()
+        page.get_by_role("button", name="Open from archive.org").wait_for()
+        # The routed upload names no source, and the server gives a PDF only to the player of the same item.
+        imported = []
+
+        def give(route):
+            imported.append(route.request.post_data_json)
+            route.fulfill(status=409, json={"error": "WORK_HAS_FILE", "code": "WORK_HAS_FILE", "message": "It has one.", "item": None})
+
+        page.route("**/api/processing-items/*/import", give)
+        page.locator("[data-prks-save-copy-open]").click()
+        page.locator("[data-prks-save-copy-now]").click()
+        page.locator("[data-prks-save-copy-error]").wait_for()
+        self.assertEqual(imported, [{"work_id": self._work("id")[0], "revision": 0}])
+
+    def test_a_pdf_that_only_a_person_may_download_is_dropped_into_the_same_form(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        self._choose({**_ITEM, "pdfs": [], "saving": "by_hand", "why_not": "not_by_program", "playable": False, "version": "2"})
+        expect(page.locator("[data-source-why]")).to_contain_text("No program may download this PDF")
+        page.get_by_role("radio", name="Save a PDF that you download yourself").check()
+        expect(page.get_by_role("link", name="Open the page at archive.org")).to_have_attribute("href", _PAGE)
+        page.locator("#save-work-btn").click()
+        expect(page.locator("#new-file-item-file-error")).to_contain_text("Choose the PDF that you downloaded")
+        sent = []
+
+        def without_source(route):
+            # No source of PRKS is saved by hand yet, so the server would refuse this one.
+            body = route.request.post_data_json
+            sent.append(body.pop("saved_from"))
+            route.continue_(post_data=json.dumps(body))
+
+        page.route("**/api/processing-items/*/import", without_source)
+        page.locator("[data-source-file] input[type=file]").set_input_files({"name": "mine.pdf", "mimeType": "application/pdf", "buffer": _PDF})
+        expect(page.locator("[data-source-file]")).to_contain_text("mine.pdf")
+        expect(page.locator("#work-title")).to_have_value("Harbour books")
+        page.locator("#save-work-btn").click()
+        page.locator("[data-prks-role='pdf-viewer']").wait_for()
+        self.assertEqual(sent, [{"source": "archive", "id": "harbour", "version": "2", "rights": "public"}])
+        self.assertEqual(self._work("title", "publisher", "source_url"), ["Harbour books", "Coast Press", _PAGE])
 
     def test_a_book_is_read_at_the_archive_only_after_it_is_opened(self):
         from playwright.sync_api import expect
 
         page = self.page
-        self._choose({**_ITEM, "lend_only": True, "pdfs": []})
+        self._choose({**_ITEM, "saving": "none", "why_not": "lent", "pdfs": []})
         expect(page.get_by_role("radio", name="Save the PDF in PRKS")).to_have_count(0)
-        expect(page.locator(".new-file-archive")).to_contain_text("only lends this book")
+        expect(page.locator(".new-file-item")).to_contain_text("only lent by the Internet Archive")
         read = page.get_by_role("radio", name="Read it at archive.org, inside PRKS")
         read.focus()
         page.keyboard.press("ArrowDown")
@@ -324,7 +425,7 @@ class InternetArchiveTests(unittest.TestCase):
         page.evaluate("() => prksOfflineNoteRequestFailure()")
         page.locator("#work-source-address").fill(_PAGE)
         page.locator("[data-look-up-source]").click()
-        expect(page.locator("[data-archive-problem]")).to_contain_text("The Internet Archive does not answer.")
+        expect(page.locator("[data-source-problem]")).to_contain_text("No answer from the Internet Archive.")
         page.locator("#work-title").fill("Harbour books")
         page.locator("#save-work-btn").click()
         page.wait_for_function("() => prksFocusedEntity('work')?.title === 'Harbour books'")

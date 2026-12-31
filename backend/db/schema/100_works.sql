@@ -140,6 +140,11 @@ CREATE TABLE prks.assets (
   origin           text CHECK (origin IN ('upload', 'processing_import', 'adopted', 'web_capture')),
   origin_url       text,
   origin_ref       text,
+  -- a PDF of an outside source (docs/sources.md): which one, the exact version and the rights as it
+  -- stated them; origin_url is then the page, origin_ref the identifier and captured_at the date
+  origin_source    text,
+  origin_version   text CHECK (octet_length(origin_version) <= 100),
+  origin_rights    text CHECK (octet_length(origin_rights) <= 2000),
   derived_from_asset_id text,
   supersedes_asset_id   text,
   state            text NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'trashed')),
@@ -164,11 +169,14 @@ CREATE TABLE prks.assets (
       ELSE storage_locator IS NULL AND source_locator IS NULL AND origin IS NULL
                AND byte_size IS NULL AND ingest_sha256 IS NULL AND content_sha256 IS NULL
                AND repaired_sha256 IS NULL
-               AND origin_url IS NULL AND origin_ref IS NULL
+               AND origin_url IS NULL AND origin_ref IS NULL AND origin_source IS NULL
                -- a stream is its provider's video: it is named, and it can be opened
                AND coalesce(length(provider) > 0 AND length(provider_id) > 0 AND length(url) > 0,
                             false)
     END),
+  CONSTRAINT assets_origin_source_check CHECK (
+    CASE WHEN origin_source IS NULL THEN origin_version IS NULL AND origin_rights IS NULL
+         ELSE origin_url IS NOT NULL AND origin_ref IS NOT NULL AND captured_at IS NOT NULL END),
   CONSTRAINT assets_repaired_source_check CHECK (repaired_sha256 IS NULL OR source_locator IS NOT NULL),
   CONSTRAINT assets_derived_from_check CHECK (derived_from_asset_id <> id),
   CONSTRAINT assets_supersedes_check CHECK (supersedes_asset_id <> id),

@@ -2,13 +2,18 @@
 
 Two clients send every outbound HTTP request. :func:`fetch` reaches a fixed
 provider (DOI and ISBN lookup, the oEmbed answers of video sites, the
-Internet Archive) at a host that PRKS names, and :func:`download` streams a file of one.
+outside sources) at a host that PRKS names, and :func:`download` streams a file of one.
 ``backend/media/person_image.py`` reaches a user-named public image URL at a
 checked and pinned address. Both refuse redirects (a download follows its
 service's own to a machine of the same domain), bound the answer in size
 and in total time, send no credential and no cookie, and take a slot of their
 :class:`Service` first. ``docs/threat-model.md`` (Outbound communication)
 lists each service with its numbers.
+
+A :class:`Limit` is what a site asks of everybody who calls it: the time
+between two requests, the requests at once, and a wait after a 429. It is
+counted in the :class:`Ledger`, which the server and the worker share, so it
+holds for all processes together.
 """
 
 from __future__ import annotations
@@ -27,7 +32,10 @@ from collections import deque
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Callable, Optional, cast
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from typing import Any, Callable, Optional, Protocol, Union, cast
 
 from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context, remaining
 
@@ -37,6 +45,8 @@ MAX_URL_BYTES = 2048
 #: The longest wait for a service's slot. Only requests inside the share
 #: (:class:`Share`) wait, so the share, not this bound, caps the threads that wait.
 SLOT_WAIT_SECONDS = 30
+#: The longest silence of a download.
+DOWNLOAD_IDLE_SECONDS = 30
 #: Name lookups that may run at once; a lookup past its request's deadline keeps its place until it returns.
 RESOLVING = 8
 
@@ -45,6 +55,83 @@ _resolving = threading.BoundedSemaphore(RESOLVING)
 
 class Busy(OSError):
     """No slot was free for the request: nothing was sent."""
+
+
+class Paused(Busy):
+    """The site or its limit asks to wait: nothing more is sent to it for ``seconds``."""
+
+    def __init__(self, name: str, seconds: float) -> None:
+        super().__init__(f"{name} asks to wait")
+        self.seconds = seconds
+
+
+@dataclass(frozen=True)
+class Limit:
+    """What one site permits to PRKS as a whole; the services that call the site share it."""
+
+    name: str
+    at_once: int
+    seconds_between: float = 0
+
+
+class Ledger(Protocol):
+    """Counts the requests of each limit."""
+
+    def take(self, limit: Limit, seconds: float) -> Union[str, float]:
+        """A place for one request of at most ``seconds``, or the seconds to wait before the next try."""
+        ...
+
+    def give(self, limit: Limit, place: str) -> None: ...
+
+    def pause(self, limit: Limit, seconds: float) -> None:
+        """Give no place for ``seconds``."""
+        ...
+
+
+#: How long a request waits before it looks again for a place that others hold.
+BUSY_RETRY_SECONDS = 0.5
+
+
+class LocalLedger:
+    """The limits of one process: for tests and tools that run without a database."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._next: dict[str, float] = {}
+        self._held: dict[str, dict[str, float]] = {}
+        self._count = 0
+
+    def take(self, limit: Limit, seconds: float) -> Union[str, float]:
+        now = time.monotonic()
+        with self._lock:
+            wait = self._next.get(limit.name, now) - now
+            if wait > 0:
+                return wait
+            held = {place: until for place, until in self._held.get(limit.name, {}).items() if until > now}
+            self._held[limit.name] = held
+            if len(held) >= limit.at_once:
+                return BUSY_RETRY_SECONDS
+            self._count += 1
+            held[str(self._count)] = now + seconds
+            self._next[limit.name] = now + limit.seconds_between
+            return str(self._count)
+
+    def give(self, limit: Limit, place: str) -> None:
+        with self._lock:
+            self._held.get(limit.name, {}).pop(place, None)
+
+    def pause(self, limit: Limit, seconds: float) -> None:
+        with self._lock:
+            self._next[limit.name] = max(self._next.get(limit.name, 0.0), time.monotonic() + seconds)
+
+
+_ledger: Ledger = LocalLedger()
+
+
+def use_ledger(ledger: Ledger) -> None:
+    """Count every limit in ``ledger`` from now on. Each PRKS process calls it once at its start."""
+    global _ledger
+    _ledger = ledger
 
 
 class Share:
@@ -139,7 +226,8 @@ class Service:
     """One outbound service: where it may connect and the limits of each request."""
 
     def __init__(self, name: str, *, hosts: Iterable[str] = (), timeout_seconds: float,
-                 max_answer_bytes: int, concurrency: int, accept: str, user_agent: str) -> None:
+                 max_answer_bytes: int, concurrency: int, accept: str, user_agent: str,
+                 limit: Optional[Limit] = None, redirect_to: str = "") -> None:
         self.name = name
         self.hosts = frozenset(hosts)
         self.timeout_seconds = timeout_seconds
@@ -147,6 +235,9 @@ class Service:
         self.concurrency = concurrency
         self.accept = accept
         self.user_agent = user_agent
+        self.limit = limit
+        #: What the host of a download's redirect ends in; "" when the service sends none.
+        self.redirect_to = redirect_to
         self._slots = threading.BoundedSemaphore(concurrency)
 
     @contextmanager
@@ -166,12 +257,32 @@ class Service:
             if not self._slots.acquire(timeout=SLOT_WAIT_SECONDS):
                 raise Busy(f"{self.name} has no free slot")
             try:
-                yield time.monotonic() + self.timeout_seconds
+                with self._place():
+                    yield time.monotonic() + self.timeout_seconds
             finally:
                 self._slots.release()
         finally:
             if share is not None:
                 share.give()
+
+
+    @contextmanager
+    def _place(self) -> Iterator[None]:
+        """Hold a place of the service's :class:`Limit`; :class:`Paused` when none comes in time."""
+        if self.limit is None:
+            yield
+            return
+        ledger = _ledger
+        last = time.monotonic() + SLOT_WAIT_SECONDS
+        # A process that dies keeps its place only until its request would have ended.
+        while not isinstance(place := ledger.take(self.limit, self.timeout_seconds + DOWNLOAD_IDLE_SECONDS), str):
+            if time.monotonic() + place > last:
+                raise Paused(self.name, place)
+            time.sleep(place)
+        try:
+            yield
+        finally:
+            ledger.give(self.limit, place)
 
 
 def resolve(host: str, port: int, deadline: float, getaddrinfo: Callable[..., Any] = socket.getaddrinfo) -> Any:
@@ -284,6 +395,36 @@ class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
         return self.do_open(Connection, req)
 
 
+#: The wait after a 429 without a readable ``Retry-After``, and the longest wait PRKS keeps.
+PAUSE_SECONDS = 60
+MAX_PAUSE_SECONDS = 3600
+
+
+def _retry_after(text: Optional[str]) -> Optional[float]:
+    """The seconds of a ``Retry-After`` header, a number or a date; None when it says nothing PRKS reads."""
+    text = (text or "").strip()
+    if text.isascii() and text.isdigit():
+        seconds = float(text[:9])
+    else:
+        try:
+            when = parsedate_to_datetime(text)
+        except (TypeError, ValueError):
+            return None
+        seconds = (when.replace(tzinfo=when.tzinfo or timezone.utc) - datetime.now(timezone.utc)).total_seconds()
+    return min(max(seconds, 1.0), MAX_PAUSE_SECONDS)
+
+
+def _refused(service: Service, error: urllib.error.HTTPError) -> OSError:
+    """The error for an unwanted status. A site that asks to wait is not asked again before that."""
+    wait = _retry_after(error.headers.get("Retry-After")) if error.code in (429, 503) else None
+    if error.code == 429 and wait is None:
+        wait = PAUSE_SECONDS
+    if wait is None or service.limit is None:
+        return OSError(f"{service.name} answered {error.code}")
+    _ledger.pause(service.limit, wait)
+    return Paused(service.name, wait)
+
+
 def fetch(service: Service, url: str) -> Optional[bytes]:
     """GET ``url`` on one of ``service``'s hosts: the body of a 200, ``None`` for a 404.
 
@@ -311,7 +452,7 @@ def fetch(service: Service, url: str) -> Optional[bytes]:
             error.close()
             if error.code == 404:
                 return None
-            raise OSError(f"{service.name} answered {error.code}") from None
+            raise _refused(service, error) from None
         except (http.client.HTTPException, ValueError) as error:
             # A broken answer (a cut-off body, a bad status line, a socket shut at the deadline) is no OSError.
             raise OSError(f"{service.name} answer broken: {type(error).__name__}") from None
@@ -325,8 +466,6 @@ def fetch(service: Service, url: str) -> Optional[bytes]:
     return body
 
 
-#: The longest silence of a download.
-DOWNLOAD_IDLE_SECONDS = 30
 _DOWNLOAD_HOPS = 2
 
 
@@ -354,22 +493,22 @@ class Download:
         return data
 
 
-def _hop(service: Service, url: str, redirect_to: str) -> str:
+def _hop(service: Service, url: str) -> str:
     """``url`` when the service may send it as a redirect of its own, else ``OSError``."""
     parts = urllib.parse.urlsplit(url)
     host = parts.hostname or ""
-    if parts.scheme != "https" or not host.endswith(redirect_to) or parts.port not in (None, 443) \
+    if parts.scheme != "https" or not host.endswith(service.redirect_to) or parts.port not in (None, 443) \
             or parts.username is not None or not url_fits(url):
         raise OSError(f"{service.name} sent a redirect elsewhere")
     return url
 
 
 @contextmanager
-def download(service: Service, url: str, *, redirect_to: str) -> Iterator[Download]:
+def download(service: Service, url: str) -> Iterator[Download]:
     """GET ``url`` on one of ``service``'s hosts as a stream; the caller bounds :attr:`Download.length`.
 
-    Follows at most two redirects, each to a host that ends in
-    ``redirect_to``. Raises ``ValueError`` for a URL the service may not
+    Follows at most two redirects, each to a host that ends in the
+    service's ``redirect_to``, and none without one. Raises ``ValueError`` for a URL the service may not
     send and ``OSError`` for anything else: no connection, another status or
     content type, no ``Content-Length``. The slot is held, and the whole
     deadline runs, until the block ends; :data:`DOWNLOAD_IDLE_SECONDS`
@@ -395,9 +534,10 @@ def download(service: Service, url: str, *, redirect_to: str) -> Iterator[Downlo
             except urllib.error.HTTPError as error:
                 location = error.headers.get("Location") or ""
                 error.close()
-                if error.code not in (301, 302, 303, 307, 308) or not location or hop == _DOWNLOAD_HOPS:
-                    raise OSError(f"{service.name} answered {error.code}") from None
-                url = _hop(service, urllib.parse.urljoin(url, location), redirect_to)
+                if error.code not in (301, 302, 303, 307, 308) or not location or not service.redirect_to \
+                        or hop == _DOWNLOAD_HOPS:
+                    raise _refused(service, error) from None
+                url = _hop(service, urllib.parse.urljoin(url, location))
             except http.client.HTTPException as error:
                 raise OSError(f"{service.name} answer broken: {type(error).__name__}") from None
             finally:

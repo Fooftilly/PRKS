@@ -1070,6 +1070,7 @@ AFFECTED_RULES = (
             "backend/domain/works/metadata_rules.py",
             "backend/domain/works/source_rules.py",
             "backend/domain/works/video_sites.py",
+            "backend/domain/sources/**",
             "backend/domain/organization/tag_rules.py",
         ),
         "features": ("sync", "offline"),

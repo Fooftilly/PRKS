@@ -208,12 +208,12 @@ class FetchTests(unittest.TestCase):
         self.assertLessEqual(opener.open.call_args.kwargs["timeout"], 2)
 
     def test_a_download_follows_only_the_redirects_of_its_service(self) -> None:
-        service = _service(accept="application/pdf")
+        service = _service(accept="application/pdf", redirect_to=".provider.example")
         there = _answer("302 Found", b"", "Location: https://ia1.provider.example/f.pdf")
         pdf = b"HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nContent-Length: 5\r\nConnection: close\r\n\r\n%PDF-"
         server = LocalServer(self, there, pdf)
         with _reaching(server) as hosts, \
-                outbound.download(service, "https://provider.example/f.pdf", redirect_to=".provider.example") as body:
+                outbound.download(service, "https://provider.example/f.pdf") as body:
             self.assertEqual((body.length, body.read(99), body.read(99)), (5, b"%PDF-", b""))
         self.assertEqual(hosts, [PROVIDER, "ia1.provider.example"])
         self.assertTrue(server.requests[1].startswith(b"GET /f.pdf "))
@@ -222,25 +222,24 @@ class FetchTests(unittest.TestCase):
                          "https://u@ia1.provider.example/f.pdf", "https://ia1.provider.example:8443/f.pdf", "file:///etc/passwd"):
             answer = _answer("302 Found", b"", "Location: " + location)
             with self.subTest(location=location), _reaching(LocalServer(self, answer)) as hosts, self.assertRaises(OSError):
-                with outbound.download(service, "https://provider.example/f.pdf", redirect_to=".provider.example"):
+                with outbound.download(service, "https://provider.example/f.pdf"):
                     self.fail("opened")
             self.assertEqual(hosts, [PROVIDER])
         with _reaching(LocalServer(self, *[there] * 4)) as hosts, self.assertRaises(OSError):
-            with outbound.download(service, "https://provider.example/f.pdf", redirect_to=".provider.example"):
+            with outbound.download(service, "https://provider.example/f.pdf"):
                 self.fail("opened")
         self.assertEqual(len(hosts), 3)
 
     def test_a_download_needs_the_right_answer_and_reports_a_broken_one(self) -> None:
-        service = _service(accept="application/pdf")
+        service = _service(accept="application/pdf", redirect_to=".provider.example")
         head = b"HTTP/1.1 200 OK\r\nConnection: close\r\n"
         for refused in (_answer("404 Not Found"), _answer("200 OK", b"%PDF-"), head + b"Content-Type: application/pdf\r\n\r\n%PDF-"):
             with self.subTest(refused=refused), _reaching(LocalServer(self, refused)), self.assertRaises(OSError):
-                with outbound.download(service, "https://provider.example/f.pdf", redirect_to=".provider.example"):
+                with outbound.download(service, "https://provider.example/f.pdf"):
                     self.fail("opened")
         slow = head + b"Content-Type: application/pdf\r\nContent-Length: 900\r\n\r\n" + b"x" * 900
         with _reaching(LocalServer(self, slow, trickle=0.02)), self.assertRaises(outbound.DownloadBroken):
-            with outbound.download(_service(accept="application/pdf", timeout_seconds=4), "https://provider.example/f.pdf",
-                                   redirect_to=".provider.example") as body:
+            with outbound.download(_service(accept="application/pdf", timeout_seconds=4), "https://provider.example/f.pdf") as body:
                 while body.read(900):
                     pass
                 self.fail("ended")
@@ -587,8 +586,8 @@ class OutboundOwnerTests(unittest.TestCase):
             ("GET", "/api/remote-images"),
             ("GET", "/api/persons/{person_id}/profile-image"),
             ("POST", "/api/works/lookup"),
-            ("POST", "/api/works/archive-item"),
-            ("POST", "/api/processing-items/from-archive"),
+            ("POST", "/api/sources/describe"),
+            ("POST", "/api/processing-items/from-source"),
             ("POST", "/api/works/video-details"),
         })
 

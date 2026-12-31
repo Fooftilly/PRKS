@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from typing import TYPE_CHECKING, Any, Optional
 
 from pydantic import BaseModel
@@ -12,6 +13,18 @@ from backend.web.http import Request, Response, json_response
 
 if TYPE_CHECKING:
     from backend.storage.objects import LocalFilesystemStorage
+
+
+_PREVIEW_EDGE = 320
+
+
+def picture_preview(url: str) -> Optional[str]:
+    """A small copy of a picture as a ``data:`` URL: the page itself loads nothing from the site."""
+    from backend.media.person_image import fetch_and_prepare
+
+    picture = fetch_and_prepare(url, _PREVIEW_EDGE) if url else None
+    return None if picture is None else \
+        f"data:image/{picture.subtype};base64,{base64.b64encode(picture.body).decode('ascii')}"
 
 
 def objects(req: Request) -> "LocalFilesystemStorage":

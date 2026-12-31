@@ -6,7 +6,11 @@
  * the editor base. #291 measures saves against `editor`. #294 reads
  * `display` people, tags, folder, and playlist.
  */
-import { t } from '../../i18n'
+import { rightsText } from '../../api/sources'
+import { parseServerInstant } from '../../domain/server-time'
+import { sourceOf } from '../../domain/sources'
+import { formatters, t } from '../../i18n'
+import { joinFacts } from '../../i18n/bidi'
 import { paperCopy } from './paper-copy'
 
 export interface WorkPanelTag {
@@ -45,6 +49,8 @@ export interface WorkPanelEditorBase {
   readonly playlistTitle: string
   readonly sourceKind: string
   readonly filePath: string
+  /** The outside source of the PDF. */
+  readonly savedFrom: WorkPanelSavedFrom | null
   readonly pdfWithoutText: boolean
 }
 
@@ -154,6 +160,22 @@ function text(value: unknown): string {
 function record(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   return value as Record<string, unknown>
+}
+
+export interface WorkPanelSavedFrom {
+  readonly href: string
+  readonly text: string
+}
+
+function savedFromOf(work: Record<string, unknown> | null): WorkPanelSavedFrom | null {
+  const from = record(work?.saved_from)
+  if (!from) return null
+  const version = text(from.version)
+  const said = [
+    sourceOf(from.source)?.name ?? text(from.source), text(from.id), version && t('addSource.item.version', { version }), rightsText(text(from.rights)),
+    formatters().date(parseServerInstant(text(from.date))),
+  ]
+  return Object.freeze({ href: safeHttpUrl(text(from.url)), text: joinFacts(said) })
 }
 
 function editorFields(work: Record<string, unknown> | null): Record<string, string> {
@@ -344,6 +366,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     sourceKind,
     filePath: text(work?.file_path).trim(),
     pdfWithoutText: work?.pdf_without_text === true,
+    savedFrom: savedFromOf(work),
   })
   return Object.freeze({
     ownerTabId: text(input.ownerTabId),

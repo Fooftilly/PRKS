@@ -622,6 +622,9 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "PUT /api/note-images/{picture_id}": {
         "path.picture_id": "a client-made id: prks.remote_images is keyed by Library and URL"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
+    "POST /api/sources/describe": {"body.id": "an item of an outside source"},
+    "POST /api/processing-items/from-source": {"body.id": "an item of an outside source"},
+    "POST /api/processing-items/{item_id}/import": {"body.saved_from.id": "an item of an outside source"},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
     "POST /api/works/{work_id}/pdf": {"query.materialized_annotation_set_revision": "a revision of the Work's own set",
                                       "query.source_sha256": "compared with the Work's own document",
