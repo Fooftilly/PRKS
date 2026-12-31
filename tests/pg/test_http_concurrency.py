@@ -161,7 +161,7 @@ class ConcurrentHttpTests(ProcessingHttpTestCase):
         inside, release = threading.Event(), threading.Event()
         self.addCleanup(release.set)
 
-        def held(_library: Any, _ctx: Any, write_line: Callable[[dict[str, Any]], None]) -> None:
+        def held(_library: Any, _ctx: Any, write_line: Callable[[dict[str, Any]], None], **_options: Any) -> None:
             inside.set()
             self.assertTrue(release.wait(10))
             write_line({"phase": "ready", "percent": 100, "token": "t", "warnings": []})

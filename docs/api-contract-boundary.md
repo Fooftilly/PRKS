@@ -180,7 +180,7 @@ to a restore included. It leaves out these checks:
 - checks on values that the server makes or stores itself, which no request
   reaches;
 - a service that is not available (the DOI and ISBN lookup, the malware
-  scanner), or a video site whose answer gives no player to show;
+  scanner), a disk without room for the file, or a video site whose answer gives no player to show;
 - a code that carries another refusal: a fallback code, or a code around a
   refusal message.
 
