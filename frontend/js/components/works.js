@@ -126,7 +126,8 @@ function prksResearchNotesTextForWork(workId, serverText, ctx, serverRevision) {
         return acknowledged;
     }
     const saved = entry.acknowledged;
-    const replaced = !!saved && saved.text === entry.text && serverRevision > saved.revision;
+    const replaced = !!saved && saved.text === entry.text &&
+        window.prksSyncReconcile.decideAck({ ackRevision: saved.revision, heldRevision: serverRevision }) === 'superseded';
     if (entry.state === 'committed' && !entry.promise && (replaced || entry.text === acknowledged) &&
         !prksResearchNotesOwnRowPending(entry)) {
         prksWorkResearchDrafts.delete(entry.key);
