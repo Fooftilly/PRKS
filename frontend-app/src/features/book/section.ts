@@ -41,6 +41,8 @@ export interface TextPiece {
   readonly end: number
   /** The paragraph or other block that the text stands in. */
   readonly block: Element
+  /** A line break of the book stands before the text. */
+  readonly afterBreak: boolean
 }
 
 export interface SectionPage {
@@ -115,6 +117,7 @@ export async function openSection(book: Book, number: number): Promise<Section> 
   const links = new WeakMap<Element, Target>()
   const pictures: Promise<string>[] = []
   let at = 0
+  let broken = false
   let closed = false
 
   function picture(image: HTMLImageElement, bytes: Promise<BlobPart>, type: string): void {
@@ -167,7 +170,8 @@ export async function openSection(book: Book, number: number): Promise<Section> 
         const text = node as Text
         if (!text.data) continue
         const shown = document.createTextNode(text.data)
-        pieces.push({ source: text, shown, start: at, end: at += text.data.length, block })
+        pieces.push({ source: text, shown, start: at, end: at += text.data.length, block, afterBreak: broken })
+        broken = false
         to.append(shown)
       } else if (node instanceof Element) element(node, to, block)
     }
@@ -209,6 +213,7 @@ export async function openSection(book: Book, number: number): Promise<Section> 
     if (role) made.setAttribute('role', role)
     if (made instanceof HTMLAnchorElement) link(from, made)
     to.append(made)
+    if (tag === 'br') broken = true
     build(from, made, BLOCKS.has(tag) ? made : block)
   }
 
@@ -295,6 +300,7 @@ export function readable({ pieces, text }: Pick<Section, 'pieces' | 'text'>, sta
     const words = text.slice(Math.max(start, piece.start), Math.min(end, piece.end))
     if (!words.trim() && piece.block !== block) continue
     if (block && piece.block !== block) parts.push('\n\n')
+    else if (piece.afterBreak) parts.push(' ')
     block = piece.block
     parts.push(words.replace(/\s+/g, ' '))
   }

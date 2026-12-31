@@ -212,7 +212,9 @@ export function useMarking(props: { readonly workId: string; readonly assetId: s
   }
   async function saveComment(text: string): Promise<void> {
     const { annId, epoch } = popup
-    if (await change(annId, (stored) => ({ ...stored, contents: text.trim() }), base) && popup.epoch === epoch) closeComment()
+    const kept = await change(annId, (stored) => ({ ...stored, contents: text.trim() }), base)
+    // What was typed during the save is not saved yet.
+    if (kept && popup.epoch === epoch && draft.trim() === text.trim()) closeComment()
   }
   function setMeaning(meaning: NamedMeaning | null): void {
     void change(popup.annId, (stored) => {
