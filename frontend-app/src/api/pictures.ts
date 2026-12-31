@@ -3,6 +3,8 @@ import { newRequestId } from './request-id'
 import type { components } from './generated/openapi'
 
 export type PicturePage = components['schemas']['PicturePage']
+/** What a write answers. A page without `regions` is as the client has it, unless its `changed` differs. */
+export type AnsweredPage = components['schemas']['AnsweredPage']
 export type PictureSize = components['schemas']['PictureSize']
 export type PageTurn = PicturePage['turn']
 export type PictureRegion = components['schemas']['PictureRegion']
@@ -14,7 +16,7 @@ const path = (assetId: string) => `${asset(assetId)}/picture`
 
 /** Another tab or member changed the pages, or the region, first; `now` is what the pages are. */
 export class PagesChanged extends Error {
-  constructor(readonly now: PicturePage[]) {
+  constructor(readonly now: AnsweredPage[]) {
     super('The pages changed.')
   }
 }
@@ -33,17 +35,17 @@ export function pictureCopyUrl(assetId: string): string {
 
 /** Another transcription came first: `text` at `revision`. */
 export class TranscriptionChanged extends PagesChanged {
-  constructor(now: PicturePage[], readonly text: string, readonly revision: number) {
+  constructor(now: AnsweredPage[], readonly text: string, readonly revision: number) {
     super(now)
   }
 }
 
-type Conflict = { pages?: PicturePage[]; text?: string; revision?: number } | null
+type Conflict = { pages?: AnsweredPage[]; text?: string; revision?: number } | null
 
 /** A write that answers all pages. The same request can be sent again. */
-async function change(url: string, init: { method: string; body?: string; query?: Record<string, string> }): Promise<PicturePage[]> {
+async function change(url: string, init: { method: string; body?: string; query?: Record<string, string> }): Promise<AnsweredPage[]> {
   try {
-    return (await prksApiRequest(url, { ...init, readError: (payload) => payload }) as { pages: PicturePage[] }).pages
+    return (await prksApiRequest(url, { ...init, readError: (payload) => payload }) as { pages: AnsweredPage[] }).pages
   } catch (error) {
     const now = error instanceof PrksApiError ? error.detail as Conflict : null
     if (!(error instanceof PrksApiError) || !now?.pages) throw error
@@ -56,7 +58,7 @@ async function change(url: string, init: { method: string; body?: string; query?
 const arrangement = (pages: readonly PicturePage[]) => pages.map(({ asset_id, turn }) => ({ asset_id, turn }))
 
 /** Order, turn and delete pages. */
-export function arrangePages(workId: string, base: readonly PicturePage[], pages: readonly PicturePage[]): Promise<PicturePage[]> {
+export function arrangePages(workId: string, base: readonly PicturePage[], pages: readonly PicturePage[]): Promise<AnsweredPage[]> {
   return change(`/api/works/${encodeURIComponent(workId)}/pages`, {
     method: 'PUT', body: JSON.stringify({ base: base.map(({ asset_id, turn, changed }) => ({ asset_id, turn, changed })), pages: arrangement(pages) }),
   })
@@ -65,16 +67,16 @@ export function arrangePages(workId: string, base: readonly PicturePage[], pages
 export const newRegionId = (): string => `RG-${newRequestId().replace(/-/g, '').toUpperCase()}`
 
 /** `revision` is null for a new region. */
-export function saveRegion(assetId: string, { id, shape, points, color, comment, revision }: RegionDraft & { id: string }): Promise<PicturePage[]> {
+export function saveRegion(assetId: string, { id, shape, points, color, comment, revision }: RegionDraft & { id: string }): Promise<AnsweredPage[]> {
   return change(`${asset(assetId)}/regions/${id}`, { method: 'PUT', body: JSON.stringify({ shape, points, color, comment, revision }) })
 }
 
-export function deleteRegion(assetId: string, { id, revision }: PictureRegion): Promise<PicturePage[]> {
+export function deleteRegion(assetId: string, { id, revision }: PictureRegion): Promise<AnsweredPage[]> {
   return change(`${asset(assetId)}/regions/${id}`, { method: 'DELETE', query: { revision: String(revision) } })
 }
 
 /** `revision` is 0 for the first text of a page. */
-export function saveTranscription(assetId: string, text: string, revision: number): Promise<PicturePage[]> {
+export function saveTranscription(assetId: string, text: string, revision: number): Promise<AnsweredPage[]> {
   return change(`${asset(assetId)}/transcription`, { method: 'PUT', body: JSON.stringify({ text, revision }) })
 }
 

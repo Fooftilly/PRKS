@@ -3,7 +3,7 @@ import { DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuP
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
 import { PrksApiError } from '../../api/http'
-import { arrangePages, PagesChanged, pictureCopyUrl, pictureSize, readPages, smallPictureUrl, type PageTurn, type PicturePage, type PictureRegion, type PictureSize } from '../../api/pictures'
+import { arrangePages, PagesChanged, pictureCopyUrl, pictureSize, readPages, smallPictureUrl, type PageTurn, type AnsweredPage, type PicturePage, type PictureRegion, type PictureSize } from '../../api/pictures'
 import { coverChanged } from '../../components/work-card'
 import { processingErrorMessage } from '../../api/processing-items'
 import PrksButton from '../../components/PrksButton.vue'
@@ -269,7 +269,7 @@ function dropOlderCopy(): void {
   window.prksOfflineMarkEntityChanged?.('work', props.workId, { refill: true })
 }
 
-async function change(run: () => Promise<PicturePage[]>, explain: (error: unknown) => LiveText): Promise<boolean> {
+async function change(run: () => Promise<AnsweredPage[]>, explain: (error: unknown) => LiveText): Promise<boolean> {
   if (locked.value) return false
   busy.value = true
   failure.value = null

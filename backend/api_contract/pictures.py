@@ -44,8 +44,7 @@ class PictureRegion(BaseModel):
     revision: int
 
 
-class PicturePage(BaseModel):
-    """One page: a stored picture, which never changes, and how it is shown."""
+class _Page(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
@@ -57,8 +56,20 @@ class PicturePage(BaseModel):
     turn: Turn = Field(description="Degrees to the right, after what the file itself says.")
     changed: int = Field(description="When the page got its place, or something on it changed, in microseconds. Of two "
                                      "answers for one Work, the one with the newest page is the newer one.")
-    regions: list[PictureRegion]
     transcription_revision: int = Field(description="The revision of the text that a user typed from the page; 0 before the first.")
+
+
+class PicturePage(_Page):
+    """One page: a stored picture, which never changes, and how it is shown."""
+
+    regions: list[PictureRegion]
+
+
+class AnsweredPage(_Page):
+    """A page in the answer of a write. Only the pages that the write concerns have their regions."""
+
+    regions: Optional[list[PictureRegion]] = Field(
+        description="Null for a page that the write does not concern. The client has its regions, unless ``changed`` is another one.")
 
 
 class PageArrangement(BaseModel):
@@ -89,6 +100,12 @@ class PicturePages(BaseModel):
     pages: list[PicturePage]
 
 
+class PageAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pages: list[AnsweredPage]
+
+
 class PicturePagesConflict(BaseModel):
     """Another write came first. ``pages`` is what the source has now."""
 
@@ -106,7 +123,7 @@ class RegionConflict(BaseModel):
 
     error: str
     code: Literal["REGION_CHANGED", "TOO_MANY_REGIONS"]
-    pages: Optional[list[PicturePage]] = Field(default=None, description="Left out for `TOO_MANY_REGIONS`.")
+    pages: Optional[list[AnsweredPage]] = Field(default=None, description="Left out for `TOO_MANY_REGIONS`.")
 
 
 class TranscriptionDraft(BaseModel):
@@ -143,7 +160,7 @@ class TranscriptionConflict(BaseModel):
     code: Literal["TRANSCRIPTION_CHANGED"]
     text: str
     revision: int
-    pages: list[PicturePage]
+    pages: list[AnsweredPage]
 
 
 class PictureSize(BaseModel):

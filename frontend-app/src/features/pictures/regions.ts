@@ -3,7 +3,7 @@ import { requestFailureText } from '../../api/failure-text'
 import { PrksApiError } from '../../api/http'
 import {
   deleteRegion, newRegionId, PagesChanged, saveRegion,
-  type PicturePage, type PictureRegion, type RegionDraft,
+  type AnsweredPage, type PicturePage, type PictureRegion, type RegionDraft,
 } from '../../api/pictures'
 import { t, type LiveText } from '../../i18n'
 import { useDetailEditLeave } from '../detail-edit-leave'
@@ -54,9 +54,9 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   /** The server answered that it did not keep the last change. */
   let declined = false
   /** What the server answered the last change that it kept. The shared pages can be newer already. */
-  let answered: PicturePage[] = []
+  let answered: AnsweredPage[] = []
   /** One change at a time. False when it was not kept, and `problem` tells why. */
-  async function write(assetId: string, id: string, run: () => Promise<PicturePage[]>, failed: LiveText): Promise<boolean> {
+  async function write(assetId: string, id: string, run: () => Promise<AnsweredPage[]>, failed: LiveText): Promise<boolean> {
     if (busy.value) return false
     busy.value = true
     problem.value = null
@@ -143,8 +143,13 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   }
 
   async function change(region: PictureRegion): Promise<boolean> {
-    if (!(await keepForm())) return false
     const { asset_id: assetId } = page.value
+    if (!(await keepForm())) return false
+    if (page.value.asset_id !== assetId) {
+      // The user went to another page during the save.
+      edit.id = ''
+      return false
+    }
     problem.value = null
     selected.value = region.id
     openForm(assetId, find(assetId, region.id) ?? region)
@@ -187,7 +192,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     const now = find(one.assetId, one.id)
     if (kept) {
       // The form is of the same region, and only its shape is new. A revision of another pane would hide that pane's comment.
-      const mine = answered.find((page) => page.asset_id === one.assetId)?.regions.find(({ id }) => id === one.id)
+      const mine = answered.find((page) => page.asset_id === one.assetId)?.regions?.find(({ id }) => id === one.id)
       if (mine && edit.id === one.id && edit.revision === one.revision) edit.revision = mine.revision
     } else if (!refused) return false
     else if (now && !(now.shape === one.shape && now.points.join() === one.points.join())) {

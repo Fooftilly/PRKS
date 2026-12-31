@@ -13,6 +13,7 @@ from backend.api.common import objects
 from backend.api.thumbnails import image_answer
 from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, Param, body, error, ok
 from backend.api_contract.pictures import (
+    PageAnswer,
     PageTranscriptions,
     PicturePages,
     PicturePagesConflict,
@@ -182,18 +183,18 @@ ROUTES = (
         description="New pages come through Files for Processing: import the item with ``work_id``.")),
     route("PUT", _REGION, put_region, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putPictureRegion", "Mark a region of a picture, or change one", "works",
-        {200: ok(PicturePages, "The pages as they are now."), 400: error("The id or a field is not valid."), 404: _NOT_FOUND,
+        {200: ok(PageAnswer, "The pages as they are now."), 400: error("The id or a field is not valid."), 404: _NOT_FOUND,
          409: error("Another write came first (`REGION_CHANGED`), or the picture has too many regions "
                     "(`TOO_MANY_REGIONS`). Nothing is changed.", RegionConflict)},
         request=body(RegionDraft), description="The client makes the id of a region: `RG-` and 32 hexadecimal digits.")),
     route("DELETE", _REGION, delete_region, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deletePictureRegion", "Delete a region of a picture; deleting it again changes nothing", "works",
-        {200: ok(PicturePages, "The pages as they are now."), 400: error("The revision is not a number."), 404: _NOT_FOUND,
+        {200: ok(PageAnswer, "The pages as they are now."), 400: error("The revision is not a number."), 404: _NOT_FOUND,
          409: error("The region was changed since that revision.", RegionConflict)},
         params=(Param("revision", required=True, description="The revision that the client shows."),))),
     route("PUT", "/api/assets/{asset_id}/transcription", write_transcription, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putPictureTranscription", "Keep the text that a user typed from a picture", "works",
-        {200: ok(PicturePages, "The pages as they are now."), 400: error("The text or the revision is not valid."), 404: _NOT_FOUND,
+        {200: ok(PageAnswer, "The pages as they are now."), 400: error("The text or the revision is not valid."), 404: _NOT_FOUND,
          409: error("Another text came first. Nothing is changed.", TranscriptionConflict)},
         request=body(TranscriptionDraft))),
     route("GET", "/api/works/{work_id}/transcriptions", read_transcriptions, contract=Operation(
