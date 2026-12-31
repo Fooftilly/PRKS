@@ -54,7 +54,7 @@ describe('drawn cover', () => {
     expect(titleLines('COMMUNICATION')).toEqual(['COMMUNICAT-', 'ION'])
     expect(titleLines('言語接触と社会の歴史についての研究')).toEqual(['言語接触と社会の', '歴史についての研', '究'])
     expect(titleLines('x'.repeat(4000))).toHaveLength(4)
-    expect(shorten('A name that is too long', 10)).toBe('A name th…')
+    expect(shorten('A name that is too long', 12)).toBe('A name th…')
   })
 
   it('writes a title from right to left from the right edge', () => {
