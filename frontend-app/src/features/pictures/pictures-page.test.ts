@@ -2,6 +2,7 @@ import '../../../../frontend/js/research-links.js'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PicturePage, PictureRegion } from '../../api/pictures'
+import { assessDetailEditLeave, detailEditOwnerKey, type EditOwner } from '../detail-edit-leave'
 import { readOnly } from '../library-role/role'
 import { followPlaceLink, openPlaces } from '../places/open'
 import type { SourcePlace } from '../places/place'
@@ -249,9 +250,9 @@ const placed = async () => {
   tell.placed({ a: 100, b: 0, c: 0, d: 200, e: 0, f: 0 })
   await flushPromises()
 }
-async function open(pages: PicturePage[], more: { place?: SourcePlace; found?: string[] } = {}) {
+async function open(pages: PicturePage[], more: { place?: SourcePlace; found?: string[] } = {}, tab: EditOwner = {}) {
   const workId = `W-${++number}`
-  const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures: picturesOfWork({ id: workId, pictures: pages })!, ...more } })
+  const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures: picturesOfWork({ id: workId, pictures: pages })!, ...more }, global: { provide: { [detailEditOwnerKey as symbol]: tab } } })
   await flushPromises()
   await placed()
   return pane
@@ -460,6 +461,36 @@ describe('marked regions', () => {
     await placed()
     await new Promise(requestAnimationFrame)
     expect(view.show).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the page as it is when another page opens before that of the region came', async () => {
+    const pane = await open([page('A'), page('B', { regions: [region('B')] }), page('C')])
+    answer = ({ path }) => (path === '/api/assets/B/picture' ? new Promise<Response>(() => undefined) as never : null)
+    await press(pane, '[data-page="B"]')
+    await press(pane, '[data-region]')
+    await press(pane, '[data-page="C"]')
+    await placed()
+    await new Promise(requestAnimationFrame)
+    expect([now(pane), view.show.mock.calls.length]).toEqual(['C', 0])
+  })
+
+  it('does not replace a comment that another pane saved during a new shape', async () => {
+    const pane = await open([page('A', { regions: [region('A', { comment: 'Old' })] })])
+    await press(pane, '[data-region-edit]')
+    let reply = (_: Response) => undefined as void
+    answer = ({ method }) => (method === 'PUT' ? new Promise<Response>((resolve) => { reply = resolve }) as never : null)
+    await press(pane, '[data-region-again]')
+    tell.pressed({ x: 10, y: 20 })
+    tell.dragged({ x: 60, y: 120 })
+    tell.released()
+    await flushPromises()
+    const mine = json({ pages: [page('A', { regions: [region('A', { comment: 'Old', revision: 2 })] })] })
+    putPages(pane.props('workId'), [page('A', { regions: [region('A', { comment: 'Theirs', revision: 3 })] })])
+    reply(mine)
+    await flushPromises()
+    await pane.get('[data-region-comment]').setValue('Mine')
+    await pane.get('.page-regions__form').trigger('submit')
+    expect(written('/regions/').at(-1)!.body).toMatchObject({ comment: 'Mine', revision: 2 })
   })
 
   it('gives a Reader the regions without a change', async () => {
@@ -749,6 +780,65 @@ describe('the transcription', () => {
     expect([now(pane), pane.get('[data-transcription-orphan] blockquote').text()]).toEqual(['B', 'Long work'])
     await press(pane, '[data-transcription-orphan] button')
     expect(pane.find('[data-transcription-orphan]').exists()).toBe(false)
+  })
+
+  it('asks before the pane closes when the text was taken back during its save', async () => {
+    const tab = { tabId: 'T' }
+    const asks = async () => await assessDetailEditLeave(tab) !== null
+    const pane = await open([page('A')], {}, tab)
+    await press(pane, '[data-write]')
+    await field(pane).setValue('Dear Sir')
+    let reply = (_: Response) => undefined as void
+    answer = ({ path }) => (path.endsWith('/transcription') ? new Promise<Response>((resolve) => { reply = resolve }) as never : null)
+    await pane.get('.page-text form').trigger('submit')
+    await field(pane).setValue('')
+    expect(await asks()).toBe(true)
+    reply(json({ pages: [page('A', { transcription_revision: 1 })] }))
+    await flushPromises()
+    expect(await asks()).toBe(true)
+    await field(pane).setValue('Dear Sir')
+    expect(await asks()).toBe(false)
+  })
+
+  it('keeps the choice of a page while the text of another page is saved', async () => {
+    const pane = await open([page('A'), page('B')])
+    await press(pane, '[data-write]')
+    await field(pane).setValue('Mine')
+    answer = ({ path }) => (path.endsWith('/transcription')
+      ? json({ error: 'changed', code: 'TRANSCRIPTION_CHANGED', text: 'Theirs', revision: 4, pages: [page('A', { transcription_revision: 4 }), page('B')] }, 409) : null)
+    await pane.get('.page-text form').trigger('submit')
+    await flushPromises()
+    await press(pane, '[data-page="B"]')
+    await press(pane, '[data-write]')
+    await field(pane).setValue('Second page')
+    answer = ({ path }) => (path.endsWith('/transcription')
+      ? json({ pages: [page('A', { transcription_revision: 4 }), page('B', { transcription_revision: 1 })] }) : null)
+    await pane.get('.page-text form').trigger('submit')
+    await flushPromises()
+    expect(pane.get('[data-transcription]').text()).toBe('Second page')
+    await press(pane, '[data-page="A"]')
+    expect(pane.get('[data-transcription-clash] blockquote').text()).toBe('Theirs')
+  })
+
+  it('reads the pages again when the text of one does not come, because the page is gone', async () => {
+    const left = { transcription_revision: 1 }
+    let there = [page('B', left)]
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['B', 'Second page', 1])
+      : path.startsWith('/api/works/') ? json({ pictures: there }) : null)
+    const pane = await open([page('A', left), page('B', left)])
+    expect(pane.get('.page-text [role="alert"]').text()).toContain('could not get the text')
+    there = [page('B', left)]
+    await press(pane, '.page-text [role="alert"] button')
+    expect([order(pane), pane.get('[data-transcription]').text()]).toEqual([['B'], 'Second page'])
+  })
+
+  it('offers Retry when the page that the search found did not come', async () => {
+    answer = ({ path }) => { if (path.endsWith('/transcriptions')) throw new TypeError('offline'); return null }
+    const pane = await open([page('A'), page('B', { transcription_revision: 1 })], { found: ['list'] })
+    expect(now(pane)).toBe('A')
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['B', 'The list', 1]) : null)
+    await press(pane, '.page-text [role="alert"] button')
+    expect([now(pane), pane.get('[data-transcription] mark').text()]).toEqual(['B', 'list'])
   })
 
   it('asks before Cancel drops a text', async () => {
