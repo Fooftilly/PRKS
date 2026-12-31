@@ -104,10 +104,13 @@ export function bangOf(kind: BangKind): Bang {
   return BANGS.find((bang) => bang.kind === kind)!
 }
 
+/** The files that `!pdf` searches. */
+const FILE_PLACES = ['pdf', 'book', 'text']
+
 /** What the search looked for in one place of a file: the clauses for that place, else the text. */
 export function textToFindIn(written: string, place: string): string {
   const { text, clauses } = parseBangs(written)
-  return clauses.filter(({ kind }) => kind === place).map(({ value }) => value).join(' ') || text
+  return clauses.filter(({ kind }) => kind === place || (kind === 'pdf' && FILE_PLACES.includes(place))).map(({ value }) => value).join(' ') || text
 }
 
 // -- the list that "!" opens ----------------------------------------------------------

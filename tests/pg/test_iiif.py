@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import io
+import threading
+import time
 from typing import Any, Optional
 from unittest import mock
 
+import psycopg
 from PIL import Image
 
 from backend.domain.objects import malware_scan
+from backend.domain.search import text as search_text
 from tests.iiif_library import HOST, MANIFEST, Library, library, manifest3
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
@@ -152,6 +156,28 @@ class IiifTests(ServerApiTestCase):
         self.assertEqual((row["origin"], row["origin_url"], row["url"]), ("web_capture", HOST + "/image/1", None))
         self.ok(self.call("DELETE", f"/api/works/{work}", cookies=self.cookies, epoch=self.library_epoch()))
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.iiif_pages")[0]["n"], 0)
+
+    def test_a_page_that_becomes_the_first_one_meanwhile_is_found_after_it_is_stored(self) -> None:
+        with library():
+            _work, answer = self.add()
+            asset = answer["pages"][1]["asset_id"]
+            kept: list[Any] = []
+            with mock.patch.object(search_text, "written_text_changed", wraps=search_text.written_text_changed) as changed, \
+                    psycopg.connect(self.harness.fixture_conninfo(self.name)) as other:
+                other.execute("SELECT id FROM prks.works FOR NO KEY UPDATE")
+                other.execute("UPDATE prks.manifestations SET primary_asset_id = %s", (asset,))
+                thread = threading.Thread(target=lambda: kept.append(self.send("PUT", f"/api/assets/{asset}/iiif-picture/file")))
+                thread.start()
+                for _ in range(500):
+                    if self.sql("SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")[0]["n"]:
+                        break
+                    time.sleep(0.02)
+                else:
+                    self.fail("the request never waited for the Work")
+                other.commit()
+                thread.join(30)
+        self.ok(kept[0])
+        self.assertEqual([call.args[1] for call in changed.call_args_list], [asset])
 
     def test_a_page_that_is_not_free_or_not_readable_is_not_stored(self) -> None:
         with library(Library(manifest3(rights="http://rightsstatements.org/vocab/InC/1.0/"))):
