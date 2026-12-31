@@ -66,7 +66,7 @@ from psycopg import sql
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Member
-from backend.domain.maintenance.format import IO_CHUNK_SIZE, object_references
+from backend.domain.maintenance.format import IO_CHUNK_SIZE, object_references, objects_to_hold
 from backend.domain.maintenance.connection import pin_interchange_settings
 from backend.domain.objects import media_files, portraits, remote_images
 from backend.domain.objects.ingest import PDF_MAGIC
@@ -224,11 +224,9 @@ def _check_object_references(conn: psycopg.Connection[Any], archive: Archive, sc
     # Messages count objects and never name one: keys come from the archive.
         named.setdefault(obj_key, []).append((sha256, size))
     known: dict[StorageKey, Member | LeftOut] = {**archive.objects, **archive.left_out}
-    waiting = {row[0] for row in conn.execute(sql.SQL(
-        "SELECT object_locator FROM {} WHERE object_locator IS NOT NULL").format(
-            sql.Identifier(schema, "processing_items"))).fetchall()}
-    if any(obj_key.name in waiting for obj_key in archive.left_out):
-        raise StagingRefused("object_missing", "The backup leaves out a file that waits in Files for Processing.")
+    needed = {row[0] for row in conn.execute(objects_to_hold(schema)).fetchall()}
+    if any(obj_key.name in needed for obj_key in archive.left_out):
+        raise StagingRefused("object_missing", "The backup leaves out a file that is not the recording of a Work.")
     missing = len(named.keys() - known.keys())
     if missing:
         raise StagingRefused("object_missing", f"The backup's rows name {missing} object(s) it does not carry.")

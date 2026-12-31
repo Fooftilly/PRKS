@@ -29,7 +29,7 @@ export interface ShownPages {
   /** The open page, with the region that is selected on it and its number, or its name when it is a place on a map; or a tour and its title. */
   place(): { readonly place: PagePlace | TourPlace; readonly region: number | string }
   /** The other picture of a comparison, which can be of another file. */
-  beside?(): { readonly workId: string; readonly title: string; readonly place: PagePlace } | null
+  beside?(): { readonly workId: string; readonly title: string; readonly place: PagePlace; show(place: PagePlace): void } | null
   show(place: PagePlace | TourPlace): void
 }
 
@@ -175,6 +175,14 @@ export function followPlaceLink(link: HTMLElement, tabId?: string | null): 'show
   const target = placeOfLink(link)
   if (!target) return null
   const shown = filePanes(tabId).find((row) => row.workId === target.workId)
+  if (!shown && target.place.kind === 'page') {
+    const beside = filePanes(tabId).filter(({ owner, workId }) => !shownFile(String(owner.tabId), workId))
+      .map(({ owner }) => pictures.get(pane(owner)!)?.beside?.()).find((other) => other?.workId === target.workId)
+    if (beside) {
+      beside.show(target.place)
+      return 'shown'
+    }
+  }
   if (!shown) return window.prksWorkspacePaneFits?.() ? 'beside' : 'here'
   show(shown.owner, shown.workId, target.place)
   return 'shown'
@@ -213,7 +221,7 @@ export function openPlaces(tabId: string): OpenPlace[] {
       const other = shown.beside?.()
       return [
         { workId, title, place, label: placeLabel(place, '', region), icon: place.kind === 'tour' ? 'route' : !place.region ? 'file' : typeof region === 'string' ? 'map-pin' : 'square-dashed' },
-        ...(other ? [{ ...other, title: other.workId === workId ? title : other.title, label: placeLabel(other.place), icon: 'file' }] : []),
+        ...(other ? [{ workId: other.workId, place: other.place, title: other.workId === workId ? title : other.title, label: placeLabel(other.place), icon: 'file' }] : []),
       ]
     }
     const page = window.prksPdfPageNow?.(owner)

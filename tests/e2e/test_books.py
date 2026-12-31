@@ -154,6 +154,15 @@ class BookTests(_Reader):
         expect(end).to_be_in_viewport()
         expect(end).to_have_css("font-style", "italic")
         expect(self.text.get_by_text("Another edition.")).to_be_hidden()
+        # Only what the styles show is found.
+        page.locator("[data-book-search]").click()
+        field = page.get_by_role("searchbox")
+        field.fill("very end")
+        expect(page.locator("[data-book-hit]")).to_have_count(1)
+        field.fill("another edition")
+        expect(page.locator("[data-book-hit]")).to_have_count(0)
+        expect(page.locator("[data-book-hits]")).to_have_text("No results found")
+        page.keyboard.press("Escape")
         body = self.text.locator("body")
         self.assertEqual(body.evaluate("one => [getComputedStyle(one).margin, getComputedStyle(one).padding, one.offsetWidth === one.parentElement.offsetWidth]"),
                          ["0px", "0px", True])

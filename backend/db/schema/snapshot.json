@@ -2350,6 +2350,12 @@
           "name": "canvas_height",
           "not_null": true,
           "type": "integer"
+        },
+        {
+          "default": "''::text",
+          "name": "rights",
+          "not_null": true,
+          "type": "text"
         }
       ],
       "constraints": {
@@ -2365,6 +2371,8 @@
         "iiif_pages_height_not_null": "NOT NULL height",
         "iiif_pages_library_id_not_null": "NOT NULL library_id",
         "iiif_pages_pkey": "PRIMARY KEY (asset_id)",
+        "iiif_pages_rights_check": "CHECK (char_length(rights) <= 600)",
+        "iiif_pages_rights_not_null": "NOT NULL rights",
         "iiif_pages_size_check": "CHECK (version > 0 OR width > 0 AND height > 0)",
         "iiif_pages_small_url_check": "CHECK (small_url ~ '^(https://.*)?$'::text AND octet_length(small_url) <= 2048)",
         "iiif_pages_small_url_not_null": "NOT NULL small_url",
@@ -2443,6 +2451,12 @@
           "type": "smallint"
         },
         {
+          "default": "0",
+          "name": "left_out",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
           "default": "now()",
           "name": "added_at",
           "not_null": true,
@@ -2455,6 +2469,8 @@
         "iiif_sources_holder_not_null": "NOT NULL holder",
         "iiif_sources_homepage_check": "CHECK (homepage ~ '^(https://.*)?$'::text AND octet_length(homepage) <= 2048)",
         "iiif_sources_homepage_not_null": "NOT NULL homepage",
+        "iiif_sources_left_out_check": "CHECK (left_out >= 0)",
+        "iiif_sources_left_out_not_null": "NOT NULL left_out",
         "iiif_sources_library_id_not_null": "NOT NULL library_id",
         "iiif_sources_manifest_url_check": "CHECK (manifest_url ~ '^https://.'::text AND octet_length(manifest_url) <= 2048)",
         "iiif_sources_manifest_url_not_null": "NOT NULL manifest_url",

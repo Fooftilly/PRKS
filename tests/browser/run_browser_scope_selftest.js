@@ -1630,6 +1630,7 @@ async function testRemoval() {
             prksResearchGraphStoredNames: global.prksResearchGraphStoredNames,
             prksHighlightMeaningStoredNames: global.prksHighlightMeaningStoredNames,
             prksReadingPlaceStoredNames: global.prksReadingPlaceStoredNames,
+            prksTriedManifestStoredNames: global.prksTriedManifestStoredNames,
             prksActivityStoredNames: global.prksActivityStoredNames };
         global.prksHighlightMeaningStoredNames = (key) => ({ keys: ['prks.highlights.v1:' + key] });
         b.local.setItem('prks.highlights.v1:' + KEY_A, '{}');
@@ -1638,11 +1639,13 @@ async function testRemoval() {
         global.prksWorkspaceStoredNames = owners.workspaces.names;
         global.prksNavigationStoredNames = () => ({ keys: ['prks.routeStates.v1'] });
         global.prksReadingPlaceStoredNames = (key) => ({ prefixes: ['places:' + key + ':'] });
+        global.prksTriedManifestStoredNames = (key) => ({ prefixes: ['manifests:' + key + ':'] });
         global.prksActivityStoredNames = (key) => ({ prefixes: ['activity:' + key + ':'] });
         require('../../frontend/js/research-graph-layout.js');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_A, '{}');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_B, '{}');
         [KEY_A, KEY_B].forEach((key) => b.local.setItem('places:' + key + ':AS-1', '{}'));
+        [KEY_A, KEY_B].forEach((key) => b.local.setItem('manifests:' + key + ':tried', '{}'));
         const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: undefined }));
         record('the default owners include the tab\'s visited routes',
             result.removed === true && b.session.getItem('prks.routeStates.v1') === null,
@@ -1653,6 +1656,8 @@ async function testRemoval() {
             b.local.getItem('prks.highlights.v1:' + KEY_A) === null && b.local.getItem('prks.highlights.v1:' + KEY_B) === '{}');
         record('the default owners include the account\'s reading places, not another account\'s',
             b.local.getItem('places:' + KEY_A + ':AS-1') === null && b.local.getItem('places:' + KEY_B + ':AS-1') === '{}');
+        record('the default owners include the account\'s manifests without pages, not another account\'s',
+            b.local.getItem('manifests:' + KEY_A + ':tried') === null && b.local.getItem('manifests:' + KEY_B + ':tried') === '{}');
         global.prksWorkspaceSavedNames = (key) => ({ databases: ['workspaces:' + key], prefixes: ['workspace.unsaved:' + key + ':'] });
         const ended = await browser();
         ended.local.setItem('places:' + KEY_A + ':AS-1', '{}');

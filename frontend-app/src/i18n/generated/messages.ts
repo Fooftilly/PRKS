@@ -93,6 +93,8 @@ export interface MessageParams {
   'addSource.entryWithLink': never
   'addSource.film.notEverywhere': never
   'addSource.film.onlySound': never
+  'addSource.film.tries': never
+  'addSource.film.unknown': never
   'addSource.film.unplayable': never
   'addSource.folderNotSet': never
   'addSource.kind.archive': never
@@ -110,6 +112,7 @@ export interface MessageParams {
   'addSource.large.left': { time: string | number }
   'addSource.large.low': { free: string | number }
   'addSource.large.noRoom': { free: string | number; size: string | number }
+  'addSource.large.notAdded': { file: string | number; reason: string | number }
   'addSource.large.notCreated': { file: string | number; reason: string | number }
   'addSource.large.open': never
   'addSource.large.sent': { sent: string | number; size: string | number }
@@ -127,6 +130,7 @@ export interface MessageParams {
   'addSource.library.from': never
   'addSource.library.fromHolder': { holder: string | number }
   'addSource.library.getting': never
+  'addSource.library.leftOut': { count: number }
   'addSource.library.mayKeep': never
   'addSource.library.missing': never
   'addSource.library.needsConnection': never
@@ -1707,7 +1711,7 @@ export interface MessageParams {
   'moreFiles.table.rows': { count: number }
   'moreFiles.table.semicolon': never
   'moreFiles.table.tab': never
-  'moreFiles.table.tooWide': { most: string | number }
+  'moreFiles.table.tooLarge': { cells: string | number; columns: string | number; rows: string | number }
   'moreFiles.title': never
   'moreFiles.tooLarge': { size: string | number }
   'moreFiles.useAsMain': never
@@ -2393,6 +2397,7 @@ export interface MessageParams {
   'pictures.library.keep': never
   'pictures.library.keeping': never
   'pictures.library.kept': never
+  'pictures.library.leftOut': { count: number }
   'pictures.library.more': { count: string | number }
   'pictures.library.noCopyright': never
   'pictures.library.noManifest': never

@@ -21,16 +21,19 @@ from backend.domain.objects import lifecycle, media_files
 from backend.domain.objects.content_url import asset_content_url
 from backend.domain.search import text as search_text
 from backend.domain.search.refresh import refresh_work_search
-from backend.domain.works import map_places, metadata, reading_places, revisions
+from backend.domain.works import iiif_manifest, map_places, metadata, reading_places, revisions
 from backend.media.picture_tiles import TURNS
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 
 PAGES_MAX = 2000
 
 _PAGES_SQL: LiteralString = """
-SELECT p.asset_id, p.turn, p.name, (extract(epoch FROM p.updated_at) * 1000000)::bigint AS changed, a.media_format, a.byte_size, a.content_sha256, a.storage_locator
+SELECT p.asset_id, p.turn, p.name, (extract(epoch FROM p.updated_at) * 1000000)::bigint AS changed, a.media_format, a.byte_size, a.content_sha256, a.storage_locator,
+       coalesce(s.rights_url, '') AS source_rights, coalesce(i.rights, '') AS own_rights
 FROM prks.picture_pages p
 JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
+LEFT JOIN prks.iiif_pages i ON i.library_id = a.library_id AND i.asset_id = a.id
+LEFT JOIN prks.iiif_sources s ON s.library_id = a.library_id AND s.manifestation_id = a.manifestation_id
 WHERE p.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
 ORDER BY p.position, p.asset_id COLLATE "C"
 """
@@ -124,6 +127,7 @@ def pages_of(scope: LibraryScope, manifestation_id: str, concerned: Optional[Ite
         "byte_size": row["byte_size"],
         "turn": row["turn"],
         "changed": row["changed"],
+        "may_keep": row["storage_locator"] is None and iiif_manifest.may_keep(row["source_rights"], row["own_rights"]),
         "regions": regions.get(row["asset_id"], []) if shown is None or row["asset_id"] in shown else None,
         "transcription_revision": texts.get(row["asset_id"], 0),
     } for row in pages]
