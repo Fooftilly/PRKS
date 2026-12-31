@@ -13,6 +13,13 @@ import WorkSoundPane from './WorkSoundPane.vue'
 
 enableAutoUnmount(afterEach)
 
+/** What the page's sign-in scope tells its listeners; set before the import that listens. */
+const scope = vi.hoisted(() => {
+  const listeners: ((event: { type?: string }) => void)[] = []
+  window.prksBrowserScope = { subscribe: (listener) => { listeners.push(listener); return () => {} } }
+  return { tell: (type: string) => { for (const listener of listeners) listener({ type }) } }
+})
+
 const mark = (over: Partial<TimeMark> = {}): TimeMark => ({ id: 'MK-A', at_ms: 192_000, name: 'Number of ships', revision: 1, ...over })
 /** The server's `changed`, which only grows. */
 let time = 0
@@ -379,6 +386,20 @@ describe('the page of a recording', () => {
     soundOfWork({ ...older, recording: { ...older.recording, marks: [], changed: ++time } })
     expect(recording.marks).toEqual([])
     delete window.prksOfflineMarkEntityChanged
+  })
+
+  it('shows the marks of a restored backup, although they are older', async () => {
+    const pane = show()
+    const { recording } = pane.props('sound')
+    const backup = { id: 'W-1', recording: { ...recording, marks: [...recording.marks] } }
+    await press(pane, 'Delete mark The Danica, 18:40')
+    soundOfWork(backup)
+    scope.tell('role')
+    expect(recording.marks).toHaveLength(1)
+    scope.tell('epoch')
+    expect(recording.marks).toHaveLength(2)
+    soundOfWork({ ...backup, recording: { ...backup.recording, marks: [], changed: 1 } })
+    expect(recording.marks).toEqual([])
   })
 
   it('never puts a mark of an older answer over a newer one', async () => {

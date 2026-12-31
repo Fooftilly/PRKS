@@ -141,6 +141,10 @@ class Source:
     has_parts: bool = False
     #: The name inside a sentence, such as ``the Internet Archive``; "" for ``name``.
     name_in_text: str = ""
+    #: The forms that people write without an address, such as ``arXiv:2301.00001``. ``path`` matches the whole text, or the bare DOI in it.
+    written: tuple[AddressRule, ...] = ()
+    #: What ends an identifier that names one version of the item, as a pattern; "" when there are no versions.
+    version: str = ""
     #: An item can be a book or another cited kind, so it keeps a document type of its own.
     keeps_doc_type: bool = False
 
@@ -151,6 +155,10 @@ class Source:
         """The item an identifier is a part of, or the identifier itself."""
         return identifier.split("/", 1)[0] if self.has_parts else identifier
 
+    def without_version(self, identifier: str) -> str:
+        """The identifier that all versions of the item share."""
+        return re.sub(f"(?:{self.version})$", "", identifier) if self.version else identifier
+
     def page_of(self, identifier: str) -> str:
         return self.page.replace("{id}", identifier)
 
@@ -160,6 +168,7 @@ class Source:
         return {
             "id": self.id, "name": self.name, "nameInText": self.name_in_text or self.name, "hosts": list(self.hosts),
             "addresses": [{"path": rule.path, "id": rule.id, "query": rule.query} for rule in self.addresses],
+            "written": [{"path": rule.path, "id": rule.id} for rule in self.written],
             "pattern": self.pattern, "page": self.page, "saving": self.saving, "hasParts": self.has_parts,
             "keepsDocType": self.keeps_doc_type,
             "player": None if player is None else {

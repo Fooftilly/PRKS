@@ -409,10 +409,14 @@ function onItem(fields: Record<string, string> | null): void {
   details.drop()
   uploadedItem = ''
   fillFromLookup(fields ?? {})
-  const isbn = fields?.isbn ?? ''
-  const now = fieldValue('work-isbn')
-  if (!now || now === ownIdentifiers.isbn) setFieldValue('work-isbn', isbn)
-  ownIdentifiers = isbn ? { isbn } : {}
+  const before = ownIdentifiers
+  ownIdentifiers = {}
+  for (const kind of ['doi', 'isbn'] as const) {
+    const value = fields?.[kind] ?? ''
+    const now = fieldValue(LOOKUP_IDENTIFIERS[kind])
+    if (!now || now === before[kind]) setFieldValue(LOOKUP_IDENTIFIERS[kind], value)
+    if (value) ownIdentifiers[kind] = value
+  }
   state.errors.title = ''
   refreshCounts()
 }
