@@ -377,6 +377,7 @@ interface PrksClassicGlobals {
   prksToggleSidebarDrawer?: (forceOpen?: boolean) => void
   prksOpenSidebarDrawer?: () => void
   prksToggleRightPanelOverlay?: (forceOpen?: boolean) => void
+  prksCloseDetailsOverlay?: () => void
   prksWaitForWorkOnServer?: (workId: string) => Promise<boolean>
   prksSetWorkDetailsMode?: (mode: string, focusTarget?: string) => Promise<void>
   prksWorkNotesStartCollapsed?: (workId: string) => boolean
@@ -538,6 +539,11 @@ interface PrksClassicGlobals {
   prksEffectiveProjectionRows?: (rows: unknown[], domain: string) => unknown[]
   prksOfflineDomainGeneration?: (domain: string) => unknown
   prksRefreshPendingWorkMetadata?: () => Promise<void>
+  /** The links between files and people, and the names of people, with the changes that this device still sends. */
+  prksRefreshPendingWorkRoles?: () => Promise<unknown>
+  prksRefreshPendingPersonNames?: () => Promise<unknown>
+  prksEffectiveWorkRolesRows?: <Row extends object>(rows: readonly Row[]) => Row[]
+  prksApplyPendingPersonNames?: <Row extends object>(rows: Row[]) => Row[]
   prksHydratePendingWorkMetadata?: () => Promise<void>
   prksEffectiveBrowseRows?: (rows: unknown[], projection: string) => unknown[]
   prksPendingWorkMetadataGeneration?: () => unknown
@@ -630,6 +636,21 @@ interface PrksClassicGlobals {
     source: PassageJumpSource,
   ) => boolean
   prksPassageJumpSource?: (row: object) => PassageJumpSource
+  /** `pdf-annotation-state.js`: what a list of highlights tells of an annotation; null for one that marks no text. */
+  prksHighlightFields?: (
+    annotation: unknown,
+  ) => { id: string; comment: string; color: string; meaning: string; place: string } | null
+  /** Reads the queue again: its operations, or null when it could not be read. */
+  prksRefreshPendingPdfAnnotations?: () => Promise<readonly unknown[] | null>
+  prksEffectiveWorkReferences?: (kind: string, value: Record<string, unknown>) => Record<string, unknown>
+  prksOfflinePeekEntity?: (kind: string, id: string, domain?: string) => Promise<unknown>
+  /** Shows a highlight in the PDF of the pane, else beside its note. */
+  prksShowHighlightBeside?: (
+    place: { id: string; workId: string; pageIndex: number },
+    pane: unknown,
+    intent: 'current' | 'background' | 'tile',
+  ) => Promise<void>
+  prksWorkspaceNavigationIntent?: (event: MouseEvent) => 'current' | 'background' | 'tile' | 'ignore'
   prksInsertNoteParagraphs?: (pane: unknown, text: string) => 'caret' | 'end' | ''
   prksOpenPassagePage?: (workId: string, assetId: string, pageIndex: number, source: PassageJumpSource) => void
   prksSetPdfPassageCorrection?: (tabId: string, generation: number, workId: string, assetId: string, passageId: string) => boolean
@@ -1090,7 +1111,6 @@ interface PrksClassicGlobals {
   prksSetRoleCreditPickerValue?: (prefix: string, credit: string) => void
   prksShowDuplicateRoleLinkAlert?: (roleType: string) => Promise<void> | void
   prksSyncDenseWorkspaceShell?: (visualTiled: boolean) => void
-  prksSyncRightPanelTabStrip?: unknown
   prksTabLeave?: { registerProbe?: (probe: import('./src/lifecycle/tab-leave').LeaveProbe) => void }
   prksTakePersonGroupCreateNavigation?: unknown
   prksTakePersonIndexCreateTabId?: () => string
@@ -1157,7 +1177,7 @@ interface PrksClassicGlobals {
   syncPersonAliasesFromNames?: () => void
   toggleWorkMetaEdit?: unknown
   /** The Work and the page (from 0, or NaN) of an annotation, unsent changes included. An empty answer: not known now. */
-  prksLocatePdfAnnotation?: (id: string) => Promise<{ workId?: string, pageIndex?: number, missing?: boolean }>
+  prksLocatePdfAnnotation?: (id: string, workId?: string) => Promise<{ workId?: string, pageIndex?: number, missing?: boolean }>
 }
 
 /**
@@ -1307,6 +1327,7 @@ interface PrksVueGlobals {
   prksVuePresentWorkPrivateNotes?: (ctx: import('./src/features/work/private-note-session').WorkPrivateNoteOwner, workId: string) => boolean
   prksVueRefreshWorkPanelRead?: (patch: import('./src/features/work/panel-session').WorkPanelReadRefresh) => boolean
   prksVueSetWorkMetadataFieldError?: (field: string, message: string) => void
+  prksVueSyncHighlightsPanel?: (owner: import('./src/features/highlights/session').HighlightsPane | null, visible: boolean, focusSearch?: boolean) => void
   prksVueSyncWorkPdfAnnotationDrawer?: (ctx: import('./src/features/work/pdf-annotation-drawer').AnnotationDrawerOwner) => boolean
   prksVueSyncWorkPdfAnnotationPopup?: (ctx: import('./src/features/work/pdf-annotation-popup').AnnotationPopupOwner) => boolean
   prksVueUpdateFolderPrivateNotesRecovery?: (ctx: import('./src/features/editor-recovery/recovery-presenter').RecoveryOwner) => void

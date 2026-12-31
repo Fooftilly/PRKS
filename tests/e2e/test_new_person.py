@@ -85,6 +85,8 @@ class NewPersonTests(unittest.TestCase):
         self.assertEqual(page.evaluate('() => location.hash'), before)
         person = self.person_id(page, 'Cy de Invented')
         wait_for_async(page, "async id => !!(await (await fetch('/api/persons/' + id)).json()).portrait", person)
+        # The link is an operation of its own, and can reach the server last.
+        wait_for_async(page, "async id => (await (await fetch('/api/persons/' + id)).json()).works.length > 0", person)
         row = page.evaluate(LINKED, person)
         self.assertEqual((row['first_name'], row['last_name']), ('Cy', 'de Invented'))
         self.assertEqual([work['id'] for work in row['works']], [server.ids['work_a']])

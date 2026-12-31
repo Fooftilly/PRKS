@@ -304,7 +304,7 @@ export interface paths {
         };
         /**
          * The Works and pages of an annotation id
-         * @description A ``[[pdf:...]]`` link in Research Notes names only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.
+         * @description A ``[[pdf:...]]`` link in Research Notes can name only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.
          */
         get: operations["getAnnotationLocations"];
         put?: never;
@@ -3771,8 +3771,16 @@ export interface components {
         };
         /** @description ``GET /api/annotations/{id}``: where the annotations with one id are. */
         AnnotationLocations: {
-            /** Locations */
+            /**
+             * Locations
+             * @description Empty only when ``work_id`` names a merged Work and no Work has the annotation.
+             */
             locations: components["schemas"]["AnnotationLocation"][];
+            /**
+             * Named Work Id
+             * @description The Work that ``work_id`` names now: after a merge, the Work that was kept. Null when the Library has no such Work, or none was named.
+             */
+            named_work_id: string | null;
         };
         AnnotationRevision: {
             /** Annotation Id */
@@ -5373,6 +5381,11 @@ export interface components {
              * @description The label the page shows; empty when it has none or PRKS has not read it.
              */
             page_label: string;
+            /**
+             * Revision
+             * @description The revision of the annotation that this row shows.
+             */
+            revision: number;
             /**
              * Text
              * @description The marked text; empty when the PDF has no text there, as in a scan.
@@ -13085,7 +13098,10 @@ export interface operations {
     };
     getAnnotationLocations: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The Work that the link names. It comes first; an id that was merged away means the Work that was kept. */
+                work_id?: string;
+            };
             header?: never;
             path: {
                 annotation_id: string;

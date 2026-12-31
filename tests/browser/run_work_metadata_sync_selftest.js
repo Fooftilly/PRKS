@@ -1377,7 +1377,7 @@ function docTypeMembershipAndGraph() {
         assert.equal(JSON.stringify(snapshot), snapFrozen, 'the cached snapshot is never mutated');
     }
     assert.deepEqual(globalThis.PRKS_WORK_REFERENCE_KINDS,
-        ['research-graph-core', 'research-graph-people', 'concept', 'argument']);
+        ['research-graph-core', 'research-graph-people', 'concept', 'argument', 'highlights']);
     // A field no reference shape carries touches none of them.
     assert.deepEqual(globalThis.prksWorkReferencePatches('research-graph-core', 'doi', 'x'), []);
     assert.deepEqual(globalThis.prksWorkReferencePatches('concept', 'doc_type', 'book'), [],

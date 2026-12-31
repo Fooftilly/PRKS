@@ -1338,6 +1338,41 @@ export interface MessageParams {
   'highlights.icon.warning': never
   'highlights.legend': never
   'highlights.none': never
+  'highlights.panel.allMeanings': never
+  'highlights.panel.atEnd': never
+  'highlights.panel.comment': { text: string | number }
+  'highlights.panel.count': { count: number }
+  'highlights.panel.earlier': never
+  'highlights.panel.empty': never
+  'highlights.panel.emptyFile': never
+  'highlights.panel.failed': never
+  'highlights.panel.insert': never
+  'highlights.panel.insertNamed': { source: string | number }
+  'highlights.panel.insertTool': never
+  'highlights.panel.insertWithComment': never
+  'highlights.panel.list': never
+  'highlights.panel.loadFailed': never
+  'highlights.panel.meaning': never
+  'highlights.panel.more': never
+  'highlights.panel.moreFailed': never
+  'highlights.panel.noMatch': never
+  'highlights.panel.noText': never
+  'highlights.panel.notReady': never
+  'highlights.panel.openNamed': { text: string | number }
+  'highlights.panel.scope': never
+  'highlights.panel.scopeFile': never
+  'highlights.panel.scopeFolder': never
+  'highlights.panel.scopeLibrary': never
+  'highlights.panel.scopeProject': { name: string | number }
+  'highlights.panel.search': never
+  'highlights.panel.searchLabel': never
+  'highlights.panel.stored': never
+  'highlights.panel.storedPart': never
+  'highlights.panel.title': never
+  'highlights.panel.unavailable': never
+  'highlights.panel.unread': never
+  'highlights.panel.used': never
+  'highlights.panel.waiting': { count: number }
   'highlights.settings.add': never
   'highlights.settings.color': never
   'highlights.settings.colorInUse': { color: string | number }
@@ -3535,6 +3570,7 @@ export interface MessageParams {
   'shell.offlineBanner.offline': never
   'shell.panel.closeDetails': never
   'shell.panel.details': never
+  'shell.panel.tabs': never
   'shell.ribbon.changesNeedAttention': { count: number }
   'shell.ribbon.changesQueued': { count: number }
   'shell.ribbon.details': never
