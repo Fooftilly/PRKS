@@ -6,7 +6,7 @@ import io
 import uuid
 from typing import Any, Optional
 from unittest import mock
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from backend.domain.annotations import operations as annotations
 from backend.domain.identity.authorization import Capability
@@ -22,13 +22,15 @@ from tests.pg.test_search_text import pdf_bytes
 from tests.request_keys import test_key as key
 
 ANY = "application/octet-stream"
+PDF = "application/pdf"
 TABLE = "No.;Ship\n112;Danica\n".encode()
 
 
 class MoreFilesTests(ServerApiTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.work = self.create_pdf_work("Harbour books", "", "harbour scan.pdf", data=pdf_bytes("The old scan"))["id"]
+        self.scan = pdf_bytes("The old scan")
+        self.work = self.create_pdf_work("Harbour books", "", "harbour scan.pdf", data=self.scan)["id"]
         self.main = self.shown()["primary_asset_id"]
 
     def shown(self, work: Optional[str] = None) -> dict[str, Any]:
@@ -163,6 +165,28 @@ class MoreFilesTests(ServerApiTestCase):
         self.assertEqual(write(lambda scope: annotations.apply_delete(scope, self.work, old, 1))[0], 200)
         self.ok(self.remove(self.main))
         self.assertEqual(write(lambda scope: annotations.apply_create(scope, self.work, {**old, "annotation": mark}))[1]["code"], "ENTITY_NOT_FOUND")
+
+    def test_a_late_render_of_the_old_file_never_lands_in_a_copy_of_it(self) -> None:
+        copy = self.added(self.scan, "copy.pdf", PDF)["asset_id"]
+
+        def seen() -> dict[str, Any]:
+            return self.ok(self.get(f"/api/works/{self.work}/annotations-snapshot"))
+
+        def render(asset_id: str) -> Response:
+            return self.call("POST", f"/api/works/{self.work}/pdf?" + urlencode({
+                "materialized_annotation_set_revision": 0, "asset_id": asset_id, "source_sha256": seen()["source_sha256"]}),
+                body=pdf_bytes("Drawn on"), content_type=PDF, cookies=self.cookies, epoch=self.library_epoch())
+
+        before = seen()
+        self.ok(self.main_file(copy, self.main))
+        self.assertEqual(seen()["source_sha256"], before["source_sha256"])
+        shown = self.shown()["file_path"]
+        self.assertEqual(self.refused(render(self.main), 409)["code"], "ANNOTATION_DOCUMENT_REPLACED")
+        body = {"viewer_annotations": [], "asset_id": self.main, "source_sha256": before["source_sha256"]}
+        self.assertEqual(self.refused(self.send("POST", f"/api/works/{self.work}/annotations/adopt", body), 409)["code"],
+                         "ANNOTATION_DOCUMENT_REPLACED")
+        self.assertEqual(self.shown()["file_path"], shown)
+        self.ok(render(copy))
 
     def test_only_one_file_changes_places_with_one_file(self) -> None:
         table = self.added()
