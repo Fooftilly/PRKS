@@ -27,7 +27,8 @@ def _code_page(data: bytes) -> str:
     return "cp1250" if central > western else "cp1252"
 
 
-def encoding_of(data: bytes) -> str:
+def encoding_of(data: bytes, *, cut: bool) -> str:
+    """``cut``: the file goes on after ``data``, so the last letter can miss a part."""
     if data.startswith(codecs.BOM_UTF16_LE):
         return "utf-16-le"
     if data.startswith(codecs.BOM_UTF16_BE):
@@ -38,8 +39,7 @@ def encoding_of(data: bytes) -> str:
     if start[::2].count(0) > len(start) / 5:
         return "utf-16-be"
     try:
-        # The last letter may be cut.
-        codecs.getincrementaldecoder("utf-8")().decode(data)
+        codecs.getincrementaldecoder("utf-8")().decode(data, final=not cut)
         return "utf-8"
     except UnicodeDecodeError:
         return _code_page(data[:_LOOKED_AT])
@@ -50,6 +50,6 @@ def read(path: str, most: int) -> tuple[str, bool]:
     with open(path, "rb") as handle:
         data = handle.read(most * _WIDEST)
         more = bool(handle.read(1))
-    text = codecs.getincrementaldecoder(encoding_of(data))("replace").decode(data)
+    text = codecs.getincrementaldecoder(encoding_of(data, cut=more))("replace").decode(data, final=not more)
     text = text.removeprefix("\ufeff").replace("\x00", " ")
     return text[:most], more or len(text) > most

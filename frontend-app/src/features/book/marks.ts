@@ -40,12 +40,15 @@ export function findMarked(section: Section, mark: MarkedText): { start: number;
   return found < 0 ? null : { start: places[found]!, end: places[found + wanted.length - 1]! + 1 }
 }
 
-/** Letters without case and marks, so that "sola" finds "Šola". Each letter keeps its place. */
+/** Stands in the place of a mark that a letter lost. */
+const NO_LETTER = '\0'
+
+/** Letters without case and marks, so that "sola" finds "Šola". Each letter keeps its place, also when its mark is a sign of its own. */
 export function plainLetters(text: string): string {
   let out = ''
-  for (const letter of text) {
+  for (const [letter] of text.matchAll(/[^][\u0300-\u036f]*/gu)) {
     const plain = letter.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('en').replace('đ', 'd')
-    out += plain.length === letter.length ? plain : letter
+    out += plain && plain.length <= letter.length ? plain.padEnd(letter.length, NO_LETTER) : letter
   }
   return out.replace(/\s/g, ' ')
 }
@@ -57,9 +60,9 @@ export interface Found {
 
 /** The places that hold the words, where any run of spaces is one. */
 export function findWords(letters: string, words: string, most: number): Found[] {
-  const wanted = plainLetters(words).trim()
+  const wanted = plainLetters(words).replaceAll(NO_LETTER, '').trim()
   if (!wanted) return []
-  const pattern = new RegExp(wanted.split(/ +/).map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join(' +'), 'g')
+  const pattern = new RegExp(wanted.split(/ +/).map((word) => word.replace(/[^]/gu, (letter) => `${letter.replace(/[\\^$.*+?()[\]{}|]/, '\\$&')}\\0*`)).join(' +'), 'g')
   const found: Found[] = []
   for (const match of letters.matchAll(pattern)) {
     if (found.push({ start: match.index, end: match.index + match[0].length }) === most) break
