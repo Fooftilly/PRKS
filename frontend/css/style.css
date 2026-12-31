@@ -9164,14 +9164,20 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     z-index: 1;
 }
 
-/* A single Work tab hides its strip. Reserve a header outside the scroll
+/* One tab alone hides its strip. Reserve a header outside the scroll
    container so Close cannot cover fields, including after keyboard scrolling. */
 .prks-work-drawer-title {
     display: none;
 }
 
-.prks-right-panel-open .right-panel--mode-work:has(> .tabs[hidden]) {
+.prks-right-panel-open .right-panel--mode-work {
     --work-close-size: 44px;
+}
+
+/* The strip is as high as Close, for the same reason. */
+.prks-right-panel-open #right-panel.right-panel--mode-work > .tabs:not([hidden]) {
+    min-height: var(--work-close-size);
+    padding-right: calc(var(--work-close-size) + 2 * var(--space-sm));
 }
 
 .prks-right-panel-open .right-panel--mode-work:has(> .tabs[hidden]) .prks-work-drawer-title {
@@ -9187,7 +9193,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     overflow-wrap: anywhere;
 }
 
-.prks-right-panel-open .right-panel--mode-work:has(> .tabs[hidden]) .prks-right-panel-close {
+.prks-right-panel-open .right-panel--mode-work .prks-right-panel-close {
     width: var(--work-close-size);
     height: var(--work-close-size);
 }
