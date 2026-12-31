@@ -28,6 +28,8 @@ export interface ShownVideo {
 export interface ShownPages {
   /** The open page, with the region that is selected on it and its number, or its name when it is a place on a map; or a tour and its title. */
   place(): { readonly place: PagePlace | TourPlace; readonly region: number | string }
+  /** The other picture of a comparison, which can be of another file. */
+  beside?(): { readonly workId: string; readonly title: string; readonly place: PagePlace } | null
   show(place: PagePlace | TourPlace): void
 }
 
@@ -208,7 +210,11 @@ export function openPlaces(tabId: string): OpenPlace[] {
     const shown = pictures.get(pane(owner)!)
     if (shown) {
       const { place, region } = shown.place()
-      return [{ workId, title, place, label: placeLabel(place, '', region), icon: place.kind === 'tour' ? 'route' : !place.region ? 'file' : typeof region === 'string' ? 'map-pin' : 'square-dashed' }]
+      const other = shown.beside?.()
+      return [
+        { workId, title, place, label: placeLabel(place, '', region), icon: place.kind === 'tour' ? 'route' : !place.region ? 'file' : typeof region === 'string' ? 'map-pin' : 'square-dashed' },
+        ...(other ? [{ ...other, title: other.workId === workId ? title : other.title, label: placeLabel(other.place), icon: 'file' }] : []),
+      ]
     }
     const page = window.prksPdfPageNow?.(owner)
     if (page === undefined || page === null) return []

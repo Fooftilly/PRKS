@@ -426,8 +426,6 @@ async function change(run: () => Promise<PicturePage[]>, explain: (error: unknow
   others.delete(props.workId)
   try {
     putPages(props.workId, await run())
-    mapPlacesChanged()
-    others.forEach(refreshOpenPages)
     managedPdfChanged(props.workId)
     coverChanged(props.workId)
     return true
@@ -442,6 +440,9 @@ async function change(run: () => Promise<PicturePage[]>, explain: (error: unknow
     } else failure.value = explain(error)
     return false
   } finally {
+    // Without an answer the change can be kept too.
+    mapPlacesChanged()
+    others.forEach(refreshOpenPages)
     busy.value = false
     working.value = null
   }
@@ -537,10 +538,10 @@ function onDrop(event: DragEvent): void {
 // Another picture beside this one
 
 const comparing = shallowRef<readonly [ComparedFile, ComparedFile] | null>(null)
-/** The page of this file that the comparison shows. */
-const compared = ref('')
+/** The number of the page on each side of the comparison. */
+const compared = shallowRef<readonly [number, number]>([1, 1])
 async function compare(): Promise<void> {
-  const own = { title: props.title, pages, page: current.value }
+  const own = { workId: props.workId, title: props.title, pages, page: current.value }
   const other = await pickComparison(props.workId, own, () => closed)
   if (closed || !other) return
   endTour()
@@ -601,11 +602,15 @@ function download(href: string, name: string): void {
 onMounted(() => {
   shownPages(pane.value!, {
     place: () => {
-      if (comparing.value) return { place: { kind: 'page', page: pages.findIndex((one) => one.asset_id === compared.value) + 1 || at.value + 1 }, region: 0 }
+      if (comparing.value) return { place: { kind: 'page', page: compared.value[0] }, region: 0 }
       const tour = linked ?? tours.now.value?.tour
       if (tour && tour !== 'region') return { place: { kind: 'tour', tour: tour.id }, region: tour.title }
       const region = regions.chosen.value
       return { place: { kind: 'page', page: at.value + 1, ...(region ? { region: region.id } : {}) }, region: region?.name || (region?.number ?? 0) }
+    },
+    beside: () => {
+      const other = comparing.value?.[1]
+      return other ? { workId: other.workId, title: other.title, place: { kind: 'page', page: compared.value[1] } } : null
     },
     show: showPlace,
   })
@@ -625,7 +630,7 @@ onBeforeUnmount(() => {
     ref="pane" class="work-pdf-pane work-pictures" :class="{ 'work-pictures--over': dropping }"
     @dragover="onDragOver" @dragleave="dropping = false" @drop="onDrop"
   >
-    <ComparePictures v-if="comparing" :first="comparing[0]" :second="comparing[1]" @page="compared = $event" @close="endComparing" />
+    <ComparePictures v-if="comparing" :first="comparing[0]" :second="comparing[1]" @pages="compared = $event" @close="endComparing" />
     <div class="work-pictures__all" :inert="!!comparing">
     <div class="work-pictures__bar" role="toolbar" :aria-label="t('pictures.toolbar')">
       <span class="work-pictures__group">
