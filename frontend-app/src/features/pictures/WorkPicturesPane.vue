@@ -297,7 +297,7 @@ function onPointerMove(event: PointerEvent): void {
 }
 function insert(region: PictureRegion): void {
   regions.selected.value = region.id
-  if (pane.value) window.prksInsertPlaceInNotes?.(pane.value, props.workId)
+  insertPlace('region')
 }
 function transcribe(): void {
   panel.value = true
@@ -372,10 +372,10 @@ function tourKey({ key }: KeyboardEvent): boolean {
   else return false
   return true
 }
-/** The tour whose link goes into the notes. */
-let linked: PictureTour | null = null
-function insertTour(tour: PictureTour): void {
-  linked = tour
+/** What the user chose to put into the notes. Without a choice it is the running tour, then the open page. */
+let linked: PictureTour | 'region' | null = null
+function insertPlace(what: PictureTour | 'region'): void {
+  linked = what
   if (pane.value) window.prksInsertPlaceInNotes?.(pane.value, props.workId)
   linked = null
 }
@@ -534,7 +534,7 @@ onMounted(() => {
   shownPages(pane.value!, {
     place: () => {
       const tour = linked ?? tours.now.value?.tour
-      if (tour) return { place: { kind: 'tour', tour: tour.id }, region: tour.title }
+      if (tour && tour !== 'region') return { place: { kind: 'tour', tour: tour.id }, region: tour.title }
       const region = regions.chosen.value
       return { place: { kind: 'page', page: at.value + 1, ...(region ? { region: region.id } : {}) }, region: region?.name || (region?.number ?? 0) }
     },
@@ -630,7 +630,7 @@ onBeforeUnmount(() => {
         <LibrarySearch v-if="from?.may_search" :work-id="workId" :pages="pages" @show="showHit" />
         <PageRegions ref="regionList" :work-id="workId" :page="page" :regions="regions" :editable="canEdit" :locked="!connected" @show="showRegion" @insert="insert" @again="mark" />
         <PageTranscription ref="transcription" :work-id="workId" :pages="pages" :page="page" :number="at + 1" :editable="canEdit" :shown="panel" :found="found" @open="open" />
-        <PageTours v-if="canEdit || tours.tours.tours.length" ref="list" :tours="tours" :pages="pages" :editable="canEdit" :locked="!connected" :view="viewNow" @start="startTour" @show="showStep" @insert="insertTour" />
+        <PageTours v-if="canEdit || tours.tours.tours.length" ref="list" :tours="tours" :pages="pages" :editable="canEdit" :locked="!connected" :view="viewNow" @start="startTour" @show="showStep" @insert="insertPlace" />
       </div>
     </div>
     <PageStrip v-if="canEdit || pages.length > 1" :class="{ 'work-pictures__strip--panel': panel, 'work-pictures__strip--tour': !!tours.now.value }" :pages="rows" :current="current" :editable="canEdit" :busy="locked" @open="open" @move="move" @add="add" />

@@ -4,7 +4,7 @@ import type { PicturePage, PictureTour, PictureTours, TourStep } from '../../api
 import { readOnly } from '../library-role/role'
 import { followPlaceLink, openPlaces } from '../places/open'
 import type { SourcePlace } from '../places/place'
-import { picturesOfWork } from './pages'
+import { picturesOfWork, putPages } from './pages'
 import { takeTours } from './tours'
 import type { PictureViewEvents } from './viewer'
 import WorkPicturesPane from './WorkPicturesPane.vue'
@@ -262,6 +262,13 @@ describe('a tour through pictures', () => {
     link.dataset.prksPlace = `tour=${ID}`
     expect(followPlaceLink(link, 't')).toBe('shown')
     await flushPromises()
+    expect(now(pane)).toBe('Step 1 of 1')
+    const region = { id: `PR-${'A'.repeat(32)}`, shape: 'rect', points: [0.1, 0.1, 0.3, 0.3], color: '', comment: '', name: '', number: 1, revision: 1, same: [], links: [] }
+    putPages(pane.props('workId'), [page('A'), { ...page('B'), regions: [region] }] as unknown as PicturePage[])
+    await flushPromises()
+    await press(pane, '[data-region]')
+    await press(pane, '[data-region-insert]')
+    expect(places).toMatchObject([{ place: { kind: 'page', page: 2, region: region.id } }])
     expect(now(pane)).toBe('Step 1 of 1')
     link.dataset.prksPlace = `tour=PT-${'B'.repeat(32)}`
     followPlaceLink(link, 't')
