@@ -68,7 +68,7 @@
     "again": "Try again",
     "publicDomain": "Public domain",
     "version": "Version {{version}}",
-    "rightsNotStated": "Rights not stated",
+    "rightsUnknown": "Rights unknown",
     "pages_one": "{{count}} page",
     "pages_other": "{{count}} pages",
     "keep": "What do you want to keep?",

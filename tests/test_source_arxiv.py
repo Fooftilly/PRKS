@@ -98,9 +98,10 @@ class ItemTests(unittest.TestCase):
 
     def test_the_wait_that_arxiv_asks_for_is_told(self) -> None:
         for busy, seconds in ((outbound.Paused("arXiv", 40), 40), (outbound.Busy("arXiv"), 30)):
-            with self.assertRaises(Wait) as caught:
-                item("2410.11112", busy)
-            self.assertEqual(caught.exception.seconds, seconds)
+            for said in ((busy, None, 1), (saved("newest"), busy, 1), (saved("newest"), saved("newest-licence"), busy)):
+                with self.assertRaises(Wait) as caught:
+                    item("2410.11112", *said)
+                self.assertEqual(caught.exception.seconds, seconds)
 
     def test_the_record_is_shown_without_a_licence_and_a_size_that_did_not_come(self) -> None:
         with answers(saved("newest"), b"<html>", OSError("down")) as asked:

@@ -83,6 +83,11 @@ def _pdf_url(identifier: str) -> str:
     return "https://arxiv.org/pdf/" + identifier
 
 
+def _told(error: Exception) -> bool:
+    """Whether the person hears of it: a refused certificate, or that PRKS must wait, which would leave both parts unknown."""
+    return isinstance(error, (outbound.Paused, outbound.Busy)) or certificate_refused(error)
+
+
 def _ask_more(identifier: str, base: str, version: str) -> _More:
     """The licence and the size. The record is good without them, so a request that fails leaves its part unknown."""
     now = time.monotonic()
@@ -94,7 +99,7 @@ def _ask_more(identifier: str, base: str, version: str) -> _More:
     try:
         rights, withdrawn = _licence(base, version)
     except (OSError, ValueError) as error:
-        if certificate_refused(error):
+        if _told(error):
             raise
         whole = False
     if withdrawn:
@@ -103,7 +108,7 @@ def _ask_more(identifier: str, base: str, version: str) -> _More:
         try:
             size = outbound.length(DOWNLOAD, _pdf_url(identifier))
         except (OSError, ValueError) as error:
-            if certificate_refused(error):
+            if _told(error):
                 raise
             whole = False
     more = _More(rights, size)

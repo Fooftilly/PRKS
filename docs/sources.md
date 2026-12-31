@@ -82,7 +82,7 @@ the browser, so an adapter answers no sentence of its own.
 the one of the newest version, and `Item.version` shows it before saving. An
 address with a version stays at that version. Say a fact only of the version it
 belongs to: arXiv tells the licence of the newest version, so an earlier one has
-“Rights not stated”.
+“Rights unknown”.
 
 A source can ask for several requests with a wait between them. Then an answer
 that does not change, such as a licence or a size, may stay in memory for an

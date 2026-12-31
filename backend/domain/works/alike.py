@@ -92,11 +92,15 @@ _SAME_VIDEO: LiteralString = _WORK + """
     UNION ALL
     SELECT 1 FROM prks.assets s
     WHERE s.library_id = w.library_id AND s.work_id = w.id AND s.origin_source = %(provider)s AND s.origin_ref ~ %(versions)s::text
-    UNION ALL
-    SELECT 1 FROM prks.manifestations v
-    WHERE v.library_id = w.library_id AND v.work_id = w.id AND v.url ~ %(version_pages)s::text)
+)
 ORDER BY w.created_at, w.id
 LIMIT %(limit)s
+"""
+# A file keeps the address somebody gave it, in any form of the source; `registry.read_address` then decides.
+_ADDRESSES: LiteralString = """
+SELECT DISTINCT v.url FROM prks.manifestations v
+WHERE v.library_id = %(library_id)s AND strpos(lower(v.url), lower(%(name)s)) > 0
+LIMIT %(candidates)s
 """
 # Many files can share a title such as "Introduction": those of the author or year come before the limit.
 # One swapped pair of letters leaves "Dune" and "Dnue" a single trigram in common, far below the % limit.
@@ -224,13 +228,16 @@ def _identified(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
     return [row for row in rows if row["id"] in having]
 
 
-def _any_version(source: Optional[Source], whole: str) -> dict[str, Optional[str]]:
-    """The patterns of the identifiers and the pages of all versions of an item, None for a source without versions."""
-    if source is None or not source.version:
-        return {"versions": None, "version_pages": None}
-    before, after = (re.escape(part) for part in source.page.split("{id}"))
-    each = f"{re.escape(whole)}(?:{source.version})"
-    return {"versions": f"^{each}$", "version_pages": f"^{before}{each}{after}$"}
+def _stored_addresses(scope: LibraryScope, source: Source, asked: str, whole: str) -> list[str]:
+    """The addresses in the Library that name the item ``asked``, a part of it or another version."""
+    def same(address: str) -> bool:
+        named = registry.read_address(address)
+        if named is None or named[0] != source.id or source.without_version(source.item_of(named[1])) != whole:
+            return False
+        return bool(source.version) or asked == whole or named[1] in (asked, whole)
+
+    rows = scope.execute(_ADDRESSES, {"name": whole.rsplit("/", 1)[-1], "candidates": _CANDIDATES})
+    return [row["url"] for row in rows if same(row["url"])]
 
 
 def find(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
@@ -247,9 +254,13 @@ def find(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
         whole = video_id if source is None else source.without_version(source.item_of(video_id))
         ids = list({video_id, whole})
         page = SITES[provider].page if source is None else source.page_of
+        pages = [page(one) for one in ids]
+        if source is not None:
+            pages += _stored_addresses(scope, source, video_id, whole)
         for row in scope.execute(_SAME_VIDEO, {
                 "provider": provider, "provider_ids": ids, "inside": f"{whole}/" if source is not None and source.has_parts and video_id == whole else None,
-                "pages": [page(one) for one in ids], "limit": LIMIT, **_any_version(source, whole)}):
+                "versions": f"^{re.escape(whole)}(?:{source.version})$" if source is not None and source.version else None,
+                "pages": pages, "limit": LIMIT}):
             found.setdefault(row["id"], _answer(dict(row), "same"))
     for row in _identified(scope, probe):
         found.setdefault(row["id"], _answer(row, "same"))
