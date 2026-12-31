@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { newDomId } from '../../components/dom-id'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
-import { videoPlayer, videoSiteHost, videoSiteName, videoTakesStart } from '../../domain/video-sites'
+import { videoKeepsDocType, videoPage, videoPlayer, videoSiteHost, videoSiteInText, videoTakesStart } from '../../domain/video-sites'
+import { acknowledgedOperation } from '../arguments/work-arguments'
 import { saySiteHasNoStart, sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { listening, youtubePlayer, type VideoPlayer } from '../places/video-player'
@@ -18,9 +19,12 @@ import {
   VIDEO_IFRAME_TITLE,
   type WorkVideoSource,
 } from './video-embed'
+import SaveCopy from './pdf-file/SaveCopy.vue'
 
 const props = defineProps<{
   source: WorkVideoSource | null
+  workId?: string
+  docType?: string
   /** Where a followed link starts the video. */
   place?: SourcePlace | null
 }>()
@@ -29,8 +33,12 @@ const presentation = computed(() =>
   resolveWorkVideoEmbed(props.source ?? { provider: '', providerId: '', sourceUrl: '' }),
 )
 const video = computed(() => (presentation.value.state === 'embed' ? presentation.value.video : null))
+/** A source with books and sound: a person opens an item, and its player lists the parts under it. */
+const opens = computed(() => !!video.value && videoKeepsDocType(video.value.provider))
+/** The page of what can be saved as a PDF: not a video or a recording. */
+const copyOf = computed(() => (video.value && opens.value && props.workId && props.docType !== 'online' ? videoPage(video.value) : ''))
 const linkHref = computed(() => (presentation.value.state === 'link' ? presentation.value.href : ''))
-const site = computed(() => (video.value ? videoSiteName(video.value.provider) : ''))
+const site = computed(() => (video.value ? videoSiteInText(video.value.provider) : ''))
 const host = computed(() => (video.value ? videoSiteHost(video.value.provider) : ''))
 
 const key = computed(() => (video.value ? `${video.value.provider} ${video.value.id}` : ''))
@@ -56,6 +64,10 @@ function setAlways(event: Event): void {
 
 const picture = computed(() => (props.source?.picture && window.prksSafeWorkThumbSrc?.(props.source.picture)) || '')
 const brokenPicture = ref('')
+// The server gives a picture only when a file it has names it: a file created just now is still on its way.
+onScopeDispose(window.prksSync?.subscribe?.((event) => {
+  if (acknowledgedOperation(event) === 'CREATE_WORK') brokenPicture.value = ''
+}) ?? (() => {}))
 
 // PRKS can lose its own server while the site still answers, so a player that is there stays.
 const connected = useConnected()
@@ -126,7 +138,7 @@ onBeforeUnmount(() => { live?.stop() })
       <PrksButton @click="retry">{{ t('work.surface.videoRetry') }}</PrksButton>
     </PrksPictureState>
     <template v-else>
-      <div class="prks-work-video-frame">
+      <div class="prks-work-video-frame" :class="{ 'prks-work-video-frame--fill': opens }">
         <iframe
           v-if="playerSrc"
           :key="turn"
@@ -141,15 +153,16 @@ onBeforeUnmount(() => { live?.stop() })
           <img v-if="picture && picture !== brokenPicture" :src="picture" alt="" @error="brokenPicture = picture">
           <button type="button" class="work-video-poster__play" data-prks-video-play :aria-describedby="noticeId" @click="play">
             <span class="work-video-poster__symbol" aria-hidden="true"><PrksIcon name="play" /></span>
-            {{ t('work.surface.playFrom', { host }) }}
+            {{ t(opens ? 'work.surface.openFrom' : 'work.surface.playFrom', { host }) }}
           </button>
-          <p :id="noticeId" class="work-video-poster__notice">{{ t('work.surface.playNotice', { site }) }}</p>
+          <p :id="noticeId" class="work-video-poster__notice">{{ t(opens ? 'work.surface.openNotice' : 'work.surface.playNotice', { site }) }}</p>
         </div>
       </div>
       <label class="work-video-always">
         <input type="checkbox" :checked="allowed" @change="setAlways">
-        {{ t('work.surface.alwaysPlay', { site }) }}
+        {{ t(opens ? 'work.surface.alwaysOpen' : 'work.surface.alwaysPlay', { site }) }}
       </label>
+      <SaveCopy v-if="copyOf" :key="copyOf" :work-id="workId!" :address="copyOf" drop />
     </template>
   </div>
   <div v-else class="work-pdf-pane work-pdf-pane--empty">

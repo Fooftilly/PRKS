@@ -4,6 +4,16 @@ import { nextTick } from 'vue'
 import { createNewFileState, NEW_FILE_STATE } from './state'
 import NewFileSource from './NewFileSource.vue'
 
+const VAULT = vi.hoisted(() => ({
+  id: 'vault', name: 'Paper Vault', nameInText: 'Paper Vault', hosts: ['vault.example'], addresses: [{ path: 'id/([^/]+)', id: '{1}', query: '' }],
+  pattern: '[a-z]+\\.[0-9]+', page: 'https://vault.example/id/{id}', saving: 'by_hand', hasParts: false, keepsDocType: false, player: null,
+}))
+
+vi.mock('../../../domain/generated/sources', async (original) => {
+  const { SOURCES } = await original<typeof import('../../../domain/generated/sources')>()
+  return { SOURCES: [...SOURCES, VAULT] }
+})
+
 let unmount: (() => void) | undefined
 const said = (title: string) => ({ title, author: '', seconds: null, picture_url: '', picture: null })
 
@@ -12,7 +22,7 @@ function setup() {
   document.body.innerHTML = '<div id="work-modal"></div>'
   const wrapper = mount(NewFileSource, {
     attachTo: '#work-modal',
-    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onIdentifierGone: vi.fn(), onIdentifier: vi.fn(), onFiles: vi.fn() },
+    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onItem: vi.fn(), onItemTitle: vi.fn(), onIdentifierGone: vi.fn(), onIdentifier: vi.fn(), onFiles: vi.fn() },
     global: { provide: { [NEW_FILE_STATE]: state } },
   })
   unmount = () => wrapper.unmount()
@@ -23,6 +33,125 @@ afterEach(() => {
   unmount?.()
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
+})
+
+const talks = {
+  source: 'archive', id: 'talks', url: 'https://archive.org/details/talks', medium: 'audio', fields: { title: 'Talks', author_text: 'Sun Tzu', year: '2006' },
+  rights: 'public', version: '', saving: 'automatic', why_not: '', playable: true, pages: null, picture_url: 'https://archive.org/services/img/talks', picture: null,
+  pdfs: [{ name: 'a.pdf', title: '', size: 1024 }, { name: 'b.pdf', title: 'Notes', size: 5 * 1024 * 1024 }],
+  parts: [
+    { id: 'talks/a1.mp3', name: 'a1.mp3', title: 'First', seconds: 507 },
+    { id: 'talks/b%202.shn', name: 'b 2.shn', title: '', seconds: null },
+  ],
+}
+
+async function chooseItem(address: string, answer: () => Response) {
+  vi.stubGlobal('fetch', async () => answer())
+  const { state, wrapper } = setup()
+  await wrapper.get('#work-source-address').setValue(address)
+  await wrapper.get('[data-look-up-source]').trigger('click')
+  await flushPromises()
+  const onItem = wrapper.props('onItem') as unknown as ReturnType<typeof vi.fn>
+  const onItemTitle = wrapper.props('onItemTitle') as unknown as ReturnType<typeof vi.fn>
+  return { state, wrapper, onItem, onItemTitle, choices: () => wrapper.findAll<HTMLInputElement>('[name="new-file-item-keep"]').map(({ element }) => [element.value, element.checked]) }
+}
+
+describe('an item of an outside source', () => {
+  const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status })
+
+  it('says what it is, and offers the PDF, the player or only the entry', async () => {
+    const { state, wrapper, onItem, onItemTitle, choices } = await chooseItem('https://archive.org/details/talks', json(talks))
+    expect(wrapper.get('[data-prks-source-details]').text()).toContain('Sun Tzu · 2006 · Public domain')
+    expect(choices()).toEqual([['pdf', false], ['player', true], ['entry', false]])
+    expect(onItem).toHaveBeenLastCalledWith(talks.fields)
+    const parts = wrapper.get('#new-file-item-part')
+    expect(parts.findAll('option').map((one) => one.text())).toEqual(['All 2 parts', 'First · 8 min', 'b 2.shn'])
+    await parts.setValue(talks.parts[0]!.id)
+    expect(onItemTitle).toHaveBeenLastCalledWith('First')
+    await wrapper.get('[value="pdf"]').setValue(true)
+    expect(wrapper.find('#new-file-item-part').exists()).toBe(false)
+    expect(onItemTitle).toHaveBeenLastCalledWith('Talks')
+    await wrapper.get('[value="player"]').setValue(true)
+    expect(onItemTitle).toHaveBeenLastCalledWith('First')
+    expect(onItem).toHaveBeenCalledOnce()
+    await wrapper.get('[value="pdf"]').setValue(true)
+    await wrapper.get('#new-file-item-pdf').setValue('1')
+    expect(state.sourcePdf.value).toMatchObject({ source: 'archive', id: 'talks', name: 'b.pdf' })
+    expect(wrapper.get('.new-file-item__choice--chosen').text()).toContain('5 MB')
+    await wrapper.get('#upload-pdf-change-btn').trigger('click')
+    expect(onItem).toHaveBeenLastCalledWith(null)
+    expect(state.item.value).toBeNull()
+  })
+
+  it('chooses the recording that the address names', async () => {
+    const { state, onItem } = await chooseItem('https://archive.org/details/talks/b%202.shn', json(talks))
+    expect(state.part.value).toBe(talks.parts[1]!.id)
+    expect(onItem).toHaveBeenLastCalledWith(talks.fields)
+  })
+
+  it('takes the title of the only recording while the player is kept', async () => {
+    const { wrapper, onItem, onItemTitle } = await chooseItem('https://archive.org/details/talks', json({ ...talks, parts: talks.parts.slice(0, 1) }))
+    expect(onItem).toHaveBeenLastCalledWith({ ...talks.fields, title: 'First' })
+    await wrapper.get('[name="new-file-item-keep"][value="entry"]').setValue()
+    expect(onItemTitle).toHaveBeenLastCalledWith('Talks')
+  })
+
+  it('never offers to save a book that is only lent', async () => {
+    const { wrapper, choices } = await chooseItem('https://archive.org/details/lent',
+      json({ ...talks, medium: 'book', saving: 'none', why_not: 'lent', pdfs: [], parts: [] }))
+    expect(choices()).toEqual([['player', true], ['entry', false]])
+    expect(wrapper.text()).toContain('only lent by the Internet Archive')
+  })
+
+  it('keeps an entry possible when the archive does not answer, and asks again', async () => {
+    let answer = json({ code: 'SOURCE_UNAVAILABLE' }, 502)
+    const { state, wrapper, choices } = await chooseItem('https://archive.org/details/talks', () => answer())
+    expect(wrapper.get('[data-source-problem]').text()).toContain('No answer from the Internet Archive')
+    expect([state.kind.value, state.keep.value]).toEqual(['source', 'entry'])
+    answer = json(talks)
+    await wrapper.get('[data-source-again]').trigger('click')
+    await flushPromises()
+    expect(choices()).toHaveLength(3)
+  })
+
+  it('names an address without a public item', async () => {
+    const { wrapper } = await chooseItem('https://archive.org/details/gone', json({ code: 'SOURCE_ITEM_NOT_FOUND' }, 404))
+    expect(wrapper.get('[data-source-problem]').text()).toContain('no public item')
+    expect(wrapper.find('[data-source-again]').exists()).toBe(false)
+  })
+})
+
+describe('an item that only a person may download', () => {
+  const book = {
+    ...talks, source: 'vault', id: 'abc.12', url: 'https://vault.example/id/abc.12', medium: 'book', version: '2nd', pdfs: [], parts: [],
+    saving: 'by_hand', why_not: 'not_by_program', playable: false,
+  }
+  const file = (text: string) => new File([text], 'mine.pdf', { type: 'application/pdf' })
+  const drop = (wrapper: ReturnType<typeof setup>['wrapper'], given: File) =>
+    wrapper.get('#upload-selected-file').trigger('drop', { dataTransfer: { files: [given] } }).then(() => flushPromises())
+
+  it('says why, leads to the page, and takes the PDF into the same form', async () => {
+    const { state, wrapper, onItem, choices } = await chooseItem('https://vault.example/id/abc.12', () => new Response(JSON.stringify(book)))
+    expect(choices()).toEqual([['file', false], ['entry', true]])
+    expect(wrapper.get('[data-source-why]').text()).toContain('No program may download this PDF from Paper Vault')
+    expect(wrapper.get('[data-prks-source-details]').text()).toContain('Version 2nd')
+    await wrapper.get('[value="file"]').setValue(true)
+    expect(wrapper.get('[data-source-file] a').attributes('href')).toBe('https://vault.example/id/abc.12')
+    await drop(wrapper, file('%PDF-1.7 x'))
+    expect(state.itemFile.value?.name).toBe('mine.pdf')
+    expect([state.kind.value, state.keep.value, state.pdf.value]).toEqual(['source', 'file', null])
+    expect(onItem).toHaveBeenCalledOnce()
+    await wrapper.get('#upload-pdf-change-btn').trigger('click')
+    expect(state.itemFile.value).toBeNull()
+  })
+
+  it('refuses a file that is no PDF and keeps the item', async () => {
+    const alert = vi.fn(async () => undefined)
+    vi.stubGlobal('prksAlertMessage', alert)
+    const { state, wrapper } = await chooseItem('https://vault.example/id/abc.12', () => new Response(JSON.stringify(book)))
+    await drop(wrapper, new File(['<html>'], 'page.html'))
+    expect([state.itemFile.value, state.kind.value]).toEqual([null, 'source'])
+  })
 })
 
 describe('New File source', () => {

@@ -1,19 +1,27 @@
 """Outbound requests from the PRKS server: each service's limits and the fixed-provider client.
 
 Two clients send every outbound HTTP request. :func:`fetch` reaches a fixed
-provider (DOI and ISBN lookup, the oEmbed answers of video sites) at a host that PRKS
-names, and :func:`opened` reads the large answer of one (a dictionary) piece by piece.
+provider (DOI and ISBN lookup, the oEmbed answers of video sites, the
+outside sources) at a host that PRKS names, :func:`opened` reads the large
+answer of one (a dictionary) piece by piece, and :func:`download` streams a file of one.
 ``backend/media/person_image.py`` reaches a user-named public image URL at a
-checked and pinned address. Both refuse redirects, bound the answer in size
+checked and pinned address. Both refuse redirects (a download follows its
+service's own to a machine of the same domain), bound the answer in size
 and in total time, send no credential and no cookie, and take a slot of their
 :class:`Service` first. ``docs/threat-model.md`` (Outbound communication)
 lists each service with its numbers.
+
+A :class:`Limit` is what a site asks of everybody who calls it: the time
+between two requests, the requests at once, and a wait after a 429. It is
+counted in the :class:`Ledger`, which the server and the worker share, so it
+holds for all processes together.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
 import http.client
 import socket
 import ssl
@@ -26,7 +34,10 @@ from collections import deque
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Callable, Optional
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from typing import Any, Callable, Optional, Protocol, Union, cast
 
 from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context, remaining
 
@@ -48,6 +59,83 @@ SILENCE_SECONDS = 30
 
 class Busy(OSError):
     """No slot was free for the request: nothing was sent."""
+
+
+class Paused(Busy):
+    """The site or its limit asks to wait: nothing more is sent to it for ``seconds``."""
+
+    def __init__(self, name: str, seconds: float) -> None:
+        super().__init__(f"{name} asks to wait")
+        self.seconds = seconds
+
+
+@dataclass(frozen=True)
+class Limit:
+    """What one site permits to PRKS as a whole; the services that call the site share it."""
+
+    name: str
+    at_once: int
+    seconds_between: float = 0
+
+
+class Ledger(Protocol):
+    """Counts the requests of each limit."""
+
+    def take(self, limit: Limit, seconds: float) -> Union[str, float]:
+        """A place for one request of at most ``seconds``, or the seconds to wait before the next try."""
+        ...
+
+    def give(self, limit: Limit, place: str) -> None: ...
+
+    def pause(self, limit: Limit, seconds: float) -> None:
+        """Give no place for ``seconds``."""
+        ...
+
+
+#: How long a request waits before it looks again for a place that others hold.
+BUSY_RETRY_SECONDS = 0.5
+
+
+class LocalLedger:
+    """The limits of one process: for tests and tools that run without a database."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._next: dict[str, float] = {}
+        self._held: dict[str, dict[str, float]] = {}
+        self._count = 0
+
+    def take(self, limit: Limit, seconds: float) -> Union[str, float]:
+        now = time.monotonic()
+        with self._lock:
+            wait = self._next.get(limit.name, now) - now
+            if wait > 0:
+                return wait
+            held = {place: until for place, until in self._held.get(limit.name, {}).items() if until > now}
+            self._held[limit.name] = held
+            if len(held) >= limit.at_once:
+                return BUSY_RETRY_SECONDS
+            self._count += 1
+            held[str(self._count)] = now + seconds
+            self._next[limit.name] = now + limit.seconds_between
+            return str(self._count)
+
+    def give(self, limit: Limit, place: str) -> None:
+        with self._lock:
+            self._held.get(limit.name, {}).pop(place, None)
+
+    def pause(self, limit: Limit, seconds: float) -> None:
+        with self._lock:
+            self._next[limit.name] = max(self._next.get(limit.name, 0.0), time.monotonic() + seconds)
+
+
+_ledger: Ledger = LocalLedger()
+
+
+def use_ledger(ledger: Ledger) -> None:
+    """Count every limit in ``ledger`` from now on. Each PRKS process calls it once at its start."""
+    global _ledger
+    _ledger = ledger
 
 
 class Share:
@@ -142,7 +230,8 @@ class Service:
     """One outbound service: where it may connect and the limits of each request."""
 
     def __init__(self, name: str, *, hosts: Iterable[str] = (), timeout_seconds: float,
-                 max_answer_bytes: int, concurrency: int, accept: str, user_agent: str) -> None:
+                 max_answer_bytes: int, concurrency: int, accept: str, user_agent: str,
+                 limit: Optional[Limit] = None, redirect_to: str = "") -> None:
         self.name = name
         self.hosts = frozenset(hosts)
         self.timeout_seconds = timeout_seconds
@@ -150,7 +239,16 @@ class Service:
         self.concurrency = concurrency
         self.accept = accept
         self.user_agent = user_agent
+        self.limit = limit
+        #: What the host of a download's redirect ends in; "" when the service sends none.
+        self.redirect_to = redirect_to
         self._slots = threading.BoundedSemaphore(concurrency)
+
+    def within(self, limit: Limit) -> "Service":
+        """This service with the same slots, whose requests also count in ``limit``."""
+        limited = copy.copy(self)
+        limited.limit = limit
+        return limited
 
     @contextmanager
     def slot(self) -> Iterator[float]:
@@ -169,12 +267,32 @@ class Service:
             if not self._slots.acquire(timeout=SLOT_WAIT_SECONDS):
                 raise Busy(f"{self.name} has no free slot")
             try:
-                yield time.monotonic() + self.timeout_seconds
+                with self._place():
+                    yield time.monotonic() + self.timeout_seconds
             finally:
                 self._slots.release()
         finally:
             if share is not None:
                 share.give()
+
+
+    @contextmanager
+    def _place(self) -> Iterator[None]:
+        """Hold a place of the service's :class:`Limit`; :class:`Paused` when none comes in time."""
+        if self.limit is None:
+            yield
+            return
+        ledger = _ledger
+        last = time.monotonic() + SLOT_WAIT_SECONDS
+        # A process that dies keeps its place only until its request would have ended.
+        while not isinstance(place := ledger.take(self.limit, self.timeout_seconds + SILENCE_SECONDS), str):
+            if time.monotonic() + place > last:
+                raise Paused(self.name, place)
+            time.sleep(place)
+        try:
+            yield
+        finally:
+            ledger.give(self.limit, place)
 
 
 def resolve(host: str, port: int, deadline: float, getaddrinfo: Callable[..., Any] = socket.getaddrinfo) -> Any:
@@ -265,8 +383,10 @@ class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
                 super().__init__(*args, **kwargs)
                 self._tls_host: Optional[str] = None
 
-                def watched(address: tuple[str, int], *args: Any, **kwargs: Any) -> socket.socket:
-                    sock = _open_socket(address, deadline)
+                def watched(address: tuple[str, int], timeout: float, *args: Any, **kwargs: Any) -> socket.socket:
+                    # `timeout` bounds the connection, then each wait for bytes: a download's deadline is far away.
+                    sock = _open_socket(address, min(deadline, time.monotonic() + timeout))
+                    sock.settimeout(timeout)
                     if not watchdog.arm(sock):
                         raise OSError("request timed out")
                     return sock
@@ -280,9 +400,127 @@ class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
 
             def connect(self) -> None:
                 http.client.HTTPConnection.connect(self)
-                self.sock = watchdog.start_tls(self._tls, self.sock, self._tls_host or self.host, SILENCE_SECONDS)
+                self.sock = watchdog.start_tls(self._tls, self.sock, self._tls_host or self.host, self.timeout)
 
         return self.do_open(Connection, req)
+
+
+#: The wait after a 429 without a readable ``Retry-After``, and the longest wait PRKS keeps.
+PAUSE_SECONDS = 60
+MAX_PAUSE_SECONDS = 3600
+
+
+def _retry_after(text: Optional[str]) -> Optional[float]:
+    """The seconds of a ``Retry-After`` header, a number or a date; None when it says nothing PRKS reads."""
+    text = (text or "").strip()
+    if text.isascii() and text.isdigit():
+        seconds = float(text[:9])
+    else:
+        try:
+            when = parsedate_to_datetime(text)
+        except (TypeError, ValueError):
+            return None
+        seconds = (when.replace(tzinfo=when.tzinfo or timezone.utc) - datetime.now(timezone.utc)).total_seconds()
+    return min(max(seconds, 1.0), MAX_PAUSE_SECONDS)
+
+
+def refused(service: Service, status: int, retry_after: Optional[str]) -> OSError:
+    """The error for an unwanted status. A site that asks to wait is not asked again before that."""
+    wait = _retry_after(retry_after) if status in (429, 503) else None
+    if status == 429 and wait is None:
+        wait = PAUSE_SECONDS
+    if wait is None or service.limit is None:
+        return OSError(f"{service.name} answered {status}")
+    _ledger.pause(service.limit, wait)
+    return Paused(service.name, wait)
+
+
+#: The redirects that one request follows, for a service that declares where they go.
+_HOPS = 2
+
+
+class DownloadBroken(OSError):
+    """A download that stopped on the way: the service or the network, not PRKS's own disk."""
+
+
+class Download:
+    """The body of a download, of exactly ``length`` bytes unless it breaks."""
+
+    def __init__(self, answer: Any, length: int, name: str) -> None:
+        self._answer = answer
+        self._name = name
+        self._left = length
+        self.length = length
+
+    def read(self, size: int, /) -> bytes:
+        try:
+            data = cast(bytes, self._answer.read(size))
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            raise DownloadBroken(f"{self._name} broken: {type(error).__name__}") from None
+        self._left -= len(data)
+        if not data and size and self._left > 0:
+            raise DownloadBroken(f"{self._name} ended early")
+        return data
+
+
+def _hop(service: Service, url: str) -> str:
+    """``url`` when the service may send it as a redirect of its own, else ``OSError``."""
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname or ""
+    if parts.scheme != "https" or not host.endswith(service.redirect_to) or parts.port not in (None, 443) \
+            or parts.username is not None or not url_fits(url):
+        raise OSError(f"{service.name} sent a redirect elsewhere")
+    return url
+
+
+@contextmanager
+def _answered(service: Service, url: str) -> Iterator[tuple[Any, float]]:
+    """GET ``url`` on one of ``service``'s hosts: the open 200 and the request's deadline; ``None`` for a 404.
+
+    Follows at most :data:`_HOPS` redirects, each to a host that ends in the
+    service's ``redirect_to``, and none without one. The slot is held, and the
+    whole deadline runs, until the block ends; :data:`SILENCE_SECONDS` bounds
+    the connection and each wait. HTTPS only; an ``HTTPS_PROXY`` from the
+    environment is used as a tunnel, and TLS still checks the service's host name.
+
+    Raises ``ValueError`` for a URL the service may not send, :class:`Busy`
+    when no slot frees in time, and ``OSError`` for anything else: no
+    connection, another status or content type.
+    """
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in service.hosts or parts.port not in (None, 443) \
+            or parts.username is not None or not url_fits(url):
+        raise ValueError(f"not a {service.name} URL")
+    with service.slot() as deadline:
+        for hop in range(_HOPS + 1):
+            watchdog = SocketDeadlineWatchdog(deadline)
+            opener = urllib.request.build_opener(_NoRedirect(), _DeadlineHTTPSHandler(watchdog, deadline))
+            request = urllib.request.Request(url, headers={"User-Agent": service.user_agent, "Accept": service.accept})
+            try:
+                try:
+                    raw = opener.open(request, timeout=min(remaining(deadline) or 0.001, SILENCE_SECONDS))
+                except urllib.error.HTTPError as error:
+                    location = error.headers.get("Location") or ""
+                    error.close()
+                    if error.code in (301, 302, 303, 307, 308) and location and service.redirect_to and hop < _HOPS:
+                        url = _hop(service, urllib.parse.urljoin(url, location))
+                        continue
+                    if error.code != 404:
+                        raise refused(service, error.code, error.headers.get("Retry-After")) from None
+                    raw = None
+                except (http.client.HTTPException, ValueError) as error:
+                    # A broken answer (a bad status line, a socket shut at the deadline) is no OSError.
+                    raise OSError(f"{service.name} answer broken: {type(error).__name__}") from None
+                if raw is None:
+                    yield None, deadline
+                    return
+                with raw:
+                    if raw.headers.get_content_type() != service.accept:
+                        raise OSError(f"{service.name} answered {raw.headers.get_content_type()}")
+                    yield raw, deadline
+                return
+            finally:
+                watchdog.cancel()
 
 
 class Answer:
@@ -323,48 +561,22 @@ class Answer:
 
 @contextmanager
 def opened(service: Service, url: str) -> Iterator[Optional[Answer]]:
-    """GET ``url`` on one of ``service``'s hosts: the :class:`Answer` of a 200, ``None`` for a 404.
-
-    Raises ``ValueError`` for a URL the service may not send, :class:`Busy`
-    when no slot frees in time, and ``OSError`` for anything else (no
-    connection, a redirect or another status, another content type than
-    ``service.accept``, a broken, late or too large answer). Name lookup,
-    every connection attempt and the reading share the one deadline, and each
-    wait for the other side ends after ``SILENCE_SECONDS``. HTTPS
-    only; an ``HTTPS_PROXY`` from the environment is used as a
-    tunnel, and TLS still checks the service's host name.
-    """
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme != "https" or parts.hostname not in service.hosts or parts.port not in (None, 443) \
-            or parts.username is not None or not url_fits(url):
-        raise ValueError(f"not a {service.name} URL")
-    with service.slot() as deadline:
-        watchdog = SocketDeadlineWatchdog(deadline)
-        opener = urllib.request.build_opener(_NoRedirect(), _DeadlineHTTPSHandler(watchdog, deadline))
-        request = urllib.request.Request(url, headers={"User-Agent": service.user_agent, "Accept": service.accept})
-        try:
-            try:
-                raw = opener.open(request, timeout=remaining(deadline) or 0.001)
-            except urllib.error.HTTPError as error:
-                error.close()
-                if error.code != 404:
-                    raise OSError(f"{service.name} answered {error.code}") from None
-                raw = None
-            except (http.client.HTTPException, ValueError) as error:
-                # A broken answer (a bad status line, a socket shut at the deadline) is no OSError.
-                raise OSError(f"{service.name} answer broken: {type(error).__name__}") from None
-            if raw is None:
-                yield None
-                return
-            with raw:
-                if raw.headers.get_content_type() != service.accept:
-                    raise OSError(f"{service.name} answered {raw.headers.get_content_type()}")
-                yield Answer(service, raw, deadline)
-        finally:
-            watchdog.cancel()
+    """The :class:`Answer` of a 200, ``None`` for a 404; it raises what :func:`_answered` raises."""
+    with _answered(service, url) as (raw, deadline):
+        yield None if raw is None else Answer(service, raw, deadline)
 
 
 def fetch(service: Service, url: str) -> Optional[bytes]:
     """The whole body of a 200 from :func:`opened`, ``None`` for a 404; it raises what :func:`opened` raises."""
     with opened(service, url) as answer:
         return None if answer is None else answer.read()
+
+
+@contextmanager
+def download(service: Service, url: str) -> Iterator[Download]:
+    """A file of ``service`` as a stream of a declared length, which the caller bounds; no file is an ``OSError``."""
+    with _answered(service, url) as (raw, _deadline):
+        length = "" if raw is None else raw.headers.get("Content-Length") or ""
+        if not (length.isascii() and length.isdigit()):
+            raise OSError(f"{service.name} answered without a file")
+        yield Download(raw, int(length), service.name)

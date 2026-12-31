@@ -234,6 +234,25 @@ describe('a Work without a file', () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
+  it('waits until PRKS has a Work that was made a moment ago', async () => {
+    answers['/api/works/W1/pdf?first=true'] = { status: 200, body: { file_path: '/api/assets/A/content' } }
+    let stored = (_known: boolean) => {}
+    const asked = vi.fn(() => new Promise<boolean>((resolve) => { stored = resolve }))
+    vi.stubGlobal('prksWaitForWorkOnServer', asked)
+    await empty()
+    await drop(pdf())
+    expect([asked.mock.calls, changes()]).toEqual([[['W1']], []])
+    stored(false)
+    await flushPromises()
+    expect(changes()).toEqual([])
+    expect(wrapper!.get('[data-prks-pdf-file-error]').text()).toBe('PRKS has not stored this entry yet. Try again in a moment.')
+    await drop(pdf())
+    stored(true)
+    await flushPromises()
+    expect(changes()).toHaveLength(1)
+    expect(navigate).toHaveBeenCalledOnce()
+  })
+
   it.each([
     ['offline', () => vi.stubGlobal('prksOfflineRuntimeState', () => 'offline'), 'The file can only be changed while PRKS is connected.'],
     ['as a reader', () => { readOnly.value = true }, 'You can read this Library, but not change its files.'],

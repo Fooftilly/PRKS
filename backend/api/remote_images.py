@@ -58,10 +58,11 @@ MAX_PASTED_BYTES = PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES
 
 def _prepare(url: str) -> Any:
     from backend.domain.objects import remote_images
+    from backend.domain.sources.registry import limit_of
 
     # ``fetch_and_prepare`` is looked up when called, so a test's patch of
     # this module's binding is the one used.
-    return fetch_and_prepare(url, remote_images.MAX_EDGE)
+    return fetch_and_prepare(url, remote_images.MAX_EDGE, limit=limit_of(url))
 
 
 def _unavailable(req: Request) -> Response:
