@@ -24,7 +24,7 @@ const appSource = fs.readFileSync(path.join(__dirname, "../../frontend/js/app.js
 }
 loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone", "prksReadDurableOperations",
     "prksChangesFolderProjection", "prksOperationOpen", "prksQueueSettledDuring", "prksQueueAfterRead",
-    "prksReadAcrossQueue", "prksEffectiveFolderRows", "prksProjectFolderDetail", "prksEffectiveFolderCatalogue"]);
+    "prksReadAcrossQueue", "prksEffectiveFolderRows", "prksWithoutChangedStatusCounts", "prksProjectFolderDetail", "prksEffectiveFolderCatalogue"]);
 
 const FOLDER = "F-SOURCE";
 const DESTINATION = "F-DEST";
@@ -154,6 +154,22 @@ const move = status => ({
         let attempts = 0;
         await prksReadAcrossQueue(true, async before => { attempts += 1; return prksQueueAfterRead(before, true); });
         assert.equal(attempts, 1, "unrelated settling changes do not repeat a Folder read");
+    }
+    {
+        // An unsent status leaves the counts of its Folder out; a Work whose Folder is not known leaves all out.
+        const counted = [{ ...catalogue[0], status_counts: { Planned: 1 } }, { ...catalogue[1], status_counts: { Paused: 2 } }];
+        const held = { [WORK_A]: { id: WORK_A, folder_id: FOLDER } };
+        globalThis.prksOfflinePeekEntity = async (kind, id) => (kind === "work" && held[id]) || null;
+        const change = (id, field, status) => ({ op_id: id + field, operation: "SET_WORK_METADATA_FIELD", entity_type: "work",
+            entity_id: id, status, sequence: 1, payload: { field, value: "Completed" } });
+        const shown = async (...ops) => Object.fromEntries(
+            (await prksEffectiveFolderRows(counted, ops)).map(row => [row.id, row.status_counts]));
+        const all = { [FOLDER]: { Planned: 1 }, [DESTINATION]: { Paused: 2 } };
+        assert.deepEqual(await shown(change(WORK_A, "status", "pending")), { ...all, [FOLDER]: undefined });
+        assert.deepEqual(await shown(change(WORK_A, "status", "conflict")), { ...all, [FOLDER]: undefined });
+        assert.deepEqual(await shown(change(WORK_B, "status", "pending")), { [FOLDER]: undefined, [DESTINATION]: undefined });
+        assert.deepEqual(await shown(change(WORK_A, "title", "pending"), change(WORK_A, "status", "acknowledged")), all);
+        assert.deepEqual(counted[0].status_counts, { Planned: 1 }, "the held rows stay");
     }
     console.log(checks + " checks passed");
 })().catch(error => {
