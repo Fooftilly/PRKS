@@ -105,7 +105,7 @@ def _text(head: bytes) -> bool:
         return True
     zeros = {at % 2 for at, byte in enumerate(head) if not byte}
     signs: Iterable[int] = head
-    if (encoding := encoding_of(head)).startswith("utf-16"):
+    if (encoding := encoding_of(head, cut=True)).startswith("utf-16"):
         # A byte of a letter can look like a control sign: Č is 0C 01.
         signs = map(ord, codecs.getincrementaldecoder(encoding)("replace").decode(head))
     return len(zeros) < 2 and not any(0 < sign < 9 or 13 < sign < 27 for sign in signs)

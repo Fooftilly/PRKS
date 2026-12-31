@@ -22,7 +22,7 @@ function codePage(bytes: Uint8Array): string {
   return central > western ? 'windows-1250' : 'windows-1252'
 }
 
-function encodingOf(bytes: Uint8Array): string {
+function encodingOf(bytes: Uint8Array, cut: boolean): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return 'utf-16le'
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return 'utf-16be'
   const start = bytes.subarray(0, 2000)
@@ -31,15 +31,15 @@ function encodingOf(bytes: Uint8Array): string {
   if (empty[1]! > start.length / 5) return 'utf-16le'
   if (empty[0]! > start.length / 5) return 'utf-16be'
   try {
-    // The last letter may be cut.
-    new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true })
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: cut })
     return 'utf-8'
   } catch {
     return codePage(bytes.subarray(0, 1_000_000))
   }
 }
 
-export function decodeText(bytes: Uint8Array): { text: string; encoding: string } {
-  const encoding = encodingOf(bytes)
+/** `cut`: the file goes on after `bytes`, so the last letter can miss a part. */
+export function decodeText(bytes: Uint8Array, cut = false): { text: string; encoding: string } {
+  const encoding = encodingOf(bytes, cut)
   return { text: new TextDecoder(encoding).decode(bytes), encoding }
 }
