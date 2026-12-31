@@ -49,7 +49,7 @@ from backend.domain.people import group_rules, roles
 from backend.domain.research import argument_rules, concepts, reindex
 from backend.domain.search import refresh as search_refresh
 from backend.domain.search import text as search_text
-from backend.domain.works import revisions
+from backend.domain.works import map_places, revisions
 from backend.storage.objects import StorageBackend, StorageKey
 
 _CHANGED = ("library_changed", "The Library changed meanwhile; choose the entries again.")
@@ -440,6 +440,7 @@ class _Rows:
         self._scope.execute(_TAGS_ARE_BACK)
         for rows in _ROWS:
             self.copy(rows, _ids(plan))
+        map_places.level_links(self._scope)
         self.execute(sql.SQL(_RAISE_REVISIONS).format(s=self._schema))
         lists = self._scope.execute(_CHANGED_LISTS, {
             "folder": folder_rules.WORK_SCOPE_TYPE, "playlist": playlist_rules.WORK_SCOPE_TYPE,
