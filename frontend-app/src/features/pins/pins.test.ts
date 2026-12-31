@@ -69,6 +69,15 @@ describe('the pinned places of an account', () => {
     expect(sent.at(-1)).toBeNull()
   })
 
+  it('shows the list of the server on a page that is not secure', async () => {
+    stop()
+    localStorage.clear()
+    const real = globalThis.crypto
+    vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real) })
+    await start()
+    expect(ids()).toEqual(['F-1', 'W-1'])
+  })
+
   it('keeps the pin of a record that was made while the queue was read', async () => {
     let read: (rows: typeof queue) => void = () => {}
     window.prksSync!.store!.listOperations = () => new Promise((done) => { read = done })
