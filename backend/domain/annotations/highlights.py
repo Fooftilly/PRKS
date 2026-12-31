@@ -124,7 +124,7 @@ def _page_label(row: Any) -> str:
     return "" if ranges is None else page_labels.label(page_labels.stored(ranges), int(row["page_index"]))
 
 
-def _read(scope: LibraryScope, where: Optional[tuple[str, str]], asked: queries.Query, meaning: str,
+def _read(scope: LibraryScope, where: Optional[tuple[str, str]], asked: Optional[queries.Query], meaning: str,
           passages: bool, limit: int, offset: int) -> dict[str, Any]:
     params: dict[str, Any] = {"limit": limit, "offset": offset, "passages": passages}
     within: LiteralString = ""
@@ -133,7 +133,7 @@ def _read(scope: LibraryScope, where: Optional[tuple[str, str]], asked: queries.
         params["scope_id"] = where[1]
     matching: LiteralString = ""
     query: LiteralString = "WITH "
-    if asked.tokens:
+    if asked is not None:
         matching = _MATCHING
         query += _ASKED
         params["words"] = asked.words
@@ -176,5 +176,5 @@ def highlights(db: Database, ctx: RequestContext, *, where: Optional[tuple[str, 
     An unknown record has no highlights. Raises ``search.queries.QueryRefused``
     for a search past a limit.
     """
-    asked = queries.parse_query(q)
+    asked = queries.parse_query(q) if q.strip() else None
     return library_query(db, ctx, lambda scope: _read(scope, where, asked, meaning, passages, limit, offset))

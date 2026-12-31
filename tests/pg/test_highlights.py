@@ -327,7 +327,7 @@ class HighlightListTests(HighlightTestCase):
                 ("„well known“", [item]), ('"well-known"', [item]), ('"wellknown"', []), ('"known said"', [item]),
                 ("o'neil", [item]), ('"o\'neil to duric"', [item]), ('"to djuric"', [item]), ('"to đurić"', [item]),
                 ('"bend slowly"', [alone]), ('"slowly bend"', []), ('"north rivers"', []), ('"slowly meander"', []),
-                ('"—"', [])):
+                ('"—"', []), ('""', []), ('"  "', []), ('-', []), ('  ', [alone, item])):
             with self.subTest(query=query):
                 self.assertEqual(self.ids(f"?passages=1&q={quote(query)}"), [row["id"] for row in found])
 

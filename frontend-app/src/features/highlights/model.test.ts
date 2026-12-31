@@ -56,7 +56,7 @@ describe('the search without the server', () => {
   it.each([
     ['"of the bat"', ['bat']], ['"the of bat"', []], ['the of bat', ['bat']], ['"bat šta"', []],
     ['"sta je" qualia', ['bat']], ['"sta je" missing', []], ['"qual"', []], ['„well known“', ['bat']],
-    ['"known said"', ['bat']], ["o'neil", ['bat']], ['"to djuric"', ['bat']], ['"思故"', ['cat']], ['"—"', []], ['', ['bat', 'cat']],
+    ['"known said"', ['bat']], ["o'neil", ['bat']], ['"to djuric"', ['bat']], ['"思故"', ['cat']], ['"—"', []], ['""', []], ['-', []], ['', ['bat', 'cat']],
   ])('%s', (query, found) => {
     expect(matching(rows, query, '').map(({ id }) => id)).toEqual(found)
   })
