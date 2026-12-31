@@ -113,6 +113,16 @@ describe('Markdown', () => {
     expect((await openSection(long, 0)).shown.querySelector('a')?.getAttribute('href')).toBe('https://example.org/port')
   })
 
+  it('leads from the number of a footnote to its text and back', async () => {
+    const { section } = await shown('One[^a] and two[^a]\n\n[^a]: Because.\n')
+    const [first, second, back] = [...section.shown.querySelectorAll('a')]
+    expect([first, second].map((link) => [link!.textContent, link!.getAttribute('role'), section.links.get(link!)])).toEqual(
+      Array(2).fill(['1', 'doc-noteref', { section: 0, id: 'prks-footnote-1' }]))
+    expect(section.links.get(back!)).toEqual({ section: 0, id: 'prks-footnote-ref-1' })
+    expect(section.text.slice(section.places.get('prks-footnote-1'))).toContain('Because.')
+    expect(section.places.get('prks-footnote-ref-1')).toBe(3)
+  })
+
   it('cuts a text without a blank line, a long line and a long block of code before they are too long', () => {
     const lines = Array.from({ length: 40 }, (_, number) => `line ${number}`)
     const longest = (text: string) => {
@@ -133,7 +143,7 @@ describe('Markdown', () => {
     const defined = '[p]:\n  https://example.org\n\n[^1]: The keeper\n  wrote it.\n\n  Twice.\n\n```\n[q]: https://example.org/code\n```\n'
     const long = await openText(blob(`[port][p] and[^1] and [none][q]\n\n${'word '.repeat(70_000)}\n\n# B\n\n${defined}`), 'md')
     const { shown: part, text } = await openSection(long, 0)
-    expect([...part.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual(['https://example.org'])
+    expect([...part.querySelectorAll('a[href^="http"]')].map((link) => link.getAttribute('href'))).toEqual(['https://example.org'])
     expect(text).toMatch(/The keeper\s*wrote it\.\s+Twice\./)
     expect(text).toContain('[none][q]')
   })
