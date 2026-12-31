@@ -84,7 +84,7 @@ const TEXTS: Readonly<Record<string, KnownFile>> = { md: known('text', 'Markdown
 
 function textKind(bytes: Uint8Array, name: string): KnownFile | null {
   const named = TEXTS[ending(name)]
-  if (named && !CONTROL.test(decodeText(bytes).text)) return named
+  if (named && !CONTROL.test(decodeText(bytes, true).text)) return named
   let text: string
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true })
