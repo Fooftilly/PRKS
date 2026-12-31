@@ -8628,10 +8628,10 @@ export interface components {
              */
             frames: number;
             /**
-             * Has Place
-             * @description The original holds the place where it was taken. ``/picture/copy`` does not.
+             * Has Copy
+             * @description ``/picture/copy`` gives the shown picture without the place. False when the original holds none, or has a side of more than 65,500 pixels.
              */
-            has_place: boolean;
+            has_copy: boolean;
             /** Height */
             height: number;
             /**
@@ -8639,6 +8639,12 @@ export interface components {
              * @description Level 0 has the full size, and each next one half of it, rounded up.
              */
             levels: number;
+            /**
+             * Place
+             * @description Whether a picture of the original holds the place where it was taken. ``unknown``: PRKS could not check all of them.
+             * @enum {string}
+             */
+            place: "none" | "held" | "unknown";
             /**
              * Tile
              * @description The width and height of a tile. The last one of a row or column can be smaller.
