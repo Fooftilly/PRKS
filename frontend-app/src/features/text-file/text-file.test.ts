@@ -113,6 +113,22 @@ describe('Markdown', () => {
     expect((await openSection(long, 0)).shown.querySelector('a')?.getAttribute('href')).toBe('https://example.org/port')
   })
 
+  it('cuts a text without a blank line, a long line and a long block of code before they are too long', () => {
+    const lines = Array.from({ length: 40 }, (_, number) => `line ${number}`)
+    const longest = (text: string) => {
+      const { parts } = markdownParts(text, 50, 150)
+      expect(Math.max(...parts.map((part) => part.length))).toBeLessThan(170)
+      return parts
+    }
+    expect(longest(lines.join('\n')).join('\n')).toBe(lines.join('\n'))
+    const line = 'word '.repeat(100)
+    expect(longest(`first\n${line}\nlast`).join('').replace(/\n/g, '')).toBe(`first${line}last`)
+    const code = longest(`\`\`\`js\n${lines.join('\n')}\n\`\`\`\nafter`)
+    expect(code.length).toBeGreaterThan(2)
+    for (const part of code.slice(0, -1)) expect(part).toMatch(/^```js\n[^`]*\n```$/)
+    expect(code.at(-1)).toMatch(/\n```\nafter$/)
+  })
+
   it('shows links and footnotes whose definition in another part has several lines', async () => {
     const defined = '[p]:\n  https://example.org\n\n[^1]: The keeper\n  wrote it.\n\n  Twice.\n\n```\n[q]: https://example.org/code\n```\n'
     const long = await openText(blob(`[port][p] and[^1] and [none][q]\n\n${'word '.repeat(70_000)}\n\n# B\n\n${defined}`), 'md')
