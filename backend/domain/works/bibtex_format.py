@@ -357,7 +357,7 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
     if written_type:
         bibtex += f"  type = {{{written_type}}},\n"
     additions = [f"{words} {' and '.join(map(_natural_name, people))}" for words, field, people in (
-        ("Interview by", "interviewer", interviewers), ("Letter to", "recipient", recipients)) if people and _export(field)]
+        ("Interview by", "interviewer", interviewers), ("Letter to" if written_type == "Letter" else "Addressed to", "recipient", recipients)) if people and _export(field)]
     if additions:
         bibtex += f"  titleaddon = {{{esc('. '.join(additions))}}},\n"
     if author_names and _export("author"):

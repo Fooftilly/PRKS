@@ -3,7 +3,7 @@ import { DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuP
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
 import { isAbortError, PrksApiError } from '../../api/http'
-import { arrangePages, atLibrary, keepPage, PagesChanged, pictureCopyUrl, pictureSize, readPages, smallPictureUrl, type LibraryHit, type PageTurn, type PicturePage, type PictureRegion, type PictureTour, type ShownPicture } from '../../api/pictures'
+import { arrangePages, atLibrary, keepPage, PagesChanged, pictureCopyUrl, pictureSize, readPages, smallPictureUrl, type LibraryHit, type PageTurn, type AnsweredPage, type PicturePage, type PictureRegion, type PictureTour, type ShownPicture } from '../../api/pictures'
 import { coverChanged } from '../../components/work-card'
 import { managedPdfChanged } from '../work/managed-pdf-changed'
 import { processingErrorMessage } from '../../api/processing-items'
@@ -416,7 +416,7 @@ const said = shallowRef<LiveText | null>(null)
 const canEdit = computed(() => !readOnly.value)
 const locked = computed(() => busy.value || !connected.value)
 
-async function change(run: () => Promise<PicturePage[]>, explain: (error: unknown) => LiveText): Promise<boolean> {
+async function change(run: () => Promise<AnsweredPage[]>, explain: (error: unknown) => LiveText): Promise<boolean> {
   if (locked.value) return false
   busy.value = true
   failure.value = null
