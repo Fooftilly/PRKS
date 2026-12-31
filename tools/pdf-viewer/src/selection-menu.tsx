@@ -204,7 +204,7 @@ export function SelectionActions({
     }, [notice, running]);
 
     // The pages take no marks for a moment while PRKS stores one. The menu of a reader who only reads waits that out.
-    const [resting, setResting] = useState(!editing);
+    const [resting, setResting] = useState(false);
     useEffect(() => {
         if (editing) return setResting(false);
         const timer = setTimeout(() => setResting(true), STORES_MS);

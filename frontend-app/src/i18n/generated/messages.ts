@@ -4442,7 +4442,6 @@ export interface MessageParams {
   'work.meta.issue': never
   'work.meta.journal': never
   'work.meta.language': never
-  'work.meta.languageHelp': never
   'work.meta.languageUnset': never
   'work.meta.libraryDefault': { style: string | number }
   'work.meta.location': never

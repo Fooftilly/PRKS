@@ -60,7 +60,7 @@ describe('WorkMetadataEditor field inputs', () => {
     })
     const select = wrapper.get<HTMLSelectElement>('#meta-language')
     expect(select.element.value).toBe('de')
-    expect(select.findAll('option').map((option) => option.text())).toEqual(['Not set', 'Ancient Greek', 'German', 'Serbian'])
+    expect(select.findAll('option').map((option) => option.text())).toEqual(['Not set: Look up follows the app', 'Ancient Greek', 'German', 'Serbian'])
     await select.setValue('sr')
     expect(wrapper.emitted('updateField')).toEqual([['language', 'sr']])
     vi.unstubAllGlobals()

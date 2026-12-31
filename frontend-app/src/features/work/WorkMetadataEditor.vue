@@ -516,7 +516,7 @@ watch(() => props.draft.doc_type, () => {
       </PrksField>
       </div>
 
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.language')" for-id="meta-language" :help="t('work.meta.languageHelp')">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.language')" for-id="meta-language">
       <select id="meta-language" data-prks-work-field="language" :value="draft.language" @change="setField('language', ($event.target as HTMLSelectElement).value)" :disabled="fieldOff('language')" :title="fieldTitle('language')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('language')" @blur="onBlur('language')">
         <option value="">{{ t('work.meta.languageUnset') }}</option>
         <option v-for="each in languages" :key="each.code" :value="each.code">{{ each.name }}</option>
