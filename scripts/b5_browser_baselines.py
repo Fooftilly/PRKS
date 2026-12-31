@@ -596,6 +596,8 @@ def _go_neutral(page) -> None:
         }""",
         timeout=20000,
     )
+    # A reload drops the mark that the wait after the next navigation reads.
+    _mark_start(page)
 
 
 def _mark_start(page) -> dict:
@@ -760,6 +762,45 @@ def _wait_http(base: str, timeout: float = 25.0) -> None:
             last = exc
             time.sleep(0.2)
     raise RuntimeError("server did not become ready: %s" % last)
+
+
+#: What the page of each scenario comes from. The benchmark workflow runs for a change to one of these.
+_SHELL = ("frontend/js/navigation.js", "frontend/js/tab-context.js", "frontend/js/workspace-tabs.js",
+          "frontend/js/request-coordinator.js", "frontend-app/src/features/tags/TagsRoute.vue")
+_CARDS = ("frontend-app/src/components/PrksWorkList.vue", "frontend-app/src/components/PrksWorkCard.vue")
+_FOLDERS = ("frontend-app/src/features/folder-library/FolderLibraryRoute.vue",)
+_FOLDER = ("frontend-app/src/features/folder-detail/FolderDetailRoute.vue",)
+_RECENT = ("frontend-app/src/features/recent/RecentRoute.vue",)
+_GRAPH = ("frontend-app/src/features/research-graph/ResearchGraphRoute.vue", "frontend/js/components/research-graph.js")
+_WORK = ("frontend/js/components/works.js", "frontend/js/components/works-pdf.js", "frontend/js/pdf-work-runtime.js",
+         "frontend-app/src/features/work/WorkMainSurface.vue", "frontend-app/src/features/work/WorkResearchNotes.vue",
+         "frontend-app/src/features/work/main-surface.ts", "frontend-app/src/features/work/notes-editor.ts",
+         "frontend-app/src/features/work/pdf-adapter.ts", "tools/pdf-viewer/src/viewer.tsx",
+         "tools/pdf-viewer/src/page-view.tsx")
+SCENARIO_SOURCES: dict[str, tuple[str, ...]] = {
+    "initialLoad": (*_SHELL, *_FOLDERS),
+    "routeFolderLibrary": (*_SHELL, *_FOLDERS),
+    "routeRecent": (*_SHELL, *_RECENT),
+    "routeProgress": (*_SHELL, "frontend-app/src/features/progress/ProgressView.vue"),
+    "routePeople": (*_SHELL, "frontend-app/src/features/people/PeopleIndexRoute.vue"),
+    "routeConcepts": (*_SHELL, "frontend-app/src/features/concepts/ConceptsIndexRoute.vue"),
+    "routeGraphChrome": (*_SHELL, *_GRAPH),
+    "routeFolderDetail": (*_SHELL, *_FOLDER),
+    "largeFolderCollection": (*_SHELL, *_FOLDER, *_CARDS),
+    "searchBatch": (*_SHELL, "frontend-app/src/features/search/SearchRoute.vue", *_CARDS),
+    "researchGraphMount": (*_SHELL, *_GRAPH),
+    "splitOpen": (*_SHELL, *_FOLDER),
+    "secondaryNavWhileSplit": (*_SHELL, *_FOLDER, "frontend-app/src/features/people/PersonDetailRoute.vue",
+                               "frontend-app/src/features/concepts/ConceptDetailRoute.vue"),
+    "tabSwitch": (*_SHELL, *_FOLDERS, *_RECENT),
+    "pdfOpenCold": (*_SHELL, *_WORK),
+    "researchNotesMount": (*_SHELL, *_WORK),
+    "pdfClose": (*_SHELL, *_WORK, *_FOLDERS),
+    "pdfColdReopenAfterFolders": (*_SHELL, *_WORK, *_FOLDERS),
+    "workAToB": (*_SHELL, *_WORK),
+    "pdfWarmResume": (*_SHELL, *_WORK, *_FOLDERS),
+    "resourceLifetime": (*_SHELL, *_FOLDER, *_CARDS, *_WORK, *_GRAPH, *_RECENT),
+}
 
 
 def open_app(page, base: str) -> None:
@@ -1268,10 +1309,14 @@ def measure(page, base: str, seed: dict, tap: RequestTap) -> dict:  # noqa: C901
     ]
     failures = run_steps(steps, reset=reset, recover=lambda: open_app(page, base))
 
-    perf = _http_json("GET", base + "/api/diagnostics/performance")
-    coord = page.evaluate(
-        "() => typeof prksRequestCoordinatorSnapshot === 'function' ? prksRequestCoordinatorSnapshot() : null"
-    )
+    perf = coord = None
+    # The measured scenarios stay, also when the page or the server is gone.
+    with contextlib.suppress(Exception):
+        perf = _http_json("GET", base + "/api/diagnostics/performance")
+    with contextlib.suppress(Exception):
+        coord = page.evaluate(
+            "() => typeof prksRequestCoordinatorSnapshot === 'function' ? prksRequestCoordinatorSnapshot() : null"
+        )
     out = {
         "scenarios": scenarios,
         "failures": failures,

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import io
 import json
 import os
@@ -13,6 +12,9 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from unittest import mock
+
+import yaml
 
 from scripts import b5_browser_baselines as b5
 from scripts.ci import perf_signal
@@ -211,8 +213,6 @@ def _verdicts_of(run: Any) -> tuple[dict[str, perf_signal.Assessment], list[str]
 
 class RunSummaryTests(unittest.TestCase):
     def test_a_run_is_judged_on_the_tiers_it_measured(self):
-        from unittest import mock
-
         from scripts.perf import run
 
         baselines = {**_stats(_result(BASE)), **_stats(_result(BASE, tier="medium"))}
@@ -230,8 +230,6 @@ class RunSummaryTests(unittest.TestCase):
                 self.assertIn("Unverified: small measured another workload", results.summary(_result(BASE), *_verdicts_of(run)))
 
     def test_a_tier_without_a_baseline_gets_no_baseline_verdicts(self):
-        from unittest import mock
-
         from scripts.perf import run
 
         data = _result(BASE, tier="large")
@@ -250,8 +248,6 @@ class RunSummaryTests(unittest.TestCase):
 
 class SettleTests(unittest.TestCase):
     def test_a_failed_job_fails_the_measurement(self):
-        from unittest import mock
-
         from scripts.perf import run
 
         failed = {"queue": [{"kind": "pdf.page_labels", "state": "failed", "count": 1}]}
@@ -284,8 +280,6 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(len(rec.failures), 1)
 
     def test_a_scenario_without_a_counted_sql_call_fails(self):
-        from unittest import mock
-
         from scripts.perf import run
 
         rec = run.Recorder("small")
@@ -313,19 +307,35 @@ class BrowserStepTests(unittest.TestCase):
         self.assertEqual(calls, ["reset", "first", "reset", "recover", "reset", "last"])
         self.assertEqual(failures, {"broken": "TimeoutError: the button is gone"})
 
-    def test_a_change_to_what_the_scenarios_wait_for_runs_the_benchmark(self):
-        workflow = (ROOT / ".github" / "workflows" / "performance-benchmarks.yml").read_text(encoding="utf-8")
-        paths = re.findall(r'^      - "((?:frontend|frontend-app|tools)/[^"*]+)"$', workflow, re.M)
-        sources = {path: (ROOT / path).read_text(encoding="utf-8") for path in paths}
-        measured = inspect.getsource(b5)
-        measured = measured[measured.index("def _wait_ready"):measured.index("def _fmt_ms")]
-        names = {*re.findall(r"data-prks-[a-z-]+-(?:view|page)\b", measured), *re.findall(r"\bprks[A-Z]\w+(?=\()", measured),
-                 "__prksWorkspaceReady", "graph-body", "project-card--work-card", "prks-tab-warm-parking"}
-        self.assertGreater(len(names), 20)
-        missing = sorted(name for name in names if not any(name in text for text in sources.values()))
-        self.assertEqual(missing, [], "no file in the workflow's paths has these names")
-        unused = sorted(path for path, text in sources.items() if not any(name in text for name in names))
-        self.assertEqual(unused, [])
+    def _measure(self, failures: dict[str, str]) -> tuple[list[str], dict[str, Any]]:
+        """The names of the steps, and the result when the page and the server are gone at the end."""
+        names: list[str] = []
+
+        def record(steps: Any, **_: Any) -> dict[str, str]:
+            names.extend(name for name, _ in steps)
+            return failures
+
+        page = mock.Mock()
+        page.evaluate.side_effect = RuntimeError("the page crashed")
+        seed = {key: key for key in ("work_a", "work_b", "library_id", "batch_id")}
+        with (mock.patch.object(b5, "run_steps", record),
+              mock.patch.object(b5, "_http_json", side_effect=OSError("no server"))):
+            return names, b5.measure(page, "http://127.0.0.1:1", seed, mock.Mock())
+
+    def test_a_page_that_is_gone_at_the_end_keeps_the_measurements(self):
+        _, measured = self._measure({"workAToB": "TimeoutError"})
+        self.assertEqual(measured["failures"], {"workAToB": "TimeoutError"})
+        self.assertIsNone(measured["serverDiagnostics"])
+
+    def test_a_change_to_a_source_of_a_scenario_runs_the_benchmark(self):
+        names, _ = self._measure({})
+        self.assertEqual(sorted(b5.SCENARIO_SOURCES), sorted(names))
+        workflow = yaml.safe_load((ROOT / ".github/workflows/performance-benchmarks.yml").read_text(encoding="utf-8"))
+        # PyYAML reads the bare key `on` as True.
+        paths = workflow[True]["pull_request"]["paths"]
+        sources = {path for found in b5.SCENARIO_SOURCES.values() for path in found}
+        self.assertEqual({path for path in paths if path.startswith(("frontend", "tools/"))}, sources)
+        self.assertEqual([path for path in sorted(sources) if not (ROOT / path).is_file()], [])
 
 
 class ReportTests(unittest.TestCase):
@@ -360,6 +370,18 @@ class ReportTests(unittest.TestCase):
                 previous = {"perf": json.loads(json.dumps(part.state))}
         self.assertEqual(notices, [(42, "perf:app:small:unjudged"), (47, "perf:app:small:unjudged")])
         self.assertIn("Failed scenarios in small: `browser:searchBatch`.", self._part(None, "2026-W40", broken).lines)
+
+    def test_a_repeated_report_without_the_large_tier_does_not_notify_again(self):
+        broken = self._bench(BASE)
+        broken.tiers["large"] = {**broken.tiers["small"], "complete": False}
+        previous, notices = None, []
+        # The large tier has no record in week 41 of its second report, nor in the weeks 42 and 43.
+        for week, bench in ((40, broken), (41, broken), (41, None), (42, None), (43, None), (44, broken)):
+            reference = {**_stats(_result(BASE)), **_stats(_result(BASE, tier="medium")), **_stats(_result(BASE, tier="large"))}
+            part = report.perf_part([], previous, {}, {}, f"2026-W{week}", bench, reference)
+            notices += [(week, change) for change, _ in part.notices if "large" in change]
+            previous = {"perf": json.loads(json.dumps(part.state))}
+        self.assertEqual(notices, [(41, "perf:app:large:unjudged")])
 
     def test_the_reason_why_a_tier_is_not_judged(self):
         bench = self._bench(BASE)
@@ -486,8 +508,6 @@ class WeekSelectionTests(unittest.TestCase):
 
 class RunLifecycleTests(unittest.TestCase):
     def test_a_tier_whose_server_fails_to_start_returns_an_incomplete_result(self):
-        from unittest import mock
-
         from scripts.perf import run
 
         server = mock.Mock()
@@ -505,8 +525,6 @@ class RunLifecycleTests(unittest.TestCase):
 
 
     def test_an_unproven_cluster_is_refused_before_provisioning(self):
-        from unittest import mock
-
         from scripts.perf import run
 
         maintenance = mock.MagicMock()
@@ -526,8 +544,6 @@ class RunLifecycleTests(unittest.TestCase):
         harness.create_database.assert_not_called()
 
     def test_a_later_preflight_failure_keeps_the_completed_tiers(self):
-        from unittest import mock
-
         from scripts.perf import run
 
         small = {"tier": "small", "fixture": {}, "samples": {"small:api:tags:ms": [1.0, 2.0, 3.0]},
@@ -563,8 +579,6 @@ class ABTests(unittest.TestCase):
         return base, cand
 
     def test_both_sides_get_the_browser_option(self):
-        from unittest import mock
-
         from scripts.perf import run
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -577,8 +591,6 @@ class ABTests(unittest.TestCase):
             self.assertTrue(all("--browser" in command for command in commands))
 
     def test_commits_with_different_pins_are_refused(self):
-        from unittest import mock
-
         from scripts.perf import run
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -591,8 +603,6 @@ class ABTests(unittest.TestCase):
 
 
     def test_sides_with_different_workloads_are_refused(self):
-        from unittest import mock
-
         from scripts.perf import run
 
         older = {key: value for key, value in _result(BASE).items() if key != "protocol"}
@@ -677,8 +687,6 @@ class WorkloadTests(unittest.TestCase):
 
 class ImportTrialTests(unittest.TestCase):
     def test_a_planted_import_slowdown_is_a_regression(self):
-        from unittest import mock
-
         from scripts.perf import run
 
         def trials(seconds: float) -> perf_signal.Stat:

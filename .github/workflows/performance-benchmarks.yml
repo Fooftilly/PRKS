@@ -39,12 +39,15 @@ on:
       - "scripts/test-postgres"
       - "scripts/ci/pull_postgres.sh"
       - "tests/test_perf_bench.py"
-      # What the browser scenarios press and wait for (tests/test_perf_bench.py).
+      # SCENARIO_SOURCES in scripts/b5_browser_baselines.py.
+      - "frontend/js/components/research-graph.js"
+      - "frontend/js/components/works-pdf.js"
+      - "frontend/js/components/works.js"
       - "frontend/js/navigation.js"
+      - "frontend/js/pdf-work-runtime.js"
+      - "frontend/js/request-coordinator.js"
       - "frontend/js/tab-context.js"
       - "frontend/js/workspace-tabs.js"
-      - "frontend/js/components/research-graph.js"
-      - "frontend/js/request-coordinator.js"
       - "frontend-app/src/components/PrksWorkCard.vue"
       - "frontend-app/src/components/PrksWorkList.vue"
       - "frontend-app/src/features/concepts/ConceptDetailRoute.vue"
@@ -58,6 +61,13 @@ on:
       - "frontend-app/src/features/research-graph/ResearchGraphRoute.vue"
       - "frontend-app/src/features/search/SearchRoute.vue"
       - "frontend-app/src/features/tags/TagsRoute.vue"
+      - "frontend-app/src/features/work/WorkMainSurface.vue"
+      - "frontend-app/src/features/work/WorkResearchNotes.vue"
+      - "frontend-app/src/features/work/main-surface.ts"
+      - "frontend-app/src/features/work/notes-editor.ts"
+      - "frontend-app/src/features/work/pdf-adapter.ts"
+      - "tools/pdf-viewer/src/page-view.tsx"
+      - "tools/pdf-viewer/src/viewer.tsx"
 
 permissions:
   contents: read

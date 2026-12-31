@@ -1485,7 +1485,9 @@ def perf_part(costs: list[WorkflowCost], previous: dict[str, Any] | None,
                   + ", ".join(f"`{metric}`" for metric in unmeasured[:12])
                   + (" …" if len(unmeasured) > 12 else "") + "."]
     reasons = unjudged_tiers(bench, bench_reference or {}, other_workload)
-    unjudged = {tier: weeks for tier, weeks in state.unjudged.items() if tier not in reasons}
+    # A repeated report that cannot read a tier keeps the count that the week already published.
+    published = ci_timing.read_state(stored).unjudged if repeat else state.unjudged
+    unjudged = {tier: weeks for tier, weeks in published.items() if tier not in reasons}
     unjudged |= {tier: state.unjudged.get(tier, 0) + 1 for tier, reason in reasons.items() if reason}
     blind = {f"{_APP}{tier}:unjudged": (tier, reasons[tier]) for tier, weeks in unjudged.items()
              if weeks == UNJUDGED_WEEKS and reasons.get(tier)}
