@@ -5,7 +5,7 @@ import { useSearch, useSearchState } from '@embedpdf/react/search';
 import { useStage, useStageState } from '@embedpdf/react/stage';
 import { subtypeCode, type EngineRecord } from './annotation-model';
 import { firstLine, takesComment } from './comment-places';
-import { chapterAt, chaptersOf, joinMarks, MAP_MIN_PAGES, MARK_PX, markAt, markColors, RESULT_PX, type Joined } from './document-map';
+import { chapterAt, chaptersOf, joinMarks, MAP_MIN_PAGES, MARK_PX, markAt, markColors, pageAt, RESULT_PX, VIEW_PX, type Joined } from './document-map';
 import { pageText } from './page-labels';
 import { usePageLabels } from './page-labels-context';
 import { useReadingPlaces } from './reading-places';
@@ -82,7 +82,7 @@ function usePlaces() {
             /** The page at a place, and how far down it the place is. */
             at: (place: number) => {
                 const y = top + place * height;
-                const pageIndex = boxes.reduce((last, box, index) => (box && box.y <= y ? index : last), 0);
+                const pageIndex = pageAt(boxes, y);
                 const box = boxes[pageIndex];
                 return { pageIndex, down: box ? Math.min(1, (y - box.y) / box.height) : 0 };
             },
@@ -158,8 +158,8 @@ export function DocumentMap({ labels }: { labels: ToolbarLabels['map'] }) {
         () => (outline.status === 'ready' && places.ready ? chaptersOf(outline.nodes, (page, top) => places.of(page, 0, top)) : []),
         [outline, places],
     );
-    const shownMarks = useMemo(() => joinMarks(marks, height), [marks, height]);
-    const shownResults = useMemo(() => joinMarks(results, height), [results, height]);
+    const shownMarks = useMemo(() => joinMarks(marks, height, MARK_PX), [marks, height]);
+    const shownResults = useMemo(() => joinMarks(results, height, RESULT_PX), [results, height]);
 
     useEffect(() => {
         const element = strip.current;
@@ -173,13 +173,14 @@ export function DocumentMap({ labels }: { labels: ToolbarLabels['map'] }) {
         const follow = () => {
             if (!frame.current || !places.ready) return;
             const { from, to } = places.view();
-            frame.current.style.top = `${from * 100}%`;
+            const last = height ? Math.max(0, 1 - VIEW_PX / height) : 1;
+            frame.current.style.top = `${Math.min(from, last) * 100}%`;
             frame.current.style.height = `${Math.max(0, to - from) * 100}%`;
         };
         follow();
         const stops = [stage.onCameraChanged(follow), stage.onViewportChanged(follow)];
         return () => stops.forEach((stop) => stop());
-    }, [stage, places]);
+    }, [stage, places, height]);
 
     const aimAt = (event: ReactPointerEvent): Aim | null => {
         if (!strip.current || !height || !places.ready) return null;
@@ -224,7 +225,7 @@ export function DocumentMap({ labels }: { labels: ToolbarLabels['map'] }) {
         const mark = to.mark?.items[0];
         jumps.jump(() => {
             const view = { behavior: 'instant', zoom: 'keep' } as const;
-            if (mark) stage.reveal(mark.pageIndex, { ...view, rect: mark.line, align: { x: 'keep', y: 0.22 } });
+            if (mark) stage.reveal(mark.pageIndex, { ...view, rect: mark.line, align: { x: 0.5, y: 0.22 } });
             else {
                 const { pageIndex, down } = places.at(to.place);
                 const box = stage.getPageBox(pageIndex);

@@ -748,6 +748,25 @@ class PdfViewerNavigationTests(unittest.TestCase):
         page.keyboard.press("Alt+ArrowLeft")
         self._wait_page(viewer, 1)
 
+    def test_a_mark_of_the_map_shows_its_text_on_an_enlarged_page(self):
+        server, page = self._start(seed_fn=seed_mapped_book_library)
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        viewer.locator(".prks-pdf-map__mark").nth(1).wait_for()
+        # The middle of the marked text, in the 595 points of its page.
+        text_in_view = """(root) => {
+            const view = root.querySelector('.prks-pdf-viewport').getBoundingClientRect();
+            const page = root.querySelector('.prks-pdf-page')?.getBoundingClientRect();
+            const x = page ? page.left + page.width * (119 / 595) : -1;
+            return x > view.left && x < view.right;
+        }"""
+        viewer.evaluate(_pdf_js("(pdf.viewer.setZoom(3), true)"))
+        viewer.evaluate(_pdf_js("(pdf.viewer.scrollBy(5000, 0), true)"))
+        page.wait_for_function(f"(root) => !({text_in_view})(root)", arg=viewer.element_handle())
+        self._point_at(page, viewer, self._map_shares(viewer, ".prks-pdf-map__mark")[0][0] + 0.002, click=True)
+        self._wait_page(viewer, 21)
+        page.wait_for_function(text_in_view, arg=viewer.element_handle())
+
     def test_the_map_shows_the_results_while_find_is_open(self):
         server, page = self._start(seed_fn=seed_mapped_book_library)
         self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
