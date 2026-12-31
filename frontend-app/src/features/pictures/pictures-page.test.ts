@@ -409,7 +409,7 @@ describe('marked regions', () => {
 
   it('reads the lists of map places again also when a change got no answer', async () => {
     const again = vi.spyOn(prksQueryClient(), 'invalidateQueries')
-    const reads = () => again.mock.calls.filter(([one]) => JSON.stringify(one?.queryKey) === JSON.stringify(prksQueryKeys.mapPlaces.all())).length
+    const reads = () => again.mock.calls.filter(([one]) => JSON.stringify((one as { queryKey?: unknown }).queryKey) === JSON.stringify(prksQueryKeys.mapPlaces.all())).length
     const pane = await open([page('A', { regions: [region('A')] }), page('B')])
     answer = ({ method }) => { if (method === 'PUT') throw new TypeError('offline'); return null }
     await press(pane, '[data-region-edit]')
