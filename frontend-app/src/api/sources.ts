@@ -70,6 +70,8 @@ export function whyNotSaved(item: SourceItem): string {
     case 'closed': return t('addSource.item.why.closed', { site })
     case 'no_pdf': return t('addSource.item.why.noPdf', { site })
     case 'not_by_program': return t('addSource.item.why.notByProgram', { site })
+    case 'not_public': return t('addSource.item.why.notPublic', { site })
+    case 'issue': return t('addSource.item.why.issue', { site })
     default: return ''
   }
 }

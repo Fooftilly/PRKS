@@ -1,7 +1,7 @@
 # Outside sources
 
 An outside source is a site that has items PRKS can describe, play or save,
-such as the Internet Archive and arXiv. Each source is one adapter that ships with PRKS.
+such as the Internet Archive, arXiv and Gallica. Each source is one adapter that ships with PRKS.
 Adapters live in `backend/domain/sources/`. The rest of PRKS asks an adapter
 what it can do and never asks which one it is.
 
@@ -14,7 +14,7 @@ have players only, and nothing to describe or save.
 |---|---|
 | The interface | `backend/domain/sources/interface.py` |
 | The list of sources, and everything the server asks them | `backend/domain/sources/registry.py` |
-| One module for each source | `backend/domain/sources/internet_archive.py`, `arxiv.py` |
+| One module for each source | `backend/domain/sources/internet_archive.py`, `arxiv.py`, `gallica.py` |
 | What adapters share: XML without a DTD, the names of Creative Commons licences | `backend/domain/sources/records.py` |
 | The limits of each source, for the whole server | `backend/domain/sources/ledger.py`, `backend/db/schema/035_outbound.sql` |
 | The address rules in the browser | `frontend-app/src/domain/sources.ts`; `generated/sources.ts` is written by `scripts/write_sources.py` |
@@ -50,7 +50,8 @@ Capabilities, also data:
 
 `Source.saving` is the most a source permits. `Item.saving` says what is so for
 one item, and `why_not` gives the reason from a fixed list: `lent`, `closed`,
-`no_pdf` or `not_by_program`. The texts for the reasons are in the catalog of
+`no_pdf`, `not_by_program`, `not_public` (the source does not call it public
+domain) or `issue` (a whole periodical: one issue has to be named). The texts for the reasons are in the catalog of
 the browser, so an adapter answers no sentence of its own.
 
 ## Rules
@@ -95,6 +96,7 @@ of a file without its bytes.
 |---|---|---|---|
 | Internet Archive | `automatic`; a book that is only lent cannot be saved | <https://archive.org/about/terms.php> | Has a player and items with several recordings |
 | arXiv | `automatic` | <https://info.arxiv.org/help/api/tou.html> | One request every three seconds and one connection, for all of PRKS. A description needs three requests, so it takes some seconds. The rules permit to store an e-print for personal use and for research. To serve it to others needs its licence, so the licence stands before the choice, and a copy is for members of the Library only |
+| Gallica | `by_hand`, only when the record says public domain | <https://api.bnf.fr/fr/conditions-dutilisation-et-quotas-des-api-gallica> | The record and the picture come from `openapi.bnf.fr`, the gateway of the library for programs. Its pages name no address for a PDF, and `gallica.bnf.fr` answers a program with a block page (checked on 2026-12-31). A periodical is not one document, and a sound has no PDF |
 
 ## How a PDF is saved
 

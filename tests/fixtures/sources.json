@@ -87,6 +87,42 @@
     "cond-mat/9901001",
     "10.48550/arXiv.cond-mat/9901001"
    ]
+  },
+  {
+   "source": "gallica",
+   "id": "bpt6k70861t",
+   "page": "https://gallica.bnf.fr/ark:/12148/bpt6k70861t",
+   "player": null,
+   "addresses": [
+    "https://gallica.bnf.fr/ark:/12148/bpt6k70861t.texteImage",
+    "https://gallica.bnf.fr/ark:/12148/bpt6k70861t/f12.item.r=albatros?rk=21459;2",
+    "https://gallica.bnf.fr/ark:/12148/bpt6k70861t.pdf",
+    "http://gallica.bnf.fr/ark%3A/12148/bpt6k70861t/",
+    "https://gallica.bnf.fr/ark:12148/bpt6k70861t/f1n258.pdf"
+   ],
+   "written": [
+    "ark:/12148/bpt6k70861t",
+    " ark:12148/bpt6k70861t/f12.item "
+   ]
+  },
+  {
+   "source": "gallica",
+   "id": "cb34355551z/date",
+   "page": "https://gallica.bnf.fr/ark:/12148/cb34355551z/date",
+   "player": null,
+   "addresses": [
+    "https://gallica.bnf.fr/ark:/12148/cb34355551z/date.langFR",
+    "https://gallica.bnf.fr/ark:/12148/cb34355551z/date.item"
+   ]
+  },
+  {
+   "source": "gallica",
+   "id": "cb34355551z/date19000101",
+   "page": "https://gallica.bnf.fr/ark:/12148/cb34355551z/date19000101",
+   "player": null,
+   "addresses": [
+    "https://gallica.bnf.fr/ark:/12148/cb34355551z/date19000101.item"
+   ]
   }
  ],
  "others": [
@@ -108,7 +144,15 @@
   "https://arxiv.org/a/one_a_1",
   "https://blog.arxiv.org/abs/2410.11112",
   "https://arxiv.org.example/abs/2410.11112",
-  "ftp://archive.org/details/goody"
+  "ftp://archive.org/details/goody",
+  "https://gallica.bnf.fr/",
+  "https://gallica.bnf.fr/services/engine/search/sru?operation=searchRetrieve",
+  "https://gallica.bnf.fr/ark:/12148/",
+  "https://gallica.bnf.fr/ark:/12148/BPT6K70861T",
+  "https://gallica.bnf.fr/ark:/99999/bpt6k70861t",
+  "https://catalogue.bnf.fr/ark:/12148/cb37367035f",
+  "https://openapi.bnf.fr/document/oaidc/gallica/1.0.0/OAIRecord?ark=bpt6k70861t",
+  "https://gallica.bnf.fr.example/ark:/12148/bpt6k70861t"
  ],
  "not_written": [
   "2410.111",
@@ -117,6 +161,8 @@
   "9780306406157",
   "arXiv:goody",
   "math/12",
-  "https://doi.org/10.48550/goody"
+  "https://doi.org/10.48550/goody",
+  "ark:/12148/cb37367035f",
+  "ark:/99999/bpt6k70861t"
  ]
 }

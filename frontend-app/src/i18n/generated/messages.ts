@@ -97,9 +97,11 @@ export interface MessageParams {
   'addSource.item.whichPart': never
   'addSource.item.whichPdf': never
   'addSource.item.why.closed': { site: string | number }
+  'addSource.item.why.issue': { site: string | number }
   'addSource.item.why.lent': { site: string | number }
   'addSource.item.why.noPdf': { site: string | number }
   'addSource.item.why.notByProgram': { site: string | number }
+  'addSource.item.why.notPublic': { site: string | number }
   'addSource.kind.identifier': never
   'addSource.kind.pdf': never
   'addSource.kind.video': never
