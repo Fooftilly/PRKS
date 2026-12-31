@@ -8,6 +8,7 @@ import type { Token } from 'marked'
 import { mathToMarkup } from '../../note-markdown/math'
 import { noteBlocks, renderNoteMarkdown } from '../../note-markdown/render'
 import type { Book, ContentsEntry } from '../book/package'
+import { NOT_COUNTED } from '../book/section'
 import { BookProblem } from '../book/zip'
 import { decodeText } from './decode'
 
@@ -16,6 +17,8 @@ const PART = 300_000
 /** A part is never longer, also without a blank line: the page lays it out at once. */
 const MOST = PART * 3
 const HEADING = /^ {0,3}#{1,6}[ \t]/
+/** The line under the names of the columns of a table. */
+const COLUMNS = /^ {0,3}(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 
 interface Part {
@@ -74,13 +77,15 @@ function pieces(line: string, size: number): string[] {
   return [...found, line.slice(from)]
 }
 
-/** The parts of a Markdown text and its headings. Only a block of code that is longer than `most` goes on in a next part, as a block of its own. */
+/** The parts of a Markdown text and its headings. Only a block of code or a table that is longer than `most` goes on in a next part, as one of its own. */
 export function markdownParts(text: string, size = PART, most = MOST): { parts: string[]; headings: Heading[]; definitions: string[][] } {
   const parts: string[] = []
   let lines: string[] = []
   let long = 0
   let fence = ''
   let opened = ''
+  /** The names of the columns of the table that goes on, with the line under them. */
+  let columns: string[] = []
   const cut = () => {
     if (lines.length) parts.push(lines.join('\n'))
     lines = []
@@ -90,6 +95,8 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
     if (fence) lines.push(fence)
     cut()
     if (fence) lines.push(opened)
+    lines.push(...columns)
+    long = columns.join('\n').length
   }
   for (const line of text.split('\n')) {
     const mark = FENCE.exec(line)?.[1]
@@ -97,6 +104,7 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
     if (fence ? mark && mark.startsWith(fence) && !line.trim().slice(mark.length).trim() : mark) fence = fence ? '' : mark!
     if (mark && fence && !opened) opened = line
     else if (!fence) opened = ''
+    if (fence || mark || heading || !line.trim()) columns = []
     if (!fence && !mark && long > size && (heading || (long > size * 2 && !line.trim()))) cut()
     else if (!mark && lines.length && long + line.length > most) cutAnywhere()
     const [first, ...rest] = line.length > most / 2 ? pieces(line, Math.floor(most / 3)) : [line]
@@ -106,6 +114,8 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
       lines.push(piece)
     }
     long += (rest.at(-1) ?? line).length + 1
+    const names = lines.at(-2)
+    if (!fence && !columns.length && names?.includes('|') && COLUMNS.test(line) && names.length + line.length < most / 3) columns = [names, line]
   }
   cut()
   // The parser of the notes, so that these are the headings that the part shows.
@@ -204,7 +214,7 @@ function markdownBook(text: string) {
       }
       for (const box of read.querySelectorAll('input[type="checkbox"]')) box.replaceWith(box.hasAttribute('checked') ? '☑ ' : '☐ ')
       linkFootnotes(read)
-      await mathToMarkup(read)
+      for (const formula of await mathToMarkup(read)) NOT_COUNTED.add(formula)
       return read
     },
   }

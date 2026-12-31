@@ -81,18 +81,18 @@ def describe(typed: str) -> tuple[str, iiif_manifest.Source]:
 # -- adding the pages -------------------------------------------------------------------
 
 _SOURCE_SQL: LiteralString = """
-SELECT manifest_url, holder, rights_url, rights_note, homepage, search_url, search_version FROM prks.iiif_sources
+SELECT manifest_url, holder, rights_url, rights_note, homepage, search_url, search_version, left_out FROM prks.iiif_sources
 WHERE library_id = %(library_id)s AND manifestation_id = %(manifestation_id)s
 """
 _ADD_SOURCE_SQL: LiteralString = """
 INSERT INTO prks.iiif_sources (library_id, manifestation_id, manifest_url, holder, rights_url, rights_note, homepage,
-                               search_url, search_version)
+                               search_url, search_version, left_out)
 VALUES (%(library_id)s, %(manifestation_id)s, %(manifest_url)s, %(holder)s, %(rights_url)s, %(rights_note)s, %(homepage)s,
-        %(search_url)s, %(search_version)s)
+        %(search_url)s, %(search_version)s, %(left_out)s)
 ON CONFLICT (manifestation_id) DO UPDATE
 SET manifest_url = EXCLUDED.manifest_url, holder = EXCLUDED.holder, rights_url = EXCLUDED.rights_url,
     rights_note = EXCLUDED.rights_note, homepage = EXCLUDED.homepage, search_url = EXCLUDED.search_url,
-    search_version = EXCLUDED.search_version, added_at = now()
+    search_version = EXCLUDED.search_version, left_out = EXCLUDED.left_out, added_at = now()
 WHERE prks.iiif_sources.library_id = %(library_id)s
 """
 _ADD_ASSETS_SQL: LiteralString = """
@@ -106,10 +106,10 @@ SELECT %(library_id)s, one.id, one.number - 1, one.name, clock_timestamp()
 FROM unnest(%(ids)s::text[], %(names)s::text[]) WITH ORDINALITY AS one(id, name, number)
 """
 _ADD_IMAGES_SQL: LiteralString = """
-INSERT INTO prks.iiif_pages (library_id, asset_id, version, width, height, small_url, canvas, canvas_width, canvas_height)
+INSERT INTO prks.iiif_pages (library_id, asset_id, version, width, height, small_url, canvas, canvas_width, canvas_height, rights)
 SELECT %(library_id)s, one.* FROM unnest(
   %(ids)s::text[], %(versions)s::int[], %(widths)s::int[], %(heights)s::int[], %(smalls)s::text[], %(canvases)s::text[],
-  %(canvas_widths)s::int[], %(canvas_heights)s::int[]) AS one
+  %(canvas_widths)s::int[], %(canvas_heights)s::int[], %(rights)s::text[]) AS one
 """
 _FIRST_SQL: LiteralString = """
 UPDATE prks.manifestations SET primary_asset_id = %(asset_id)s, updated_at = now()
@@ -121,17 +121,23 @@ def _sha256(address: str) -> str:
     return hashlib.sha256(address.encode("utf-8")).hexdigest()
 
 
+def _has(scope: LibraryScope, row: Mapping[str, Any], url: str) -> bool:
+    """Whether the Work has the pages of this manifest: its answer was lost, and the client asks again."""
+    if row["asset_id"] is None:
+        return False
+    held = scope.execute(_SOURCE_SQL, {"manifestation_id": str(row["manifestation_id"])}).fetchone()
+    if held is None or held["manifest_url"] != url or row["asset_kind"] not in media_files.PAGE_KINDS:
+        raise Refused(WORK_HAS_FILE)
+    return True
+
+
 def _add(scope: LibraryScope, work_id: str, url: str, source: iiif_manifest.Source) -> None:
     row = metadata.target(scope, work_id, for_update=True)
     if row is None:
         raise Refused(WORK_NOT_FOUND)
     manifestation_id = str(row["manifestation_id"])
-    if row["asset_id"] is not None:
-        held = scope.execute(_SOURCE_SQL, {"manifestation_id": manifestation_id}).fetchone()
-        # The same request again: its first answer was lost.
-        if held is not None and held["manifest_url"] == url and row["asset_kind"] in media_files.PAGE_KINDS:
-            return
-        raise Refused(WORK_HAS_FILE)
+    if _has(scope, row, url):
+        return
     ids = [generate("AS") for _page in source.pages]
     values: dict[str, Any] = {
         "work_id": work_id, "manifestation_id": manifestation_id, "ids": ids,
@@ -140,12 +146,12 @@ def _add(scope: LibraryScope, work_id: str, url: str, source: iiif_manifest.Sour
         "widths": [page.width for page in source.pages], "heights": [page.height for page in source.pages],
         "smalls": [page.small for page in source.pages], "canvases": [page.canvas for page in source.pages],
         "canvas_widths": [page.canvas_width for page in source.pages],
-        "canvas_heights": [page.canvas_height for page in source.pages],
+        "canvas_heights": [page.canvas_height for page in source.pages], "rights": [page.rights for page in source.pages],
     }
     scope.execute(_ADD_SOURCE_SQL, {
         "manifestation_id": manifestation_id, "manifest_url": url, "holder": source.holder, "rights_url": source.rights_url,
         "rights_note": source.rights_note, "homepage": source.homepage, "search_url": source.search,
-        "search_version": source.search_version})
+        "search_version": source.search_version, "left_out": source.left_out})
     for statement in (_ADD_ASSETS_SQL, _ADD_PAGES_SQL, _ADD_IMAGES_SQL):
         scope.execute(statement, values)
     scope.execute(_FIRST_SQL, {"manifestation_id": manifestation_id, "asset_id": ids[0]})
@@ -160,8 +166,21 @@ def _add(scope: LibraryScope, work_id: str, url: str, source: iiif_manifest.Sour
 
 def add(db: Database, ctx: RequestContext, work_id: str, typed: str) -> None:
     """Give the Work the pages of a manifest. The same manifest again changes nothing."""
-    library_query(db, ctx, lambda scope: None, capability=Capability.EDIT_LIBRARY)
-    url, source = describe(typed)
+    try:
+        url = manifest_address(typed)
+    except ValueError:
+        raise Refused(NOT_AN_ADDRESS) from None
+
+    def held(scope: LibraryScope) -> bool:
+        row = metadata.target(scope, work_id, for_update=False)
+        if row is None:
+            raise Refused(WORK_NOT_FOUND)
+        return _has(scope, row, url)
+
+    # The library is not asked again: it can be silent by now.
+    if library_query(db, ctx, held, capability=Capability.EDIT_LIBRARY):
+        return
+    url, source = describe(url)
     library_command(db, ctx, Capability.EDIT_LIBRARY, lambda scope: _add(scope, work_id, url, source))
 
 
@@ -172,15 +191,15 @@ def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[dict[str, 
     row = scope.execute(_SOURCE_SQL, {"manifestation_id": core["primary_manifestation_id"]}).fetchone()
     return None if row is None else {
         "manifest_url": row["manifest_url"], "holder": row["holder"], "rights_url": row["rights_url"],
-        "rights_note": row["rights_note"], "homepage": row["homepage"], "may_keep": iiif_manifest.free(row["rights_url"]),
-        "may_search": bool(row["search_url"]),
+        "rights_note": row["rights_note"], "homepage": row["homepage"], "may_search": bool(row["search_url"]),
+        "left_out": row["left_out"],
     }
 
 
 # -- one page ---------------------------------------------------------------------------
 
 _PAGE_SQL: LiteralString = """
-SELECT a.url, a.work_id, i.version, i.width, i.height, i.small_url, p.name, s.rights_url
+SELECT a.url, a.work_id, i.version, i.width, i.height, i.small_url, i.rights, p.name, s.rights_url
 FROM prks.assets a
 JOIN prks.iiif_pages i ON i.library_id = a.library_id AND i.asset_id = a.id
 JOIN prks.picture_pages p ON p.library_id = a.library_id AND p.asset_id = a.id
@@ -201,7 +220,7 @@ def _page(row: Optional[Mapping[str, Any]]) -> Optional[Page]:
     return None if row is None else Page(
         str(row["work_id"]), str(row["name"]),
         iiif_images.Picture(str(row["url"]), int(row["version"]), int(row["width"]), int(row["height"]), str(row["small_url"])),
-        iiif_manifest.free(row["rights_url"] or ""))
+        iiif_manifest.may_keep(row["rights_url"] or "", row["rights"]))
 
 
 def page(db: Database, ctx: RequestContext, asset_id: str,

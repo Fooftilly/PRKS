@@ -16,6 +16,7 @@ const terms = computed(() => rightsName(props.from.rights_url) || (props.from.ri
     <a v-if="terms" :href="from.rights_url" target="_blank" rel="noopener noreferrer">{{ terms }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
     <span v-else-if="from.rights_note" class="library-line__note" :title="from.rights_note">{{ from.rights_note }}</span>
     <span>{{ stored ? t('pictures.library.stored', { stored, count: pages.length }) : t('pictures.library.notStored') }}</span>
+    <span v-if="from.left_out" data-left-out>{{ t('pictures.library.leftOut', { count: from.left_out }) }}</span>
     <a v-if="from.homepage" :href="from.homepage" target="_blank" rel="noopener noreferrer">{{ t('pictures.library.open') }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
   </p>
 </template>

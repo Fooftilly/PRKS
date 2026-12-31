@@ -93,7 +93,7 @@ export function sectionText(source: Document): Pick<Section, 'text' | 'places' |
         parts.push((node as Text).data)
         at += (node as Text).data.length
       }
-      else if (node instanceof Element && !HIDDEN.has(tagOf(node)) && node.namespaceURI !== SVG) {
+      else if (node instanceof Element && !HIDDEN.has(tagOf(node)) && node.namespaceURI !== SVG && !NOT_COUNTED.has(node)) {
         if (node.id && !places.has(node.id)) places.set(node.id, at)
         if (isPageMark(node)) {
           const label = pageOfMark(node)
@@ -126,16 +126,18 @@ function namesIn(mark: Element, places: Map<string, number>, at: number): void {
   for (const { id } of mark.querySelectorAll('[id]')) if (!places.has(id)) places.set(id, at)
 }
 
-export async function openSection(book: Book, number: number): Promise<Section> {
+/** `pictures`: whether to read them too. */
+export async function openSection(book: Book, number: number, pictures = true): Promise<Section> {
   const source = await readSection(book, number)
   const { name } = book.sections[number]!
   const pieces: TextPiece[] = []
   const pages: SectionPage[] = []
   const places = new Map<string, number>()
   const links = new WeakMap<Element, Target>()
-  const pictures: Promise<string>[] = []
+  const urls: Promise<string>[] = []
   let at = 0
   let broken = false
+  let counted = true
   let closed = false
 
   function picture(image: HTMLImageElement, bytes: Promise<BlobPart>, type: string): void {
@@ -145,13 +147,13 @@ export async function openSection(book: Book, number: number): Promise<Section> 
       else image.src = made
       return made
     })
-    pictures.push(url)
+    urls.push(url)
     url.catch(() => image.classList.add('missing'))
   }
   function pictureOf(address: string | null, alt: string): HTMLElement {
     const image = document.createElement('img')
     image.alt = alt
-    const entry = address ? entryOf(name, address) : null
+    const entry = address && pictures ? entryOf(name, address) : null
     const type = entry ? book.mediaType(entry.name) || guessed(entry.name) : ''
     if (entry && PICTURES.test(type)) picture(image, book.zip.bytes(entry.name, MOST_PICTURE), type)
     else image.classList.add('missing')
@@ -164,7 +166,7 @@ export async function openSection(book: Book, number: number): Promise<Section> 
     if (inner.length === 1) return pictureOf(inner[0]!.getAttributeNS(XLINK, 'href') ?? inner[0]!.getAttribute('href'), alt)
     const image = document.createElement('img')
     image.alt = alt
-    picture(image, Promise.resolve(new XMLSerializer().serializeToString(svg)), 'image/svg+xml')
+    if (pictures) picture(image, Promise.resolve(new XMLSerializer().serializeToString(svg)), 'image/svg+xml')
     return image
   }
   function link(from: Element, to: HTMLAnchorElement): void {
@@ -188,9 +190,10 @@ export async function openSection(book: Book, number: number): Promise<Section> 
         const text = node as Text
         if (!text.data) continue
         const shown = document.createTextNode(text.data)
+        to.append(shown)
+        if (!counted) continue
         pieces.push({ source: text, shown, start: at, end: at += text.data.length, block, afterBreak: broken })
         broken = false
-        to.append(shown)
       } else if (node instanceof Element) element(node, to, block)
     }
   }
@@ -206,6 +209,13 @@ export async function openSection(book: Book, number: number): Promise<Section> 
     }
     if (from.namespaceURI === SVG) {
       if (tag === 'svg') to.append(drawing(from))
+      return
+    }
+    if (NOT_COUNTED.has(from) && counted) {
+      to.lastElementChild?.setAttribute('aria-hidden', 'true')
+      counted = false
+      element(from, to, block)
+      counted = true
       return
     }
     if (from.namespaceURI === MATH) {
@@ -266,10 +276,13 @@ export async function openSection(book: Book, number: number): Promise<Section> 
     styles: await stylesOf(book, name, source),
     close() {
       closed = true
-      for (const url of pictures) url.then((made) => URL.revokeObjectURL(made), () => {})
+      for (const url of urls) url.then((made) => URL.revokeObjectURL(made), () => {})
     },
   }
 }
+
+/** Elements that are shown and are no text of the section: the text beside them says the same. */
+export const NOT_COUNTED = new WeakSet<Element>()
 
 /** The `style` attribute that an element of the book had. `styles.ts` takes the harmless part of it. */
 export const INLINE = new WeakMap<HTMLElement, string>()
@@ -288,7 +301,7 @@ function guessed(name: string): string {
   return { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }[ending] ?? ''
 }
 
-async function stylesOf(book: Book, name: string, source: Document): Promise<string[]> {
+export async function stylesOf(book: Book, name: string, source: Document): Promise<string[]> {
   const found: string[] = []
   for (const one of source.querySelectorAll('link[rel~="stylesheet"][href], style')) {
     if (tagOf(one) === 'style') {

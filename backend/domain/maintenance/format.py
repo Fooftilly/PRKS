@@ -88,6 +88,17 @@ def object_references(schema: str = "prks") -> sql.Composed:
              persons=sql.Identifier(schema, "persons"), remote_images=sql.Identifier(schema, "remote_images"))
 
 
+def objects_to_hold(schema: str = "prks") -> sql.Composed:
+    """The names of the asset objects that every archive holds: all but the recordings of Works. The ending of a name
+    alone does not make a recording: its Asset must record that format."""
+    return sql.SQL(
+        "SELECT object_locator FROM {items} WHERE object_locator IS NOT NULL "
+        "UNION SELECT source_locator FROM {assets} WHERE source_locator IS NOT NULL "
+        "UNION SELECT storage_locator FROM {assets} WHERE storage_locator IS NOT NULL "
+        "AND media_format IS DISTINCT FROM substring(storage_locator FROM '[^.]*$')"
+    ).format(assets=sql.Identifier(schema, "assets"), items=sql.Identifier(schema, "processing_items"))
+
+
 _LIBRARY_ID_RE = re.compile(r"^LIB-[0-9A-F]{32}$")
 
 

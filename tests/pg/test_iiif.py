@@ -49,7 +49,8 @@ class IiifTests(ServerApiTestCase):
                          [(name, None, None, None) for name in ("1r", "1v", "2r")])
         self.assertEqual(shown["pictures_from"], {
             "manifest_url": MANIFEST, "holder": "Example Library", "rights_url": "http://creativecommons.org/publicdomain/mark/1.0/",
-            "rights_note": "Example Library, MS 7", "homepage": HOST + "/ms-7", "may_keep": True, "may_search": True})
+            "rights_note": "Example Library, MS 7", "homepage": HOST + "/ms-7", "may_search": True, "left_out": 0})
+        self.assertEqual([page["may_keep"] for page in shown["pictures"]], [True, True, True])
         self.assertEqual((shown["archive_name"], shown["archive_collection"]), ("Example Library", "MS 7"))
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.assets WHERE storage_locator IS NOT NULL")[0]["n"], 0)
         self.assertEqual(self.get(f"/api/assets/{shown['primary_asset_id']}/content").status, 404)
@@ -59,6 +60,12 @@ class IiifTests(ServerApiTestCase):
         with library():
             work, first = self.add()
             self.assertEqual(self.add(work)[1], first)
+        silent = Library()
+        silent.gone = True
+        with library(silent):
+            self.assertEqual(self.add(work)[1], first, "the library is not asked for pages that are there")
+            self.assertEqual(silent.asked, [])
+        with library():
             other = Library()
             other.other[HOST + "/other"] = (200, "application/json", b'{"type": "Manifest"}')
             self.assertEqual(self.refused(self.send("PUT", "/api/works/W-" + "0" * 32 + "/iiif-source", {"url": MANIFEST}), 404)["code"],
@@ -134,6 +141,21 @@ class IiifTests(ServerApiTestCase):
             self.assertEqual([(page["name"], page["turn"]) for page in now], [("2r", 90), ("1r", 0)])
             cover = self.get(f"/api/works/{work}/thumbnail")
             self.assertEqual(Image.open(io.BytesIO(cover.raw)).size, (600, 400))
+
+    def test_a_page_with_terms_of_its_own_stays_at_the_library(self) -> None:
+        manifest = manifest3()
+        manifest["items"][1]["items"][0]["items"][0]["body"]["rights"] = "http://rightsstatements.org/vocab/InC/1.0/"
+        manifest["items"][2]["items"] = [{"type": "AnnotationPage", "id": HOST + "/annotations/3"}]
+        with library(Library(manifest)):
+            found = self.ok(self.send("POST", "/api/works/iiif-source", {"url": MANIFEST}))
+            self.assertEqual((found["page_count"], found["left_out"], found["may_keep"]), (2, 1, True))
+            work, answer = self.add()
+            self.assertEqual([page["may_keep"] for page in answer["pages"]], [True, False])
+            free, closed = (f"/api/assets/{page['asset_id']}/iiif-picture/file" for page in answer["pages"])
+            self.assertEqual(self.refused(self.send("PUT", closed), 409)["code"], "IIIF_NOT_FREE")
+            stored = self.ok(self.send("PUT", free))["pages"]
+            self.assertEqual([page["may_keep"] for page in stored], [False, False], "a stored page has nothing left to store")
+        self.assertEqual(self.shown(work)["pictures_from"]["left_out"], 1)
 
     def test_a_free_page_is_stored_and_keeps_what_is_on_it(self) -> None:
         with library() as other:

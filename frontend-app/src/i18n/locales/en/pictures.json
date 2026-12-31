@@ -140,6 +140,8 @@
     "terms": "Terms of the library",
     "stored_one": "{{stored}} of {{count}} page is saved in PRKS",
     "stored_other": "{{stored}} of {{count}} pages are saved in PRKS",
+    "leftOut_one": "{{count}} page has no picture that PRKS can show",
+    "leftOut_other": "{{count}} pages have no picture that PRKS can show",
     "notStored": "The pictures stay at the library",
     "open": "Open at the library",
     "noPicture": "The library does not send the picture now. What is marked and written here can still be read.",

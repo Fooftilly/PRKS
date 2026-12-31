@@ -24,7 +24,7 @@ function fakeView(on: PictureViewEvents) {
 vi.mock('./viewer', () => ({ MOST_ZOOM: 8, pictureView: async (_host: HTMLElement, on: PictureViewEvents) => fakeView(on) }))
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
-const page = (id: string): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, changed: 1, regions: [], transcription_revision: 0 })
+const page = (id: string): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, may_keep: false, changed: 1, regions: [], transcription_revision: 0 })
 let works: Record<string, unknown>
 let down = ''
 

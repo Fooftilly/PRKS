@@ -196,6 +196,11 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
             "SELECT * FROM prks.place_links WHERE region_id = %s", (region,))} for region in (place["id"], twin)]
         self.assertIn(person, links[0])
         self.assertEqual(links[0], links[1])
+        # A link that the user took away since the backup stays away.
+        self.sql("DELETE FROM prks.place_links WHERE person_id = %s", (person,))
+        work_commands.delete(self.db, self.ctx, place["work_id"])
+        self.bring(archive.path, ("work", place["work_id"]))
+        self.assertEqual(self.sql("SELECT id FROM prks.place_links"), [])
 
     def test_a_link_goes_to_the_entry_that_holds_the_name_now(self) -> None:
         ids = self.populate()
