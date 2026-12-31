@@ -9,7 +9,7 @@ const digits = (length: number) =>
   fc.array(fc.integer({ min: 0, max: 9 }), { minLength: length, maxLength: length }).map(all => all.join(''))
 const withCheckDigit = (service: SchemeKey, body: string) =>
   [...'0123456789X'].map(last => normalize(service, body + last)).find(number => number !== null)!
-const title = fc.string({ unit: 'grapheme', minLength: 1, maxLength: 40 }).filter(text => !/[#<>[\]{}|_\s]/.test(text))
+const title = fc.string({ unit: 'grapheme', minLength: 1, maxLength: 254 }).filter(text => !/[#<>[\]{}|_\s]/.test(text))
 const special: Partial<Record<SchemeKey, fc.Arbitrary<string>>> = {
   doi: fc.tuple(fc.integer({ min: 1000, max: 99999999 }), title).map(([prefix, name]) => `10.${prefix}/${name}`),
   wikipedia: fc.tuple(fc.constantFrom('en', 'de', 'simple', 'zh-min-nan'), title).map(([language, name]) => `${language}:${name}`),
@@ -48,6 +48,7 @@ describe('the rules', () => {
   it.each(SCHEMES)('finds a number of $key again in its own address', ({ key, pattern }) => {
     fc.assert(fc.property(special[key] ?? fc.stringMatching(new RegExp(`^(?:${pattern})$`)), number => {
       const spelled = normalize(key, number)!
+      if (spelled === null && encodeURIComponent(number).length > 2000) return
       expect(normalize(key, spelled)).toBe(spelled)
       expect(recognize(address(key, spelled)!)).toEqual({ service: key, number: spelled })
     }))

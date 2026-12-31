@@ -55,10 +55,10 @@ export const servicesFor = (kind: 'person' | 'file'): ServiceKey[] =>
 const MAX_CHARS = 2048
 /** Controls, lone surrogates, and signs that are invisible or turn the direction of text. */
 const HIDDEN = /[\x00-\x1f\x7f-\x9f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]|\p{Surrogate}/u
-const ENDS = /^[ \t\r\n\u00a0]+|[ \t\r\n\u00a0]+$/g
+const SPACES = ' \t\r\n\u00a0'
 const SEPARATORS = /[- \u00a0\u2010-\u2015]/g
 const ADDRESS = /^(?:https?:\/\/)?([A-Za-z0-9.-]+)(?::(?:80|443))?\/([^?#]*)(?:\?([^#]*))?(?:#.*)?$/i
-const WEB = /^(https?):\/\/([^/?#@\\:[\]\s]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?([/?#]\S*)?$/i
+const WEB = /^(https?):\/\/([^/?#@\\:[\]\s.]+(?:\.[^/?#@\\:[\]\s.]+)*\.?)(:[0-9]{1,5})?([/?#]\S*)?$/i
 
 const whole = (pattern: string, text: string) => new RegExp(`^(?:${pattern})$`, 'u').exec(text)
 const lower = (text: string) => text.replace(/[A-Z]+/g, letters => letters.toLowerCase())
@@ -67,7 +67,10 @@ const upper = (text: string) => text.replace(/[a-z]+/g, letters => letters.toUpp
 /** `text` without space at its ends; '' when it can be no identifier. */
 function clean(text: string): string {
   if (text.length > MAX_CHARS) return ''
-  const kept = text.replace(ENDS, '')
+  let [start, end] = [0, text.length]
+  while (start < end && SPACES.includes(text[start]!)) start += 1
+  while (end > start && SPACES.includes(text[end - 1]!)) end -= 1
+  const kept = text.slice(start, end)
   return HIDDEN.test(kept) ? '' : kept
 }
 
@@ -93,7 +96,15 @@ function wikipedia(text: string): string {
   const colon = plain.indexOf(':')
   const language = colon < 0 ? plain : plain.slice(0, colon)
   const title = colon < 0 ? '' : plain.slice(colon + 1).replace(/[_ \u00a0]+/g, '_').replace(/^_|_$/g, '')
-  return `${lower(language)}:${upper(title.slice(0, 1))}${title.slice(1)}`
+  const [first = ''] = title
+  return `${lower(language)}:${capital(first, lower(language))}${title.slice(first.length)}`
+}
+
+/** The first letter of a title as Wikipedia writes it: one letter stays one, and Georgian has no capitals. */
+function capital(letter: string, language: string): string {
+  if (letter === 'i' && (language === 'az' || language === 'tr')) return '\u0130'
+  const upper = letter.toUpperCase()
+  return [...upper].length !== 1 || /[\u10d0-\u10ff]/.test(letter) ? letter : upper
 }
 
 /** The Library of Congress prints `n 79-21164` for `n79021164`. */
@@ -131,7 +142,13 @@ function mod112(digits: string): boolean {
 function numberOf(scheme: Scheme, text: string): string | null {
   const number = SPELLINGS[scheme.key]?.(text) ?? text
   if (!whole(scheme.pattern, number)) return null
-  return scheme.check === 'mod11-2' && !mod112(number.replaceAll('-', '')) ? null : number
+  if (scheme.check === 'mod11-2' && !mod112(number.replaceAll('-', ''))) return null
+  return pageOf(scheme, number).length <= MAX_CHARS ? number : null
+}
+
+function pageOf(scheme: Scheme, number: string): string {
+  const found = whole(scheme.pattern, number)!
+  return filled(scheme.address, name => encodeURIComponent(found[Number(name)] ?? '').replaceAll('%2F', '/').replaceAll('%3A', ':'))
 }
 
 const filled = (template: string, value: (name: string) => string | undefined) =>
@@ -167,6 +184,7 @@ function webAddress(text: string): string | null {
   const parts = WEB.exec(text)
   if (!parts) return null
   const scheme = lower(parts[1]!)
+  if (Number((parts[3] ?? '').slice(1)) > 65535) return null
   const port = parts[3] === (scheme === 'http' ? ':80' : ':443') ? '' : parts[3] ?? ''
   const rest = parts[4] ?? ''
   return `${scheme}://${lower(parts[2]!)}${port}${rest.startsWith('/') ? rest : `/${rest}`}`
@@ -208,7 +226,5 @@ export function normalize(service: ServiceKey, number: string): string | null {
 export function address(service: ServiceKey, number: string): string | null {
   const spelled = normalize(service, number)
   if (spelled === null || service === 'web') return spelled
-  const scheme = schemes.find(({ key }) => key === service)!
-  const found = whole(scheme.pattern, spelled)!
-  return filled(scheme.address, name => encodeURIComponent(found[Number(name)] ?? '').replaceAll('%2F', '/').replaceAll('%3A', ':'))
+  return pageOf(schemes.find(({ key }) => key === service)!, spelled)
 }

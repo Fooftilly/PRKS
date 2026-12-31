@@ -6,6 +6,7 @@ import json
 import time
 import unittest
 from pathlib import Path
+from urllib.parse import quote
 
 from hypothesis import given
 from hypothesis import strategies as st
@@ -28,7 +29,7 @@ def _orcid(digits: str) -> str:
 
 DIGITS15 = st.text("0123456789", min_size=15, max_size=15)
 #: No service gives a number that starts with a space or `_`, or that has one at its end.
-TITLES = st.text(st.characters(exclude_categories=("Cc", "Cs", "Cf", "Z", "Cn"), exclude_characters="#<>[]{}|_"), min_size=1, max_size=40)
+TITLES = st.text(st.characters(exclude_categories=("Cc", "Cs", "Cf", "Z", "Cn"), exclude_characters="#<>[]{}|_"), min_size=1, max_size=254)
 NUMBERS = {
     "wikipedia": st.builds("{}:{}".format, st.sampled_from(["en", "de", "simple", "zh-min-nan"]), TITLES),
     "doi": st.builds("10.{}/{}".format, st.integers(1000, 99999999), TITLES),
@@ -77,6 +78,8 @@ class RuleTests(unittest.TestCase):
         for service, scheme in SCHEMES.items():
             number = data.draw(NUMBERS[service] if service in NUMBERS else st.from_regex(scheme.pattern, fullmatch=True))
             spelled = normalize(service, number)
+            if service in ("doi", "wikipedia") and spelled is None and len(quote(number)) > 2000:
+                continue
             assert spelled is not None, (service, number)
             self.assertEqual(normalize(service, spelled), spelled)
             page = address(service, spelled)

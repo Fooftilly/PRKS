@@ -46,7 +46,7 @@ from urllib.parse import quote, unquote
 
 from backend.domain.works.identifiers import isbn13s
 
-#: Longer text is no identifier. The limit keeps every pattern fast.
+#: Longer text or a longer page is no identifier. The limit keeps every pattern fast.
 MAX_CHARS = 2048
 WEB = "web"
 
@@ -85,10 +85,11 @@ SCHEMES = {rule["key"]: _scheme(rule) for rule in rules()}
 
 #: Controls, lone surrogates, and signs that are invisible or turn the direction of text.
 _HIDDEN = re.compile("[\x00-\x1f\x7f-\x9f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ud800-\udfff]")
-_ENDS = re.compile("^[ \t\r\n\u00a0]+|[ \t\r\n\u00a0]+$")
+_SPACES = " \t\r\n\u00a0"
 _SEPARATORS = re.compile("[- \u00a0\u2010-\u2015]")
 _ADDRESS = re.compile(r"(?:[Hh][Tt][Tt][Pp][Ss]?://)?([A-Za-z0-9.-]+)(?::(?:80|443))?/([^?#]*)(?:\?([^#]*))?(?:#.*)?")
-_WEB = re.compile(r"([Hh][Tt][Tt][Pp][Ss]?)://([^/?#@\\:\[\]\s]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?([/?#]\S*)?")
+_WEB = re.compile(r"([Hh][Tt][Tt][Pp][Ss]?)://([^/?#@\\:\[\]\s.]+(?:\.[^/?#@\\:\[\]\s.]+)*\.?)(:[0-9]{1,5})?([/?#]\S*)?")
+_ISBN = re.compile("[0-9]{9}[0-9Xx]|97[89][0-9]{10}")
 _BAD_ESCAPE = re.compile("%(?![0-9A-Fa-f]{2})")
 _LABEL_END = re.compile("[ \u00a0]*:[ \u00a0]*|[ \u00a0]+")
 _PLACE = re.compile(r"\{(\w+)\}")
@@ -100,7 +101,7 @@ def _clean(text: str) -> str:
     """``text`` without space at its ends; "" when it can be no identifier."""
     if len(text) > MAX_CHARS:
         return ""
-    kept = _ENDS.sub("", text)
+    kept = text.strip(_SPACES)
     return "" if _HIDDEN.search(kept) else kept
 
 
@@ -125,8 +126,8 @@ def _field(query: str, name: str) -> str:
 
 def _isbn(text: str) -> str:
     digits = _SEPARATORS.sub("", text)
-    found = isbn13s(digits)
-    return found[0] if len(digits) in (10, 13) and found else ""
+    found = isbn13s(digits) if _ISBN.fullmatch(digits) else []
+    return found[0] if found else ""
 
 
 def _arxiv(text: str) -> str:
@@ -138,7 +139,16 @@ def _arxiv(text: str) -> str:
 def _wikipedia(text: str) -> str:
     language, _, title = unicodedata.normalize("NFC", text).partition(":")
     title = re.sub("[_ \u00a0]+", "_", title).strip("_")
-    return f"{language.translate(_LOWER)}:{title[:1].translate(_UPPER)}{title[1:]}"
+    language = language.translate(_LOWER)
+    return f"{language}:{_capital(title[:1], language)}{title[1:]}"
+
+
+def _capital(letter: str, language: str) -> str:
+    """The first letter of a title as Wikipedia writes it: one letter stays one, and Georgian has no capitals."""
+    if letter == "i" and language in ("az", "tr"):
+        return "\u0130"
+    upper = letter.upper()
+    return letter if len(upper) != 1 or "\u10d0" <= letter <= "\u10ff" else upper
 
 
 def _loc(text: str) -> str:
@@ -187,7 +197,13 @@ def _number(scheme: Scheme, text: str) -> Optional[str]:
         return None
     if scheme.check == "mod11-2" and not _mod_11_2(number.replace("-", "")):
         return None
-    return number
+    return number if len(_page(scheme, number)) <= MAX_CHARS else None
+
+
+def _page(scheme: Scheme, number: str) -> str:
+    found = scheme.pattern.fullmatch(number)
+    assert found is not None
+    return _filled(scheme.address, {at: quote(value, safe="/:!'()*~") for at, value in _groups(found).items()})
 
 
 def _filled(template: str, values: dict[str, str]) -> str:
@@ -229,6 +245,8 @@ def _web(text: str) -> Optional[str]:
     if not parts:
         return None
     scheme, host, port, rest = parts[1].translate(_LOWER), parts[2].translate(_LOWER), parts[3] or "", parts[4] or ""
+    if int(port[1:] or 0) > 65535:
+        return None
     if port == {"http": ":80", "https": ":443"}[scheme]:
         port = ""
     return f"{scheme}://{host}{port}{rest if rest.startswith('/') else '/' + rest}"
@@ -274,7 +292,4 @@ def address(service: str, number: str) -> Optional[str]:
     spelled = normalize(service, number)
     if spelled is None or service == WEB:
         return spelled
-    scheme = SCHEMES[service]
-    found = scheme.pattern.fullmatch(spelled)
-    assert found is not None
-    return _filled(scheme.address, {at: quote(value, safe="/:!'()*~") for at, value in _groups(found).items()})
+    return _page(SCHEMES[service], spelled)
