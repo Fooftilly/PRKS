@@ -2,6 +2,7 @@ import '../../../../frontend/js/shortcut-letter.js'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { chooseAnimations } from '../../motion'
 import ChangeMessage from './ChangeMessage.vue'
 import * as undo from './undo'
 
@@ -196,19 +197,88 @@ describe('files that the user finished', () => {
   it('are named without numbers when this device does not know them in time', async () => {
     target.prksWorksWithStatus = () => new Promise(() => {})
     await finish(['A'])
-    expect(shown().exists()).toBe(false)
-    await vi.advanceTimersByTimeAsync(600)
     expect(shown().text()).toContain('Finished1 file is now Completed')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(wrapper.get('[data-prks-role="change-announcement"]').text()).toBe('')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(wrapper.get('[data-prks-role="change-announcement"]').text()).toContain('1 file is now Completed')
   })
 
-  it('take away the message of the change before them at once, because Undo is not for that one', async () => {
-    await change()
-    expect(shown().text()).toContain('1 file is now Paused')
-    target.prksWorksWithStatus = () => new Promise(() => {})
+  it('are named without numbers when the held list of files misses one of them', async () => {
+    target.prksWorksWithStatus = async () => library
+    await finish(['A', 'new'])
+    expect(shown().get('.change-message__text').text()).toBe('Finished2 file is now Completed')
+  })
+
+  it('show the start of a very long title', async () => {
+    target.prksWorksWithStatus = async () => [{ id: 'A', title: 'word '.repeat(10_000), status: 'Planned' }]
     await finish(['A'])
-    expect(shown().exists()).toBe(false)
-    await vi.advanceTimersByTimeAsync(600)
+    expect(shown().text()).toMatch(/^Finished[word ]+… is on your shelf\. 1 of 1 file is read/)
+    expect(shown().text().length).toBeLessThan(200)
+  })
+
+  it('take the place of the message before them at once, with nothing said of the old change', async () => {
+    let tell = (_files: unknown) => {}
+    target.prksWorksWithStatus = () => new Promise((resolve) => { tell = resolve })
+    await change()
+    await finish(['A'])
     expect(shown().text()).toContain('1 file is now Completed')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(wrapper.get('[data-prks-role="change-announcement"]').text()).toBe('')
+    tell(library)
+    await vi.advanceTimersByTimeAsync(60)
+    expect(wrapper.get('[data-prks-role="change-announcement"]').text()).toContain('Epiphenomenal Qualia is on your shelf')
+  })
+
+  it('leave the focus on Undo', async () => {
+    target.prksWorksWithStatus = async () => library
+    wrapper.unmount()
+    // The stub of the teleport makes its elements again on each change.
+    wrapper = mount(ChangeMessage, { attachTo: '#app' })
+    await change()
+    const focused = document.querySelector<HTMLElement>('[data-prks-role="change-undo"]')!
+    focused.focus()
+    await finish(['A'])
+    expect(document.body.textContent).toContain('Epiphenomenal Qualia is on your shelf')
+    expect(document.activeElement).toBe(focused)
+  })
+
+  it('keep what was said while the undo before them ran', async () => {
+    target.prksWorksWithStatus = async () => library
+    let write = (_rows: unknown) => {}
+    saved.mockImplementationOnce(() => new Promise((resolve) => { write = resolve as typeof write }))
+    await change()
+    button().element.click()
+    await vi.advanceTimersByTimeAsync(0)
+    await finish(['A'])
+    undo.showMessage('The folder was not saved.')
+    write([{ op_id: 'undo' }])
+    await vi.advanceTimersByTimeAsync(60)
+    expect(shown().text()).toContain('Epiphenomenal Qualia is on your shelf')
+    expect(shown().get('[data-prks-role="change-note"]').text()).toBe('The folder was not saved.')
+  })
+
+  it('do not come back after the user closed the message', async () => {
+    let tell = (_files: unknown) => {}
+    target.prksWorksWithStatus = () => new Promise((resolve) => { tell = resolve })
+    await finish(['A'])
+    undo.hideMessage()
+    tell(library)
+    await vi.advanceTimersByTimeAsync(60)
+    expect(shown().exists()).toBe(false)
+  })
+
+  it('drop the book once, also when animations come back', async () => {
+    await finish(['A'])
+    const still = () => shown().get('.finished-book').classes('is-still')
+    expect(still()).toBe(false)
+    chooseAnimations('reduced')
+    await nextTick()
+    expect(still()).toBe(true)
+    chooseAnimations('on')
+    await nextTick()
+    expect(still()).toBe(true)
+    chooseAnimations('system')
   })
 
   it('do not replace a newer message', async () => {
