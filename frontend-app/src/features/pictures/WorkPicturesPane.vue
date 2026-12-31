@@ -291,8 +291,6 @@ async function change(run: () => Promise<PicturePage[]>, explain: (error: unknow
   others.delete(props.workId)
   try {
     putPages(props.workId, await run())
-    mapPlacesChanged()
-    others.forEach(refreshOpenPages)
     managedPdfChanged(props.workId)
     coverChanged(props.workId)
     return true
@@ -307,6 +305,9 @@ async function change(run: () => Promise<PicturePage[]>, explain: (error: unknow
     } else failure.value = explain(error)
     return false
   } finally {
+    // Without an answer the change can be kept too.
+    mapPlacesChanged()
+    others.forEach(refreshOpenPages)
     busy.value = false
     working.value = null
   }
