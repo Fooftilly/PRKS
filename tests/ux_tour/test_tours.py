@@ -529,7 +529,7 @@ class WorkPdfTourTest(_UXTour):
             _wait_pdf_viewer(page)
             tour.checkpoint(page, "pdf-open")
 
-            tour.step("Edit Research Notes")
+            tour.step("Edit file notes")
             page.wait_for_selector(".CodeMirror")
             page.locator(".CodeMirror").click()
             page.keyboard.press("Control+A")

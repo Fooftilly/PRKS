@@ -17,7 +17,7 @@ A Work can carry:
 - Tags;
 - linked People through Roles/credits;
 - Playlist membership;
-- Research Notes and private/reminder notes;
+- file notes and private/reminder notes;
 - PDF annotations;
 - relationships to structured research entities.
 

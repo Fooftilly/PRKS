@@ -414,7 +414,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
             prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.options.extraKeys
         ).filter((key) => !key.includes('+') && !['Enter', 'Tab', 'Shift-Tab', 'Esc'].includes(key))""")
         page.evaluate("() => openModal('shortcuts-modal')")
-        group = page.locator("#shortcuts-modal section", has=page.get_by_role("heading", name="In Research Notes"))
+        group = page.locator("#shortcuts-modal section", has=page.get_by_role("heading", name="In notes"))
         group.wait_for()
         listed = group.locator(".shortcuts__combo").evaluate_all(
             "combos => combos.map((combo) => [...combo.children].map((key) => key.textContent).join('-'))"
@@ -6088,9 +6088,9 @@ class ResearchGraphContextTests(_BrowserE2E):
             """(eid) => { window.selectGraphEdge(eid); }""",
             arg=hover["labeled"][0]["id"],
         )
-        page.locator("#prks-graph-inspector-title", has_text="Mentioned in research notes").wait_for()
+        page.locator("#prks-graph-inspector-title", has_text="Mentioned in notes").wait_for()
         inspector = page.locator("#prks-graph-inspector").inner_text()
-        self.assertIn("Mentioned in research notes", inspector)
+        self.assertIn("Mentioned in notes", inspector)
         self.assertIn(WORK_A_TITLE, inspector)
         self.assertTrue("Culture" in inspector or "Philosophy" in inspector)
         page.evaluate("() => window.clearGraphSelection()")
@@ -6896,7 +6896,7 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
             "Search keys / aliases",
             "Parent concepts",
             "Subconcepts",
-            "Mentioned in research notes",
+            "Mentioned in notes",
         ):
             page.locator(".research-entity__section h2", has_text=heading).wait_for()
         self.assertIn("Adorno and Horkheimer coinage.", page.locator(".research-entity").inner_text())

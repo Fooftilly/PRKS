@@ -1,6 +1,6 @@
 # User Guide
 
-PRKS organizes research around Works and the entities connected to them. The interface is deliberately closer to a research workspace than to a file manager: a PDF or video can carry bibliographic metadata, research notes, people/roles, tags, progress, annotations, and links into the research network.
+PRKS organizes research around Works and the entities connected to them. The interface is deliberately closer to a research workspace than to a file manager: a PDF or video can carry bibliographic metadata, file notes, people/roles, tags, progress, annotations, and links into the research network.
 
 ![PRKS Work detail with managed PDF](https://raw.githubusercontent.com/Fooftilly/PRKS/master/docs/screenshots/work.png)
 
@@ -17,7 +17,7 @@ Common Work tasks include:
 - tracking reading/viewing progress;
 - assigning a Folder and Tags;
 - linking People with explicit Roles/credits;
-- adding Research Notes and private/reminder-style notes;
+- adding file notes and private/reminder-style notes;
 - viewing or annotating a managed PDF;
 - opening related Concepts, Positions, Arguments/Stances, and graph context.
 
@@ -35,7 +35,7 @@ New File and Files for Processing also tell you before you add a file: the same 
 
 The three buttons beside **Split** choose what stands beside an open file: **Read** shows only the file, **Read + notes** adds its notes, and **Everything** adds the Details panel too. F8 goes to the next layout and Shift+F8 to the one before. PRKS remembers the layout for all files on this device. In a small window a file opens alone; on a phone the layouts are in the **More tabs** menu. The **Details panel** button at the top right closes and opens the Details panel on every page that has one. If you never used these buttons, PRKS closes Details by itself where the notes then fit beside the file.
 
-A video plays at the top of its page, with your Research Notes beside or under it. **Open on YouTube** beside the title opens the video in a new browser tab, for example when your network blocks the player. Without a connection your notes still work.
+A video plays at the top of its page, with your file notes beside or under it. **Open on YouTube** beside the title opens the video in a new browser tab, for example when your network blocks the player. Without a connection your notes still work.
 
 PRKS keeps source identity separate from descriptive metadata. Video identity in particular is handled as an aggregate rather than as unrelated editable columns; see the [Work source identity design report](https://github.com/Fooftilly/PRKS/blob/master/docs/work-source-identity.md).
 
@@ -117,7 +117,7 @@ Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**
 
 Before you type, **Continue** shows the files and Projects that you opened last, with the page where you stopped. Press Ctrl+K and Enter to go back to the last file. **Last searches** repeats a search; **Clear** removes them on all your devices. Other members see neither. **Pinned** shows the places that you pinned. To keep no searches, turn off **Settings > General > Keep my last searches**. A backup does not hold these two lists.
 
-Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one. On the Search page, **All fields** also finds a journal or book title, place, year, DOI, ISBN and tag with its aliases, and each result names the field that matched. Put words in quotation marks to find only this phrase, for example “fundamental theory”. A file that was found by its PDF text or its Research Notes opens at the first match, with the words already in Find. **Next** and **Previous** go through the matches, and **Back to page** takes you to the page you had read to.
+Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one. On the Search page, **All fields** also finds a journal or book title, place, year, DOI, ISBN and tag with its aliases, and each result names the field that matched. Put words in quotation marks to find only this phrase, for example “fundamental theory”. A file that was found by its PDF text or its file notes opens at the first match, with the words already in Find. **Next** and **Previous** go through the matches, and **Back to page** takes you to the page you had read to.
 
 Type `!` to search in one place only. A list opens; choose with the arrow keys and press Tab. A limit applies to the words after it, up to the next one, and several can be combined, on the Search page too:
 
@@ -127,7 +127,7 @@ Type `!` to search in one place only. A list opens; choose with the arrow keys a
 | `!y` `!year` | Year or span | `!y 1970-1980` |
 | `!j` `!journal` | Journal or book title | `!j mind` |
 | `!t` `!tag` | Tag and its aliases | `!t qualia` |
-| `!n` `!notes` | Research Notes | `!n explanatory gap` |
+| `!n` `!notes` | File notes | `!n explanatory gap` |
 | `!pdf` | Text of the PDF | `!pdf "what it is like"` |
 | `!s` `!status` | Progress | `!s planned` |
 | `!type` | Document type, or `video` | `!type book` |
@@ -148,7 +148,7 @@ When a result matches a concept alias, a project purpose, or an argument’s sou
 
 **Notes** in the sidebar are texts of their own, for thoughts that belong to no single file. Choose **+** there, or **New Note** in the Create menu, and type a title and the text. A Note without a title is called by its first line. A Note has the same editor, the same links and the same offline use as the notes of a file. **Mentioned here** under the text lists the records that it links to. The search in the list finds words in the whole text when PRKS has a connection, and in the titles and the start of each text when it has none. A Project can hold Notes too.
 
-Research Notes live with a Work and use durable local-first operations. An image in Markdown (`![caption](https://…)`) and a video's thumbnail are shown from a copy PRKS saves the first time an editor views them, so the other site never sees who reads the note and the image survives if the site goes away. Only static JPEG, PNG, WebP or GIF images are saved (an animated GIF or an SVG is not), up to 1600 pixels on the longer edge. PRKS also supports structured research entities—Concepts, Positions, Arguments and Stances—described in [Research Network](Research-Network.md).
+**File notes** live with a Work and use durable local-first operations. An image in Markdown (`![caption](https://…)`) and a video's thumbnail are shown from a copy PRKS saves the first time an editor views them, so the other site never sees who reads the note and the image survives if the site goes away. Only static JPEG, PNG, WebP or GIF images are saved (an animated GIF or an SVG is not), up to 1600 pixels on the longer edge. PRKS also supports structured research entities—Concepts, Positions, Arguments and Stances—described in [Research Network](Research-Network.md).
 
 Type `[[` in a note to link a file, a person or a Note. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
 
@@ -230,9 +230,9 @@ A Saved View is not a snapshot of matching work IDs. If files, tags, authors, pu
 
 ## Reading a shared Library
 
-The Library owner gives each member a role in Settings > Members. A Reader can open, search and cite everything, and cannot change the Library. PRKS shows **Reader** at the top of the window and leaves out the controls that would change something. Research Notes open in preview. Files that a Reader opens are listed in **Recent** on that device only.
+The Library owner gives each member a role in Settings > Members. A Reader can open, search and cite everything, and cannot change the Library. PRKS shows **Reader** at the top of the window and leaves out the controls that would change something. Notes open in preview. Files that a Reader opens are listed in **Recent** on that device only.
 
-If your role changes to Reader while a change still waits to be sent, PRKS does not send it. The button **changes on hold** at the top lists what waits; copy the text that you want to keep, or discard it. If you can edit again later, PRKS asks before it sends these changes. Text that you typed in Research Notes and that was not saved stays on the page with **Copy text**. A form in which you typed stays open too, so that you can copy the text.
+If your role changes to Reader while a change still waits to be sent, PRKS does not send it. The button **changes on hold** at the top lists what waits; copy the text that you want to keep, or discard it. If you can edit again later, PRKS asks before it sends these changes. Text that you typed in notes and that was not saved stays on the page with **Copy text**. A form in which you typed stays open too, so that you can copy the text.
 
 ## Account
 
@@ -258,7 +258,7 @@ In **Settings > Export**, tap a field name to include it in or omit it from copi
 
 ## Command palette reference
 
-Press Ctrl+K (Cmd+K on macOS), or choose **Search or jump**. The shortcut also works while you type in a text field or in Research Notes.
+Press Ctrl+K (Cmd+K on macOS), or choose **Search or jump**. The shortcut also works while you type in a text field or in notes.
 
 Use it to:
 

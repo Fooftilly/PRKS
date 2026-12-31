@@ -46,7 +46,7 @@
     "targetNotFound": "One target Argument no longer exists on PRKS.",
     "invalidVerdict": "One selected verdict is no longer available.",
     "cycle": "Those targets would create an Argument response cycle.",
-    "inUse": "Research notes still mention this Argument.",
+    "inUse": "Notes still mention this Argument.",
     "targeted": "Another Argument still targets this Argument.",
     "notFound": "This Argument no longer exists on PRKS.",
     "revisionConflict": "This part changed on another device and needs a decision.",
