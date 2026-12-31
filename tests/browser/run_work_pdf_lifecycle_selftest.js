@@ -1317,7 +1317,7 @@ function annotationQuoteHarness(options) {
     };
     const owner = {
         destroyed: false, suspended: false,
-        isCurrent: function () { return true; }, getResource: function () { return pdf; },
+        isCurrent: function () { return true; }, getResource: function (name) { return name === 'pdf' ? pdf : null; },
     };
     return {
         created: created, named: named, alerts: alerts, read: read, pdf: pdf, owner: owner,

@@ -288,7 +288,11 @@ SQLITE_RUNTIME = {"backend/db_manager.py", "backend/db_migrations.py"}
 
 
 class WriterAuditTests(unittest.TestCase):
-    SANCTIONED = {"backend/domain/works/metadata.py", "backend/domain/works/source.py"}
+    SANCTIONED = {
+        "backend/domain/works/metadata.py", "backend/domain/works/source.py",
+        # clears the url of a library's page, which is no source_url, when PRKS keeps the picture
+        "backend/domain/works/iiif_sources.py",
+    }
 
     def synced_columns(self) -> dict[str, set[str]]:
         columns: dict[str, set[str]] = {table: set() for table in _TABLES.values()}
