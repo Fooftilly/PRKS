@@ -50,6 +50,12 @@ function leave(tabId: string, then: () => void): void {
   else void what.confirmDiscard().then((gone) => { if (gone) then() })
 }
 
+/** Asks about what is typed in the shown file. False when the user keeps it. */
+export async function mayLeaveFile(tabId: string): Promise<boolean> {
+  const what = typed.get(tabId)
+  return !what?.dirty() || what.confirmDiscard()
+}
+
 export function openFile(tabId: string, workId: string, assetId: string): void {
   const shown = open.get(tabId)
   if (shown?.workId === workId && shown.assetId === assetId) return
