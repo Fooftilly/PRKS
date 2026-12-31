@@ -26,7 +26,7 @@ interface Words { readonly start: number; readonly end: number }
 export function useMarking(props: { readonly workId: string; readonly assetId: string; readonly title: string; readonly further?: boolean }, reading: Reading, hits: () => readonly Hit[], chosenHit: () => Hit | null) {
   const { workId, assetId } = props
   const { owner, generation, shown: isShown } = useBookOwner()
-  const highlights = props.further ? noHighlights() : useHighlights(workId)
+  const highlights = props.further ? noHighlights() : useHighlights(workId, assetId)
   const passages = useBookPassages(workId, assetId, reading, !props.further)
   const connected = useConnected(() => {
     void highlights.read()

@@ -202,6 +202,8 @@ describe('places', () => {
     const mark = '<span epub:type="pagebreak" title="41"/>'
     const book = await openBook(bookOf({ one: `${ONE}${mark}<p>x</p>`, two: TWO }))
     expect(await new PrintedPages(book).at(await openSection(book, 1), 3)).toBe('41')
+    const short = await openBook(bookOf({ one: `${ONE}${mark}<p>x</p>`, two: TWO, three: TWO, four: TWO }))
+    expect(await new PrintedPages(short).at(await openSection(short, 3), 3)).toBe('41')
     const none = await openBook(bookOf({ one: ONE, two: TWO }))
     expect(await new PrintedPages(none).at(await openSection(none, 1), 3)).toBe('')
   })
@@ -306,6 +308,20 @@ describe('the comment of a highlight', () => {
     expect(read).not.toHaveBeenCalled()
     changed(sent('W-1', 'SET_PDF_ANNOTATION'))
     await vi.waitFor(() => { expect(read).toHaveBeenCalledTimes(1) })
+    box.unmount()
+  })
+
+  it('cannot change while the file has another main file', async () => {
+    const { box, marking } = await shown()
+    const server = (asset: string) => {
+      vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ file_path: `/api/assets/${asset}/content?v=1` }), { headers: { 'Content-Type': 'application/json' } }))
+      changed({ relayed: { acknowledged: {}, op: { entity_type: 'work', entity_id: 'W-1', operation: 'SET_PDF_ANNOTATION' } } })
+      return flushPromises()
+    }
+    await server('AS-2')
+    await vi.waitFor(() => { expect(marking.editable.value).toBe(false) })
+    await server('AS-1')
+    await vi.waitFor(() => { expect(marking.editable.value).toBe(true) })
     box.unmount()
   })
 

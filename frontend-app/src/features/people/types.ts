@@ -46,6 +46,7 @@ export interface PersonWorkItem {
   readonly sizeBytes: number | null
   readonly durationMs: number | null
   readonly pictureCount: number | null
+  readonly copyKind: string
   readonly linkedAuthors: string
   readonly people: readonly PersonWorkCredit[]
   readonly authorText: string
