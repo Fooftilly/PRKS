@@ -420,10 +420,10 @@ watch(() => props.draft.doc_type, () => {
       <h4>{{ t('work.meta.videoSource') }}</h4>
       <PrksField
         v-slot="{ labelledBy, describedBy }"
-        :label="t('work.meta.youtubeUrl')"
+        :label="t('work.meta.videoUrl')"
         for-id="meta-video-url"
         :error="errorText('source_url')"
-        :help="t('work.meta.youtubeHelp')"
+        :help="t('work.meta.videoHelp')"
       >
       <input
         id="meta-video-url"

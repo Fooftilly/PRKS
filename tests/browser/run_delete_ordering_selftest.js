@@ -124,7 +124,7 @@ const inFlightInAnotherTab = (store, edit) =>
     store.claimOperation(edit.op_id, { owner: "another tab", until: Date.now() + 60000 });
 
 const VIDEO = { title: "Talk", doc_type: "video", source: { kind: "video", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" } };
-globalThis.prksIsValidYoutubeUrl = (url) => url.includes("youtube.com/watch");
+globalThis.prksCanonicalWorkSource = (url) => ({ source_url: url });
 const createVideo = async (store, fields) => (await store.createWork(Object.assign({}, VIDEO, fields))).create;
 const linkTo = (type) => async (store, id) => {
     const project = (await store.createProject({ title: "Project" })).entity_id;

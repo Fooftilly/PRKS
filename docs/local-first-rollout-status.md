@@ -14,7 +14,7 @@ projection, and is proven by focused E2E coverage.
 | --- | --- | --- |
 | Work tags | `ADD_WORK_TAG`, `REMOVE_WORK_TAG` | element conflict unit `(work, tag)` |
 | Tag vocabulary | `CREATE_TAG`, `SET_TAG_FIELD`, `DELETE_TAG`, `MERGE_TAG` | client-minted `T-` id; name and color each have a revision; deletion is a tombstone; merge is an identity transform (null base; refuse while source is named in the queue) |
-| Work creation (video) | `CREATE_WORK` | client-minted `W-` id; YouTube-only; PDF binary stays online-only |
+| Work creation (video) | `CREATE_WORK` | client-minted `W-` id; any known video site; PDF binary stays online-only |
 | Work deletion | `DELETE_WORK` | destruction; cascade like the ordinary DELETE; absence is convergence |
 | Work opens | `MARK_WORK_OPENED` | coalesced per Work |
 | Work metadata | `SET_WORK_METADATA_FIELD` | per-field conflict unit |

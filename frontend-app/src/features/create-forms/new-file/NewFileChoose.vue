@@ -10,14 +10,13 @@ import I18nText from '../../../i18n/I18nText'
 import { readTypedSource } from '../../add-source/address'
 import { fileKind } from '../../add-source/file-kind'
 import { refusal } from '../../add-source/refusal'
-import { runtime } from './runtime'
 import { useNewFileState } from './state'
 
 const emit = defineEmits<{
   pdf: [file: File]
   /** Several files: they go to Files for Processing. */
   files: [files: File[]]
-  youtube: [url: string]
+  video: [url: string]
   identifier: [identifier: Identifier]
   /** An entry without a file. */
   entry: [url: string]
@@ -38,11 +37,9 @@ let picks = 0
 
 const KINDS = [
   { icon: 'file-text', label: 'addSource.kind.pdf' },
-  { icon: 'play', label: 'addSource.kind.youtube' },
+  { icon: 'play', label: 'addSource.kind.video' },
   { icon: 'scan-barcode', label: 'addSource.kind.identifier' },
 ] as const
-
-const youtubeId = (url: string) => runtime().prksExtractYoutubeVideoId?.(url) ?? ''
 
 function forget(): void {
   state.errors.file = ''
@@ -59,12 +56,12 @@ function onInput(): void {
 function look(): void {
   picks += 1
   forget()
-  const source = readTypedSource(typed.value, youtubeId)
+  const source = readTypedSource(typed.value)
   if (!source) {
     wrong.value = () => typed.value.trim() ? t('addSource.notRead') : t('addSource.missing')
     field.value?.focus()
   } else if (source.kind === 'identifier') emit('identifier', source.identifier)
-  else if (source.kind === 'youtube') emit('youtube', source.url)
+  else if (source.kind === 'video') emit('video', source.url)
   else link.value = source
 }
 
@@ -108,7 +105,7 @@ function onPaste(event: ClipboardEvent): void {
   forget()
   typed.value = text
   field.value?.focus()
-  if (readTypedSource(text, youtubeId)?.kind === 'youtube') look()
+  if (readTypedSource(text)?.kind === 'video') look()
 }
 
 function reset(): void {

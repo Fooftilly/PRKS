@@ -50,12 +50,12 @@ describe('the kind of a file', () => {
 })
 
 describe('a typed source', () => {
-  const youtube = (url: string) => /youtu\.be\/(\w+)/.exec(url)?.[1] ?? ''
   it.each([
     ['10.1000/tide', { kind: 'identifier', identifier: { kind: 'doi', value: '10.1000/tide' } }],
     ['https://doi.org/10.1000/tide', { kind: 'identifier', identifier: { kind: 'doi', value: '10.1000/tide' } }],
     [' 0195117891 ', { kind: 'identifier', identifier: { kind: 'isbn', value: '9780195117899' } }],
-    ['youtu.be/abc', { kind: 'youtube', url: 'https://youtu.be/abc' }],
+    ['youtu.be/abc', { kind: 'video', url: 'https://youtu.be/abc' }],
+    ['vimeo.com/123456789/0a1b2c3d4e', { kind: 'video', url: 'https://vimeo.com/123456789/0a1b2c3d4e' }],
     ['www.example.org/essay', { kind: 'address', url: 'https://www.example.org/essay', host: 'example.org' }],
     ['https://me:secret@example.org/', { kind: 'address', url: 'https://example.org/', host: 'example.org' }],
     ['javascript:alert(1)', null],
@@ -65,6 +65,6 @@ describe('a typed source', () => {
     ['harbour', null],
     ['', null],
   ])('reads %j', (text, source) => {
-    expect(readTypedSource(text, youtube)).toEqual(source)
+    expect(readTypedSource(text)).toEqual(source)
   })
 })

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { fileSizeText } from '../../../domain/labels'
-import { t } from '../../../i18n'
+import { formatters, t } from '../../../i18n'
+import { joinFacts } from '../../../i18n/bidi'
+import { readVideoDetails, type VideoDetailsResult } from '../../../api/video-details'
+import { readVideo, videoSiteName } from '../../../domain/video-sites'
 import { computed, nextTick, ref } from 'vue'
 import PrksButton from '../../../components/PrksButton.vue'
 import PrksIcon from '../../../components/PrksIcon.vue'
@@ -10,8 +13,8 @@ import { refusal } from '../../add-source/refusal'
 import { fieldValue, setFieldValue } from '../dom'
 import { captureDialogBaseline, isDialogDirty, isDialogOpen } from '../../../modal/dialogs'
 import NewFileChoose from './NewFileChoose.vue'
-import { BAD_YOUTUBE_URL, type SourceKind } from './save'
-import { alertMessage, runtime, type VideoMeta } from './runtime'
+import { BAD_VIDEO_URL, type SourceKind } from './save'
+import { alertMessage } from './runtime'
 import { useNewFileState } from './state'
 import PrksPdfNotice from '../../../components/PrksPdfNotice.vue'
 
@@ -33,6 +36,8 @@ const props = defineProps<{
 }>()
 
 const state = useNewFileState()
+/** The site of the video in the address field. */
+const siteName = ref('')
 const choose = ref<InstanceType<typeof NewFileChoose> | null>(null)
 const withoutFile = computed(() => state.kind.value === 'reference' || state.kind.value === 'paper')
 
@@ -90,8 +95,8 @@ function clearVideo(): void {
   ownChannel = ''
   state.playlistId.value = ''
   state.setLastPreviewUrl('')
-  state.setVideoMeta(null)
-  state.videoEmbedUrl.value = ''
+  state.videoMeta.value = null
+  siteName.value = ''
 }
 
 /** Counts the choices of a source, so that a slow read of an older file is dropped. */
@@ -190,74 +195,68 @@ function onVideoInput(): void {
   state.errors.videoUrl = ''
   // A preview still in flight is for the old URL: it must not fill this draft.
   state.nextPreviewSeq()
-  if (fieldValue('work-video-url').trim() === state.getLastPreviewUrl().trim()) return
-  state.setVideoMeta(null)
-  state.videoEmbedUrl.value = ''
+  if (fieldValue('work-video-url').trim() === state.getLastPreviewUrl() && details.value) return
+  state.setLastPreviewUrl('')
+  state.videoMeta.value = null
+  // What the old video gave is not for the next one.
+  dropTitle()
+  if (ownChannel && fieldValue('work-video-channel') === ownChannel) setFieldValue('work-video-channel', '')
+  ownChannel = ''
 }
 
+const details = computed(() => (typeof state.videoMeta.value === 'object' ? state.videoMeta.value : null))
+
 /**
- * Shows the YouTube preview and fills Title and Channel from oEmbed. The
- * fetch can outlast the dialog (Cancel stays usable) and URL A then B can
- * resolve out of order: a result lands only in this opening, for the latest
- * request. Resolves to the details, or null.
+ * Asks PRKS what the site says about the video, and fills Title and Channel.
+ * The question can outlast the dialog (Cancel stays usable) and URL A then B
+ * can resolve out of order: a result lands only in this opening, for the
+ * latest request. Resolves to the details, or null.
  */
-async function previewVideo(rawUrl: string): Promise<VideoMeta | null> {
+async function previewVideo(rawUrl: string): Promise<VideoDetailsResult | null> {
   const url = String(rawUrl || '').trim()
+  if (url && url === state.getLastPreviewUrl() && details.value) return details.value
   const opening = state.currentOpening()
   const seq = state.nextPreviewSeq()
   const still = () => state.isOpening(opening) && state.isPreviewSeq(seq)
-  const known = state.getVideoMeta()
-  if (url && url === state.getLastPreviewUrl().trim() && known) return known
-
-  state.setVideoMeta(null)
-  state.videoEmbedUrl.value = ''
-  if (!url) {
-    state.setLastPreviewUrl('')
-    return null
-  }
-  const w = runtime()
-  const videoId = typeof w.prksExtractYoutubeVideoId === 'function' ? w.prksExtractYoutubeVideoId(url) : ''
-  if (videoId) state.videoEmbedUrl.value = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}`
-
-  try {
-    if (!videoId) throw new Error('not a recognized YouTube URL')
-    const res = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`, {
-      method: 'GET',
-    })
-    if (!still()) return null
-    if (res.ok) {
-      const meta = (await res.json().catch(() => null)) as VideoMeta | null
-      if (!still()) return null
-      if (meta && typeof meta === 'object') {
-        state.setVideoMeta(meta)
-        if (titleIsOpen()) dropTitle()
-        fillTitle(String(meta.title || '').trim())
-        const channel = fieldValue('work-video-channel').trim()
-        if ((!channel || channel === ownChannel) && meta.author_name) {
-          ownChannel = String(meta.author_name).trim()
-          setFieldValue('work-video-channel', ownChannel)
-        }
-        props.onAutofilled()
-      }
-    }
-  } catch {
-    /* the preview is optional */
-  }
-  if (!still()) return state.getVideoMeta()
   state.setLastPreviewUrl(url)
-  return state.getVideoMeta()
-}
-
-function isValidYoutubeUrl(url: string): boolean {
-  const extract = runtime().prksExtractYoutubeVideoId
-  return typeof extract === 'function' && !!extract(url)
+  state.videoMeta.value = null
+  const video = readVideo(url)
+  siteName.value = video ? videoSiteName(video.provider) : ''
+  if (!video) return null
+  state.videoMeta.value = 'asking'
+  let found: VideoDetailsResult | null = null
+  try {
+    found = await readVideoDetails(url)
+  } catch {
+    /* The file can be created without them. */
+  }
+  if (!still()) return null
+  state.videoMeta.value = found ?? 'silent'
+  if (!found) return null
+  if (titleIsOpen()) dropTitle()
+  fillTitle(found.title)
+  const channel = fieldValue('work-video-channel').trim()
+  if ((!channel || channel === ownChannel) && found.author) {
+    ownChannel = found.author
+    setFieldValue('work-video-channel', ownChannel)
+  }
+  props.onAutofilled()
+  return found
 }
 
 function onVideoBlur(): void {
   const url = fieldValue('work-video-url').trim()
-  if (url && !isValidYoutubeUrl(url)) state.errors.videoUrl = BAD_YOUTUBE_URL()
+  if (url && !readVideo(url)) state.errors.videoUrl = BAD_VIDEO_URL()
   void previewVideo(url)
 }
+
+const videoFacts = computed(() => {
+  const seconds = details.value?.seconds
+  return joinFacts([
+    details.value?.author ?? '',
+    seconds ? formatters().number(Math.max(1, Math.round(seconds / 60)), { style: 'unit', unit: 'minute' }) : '',
+  ])
+})
 
 /** Where the person goes on: the first field the source leaves open. */
 function initialControl(): HTMLElement | null {
@@ -285,34 +284,45 @@ function reset(): void {
 const chosen = computed(() => {
   switch (state.kind.value) {
     case 'pdf': return { icon: 'file-text', kind: t('createForms.source.pdf') }
-    case 'video': return { icon: 'play', kind: t('addSource.chosen.video') }
+    case 'video': return { icon: 'play', kind: siteName.value ? t('addSource.chosen.video', { site: siteName.value }) : t('addSource.kind.video') }
     case 'paper': return { icon: 'book', kind: t('addSource.chosen.paper') }
     case 'reference': return { icon: 'file-plus', kind: t('addSource.chosen.reference') }
     default: return null
   }
 })
 
-defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, isValidYoutubeUrl, initialControl, reset, stop })
+defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, reset, stop })
 </script>
 
 <template>
-  <section class="prks-create-section prks-create-section--source" :class="{ 'new-file-video': state.videoEmbedUrl.value }" aria-labelledby="work-create-source-heading">
+  <section class="prks-create-section prks-create-section--source" aria-labelledby="work-create-source-heading">
     <h4 id="work-create-source-heading" class="prks-sr-only">{{ t('createForms.source.heading') }}</h4>
     <input id="work-source-kind" type="hidden" :value="state.kind.value ?? ''">
 
     <NewFileChoose
       v-show="!state.kind.value" ref="choose"
-      @pdf="takePdf" @files="props.onFiles" @youtube="takeVideo" @identifier="takeIdentifier" @entry="takeEntry" @paper="goOn('paper')"
+      @pdf="takePdf" @files="props.onFiles" @video="takeVideo" @identifier="takeIdentifier" @entry="takeEntry" @paper="goOn('paper')"
     />
 
     <div v-if="chosen" id="upload-selected-file" class="upload-selected-file" @dragover.prevent @drop.prevent="onDrop">
-      <span class="upload-selected-file__icon" aria-hidden="true"><PrksIcon :name="chosen.icon" /></span>
+      <img v-if="details?.picture" class="new-file-video-picture" :src="details.picture" alt="">
+      <span v-else class="upload-selected-file__icon" aria-hidden="true"><PrksIcon :name="chosen.icon" /></span>
       <div class="upload-selected-file__meta">
-        <p class="upload-selected-file__kind">{{ chosen.kind }}</p>
+        <p v-if="!details" class="upload-selected-file__kind">{{ chosen.kind }}</p>
         <template v-if="state.kind.value === 'pdf'">
           <p id="upload-selected-file-name" class="upload-selected-file__name">{{ fileName }}</p>
           <p id="upload-selected-file-size" class="upload-selected-file__size">{{ fileSize }}</p>
         </template>
+        <div v-else-if="state.kind.value === 'video'" data-prks-video-details role="status">
+          <template v-if="details">
+            <p class="upload-selected-file__name new-file-video-title">{{ details.title }}</p>
+            <p v-if="videoFacts" class="upload-selected-file__size">{{ videoFacts }}</p>
+            <p class="upload-selected-file__size">{{ chosen.kind }}</p>
+          </template>
+          <p v-else-if="state.videoMeta.value" class="upload-selected-file__size">
+            {{ t(state.videoMeta.value === 'asking' ? 'createForms.source.videoLooking' : 'createForms.source.videoSilent', { site: siteName }) }}
+          </p>
+        </div>
       </div>
       <PrksButton id="upload-pdf-change-btn" size="sm" :title="t('addSource.changeTitle')" :disabled="state.busy.value" @click="giveUp">{{ t('addSource.change') }}</PrksButton>
     </div>
@@ -333,15 +343,15 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, isValidYoutubeUrl,
     </div>
 
     <div id="work-video-url-row" class="prks-field" :class="{ hidden: state.kind.value !== 'video' }">
-      <label for="work-video-url">{{ t('createForms.source.youtubeUrl') }}</label>
+      <label for="work-video-url">{{ t('createForms.source.videoUrl') }}</label>
       <input
         id="work-video-url"
         type="url"
-        placeholder="https://www.youtube.com/watch?v=…"
+        placeholder="https://vimeo.com/…"
         translate="no"
         autocomplete="off"
         aria-required="true"
-        aria-describedby="work-video-url-hint work-video-url-error"
+        aria-describedby="work-video-url-error"
         :aria-invalid="state.errors.videoUrl ? 'true' : undefined"
         @input="onVideoInput"
         @blur="onVideoBlur"
@@ -353,20 +363,6 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, isValidYoutubeUrl,
         data-prks-field-error="work-video-url"
         role="alert"
       >{{ state.errors.videoUrl }}</p>
-      <p id="work-video-url-hint" class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.source.youtubeHint') }}</p>
-    </div>
-    <div id="upload-viewer" class="upload-video-preview" :class="{ hidden: !state.videoEmbedUrl.value }">
-      <div v-if="state.videoEmbedUrl.value" class="prks-video-preview">
-        <div class="prks-video-preview__frame">
-          <iframe
-            :title="t('createForms.source.preview')"
-            :src="state.videoEmbedUrl.value"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-            referrerpolicy="strict-origin-when-cross-origin"
-            allowfullscreen
-          ></iframe>
-        </div>
-      </div>
     </div>
   </section>
 </template>
@@ -384,13 +380,14 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, isValidYoutubeUrl,
 @media (max-width: 900px), (any-pointer: coarse) {
   .new-file-without__paper { min-height: 44px; }
 }
-@media (min-width: 641px) {
-  .new-file-video {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 14rem;
-    grid-template-rows: auto 1fr;
-    column-gap: var(--space-md);
-  }
-  .new-file-video > #upload-viewer { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
+.new-file-video-title { white-space: normal; overflow-wrap: anywhere; }
+.new-file-video-picture {
+  flex: none;
+  width: 7rem;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+@media (max-width: 600px) {
+  .new-file-video-picture { width: 5rem; }
 }
 </style>

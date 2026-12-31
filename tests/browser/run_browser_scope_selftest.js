@@ -2215,10 +2215,10 @@ async function testRole() {
     record('without the deletion the open goes', (await store.resumeHeld()) === 0 && !(await queued(open.op_id)));
 
     uuidStart = 'f';
-    globalThis.prksIsValidYoutubeUrl = () => true;
+    globalThis.prksCanonicalWorkSource = (url) => ({ source_url: url });
     const video = await store.createWork({ title: 'Lecture', status: 'Not Started', source: { kind: 'video', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' } });
     uuidStart = '0';
-    delete globalThis.prksIsValidYoutubeUrl;
+    delete globalThis.prksCanonicalWorkSource;
     const created = (await store.listOperations()).find((r) => r.operation === 'CREATE_WORK');
     await store.updateOperationSyncState(created.op_id, { status: 'syncing', attempt_count: 1 });
     await store.updateOperationSyncState(created.op_id, { status: 'pending' });

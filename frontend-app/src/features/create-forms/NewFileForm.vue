@@ -145,6 +145,7 @@ function lookForAlike(): void {
     volume: value('work-volume'),
     issue: value('work-issue'),
     processing_item_id: uploadedItem,
+    video_url: video ? value('work-video-url') : '',
   })
 }
 
@@ -452,7 +453,6 @@ async function onSave(): Promise<void> {
       setStatus: (message) => {
         state.status.value = message
       },
-      isValidYoutubeUrl: (url) => source.value?.isValidYoutubeUrl(url) ?? false,
       parseDate,
       videoMeta: (url) => source.value?.previewVideo(url) ?? Promise.resolve(null),
       today: () => new Date().toISOString().slice(0, 10),

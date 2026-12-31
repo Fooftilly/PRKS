@@ -22,7 +22,7 @@ from typing import Any, LiteralString, Optional
 from backend.domain.works import metadata_rules as meta
 from backend.domain.works import source_rules as rules
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.works import metadata, revisions
+from backend.domain.works import metadata, revisions, video_sites
 
 SCOPE_TYPE = rules.SCOPE_TYPE
 INVALID_SOURCE_STATE = rules.INVALID_SOURCE_STATE
@@ -50,7 +50,7 @@ def current_source(row: dict[str, Any]) -> dict[str, Any] | str:
             "provider_id": (row["provider_id"] or "").strip(),
             "source_url": row["stream_url"] or "",
         }
-        if source["provider"] == "youtube" and rules.is_provider_id(source["provider_id"]):
+        if video_sites.is_video_id(source["provider"], source["provider_id"]):
             return source
         return INVALID_SOURCE_STATE
     return {

@@ -29,8 +29,8 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
         and a Work's stored URL and stored id could name different videos."""
         import json
         from backend.domain.works import source_rules
-        from backend.domain.works.source_rules import (
-            MAX_PROVIDER_ID_CHARS, MAX_SOURCE_URL_UTF8_BYTES)
+        from backend.domain.works.source_rules import MAX_SOURCE_URL_UTF8_BYTES
+        from backend.domain.works.video_sites import MAX_PROVIDER_ID_CHARS
         urls = [
             'https://www.youtube.com/watch?v=ABC', 'https://youtu.be/ABC',
             'https://www.youtube.com/embed/ABC', 'https://m.youtube.com/watch?v=ABC',
@@ -118,28 +118,27 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
         the other cannot name.
         """
         import json
-        from backend.domain.works.source_rules import (
-            MAX_PROVIDER_ID_CHARS, MAX_SOURCE_URL_UTF8_BYTES)
+        from backend.domain.works.source_rules import MAX_SOURCE_URL_UTF8_BYTES
+        from backend.domain.works.video_sites import is_video_id
 
         js = """
+        const sites = require(process.argv[1] + '/frontend/js/video-sites.js');
         require(process.argv[1] + '/frontend/js/work-source-state.js');
         process.stdout.write(JSON.stringify({
-            max: globalThis.PRKS_MAX_PROVIDER_ID_CHARS,
             maxUrl: globalThis.PRKS_MAX_SOURCE_URL_UTF8_BYTES,
             accepts: ['dQw4w9WgXcQ', 'a-b_C9', 'B'.repeat(512), '', 'a b', 'a"b',
                       'a.b', 'a/b', 'a%01b', 'B'.repeat(513)]
-                .map(v => globalThis.prksIsProviderId(v)),
+                .map(v => sites.isVideoId('youtube', v)),
         }));
         """
         proc = subprocess.run(['node', '-e', js, str(ROOT)],
                               cwd=ROOT, capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         client = json.loads(proc.stdout)
-        self.assertEqual(client['max'], MAX_PROVIDER_ID_CHARS)
         self.assertEqual(client['maxUrl'], MAX_SOURCE_URL_UTF8_BYTES)
         self.assertEqual(
             client['accepts'],
-            [source_rules.is_provider_id(v) for v in
+            [is_video_id('youtube', v) for v in
              ['dQw4w9WgXcQ', 'a-b_C9', 'B' * 512, '', 'a b', 'a"b',
               'a.b', 'a/b', 'a%01b', 'B' * 513]])
         self.assertEqual(client['accepts'][:3], [True, True, True])

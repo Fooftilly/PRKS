@@ -15,6 +15,8 @@ type PlaceOwner = NoteOwner & { tabId?: unknown }
 
 /** A video on a page of PRKS, for the notes beside it. */
 export interface ShownVideo {
+  /** The site whose player never tells its time, or ''. */
+  silentSite(): string
   time(): number | null
   show(place: TimePlace): void
 }
@@ -55,6 +57,11 @@ function notInThisFile(place: SourcePlace): void {
 
 export function sayVideoShorter(place: SourcePlace, length: number): void {
   sayPlaceGone(place, t('places.shortVideo', { length: clock(length) }))
+}
+
+/** The player of this site starts each video from the beginning. */
+export function saySiteHasNoStart(place: SourcePlace, site: string): void {
+  void window.prksAlertMessage?.(t('places.siteStart', { site, place: placeLabel(place) }), t('places.siteStartTitle', { place: placeLabel(place) }))
 }
 
 /** For the PDF that opens in this tab: the page, from 1. */
@@ -143,7 +150,9 @@ export function openPlaces(tabId: string): OpenPlace[] {
     if (video) {
       const time = video.time()
       const place = time === null ? null : { kind: 'time', from: Math.floor(time) } as const
-      return [{ workId, title, place, label: place ? placeLabel(place) : t('places.noTime'), icon: 'play' }]
+      const site = video.silentSite()
+      const label = place ? placeLabel(place) : site ? t('places.siteTime', { site }) : t('places.noTime')
+      return [{ workId, title, place, label, icon: 'play' }]
     }
     const page = window.prksPdfPageNow?.(owner)
     if (page === undefined || page === null) return []

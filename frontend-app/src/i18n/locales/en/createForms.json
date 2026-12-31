@@ -239,7 +239,7 @@
     "folderNotPicked": "Choose a folder from the list, create this folder, or select Uncategorized.",
     "folderGone": "This folder no longer exists. Choose another folder.",
     "error": {
-      "badYoutubeUrl": "Enter a valid YouTube URL.",
+      "badVideoUrl": "Enter the address of a video on YouTube, Vimeo, Dailymotion or TED.",
       "titleMissing": "Enter a title.",
       "badDate": "Use dd/mm/yyyy.",
       "nothingSaved": "Nothing was saved.",
@@ -280,9 +280,9 @@
     "heading": "Source",
     "pdf": "PDF",
     "file": "Files",
-    "youtubeUrl": "YouTube URL",
-    "youtubeHint": "Title and channel are filled in from YouTube when possible.",
-    "preview": "YouTube video preview"
+    "videoUrl": "Address of the video",
+    "videoLooking": "Asking {{site}} about this video…",
+    "videoSilent": "{{site}} gives no details. The video can be private or deleted, or there is no connection. You can still create the file."
   },
   "tags": {
     "createFailed": "Could not create this tag.",

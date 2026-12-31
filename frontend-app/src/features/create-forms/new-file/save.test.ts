@@ -6,7 +6,7 @@ afterEach(() => {
 })
 import {
   BAD_DATE,
-  BAD_YOUTUBE_URL,
+  BAD_VIDEO_URL,
   ENRICHMENT_NOT_ADDED,
   NOTHING_SAVED,
   PDF_CREATED_WITH_OTHER_DETAILS,
@@ -212,9 +212,8 @@ function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft 
     focusField: (field) => r.focused.push(field),
     setPeopleError: (message) => r.peopleErrors.push(message),
     setStatus: (message) => r.status.push(message),
-    isValidYoutubeUrl: (url) => /youtube\.com\/watch\?v=/.test(url),
     parseDate: (raw) => (/^\d\d\/\d\d\/\d{4}$/.test(raw) ? `${raw.slice(6)}-${raw.slice(3, 5)}-${raw.slice(0, 2)}` : ''),
-    videoMeta: async () => ({ title: 'Lecture', author_name: 'Channel', thumbnail_url: 'https://i.ytimg.com/t.jpg' }),
+    videoMeta: async () => ({ title: 'Lecture', author: 'Channel', seconds: null, picture_url: 'https://i.ytimg.com/t.jpg', picture: null }),
     today: () => '2026-11-17',
     createDurably: async (fields, tags, people) => {
       r.durable.push({ fields: fields as unknown as Record<string, unknown>, tags, people })
@@ -235,7 +234,7 @@ function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft 
 }
 
 describe('validateDraft', () => {
-  const rules = { isValidYoutubeUrl: (url: string) => url.includes('watch?v='), parseDate: () => '' }
+  const rules = { parseDate: () => '' }
 
   it('asks for the source before anything else', () => {
     const empty = { folderCommitted: false, title: '' }
@@ -267,13 +266,13 @@ describe('validateDraft', () => {
     expect(validateDraft(draft({ kind: 'reference', pdf: null, title: ' ', pdfPublished: 'bad' }), rules).map(([field]) => field)).toEqual(['title', 'date'])
   })
 
-  it('needs a YouTube URL for a video and ignores the PDF fields', () => {
+  it('needs the address of a video and ignores the PDF fields', () => {
     const errors = validateDraft(
       draft({ kind: 'video', pdf: null, videoUrl: 'https://example.com', pdfPublished: 'bad', videoPublished: 'bad' }),
       rules,
     )
     expect(errors).toEqual([
-      ['videoUrl', BAD_YOUTUBE_URL()],
+      ['videoUrl', BAD_VIDEO_URL()],
       ['videoDate', BAD_DATE()],
     ])
   })

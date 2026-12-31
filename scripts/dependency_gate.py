@@ -909,6 +909,22 @@ def build_dependency_manifest(repo_root: Path | None = None) -> dict[str, Any]:
             }
         )
 
+    video_sites_path = root / "frontend" / "js" / "video-sites.js"
+    if video_sites_path.is_file():
+        entries.append(
+            {
+                "name": "prks-video-sites",
+                "version": "1",
+                "source_category": "frontend-app:video-sites",
+                "runtime_files": [
+                    {
+                        "path": "/js/video-sites.js",
+                        "sha256": sha256_file(video_sites_path),
+                    }
+                ],
+            }
+        )
+
     entries.sort(key=lambda e: e["name"])
     return {
         "schema_version": 1,

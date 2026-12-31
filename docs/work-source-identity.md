@@ -24,7 +24,7 @@ All columns on `works`. "Canonical identity" means a reader uses it to decide
 | `source_kind` | TEXT | yes | no (API only) | yes — from the create request | **yes** — first term of every inference | `pdf` \| `video`; nullable for old rows |
 | `file_path` | TEXT | yes | no (API only) | yes — upload/import | **yes** for PDFs | `/api/assets/<AS-id>/content?v=<hash>` |
 | `source_url` | TEXT | **yes, for non-video Works only** | partly | yes for video | **context-dependent** — see §7 | labelled "Original URL (optional)" |
-| `provider` | TEXT | no | no | yes — host detection | **yes** for video | only `youtube` exists |
+| `provider` | TEXT | no | no | yes — host detection | **yes** for video | `youtube`, `vimeo`, `dailymotion` or `ted` |
 | `provider_id` | TEXT | no | no | yes — extracted from URL | **yes** for video, and it *outranks* the URL | never recomputed after creation |
 | `thumb_url` | TEXT | no | no | yes — oEmbed | no — presentation | remote image |
 | `source_mime` | TEXT | yes | no | optional hint | no | **0 rows populated** |
@@ -41,7 +41,7 @@ Works.
 
 | Path | Fields | Validated | Derivation |
 | --- | --- | --- | --- |
-| Work create (`POST /api/works`) | all | **yes** — `_validate_youtube_url()` refuses a non-YouTube URL *before any mutation* | `provider` from host, `provider_id` from URL, `thumb_url`/`title`/`author_text` from oEmbed |
+| Work create (`POST /api/works`) | all | **yes** — `video_sites.read_video()` refuses a URL that is no video *before any mutation* | `provider` from host, `provider_id` from URL, `thumb_url`/`title`/`author_text` from oEmbed |
 | `PATCH /api/works/:id` | all, independently | **no** | none |
 | Processing import | `file_path`, `source_url` | n/a | creates a PDF Work |
 
@@ -91,14 +91,13 @@ otherwise        -> "No PDF yet"
 And `resolveWorkVideoEmbed` (`frontend-app/src/features/work/video-embed.ts`):
 
 ```
-provider is youtube, or blank (blank means youtube):
-  provider_id is a well-formed identifier
-      -> https://www.youtube.com/embed/<provider_id>   [STOPS HERE]
-  provider_id present but not an identifier
-      -> no embed, and the URL is not used as a different video
+provider_id present (a blank provider means youtube):
+  the provider is known and the id is well formed for it
+      -> the player of that site, built from the id   [STOPS HERE]
   otherwise
-      -> parse source_url (youtube.com/watch?v=, youtu.be/, /embed/)
-         when that id is a well-formed identifier
+      -> no embed, and the URL is not used as a different video
+no provider_id
+      -> parse source_url; a video of a known site plays from its id
 neither
       -> "No embeddable video URL", plus Open link only for an http(s) URL
 ```
@@ -108,13 +107,20 @@ neither
 
 ## 4. Video identity extraction
 
-`_youtube_video_id()` accepts three URL forms and maps them to one id:
+`video_sites.read_video()` and `readVideo()` (`frontend-app/src/domain/video-sites.ts`)
+map each address form of a site to one provider and id:
 
 ```
-youtube.com/watch?v=ABC
-youtu.be/ABC              ->  ABC
-youtube.com/embed/ABC
+youtube.com/watch?v=ABC, youtu.be/ABC, /embed/, /shorts/, /live/   ->  youtube, ABC
+vimeo.com/123, player.vimeo.com/video/123                          ->  vimeo, 123
+vimeo.com/123/0a1b2c                                               ->  vimeo, 123-0a1b2c
+dailymotion.com/video/x8abc, dai.ly/x8abc                          ->  dailymotion, x8abc
+ted.com/talks/name                                                 ->  ted, name
 ```
+
+The second code of an unlisted Vimeo video is part of its id, because the
+player refuses the video without it. `tests/fixtures/video_sites.json` holds the
+cases that both sides must read alike.
 
 So **the raw URL is not the identity** — many URLs denote one video. The id is
 the identity; the URL is one spelling of it. Reconstruction is asymmetric:
@@ -151,8 +157,8 @@ Derived from the precedence above. "Viewer" is what the user would see
 | --- | --- | --- | --- |
 | no source → URL, kind NULL, no file | an entry with a link (§10) | — | stays without a viewer |
 | URL A → URL B (generic, no provider_id) | via PATCH | — | follows the URL — coherent |
-| YouTube A → YouTube B | via PATCH | **`provider_id` too** | **stored URL says B, viewer plays A** ← the defect |
-| YouTube → blank URL | via PATCH | `provider_id`, `provider`, `source_kind`, `thumb_url` | viewer *still plays A* from `provider_id`; card keeps A's thumbnail |
+| video A → video B | via PATCH | **`provider_id` too** | **stored URL says B, viewer plays A** ← the defect |
+| video → blank URL | via PATCH | `provider_id`, `provider`, `source_kind`, `thumb_url` | viewer *still plays A* from `provider_id`; card keeps A's thumbnail |
 | Different spelling of the same video | via PATCH | — | no visible change; id identical — should be a **no-op**, but a per-field revision would record a change |
 | PDF Work → video | via PATCH | `source_kind`, `file_path`, provider fields | explicit `source_kind='pdf'` wins; nothing changes |
 | video → PDF | via PATCH | `source_kind`, `file_path`, provider fields | explicit `source_kind='video'` wins; nothing changes |
@@ -210,8 +216,7 @@ Rationale, in order of weight:
 3. **Derived fields must not conflict independently** (§8).
 4. **Identity is the id, not the URL** (§4) — so a spelling change must be a
    no-op, which only a canonicalizing aggregate can decide.
-5. **Creation already has the canonical builder** (`_validate_youtube_url` +
-   `_youtube_video_id` + oEmbed). The synchronized path must converge on it
+5. **Creation already has the canonical builder** (`video_sites.read_video` + oEmbed). The synchronized path must converge on it
    rather than become a second source parser — the mistake `thumb_page`'s
    pre-normalization made and 2J removed.
 
@@ -246,7 +251,7 @@ availability.**
 - **Online, pending:** the embed URL is fully determined by
   `provider_id`, which the client can derive itself, so **the new video can
   play before ACK** — the analogue of `?page=N`. No server state is consulted.
-- **Offline:** the edit saves durably, but a YouTube embed needs the network.
+- **Offline:** the edit saves durably, but a player needs the network.
   The viewer must report the ordinary offline-unavailable state rather than a
   broken frame — and, as with thumbnails, **a pending source must never cause a
   cached card to request bytes it cannot obtain.**
@@ -267,7 +272,7 @@ contract.
 
 ```
 source_kind = 'video'  ->  provider and provider_id both present
-provider = 'youtube'   ->  provider_id extractable and equal to id(source_url) when source_url is present
+provider is known      ->  provider_id extractable and equal to id(source_url) when source_url is present
 source_kind = 'pdf'    ->  identity is file_path; source_url is provenance only
 ```
 
@@ -323,7 +328,7 @@ A Work made by `CREATE_WORK` without a file or a video may also have a
 `source_kind` is a domain, not free text: `pdf` or `video`.
 
 An inferred **PDF** is unaffected: a file makes it a PDF, and its `source_url`
-stays provenance even when YouTube-shaped. Treating that as identity would turn
+stays provenance even when it is the address of a video. Treating that as identity would turn
 a paper into a video because of where it was downloaded from.
 
 The row shape in §6's first transition — kind NULL, no file, a URL — therefore

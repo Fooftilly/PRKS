@@ -5,7 +5,7 @@ import os
 import unittest
 
 from tests.e2e.fixtures import seed_playlists_library
-from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.e2e.harness import AppServer, choose_video, describe_videos, open_app_page, require_chromium
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -41,6 +41,10 @@ class WorkVideoTests(unittest.TestCase):
         context.route(
             "https://www.youtube.com/**", lambda route: route.fulfill(content_type="text/html", body="<p>video</p>")
         )
+        # A person who lets YouTube play has the player at once.
+        page.evaluate("() => localStorage.setItem('prks.ui.allowedPlayers', '[\"youtube\"]')")
+        page.reload()
+        page.locator(".prks-folder-library").wait_for()
         return server, page, context
 
     def _open(self, page, work_id):
@@ -147,3 +151,65 @@ class WorkVideoTests(unittest.TestCase):
         page.evaluate("(id) => { void prksNavigate('#/works/' + id); }", server.ids["playlist_video_one"])
         page.locator(".work-video-pane iframe").wait_for()
         self.assertTrue(page.get_by_role("link", name="Open on YouTube").is_visible())
+
+
+_PICTURE = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+
+
+class VideoSiteTests(unittest.TestCase):
+    """A video of another site (#2366): what it says, and nothing from it before Play."""
+
+    def setUp(self):
+        self.server = AppServer(seed_fn=seed_playlists_library)
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        self.page, self.context, collector = open_app_page(_BROWSER, self.server.origin)
+        self.addCleanup(self.context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        self.asked: list[str] = []
+
+        def answer(route):
+            self.asked.append(route.request.url)
+            route.fulfill(content_type="text/html", body="<p>video</p>")
+
+        for host in ("vimeo.com", "*.vimeo.com", "www.youtube.com"):
+            self.context.route(f"https://{host}/**", answer)
+
+    def _add(self, url, title="Clocks"):
+        describe_videos(self.page, title, "Ada", _PICTURE)
+        self.page.locator("#prks-ribbon-new-file").click()
+        choose_video(self.page, url)
+        self.page.locator("[data-prks-video-details]", has_text=title).wait_for()
+
+    def test_an_unlisted_video_is_added_and_asks_its_site_only_after_play(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        self._add("https://vimeo.com/123456789/0a1b2c3d4e?share=copy")
+        chosen = page.locator("#upload-selected-file")
+        expect(chosen).to_contain_text("Video from Vimeo. It can be played in PRKS.")
+        expect(chosen.locator("img")).to_have_attribute("src", _PICTURE)
+        expect(page.locator("#work-title")).to_have_value("Clocks")
+        page.locator("#save-work-btn").click()
+        play = page.get_by_role("button", name="Play from vimeo.com")
+        play.wait_for()
+        expect(page.get_by_role("link", name="Open on Vimeo")).to_have_attribute(
+            "href", "https://vimeo.com/123456789/0a1b2c3d4e?share=copy")
+        self.assertEqual(self.asked, [])
+        play.focus()
+        page.keyboard.press("Enter")
+        frame = page.locator(".work-video-pane iframe")
+        expect(frame).to_have_attribute("src", "https://player.vimeo.com/video/123456789?h=0a1b2c3d4e&autoplay=1")
+        frame.content_frame.locator("p", has_text="video").wait_for()
+        self.assertTrue(all(url.startswith("https://player.vimeo.com/video/123456789") for url in self.asked), self.asked)
+
+        page.get_by_role("checkbox", name="Always play Vimeo here").check()
+        page.reload()
+        expect(frame).to_have_attribute("src", "https://player.vimeo.com/video/123456789?h=0a1b2c3d4e")
+
+    def test_another_address_of_a_video_in_the_library_is_named(self):
+        from playwright.sync_api import expect
+
+        self._add("https://youtu.be/e2e0000001", title="Another title")
+        expect(self.page.locator("[data-prks-alike] [data-alike-match='same']")).to_have_count(1)
+        self.assertEqual(self.asked, [])

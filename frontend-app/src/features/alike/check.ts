@@ -6,7 +6,7 @@ const PAUSE_MS = 500
 
 /** One title alone names too many works to compare. */
 function askable(probe: AlikeProbe): boolean {
-  return !!(probe.processing_item_id || probe.doi || probe.isbn || (probe.title && (probe.author || probe.year)))
+  return !!(probe.processing_item_id || probe.video_url || probe.doi || probe.isbn || (probe.title && (probe.author || probe.year)))
 }
 
 function online(): boolean {

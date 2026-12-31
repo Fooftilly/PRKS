@@ -64,6 +64,7 @@ FRONTEND_APP_JS = tuple(
         "owner-resource",
         "editor-recovery",
         "route-model",
+        "video-sites",
         "sync-reconcile",
         "note-save",
         "i18n",

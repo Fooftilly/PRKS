@@ -1826,6 +1826,7 @@ def open_app_page(browser, origin: str, service_workers: str = "block", *, insta
     if _env_enabled("PRKS_E2E_REDUCED_MOTION"):
         context_kwargs["reduced_motion"] = "reduce"
     context = browser.new_context(**context_kwargs)
+    describe_videos(context)
     page = context.new_page()
     # Time-sensitive browser tests opt in before application scripts register
     # timers; installing after navigation can invalidate existing timer IDs.
@@ -1913,8 +1914,17 @@ def _read_file(path: str) -> str:
         return ""
 
 
+VIDEO_DETAILS = "**/api/works/video-details"
+
+
+def describe_videos(target, title: str = "", author: str = "", picture: str | None = None) -> None:
+    """Answer what a video site says about any video: no test asks a real site."""
+    answer = {"title": title, "author": author, "seconds": None, "picture_url": "", "picture": picture}
+    target.route(VIDEO_DETAILS, lambda route: route.fulfill(json=answer))
+
+
 def choose_video(page, url: str) -> None:
-    """The first step of New File: a YouTube address. Opens the fields of a video."""
+    """The first step of New File: an address of a video. Opens the fields of a video."""
     page.locator("#work-source-address").fill(url)
     page.locator("[data-look-up-source]").click()
     page.locator("#work-video-url").wait_for(state="visible")
