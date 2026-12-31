@@ -77,6 +77,7 @@ let closed = false
 
 function open(id: string): void {
   if (closed || id === current.value) return
+  wantedRegion = null
   current.value = id
   matrix.value = null
   stood = at.value
@@ -183,7 +184,7 @@ const written = computed(() => pages.some((one) => one.regions.length > 0 || one
 const panel = ref(written.value)
 const panelId = newDomId()
 /** The region that the picture shows as soon as it stands in the pane. */
-let wantedRegion: PictureRegion | null = null
+let wantedRegion: { readonly on: string; readonly region: PictureRegion } | null = null
 
 const marking = useMarking({
   matrix,
@@ -220,16 +221,18 @@ function placed(next: Matrix): void {
   if (opening.value) return
   matrix.value = next
   if (!wantedRegion) return
-  const region = wantedRegion
+  const { on, region } = wantedRegion
   wantedRegion = null
   // The viewer is still at work on the picture that it opened.
-  requestAnimationFrame(() => view.value?.show(boxOf(pointsOf(region))))
+  requestAnimationFrame(() => {
+    if (current.value === on && regions.selected.value === region.id) view.value?.show(boxOf(pointsOf(region)))
+  })
 }
 function showRegion(region: PictureRegion): void {
   panel.value = true
   regions.selected.value = region.id
   if (matrix.value) view.value?.show(boxOf(pointsOf(region)))
-  else wantedRegion = region
+  else wantedRegion = { on: current.value, region }
 }
 function clicked(point: Point): void {
   const region = matrix.value && regionAt(matrix.value, page.value.regions, point)
