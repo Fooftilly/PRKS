@@ -378,7 +378,7 @@ describe('marked regions', () => {
     await flushPromises()
     expect(pane.find('[data-region-comment]').exists()).toBe(false)
     await press(pane, '[data-page="A"]')
-    expect([pane.find('[data-region-comment]').exists(), pane.find('.page-regions [aria-current]').exists()]).toEqual([false, false])
+    expect([pane.find('[data-region-comment]').exists(), pane.get('.page-regions [aria-current]').attributes('data-region')]).toEqual([false, ID('A')])
     await press(pane, '[data-region-edit]')
     expect((pane.get('[data-region-comment]').element as HTMLTextAreaElement).value).toBe('Mine')
   })
