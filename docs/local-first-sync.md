@@ -3394,6 +3394,14 @@ PDFs. One annotation is one revisioned aggregate under scope
 | `SET_PDF_ANNOTATION` | mutate geometry/type/content/page/color |
 | `DELETE_PDF_ANNOTATION` | delete/tombstone; revision history retained |
 
+Each payload names the PDF that the user annotated with `asset_id`, because
+another client can make a different file of the Work its main file before the
+operation arrives. The server writes to that file, or answers
+`ENTITY_NOT_FOUND` when it is gone, and `main_file` in the result says whether
+it is the main file. A client does not lay the intent over another file, and
+patches the cached set only for the main file. An operation without `asset_id`
+means the main file.
+
 **Four ownership layers (do not collapse them):**
 
 1. Canonical metadata — `annotations` table (`pdf_annotations.py`)

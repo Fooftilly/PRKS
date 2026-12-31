@@ -44,7 +44,7 @@ def _set(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env: En
 
 def _delete(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env: Environment) -> Result:
     del received_at, env
-    return operations.apply_delete(scope, op["entity_id"], op["payload"]["annotation_id"], op["base_revision"])
+    return operations.apply_delete(scope, op["entity_id"], op["payload"], op["base_revision"])
 
 
 CREATE_HANDLER = FamilyHandler(_storable(rules.validate_create), _create, refusals=frozenset({

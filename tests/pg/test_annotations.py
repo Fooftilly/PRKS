@@ -232,7 +232,7 @@ class SyncTests(AnnotationTestCase):
         edited, deleted = self.hold_work_then(
             lambda scope: operations.apply_set(scope, work_id, {"annotation_id": "ann-1",
                                                                 "annotation": annotation(color="#0F0F0F")}, 0),
-            lambda scope: operations.apply_delete(scope, work_id, "ann-1", 0))
+            lambda scope: operations.apply_delete(scope, work_id, {"annotation_id": "ann-1"}, 0))
         self.assertEqual((edited[1]["server_revision"], deleted[0], deleted[1]["code"]),
                          (1, 409, "REVISION_CONFLICT"))
         self.assertEqual([item["color"] for item in self.listed(work_id)], ["#0F0F0F"])
@@ -241,7 +241,7 @@ class SyncTests(AnnotationTestCase):
         work_id = self.add_pdf_work()
         self.create(work_id, HIGHLIGHT)
         deleted, edited = self.hold_work_then(
-            lambda scope: operations.apply_delete(scope, work_id, "ann-1", 0),
+            lambda scope: operations.apply_delete(scope, work_id, {"annotation_id": "ann-1"}, 0),
             lambda scope: operations.apply_set(scope, work_id, {"annotation_id": "ann-1",
                                                                 "annotation": annotation(color="#0F0F0F")}, 0))
         self.assertEqual((deleted[1]["server_revision"], edited[0], edited[1]["code"]), (1, 404, "ENTITY_NOT_FOUND"))
