@@ -7,11 +7,19 @@ export interface BookPlace {
   readonly at: number
 }
 
-/** The reading place of a file is one number, for a book as for a PDF: the server keeps the largest section below it. */
-const ROOM = 1_000_000
+/** How much of the book stands before each section, and all of it. A section never has more letters than bytes. */
+export const startsOf = ({ sections, zip }: Pick<Book, 'sections'> & { readonly zip: Pick<Book['zip'], 'sizeOf'> }): number[] => {
+  let sum = 0
+  return [0, ...sections.map(({ name }) => sum += zip.sizeOf(name) + 1)]
+}
 
-export const pageNumberOf = ({ section, at }: BookPlace) => section * ROOM + Math.min(at, ROOM - 1) + 1
-export const placeOfPageNumber = (page: number): BookPlace => ({ section: Math.floor((page - 1) / ROOM), at: (page - 1) % ROOM })
+/** The reading place of a file is one number, for a book as for a PDF: the letters and bytes up to it. */
+export const pageNumberOf = (starts: readonly number[], { section, at }: BookPlace) => Math.min(starts[section]! + at, starts[section + 1]! - 1) + 1
+export function placeOfPageNumber(starts: readonly number[], page: number): BookPlace {
+  const after = starts.findIndex((start) => start >= page)
+  const section = (after < 0 ? starts.length : Math.max(1, after)) - 1
+  return { section, at: page - 1 - starts[section]! }
+}
 
 /** The entry of the contents that the place belongs to: the last one before it. */
 export function chapterAt(book: Pick<Book, 'contents'>, section: Pick<Section, 'number' | 'places'>, at: number): number {

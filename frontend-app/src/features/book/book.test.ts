@@ -6,7 +6,7 @@ import { highlightOf, storedHighlight } from './highlights'
 import { findMarked, findWords, plainLetters } from './marks'
 import { openBook } from './package'
 import BookPanel from './BookPanel.vue'
-import { chapterAt, pageNumberOf, placeOfPageNumber, PrintedPages } from './place'
+import { chapterAt, pageNumberOf, placeOfPageNumber, PrintedPages, startsOf } from './place'
 import { defineComponent, h, shallowRef } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { detailEditOwnerKey } from '../detail-edit-leave'
@@ -203,8 +203,12 @@ describe('search words', () => {
 
 describe('places', () => {
   it('are one number for the server', () => {
-    for (const place of [{ section: 0, at: 0 }, { section: 12, at: 34567 }]) expect(placeOfPageNumber(pageNumberOf(place))).toEqual(place)
-    expect(placeOfPageNumber(pageNumberOf({ section: 3, at: 2_000_000 })).section).toBe(3)
+    const sizes: Record<string, number> = { a: 3_000_000, b: 0, c: 500 }
+    const starts = startsOf({ sections: Object.keys(sizes).map((name) => ({ name, step: 0 })), zip: { sizeOf: (name) => sizes[name]! } })
+    const again = (section: number, at: number) => placeOfPageNumber(starts, pageNumberOf(starts, { section, at }))
+    for (const [section, at] of [[0, 0], [0, 1_200_000], [0, 3_000_000], [1, 0], [2, 0], [2, 499]] as const) expect(again(section, at)).toEqual({ section, at })
+    expect(again(0, 9_000_000)).toEqual({ section: 0, at: 3_000_000 })
+    expect(placeOfPageNumber(starts, 99_000_000).section).toBe(3)
   })
 
   it('name their chapter', async () => {
