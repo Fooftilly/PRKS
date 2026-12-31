@@ -19,6 +19,7 @@ interface NotesPane {
 }
 
 const readingSessions = new WeakSet<NotesSession>()
+const lockedSessions = new WeakSet<NotesSession>()
 
 function showUnsaved(pane: NotesPane, editor: NotesEditor | null): void {
   const wrap = pane.query?.('.work-notes-editor-wrap')
@@ -58,7 +59,8 @@ export function applyNotesRole(ctx: unknown): void {
   const notes = pane.getResource?.('workNotes') as NotesSession | null | undefined
   const editor = notes?.editor
   if (!notes || !editor) return
-  const reading = window.prksLibraryReadOnly?.() === true
+  const reader = window.prksLibraryReadOnly?.() === true
+  const reading = reader || lockedSessions.has(notes)
   if (!reading && !readingSessions.has(notes)) return
   editor.codemirror.setOption('readOnly', reading)
   // Twice draws an open preview again, now without boxes to tick.
@@ -67,5 +69,14 @@ export function applyNotesRole(ctx: unknown): void {
   if (again) editor.togglePreview()
   if (reading) readingSessions.add(notes)
   else readingSessions.delete(notes)
-  showUnsaved(pane, reading && unsavedNotes(notes) ? editor : null)
+  showUnsaved(pane, reader && unsavedNotes(notes) ? editor : null)
+}
+
+/** The text of a record that was deleted can be read and copied. */
+export function lockNotes(ctx: unknown, locked: boolean): void {
+  const notes = (ctx as NotesPane).getResource?.('workNotes') as NotesSession | null | undefined
+  if (!notes || locked === lockedSessions.has(notes)) return
+  if (locked) lockedSessions.add(notes)
+  else lockedSessions.delete(notes)
+  applyNotesRole(ctx)
 }

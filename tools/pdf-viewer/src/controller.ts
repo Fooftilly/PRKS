@@ -1,3 +1,4 @@
+import type { OutlineChapter } from './outline';
 import type { PageSpread } from './page-width';
 import type { PrksPassageMarker, PrksPassageRegion } from './passage-selection';
 import type {
@@ -22,6 +23,7 @@ type ReadyApi = {
     goToPage: PrksPdfViewerHandle['goToPage'];
     getCurrentPage: () => number;
     getPageCount: () => number;
+    getChapters: () => Promise<OutlineChapter[]>;
     setInteractionMode: (mode: InteractionMode) => void;
     activateMarkupTool: (tool: MarkupTool) => void;
     clearActiveTool: () => void;
@@ -421,6 +423,7 @@ export class ViewerController {
             goToPage: (pageNumber, options) => need().goToPage(pageNumber, options),
             getCurrentPage: () => (this.api ? this.api.getCurrentPage() : 1),
             getPageCount: () => (this.api ? this.api.getPageCount() : 0),
+            getChapters: async () => need().getChapters(),
             setInteractionMode: (mode) => need().setInteractionMode(mode),
             activateMarkupTool: (tool) => need().activateMarkupTool(tool),
             clearActiveTool: () => need().clearActiveTool(),

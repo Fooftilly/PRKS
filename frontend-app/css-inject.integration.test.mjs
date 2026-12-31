@@ -49,6 +49,19 @@ async function buildStyledSfc(root, outDir) {
   })
 }
 
+function runBundle(js) {
+  document.adoptedStyleSheets = []
+  document.head.innerHTML = ''
+  document.body.innerHTML = '<div id="app"></div>'
+  new Function(js)()
+  const styled = document.querySelector('[data-marker="styled"]')
+  return {
+    adopted: document.adoptedStyleSheets.length,
+    styleElements: document.querySelectorAll('style').length,
+    color: styled && getComputedStyle(styled).color,
+  }
+}
+
 describe('Vite CSS injection', () => {
   it('inlines an SFC style into prks-vue.js as a constructable stylesheet, twice', async () => {
     const root = mkdtempSync(join(tmpdir(), 'prks-vue-css-'))
@@ -76,10 +89,7 @@ describe('Vite CSS injection', () => {
         expect(files.some((path) => path.endsWith('.css'))).toBe(false)
         const js = readFileSync(join(dir, 'prks-vue.js'), 'utf8')
         expect(js).toContain(STYLE_MARKER)
-        // The CSP refuses inline <style> elements: CSS goes in through CSSOM.
-        const prelude = js.slice(0, js.indexOf(STYLE_MARKER))
-        expect(prelude).toContain('adoptedStyleSheets')
-        expect(prelude).not.toContain('createElement')
+        expect(runBundle(js)).toEqual({ adopted: 1, styleElements: 0, color: 'rgb(18, 52, 86)' })
       }
       const first = readFileSync(join(firstDir, 'prks-vue.js'))
       const second = readFileSync(join(secondDir, 'prks-vue.js'))

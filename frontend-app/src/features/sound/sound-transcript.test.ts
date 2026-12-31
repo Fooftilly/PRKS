@@ -157,6 +157,32 @@ describe('the transcript of a recording', () => {
     expect(texts(await show({ found: ['no such words'] }))).toHaveLength(3)
   })
 
+  it('prefers the transcript with the whole phrase to one with a word of it', async () => {
+    held.set('TR-B', { id: 'TR-B', name: 'talk.en.srt', revision: 1, cues: [{ at_ms: 0, end_ms: null, text: 'Some ships' }] })
+    held.set('TR-C', { id: 'TR-C', name: 'talk.de.srt', revision: 1, cues: [{ at_ms: 0, end_ms: null, text: 'Three tall ships' }] })
+    const page = await show({ found: ['tall ships', 'tall', 'ships'] })
+    expect(texts(page)).toEqual(['Three tall ships'])
+    expect((page.get('.sound-transcript__find input').element as HTMLInputElement).value).toBe('tall ships')
+  })
+
+  it('keeps each file that was not saved until it is sent again or discarded', async () => {
+    const page = await show()
+    const waiting = () => page.findAll('[data-transcript-unsaved] span').map((one) => one.text())
+    refuse = () => { throw new TypeError('Failed to fetch') }
+    await pick(page, 'one.srt', '00:00:01,000 --> 00:00:02,000\nOne')
+    await pick(page, 'two.srt', '00:00:01,000 --> 00:00:02,000\nTwo')
+    const first = requests.find(({ body }) => body.name === 'one.srt')!
+    refuse = null
+    await press(page, 'Delete')
+    await press(page, 'Undo')
+    expect(waiting()).toEqual(['Not saved: one.srt', 'Not saved: two.srt'])
+    await press(page, 'Retry')
+    expect(requests.filter(({ method }) => method === 'PUT').at(-1)).toMatchObject({ id: first.id, body: first.body })
+    expect(waiting()).toEqual(['Not saved: two.srt'])
+    await press(page, 'Discard')
+    expect(waiting()).toEqual([])
+  })
+
   it('offers no change while it shows the words of an older revision', async () => {
     const page = await show()
     let answer: () => void = () => {}

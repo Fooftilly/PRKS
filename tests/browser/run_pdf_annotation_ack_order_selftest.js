@@ -165,6 +165,107 @@ async function main() {
             'an ACK at revision ' + (revision === undefined ? 'undefined' : JSON.stringify(revision)) + ' is not reconciled');
         assert.deepEqual(await held(cache, 'A'), { revision: 1, text: 'held', absent: null }, 'the snapshot is untouched');
     }
+    /* The kept lists of highlights (#2333) follow the changes that this device sent. */
+    {
+        require('../../frontend/js/pdf-annotation-state.js');
+        assert.equal(typeof globalThis.prksHighlightFields, 'function');
+        const mark = (id, x, more) => ({ id, type: 9, pageIndex: 0, color: '#1', contents: '',
+            segmentRects: [{ origin: { x, y: 1 }, size: { width: 5, height: 5 } }], ...more });
+        const row = (id, more) => ({ id, work_id: 'W', text: 'text of ' + id, text_state: 'read', comment: '',
+            meaning: '', color: '#1', page_index: 0, revision: 1, ...more });
+        const list = async cache => {
+            const kept = await cache.getEntity('highlights', 'library');
+            return kept && [kept.value.total, kept.value.highlights.map(each =>
+                [each.id, each.work_id, each.text, each.text_state, each.comment, each.meaning])];
+        };
+        const start = async () => {
+            const world = setup();
+            await world.cache.putEntity(KIND, 'W', Object.assign(snapshot([], {}, 1), {
+                items: [mark('A', 1), mark('B', 1)],
+                annotations: [{ annotation_id: 'A', revision: 1 }, { annotation_id: 'B', revision: 1 }] }));
+            await world.cache.putEntity('highlights', 'library', { total: 9, works: [],
+                highlights: [row('A'), row('B'), row('A', { work_id: 'OTHER' })] });
+            return world;
+        };
+        const set = (annotation, revision) => ({ ...ack(annotation.id, revision, ''), annotation });
+        const others = [['B', 'W', 'text of B', 'read', '', ''], ['A', 'OTHER', 'text of A', 'read', '', '']];
+        {
+            const { cache, offline } = await start();
+            const change = mark('A', 1, { contents: 'mine', custom: { prksMeaning: 'claim' } });
+            assert(await offline.reconcilePdfAnnotation(set(change, 2), createdNow()));
+            assert.deepEqual(await list(cache), [9, [['A', 'W', 'text of A', 'read', 'mine', 'claim'], ...others]]);
+            assert(await offline.reconcilePdfAnnotation(set({ ...change, segmentRects: mark('A', 2).segmentRects }, 3), createdNow()));
+            assert.deepEqual(await list(cache), [9, [['A', 'W', '', 'unread', 'mine', 'claim'], ...others]],
+                'a moved highlight has another text');
+            assert(await offline.reconcilePdfAnnotation(ack('A', 4, null), createdNow()));
+            assert.deepEqual(await list(cache), [8, others]);
+        }
+        {
+            const { cache, offline } = await start();
+            /* Read after the change and before its answer: it has the new place, and the list does not. */
+            const moved = mark('A', 2);
+            await cache.putEntity(KIND, 'W', Object.assign(snapshot([], {}, 2), {
+                items: [moved, mark('B', 1)],
+                annotations: [{ annotation_id: 'A', revision: 2 }, { annotation_id: 'B', revision: 1 }] }));
+            assert(await offline.reconcilePdfAnnotation(set(moved, 2), createdNow()));
+            assert.deepEqual(await list(cache), [9, [['A', 'W', '', 'unread', '', ''], ...others]],
+                'the text of the old place is not kept');
+        }
+        {
+            const { cache, offline } = await start();
+            /* The list is older than the snapshot, which has the place of another device already. */
+            await cache.putEntity('highlights', 'library', { total: 1, works: [], highlights: [row('A', { revision: 0 })] });
+            assert(await offline.reconcilePdfAnnotation(set(mark('A', 1, { contents: 'mine' }), 2), createdNow()));
+            assert.deepEqual(await list(cache), [1, [['A', 'W', '', 'unread', 'mine', '']]]);
+        }
+        {
+            const { cache, offline } = await start();
+            const early = createdNow();
+            await later();
+            await cache.putEntity('highlights', 'library', { total: 1, works: [], highlights: [row('A', { comment: 'newest', revision: 3 })] });
+            assert(await offline.reconcilePdfAnnotation(set(mark('A', 1, { contents: 'older' }), 2), early));
+            assert.deepEqual(await list(cache), [1, [['A', 'W', 'text of A', 'read', 'newest', '']]], 'a newer row stays');
+        }
+        {
+            const { cache, offline } = await start();
+            const early = createdNow();
+            await later();
+            await cache.putEntity('highlights', 'library', { total: 1, works: [], highlights: [row('A', { comment: 'newer' })] });
+            assert(await offline.reconcilePdfAnnotation(set(mark('A', 1, { contents: 'older' }), 2), early));
+            assert.equal(await list(cache), null, 'a list read after the change is read again, not set back');
+        }
+        {
+            const { cache, offline } = await start();
+            const lists = ['folder:F', 'work:W', 'work:OTHER'];
+            for (const id of lists) await cache.putEntity('highlights', id, { total: 0, works: [], highlights: [] });
+            const kept = async () => (await Promise.all(['library', ...lists].map(id => cache.getEntity('highlights', id)))).map(Boolean);
+            assert(await offline.reconcilePdfAnnotation(set(mark('A', 1, { contents: 'mine' }), 2), createdNow()));
+            assert.deepEqual(await kept(), [true, true, true, true], 'a change adds no highlight');
+            const create = { ...createdNow(), operation: 'CREATE_PDF_ANNOTATION' };
+            assert(await offline.reconcilePdfAnnotation(set(mark('NEW', 3), 1), create));
+            assert.deepEqual(await kept(), [false, false, false, true], 'no kept list can be without the new highlight');
+        }
+        for (const name of ['CREATE_PDF_ANNOTATION', 'SET_PDF_ANNOTATION']) {
+            /* The first read of a list begins before the change and ends after its answer. */
+            const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
+            let answer;
+            const offline = createPrksOfflineRuntime({ store: cache, window: null,
+                prksRequest: () => new Promise(resolve => { answer = resolve; }) });
+            const reading = offline.readThroughEntity('highlights', 'library', '/api/highlights', { domain: 'highlights', validate: () => true });
+            while (!answer) await later();
+            assert(await offline.reconcilePdfAnnotation(set(mark('NEW', 3), 1), { ...createdNow(), operation: name }));
+            answer({ ok: true, status: 200, headers: new Headers(), json: async () => ({ total: 0, works: [], highlights: [] }) });
+            await reading;
+            await later();
+            assert.equal(await cache.getEntity('highlights', 'library'), null, 'an answer from before the change is not kept: ' + name);
+        }
+        for (const newer of [snapshot([['A', 3, 'newer']], {}, 5), snapshot([], { A: 3 }, 5)]) {
+            const { cache, offline } = await start();
+            await cache.putEntity(KIND, 'W', newer);
+            assert(await offline.reconcilePdfAnnotation(set(mark('A', 1, { contents: 'older' }), 2), createdNow()));
+            assert.equal(await list(cache), null, 'an answer older than the snapshot is not written into a list');
+        }
+    }
     console.log('All ' + checks + ' PDF annotation ACK ordering checks passed');
 }
 

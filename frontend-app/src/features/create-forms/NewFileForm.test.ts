@@ -5,7 +5,7 @@ import '../../../../frontend/js/research-links.js'
 import CreateFormsHost from './CreateFormsHost.vue'
 import { beginOpening, dialogsClosed, dismissDialogInnerLayer, hideDialogs, resetDialogsForTest, showDialog } from '../../modal/dialogs'
 import { saveNewFile } from './new-file/save'
-import { deleteProcessingItem, getProcessingItem, uploadProcessingItem, type ProcessingItemPdf } from '../../api/processing-items'
+import { dropUntouchedItem, getProcessingItem, uploadProcessingItem, type ProcessingItemPdf } from '../../api/processing-items'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import { PrksApiError } from '../../api/http'
 import { VueQueryPlugin } from '@tanstack/vue-query'
@@ -37,7 +37,7 @@ let unmount: () => void
 beforeEach(() => {
   vi.mocked(uploadProcessingItem).mockReset().mockRejectedValue(new TypeError('offline'))
   vi.mocked(getProcessingItem).mockReset()
-  vi.mocked(deleteProcessingItem).mockReset().mockResolvedValue(processingItemRow())
+  vi.mocked(dropUntouchedItem).mockReset().mockResolvedValue(undefined)
   vi.mocked(findAlikeWorks).mockReset().mockResolvedValue([])
   vi.stubGlobal('fetchPersons', async () => [])
   vi.stubGlobal('fetchFolders', async () => [{ id: 'coast', title: 'Coast' }])
@@ -367,7 +367,7 @@ describe('New File reads the chosen PDF', () => {
     byId('upload-pdf-change-btn').click()
     await flushPromises()
     expect([byId('work-title').value, byId('work-year').value, byId('work-doi').value, people()]).toEqual(['', '2002', '', []])
-    expect(deleteProcessingItem).toHaveBeenCalledExactlyOnceWith('I', 0)
+    expect(dropUntouchedItem).toHaveBeenCalledExactlyOnceWith('I')
   })
 
   it('takes the upload back when the dialog closes without Create, and stops asking', async () => {
@@ -380,7 +380,7 @@ describe('New File reads the chosen PDF', () => {
     dialogsClosed()
     await flushPromises()
     const asked = vi.mocked(getProcessingItem).mock.calls.length
-    expect(deleteProcessingItem).toHaveBeenCalledExactlyOnceWith('I', 0)
+    expect(dropUntouchedItem).toHaveBeenCalledExactlyOnceWith('I')
     await new Promise(resolve => { setTimeout(resolve, 1200) })
     expect(getProcessingItem).toHaveBeenCalledTimes(asked)
   })
@@ -663,6 +663,20 @@ describe('New File on paper', () => {
     expect(lookupMetadata).not.toHaveBeenCalled()
   })
 
+  it('starts the camera again only by its button after "I have it on paper" went off', async () => {
+    vi.mocked(readIsbn).mockReturnValue(new Promise(() => {}))
+    scanButton()!.click()
+    await flushPromises()
+    const onPaper = document.querySelector<HTMLInputElement>('[data-on-paper]')!
+    onPaper.click()
+    await flushPromises()
+    onPaper.click()
+    await flushPromises()
+    expect(openCamera).toHaveBeenCalledOnce()
+    expect(document.querySelector('[data-isbn-scanner]')).toBeNull()
+    expect(scanButton()).not.toBeNull()
+  })
+
   it('takes a typed book when the camera is refused', async () => {
     vi.mocked(openCamera).mockRejectedValue(new ScanError('denied'))
     scanButton()!.click()
@@ -733,16 +747,47 @@ describe('New File sources', () => {
   it('has no second address beside the player of the Internet Archive', async () => {
     const url = 'https://archive.org/details/talks'
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
-      identifier: 'talks', url, medium: 'audio', fields: { title: 'Talks' }, rights: '', lend_only: false, pages: null,
-      picture_url: '', picture: null, pdfs: [], recordings: [],
+      source: 'archive', id: 'talks', url, medium: 'audio', fields: { title: 'Talks' }, rights: '', version: '', saving: 'none', why_not: 'no_pdf', playable: true, pages: null,
+      picture_url: '', picture: null, pdfs: [], parts: [],
     })))
     await enter(url)
     const row = byId('work-pdf-source-url-row')
     expect(row.classList).toContain('hidden')
-    document.querySelector<HTMLInputElement>('[name="new-file-archive-keep"][value="entry"]')!.click()
+    document.querySelector<HTMLInputElement>('[name="new-file-item-keep"][value="entry"]')!.click()
     await nextTick()
     expect(row.classList).not.toContain('hidden')
     expect(byId('work-pdf-source-url').value).toBe(url)
+  })
+
+  it('changes only the title with the recording of an item, and forgets the choice at the next opening', async () => {
+    const url = 'https://archive.org/details/talks'
+    const parts = ['First', 'Second'].map((title) => ({ id: `talks/${title}.mp3`, name: `${title}.mp3`, title, seconds: null }))
+    vi.stubGlobal('prksGenerateEntityId', () => 'P-NEW')
+    vi.stubGlobal('fetchPersons', async () => [{ id: 'P-1', first_name: 'Edda', last_name: 'Berg' }])
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
+      source: 'archive', id: 'talks', url, medium: 'audio', fields: { title: 'Talks', author_text: 'Ana Marín' }, rights: '', version: '', saving: 'none', why_not: 'no_pdf', playable: true,
+      pages: null, picture_url: '', picture: null, pdfs: [], parts,
+    })))
+    open()
+    await flushPromises()
+    await enter(url)
+    const people = () => [...document.querySelectorAll('#upload-roles-list .prks-upload-person-row__profile')].map((one) => one.textContent?.trim())
+    byId('upload-person-search').value = 'Edda'
+    byId('upload-person-search').dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    document.querySelector('#person-results .result-item--person-pick')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    await nextTick()
+    byId<HTMLSelectElement>('new-file-item-part').value = parts[1]!.id
+    byId('new-file-item-part').dispatchEvent(new Event('change', { bubbles: true }))
+    await flushPromises()
+    expect(byId('work-title').value).toBe('Second')
+    expect(people()).toEqual(['Ana Marín', 'Edda Berg'])
+
+    vi.stubGlobal('fetch', async () => new Response('{}', { status: 502 }))
+    open()
+    await flushPromises()
+    await enter(url)
+    expect(byId('work-pdf-source-url-row').classList).not.toContain('hidden')
   })
 
   it('takes away what the source filled in, and keeps what somebody typed', async () => {

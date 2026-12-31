@@ -216,7 +216,8 @@ its own tests, and names it in this table.
 
 - A request to a fixed provider MUST use `backend/runtime/outbound.py`
   `fetch` with its own `outbound.Service` (hosts, total deadline, body
-  bound, slots).
+  bound, slots). An outside source MUST be an adapter (`docs/sources.md`) with
+  an `outbound.Limit`, which holds for the whole server.
 - A server-side request to a user-supplied URL MUST use HTTPS, MUST resolve
   the host once, MUST connect only to public unicast addresses, MUST pin the
   checked address for the connection, and MUST NOT follow a redirect without

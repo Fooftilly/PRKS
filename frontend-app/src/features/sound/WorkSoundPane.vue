@@ -7,7 +7,7 @@ import { formatters, t } from '../../i18n'
 import { joinFacts } from '../../i18n/bidi'
 import { formatByteSize } from '../create-forms/new-file/byte-size'
 import { readOnly } from '../library-role/role'
-import { sayTimeTooLate, shownVideo, type TimePlace } from '../places/open'
+import { hasTime, sayTimeTooLate, shownVideo, type TimePlace } from '../places/open'
 import { clock, type SourcePlace } from '../places/place'
 import { formatName } from './formats'
 import { measure, measuring, readUnasked } from './measure'
@@ -74,14 +74,14 @@ function go(to: number): void {
 let asked: TimePlace | null = null
 function show(place: TimePlace): void {
   asked = place
-  playFrom(length.value && place.from >= length.value ? 0 : place.from)
+  playFrom(length.value && !hasTime(length.value, place) ? 0 : place.from)
   checkAsked()
 }
 function checkAsked(): void {
   if (!asked || !length.value) return
   const place = asked
   asked = null
-  if (place.from < length.value) return
+  if (hasTime(length.value, place)) return
   seek(0)
   sayTimeTooLate(place, length.value)
 }
@@ -106,7 +106,7 @@ function insertTime(): void {
 }
 
 onMounted(() => {
-  shownVideo(pane.value!, { time: () => time.value, show })
+  shownVideo(pane.value!, { time: () => time.value, show, silentSite: () => '' })
   if (props.place?.kind === 'time') show(props.place)
 })
 onBeforeUnmount(() => end.abort())

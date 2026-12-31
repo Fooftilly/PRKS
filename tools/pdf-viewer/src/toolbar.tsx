@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react';
 import { useStage, useStageState } from '@embedpdf/react/stage';
 import { useInteraction, useInteractionState } from '@embedpdf/react/interaction';
@@ -13,7 +13,9 @@ import { pageLabel, resolvePageQuery } from './page-labels';
 import { usePageLabels } from './page-labels-context';
 import type { PageSpread } from './page-width';
 import { useReaderFit } from './reader-fit';
+import type { DocumentMapState } from './document-map-view';
 import { useReadingPlaces } from './reading-places';
+import { SentenceModeContext } from './sentence-mode';
 
 const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
 
@@ -474,6 +476,7 @@ export function Toolbar({
     pageColor,
     meanings,
     shownColor,
+    map,
     outlineOpen,
     outlinePanelId,
     outlineButtonRef,
@@ -493,6 +496,7 @@ export function Toolbar({
     pageColor?: PageColorChoice;
     meanings: HighlightMeanings;
     shownColor: PageColor;
+    map: DocumentMapState;
     outlineOpen: boolean;
     outlinePanelId: string;
     outlineButtonRef: RefObject<HTMLButtonElement | null>;
@@ -500,6 +504,7 @@ export function Toolbar({
 }) {
     const stage = useStage();
     const places = useReadingPlaces();
+    const sentences = useContext(SentenceModeContext);
     const fit = useReaderFit();
     const { zoomLevel, currentPageIndex, pageCount } = useStageState((state) => ({
         zoomLevel: state.zoomLevel,
@@ -835,22 +840,33 @@ export function Toolbar({
                             </>
                         ) : null}
                     </div>
-                    <div className="prks-pdf-toolbar__cluster prks-pdf-toolbar__more" ref={moreWrap}>
-                        <button
-                            type="button"
-                            title="More tools"
-                            aria-label="More tools"
-                            aria-haspopup="menu"
-                            aria-expanded={moreOpen}
-                            onClick={() => {
-                                setZoomOpen(false);
-                                setMoreOpen((open) => !open);
-                            }}
-                        >
-                            ⋯
-                        </button>
-                        {moreOpen ? (
-                            <div ref={keepInReader} className="prks-pdf-toolbar__menu prks-pdf-toolbar__menu--end" role="menu">
+                </>
+            ) : onDownloadRequest ? (
+                <>
+                    <span className="prks-pdf-toolbar__sep" />
+                    <div className="prks-pdf-toolbar__group">
+                        <DownloadTool labels={labels} onDownload={onDownloadRequest} />
+                    </div>
+                </>
+            ) : null}
+            <div className="prks-pdf-toolbar__cluster prks-pdf-toolbar__more" ref={moreWrap}>
+                <button
+                    type="button"
+                    title="More tools"
+                    aria-label="More tools"
+                    aria-haspopup="menu"
+                    aria-expanded={moreOpen}
+                    onClick={() => {
+                        setZoomOpen(false);
+                        setMoreOpen((open) => !open);
+                    }}
+                >
+                    ⋯
+                </button>
+                {moreOpen ? (
+                    <div ref={keepInReader} className="prks-pdf-toolbar__menu prks-pdf-toolbar__menu--end" role="menu">
+                        {work ? (
+                            <>
                                 <div className="prks-pdf-toolbar__compact" role="none">
                                     <button
                                         type="button"
@@ -885,38 +901,59 @@ export function Toolbar({
                                     />
                                     <span className="prks-pdf-toolbar__menu-sep" />
                                 </div>
-                                <MarkupTools
-                                    named
-                                    labels={labels}
-                                    meanings={meanings}
-                                    toolId={markupId}
-                                    onHighlight={markup.onHighlight}
-                                    onUnderline={markup.onUnderline}
-                                />
-                                <HistoryTools named labels={labels} onUndo={markup.onUndo} onRedo={markup.onRedo} />
-                                {onDownloadRequest ? (
-                                    <DownloadTool
+                                <div className="prks-pdf-toolbar__narrow" role="none">
+                                    <MarkupTools
                                         named
                                         labels={labels}
-                                        onDownload={() => {
-                                            const opener = moreWrap.current?.querySelector('button');
-                                            closeMenus();
-                                            if (opener) onDownloadRequest(opener);
-                                        }}
+                                        meanings={meanings}
+                                        toolId={markupId}
+                                        onHighlight={markup.onHighlight}
+                                        onUnderline={markup.onUnderline}
                                     />
-                                ) : null}
-                            </div>
+                                    <HistoryTools named labels={labels} onUndo={markup.onUndo} onRedo={markup.onRedo} />
+                                    {onDownloadRequest ? (
+                                        <DownloadTool
+                                            named
+                                            labels={labels}
+                                            onDownload={() => {
+                                                const opener = moreWrap.current?.querySelector('button');
+                                                closeMenus();
+                                                if (opener) onDownloadRequest(opener);
+                                            }}
+                                        />
+                                    ) : null}
+                                    <span className="prks-pdf-toolbar__menu-sep" />
+                                </div>
+                            </>
+                        ) : null}
+                        <button
+                            type="button"
+                            data-prks-role="pdf-select-sentences"
+                            onClick={() => {
+                                closeMenus();
+                                sentences.start();
+                            }}
+                        >
+                            <Icon d={ICONS.sentence} />
+                            {labels.sentence.select}
+                        </button>
+                        {map.offered ? (
+                            <button
+                                type="button"
+                                data-prks-role="pdf-map-toggle"
+                                aria-pressed={map.shown}
+                                onClick={() => {
+                                    closeMenus();
+                                    map.toggle();
+                                }}
+                            >
+                                <Icon d={ICONS.map} />
+                                {labels.map.show}
+                            </button>
                         ) : null}
                     </div>
-                </>
-            ) : onDownloadRequest ? (
-                <>
-                    <span className="prks-pdf-toolbar__sep" />
-                    <div className="prks-pdf-toolbar__group">
-                        <DownloadTool labels={labels} onDownload={onDownloadRequest} />
-                    </div>
-                </>
-            ) : null}
+                ) : null}
+            </div>
             {onAnnotationDrawerToggle ? (
                 <div className="prks-pdf-toolbar__group prks-pdf-toolbar__end">
                     <AnnotationDrawerButton controller={controller} onToggle={onAnnotationDrawerToggle} />

@@ -284,3 +284,31 @@ CREATE TABLE derived.asset_text (
 );
 CREATE INDEX asset_text_library ON derived.asset_text (library_id, asset_id);
 CREATE INDEX asset_text_doc ON derived.asset_text USING gin (doc);
+
+-- The words of an annotation (its comment and its marked text) and of a
+-- Passage (its title and its quote) as Search compares them:
+-- search_norm(search_words(source text)). `source` is the hash of that text. A
+-- reader takes `words` only when `source` fits the stored text, and folds the
+-- text itself where it does not (backend/domain/annotations/search_words.py),
+-- so a missing or old row costs time and never a result.
+CREATE TABLE derived.annotation_search (
+  library_id    text  NOT NULL,
+  asset_id      text  NOT NULL,
+  annotation_id text  NOT NULL,
+  source        bytea NOT NULL,
+  words         text  NOT NULL,
+  PRIMARY KEY (asset_id, annotation_id),
+  CONSTRAINT annotation_search_annotation_fkey FOREIGN KEY (library_id, asset_id, annotation_id)
+    REFERENCES prks.annotations (library_id, asset_id, id) ON DELETE CASCADE
+);
+CREATE INDEX annotation_search_annotation ON derived.annotation_search (library_id, asset_id, annotation_id);
+
+CREATE TABLE derived.passage_search (
+  library_id text  NOT NULL,
+  passage_id text  PRIMARY KEY,
+  source     bytea NOT NULL,
+  words      text  NOT NULL,
+  CONSTRAINT passage_search_passage_fkey FOREIGN KEY (library_id, passage_id)
+    REFERENCES prks.passages (library_id, id) ON DELETE CASCADE
+);
+CREATE INDEX passage_search_passage ON derived.passage_search (library_id, passage_id);

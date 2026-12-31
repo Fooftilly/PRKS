@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ModalHost from '../../modal/ModalHost.vue'
 import { browserConceptIntents, changedAliasesNotice, changedElsewhereNotice, changedNameNotice } from './intents'
+import type { AskTextOptions } from '../research-text/text-edit'
 import type { ConceptAliasesEdit, ConceptDefinitionEdit, ConceptDetail } from './types'
 
 const hosts: Array<{ unmount: () => void }> = []
@@ -210,7 +211,7 @@ describe('browserConceptIntents', () => {
     })
     delete window.updateConcept
     const intents = browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 4)
-    await intents.editDefinition(concept({ description: 'old' }))
+    await intents.editDefinition(concept({ description: 'old' }), async () => 'Updated definition')
     expect(navigate).not.toHaveBeenCalled()
     expect(alerts).toHaveLength(1)
     expect(alerts[0]?.title).toBe('Could not save the definition')
@@ -308,7 +309,10 @@ describe('browserConceptIntents', () => {
     type Kind = 'rename' | 'editDefinition' | 'editAliases' | 'addParent' | 'remove' | 'create'
     const run = (owner: object, kind: Kind) => {
       const intents = browserConceptIntents(owner, 10)
-      return kind === 'create' ? intents.create() : intents[kind](concept())
+      if (kind === 'create') return intents.create()
+      return kind === 'editDefinition'
+        ? intents.editDefinition(concept(), (opts) => window.prksPromptTextDialog!({ title: '', ...opts }))
+        : intents[kind](concept())
     }
     /* Each dialog stays open until the test closes it; reads wait too. */
     function harness() {
@@ -407,17 +411,16 @@ describe('browserConceptIntents', () => {
       return { tabId, isCurrent: () => live.has(tabId) }
     }
 
-    type Delayed = 'rename' | 'editDefinition' | 'editAliases'
-    const reads: Record<Delayed, 'prksBeginConceptAliasesEdit' | 'prksBeginConceptDefinitionEdit'> = {
+    type Delayed = 'rename' | 'editAliases'
+    const reads: Record<Delayed, 'prksBeginConceptAliasesEdit'> = {
       rename: 'prksBeginConceptAliasesEdit',
-      editDefinition: 'prksBeginConceptDefinitionEdit',
       editAliases: 'prksBeginConceptAliasesEdit',
     }
     const answers = {
-      prompt: (kind: Delayed) => (kind === 'editDefinition' ? editSession('', 0) : aliasSession('One', [], 0)),
+      prompt: () => aliasSession('One', [], 0),
       alert: () => null,
     }
-    for (const kind of ['rename', 'editDefinition', 'editAliases'] as Delayed[]) {
+    for (const kind of ['rename', 'editAliases'] as Delayed[]) {
       for (const outcome of ['prompt', 'alert'] as const) {
         it(`${kind} in pane A whose read ends in a ${outcome} keeps pane B's draft`, async () => {
           installHost()
@@ -428,7 +431,7 @@ describe('browserConceptIntents', () => {
           const delayed = browserConceptIntents(paneA, 1)[kind](concept({ id: 'A' }))
           const other = otherPrompt()
           await type('P2')
-          answer(answers[outcome](kind))
+          answer(answers[outcome]())
           await flush()
           await nextTick()
           /* Pane B's prompt is still the one shown, with its draft. */
@@ -456,14 +459,12 @@ describe('browserConceptIntents', () => {
     }> = {
       rename: { write: 'updateConcept', title: 'Rename Concept', failure: 'Could not rename',
         session: () => aliasSession('One', [], 0) },
-      editDefinition: { write: 'updateConcept', title: 'Definition', failure: 'Could not save the definition',
-        session: () => editSession('', 0) },
       editAliases: { write: 'putConceptAliases', title: 'Search keys / aliases',
         failure: 'Could not save these aliases', session: () => aliasSession('One', [], 0) },
     }
     const field = () =>
       (document.querySelector('#prks-modal-confirm input, #prks-modal-confirm textarea') as HTMLInputElement).value
-    for (const kind of ['rename', 'editDefinition', 'editAliases'] as Delayed[]) {
+    for (const kind of ['rename', 'editAliases'] as Delayed[]) {
       for (const failure of ['fails', 'changed elsewhere'] as const) {
         it(`${kind} in pane A whose submitted write ${failure} while pane B's prompt is open keeps both`, async () => {
           installHost()
@@ -524,7 +525,7 @@ describe('browserConceptIntents', () => {
 
     /* Pane A's outcome waits behind B's dialog, and A's route goes away
      * meanwhile: when B closes, nothing opens for A, and A's hold is released. */
-    for (const kind of ['rename', 'editDefinition', 'editAliases'] as Delayed[]) {
+    for (const kind of ['rename', 'editAliases'] as Delayed[]) {
       for (const failure of ['fails', 'changed elsewhere'] as const) {
         it(`${kind} in pane A whose write ${failure} opens nothing once A is no longer current`, async () => {
           installHost()
@@ -785,7 +786,7 @@ describe('browserConceptIntents', () => {
       const session = editSession('Stored elsewhere', 4)
       window.prksBeginConceptDefinitionEdit = vi.fn(async () => session)
       const prompts: Array<{ defaultValue?: string }> = []
-      window.prksPromptTextDialog = vi.fn(async (opts) => {
+      const ask = vi.fn(async (opts: AskTextOptions) => {
         prompts.push(opts)
         return 'Mine'
       })
@@ -795,7 +796,7 @@ describe('browserConceptIntents', () => {
       window.updateConcept = update
       const intents = browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 6)
       // The page still paints an older definition; the editor does not open on it.
-      await intents.editDefinition(concept({ description: 'Painted before' }))
+      await intents.editDefinition(concept({ description: 'Painted before' }), ask)
       expect(prompts).toHaveLength(1)
       expect(prompts[0]?.defaultValue).toBe('Stored elsewhere')
       expect(update).toHaveBeenCalledWith('C1', { description: 'Mine' }, { definitionEdit: session })
@@ -810,7 +811,7 @@ describe('browserConceptIntents', () => {
         .mockResolvedValueOnce(first)
         .mockResolvedValueOnce(fresh)
       const prompts: Array<{ defaultValue?: string; message?: string }> = []
-      window.prksPromptTextDialog = vi.fn(async (opts) => {
+      const ask = vi.fn(async (opts: AskTextOptions) => {
         prompts.push(opts)
         return prompts.length === 1 ? 'Def B' : 'Def B, after reading A'
       })
@@ -822,7 +823,7 @@ describe('browserConceptIntents', () => {
         .mockResolvedValueOnce({ id: 'C1' })
       window.updateConcept = update
       const intents = browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 7)
-      await intents.editDefinition(concept({ description: 'Original' }))
+      await intents.editDefinition(concept({ description: 'Original' }), ask)
 
       expect(prompts).toHaveLength(2)
       expect(prompts[1]?.defaultValue).toBe('Def B')
@@ -844,7 +845,7 @@ describe('browserConceptIntents', () => {
         .mockResolvedValueOnce(editSession('Original', 2))
         .mockResolvedValueOnce(editSession('Def A', 3))
       let calls = 0
-      window.prksPromptTextDialog = vi.fn(async () => (++calls === 1 ? 'Def B' : null))
+      const ask = vi.fn(async () => (++calls === 1 ? 'Def B' : null))
       window.prksTabContextOwnsEntityRoute = () => true
       window.prksNavigate = vi.fn()
       const update = vi.fn().mockRejectedValueOnce(changedElsewhereError())
@@ -854,7 +855,7 @@ describe('browserConceptIntents', () => {
         alerts.push(opts)
       })
       const intents = browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 8)
-      await intents.editDefinition(concept({ description: 'Original' }))
+      await intents.editDefinition(concept({ description: 'Original' }), ask)
       expect(update).toHaveBeenCalledTimes(1)
       expect(alerts).toHaveLength(0)
       expect(window.prksNavigate).toHaveBeenCalledTimes(1)
@@ -863,14 +864,13 @@ describe('browserConceptIntents', () => {
     it('does not open an editor whose base cannot be known', async () => {
       window.prksBeginConceptDefinitionEdit = vi.fn(async () => null)
       const prompt = vi.fn()
-      window.prksPromptTextDialog = prompt
       window.prksTabContextOwnsEntityRoute = () => true
       const alerts: Array<{ title: string; message: string }> = []
       window.prksAlertDialog = vi.fn(async (opts) => {
         alerts.push(opts)
       })
       const intents = browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 9)
-      await intents.editDefinition(concept())
+      await intents.editDefinition(concept(), prompt)
       expect(prompt).not.toHaveBeenCalled()
       expect(alerts[0]?.title).toBe('Could not edit the definition')
       expect(alerts[0]?.message).toContain('cannot be edited offline yet')

@@ -249,9 +249,9 @@ def _paper_copy(work: dict) -> str:
 
 
 def _natural_name(name: str) -> str:
-    """``Family, Given`` as it reads in a sentence."""
-    family, comma, given = name.partition(",")
-    return f"{given.strip()} {family.strip()}" if comma else name
+    """``Family, Given`` or ``Family, Suffix, Given`` as it reads in a sentence."""
+    parts = [part.strip() for part in name.split(",")]
+    return " ".join(filter(None, (parts[-1], *parts[:-1]))) if len(parts) in (2, 3) else name
 
 
 def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],

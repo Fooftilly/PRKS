@@ -139,6 +139,18 @@ class ImportRouteTests(ImportRequests):
         entry = self.preview("@book{k, title={Linked}, author={Cruz, Ana}, year={1974}}")["entries"][0]
         self.assertEqual(entry["probable"], {"work_id": work, "title": "Linked"})
 
+    def test_an_exported_interview_is_a_probable_match_of_itself(self) -> None:
+        work = self.create_work("The port", year="2024", doc_type="interview")["id"]
+        def link(first: str, role: str) -> None:
+            person = self.ok(self.send("POST", "/api/persons", {"first_name": first, "last_name": "Horvat " + first}))["id"]
+            self.ok(self.send("POST", "/api/roles", {"person_id": person, "work_id": work, "role_type": role}))
+        link("Marija", "Interviewee")
+        link("Jana", "Interviewer")
+        entry = self.preview(self.send("GET", f"/api/bibtex/{work}").raw.decode())["entries"][0]
+        self.assertEqual(entry["probable"], {"work_id": work, "title": "The port"})
+        link("Ana", "Author")
+        self.assertIsNone(self.preview("@misc{k, title={The port}, author={Marija, X.}, year={2024}}")["entries"][0]["probable"])
+
     def test_a_linked_co_author_is_no_first_author(self) -> None:
         work = self.create_work("Partly linked", year="1974", author_text="New, Author; Zec, Ana")["id"]
         person = self.ok(self.send("POST", "/api/persons", {"first_name": "Ana", "last_name": "Zec"}))["id"]

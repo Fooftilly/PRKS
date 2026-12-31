@@ -41,6 +41,7 @@ both. Order and verdict are part of the value, not decoration, so the whole
 list is one judgement.
 """
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from backend.domain.research import rules as research_rules
@@ -125,20 +126,28 @@ def _check_sources_shape(sources):
         raise ValueError("INVALID_ENVELOPE")
     seen = set()
     for raw in sources:
-        if not isinstance(raw, dict) or set(raw) != {"work_id", "pages"}:
+        if not isinstance(raw, dict) or set(raw) - {"passage_id"} != {"work_id", "pages"}:
             raise ValueError("INVALID_ENVELOPE")
-        wid, pages = raw["work_id"], raw["pages"]
-        if not isinstance(wid, str) or not wid.strip() or wid != wid.strip():
+        identity = source_identity(raw)
+        if identity in seen:
             raise ValueError("INVALID_ENVELOPE")
-        if wid in seen:
-            raise ValueError("INVALID_ENVELOPE")
-        seen.add(wid)
-        if not isinstance(pages, str):
-            raise ValueError("INVALID_ENVELOPE")
-        try:
-            research_rules.canonical_pages(pages)
-        except ResearchError:
-            raise ValueError("INVALID_ENVELOPE") from None
+        seen.add(identity)
+
+
+def source_identity(raw: Mapping[Any, Any], *version: Any) -> tuple[Any, ...]:
+    """What a citation list may name once: the Passage, or else the Work, the Version and the pages."""
+    wid, pages = raw["work_id"], raw["pages"]
+    if not isinstance(wid, str) or not wid.strip() or wid != wid.strip() or not isinstance(pages, str):
+        raise ValueError("INVALID_ENVELOPE")
+    try:
+        pages = research_rules.canonical_pages(pages)
+    except ResearchError:
+        raise ValueError("INVALID_ENVELOPE") from None
+    if "passage_id" not in raw:
+        return (wid, *version, pages)
+    if not is_distributed(raw["passage_id"], "PS"):
+        raise ValueError("INVALID_ENVELOPE")
+    return (raw["passage_id"],)
 
 
 def _check_targets_shape(targets):

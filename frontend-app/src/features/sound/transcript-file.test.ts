@@ -37,6 +37,15 @@ describe('a transcript file', () => {
     ])
   })
 
+  it('keeps the paragraphs without a time beside the subtitles of a text file', async () => {
+    const said = 'Recorded in June.\n\n1\n00:00:05,000 --> 00:00:06,000\nLater\n\nA pause.\n\n2\n00:00:01,000 --> 00:00:02,000\nFirst\n'
+    expect((await read('talk.txt', said) as { at_ms: number | null; text: string }[]).map(({ at_ms, text }) => [at_ms, text])).toEqual([
+      [null, 'Recorded in June.'], [1000, 'First'], [5000, 'Later'], [null, 'A pause.'],
+    ])
+    expect(await read('talk.srt', said)).toHaveLength(2)
+    expect(await read('talk.txt', 'WEBVTT\n\nNOTE by hand\n\n00:01.000 --> 00:02.000\nHi')).toEqual([{ at_ms: 1000, end_ms: 2000, text: 'Hi' }])
+  })
+
   it('reads UTF-16, and tells other letters instead of guessing them', async () => {
     const wide = new Uint8Array([0xff, 0xfe, ...[...'Žena'].flatMap((letter) => [letter.charCodeAt(0) & 255, letter.charCodeAt(0) >> 8])])
     expect(await read('a.txt', wide)).toEqual([{ at_ms: null, end_ms: null, text: 'Žena' }])

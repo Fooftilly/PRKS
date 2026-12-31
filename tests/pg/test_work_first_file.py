@@ -114,8 +114,8 @@ class AddPdfTests(FirstFileTestCase):
         real = commands.refuse_file
         calls: list[None] = []
 
-        def another_session(row: Any) -> Optional[str]:
-            found = real(row)
+        def another_session(row: Any, *saved_from: Any) -> Optional[str]:
+            found = real(row, *saved_from)
             if not calls:
                 calls.append(None)
                 self.ok(self.add(work_id, first))

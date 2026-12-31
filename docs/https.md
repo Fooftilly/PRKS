@@ -304,7 +304,7 @@ setting, a policy or a private mode, gets the behaviour in the last column.
 
 | Feature | What PRKS uses it for | Without it |
 | --- | --- | --- |
-| Secure context (HTTPS, or `localhost`) | Service worker, passkeys and `Secure` cookies | Password sign-in is refused beyond loopback ("HTTPS is required beyond loopback" in `docs/login-security.md`), so only a loopback testing instance works |
+| Secure context (HTTPS, or `localhost`) | Service worker, passkeys and `Secure` cookies | Password sign-in is refused beyond loopback ("HTTPS is required beyond loopback" in `docs/login-security.md`), so only a page on loopback works without HTTPS. A lasting **Address not secure** notice shows in the top bar when the browser does not trust the address, for example a name from `PRKS_TRUSTED_HOSTS` that points to this computer over plain HTTP. The browser then has no service worker, no passkeys and no Web Crypto: the Library can be read, but changes fail. On the computer that runs PRKS, open `http://localhost` with the same port. On other devices, open the HTTPS address |
 | `Strict-Transport-Security` | The browser refuses plain HTTP to the PRKS host for a year ([Host name and HSTS](#host-name-and-hsts)) | The first visit by plain HTTP can be intercepted. Use an `https://` address |
 | `Content-Security-Policy` with `frame-ancestors` and `sandbox` | Blocks injected scripts, framing and active content in served files | PRKS works, without this protection. `X-Frame-Options: DENY` still blocks framing |
 | `SameSite=Strict` cookies | No session cookie on a request from another site | PRKS still refuses every change whose `Origin` or `Sec-Fetch-Site` is not PRKS's own |
@@ -319,14 +319,16 @@ setting, a policy or a private mode, gets the behaviour in the last column.
 | Service worker | Opening PRKS, its PDFs and figures while the server is unreachable | A lasting **Opens online only** notice shows in the top bar. PRKS cannot open while the server is unreachable, and figures are not kept for offline use. A PDF that an open page saves itself (an annotation save or a replaced file) still goes to the page's PDF cache, and offline annotation of that PDF uses it (`docs/local-first-sync.md`). Nothing else depends on the service worker
 | IndexedDB | Changes kept on this device before they reach the server, the offline cache, editor recovery drafts, named workspaces | A lasting **Edits cannot be saved** notice shows in the top bar. The Library can be read, but every edit that PRKS keeps on this device first (`docs/local-first-sync.md`) fails. Named workspaces cannot be listed, opened or saved; they are still in the browser and show again when it allows IndexedDB. The current layout still saves itself, in `localStorage`, unless the browser denies that too; then the layout and display preferences return to their defaults on each load, and reading still works |
 
-PRKS checks the last two when the page loads. A browser that has the
-service worker API but denies access to it, refuses the registration, or fails
-the first install, counts as without it. A failed update keeps the active worker, so it shows no
-notice. A browser whose IndexedDB refuses to open a database, or denies access
-to it, counts as without IndexedDB. The notices stay
-until the page loads again; they never block reading. A narrow window shows
-only the icon of each notice. A tap, a click or the keyboard on the notices
-opens their full sentences, and Settings → Diagnostics shows the same sentences.
-The offline cache is one IndexedDB database. When only that database fails to
-open, IndexedDB still works: no notice shows, changes still wait on the device,
-and Diagnostics says only that the offline cache is unavailable.
+PRKS checks the secure context, the service worker and IndexedDB when the page
+loads. A page that is not secure shows only **Address not secure** for the
+first two. A browser that has the service worker API but denies access to it,
+refuses the registration, or fails the first install, counts as without it. A
+failed update keeps the active worker, so it shows no notice. A browser whose
+IndexedDB refuses to open a database, or denies access to it, counts as
+without IndexedDB. The notices stay until the page loads again; they never
+block reading. A narrow window shows only the icon of each notice. A tap, a
+click or the keyboard on the notices opens their full sentences, and Settings
+→ Diagnostics shows the same sentences. The offline cache is one IndexedDB
+database. When only that database fails to open, IndexedDB still works: no
+notice shows, changes still wait on the device, and Diagnostics says only that
+the offline cache is unavailable.

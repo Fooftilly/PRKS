@@ -145,7 +145,7 @@ class PortraitTests(ServerApiTestCase):
                 mock.patch("backend.domain.people.person_commands.cache_portrait", side_effect=refused):
             served = self.image(person_id)
         self.assertEqual((served.status, served.raw), (200, self.portrait.body))
-        fetch.assert_called_once_with("https://example.invalid/f.jpg")
+        fetch.assert_called_once_with("https://example.invalid/f.jpg", limit=None)
         self.assertIsNone(self.catalogued(person_id)["portrait_locator"])
 
     def test_a_url_cleared_before_the_cache_read_is_not_fetched(self) -> None:

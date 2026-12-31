@@ -12,7 +12,7 @@ import { t, type LiveText } from '../../i18n'
 import { nameMatches } from '../name-filter'
 import { clock } from '../places/place'
 import { useDetailEditLeave } from '../detail-edit-leave'
-import { matchParts } from '../search/result-matches'
+import { matchParts } from '../search/found-text'
 import { takeState } from './recordings'
 import { cueAt, languageOf, readTranscriptFile, type TranscriptProblem } from './transcript-file'
 
@@ -55,10 +55,17 @@ const busy = ref(false)
 const problem = ref<LiveText | null>(null)
 const notRead = ref<LiveText | null>(null)
 const deleted = ref<Transcript | null>(null)
-/** The file that the server did not confirm. It may have it: only the same request is safe to send again. */
-const unsaved = shallowRef<{ id: string; name: string; cues: readonly TranscriptCue[]; revision: number | null } | null>(null)
+interface Upload {
+  readonly id: string
+  readonly name: string
+  readonly cues: readonly TranscriptCue[]
+  readonly revision: number | null
+  readonly failed?: true
+}
+/** The files that the server did not confirm. It may have them: only the same request is safe to send again. */
+const unsaved = shallowRef<readonly Upload[]>([])
 
-const leave = useDetailEditLeave(null, () => !!unsaved.value, () => t('sound.transcript.discard'))
+const leave = useDetailEditLeave(null, () => unsaved.value.length > 0, () => t('sound.transcript.discard'))
 watch(unsaved, leave.sync)
 
 // -- reading ----------------------------------------------------------------------------
@@ -70,22 +77,22 @@ async function open(): Promise<void> {
   const wants = shown.value
   if (!wants || isRead(wants)) return
   const { signal } = reading = new AbortController()
-  const wordsIn = (one: Transcript) => wanted?.find((words) => one.cues.some((cue) => nameMatches(cue.text, words)))
+  /** Which text of the search it holds: the first ones say more. */
+  const rank = (one: Transcript) => {
+    const at = (wanted ?? []).findIndex((words) => one.cues.some((cue) => nameMatches(cue.text, words)))
+    return at < 0 ? Infinity : at
+  }
   try {
     let answer = await readTranscript(props.assetId, wants.id, signal)
-    let words = wordsIn(answer)
+    let best = rank(answer)
     // The search does not tell which transcript has its words.
-    const others = wanted && words === undefined ? names.value.filter(({ id }) => id !== wants.id) : []
-    for (const { id } of others) {
+    for (const { id } of wanted ? names.value.filter((one) => one.id !== wants.id) : []) {
+      if (!best || signal.aborted) break
       const other = await readTranscript(props.assetId, id, signal).catch(() => null)
-      if (signal.aborted) return
-      words = other ? wordsIn(other) : undefined
-      if (other && words !== undefined) {
-        answer = other
-        break
-      }
+      if (other && rank(other) < best) [answer, best] = [other, rank(other)]
     }
     if (signal.aborted) return
+    const words = wanted?.[best]
     wanted = null
     read.value = answer
     query.value = words ?? query.value
@@ -199,16 +206,19 @@ async function picked(): Promise<void> {
   }
   deleted.value = null
   const name = file.name.trim().slice(-255)
-  const before = unsaved.value
-  const same = before?.name === name && JSON.stringify(before.cues) === JSON.stringify(added)
-    && before.revision === (instead?.revision ?? null) && (!instead || before.id === instead.id)
-  await send(same ? before : { id: instead?.id ?? newTranscriptId(), name, cues: added, revision: instead?.revision ?? null })
+  const same = unsaved.value.find((one) => one.name === name && JSON.stringify(one.cues) === JSON.stringify(added)
+    && one.revision === (instead?.revision ?? null) && (!instead || one.id === instead.id))
+  await send(same ?? { id: instead?.id ?? newTranscriptId(), name, cues: added, revision: instead?.revision ?? null })
 }
 
-async function send(one: NonNullable<typeof unsaved.value>): Promise<void> {
-  unsaved.value = one
+function discard(one: Upload): void {
+  unsaved.value = unsaved.value.filter((other) => other !== one)
+}
+
+async function send(one: Upload): Promise<void> {
+  if (!unsaved.value.includes(one)) unsaved.value = [...unsaved.value, one]
   const kept = await keep(one.id, one.name, one.cues, one.revision)
-  if (kept || refused) unsaved.value = null
+  unsaved.value = unsaved.value.flatMap((other) => (other !== one ? [other] : kept || refused ? [] : [{ ...one, failed: true as const }]))
   if (kept) void focus('[data-transcript-add]')
 }
 
@@ -260,9 +270,11 @@ async function undo(): Promise<void> {
       <span role="status">{{ t('sound.transcript.deleted', { name: deleted.name }) }}</span>
       <PrksButton size="sm" variant="ghost" data-transcript-undo :busy="busy" @click="undo">{{ t('undo.action') }}</PrksButton>
     </p>
-    <p v-if="problem" class="prks-status prks-status--danger sound-transcript__line" role="alert">
-      {{ problem() }}
-      <PrksButton v-if="unsaved && !busy" size="sm" @click="send(unsaved)">{{ t('common.action.retry') }}</PrksButton>
+    <p v-if="problem" class="prks-status prks-status--danger sound-transcript__line" role="alert">{{ problem() }}</p>
+    <p v-for="one in unsaved.filter(({ failed }) => failed)" :key="`${one.id} ${one.revision}`" class="sound-transcript__line" data-prks-edit data-transcript-unsaved>
+      <span>{{ t('sound.transcript.waits', { name: one.name }) }}</span>
+      <PrksButton size="sm" :disabled="busy" @click="send(one)">{{ t('common.action.retry') }}</PrksButton>
+      <PrksButton size="sm" variant="ghost" :disabled="busy" @click="discard(one)">{{ t('sound.transcript.discardFile') }}</PrksButton>
     </p>
     <div class="sound-transcript__actions" data-prks-edit>
       <PrksButton size="sm" icon="plus" data-transcript-add :busy="busy" @click="choose(null)">{{ names.length ? t('sound.transcript.addAnother') : t('sound.transcript.add') }}</PrksButton>
@@ -317,7 +329,7 @@ async function undo(): Promise<void> {
 .sound-transcript__time:hover { text-decoration: underline; }
 .sound-transcript__text { flex: 1 1 auto; min-width: 0; margin: 0; padding: var(--space-sm) 0; overflow-wrap: anywhere; white-space: pre-line; }
 .sound-transcript__text--plays { cursor: pointer; }
-mark { background: var(--note-mark); color: var(--text-primary); }
+mark { background: var(--search-mark); color: var(--text-primary); }
 @media (any-pointer: coarse) {
   .sound-transcript__time { min-height: 44px; }
 }

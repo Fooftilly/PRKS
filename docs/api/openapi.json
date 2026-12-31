@@ -34,6 +34,9 @@
       "name": "diagnostics"
     },
     {
+      "name": "dictionaries"
+    },
+    {
       "name": "folders"
     },
     {
@@ -50,6 +53,9 @@
     },
     {
       "name": "persons"
+    },
+    {
+      "name": "pins"
     },
     {
       "name": "playlists"
@@ -83,6 +89,9 @@
     },
     {
       "name": "settings"
+    },
+    {
+      "name": "sources"
     },
     {
       "name": "sync"
@@ -1812,7 +1821,18 @@
         "tags": [
           "annotations"
         ],
-        "description": "A ``[[pdf:...]]`` link in Research Notes names only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.",
+        "description": "A ``[[pdf:...]]`` link in Research Notes can name only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The Work that the link names. It comes first; an id that was merged away means the Work that was kept."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Where the annotation is.",
@@ -5833,6 +5853,268 @@
         ]
       }
     },
+    "/api/dictionaries": {
+      "get": {
+        "operationId": "listDictionaries",
+        "summary": "The dictionaries for looking up a word",
+        "tags": [
+          "dictionaries"
+        ],
+        "responses": {
+          "200": {
+            "description": "Every dictionary, with its state in this Library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DictionaryList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/dictionaries/word": {
+      "get": {
+        "operationId": "lookUpWord",
+        "summary": "Look up a word",
+        "tags": [
+          "dictionaries"
+        ],
+        "description": "Reads the database of this server only.",
+        "parameters": [
+          {
+            "name": "text",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The selected text, in any inflected form, in Latin or Cyrillic."
+          },
+          {
+            "name": "work",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The File it stands in: the dictionary of its language is read first."
+          },
+          {
+            "name": "app",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The language of the app, as a BCP 47 tag: read next."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its entries, the nearest words when it has none, and the number of Files with it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookedUpWord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The text is no word or short phrase.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/dictionaries/{language}": {
+      "parameters": [
+        {
+          "name": "language",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "removeDictionary",
+        "summary": "Remove a dictionary",
+        "tags": [
+          "dictionaries"
+        ],
+        "description": "Needs the Library owner.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed. The entries go when no other Library uses them.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DictionaryList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/EpochRequired"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "PRKS has no dictionary of that language.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "addDictionary",
+        "summary": "Download a dictionary",
+        "tags": [
+          "dictionaries"
+        ],
+        "description": "Needs the Library owner.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A job downloads it, or it is there already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DictionaryList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/EpochRequired"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "PRKS has no dictionary of that language.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/docs": {
       "get": {
         "operationId": "getApiDocs",
@@ -6693,6 +6975,135 @@
           },
           "503": {
             "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/highlights": {
+      "get": {
+        "operationId": "listHighlights",
+        "summary": "The highlights of a file, a Folder, a Research Project or the Library",
+        "tags": [
+          "annotations"
+        ],
+        "description": "A highlight belongs to the file its Work shows. Without a scope the whole Library is read.",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only this Work."
+          },
+          {
+            "name": "folder_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only the Works in this Folder, without the Folders inside it."
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only the Works this Research Project refers to, itself or by a Passage."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Words that the marked text or the comment has, each anywhere in it."
+          },
+          {
+            "name": "meaning",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The id of a meaning."
+          },
+          {
+            "name": "passages",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0
+            },
+            "description": "1 adds the saved Passages. The Passage of a found highlight goes with its highlight, and each other one is an entry of the type passage. A meaning leaves these out."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One part of them. An unknown record has none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HighlightList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Two scopes, a number out of its range (INVALID_FILTER), or a search past a limit (QUERY_TOO_LONG, QUERY_TOO_COMPLEX).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
           }
         },
         "security": [
@@ -8172,6 +8583,334 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/note-templates": {
+      "get": {
+        "operationId": "listNoteTemplates",
+        "summary": "List the note templates of the signed-in user",
+        "tags": [
+          "Notes"
+        ],
+        "responses": {
+          "200": {
+            "description": "Ordered by name, with their texts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NoteTemplate"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createNoteTemplate",
+        "summary": "Save a note template",
+        "tags": [
+          "Notes"
+        ],
+        "x-prks-outcome": "keyed",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch."
+          },
+          {
+            "name": "PRKS-Request-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteTemplateCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The same request key and body again: the recorded template; nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteTemplate"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid PRKS-Request-Key, or a refused name or text. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Request key already used for another request (REQUEST_KEY_REUSED), or the user has the maximum number of templates. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/note-templates/{template_id}": {
+      "parameters": [
+        {
+          "name": "template_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "deleteNoteTemplate",
+        "summary": "Delete a note template",
+        "tags": [
+          "Notes"
+        ],
+        "description": "Notes that started from the template do not change.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteTemplateDeleted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/EpochRequired"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The signed-in user has no such template.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "updateNoteTemplate",
+        "summary": "Change the name and the text of a note template",
+        "tags": [
+          "Notes"
+        ],
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteTemplateUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A refused name or text. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The signed-in user has no such template.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The template changed since `base_revision` (code `revision_conflict`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
             "$ref": "#/components/responses/UnavailableOrMaintenance"
@@ -10627,6 +11366,134 @@
         ]
       }
     },
+    "/api/pins": {
+      "get": {
+        "operationId": "getPins",
+        "summary": "What the signed-in user pinned to the sidebar",
+        "tags": [
+          "pins"
+        ],
+        "responses": {
+          "200": {
+            "description": "In the order of the sidebar, with the names the records have now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pins"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "updatePins",
+        "summary": "Pin, unpin or move places of the signed-in user",
+        "tags": [
+          "pins"
+        ],
+        "description": "Every member may keep their own, also a reader. The changes apply in their order. A record that is gone is left out, and so is a place that does not fit any more.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinsUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The list as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinsUpdated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A value that PRKS cannot keep. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Another account than the signed-in one made the change. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/player-sites": {
       "get": {
         "operationId": "listPlayerSites",
@@ -10742,7 +11609,7 @@
             "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
-            "description": "No player PRKS can use (PLAYER_SITE_NO_PLAYER), or the site forbids it (PLAYER_SITE_FORBIDS).",
+            "description": "No player PRKS can use (PLAYER_SITE_NO_PLAYER), a short link to the page (PLAYER_SITE_SHORT_LINK), or the site forbids it (PLAYER_SITE_FORBIDS).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10854,7 +11721,7 @@
             "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
-            "description": "No player PRKS can use (PLAYER_SITE_NO_PLAYER), or the site forbids it (PLAYER_SITE_FORBIDS).",
+            "description": "No player PRKS can use (PLAYER_SITE_NO_PLAYER), a short link to the page (PLAYER_SITE_SHORT_LINK), or the site forbids it (PLAYER_SITE_FORBIDS).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12657,10 +13524,10 @@
         ]
       }
     },
-    "/api/processing-items/from-archive": {
+    "/api/processing-items/from-source": {
       "post": {
-        "operationId": "takeArchivePdf",
-        "summary": "Download one PDF of the Internet Archive into the queue",
+        "operationId": "takeSourcePdf",
+        "summary": "Download one PDF of an outside source into the queue",
         "tags": [
           "processing-items"
         ],
@@ -12694,7 +13561,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProcessingArchiveRequest"
+                "$ref": "#/components/schemas/ProcessingSourceRequest"
               }
             }
           }
@@ -12721,7 +13588,7 @@
             }
           },
           "400": {
-            "description": "A bad Idempotency-Key, identifier or file name (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "A bad Idempotency-Key, source, identifier or file name (VALIDATION_ERROR). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12744,7 +13611,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "The archive has no such PDF or only lends it (ARCHIVE_FILE_NOT_FREE), the key's item was deleted (PROCESSING_ITEM_DELETED), or the stored bytes are missing (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The source does not offer this PDF for download (SOURCE_FILE_NOT_OFFERED), the key's item was deleted (PROCESSING_ITEM_DELETED), or the stored bytes are missing (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12808,7 +13675,7 @@
             }
           },
           "502": {
-            "description": "The archive did not answer or the download broke; no item was registered (ARCHIVE_UNAVAILABLE).",
+            "description": "The source did not answer or the download broke; no item was registered (SOURCE_UNAVAILABLE).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12818,7 +13685,7 @@
             }
           },
           "503": {
-            "description": "Scanning is required and the file got no clean verdict; no item was registered (MALWARE_SCAN_INCOMPLETE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE).",
+            "description": "The source asks to wait (SOURCE_BUSY), or scanning is required and the file got no clean verdict (MALWARE_SCAN_INCOMPLETE); no item was registered. Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17198,6 +18065,118 @@
         "security": []
       }
     },
+    "/api/sources/describe": {
+      "post": {
+        "operationId": "describeSourceItem",
+        "summary": "What an outside source says about one item",
+        "tags": [
+          "sources"
+        ],
+        "description": "Sends requests from the server to the source, and one for the picture. Needs the right to edit.",
+        "x-prks-outcome": "no_effect",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceItemRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The record, the rights, the PDFs and the parts. Nothing was saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Another source, or no identifier of it (SOURCE_ITEM_INVALID). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The source has no such public item (SOURCE_ITEM_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "502": {
+            "description": "The source did not answer (SOURCE_UNAVAILABLE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The source or its limit asks to wait (SOURCE_BUSY); ``Retry-After`` says how long. Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/storage-status": {
       "get": {
         "operationId": "getStorageStatus",
@@ -18177,111 +19156,6 @@
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "503": {
-            "$ref": "#/components/responses/UnavailableOrMaintenance"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "httpsSession": []
-          }
-        ]
-      }
-    },
-    "/api/works/archive-item": {
-      "post": {
-        "operationId": "describeArchiveItem",
-        "summary": "What the Internet Archive says about one item",
-        "tags": [
-          "works"
-        ],
-        "description": "Sends one request from the server to the archive, and one for the picture. Needs the right to edit.",
-        "x-prks-outcome": "no_effect",
-        "parameters": [
-          {
-            "name": "PRKS-Library-Epoch",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[1-9][0-9]{0,18}$",
-              "description": "1 to 9223372036854775807, in decimal."
-            },
-            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ArchiveItemRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The record, the rights, the PDFs and the recordings. Nothing was saved.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ArchiveItemResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "No address of an item of archive.org (ARCHIVE_URL_INVALID). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorEnvelope"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/NotAuthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "description": "The archive has no such public item (ARCHIVE_ITEM_NOT_FOUND).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorEnvelope"
-                }
-              }
-            }
-          },
-          "409": {
-            "$ref": "#/components/responses/EpochChanged"
-          },
-          "411": {
-            "$ref": "#/components/responses/LengthRequired"
-          },
-          "413": {
-            "$ref": "#/components/responses/RequestTooLarge"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "502": {
-            "description": "The archive did not answer (ARCHIVE_UNAVAILABLE).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorEnvelope"
-                }
-              }
-            }
           },
           "503": {
             "$ref": "#/components/responses/UnavailableOrMaintenance"
@@ -23168,15 +24042,29 @@
         "description": "``GET /api/annotations/{id}``: where the annotations with one id are.",
         "properties": {
           "locations": {
+            "description": "Empty only when ``work_id`` names a merged Work and no Work has the annotation.",
             "items": {
               "$ref": "#/components/schemas/AnnotationLocation"
             },
             "title": "Locations",
             "type": "array"
+          },
+          "named_work_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Work that ``work_id`` names now: after a merge, the Work that was kept. Null when the Library has no such Work, or none was named.",
+            "title": "Named Work Id"
           }
         },
         "required": [
-          "locations"
+          "locations",
+          "named_work_id"
         ],
         "type": "object"
       },
@@ -23451,179 +24339,6 @@
             "type": "array"
           }
         },
-        "type": "object"
-      },
-      "ArchiveItemRequest": {
-        "properties": {
-          "url": {
-            "description": "The address of an item of archive.org.",
-            "title": "Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "url"
-        ],
-        "type": "object"
-      },
-      "ArchiveItemResult": {
-        "additionalProperties": false,
-        "properties": {
-          "identifier": {
-            "title": "Identifier",
-            "type": "string"
-          },
-          "url": {
-            "description": "The item's page.",
-            "title": "Url",
-            "type": "string"
-          },
-          "medium": {
-            "enum": [
-              "book",
-              "video",
-              "audio",
-              "other"
-            ],
-            "title": "Medium",
-            "type": "string"
-          },
-          "fields": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Work fields the record fills, as a lookup answers them.",
-            "title": "Fields",
-            "type": "object"
-          },
-          "rights": {
-            "description": "``public``, a Creative Commons licence such as ``CC BY 4.0``, the archive's own words, or empty when it says nothing.",
-            "title": "Rights",
-            "type": "string"
-          },
-          "lend_only": {
-            "description": "The archive only lends this book: there is no PDF to save.",
-            "title": "Lend Only",
-            "type": "boolean"
-          },
-          "pages": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pages"
-          },
-          "pdfs": {
-            "description": "The PDFs anyone may download.",
-            "items": {
-              "$ref": "#/components/schemas/ArchivePdf"
-            },
-            "title": "Pdfs",
-            "type": "array"
-          },
-          "recordings": {
-            "items": {
-              "$ref": "#/components/schemas/ArchiveRecording"
-            },
-            "title": "Recordings",
-            "type": "array"
-          },
-          "picture_url": {
-            "description": "The picture's address, for ``thumb_url``.",
-            "title": "Picture Url",
-            "type": "string"
-          },
-          "picture": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A small copy of the picture as a ``data:`` URL.",
-            "title": "Picture"
-          }
-        },
-        "required": [
-          "identifier",
-          "url",
-          "medium",
-          "fields",
-          "rights",
-          "lend_only",
-          "pages",
-          "pdfs",
-          "recordings",
-          "picture_url",
-          "picture"
-        ],
-        "type": "object"
-      },
-      "ArchivePdf": {
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "description": "The name inside the item, for ``POST /api/processing-items/from-archive``.",
-            "title": "Name",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "size": {
-            "description": "In bytes.",
-            "title": "Size",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "name",
-          "title",
-          "size"
-        ],
-        "type": "object"
-      },
-      "ArchiveRecording": {
-        "additionalProperties": false,
-        "properties": {
-          "url": {
-            "description": "The address of this one recording, for a video Work.",
-            "title": "Url",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "seconds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seconds"
-          }
-        },
-        "required": [
-          "url",
-          "name",
-          "title",
-          "seconds"
-        ],
         "type": "object"
       },
       "ArgumentCard": {
@@ -24079,6 +24794,29 @@
             ],
             "title": "Work Title"
           },
+          "passage_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Passage the citation quotes.",
+            "title": "Passage Id"
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkedPassage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What `passage_id` shows; null with it."
+          },
           "authors": {
             "items": {
               "$ref": "#/components/schemas/SourceAuthor"
@@ -24093,6 +24831,8 @@
           "pages",
           "order_index",
           "work_title",
+          "passage_id",
+          "passage",
           "authors"
         ],
         "type": "object"
@@ -26051,6 +26791,192 @@
         ],
         "type": "object"
       },
+      "Dictionary": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "description": "Wiktionary's code: English, or Serbo-Croatian.",
+            "enum": [
+              "en",
+              "sh"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "available",
+              "loading",
+              "ready",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unreachable",
+                  "broken",
+                  "storage",
+                  "stopped"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last download failed; null in every other state.",
+            "title": "Error"
+          },
+          "download_bytes": {
+            "description": "About how large the download is.",
+            "title": "Download Bytes",
+            "type": "integer"
+          },
+          "stored_bytes": {
+            "description": "The space it takes in the database; about, until it is ready.",
+            "title": "Stored Bytes",
+            "type": "integer"
+          },
+          "read_bytes": {
+            "description": "How much of the download is read while `loading`.",
+            "title": "Read Bytes",
+            "type": "integer"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "entries": {
+            "description": "How many words it has once `ready`.",
+            "title": "Entries",
+            "type": "integer"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day its source made the file, as YYYY-MM-DD.",
+            "title": "Published"
+          }
+        },
+        "required": [
+          "language",
+          "state",
+          "error",
+          "download_bytes",
+          "stored_bytes",
+          "read_bytes",
+          "total_bytes",
+          "entries",
+          "published"
+        ],
+        "type": "object"
+      },
+      "DictionaryEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "enum": [
+              "en",
+              "sh"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "word": {
+            "description": "The basic form.",
+            "title": "Word",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "noun",
+              "verb",
+              "adjective",
+              "adverb",
+              "name",
+              "pronoun",
+              "preposition",
+              "conjunction",
+              "determiner",
+              "article",
+              "numeral",
+              "interjection",
+              "particle",
+              "phrase",
+              "proverb",
+              "prefix",
+              "suffix",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "sound": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pronunciation in the phonetic alphabet.",
+            "title": "Sound"
+          },
+          "senses": {
+            "description": "Short definitions in English.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Senses",
+            "type": "array"
+          },
+          "translations": {
+            "description": "An English word in Serbo-Croatian, when that is the language of the app; else empty.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Translations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "language",
+          "word",
+          "kind",
+          "sound",
+          "senses",
+          "translations"
+        ],
+        "type": "object"
+      },
+      "DictionaryList": {
+        "additionalProperties": false,
+        "properties": {
+          "dictionaries": {
+            "description": "Every dictionary that PRKS can download.",
+            "items": {
+              "$ref": "#/components/schemas/Dictionary"
+            },
+            "title": "Dictionaries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dictionaries"
+        ],
+        "type": "object"
+      },
       "DismissNoticesRequest": {
         "properties": {
           "versions": {
@@ -27282,6 +28208,167 @@
         ],
         "type": "object"
       },
+      "Highlight": {
+        "additionalProperties": false,
+        "description": "One marked text of a file: a highlight, an underline, a squiggly line or a strikeout.",
+        "properties": {
+          "id": {
+            "description": "The annotation, or the Passage for the type ``passage``.",
+            "title": "Id",
+            "type": "string"
+          },
+          "passage_id": {
+            "description": "The newest Passage kept from it, only with ``passages=1``; empty when none.",
+            "title": "Passage Id",
+            "type": "string"
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HighlightPassage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That Passage, for a browser whose unsent change takes the highlight away; null for the type ``passage``."
+          },
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "type": {
+            "description": "The PDF subtype number (9: highlight), its name, or ``passage``.",
+            "title": "Type",
+            "type": "string"
+          },
+          "page_index": {
+            "title": "Page Index",
+            "type": "integer"
+          },
+          "page_label": {
+            "description": "The label the page shows; empty when it has none or PRKS has not read it.",
+            "title": "Page Label",
+            "type": "string"
+          },
+          "color": {
+            "title": "Color",
+            "type": "string"
+          },
+          "meaning": {
+            "description": "The id of its meaning in the setting ``highlight_meanings``; empty when none.",
+            "title": "Meaning",
+            "type": "string"
+          },
+          "comment": {
+            "title": "Comment",
+            "type": "string"
+          },
+          "text": {
+            "description": "The marked text; empty when the PDF has no text there, as in a scan.",
+            "title": "Text",
+            "type": "string"
+          },
+          "text_state": {
+            "description": "``unread``: the text at this place is not read yet. ``failed``: PRKS could not read the PDF there. ``earlier``: the text is that of a file that was replaced since.",
+            "enum": [
+              "read",
+              "unread",
+              "failed",
+              "earlier"
+            ],
+            "title": "Text State",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision of the annotation that this row shows.",
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "passage_id",
+          "passage",
+          "work_id",
+          "type",
+          "page_index",
+          "page_label",
+          "color",
+          "meaning",
+          "comment",
+          "text",
+          "text_state",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "HighlightAuthor": {
+        "description": "A credit of the Work: ``linked_people`` of a Work summary.",
+        "properties": {
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          },
+          "role_type": {
+            "title": "Role Type",
+            "type": "string"
+          },
+          "credit_name": {
+            "title": "Credit Name",
+            "type": "string"
+          },
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "last_name": {
+            "title": "Last Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "role_type",
+          "credit_name",
+          "first_name",
+          "last_name"
+        ],
+        "type": "object"
+      },
+      "HighlightList": {
+        "additionalProperties": false,
+        "description": "``GET /api/highlights``.",
+        "properties": {
+          "highlights": {
+            "description": "By title of the Work, then in page order.",
+            "items": {
+              "$ref": "#/components/schemas/Highlight"
+            },
+            "title": "Highlights",
+            "type": "array"
+          },
+          "works": {
+            "description": "The Works of these highlights.",
+            "items": {
+              "$ref": "#/components/schemas/HighlightWork"
+            },
+            "title": "Works",
+            "type": "array"
+          },
+          "total": {
+            "description": "How many highlights match, before ``limit`` and ``offset``.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "highlights",
+          "works",
+          "total"
+        ],
+        "type": "object"
+      },
       "HighlightMeaning": {
         "additionalProperties": false,
         "description": "What one highlight color means.",
@@ -27336,6 +28423,107 @@
           "name",
           "icon",
           "color"
+        ],
+        "type": "object"
+      },
+      "HighlightPassage": {
+        "additionalProperties": false,
+        "description": "What a Passage shows in a row of its own.",
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "page_index": {
+            "title": "Page Index",
+            "type": "integer"
+          },
+          "page_label": {
+            "title": "Page Label",
+            "type": "string"
+          },
+          "text_state": {
+            "enum": [
+              "read",
+              "earlier"
+            ],
+            "title": "Text State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "text",
+          "page_index",
+          "page_label",
+          "text_state"
+        ],
+        "type": "object"
+      },
+      "HighlightWork": {
+        "additionalProperties": false,
+        "description": "What a quote from the Work names it by.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "author_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Text"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "published_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Date"
+          },
+          "linked_people": {
+            "items": {
+              "$ref": "#/components/schemas/HighlightAuthor"
+            },
+            "title": "Linked People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "author_text",
+          "year",
+          "published_date",
+          "linked_people"
         ],
         "type": "object"
       },
@@ -28637,6 +29825,63 @@
         ],
         "type": "object"
       },
+      "LookedUpWord": {
+        "additionalProperties": false,
+        "properties": {
+          "word": {
+            "description": "The text without the punctuation around it.",
+            "title": "Word",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/DictionaryEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "nearest": {
+            "description": "Words with the same beginning, when no entry matches.",
+            "items": {
+              "$ref": "#/components/schemas/NearWord"
+            },
+            "title": "Nearest",
+            "type": "array"
+          },
+          "dictionaries": {
+            "description": "The dictionaries that were searched.",
+            "items": {
+              "enum": [
+                "en",
+                "sh"
+              ],
+              "type": "string"
+            },
+            "title": "Dictionaries",
+            "type": "array"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many Files a search of all fields finds; null for a text that the search refuses.",
+            "title": "Files"
+          }
+        },
+        "required": [
+          "word",
+          "entries",
+          "nearest",
+          "dictionaries",
+          "files"
+        ],
+        "type": "object"
+      },
       "LookupRequest": {
         "description": "One identifier to look up: a DOI at Crossref or an ISBN at Open Library.",
         "properties": {
@@ -29100,6 +30345,11 @@
             "title": "Title",
             "type": "string"
           },
+          "excerpt": {
+            "description": "The start of the text, as written.",
+            "title": "Excerpt",
+            "type": "string"
+          },
           "occurrences": {
             "items": {
               "$ref": "#/components/schemas/MentionOccurrence"
@@ -29111,6 +30361,7 @@
         "required": [
           "note_id",
           "title",
+          "excerpt",
           "occurrences"
         ],
         "type": "object"
@@ -29883,6 +31134,28 @@
         ],
         "type": "object"
       },
+      "NearWord": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "enum": [
+              "en",
+              "sh"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "word": {
+            "title": "Word",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "word"
+        ],
+        "type": "object"
+      },
       "NeededEntry": {
         "additionalProperties": false,
         "properties": {
@@ -30122,6 +31395,98 @@
           "excerpt",
           "created_at",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "NoteTemplate": {
+        "additionalProperties": false,
+        "description": "One template of the signed-in user.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "body": {
+            "description": "Markdown. The browser fills `{{title}}`, `{{author}}`, `{{year}}` and `{{date}}`.",
+            "title": "Body",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Advanced by every update; an edit sends it back as `base_revision`.",
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "body",
+          "revision",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "NoteTemplateCreateRequest": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "body"
+        ],
+        "type": "object"
+      },
+      "NoteTemplateDeleted": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "const": "deleted",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "NoteTemplateUpdateRequest": {
+        "properties": {
+          "base_revision": {
+            "description": "The `revision` the edit was opened on.",
+            "minimum": 0,
+            "title": "Base Revision",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_revision",
+          "name",
+          "body"
         ],
         "type": "object"
       },
@@ -33551,6 +34916,10 @@
             "title": "Citation Style",
             "type": "string"
           },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
           "copy_place": {
             "title": "Copy Place",
             "type": "string"
@@ -33635,6 +35004,7 @@
           "private_notes",
           "hide_pdf_link_annotations",
           "citation_style",
+          "language",
           "copy_place",
           "borrowed_until",
           "quote_permission",
@@ -33643,6 +35013,198 @@
           "role_type",
           "order_index",
           "credit_name"
+        ],
+        "type": "object"
+      },
+      "Pin": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "folder",
+              "project",
+              "saved_view",
+              "person",
+              "playlist",
+              "work"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "Empty for a record without a name.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PinChange": {
+        "properties": {
+          "type": {
+            "enum": [
+              "folder",
+              "project",
+              "saved_view",
+              "person",
+              "playlist",
+              "work"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "description": "The name of this one change, never used again. A change that comes twice counts once.",
+            "title": "Key",
+            "type": "string"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PinnedRecord"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The place it goes before, or null for the end. Without it, a pinned place stays where it is."
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "key",
+          "pinned"
+        ],
+        "type": "object"
+      },
+      "PinnedRecord": {
+        "properties": {
+          "type": {
+            "enum": [
+              "folder",
+              "project",
+              "saved_view",
+              "person",
+              "playlist",
+              "work"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "type": "object"
+      },
+      "Pins": {
+        "additionalProperties": false,
+        "description": "What the signed-in user pinned, in the order of the sidebar.",
+        "properties": {
+          "user_id": {
+            "description": "The account that pinned it.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "pins": {
+            "items": {
+              "$ref": "#/components/schemas/Pin"
+            },
+            "title": "Pins",
+            "type": "array"
+          },
+          "changed_at": {
+            "description": "The last change of the list, UTC with a fixed width. Of two answers, the later one is current.",
+            "title": "Changed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "pins",
+          "changed_at"
+        ],
+        "type": "object"
+      },
+      "PinsUpdateRequest": {
+        "properties": {
+          "user_id": {
+            "description": "The account that made the change. The server refuses it for another one.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/PinChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_id",
+          "changes"
+        ],
+        "type": "object"
+      },
+      "PinsUpdated": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "description": "The account that pinned it.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "pins": {
+            "items": {
+              "$ref": "#/components/schemas/Pin"
+            },
+            "title": "Pins",
+            "type": "array"
+          },
+          "changed_at": {
+            "description": "The last change of the list, UTC with a fixed width. Of two answers, the later one is current.",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "full": {
+            "description": "The places that a full list did not take.",
+            "items": {
+              "$ref": "#/components/schemas/PinnedRecord"
+            },
+            "title": "Full",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_id",
+          "pins",
+          "changed_at",
+          "full"
         ],
         "type": "object"
       },
@@ -34786,30 +36348,6 @@
         },
         "type": "object"
       },
-      "ProcessingArchiveRequest": {
-        "additionalProperties": false,
-        "description": "POST /api/processing-items/from-archive: one PDF of an item of the Internet Archive.",
-        "properties": {
-          "identifier": {
-            "description": "The item, as in its address.",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
-            "title": "Identifier",
-            "type": "string"
-          },
-          "file": {
-            "description": "The PDF's name inside the item.",
-            "maxLength": 1000,
-            "minLength": 1,
-            "title": "File",
-            "type": "string"
-          }
-        },
-        "required": [
-          "identifier",
-          "file"
-        ],
-        "type": "object"
-      },
       "ProcessingDuplicates": {
         "additionalProperties": false,
         "description": "Other ``ready`` items and Works of this Library with the same bytes: a warning only.\n\nEach list names at most ten (items oldest first, Works by id); ``more_*``\nsays whether there are more.",
@@ -35524,8 +37062,20 @@
               }
             ],
             "default": null,
-            "description": "Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft is dropped.",
+            "description": "Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft is dropped. A Work that plays an item of an outside source takes a PDF of that item in place of the player.",
             "title": "Work Id"
+          },
+          "saved_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessingSavedFrom"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Where the person got this PDF, for a source that lets no program take it. A PDF that PRKS downloaded keeps what PRKS wrote down."
           }
         },
         "type": "object"
@@ -36477,6 +38027,72 @@
         },
         "required": [
           "credits"
+        ],
+        "type": "object"
+      },
+      "ProcessingSavedFrom": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "description": "The source, such as ``archive``.",
+            "maxLength": 64,
+            "title": "Source",
+            "type": "string"
+          },
+          "id": {
+            "description": "Its identifier, as read from an address.",
+            "maxLength": 512,
+            "title": "Id",
+            "type": "string"
+          },
+          "version": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Version",
+            "type": "string"
+          },
+          "rights": {
+            "default": "",
+            "description": "As the source stated them.",
+            "maxLength": 500,
+            "title": "Rights",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "id"
+        ],
+        "type": "object"
+      },
+      "ProcessingSourceRequest": {
+        "additionalProperties": false,
+        "description": "POST /api/processing-items/from-source: one PDF of an item of an outside source.",
+        "properties": {
+          "source": {
+            "description": "The source, such as ``archive``.",
+            "maxLength": 64,
+            "title": "Source",
+            "type": "string"
+          },
+          "id": {
+            "description": "Its identifier, as read from an address.",
+            "maxLength": 512,
+            "title": "Id",
+            "type": "string"
+          },
+          "file": {
+            "description": "The PDF's name inside the item.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "id",
+          "file"
         ],
         "type": "object"
       },
@@ -38668,6 +40284,50 @@
         ],
         "type": "object"
       },
+      "SavedFrom": {
+        "additionalProperties": false,
+        "description": "The outside source a Work's PDF was taken from, as it stated it that day.",
+        "properties": {
+          "source": {
+            "description": "Such as ``archive``.",
+            "title": "Source",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "url": {
+            "description": "The item's page.",
+            "title": "Url",
+            "type": "string"
+          },
+          "version": {
+            "description": "The exact version, empty when the source has none.",
+            "title": "Version",
+            "type": "string"
+          },
+          "rights": {
+            "description": "``public``, a Creative Commons licence, the source's own words, or empty.",
+            "title": "Rights",
+            "type": "string"
+          },
+          "date": {
+            "description": "UTC.",
+            "title": "Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "id",
+          "url",
+          "version",
+          "rights",
+          "date"
+        ],
+        "type": "object"
+      },
       "SavedView": {
         "additionalProperties": false,
         "description": "One Saved View: GET list rows, GET by id, POST and PATCH bodies.",
@@ -39867,10 +41527,238 @@
             ],
             "description": "Left out or null: none.",
             "title": "Pages"
+          },
+          "passage_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Passage of that Work the citation quotes. Left out or null: none.",
+            "title": "Passage Id"
           }
         },
         "required": [
           "work_id"
+        ],
+        "type": "object"
+      },
+      "SourceItem": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "url": {
+            "description": "The item's page.",
+            "title": "Url",
+            "type": "string"
+          },
+          "medium": {
+            "enum": [
+              "book",
+              "video",
+              "audio",
+              "other"
+            ],
+            "title": "Medium",
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Work fields the record fills, as a lookup answers them.",
+            "title": "Fields",
+            "type": "object"
+          },
+          "rights": {
+            "description": "``public``, a Creative Commons licence such as ``CC BY 4.0``, the source's own words, or empty when it says nothing.",
+            "title": "Rights",
+            "type": "string"
+          },
+          "version": {
+            "description": "The exact version of the PDFs, empty when the source has none.",
+            "title": "Version",
+            "type": "string"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/SourcePart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "pdfs": {
+            "items": {
+              "$ref": "#/components/schemas/SourcePdf"
+            },
+            "title": "Pdfs",
+            "type": "array"
+          },
+          "saving": {
+            "description": "How a PDF of this item may come into PRKS.",
+            "enum": [
+              "automatic",
+              "by_hand",
+              "none"
+            ],
+            "title": "Saving",
+            "type": "string"
+          },
+          "why_not": {
+            "description": "Why PRKS does not save it by itself; empty when it does.",
+            "enum": [
+              "",
+              "lent",
+              "closed",
+              "no_pdf",
+              "not_by_program"
+            ],
+            "title": "Why Not",
+            "type": "string"
+          },
+          "playable": {
+            "description": "Whether the source's player shows this item.",
+            "title": "Playable",
+            "type": "boolean"
+          },
+          "picture_url": {
+            "description": "The picture's address, for ``thumb_url``, or empty.",
+            "title": "Picture Url",
+            "type": "string"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A small copy of the picture as a ``data:`` URL.",
+            "title": "Picture"
+          }
+        },
+        "required": [
+          "source",
+          "id",
+          "url",
+          "medium",
+          "fields",
+          "rights",
+          "version",
+          "pages",
+          "parts",
+          "pdfs",
+          "saving",
+          "why_not",
+          "playable",
+          "picture_url",
+          "picture"
+        ],
+        "type": "object"
+      },
+      "SourceItemRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "description": "The source, such as ``archive``.",
+            "maxLength": 64,
+            "title": "Source",
+            "type": "string"
+          },
+          "id": {
+            "description": "Its identifier, as read from an address.",
+            "maxLength": 512,
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "id"
+        ],
+        "type": "object"
+      },
+      "SourcePart": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The identifier of this one recording or volume, for a Work that plays it.",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "title",
+          "seconds"
+        ],
+        "type": "object"
+      },
+      "SourcePdf": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "For ``POST /api/processing-items/from-source``.",
+            "title": "Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "size": {
+            "description": "In bytes, 0 when the source does not say.",
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "size"
         ],
         "type": "object"
       },
@@ -41857,6 +43745,16 @@
             ],
             "title": "Source Url"
           },
+          "saved_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedFrom"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_mime": {
             "anyOf": [
               {
@@ -42079,6 +43977,11 @@
             "title": "Citation Style",
             "type": "string"
           },
+          "language": {
+            "description": "The ISO 639 code of the language it is written in; empty when not set.",
+            "title": "Language",
+            "type": "string"
+          },
           "copy_kind": {
             "description": "`paper`: there is a copy on paper.",
             "enum": [
@@ -42280,6 +44183,7 @@
           "pdf_without_text",
           "source_kind",
           "source_url",
+          "saved_from",
           "source_mime",
           "thumb_url",
           "thumb_page",
@@ -42301,6 +44205,7 @@
           "doi",
           "hide_pdf_link_annotations",
           "citation_style",
+          "language",
           "copy_kind",
           "copy_place",
           "borrowed_until",
@@ -42723,6 +44628,9 @@
           "journal": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
+          "language": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
           "location": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
@@ -42762,6 +44670,7 @@
           "isbn",
           "issue",
           "journal",
+          "language",
           "location",
           "pages",
           "published_date",
@@ -43096,6 +45005,11 @@
           "citation_style": {
             "description": "A style id, or empty for the Library's.",
             "title": "Citation Style",
+            "type": "string"
+          },
+          "language": {
+            "description": "An ISO 639 code of the list that PRKS offers, or empty.",
+            "title": "Language",
             "type": "string"
           },
           "copy_kind": {

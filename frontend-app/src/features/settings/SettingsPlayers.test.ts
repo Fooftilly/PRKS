@@ -62,6 +62,7 @@ describe('Settings, Players', () => {
 
   it('adds a site only after its test, and removes it after a question', async () => {
     const panel = await open()
+    expect(panel.get<HTMLFormElement>('form').element.noValidate).toBe(true)
     await check(panel, 'tube.example.org/w/abc')
     expect(sites.added).toEqual([])
     expect(panel.get('iframe').attributes('src')).toBe(`/api/player-sites/test-frame?${new URLSearchParams({ player: PLAYER }).toString()}`)
@@ -123,6 +124,20 @@ describe('Settings, Players', () => {
     expect(panel.find('[data-prks-player-site="site-1"]').exists()).toBe(false)
   })
 
+  it('takes a removed site away also when the list cannot be read after it', async () => {
+    sites = { off: [], added: [TUBE] }
+    const panel = await open()
+    const answer = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'GET') throw new TypeError('offline')
+      return answer(url, init)
+    })
+    vi.stubGlobal('prksConfirmDestructive', async () => true)
+    await panel.get('[data-prks-player-site="site-1"] .prks-btn').trigger('click')
+    await flushPromises()
+    expect(panel.find('[data-prks-player-site="site-1"]').exists()).toBe(false)
+  })
+
   it('asks a site in a private network only after the Owner says so', async () => {
     const panel = await open()
     expect(panel.find('[data-prks-own-network]').exists()).toBe(false)
@@ -144,6 +159,7 @@ describe('Settings, Players', () => {
   it.each([
     ['PLAYER_SITE_FORBIDS', 'does not let other sites show its player'],
     ['PLAYER_SITE_NO_PLAYER', 'no player it can use'],
+    ['PLAYER_SITE_SHORT_LINK', 'short link'],
     ['PLAYER_SITE_UNREACHABLE', 'does not answer'],
   ])('says why after %s', async (code, text) => {
     refusal = { status: 422, code }

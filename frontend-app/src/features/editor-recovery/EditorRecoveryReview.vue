@@ -36,7 +36,7 @@ import type { RecoveryActionResult, RecoveryCandidateView, RecoveryDetails, Revi
 
 const props = defineProps<{
   subject: RecoverySubject
-  /** The Work's or Folder's title, for identity. */
+  /** The title of the Work, Folder or note, for identity. */
   entityTitle: string
   /** What the editor belongs to; 'work' when absent. */
   entity?: RecoveryEntity
@@ -82,6 +82,11 @@ const selected = computed<RecoveryCandidateView | null>(() => {
   const list = details.value ? details.value.candidates : []
   return list.find((c) => c.draftId === selectedId.value) || null
 })
+const words = computed(() => ({
+  researchNotes: { title: t('editorRecovery.review.titleResearchNotes'), replace: t('editorRecovery.review.replaceTitleResearchNotes') },
+  reminders: { title: t('editorRecovery.review.titleReminders'), replace: t('editorRecovery.review.replaceTitleReminders') },
+  note: { title: t('editorRecovery.review.titleNote'), replace: t('editorRecovery.review.replaceTitleNote') },
+}[props.subject]))
 const showList = computed(() => !comparing.value && (details.value?.candidates.length ?? 0) > 1)
 const canAppend = computed(() => {
   const current = details.value?.current.text
@@ -215,7 +220,7 @@ async function replace(): Promise<void> {
   if (!d || !c || busy.value) return
   const revision = d.current.revision
   const ok = await props.actions.confirm({
-    title: props.subject === 'reminders' ? t('editorRecovery.review.replaceTitleReminders') : t('editorRecovery.review.replaceTitleResearchNotes'),
+    title: words.value.replace,
     message: revision === null ? t('editorRecovery.review.replaceBody') : t('editorRecovery.review.replaceBodyAt', { revision: String(revision) }),
     confirmLabel: t('editorRecovery.review.replaceConfirm'),
     danger: true,
@@ -331,7 +336,7 @@ onBeforeUnmount(() => {
     >
       <div class="modal-header">
         <PrksButton v-if="comparing" icon="arrow-left" variant="ghost" :compact-label="t('common.action.back')" :disabled="!!busy" data-prks-role="editor-recovery-back" @click="back" />
-        <h3 :id="headingId">{{ subject === 'reminders' ? t('editorRecovery.review.titleReminders') : t('editorRecovery.review.titleResearchNotes') }}</h3>
+        <h3 :id="headingId">{{ words.title }}</h3>
         <PrksIconButton class="close-btn" :label="t('common.action.close')" :disabled="!!busy" data-prks-role="editor-recovery-cancel" @click="close()">
           ×
         </PrksIconButton>

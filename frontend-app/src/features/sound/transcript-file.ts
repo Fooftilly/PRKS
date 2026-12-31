@@ -33,20 +33,29 @@ function words(subtitle: string): string {
 
 const tidy = (text: string) => text.split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')
 
-function subtitles(lines: readonly string[]): TranscriptCue[] {
+const NUMBER = /^\s*\d+\s*$/
+
+/** `mixed`: a text file, whose lines between the subtitles are said too. */
+function subtitles(lines: readonly string[], mixed: boolean): TranscriptCue[] {
   const cues: TranscriptCue[] = []
   for (let at = 0; at < lines.length; at += 1) {
     const [, from, to] = TIMING.exec(lines[at]!) ?? []
-    if (!from || !to) continue
+    if (!from || !to) {
+      const text = tidy(lines[at]!)
+      if (mixed && text && !(NUMBER.test(text) && TIMING.test(lines[at + 1] ?? ''))) cues.push({ at_ms: null, end_ms: null, text })
+      continue
+    }
     const said: string[] = []
     while (lines[at + 1]?.trim() && !TIMING.test(lines[at + 1]!)) said.push(lines[at += 1]!)
     // The number of the next subtitle, when no empty line stands before it.
-    if (lines[at + 1]?.trim() && /^\s*\d+\s*$/.test(said.at(-1) ?? '')) said.pop()
+    if (lines[at + 1]?.trim() && NUMBER.test(said.at(-1) ?? '')) said.pop()
     const text = tidy(words(said.join('\n')))
     const [start, end] = [milliseconds(from), milliseconds(to)]
-    if (text && start !== null) cues.push({ at_ms: start, end_ms: end !== null && end >= start ? end : null, text })
+    if (text && (start !== null || mixed)) cues.push({ at_ms: start, end_ms: start !== null && end !== null && end >= start ? end : null, text })
   }
-  return cues.sort((one, other) => one.at_ms! - other.at_ms!)
+  // A part without a time stays behind the one that it follows.
+  let last = 0
+  return cues.map((cue) => ({ cue, order: last = cue.at_ms ?? last })).sort((one, other) => one.order - other.order).map(({ cue }) => cue)
 }
 
 function paragraphs(lines: readonly string[]): TranscriptCue[] {
@@ -85,7 +94,8 @@ export async function readTranscriptFile(file: File): Promise<TranscriptCue[] | 
   const text = decoded(await file.arrayBuffer())
   if (text === null || text.includes('\0')) return 'letters'
   const lines = text.replace(/[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').split(/\r\n?|\n/)
-  const cues = lines.some((line) => TIMING.test(line)) ? subtitles(lines) : kind === 'srt' || kind === 'vtt' ? [] : paragraphs(lines)
+  const subtitle = kind === 'srt' || kind === 'vtt' || /^WEBVTT(?:\s|$)/.test(lines[0]!)
+  const cues = subtitle || lines.some((line) => TIMING.test(line)) ? subtitles(lines, !subtitle) : paragraphs(lines)
   if (!cues.length) return 'empty'
   if (cues.length > MOST_CUES || cues.reduce((sum, cue) => sum + cue.text.length, 0) > MOST_CHARACTERS) return 'long'
   return cues
