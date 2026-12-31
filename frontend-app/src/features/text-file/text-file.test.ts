@@ -4,7 +4,7 @@ import purifySource from '../../../../frontend/vendor/dompurify/purify.min.js?ra
 import sanitizeSource from '../../../../frontend/js/markdown-sanitize.js?raw'
 import { asKnown, fileKind } from '../add-source/file-kind'
 import { refusal } from '../add-source/refusal'
-import { openSection } from '../book/section'
+import { openSection, readSection } from '../book/section'
 import { lineAt } from '../book/place'
 import { copyIntoNote, fitsNote } from './copy-into-note'
 import { decodeText } from './decode'
@@ -106,8 +106,8 @@ describe('plain text', () => {
   })
 
   it('shows a part of very many short lines', async () => {
-    const { section } = await shown('x\n'.repeat(150_000), 'txt')
-    expect(section.shown.childElementCount).toBe(150_000)
+    const { body } = await readSection(await openText(blob('x\n'.repeat(150_000)), 'txt'), 0)
+    expect(body.childElementCount).toBe(150_000)
   })
 
   it('counts the lines on in the next part', () => {
