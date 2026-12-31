@@ -106,12 +106,14 @@ function markdownBook(text: string) {
   const whole = text.replace(/^---\n([^]*?)\n(?:---|\.\.\.)[ \t]*(?=\n|$)/, (_all, facts: string) => `~~~yaml\n${facts}\n~~~`)
   const { parts, headings } = markdownParts(whole)
   const taken = new Map<string, number>()
-  const contents: (ContentsEntry & { part: number })[] = headings.map(({ level, label, part }) => {
-    const name = slug(label)
-    const before = taken.get(name) ?? 0
-    taken.set(name, before + 1)
-    return { label, level, part, section: part, id: before ? `${name}-${before}` : name }
-  })
+  const idFor = (name: string) => {
+    let id = name
+    for (let count = taken.get(name) ?? 0; taken.has(id); id = `${name}-${count}`) taken.set(name, count += 1)
+    taken.set(id, 0)
+    return id
+  }
+  const contents: (ContentsEntry & { part: number })[] = headings.map(({ level, label, part }) => (
+    { label, level, part, section: part, id: idFor(slug(label)) }))
   const definitions = parts.length > 1 ? whole.split('\n').filter((line) => DEFINITION.test(line)) : []
   return {
     parts, contents,
