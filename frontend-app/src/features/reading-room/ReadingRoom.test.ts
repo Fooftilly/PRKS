@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chooseAnimations } from '../../motion'
 import { pageTurn, stillPages } from './page-turn'
 import ReadingRoom from './ReadingRoom.vue'
@@ -40,6 +40,16 @@ describe('ReadingRoom', () => {
     expect(wrapper.find('button').exists()).toBe(false)
     expect(document.activeElement?.textContent).toBe('Animations are stopped.')
     wrapper.unmount()
+  })
+
+  it('gives its place to a keyboard that is open already', () => {
+    const view = Object.assign(new EventTarget(), { height: window.innerHeight * 0.5, scale: 1 })
+    vi.stubGlobal('visualViewport', view)
+    try {
+      expect(mount(ReadingRoom).classes()).toContain('is-covered')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('has no turning page and no button with reduced animations', () => {

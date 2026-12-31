@@ -25,6 +25,7 @@ function measure(): void {
   keyboardOpen.value = !!view && view.height * view.scale < window.innerHeight * 0.75
 }
 if (window.visualViewport) useEventListener(window.visualViewport, 'resize', measure)
+measure()
 </script>
 
 <template>
@@ -150,9 +151,6 @@ if (window.visualViewport) useEventListener(window.visualViewport, 'resize', mea
   color: var(--text-secondary);
   font-size: var(--text-xs);
 }
-.prks-reading-room__note > span:focus {
-  outline: none;
-}
 .prks-reading-room__stop {
   padding: var(--space-xs);
   border: 0;
@@ -166,7 +164,7 @@ if (window.visualViewport) useEventListener(window.visualViewport, 'resize', mea
 .prks-reading-room__stop:hover {
   color: var(--text-primary);
 }
-.prks-reading-room__stop:focus-visible {
+.prks-reading-room__note > :focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }

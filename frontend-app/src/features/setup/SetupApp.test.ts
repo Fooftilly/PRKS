@@ -565,16 +565,19 @@ describe('choosing the Library folder (#720)', () => {
     storage = 'restart_required'
     const { wrapper } = await mounted()
     expect(wrapper.get('#prks-setup-heading').text()).toBe('Restart PRKS')
+    expect(wrapper.find('.prks-front-page__picture').exists()).toBe(false)
     wrapper.unmount()
   })
 
   it('goes to the restart notice when setup is refused for a pending restart', async () => {
     answer = { status: 409, body: { error: 'restart_required' } }
     const { wrapper } = await mounted()
+    expect(wrapper.find('.prks-front-page__picture').exists()).toBe(true)
     await fillToReview(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(wrapper.get('#prks-setup-heading').text()).toBe('Restart PRKS')
+    expect(wrapper.find('.prks-front-page__picture').exists()).toBe(false)
     wrapper.unmount()
   })
 })
