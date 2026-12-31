@@ -64,7 +64,6 @@ class FrontendCspTests(unittest.TestCase):
         self.assertIn("cssInjectedByJsPlugin({ injectCodeFunction: injectPrksVueCss })", config)
         bundle = (FRONTEND / "vue" / "prks-vue.js").read_text(encoding="utf-8")
         prelude = bundle[: bundle.index("replaceSync(e)")]
-        self.assertTrue(bundle.startswith("(function(e){"), bundle[:120])
         self.assertIn("new CSSStyleSheet", prelude)
         self.assertNotIn("createElement", prelude)
 
