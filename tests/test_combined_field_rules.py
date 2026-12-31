@@ -38,7 +38,7 @@ EXCLUDED = {
     "PROCESSING_UPLOAD_INCOMPLETE": "framing",
     **dict.fromkeys(("AMBIGUOUS_CONCEPT", "INVALID_SOURCE_STATE"), "server makes"),
     **dict.fromkeys(("LOOKUP_UNAVAILABLE", "MALWARE_SCAN_INCOMPLETE", "PROCESSING_PICTURE_NOT_CHECKED", "PLAYER_SITE_FORBIDS",
-                     "PLAYER_SITE_NO_PLAYER", "PLAYER_SITE_UNREACHABLE"), "not available"),
+                     "PLAYER_SITE_NO_PLAYER", "PLAYER_SITE_UNREACHABLE", "STORAGE_FULL"), "not available"),
     **dict.fromkeys(("INVALID_REQUEST", "VALIDATION_ERROR"), "carries another refusal"),
     **dict.fromkeys(("DEFAULT_DRAIN_TIMEOUT_SECONDS", "DEFAULT_LEASE_SECONDS", "FILE_ATTRIBUTE_REPARSE_POINT",
                      "O_CLOEXEC", "O_DIRECTORY", "O_NOFOLLOW"), "not a refusal"),
