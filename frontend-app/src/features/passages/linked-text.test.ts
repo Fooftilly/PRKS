@@ -13,7 +13,7 @@ it('makes a link of a place in a PDF and leaves the rest as text', () => {
 it('names a link that has no words of its own', () => {
   window.prksDefaultLabelForPdfAnnId = (id) => `Highlight ${id}`
   const page = mount(LinkedText, { props: { text: '[[pdf:a-1]] [[pdf:a-2|]]' } })
-  expect(page.text()).toBe('Highlight a-1 Highlight a-2')
+  expect(page.findAll('a').map((link) => link.text())).toEqual(['Highlight a-1', 'Highlight a-2'])
   delete window.prksDefaultLabelForPdfAnnId
   expect(mount(LinkedText, { props: { text: '[[pdf:a-1]]' } }).get('a').text()).toBe('a-1')
 })
