@@ -180,6 +180,8 @@ describe('plain text', () => {
 
   it('reads the letters of Windows-1250', async () => {
     expect(decodeText(WINDOWS_1250).encoding).toBe('windows-1250')
+    expect(decodeText(new Uint8Array([0x43, 0x61, 0x66, 0xe9]))).toEqual({ text: 'Café', encoding: 'windows-1252' })
+    expect(decodeText(new Uint8Array([0x61, 0xc5]), true).encoding).toBe('utf-8')
     expect((await shown(WINDOWS_1250, 'txt')).section.text).toBe('Čovek je išao đačkom stazom žurno, a noć je bila duga.')
   })
 })
