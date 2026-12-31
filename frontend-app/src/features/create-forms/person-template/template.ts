@@ -121,34 +121,3 @@ export function fillProfileEditor(
   }
   return { ok: true }
 }
-
-/** Clipboard write with the hidden-textarea fallback the classic dialog used. */
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // Fall through to the selection copy.
-  }
-  const ta = document.createElement('textarea')
-  ta.value = text
-  ta.setAttribute('readonly', '')
-  ta.style.position = 'fixed'
-  ta.style.left = '-9999px'
-  document.body.appendChild(ta)
-  const restore = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  ta.focus()
-  ta.select()
-  let ok = false
-  try {
-    ok = document.execCommand('copy')
-  } catch {
-    ok = false
-  } finally {
-    ta.remove()
-    restore?.focus()
-  }
-  return ok
-}

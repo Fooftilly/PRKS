@@ -31,7 +31,7 @@ from tests.request_keys import test_key
 # Rows a returned entry never carries: the ledger, claims, settings, and entries of other surfaces.
 _NOT_CARRIED = {
     "prks.sync_operations", "prks.request_outcomes", "prks.object_cleanup_claims", "prks.library_settings",
-    "prks.citation_styles", "prks.saved_views", "prks.note_templates", "prks.publishers", "prks.publisher_aliases", "prks.publisher_keys",
+    "prks.citation_styles", "prks.player_sites", "prks.player_sites_off", "prks.saved_views", "prks.note_templates", "prks.publishers", "prks.publisher_aliases", "prks.publisher_keys",
     "prks.processing_items", "prks.processing_item_drafts", "prks.processing_item_roles", "prks.processing_item_tags",
     "prks.pin_lists", "prks.entity_revisions", "prks.sync_work_lifecycle", "prks.sync_tag_lifecycle", "prks.person_merges",
 }

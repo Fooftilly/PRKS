@@ -9,9 +9,11 @@ import { SOURCES } from '../../../domain/generated/sources'
 import type { SourceAddress } from '../../../domain/sources'
 import { t, type LiveText } from '../../../i18n'
 import I18nText from '../../../i18n/I18nText'
+import { siteVideo } from '../../../domain/player-sites'
 import { readTypedSource } from '../../add-source/address'
 import { fileKind } from '../../add-source/file-kind'
 import { refusal } from '../../add-source/refusal'
+import { playerSites, readPlayerSites } from '../../player-sites/sites'
 import { useNewFileState } from './state'
 
 const emit = defineEmits<{
@@ -67,7 +69,16 @@ function look(): void {
   } else if (source.kind === 'identifier') emit('identifier', source.identifier)
   else if (source.kind === 'video') emit('video', source.url)
   else if (source.kind === 'source') emit('source', source.url, source.item)
-  else link.value = source
+  else void lookAtPage(source)
+}
+
+/** A page PRKS does not know can be a video of a site that the Owner added. */
+async function lookAtPage(page: { url: string; host: string }): Promise<void> {
+  const pick = picks
+  await readPlayerSites().catch(() => {})
+  if (pick !== picks) return
+  if (siteVideo(page.url, playerSites.value?.added ?? [])) emit('entry', page.url)
+  else link.value = page
 }
 
 async function take(files: readonly File[]): Promise<void> {

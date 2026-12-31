@@ -87,6 +87,8 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.saved_views",
     "prks.library_settings",
     "prks.citation_styles",
+    "prks.player_sites",
+    "prks.player_sites_off",
     # Research (130_research.sql).
     "prks.concepts",
     "prks.concept_aliases",
@@ -152,6 +154,8 @@ BACKUP_DERIVED_TABLES: frozenset[str] = frozenset({
     "derived.note_links",
     "derived.work_search",
     "derived.asset_text",
+    "derived.annotation_search",
+    "derived.passage_search",
     "derived.free_notes",
 })
 

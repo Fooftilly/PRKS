@@ -24,6 +24,7 @@ import SettingsGeneral from './SettingsGeneral.vue'
 import SettingsMaintenance from './SettingsMaintenance.vue'
 import SettingsMembers from './SettingsMembers.vue'
 import SettingsPanel from './SettingsPanel.vue'
+import SettingsPlayers from './SettingsPlayers.vue'
 import SettingsReading from './SettingsReading.vue'
 import SettingsStorage from './SettingsStorage.vue'
 
@@ -287,6 +288,9 @@ onMounted(() => {
       </SettingsPanel>
       <SettingsPanel category="export" :active="settingsActiveCategory === 'export'">
         <SettingsExport :owns="owns" />
+      </SettingsPanel>
+      <SettingsPanel category="players" :active="settingsActiveCategory === 'players'">
+        <SettingsPlayers :owns="owns" />
       </SettingsPanel>
       <SettingsPanel category="backup" :active="settingsActiveCategory === 'backup'">
         <SettingsBackup />

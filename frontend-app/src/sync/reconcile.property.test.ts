@@ -11,7 +11,7 @@
  * Set PRKS_FC_SEED for another seed and PRKS_FC_RUNS for another run count.
  * A failure prints the seed and path that reproduce it.
  */
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import * as source from './reconcile'
@@ -277,7 +277,7 @@ const write = fc.record({ value: text, baseRevision: anyRevision, ackRevision: f
 
 /* ---- Properties, each a boolean so mutants can be run through them ---- */
 
-type Property = { name: string; build: (core: Core) => fc.IProperty<never> }
+type Property = { name: string; build: (core: Core) => fc.Property<never> }
 const branches = new Map<string, number>()
 const hit = (fn: string, branch: string) => branches.set(fn + ':' + branch, (branches.get(fn + ':' + branch) ?? 0) + 1)
 
@@ -396,18 +396,29 @@ function mutate(edits: Array<[string, string]>): Core {
   return transpile(text)
 }
 
+async function fails(built: fc.Property<never>): Promise<boolean> {
+  let failed: boolean | undefined
+  await fc.assert(built, {
+    ...MUTANT_PARAMS,
+    noDefaultPlugins: true,
+    plugins: [() => ({ onAllRunsComplete: (details) => { failed = details.failed } })],
+  })
+  if (failed === undefined) throw new Error('fast-check reported no result')
+  return failed
+}
+
 describe('reconcile properties (#1472)', () => {
   const cores: Array<[string, Core]> = [['reconcile.ts', source], ['sync-reconcile.js', classic]]
   for (const [label, core] of cores) {
     describe(label, () => {
-      for (const p of PROPERTIES) it(p.name, () => expect(() => fc.assert(p.build(core), PARAMS)).not.toThrow())
+      for (const p of PROPERTIES) it(p.name, () => expect(fc.assert(p.build(core), PARAMS)).resolves.toBeUndefined())
     })
   }
 
   // Stryker instruments reconcile.ts, so its ?raw text is not production source.
   const underStryker = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.PRKS_STRYKER === '1'
-  it.skipIf(underStryker)('the transpiled source agrees with the module, so mutants start from production', () => {
-    for (const p of PROPERTIES) expect(() => fc.assert(p.build(mutate([])), MUTANT_PARAMS)).not.toThrow()
+  it.skipIf(underStryker)('the transpiled source agrees with the module, so mutants start from production', async () => {
+    for (const p of PROPERTIES) await expect(fc.assert(p.build(mutate([])), MUTANT_PARAMS)).resolves.toBeUndefined()
   })
 
   it('every spec branch is reached', () => {
@@ -431,10 +442,11 @@ describe('reconcile properties (#1472)', () => {
 
   describe.skipIf(underStryker)('mutants', () => {
     for (const mutant of MUTANTS) {
-      it(mutant.name + ' fails a property', () => {
+      it(mutant.name + ' fails a property', async () => {
         const core = mutate(mutant.edits)
-        const killed = PROPERTIES.filter((p) => fc.check(p.build(core), MUTANT_PARAMS).failed)
-        expect(killed.map((p) => p.name)).not.toEqual([])
+        const killed: string[] = []
+        for (const p of PROPERTIES) if (await fails(p.build(core))) killed.push(p.name)
+        expect(killed).not.toEqual([])
       })
     }
   })

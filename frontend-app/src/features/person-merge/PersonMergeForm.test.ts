@@ -359,6 +359,20 @@ describe('Person merge dialog', () => {
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
 
+  it('is not left busy on a page that cannot make a merge id', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    const failure = vi.fn()
+    wrapper!.vm.$.appContext.config.errorHandler = failure
+    confirm().click()
+    await flush()
+    expect(failure).toHaveBeenCalledOnce()
+    expect(stubs().prksOfflineBeginMerge).not.toHaveBeenCalled()
+    expect(confirm().disabled).toBe(false)
+  })
+
   it('sends nothing when the opening tab moved on', async () => {
     let owns = true
     await open({ owns: () => owns })

@@ -40,6 +40,7 @@ from collections.abc import Callable, Sequence
 from functools import partial
 from typing import Any, LiteralString, Optional
 
+from backend.domain.annotations import search_words
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope
 from backend.jobs import queue
@@ -109,7 +110,9 @@ def _write(scope: LibraryScope, asset_id: str, sha256: str, rows: list[dict[str,
     asset = scope.execute(_LOCK_ASSET, {"asset_id": asset_id}).fetchone()
     if asset is None or asset["document_sha256"] != sha256:
         return 0
-    return scope.execute(_WRITE, {"asset_id": asset_id, "sha256": sha256, "read": json.dumps(rows)}).rowcount
+    written = scope.execute(_WRITE, {"asset_id": asset_id, "sha256": sha256, "read": json.dumps(rows)}).rowcount
+    search_words.refresh(scope, [asset_id])
+    return written
 
 
 def read_asset(run: JobRun, storage: StorageBackend, asset_id: str, reader: Reader = read_marks, *,

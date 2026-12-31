@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 from backend.domain.sources.interface import (
     MAX_ID_CHARS, USER_AGENT, AddressRule, Item, Medium, Part, Pdf, Player, Source, Unavailable)
+from backend.domain.sources.records import creative_commons
 from backend.domain.works import lookup
 from backend.runtime import outbound
 
@@ -82,16 +83,10 @@ def _published(value: object) -> tuple[str, str]:
     return "", text
 
 
-_LICENCE = re.compile(r"https?://(?:www\.)?creativecommons\.org/(licenses|publicdomain)/([a-z+-]+)(?:/(\d\.\d))?", re.I)
-
-
 def _rights(meta: dict[str, Any]) -> str:
-    found = _LICENCE.match(_first(meta.get("licenseurl")))
-    if found:
-        kind, name, version = found.groups()
-        if kind.lower() == "publicdomain" or name.lower() == "publicdomain":
-            return "public"
-        return f"CC {name.upper()}{' ' + version if version else ''}"
+    licence = creative_commons(_first(meta.get("licenseurl")))
+    if licence:
+        return licence
     if _first(meta.get("possible-copyright-status")).lower().replace("_", " ") in ("not in copyright", "public domain"):
         return "public"
     return (_first(meta.get("rights")) or _first(meta.get("possible-copyright-status")))[:300]

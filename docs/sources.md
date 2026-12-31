@@ -1,7 +1,7 @@
 # Outside sources
 
 An outside source is a site that has items PRKS can describe, play or save,
-such as the Internet Archive. Each source is one adapter that ships with PRKS.
+such as the Internet Archive and arXiv. Each source is one adapter that ships with PRKS.
 Adapters live in `backend/domain/sources/`. The rest of PRKS asks an adapter
 what it can do and never asks which one it is.
 
@@ -14,7 +14,8 @@ have players only, and nothing to describe or save.
 |---|---|
 | The interface | `backend/domain/sources/interface.py` |
 | The list of sources, and everything the server asks them | `backend/domain/sources/registry.py` |
-| One module for each source | `backend/domain/sources/internet_archive.py` |
+| One module for each source | `backend/domain/sources/internet_archive.py`, `arxiv.py` |
+| What adapters share: XML without a DTD, the names of Creative Commons licences | `backend/domain/sources/records.py` |
 | The limits of each source, for the whole server | `backend/domain/sources/ledger.py`, `backend/db/schema/035_outbound.sql` |
 | The address rules in the browser | `frontend-app/src/domain/sources.ts`; `generated/sources.ts` is written by `scripts/write_sources.py` |
 | The two routes | `POST /api/sources/describe`, `POST /api/processing-items/from-source` |
@@ -30,6 +31,8 @@ have players only, and nothing to describe or save.
 | `id`, `name`, `name_in_text` | The stable key, the name, and the name inside a sentence ("the Internet Archive") |
 | `hosts` | Every host that an address, the page, the player or a picture of the source can have |
 | `addresses` | The forms of address, as data: a pattern for the path, an optional query field, and how the identifier is made of them |
+| `written` | The forms that people write without an address, such as `arXiv:2301.00001`, as data. The address field reads them before a DOI |
+| `version` | What ends an identifier that names one version. Two versions of an item are the same item when PRKS looks for a duplicate |
 | `pattern`, `page` | What a whole identifier looks like, and the page of an item |
 | `services` | One `outbound.Service` for each kind of request: hosts, content type, time and size limits, requests at once, and the domain a download may be redirected to |
 | `limit` | What the site permits to this PRKS as a whole: the time between two requests, and the requests at once |
@@ -67,10 +70,31 @@ the browser, so an adapter answers no sentence of its own.
   count, nothing is sent.
   A picture at a host of the source counts too, wherever PRKS loads it.
 - **Text from outside is plain text.** `lookup.plain_text` removes markup. Parse
-  XML without entities, a DTD or external references.
+  XML with `records.xml_root`: it refuses a DTD, so there are no entities and no
+  external references.
 - **Never pass a sign-in, a block, a CAPTCHA or a licence.** When a site stops
   programs, use `by_hand`.
 - **Logs** name the source only: no address, no identifier and no title.
+
+## Versions
+
+`Item.id` is the identifier that PRKS keeps. An address without a version gets
+the one of the newest version, and `Item.version` shows it before saving. An
+address with a version stays at that version. Say a fact only of the version it
+belongs to: arXiv tells the licence of the newest version, so an earlier one has
+“Rights unknown”.
+
+A source can ask for several requests with a wait between them. Then an answer
+that does not change, such as a licence or a size, may stay in memory for an
+hour, so that saving does not ask for it again. `outbound.length` reads the size
+of a file without its bytes.
+
+## The sources
+
+| Source | Saving | Its rules | What to know |
+|---|---|---|---|
+| Internet Archive | `automatic`; a book that is only lent cannot be saved | <https://archive.org/about/terms.php> | Has a player and items with several recordings |
+| arXiv | `automatic` | <https://info.arxiv.org/help/api/tou.html> | One request every three seconds and one connection, for all of PRKS. A description needs three requests, so it takes some seconds. The rules permit to store an e-print for personal use and for research. To serve it to others needs its licence, so the licence stands before the choice, and a copy is for members of the Library only |
 
 ## How a PDF is saved
 
