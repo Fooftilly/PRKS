@@ -9,6 +9,7 @@ import PrksIconButton from '../../components/PrksIconButton.vue'
 import { isWorkStatus, WORK_STATUSES } from '../../domain/work-status'
 import { LOOKUP_FIELDS, type LookupField } from '../../api/metadata-lookup'
 import MetadataLookup from './MetadataLookup.vue'
+import { languageChoices } from './languages'
 import PlaceSuggestions from './PlaceSuggestions.vue'
 import CitationStyleChoices from '../citations/CitationStyleChoices.vue'
 import { loadImportedStyles } from '../citations/styles'
@@ -79,6 +80,7 @@ function errorText(field: string): string {
   return invalid(field) ? props.chrome.fieldError?.message || '' : ''
 }
 
+const languages = computed(languageChoices)
 const publicationFields = ['location', 'edition', 'journal', 'volume', 'issue', 'pages'] as const
 const publicationConflict = computed(() => conflicts('bib').some((c) => (publicationFields as readonly string[]).includes(c.field)))
 const publicationFilled = computed(() => publicationFields.filter((field) => props.draft[field]).length)
@@ -513,6 +515,13 @@ watch(() => props.draft.doc_type, () => {
       <input id="meta-publisher" type="text" data-prks-work-field="publisher" :value="draft.publisher" @input="onInput('publisher', $event)" :disabled="fieldOff('publisher')" :title="fieldTitle('publisher')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('publisher')" @blur="onBlur('publisher')">
       </PrksField>
       </div>
+
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.language')" for-id="meta-language">
+      <select id="meta-language" data-prks-work-field="language" :value="draft.language" @change="setField('language', ($event.target as HTMLSelectElement).value)" :disabled="fieldOff('language')" :title="fieldTitle('language')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('language')" @blur="onBlur('language')">
+        <option value="">{{ t('work.meta.languageUnset') }}</option>
+        <option v-for="each in languages" :key="each.code" :value="each.code">{{ each.name }}</option>
+      </select>
+      </PrksField>
 
       <details class="work-publication" :open="publicationOpen" @toggle="publicationOpen = ($event.target as HTMLDetailsElement).open">
         <summary>

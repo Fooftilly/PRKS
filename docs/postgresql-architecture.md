@@ -675,6 +675,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Processing | `processing_items` L, `processing_item_drafts` L, `processing_item_roles` L, `processing_item_tags` L | §11.5: a managed upload queue. No path column: an item references one `asset-objects` key; the draft, its roles and tags are deleted at import, and the item stays as a lightweight imported marker |
 | Settings | `library_settings` L, `instance_settings` | Split by scope (#612): which keys are Library-, instance- or account-scoped is decided with #612's configuration inventory |
 | Sync | `entity_revisions` L, `sync_operations` L, `request_outcomes` L | §6.6; a keyed request is `committed` or `closed`, whichever is written first (`docs/mutation-coordinator-stall-design.md`) |
+| Dictionaries | `dictionaries`, `dictionary_entries`, `library_dictionaries` L | Public word lists (#2349), one copy for the installation: a Library adds or removes its use, and the last removal empties the partition of that language. Not in a backup, because an owner can download them again |
 | Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `schema_migrations` | §11.3, §11.4, §12.1 |
 | Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state`, `free_notes` | §8; excluded from backup |
 
@@ -2878,7 +2879,8 @@ CREATE INDEX jobs_expired ON prks.jobs (locked_until) WHERE state = 'running';
   `search.repair`, `derived.rebuild`, `backup.create`, `pdf.page_labels` (#446),
   `processing.pdf_facts` (§11.5),
   `pdf.materialize` (if materialization moves off the request path), `sessions.prune`, `jobs.prune`,
-  `remote_images.prune` (weekly per Library while it has saved remote images). Thumbnails stay on-demand and cached
+  `remote_images.prune` (weekly per Library while it has saved remote images),
+  `dictionaries.load` (when an owner downloads a dictionary; the lowest priority, because it takes minutes). Thumbnails stay on-demand and cached
   as derived files.
 - A separate `domain_events` table for external subscribers (#314 connectors,
   automation #62) is **not** created until one exists.

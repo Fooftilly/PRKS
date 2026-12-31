@@ -1059,6 +1059,12 @@ async function run() {
         assertEq('fold-away clears lifecycle marker',
             await store.getWorkLifecycle(createdId), null);
 
+        /* The server has the Work from here on, so a page that opens before the retirement must ask for it. */
+        const sent = (await store.createWork(fields)).create;
+        await store.updateOperationSyncState(sent.op_id, { status: 'acknowledged' });
+        assertEq('an acknowledged CREATE is not waiting to be sent',
+            await store.getWorkLifecycle(sent.entity_id), null);
+
         /* DELETE_WORK on a Work that already exists on the server (no local
          * CREATE_WORK) writes the delete marker atomically with the op. */
         const serverWorkId = 'W-SERVER-LIFECYCLE';

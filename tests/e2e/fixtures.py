@@ -495,6 +495,68 @@ def seed_reading_text_library(storage_root: str) -> dict:
     return seed_library(storage_root, prepare_related_pdf=_reading_pdf)
 
 
+def seed_dictionary_library(storage_root: str) -> dict:
+    """The reading library with both dictionaries, loaded by the real job from a small file."""
+    import gzip
+    import json
+    from datetime import timedelta
+    from unittest import mock
+
+    from backend.domain.dictionaries import library, load
+    from backend.jobs import queue
+    from backend.jobs.handlers import REGISTRY
+    from backend.jobs.runner import run_job
+    from backend.runtime import outbound
+
+    def entry(code: str, word: str, pos: str, *glosses: str, **more) -> dict:
+        return {"lang_code": code, "word": word, "pos": pos, "senses": [{"glosses": [gloss]} for gloss in glosses], **more}
+
+    files = {
+        "en": [
+            entry("en", "harbour", "noun", "A place where ships lie safely.", "A place of shelter.",
+                  sounds=[{"ipa": "/ˈhɑːbə/"}], forms=[{"form": "harbours"}],
+                  translations=[{"code": "sh", "word": "lȕka"}, {"code": "sh", "word": "pristanište"}]),
+            entry("en", "harbour", "verb", "To give shelter to."),
+            entry("en", "harbour", "adj", "Of a harbour."),
+            entry("en", "coastal", "adj", "Near the sea."),
+            entry("en", "fleet", "noun", "A group of ships."),
+        ],
+        "sh": [entry("sh", "fleet", "noun", "The same letters in another language."),
+               entry("sh", "luka", "noun", "harbour, port", forms=[{"form": "luke", "source": "declension"}])],
+    }
+
+    class Answer:
+        def __init__(self, data: bytes) -> None:
+            self.data, self.position, self.length, self.modified = data, 0, len(data), "Fri, 30 Oct 2026 23:09:26 GMT"
+
+        def read(self, _size: int = -1) -> bytes:
+            piece, self.position = self.data[self.position:], self.length
+            return piece
+
+    @contextmanager
+    def opened(_service, url: str):
+        rows = files["en" if "English" in url else "sh"]
+        yield Answer(gzip.compress("\n".join(json.dumps(row) for row in rows).encode()))
+
+    ids = seed_reading_text_library(storage_root)
+    db = open_library(StorageConfig.for_testing(storage_root)).database
+    lease = timedelta(minutes=1)
+    enqueue = queue.enqueue_instance_job_for_library
+
+    def enqueue_first(*args, **options):
+        # Before the jobs of the seeded files, which wait for the server's worker.
+        return enqueue(*args, **{**options, "priority": 100})
+
+    with mock.patch.object(outbound, "opened", opened), \
+            mock.patch.object(queue, "enqueue_instance_job_for_library", enqueue_first):
+        for language in files:
+            library.added(db, current_context(), language)
+            job = queue.claim(db, "e2e-seed", lease=lease)
+            assert job is not None and job.kind == load.KIND
+            run_job(db, job, registry=REGISTRY, lease=lease)
+    return ids
+
+
 PAGE_LABELS = ["i", "ii", "1", "2", "1"]
 
 

@@ -10,7 +10,8 @@
  *   2. a persisted per-Work metadata marker written atomically with the
  *      CREATE_WORK / DELETE_WORK row as `{ kind, op_id }` (survives reload;
  *      one-key read — never a full listOperations scan on every cached open;
- *      retirement/conflict clears only when that op owns the current marker)
+ *      a conflict, the acknowledgement of a CREATE and the retirement of a
+ *      DELETE clear it, only when that op owns the current marker)
  *
  * Empty-ops Promise.race against the durable queue is forbidden: DELETE_WORK
  * intentionally retains the disposable cache until ACK.

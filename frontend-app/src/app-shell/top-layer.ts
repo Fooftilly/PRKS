@@ -24,7 +24,7 @@ const LAYERS = [
   '.work-status-control--open .work-status-control__row',
   '.pdf-annotation-popup',
   '.prks-pdf-toolbar__menu[role="menu"]',
-  '.prks-pdf-selection-popup, .prks-pdf-annotation-menu',
+  '.prks-pdf-selection-popup, .prks-pdf-annotation-menu, .prks-pdf-floating-card',
 ]
 
 /** Layers only where they cover the page. */

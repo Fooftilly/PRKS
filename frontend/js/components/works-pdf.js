@@ -3274,6 +3274,12 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         },
         onPassageProjectRequest: prksPdfPassageProjectRequest(ctx, work, runtime, generation),
         passageProjectLabel: prksI18n.t('passages.capture.toProject'),
+        onLookUpRequest: (word, element, close) => window.prksOpenLookUp({ word, element, tabId: ctx.tabId, workId: work.id, close }),
+        lookUpLabels: {
+            action: word => prksI18n.t('dictionary.action', { word }),
+            card: word => prksI18n.t('dictionary.card', { word }),
+        },
+        readOnly: () => window.prksLibraryReadOnly?.() === true,
         onError: (err) => console.error('PDF viewer failed', err),
     };
     return { options, owner };

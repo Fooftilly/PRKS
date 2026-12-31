@@ -49,7 +49,7 @@ from tests.e2e.postgres_identity import (
 )
 from tests.e2e.pdf_readiness import _wait_pdf_viewer
 from tests.e2e.recovery_codes import assert_recovery_codes_can_be_saved
-from tests.e2e.test_app import _wait_pdf_annotation_durable
+from tests.e2e.test_app import _pdf_selection_geometry, _pdf_text_band_fractions, _wait_pdf_annotation_durable
 
 READER = "reader"
 
@@ -1954,6 +1954,44 @@ class ReaderRoleTests(_AccountPages):
         page.evaluate("() => { const { viewer } = prksGetFocusedTabContext().getResource('pdf'); viewer.selectAnnotation(viewer.getAnnotations().find((a) => !a.comment).id); }")
         page.locator(".work-comment[aria-current=true]").wait_for(state="detached")
         self.assertEqual(page.locator(".prks-pdf-comment-lines path").count(), 1)
+
+    def test_a_reader_looks_up_and_copies_a_selected_word(self):
+        page = self.open_as("reader", route="#/works/%s" % self.work_id)
+        _wait_pdf_viewer(page)
+        geo = _pdf_selection_geometry(page)
+        page.mouse.dblclick(geo["sx"] + 4, geo["sy"])
+        menu = page.locator(".prks-pdf-selection-popup")
+        menu.get_by_role("button", name="Look up").wait_for()
+        self.assertTrue(menu.get_by_role("button", name="Copy", exact=True).is_visible())
+        self.assertEqual(menu.get_by_role("button").count(), 2)
+        menu.get_by_role("button", name="Look up").click()
+        card = page.locator(".prks-pdf-floating-card")
+        card.get_by_text("PRKS has no dictionary yet. The owner of the Library can download one in Settings.").wait_for()
+        self.assertEqual(page.evaluate(_EDITING), [])
+        self.assertEqual(card.get_by_role("button").count(), 1, "only Close")
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+
+        # Two lines are no word of a dictionary, and can be copied.
+        upper, lower = _pdf_text_band_fractions(3, 6), _pdf_text_band_fractions()
+        geo = _pdf_selection_geometry(page, upper)
+        # The file holds the lower line first. A press near the word above would be a third click.
+        page.mouse.move(geo["ex"] - 0.045 * geo["host"]["w"], geo["sy"])
+        page.mouse.down()
+        page.mouse.move(geo["sx"], geo["sy"] + (lower["fy"] - upper["fy"]) * geo["host"]["h"], steps=8)
+        page.mouse.up()
+        copy = menu.get_by_role("button", name="Copy", exact=True)
+        copy.wait_for()
+        page.wait_for_function("() => document.querySelectorAll('.prks-pdf-selection-popup button').length === 1")
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.server.origin)
+        copy.click()
+        wait_for_async(page, "async () => (await navigator.clipboard.readText()).includes('Selectable PRKS')")
+        page.keyboard.press("Escape")
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        page.locator("[data-prks-role='pdf-sentence-said']:not(:empty)").wait_for(state="attached")
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => document.activeElement?.closest('[data-prks-look-up]')")
 
     def test_an_open_menu_or_palette_closes_for_a_new_reader(self):
         page = self.open_as("editor")

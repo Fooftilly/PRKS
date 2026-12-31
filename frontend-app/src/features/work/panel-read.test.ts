@@ -187,6 +187,7 @@ describe('projectWorkPanelRead', () => {
         source_url: 'https://example.test/new',
         author_text: 'Overlay author',
         thumb_page: '4',
+        language: 'sr',
         roles: [{ id: 'person-server', role_type: 'Author', first_name: 'Ada', last_name: 'Lovelace' }],
       },
       docType: { value: 'book', label: 'Book' },
@@ -203,6 +204,7 @@ describe('projectWorkPanelRead', () => {
       expect.arrayContaining([
         { field: 'thumb_page', label: 'Thumbnail page', value: '4' },
         { field: 'author_text', label: 'Author', value: 'Overlay author' },
+        { field: 'language', label: 'Language', value: 'Serbian' },
         { field: 'source_url', label: 'Original URL', value: 'https://example.test/new' },
       ]),
     )
