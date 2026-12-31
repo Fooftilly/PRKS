@@ -8,6 +8,7 @@ import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { newDomId } from '../../components/dom-id'
+import { useConnected } from '../../components/use-connected'
 import { formatters, t, type LiveText } from '../../i18n'
 import { after, back, byPoints, fromMatrix, inside, nearly, toMatrix, type Pair, type Similarity } from './compare'
 import type { ComparedFile } from './compare-with'
@@ -117,6 +118,16 @@ async function show(side: Which): Promise<void> {
     if (!signal.aborted) own.problem = requestFailureText(error, () => t('pictures.offline'))
   }
 }
+/** Asks again for what did not come. A picture that already opened keeps how the two lie on each other. */
+function retry(side: Which): void {
+  const own = sides[side]
+  if (!own.view || !own.size) return void show(side)
+  const page = pageOf(side)
+  Object.assign(own, { matrix: null, problem: null })
+  leader = side ? 0 : 1
+  own.view.open(page.asset_id, own.size, page.turn)
+}
+useConnected(() => { for (const side of SIDES) if (sides[side].problem) retry(side) })
 function step(side: Which, by: number): void {
   const at = sides[side].at + by
   if (!files[side].pages[at]) return
@@ -308,7 +319,7 @@ onBeforeUnmount(() => {
         </div>
         <div v-if="sides[side].problem" class="compare__problem" role="alert">
           <p>{{ sides[side].problem!() }}</p>
-          <PrksButton size="sm" @click="show(side)">{{ t('common.action.retry') }}</PrksButton>
+          <PrksButton size="sm" @click="retry(side)">{{ t('common.action.retry') }}</PrksButton>
         </div>
       </div>
       <div

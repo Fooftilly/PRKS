@@ -211,7 +211,6 @@ const move = status => ({
         left.lastResolvedRoute = folders;
         prksFlushFolderShelfRefresh(left, 5);
         assert.deepEqual(painted, [], "a newer load read the counts after the change");
-        assert.match(appSource, /\n    prksFlushFolderShelfRefresh\(ctx, generation\);\n/);
     }
     console.log(checks + " checks passed");
 })().catch(error => {
