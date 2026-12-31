@@ -1,5 +1,5 @@
 import { readIdentifier, type Identifier } from '../../domain/identifiers'
-import { readSource, type SourceAddress } from '../../domain/sources'
+import { readSource, readWrittenSource, sourcePage, type SourceAddress } from '../../domain/sources'
 import { readVideo } from '../../domain/video-sites'
 
 export type TypedSource =
@@ -26,6 +26,9 @@ function address(text: string): URL | null {
 export function readTypedSource(text: string): TypedSource | null {
   const typed = text.trim()
   if (!typed) return null
+  // Before the DOI: a source can have DOIs of its own.
+  const written = readWrittenSource(typed)
+  if (written) return { kind: 'source', url: sourcePage(written.source, written.id), item: written }
   const identifier = readIdentifier(typed)
   if (identifier) return { kind: 'identifier', identifier }
   const url = /\s/.test(typed) ? null : address(typed)
