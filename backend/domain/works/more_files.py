@@ -132,7 +132,7 @@ def state(scope: LibraryScope, work_id: str) -> dict[str, Any]:
         "highlights": int(row["highlights"]),
         "passages": int(row["passages"]),
         "may_be_main": row["kind"] in _MAIN_KINDS,
-        "recording": recordings.of_asset(scope, row) if row["kind"] in (media_files.SOUND_KIND, media_files.VIDEO_KIND) else None,
+        "recording": recordings.measures(scope, row) if row["kind"] in (media_files.SOUND_KIND, media_files.VIDEO_KIND) else None,
     } for row in scope.execute(_FILES_SQL, {"work_id": work_id}).fetchall()]}
 
 
