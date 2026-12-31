@@ -21,7 +21,7 @@ from unittest import mock
 
 from backend.domain.works import video_details
 from backend.media import person_image
-from backend.runtime import outbound, socket_deadline
+from backend.runtime import outbound
 
 PROVIDER = "provider.example"
 _ROOT = Path(__file__).resolve().parents[1]
@@ -226,7 +226,7 @@ class FetchTests(unittest.TestCase):
                     done.wait(10)
 
         started = time.monotonic()
-        with _reaching(Silent(self)), mock.patch.object(socket_deadline, "SILENCE_SECONDS", 0.2), \
+        with _reaching(Silent(self)), mock.patch.object(outbound, "SILENCE_SECONDS", 0.2), \
                 self.assertRaises(OSError):
             outbound.fetch(_service(timeout_seconds=60), "https://provider.example/silent")
         self.assertLess(time.monotonic() - started, 5)
@@ -264,7 +264,8 @@ class FetchTests(unittest.TestCase):
         thread.start()
         server_hostnames: list[str] = []
 
-        def start_tls(_watchdog: object, _context: object, sock: socket.socket, server_hostname: str) -> None:
+        def start_tls(_watchdog: object, _context: object, sock: socket.socket, server_hostname: str,
+                      _silence: float) -> None:
             server_hostnames.append(server_hostname)
             sock.close()
             raise OSError("no TLS in this test")

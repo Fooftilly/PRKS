@@ -28,7 +28,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Callable, Optional
 
-from backend.runtime.socket_deadline import SILENCE_SECONDS, SocketDeadlineWatchdog, client_tls_context, remaining
+from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context, remaining
 
 #: The longest URL PRKS sends, in UTF-8 bytes. Common servers and proxies
 #: accept a request line of 8 KiB; this stays well under it.
@@ -40,6 +40,10 @@ SLOT_WAIT_SECONDS = 30
 RESOLVING = 8
 
 _resolving = threading.BoundedSemaphore(RESOLVING)
+
+
+#: The longest wait for the other side, also when the deadline is far away.
+SILENCE_SECONDS = 30
 
 
 class Busy(OSError):
@@ -276,7 +280,7 @@ class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
 
             def connect(self) -> None:
                 http.client.HTTPConnection.connect(self)
-                self.sock = watchdog.start_tls(self._tls, self.sock, self._tls_host or self.host)
+                self.sock = watchdog.start_tls(self._tls, self.sock, self._tls_host or self.host, SILENCE_SECONDS)
 
         return self.do_open(Connection, req)
 
