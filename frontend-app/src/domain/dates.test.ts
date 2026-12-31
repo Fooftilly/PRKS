@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import cases from '../../../tests/fixtures/dates.json'
 import {
@@ -47,8 +47,8 @@ describe('the cases of both sides', () => {
 })
 
 describe('the rules', () => {
-  it('reads its own words and values again, with the first day not after the last', () => {
-    fc.assert(fc.property(value, calendar, (edtf, calendar) => {
+  it('reads its own words and values again, with the first day not after the last', async () => {
+    await fc.assert(fc.property(value, calendar, (edtf, calendar) => {
       const date = dateFromEdtf(edtf, calendar)
       if (!date) return
       expect(readDate(date.words)).toEqual(date)
@@ -57,8 +57,8 @@ describe('the rules', () => {
     }), { numRuns: 500 })
   })
 
-  it('counts days as the common calendar does', () => {
-    fc.assert(fc.property(fc.date({ min: new Date('0001-01-01'), max: new Date('9999-12-31'), noInvalidDate: true }), at => {
+  it('counts days as the common calendar does', async () => {
+    await fc.assert(fc.property(fc.date({ min: new Date('0001-01-01'), max: new Date('9999-12-31'), noInvalidDate: true }), at => {
       const iso = at.toISOString().slice(0, 10)
       const days = Math.floor(at.getTime() / 86_400_000)
       expect(readDate(iso)).toMatchObject({ first: days, last: days })
@@ -66,8 +66,8 @@ describe('the rules', () => {
     }))
   })
 
-  it('answers any text', () => {
-    fc.assert(fc.property(fc.string({ unit: 'binary', maxLength: 100 }), text => {
+  it('answers any text', async () => {
+    await fc.assert(fc.property(fc.string({ unit: 'binary', maxLength: 100 }), text => {
       const date = readDate(text)
       if (date) expect(dateFromEdtf(date.edtf, date.calendar)).toEqual(date)
     }))
