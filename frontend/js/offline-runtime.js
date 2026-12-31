@@ -2514,7 +2514,29 @@
                 for (const spec of SUMMARY_ENTITIES) {
                     if (!await reconcileSummaryKind(result, spec, op)) return false;
                 }
-                return true;
+                return result.field !== 'status' || forgetStatusCounts(result.work_id);
+            }
+
+            /** The Folder list counts Works by status. The acknowledgement does not
+             * name the status from before, and a replay would count twice, so the
+             * counts of the Work's Folder are dropped and the hierarchy stays.
+             * @param {string} workId
+             */
+            async function forgetStatusCounts(workId) {
+                const token = advanceDomainGeneration(DOMAIN_FOLDERS);
+                const cached = await requireStore().getList(FOLDERS_LIST_KEY).catch(function () { return null; });
+                if (!cached || !isRows(cached.value)) return true;
+                const held = await requireStore().getEntity('work', workId).catch(function () { return null; });
+                const folderId = held && held.value && held.value.folder_id;
+                /** @param {PrksRow} row */
+                const counts = row => !!row && row.status_counts !== undefined && (!folderId || row.id === folderId);
+                if (!cached.value.some(counts)) return true;
+                return cachePatchedList(FOLDERS_LIST_KEY, cached.value.map(function (row) {
+                    if (!counts(row)) return row;
+                    const next = Object.assign({}, row);
+                    delete next.status_counts;
+                    return next;
+                }), DOMAIN_FOLDERS, token, cached);
             }
 
             /**

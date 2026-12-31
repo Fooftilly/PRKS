@@ -158,6 +158,7 @@ function worksFrom(record: Record<string, unknown>): PersonWorkItem[] {
       sizeBytes: optionalNumber(work.file_size_bytes),
       durationMs: optionalNumber(work.duration_ms),
       pictureCount: optionalNumber(work.picture_count),
+      copyKind: text(work.copy_kind),
       linkedAuthors: text(work.linked_authors),
       people: creditsFrom(work.linked_people),
       authorText: text(work.author_text),
