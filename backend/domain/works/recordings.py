@@ -126,10 +126,10 @@ def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[dict[str, 
     """The recording of a Work's core row (``projection.work_core``), with its marks; None for another file."""
     if core["source_kind"] not in ("audio", "video_file"):
         return None
-    return of_asset(scope, {**core, "id": core["primary_asset_id"]})
+    return measures(scope, {**core, "id": core["primary_asset_id"]})
 
 
-def of_asset(scope: LibraryScope, asset: Mapping[str, Any]) -> dict[str, Any]:
+def measures(scope: LibraryScope, asset: Mapping[str, Any]) -> dict[str, Any]:
     """The recording of the row of a sound file or video."""
     asset_id, media_format = asset["id"], asset["media_format"]
     bars = scope.execute(_BARS_SQL, {"asset_id": asset_id}).fetchone()
