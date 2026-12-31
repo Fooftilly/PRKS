@@ -231,6 +231,11 @@ async function aLinkThatNamesItsWorkNeverOpensAnotherCopy() {
         locations: [{ work_id: 'W-4', page_index: 1 }], named_work_id: url.endsWith('?work_id=W-3') ? 'W-4' : null,
     });
     assert.deepEqual(await follow(world, link, kept), ['asked copied', 'went #/works/W-4 in t'], 'W-3 was merged into W-4');
+    await world.store.savePdfAnnotation('W-4', { annotation_id: 'copied', annotation: highlight('copied', 'new') },
+        { present: true, revision: 1 });
+    assert.deepEqual(await follow(world, link, kept), ['asked copied', 'went #/works/W-4 in t'], 'changed there, not sent yet');
+    await world.store.savePdfAnnotation('W-4', null, { annotation_id: 'copied', present: true, revision: 1 });
+    assert.deepEqual(await follow(world, link, kept), ['asked copied', 'work.annotations.linkMissing'], 'deleted there, not sent yet');
     await world.store.savePdfAnnotation('W-2', { annotation_id: 'copied', annotation: highlight('copied', 'new') },
         { present: false, revision: 0 });
     assert.deepEqual(await follow(world, link, () => refused(404)), ['asked copied', 'work.annotations.linkMissing'],

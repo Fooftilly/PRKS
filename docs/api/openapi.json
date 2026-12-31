@@ -21442,6 +21442,7 @@
         "description": "``GET /api/annotations/{id}``: where the annotations with one id are.",
         "properties": {
           "locations": {
+            "description": "Empty only when ``work_id`` names a merged Work and no Work has the annotation.",
             "items": {
               "$ref": "#/components/schemas/AnnotationLocation"
             },

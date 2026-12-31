@@ -3771,7 +3771,10 @@ export interface components {
         };
         /** @description ``GET /api/annotations/{id}``: where the annotations with one id are. */
         AnnotationLocations: {
-            /** Locations */
+            /**
+             * Locations
+             * @description Empty only when ``work_id`` names a merged Work and no Work has the annotation.
+             */
             locations: components["schemas"]["AnnotationLocation"][];
             /**
              * Named Work Id

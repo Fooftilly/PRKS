@@ -1347,6 +1347,9 @@ async function prksLocatePdfAnnotation(id, workId = '', exact = true) {
         if (!response.ok) return {};
         // Another file can hold the same id: a delete here is only for its own file.
         const { locations, named_work_id: named } = await response.json();
+        const moved = named && named !== workId && mine.get(named);
+        if (moved && moved.operation === 'DELETE_PDF_ANNOTATION') return { missing: true };
+        if (moved) return { workId: named, pageIndex: prksPageIndexFromAnnotationObject(moved.payload.annotation) };
         const places = locations.filter(row => !mine.has(String(row.work_id)));
         const place = places.find(row => String(row.work_id) === (named || workId)) || (only ? null : places[0]);
         if (!place) return here || { missing: true };

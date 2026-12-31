@@ -72,8 +72,9 @@ def annotation_locations(req: Request) -> Response:
     from backend.domain.annotations import annotation_commands
 
     found, named = annotation_commands.locations(
-        *req.actor, unquote(req.params["annotation_id"]), req.query_value("work_id") or None)
-    if not found:
+        *req.actor, unquote(req.params["annotation_id"]), asked := req.query_value("work_id") or None)
+    # After a merge the caller can hold an unsent annotation of the kept Work.
+    if not found and named in (None, asked):
         return json_response(req, 404, {"error": "Annotation not found"})
     return json_response(req, 200, {"locations": found, "named_work_id": named})
 

@@ -363,6 +363,21 @@ class HighlightListTests(HighlightTestCase):
                                      {"total": 0, "highlights": [], "works": []})
         self.assertEqual(self.ids(), [item["id"]])
 
+    def test_each_library_has_its_own_revisions(self) -> None:
+        item = mark(contents="first")
+        mine = self.work("Mine", item)
+        other = self.other_actor().context
+        theirs = works_fixtures.add_work_with_pdf(
+            self.db, other, self.storage, "book.pdf", lambda sink: sink.write(pdf(7, text="page")), title="Theirs")
+        for contents in ("first", "second", "third"):
+            annotation_commands.save(self.db, other, theirs, json.dumps([{**item, "contents": contents}]))
+
+        def rows(ctx: Any) -> list[tuple[str, str, int]]:
+            return [(row["work_id"], row["comment"], row["revision"])
+                    for row in highlights.highlights(self.db, ctx)["highlights"]]
+
+        self.assertEqual((rows(self.ctx), rows(other)), ([(mine, "first", 0)], [(theirs, "third", 2)]))
+
     def test_another_library_neither_queues_nor_writes_a_read(self) -> None:
         work_id = self.work("Mine", mark())
         asset_id = self.asset(work_id)["id"]

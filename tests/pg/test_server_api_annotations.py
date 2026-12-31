@@ -113,6 +113,9 @@ class RoleTests(AnnotationHttpTestCase):
         found = self.ok(self.get(f"/api/annotations/shared?work_id={source}"))
         self.assertEqual(found, {"named_work_id": kept, "locations": [
             {"work_id": kept, "page_index": 0}, {"work_id": copy, "page_index": 0}]})
+        unsent = self.ok(self.get(f"/api/annotations/unsent?work_id={source}"))
+        self.assertEqual(unsent, {"named_work_id": kept, "locations": []}, "the caller can hold it for the kept Work")
+        self.assertEqual(self.get(f"/api/annotations/unsent?work_id={kept}").status, 404)
 
     def test_a_role_is_added_and_removed_once_beside_annotations(self) -> None:
         person_id = self.person("Role", "Owner")
