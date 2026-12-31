@@ -341,9 +341,9 @@ async function onMerge(): Promise<void> {
   if (openerMovedOn()) return
   const mine = opening
   const owner = opener
+  const attempt: WorkMergeAttempt = { work_id: from.id, target_work_id: plan.target.id, attempt_id: newRequestId() }
   busy.value = true
   error.value = ''
-  const attempt: WorkMergeAttempt = { work_id: from.id, target_work_id: plan.target.id, attempt_id: newRequestId() }
   if (!await (runtime().prksOfflineBeginMerge?.(attempt) ?? Promise.resolve(true)).catch(() => false)) {
     if (mine === opening) {
       busy.value = false
