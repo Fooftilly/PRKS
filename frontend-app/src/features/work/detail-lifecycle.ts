@@ -13,6 +13,7 @@ import { describeWorkDetail } from './detail-model'
 import type { WorkMainSurfaceModel } from './main-surface'
 import { startNotesEditor, type NotesEditorOwner } from './notes-editor'
 import { paperCopyLine } from './paper-copy'
+import { safeHttpUrl } from './panel-read'
 import { presentWorkResearchNotes } from './research-note-session'
 import { workVideoSourceFromWork } from './video-embed'
 
@@ -79,6 +80,7 @@ function headerOf(work: Record<string, unknown>, inferredKind: string) {
       docType: String(work.doc_type ?? ''),
       relSummaryParts: relSummaryParts(work, described),
       paper: paperCopyLine(work),
+      webPage: safeHttpUrl(String(work.source_url ?? '').trim()),
     },
   }
 }

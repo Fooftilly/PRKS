@@ -1,19 +1,24 @@
-import type { SourceKind } from '../create-forms/new-file/save'
-
 /** What the next opening of New File starts with. */
 export interface NewFileStart {
-  kind: Extract<SourceKind, 'reference' | 'paper'>
-  identifier: string
+  identifier?: string
+  onPaper?: boolean
+  files?: readonly File[]
+  /** The Folder the files were dropped on. */
+  folderId?: string
 }
 
 let next: NewFileStart | null = null
 
 export function startNewFileWith(identifier: string): void {
-  next = { kind: 'reference', identifier }
+  next = { identifier }
 }
 
 export function startNewFileOnPaper(): void {
-  next = { kind: 'paper', identifier: '' }
+  next = { onPaper: true }
+}
+
+export function startNewFileWithFiles(files: readonly File[], folderId: string): void {
+  next = { files, folderId }
 }
 
 export function takeStart(): NewFileStart | null {

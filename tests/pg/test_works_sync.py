@@ -276,7 +276,8 @@ class CreateWorkTests(SyncTestCase):
         work_id = "W-" + uuid.uuid4().hex.upper()
         given = {"publisher": " Harbour Press ", "location": "Split", "edition": "2", "journal": "Coast", "volume": "7",
                  "issue": "3", "pages": "1-9", "isbn": "9780199279463", "doi": "10.1000/tide",
-                 "copy_kind": "paper", "copy_place": "Home, shelf 3", "borrowed_until": "2027-01-20"}
+                 "copy_kind": "paper", "copy_place": "Home, shelf 3", "borrowed_until": "2027-01-20",
+                 "source_url": " https://example.org/coast "}
         payload = create_payload(source=None, doc_type="book", thumb_url="", **given)
         self.assertEqual(self.send(self.envelope("CREATE_WORK", work_id, payload))[1]["changed"], True)
         work = require(work_commands.detail(self.db, self.ctx, work_id))
@@ -314,6 +315,7 @@ class CreateWorkTests(SyncTestCase):
             self.envelope("CREATE_WORK", work_id, create_payload(isbn="9780199279463")),
             self.envelope("CREATE_WORK", work_id, create_payload(source=None, thumb_page="1")),
             self.envelope("CREATE_WORK", work_id, create_payload(source=None, doi="1" * 501)),
+            self.envelope("CREATE_WORK", work_id, create_payload(source=None, source_url="u" * (64 * 1024 + 1))),
             self.envelope("CREATE_WORK", work_id, create_payload(source=None, copy_kind="stone")),
             self.envelope("CREATE_WORK", work_id, create_payload(source=None, borrowed_until="tomorrow")),
             self.envelope("CREATE_WORK", work_id, create_payload(), 0),
@@ -342,19 +344,22 @@ class CreateWorkTests(SyncTestCase):
 
     def test_another_librarys_id_is_not_free_for_a_work_without_a_file(self) -> None:
         work_id = "W-" + uuid.uuid4().hex.upper()
-        mine = create_payload(source=None, title="Tides", publisher="Harbour Press", doi="10.1000/tide")
+        mine = create_payload(source=None, title="Tides", publisher="Harbour Press", doi="10.1000/tide",
+                              source_url="https://example.org/tides")
         self.send(self.envelope("CREATE_WORK", work_id, mine))
         other = self.other_actor()
         with facade_context.acting_as(other.context):
             self.assertIsNone(work_commands.detail(self.db, self.ctx, work_id))
-        theirs = create_payload(source=None, title="Winds", publisher="Hill Press", doi="10.1000/wind")
+        theirs = create_payload(source=None, title="Winds", publisher="Hill Press", doi="10.1000/wind",
+                                source_url="https://example.org/winds")
         with self.assertRaises(AccessRefused) as caught:
             self.send(dict(self.envelope("CREATE_WORK", work_id, theirs),
                            device_id=str(other.context.device_id)), other.context)
         self.assertIs(caught.exception.refusal, Refusal.FORBIDDEN)
         self.assertEqual((len(self.ledger()), self.count("works"), self.count("manifestations")), (1, 1, 1))
         work = require(work_commands.detail(self.db, self.ctx, work_id))
-        self.assertEqual((work["title"], work["publisher"], work["doi"]), ("Tides", "Harbour Press", "10.1000/tide"))
+        self.assertEqual((work["title"], work["publisher"], work["doi"], work["source_url"]),
+                         ("Tides", "Harbour Press", "10.1000/tide", "https://example.org/tides"))
 
 
 def every_edit(case: SyncTestCase, work_id: str, base: int) -> list[dict[str, Any]]:

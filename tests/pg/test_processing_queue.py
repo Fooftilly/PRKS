@@ -66,11 +66,12 @@ class QueueTestCase(MutationTestCase):
     # -- operations ---------------------------------------------------------------
 
     def upload(self, data: bytes, key: Optional[str] = None, filename: str = "paper.pdf",
-               ctx: Optional[RequestContext] = None, body: Any = None) -> commands.Uploaded:
+               ctx: Optional[RequestContext] = None, body: Any = None,
+               folder_id: str = "") -> commands.Uploaded:
         return commands.upload(self.db, ctx or self.actor.context, self.objects,
                                upload_key=uuid.uuid4().hex if key is None else key, filename=filename,
                                body=body if body is not None else io.BytesIO(data),
-                               content_length=len(data), max_bytes=CAP)
+                               content_length=len(data), max_bytes=CAP, folder_id=folder_id)
 
     def ready(self, data: Optional[bytes] = None, **kwargs: Any) -> dict[str, Any]:
         return self.upload(data or pdf(uuid.uuid4().hex), **kwargs).item
@@ -937,6 +938,12 @@ class IsolationTests(QueueTestCase):
         self.assertTrue(theirs.created)
         self.assertNotEqual(theirs.item["id"], item["id"])
         self.assertEqual(require(self.get(item["id"]))["revision"], 0)
+
+    def test_an_upload_does_not_take_another_librarys_folder(self) -> None:
+        folder = folder_commands.create(self.db, self.ctx, "Harbour")
+        other = self.other_actor().context
+        self.assertEqual(self.ready(ctx=other, folder_id=folder)["draft"]["target_folder_id"], "")
+        self.assertEqual(self.ready(folder_id=folder)["draft"]["target_folder_id"], folder)
 
     def test_a_batch_from_another_library_imports_only_its_own_item(self) -> None:
         item = self.ready()

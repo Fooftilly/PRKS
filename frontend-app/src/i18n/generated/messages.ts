@@ -40,6 +40,54 @@ export interface MessageParams {
   'account.recoveryCodes.print': never
   'account.recoveryCodes.title': never
   'account.recoveryCodes.warning': never
+  'addSource.address': never
+  'addSource.addressPlaceholder': never
+  'addSource.canAdd': never
+  'addSource.change': never
+  'addSource.changeTitle': never
+  'addSource.choose': never
+  'addSource.chosen.paper': never
+  'addSource.chosen.reference': never
+  'addSource.chosen.video': never
+  'addSource.drag.any': never
+  'addSource.drag.file': { count: number }
+  'addSource.drag.form': never
+  'addSource.drag.formFolder': { folder: string | number }
+  'addSource.drag.offline': never
+  'addSource.drag.offlineHint': never
+  'addSource.drag.pdf': { count: number }
+  'addSource.drag.queue': never
+  'addSource.drag.queueFolder': { folder: string | number }
+  'addSource.drop': { choose: string | number }
+  'addSource.dropHint': never
+  'addSource.entry': never
+  'addSource.entryWithLink': never
+  'addSource.folderNotSet': never
+  'addSource.kind.identifier': never
+  'addSource.kind.pdf': never
+  'addSource.kind.youtube': never
+  'addSource.leave.confirm': never
+  'addSource.leave.message': never
+  'addSource.leave.title': never
+  'addSource.missing': never
+  'addSource.notRead': never
+  'addSource.onPaper': never
+  'addSource.or': never
+  'addSource.paper': never
+  'addSource.refused.archive': { format: string | number }
+  'addSource.refused.audio': { format: string | number }
+  'addSource.refused.brokenPdf': never
+  'addSource.refused.document': { format: string | number }
+  'addSource.refused.ebook': { format: string | number }
+  'addSource.refused.empty': never
+  'addSource.refused.picture': { format: string | number }
+  'addSource.refused.text': { format: string | number }
+  'addSource.refused.unknown': never
+  'addSource.refused.unreadable': never
+  'addSource.refused.video': { format: string | number }
+  'addSource.refused.webPage': { format: string | number }
+  'addSource.unknownAddress': { host: string | number }
+  'addSource.withoutFile': never
   'aliases.add': never
   'aliases.addShort': never
   'aliases.aliases': never
@@ -543,13 +591,9 @@ export interface MessageParams {
   'createForms.newFile.edition': never
   'createForms.newFile.editionPlaceholder': never
   'createForms.newFile.error.badDate': never
-  'createForms.newFile.error.badPdfRead': never
   'createForms.newFile.error.badYoutubeUrl': never
-  'createForms.newFile.error.choosePdf': never
   'createForms.newFile.error.createdWithOtherDetails': never
-  'createForms.newFile.error.emptyPdf': never
   'createForms.newFile.error.enrichmentNotAdded': never
-  'createForms.newFile.error.notPdf': never
   'createForms.newFile.error.nothingSaved': never
   'createForms.newFile.error.pdfKept': never
   'createForms.newFile.error.pdfNeedsConnection': never
@@ -704,21 +748,12 @@ export interface MessageParams {
   'createForms.roleLink.selectFirst': never
   'createForms.roleLink.unavailableTitle': never
   'createForms.roleLink.updateFailed': never
-  'createForms.source.change': never
-  'createForms.source.changeTitle': never
-  'createForms.source.drop': { sub: string | number }
-  'createForms.source.dropSub': never
   'createForms.source.file': never
   'createForms.source.heading': never
-  'createForms.source.paper': never
   'createForms.source.pdf': never
   'createForms.source.preview': never
   'createForms.source.protected': never
-  'createForms.source.reference': never
-  'createForms.source.type': never
   'createForms.source.unreadable': never
-  'createForms.source.videoModeNotice': never
-  'createForms.source.youtube': never
   'createForms.source.youtubeHint': never
   'createForms.source.youtubeUrl': never
   'createForms.tags.alreadyAdded': never
@@ -2372,7 +2407,6 @@ export interface MessageParams {
   'processing.queue.noMatches': never
   'processing.queue.nothingText': never
   'processing.queue.nothingYet': never
-  'processing.queue.onlyPdf': never
   'processing.queue.pickerLabel': never
   'processing.queue.placeholder': never
   'processing.queue.position': { current: string | number; total: string | number }
@@ -4574,6 +4608,7 @@ export interface MessageParams {
   'work.pdfFile.offline': never
   'work.pdfFile.open': never
   'work.pdfFile.openFailed': never
+  'work.pdfFile.openWebPage': never
   'work.pdfFile.password': never
   'work.pdfFile.queueFailed': never
   'work.pdfFile.queuedHint': never

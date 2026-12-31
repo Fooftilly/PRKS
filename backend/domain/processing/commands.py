@@ -75,7 +75,8 @@ def _answer(found: uploads.Registered, body_read: bool) -> Uploaded:
 
 
 def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload_key: str, filename: str,
-           body: ingest.PdfBody, content_length: int, max_bytes: int, item_id: Optional[str] = None) -> Uploaded:
+           body: ingest.PdfBody, content_length: int, max_bytes: int, item_id: Optional[str] = None,
+           folder_id: str = "") -> Uploaded:
     """One file into the queue (§11.5 steps 1-5).
 
     Before reading the body: the key and filename are checked, the actor's
@@ -100,7 +101,7 @@ def upload(db: Database, ctx: RequestContext, storage: StorageBackend, *, upload
     new_id = item_id or generate("PI")
     registered = _command(db, ctx, lambda scope: uploads.register(
         scope, storage, stored, item_id=new_id, upload_key=upload_key, filename=filename,
-        uploaded_by=ctx.user_id))
+        uploaded_by=ctx.user_id, folder_id=folder_id))
     return _answer(registered, True)
 
 
