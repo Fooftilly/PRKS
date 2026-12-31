@@ -135,7 +135,8 @@ const requestsWait = () => Object.values(window.prksRequestCoordinatorSnapshot?.
 /** Leaves the page after its last request and storage write: a late one would belong to the next test. */
 export async function closeClassicPage(): Promise<void> {
   page.prksDestroyAllTabContexts()
-  // A read that was refused is sent again after a pause; now it gets an answer.
+  // A read that was refused is sent again after a pause. A 404 ends it, and is not kept for the next test.
+  answers.clear()
   reachable = true
   do await new Promise((resolve) => setImmediate(resolve))
   while (storageTurns > 0 || requestsWait())
