@@ -107,6 +107,8 @@ function showPlace(place: PagePlace | TourPlace): void {
   if (place.kind === 'tour') {
     const tour = tours.find(place.tour)
     if (tour) return startTour(tour)
+    endTour()
+    open(pages[0]!.asset_id)
     return sayPlaceGone(place, t('pictures.tour.goneFromFile'))
   }
   endTour()

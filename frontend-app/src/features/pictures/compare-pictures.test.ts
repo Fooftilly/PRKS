@@ -150,6 +150,41 @@ describe('two pictures that are compared', () => {
     views[1]!.on.placed(at(9))
     followed(views[1]!, at(1))
   })
+
+  it('come when the connection returns, and stay aligned', async () => {
+    let tell = (_state: string) => {}
+    vi.stubGlobal('prksOfflineRuntimeState', () => 'online')
+    vi.stubGlobal('prksOfflineRuntimeSubscribe', (run: typeof tell) => { tell = run; return () => {} })
+    const pane = await open()
+    const [first, second] = views as [FakeView, FakeView]
+    await press(pane, '[data-align]')
+    for (const [view, xs] of [[first, [10, 30]], [second, [40, 80]]] as const) {
+      view.on.placed(at(1))
+      for (const x of xs) view.on.clicked({ x, y: 100 })
+    }
+    await flushPromises()
+    await press(pane, '[data-align-use]')
+    const aligned = second.follow.mock.lastCall![0]
+    tell('offline')
+    second.on.failed()
+    await flushPromises()
+    expect(pane.find('[data-compare-side="1"] [role="alert"]').exists()).toBe(true)
+    tell('online')
+    await flushPromises()
+    expect(pane.find('[role="alert"]').exists()).toBe(false)
+    expect([first.open, second.open].map(({ mock }) => mock.calls.length)).toEqual([1, 2])
+    second.on.placed(at(9))
+    followed(second, aligned)
+
+    down = '/Y/'
+    tell('offline')
+    await press(pane, '[data-compare-next]')
+    expect(pane.find('[data-compare-side="1"] [role="alert"]').exists()).toBe(true)
+    down = ''
+    tell('online')
+    await flushPromises()
+    expect([second.open.mock.lastCall![0], pane.find('[role="alert"]').exists()]).toEqual(['Y', false])
+  })
 })
 
 describe('pages that change while two pictures are compared', () => {
