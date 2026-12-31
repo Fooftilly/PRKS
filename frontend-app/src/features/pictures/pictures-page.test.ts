@@ -515,6 +515,24 @@ describe('the transcription', () => {
     expect(pane.get('[data-transcription]').text()).toBe('Mine')
   })
 
+  it.each([
+    ['got no answer', () => json({ error: 'No answer' }, 500)],
+    ['met another text', () => json({ error: 'changed', code: 'TRANSCRIPTION_CHANGED', text: 'Theirs', revision: 4, pages: [page('A', { transcription_revision: 4 })] }, 409)],
+  ])('asks before a text goes that was set back while its save %s', async (_name, reply) => {
+    const tab = { tabId: 'T' }
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'First', 1]) : null)
+    const pane = await open([page('A', { transcription_revision: 1 })], {}, tab)
+    await press(pane, '[data-transcribe]')
+    await field(pane).setValue('Mine')
+    let respond = (_: Response) => undefined as void
+    answer = ({ path }) => (path.endsWith('/transcription') ? new Promise<Response>((resolve) => { respond = resolve }) as never : null)
+    await pane.get('.page-text form').trigger('submit')
+    await field(pane).setValue('First')
+    respond(reply())
+    await flushPromises()
+    expect(await assessDetailEditLeave(tab)).not.toBeNull()
+  })
+
   it('keeps a newer text that arrived before the answer of Save', async () => {
     const pages = [page('A', { transcription_revision: 1 })]
     answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'First', 1]) : null)
