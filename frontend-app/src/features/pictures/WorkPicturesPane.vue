@@ -90,9 +90,9 @@ function open(id: string): void {
 }
 function turnTo(id: string): void {
   if (closed || id === current.value) return
+  wanted = null
   current.value = id
   matrix.value = null
-  wanted = null
   stood = at.value
   if (remembers()) window.prksReadingPlaces?.save(pages[0]!.asset_id, { page: at.value + 1, picture: id }, Date.now())
 }
@@ -215,8 +215,8 @@ const transcription = ref<InstanceType<typeof PageTranscription> | null>(null)
 const written = computed(() => tours.tours.tours.length > 0 || pages.some((one) => one.regions.length > 0 || one.transcription_revision > 0))
 const panel = ref(written.value)
 const panelId = newDomId()
-/** The part that the picture shows as soon as it stands in the pane. */
-let wanted: { box: Box; fills: boolean } | null = null
+/** The part that a picture shows as soon as it stands in the pane. */
+let wanted: { readonly on: string; readonly box: Box; readonly fills: boolean } | null = null
 /** Where the library found the words. */
 const foundBox = shallowRef<{ id: string; shape: RegionShape } | null>(null)
 
@@ -262,15 +262,18 @@ function placed(next: Matrix): void {
   if (opening.value) return
   matrix.value = next
   if (!wanted) return
-  const { box, fills } = wanted
+  const { on, box, fills } = wanted
   wanted = null
   // The viewer is still at work on the picture that it opened.
-  const id = current.value
-  requestAnimationFrame(() => id === current.value && (fills ? view.value?.fill(box, true) : view.value?.show(box)))
+  requestAnimationFrame(() => {
+    if (current.value !== on) return
+    if (fills) view.value?.fill(box, true)
+    else view.value?.show(box)
+  })
 }
 function showBox(box: Box): void {
   if (matrix.value) view.value?.show(box)
-  else wanted = { box, fills: false }
+  else wanted = { on: current.value, box, fills: false }
 }
 function showHit({ asset_id: id, box }: LibraryHit): void {
   open(id)
@@ -332,7 +335,7 @@ function showStep({ steps }: PictureTour, at: number): void {
   const [left, top, right, bottom] = box as [number, number, number, number]
   const part = { left, top, right, bottom }
   if (matrix.value) view.value?.fill(part)
-  else wanted = { box: part, fills: true }
+  else wanted = { on: current.value, box: part, fills: true }
 }
 function startTour(tour: PictureTour): void {
   if (!tour.steps.length) {

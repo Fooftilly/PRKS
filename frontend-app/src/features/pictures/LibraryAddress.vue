@@ -3,13 +3,13 @@
 import { onMounted, ref, shallowRef } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
 import { PrksApiError } from '../../api/http'
-import { addLibraryPages } from '../../api/pictures'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { newDomId } from '../../components/dom-id'
+import { useConnected } from '../../components/use-connected'
 import { t, type LiveText } from '../../i18n'
-import { triedManifests } from './tried-manifests'
+import { giveLibraryPages, PagesNotKnown, pagesArrived, triedManifests } from './tried-manifests'
 
 const props = defineProps<{
   workId: string
@@ -29,6 +29,18 @@ const PROBLEMS: Record<string, LiveText> = {
   WORK_HAS_FILE: () => t('work.pdfFile.hasFile'),
 }
 
+let notKnown = false
+useConnected(() => {
+  if (!notKnown || busy.value) return
+  const { workId, added } = props
+  void pagesArrived(workId).then((arrived) => {
+    notKnown = false
+    if (!arrived) return
+    triedManifests.delete(workId)
+    added(workId)
+  }, () => {})
+})
+
 async function add(): Promise<void> {
   if (busy.value) return
   const url = address.value.trim()
@@ -36,13 +48,14 @@ async function add(): Promise<void> {
   const { workId, added } = props
   busy.value = true
   problem.value = null
+  notKnown = false
   try {
-    await addLibraryPages(workId, url)
-    triedManifests.delete(workId)
+    await giveLibraryPages(workId, url)
     added(workId)
   } catch (error) {
+    notKnown = error instanceof PagesNotKnown
     const code = error instanceof PrksApiError ? error.code ?? '' : ''
-    problem.value = PROBLEMS[code] ?? (code.startsWith('IIIF_') ? () => t('pictures.library.noManifest') : requestFailureText(error, () => t('work.pdfFile.noAnswer')))
+    problem.value = PROBLEMS[code] ?? (code.startsWith('IIIF_') ? () => t('pictures.library.noManifest') : requestFailureText(notKnown ? (error as Error).cause : error, () => t('work.pdfFile.noAnswer')))
   } finally {
     busy.value = false
   }
