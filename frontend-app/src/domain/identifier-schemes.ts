@@ -60,6 +60,10 @@ const SPACES = ' \t\r\n\u00a0'
 const SEPARATORS = /[- \u00a0\u2010-\u2015]/g
 const ADDRESS = /^(?:https?:\/\/)?([A-Za-z0-9.-]+)(?::(?:80|443))?\/([^?#]*)(?:\?([^#]*))?(?:#.*)?$/i
 const WEB = /^(https?):\/\/([^/?#@\\:[\]\s.]+(?:\.[^/?#@\\:[\]\s.]+)*\.?)(:[0-9]{1,5})?([/?#]\S*)?$/i
+/** A host that ends like this is an IPv4 address or, for a browser, no address at all. */
+const NUMERIC = /(?:^|\.)(?:[0-9]+|0x[0-9a-f]*)\.?$/
+const BYTE = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+const IPV4 = new RegExp(`^${BYTE}(?:\\.${BYTE}){3}\\.?$`)
 
 const whole = (pattern: string, text: string) => new RegExp(`^(?:${pattern})$`, 'u').exec(text)
 const lower = (text: string) => text.replace(/[A-Z]+/g, letters => letters.toLowerCase())
@@ -190,10 +194,12 @@ function webAddress(text: string): string | null {
   const parts = WEB.exec(text)
   if (!parts) return null
   const scheme = lower(parts[1]!)
+  const host = lower(parts[2]!)
+  if (NUMERIC.test(host) && !IPV4.test(host)) return null
   if (Number((parts[3] ?? '').slice(1)) > 65535) return null
   const port = parts[3] === (scheme === 'http' ? ':80' : ':443') ? '' : parts[3] ?? ''
   const rest = parts[4] ?? ''
-  return `${scheme}://${lower(parts[2]!)}${port}${rest.startsWith('/') ? rest : `/${rest}`}`
+  return `${scheme}://${host}${port}${rest.startsWith('/') ? rest : `/${rest}`}`
 }
 
 /** The service and the number that `text` names as an address, with a label or alone. */

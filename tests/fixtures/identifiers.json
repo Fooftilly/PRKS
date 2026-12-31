@@ -376,6 +376,54 @@
       null
     ],
     [
+      "http://192.0.2.1:8000/a",
+      "http://192.0.2.1:8000/a"
+    ],
+    [
+      "https://192.0.2.255./",
+      "https://192.0.2.255./"
+    ],
+    [
+      "https://1.example/",
+      "https://1.example/"
+    ],
+    [
+      "https://0x.example/",
+      "https://0x.example/"
+    ],
+    [
+      "https://999.999.999.999/",
+      null
+    ],
+    [
+      "https://192.0.2.256/",
+      null
+    ],
+    [
+      "https://192.0.2/",
+      null
+    ],
+    [
+      "https://192.0.2.1.5/",
+      null
+    ],
+    [
+      "https://192.0.2.01/",
+      null
+    ],
+    [
+      "https://example.1/",
+      null
+    ],
+    [
+      "https://example.0xf/",
+      null
+    ],
+    [
+      "https://3221225985/",
+      null
+    ],
+    [
       "https://[.]/",
       null
     ],

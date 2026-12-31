@@ -89,6 +89,10 @@ _SPACES = " \t\r\n\u00a0"
 _SEPARATORS = re.compile("[- \u00a0\u2010-\u2015]")
 _ADDRESS = re.compile(r"(?:[Hh][Tt][Tt][Pp][Ss]?://)?([A-Za-z0-9.-]+)(?::(?:80|443))?/([^?#]*)(?:\?([^#]*))?(?:#.*)?")
 _WEB = re.compile(r"([Hh][Tt][Tt][Pp][Ss]?)://([^/?#@\\:\[\]\s.]+(?:\.[^/?#@\\:\[\]\s.]+)*\.?)(:[0-9]{1,5})?([/?#]\S*)?")
+#: A host that ends like this is an IPv4 address or, for a browser, no address at all.
+_NUMERIC = re.compile(r"(?:.*\.)?(?:[0-9]+|0x[0-9a-f]*)\.?")
+_BYTE = "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
+_IPV4 = re.compile(rf"{_BYTE}(?:\.{_BYTE}){{3}}\.?")
 _ISBN = re.compile("[0-9]{9}[0-9Xx]|97[89][0-9]{10}")
 _BAD_ESCAPE = re.compile("%(?![0-9A-Fa-f]{2})")
 _LABEL_END = re.compile("[ \u00a0]*:[ \u00a0]*|[ \u00a0]+")
@@ -245,7 +249,7 @@ def _web(text: str) -> Optional[str]:
     if not parts:
         return None
     scheme, host, port, rest = parts[1].translate(_LOWER), parts[2].translate(_LOWER), parts[3] or "", parts[4] or ""
-    if int(port[1:] or 0) > 65535:
+    if int(port[1:] or 0) > 65535 or (_NUMERIC.fullmatch(host) and not _IPV4.fullmatch(host)):
         return None
     if port == {"http": ":80", "https": ":443"}[scheme]:
         port = ""

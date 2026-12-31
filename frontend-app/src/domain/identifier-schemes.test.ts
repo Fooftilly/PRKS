@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import cases from '../../../tests/fixtures/identifiers.json'
 import { t } from '../i18n'
@@ -45,8 +45,8 @@ describe('the cases of both sides', () => {
 })
 
 describe('the rules', () => {
-  it.each(SCHEMES)('finds a number of $key again in its own address', ({ key, pattern }) => {
-    fc.assert(fc.property(special[key] ?? fc.stringMatching(new RegExp(`^(?:${pattern})$`)), number => {
+  it.each(SCHEMES)('finds a number of $key again in its own address', async ({ key, pattern }) => {
+    await fc.assert(fc.property(special[key] ?? fc.stringMatching(new RegExp(`^(?:${pattern})$`)), number => {
       const spelled = normalize(key, number)!
       if (spelled === null && encodeURIComponent(number).length > 2000) return
       expect(normalize(key, spelled)).toBe(spelled)
@@ -54,8 +54,8 @@ describe('the rules', () => {
     }))
   })
 
-  it('finds one wrong digit and a swap of neighbours', () => {
-    fc.assert(fc.property(digits(15), fc.integer({ min: 0, max: 15 }), fc.integer({ min: 1, max: 9 }), (body, at, by) => {
+  it('finds one wrong digit and a swap of neighbours', async () => {
+    await fc.assert(fc.property(digits(15), fc.integer({ min: 0, max: 15 }), fc.integer({ min: 1, max: 9 }), (body, at, by) => {
       const right = withCheckDigit('isni', body)
       const signs = at === 15 ? '0123456789X' : '0123456789'
       const wrong = right.slice(0, at) + signs[(signs.indexOf(right[at]!) + by) % signs.length] + right.slice(at + 1)
@@ -65,8 +65,8 @@ describe('the rules', () => {
     }))
   })
 
-  it('answers any text', () => {
-    fc.assert(fc.property(fc.string({ unit: 'binary', maxLength: 80 }), text => {
+  it('answers any text', async () => {
+    await fc.assert(fc.property(fc.string({ unit: 'binary', maxLength: 80 }), text => {
       const found = recognize(text)
       if (found) expect(normalize(found.service, found.number)).toBe(found.number)
     }))
