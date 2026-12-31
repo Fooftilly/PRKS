@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
-  copyText,
   fillProfileEditor,
   formatPersonTemplate,
   parsePersonTemplate,
@@ -19,10 +18,7 @@ function full(over: Record<string, unknown> = {}): Record<string, unknown> {
 
 afterEach(() => {
   document.body.innerHTML = ''
-  vi.restoreAllMocks()  // The copy tests define these on the instances; drop them so the
-  // jsdom originals (none) come back for the next test.
-  delete (navigator as unknown as { clipboard?: unknown }).clipboard
-  delete (document as unknown as { execCommand?: unknown }).execCommand
+  vi.restoreAllMocks()
 })
 
 describe('person template', () => {
@@ -92,40 +88,6 @@ describe('person template', () => {
     expect(personTemplateHelpText().startsWith('Fill this template according to the provided rules:\n\n')).toBe(true)
     for (const key of KEYS) expect(personTemplateHelpText()).toContain(key)
     expect(personTemplateHelpText()).toContain('- Keep all values as JSON strings.')
-  })
-
-  it('copies through the clipboard, else the selection fallback', async () => {
-    const writeText = vi.fn(async () => {})
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-    expect(await copyText('a')).toBe(true)
-    expect(writeText).toHaveBeenCalledWith('a')
-
-    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
-    const exec = vi.fn(() => true)
-    Object.defineProperty(document, 'execCommand', { value: exec, configurable: true })
-    expect(await copyText('b')).toBe(true)
-    expect(exec).toHaveBeenCalledWith('copy')
-    expect(document.querySelector('textarea')).toBeNull()
-    exec.mockReturnValue(false)
-    expect(await copyText('c')).toBe(false)
-  })
-
-  it('falls back to the selection copy when the clipboard rejects, and fails closed when it throws', async () => {
-    const writeText = vi.fn(async () => {
-      throw new Error('denied')
-    })
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-    const exec = vi.fn(() => true)
-    Object.defineProperty(document, 'execCommand', { value: exec, configurable: true })
-    expect(await copyText('d')).toBe(true)
-    expect(writeText).toHaveBeenCalledWith('d')
-    expect(exec).toHaveBeenCalledWith('copy')
-
-    exec.mockImplementation(() => {
-      throw new Error('unsupported')
-    })
-    expect(await copyText('e')).toBe(false)
-    expect(document.querySelector('textarea')).toBeNull()
   })
 })
 

@@ -3,7 +3,7 @@
  * Values include URL-reserved characters and multilingual scalar text. Keep
  * the suite bounded and deterministic tests alongside it (#391).
  */
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { parseRoute } from '../../routing/route-model'
 import {
@@ -48,8 +48,8 @@ const invalidSearch = fc.oneof(
 )
 
 describe('fast-check Saved View query codec', () => {
-  it('round-trips valid definitions through canonical hash and real route parser', () => {
-    fc.assert(fc.property(validSearch, ({ mode, params }) => {
+  it('round-trips valid definitions through canonical hash and real route parser', async () => {
+    await fc.assert(fc.property(validSearch, ({ mode, params }) => {
       const initial = definitionFromRoute({ name: 'search', params })
       expect(initial.ok).toBe(true)
       if (!initial.ok) throw new Error('Generated valid search became unsavable')
@@ -83,8 +83,8 @@ describe('fast-check Saved View query codec', () => {
     }), RUNS)
   })
 
-  it('never serializes an incompatible search as a savable definition', () => {
-    fc.assert(fc.property(invalidSearch, (params) => {
+  it('never serializes an incompatible search as a savable definition', async () => {
+    await fc.assert(fc.property(invalidSearch, (params) => {
       const before = JSON.stringify(params)
       const result = definitionFromRoute({ name: 'search', params })
       expect(result.ok).toBe(false)

@@ -68,6 +68,7 @@
     "again": "Try again",
     "publicDomain": "Public domain",
     "version": "Version {{version}}",
+    "rightsUnknown": "Rights unknown",
     "pages_one": "{{count}} page",
     "pages_other": "{{count}} pages",
     "keep": "What do you want to keep?",
@@ -100,5 +101,6 @@
       "noPdf": "There is no PDF of this item at {{site}}.",
       "notByProgram": "No program may download this PDF from {{site}}. You can download it yourself and give it to PRKS."
     }
-  }
+  },
+  "playsHere": "Videos of {{site}} play in PRKS."
 }

@@ -63,6 +63,18 @@ export default tseslint.config(
     },
   },
   {
+    files: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "ExpressionStatement > CallExpression[callee.object.name='fc'][callee.property.name='assert']",
+          message: 'fc.assert returns a promise. Without await, a failed property does not fail its test.',
+        },
+      ],
+    },
+  },
+  {
     files: ['**/*.vue'],
     languageOptions: {
       parser: vueParser,

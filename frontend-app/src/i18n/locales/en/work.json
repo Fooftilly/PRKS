@@ -236,7 +236,8 @@
     "videoRetry": "Try again",
     "openFrom": "Open from {{host}}",
     "openNotice": "Nothing is loaded from {{site}} until you open it. It can then see your address and what you open.",
-    "alwaysOpen": "Always open {{site}} here"
+    "alwaysOpen": "Always open {{site}} here",
+    "siteOff": "{{site}} is switched off for this library."
   },
   "comments": {
     "title": "Comments",

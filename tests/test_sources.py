@@ -45,7 +45,8 @@ class AdapterTests(unittest.TestCase):
             hosts = {*source.hosts, *(host for service in source.services for host in service.hosts)}
             pages = [source.page, *([source.player.address] if source.player else [])]
             module = inspect.getsource(sys.modules[source.describe.__module__])
-            for address in [*pages, *re.findall(r"https?://[A-Za-z0-9.-]+", module)]:
+            # `{http://…}` is the namespace of an XML element.
+            for address in [*pages, *re.findall(r"(?<!\{)https?://[A-Za-z0-9.-]+", module)]:
                 with self.subTest(source=source.id, address=address):
                     self.assertIn(urlsplit(address).hostname, hosts)
 

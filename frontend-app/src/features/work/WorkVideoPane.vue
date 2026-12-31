@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onScopeDispose, ref, watch } from 'vue'
 import { newDomId } from '../../components/dom-id'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
-import { videoKeepsDocType, videoPage, videoPlayer, videoSiteHost, videoSiteInText, videoTakesStart } from '../../domain/video-sites'
-import { acknowledgedOperation } from '../arguments/work-arguments'
 import { saySiteHasNoStart, sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { listening, youtubePlayer, type VideoPlayer } from '../places/video-player'
-import { allowPlayer, playerAllowed } from './allowed-players'
+import { readPlayerSites, usePlayerSites } from '../player-sites/sites'
+import { acknowledgedOperation } from '../arguments/work-arguments'
+import { allowPlayer, everyPlayerAllowed, playerAllowed } from './allowed-players'
 import {
   resolveWorkVideoEmbed,
   VIDEO_IFRAME_ALLOW,
@@ -29,37 +29,45 @@ const props = defineProps<{
   place?: SourcePlace | null
 }>()
 
+const sites = usePlayerSites()
 const presentation = computed(() =>
-  resolveWorkVideoEmbed(props.source ?? { provider: '', providerId: '', sourceUrl: '' }),
+  resolveWorkVideoEmbed(props.source ?? { provider: '', providerId: '', sourceUrl: '' }, sites.value),
 )
-const video = computed(() => (presentation.value.state === 'embed' ? presentation.value.video : null))
+const player = computed(() => (presentation.value.state === 'embed' ? presentation.value.player : null))
 /** A source with books and sound: a person opens an item, and its player lists the parts under it. */
-const opens = computed(() => !!video.value && videoKeepsDocType(video.value.provider))
+const opens = computed(() => !!player.value?.opens)
 /** The page of what can be saved as a PDF: not a video or a recording. */
-const copyOf = computed(() => (video.value && opens.value && props.workId && props.docType !== 'online' ? videoPage(video.value) : ''))
+const copyOf = computed(() => (player.value && opens.value && props.workId && props.docType !== 'online' ? player.value.page : ''))
 const linkHref = computed(() => (presentation.value.state === 'link' ? presentation.value.href : ''))
-const site = computed(() => (video.value ? videoSiteInText(video.value.provider) : ''))
-const host = computed(() => (video.value ? videoSiteHost(video.value.provider) : ''))
+const site = computed(() => player.value?.name ?? '')
+const host = computed(() => player.value?.host ?? '')
 
-const key = computed(() => (video.value ? `${video.value.provider} ${video.value.id}` : ''))
+const key = computed(() => player.value?.key ?? '')
 /** The video a person asked for here; another one waits for its own Play. */
 const askedFor = ref('')
 const autoplayFor = ref('')
 const start = ref<number>()
 /** A followed link loads the frame again: a new `#t=` in the address of a Vimeo player does not move it. */
 const turn = ref(0)
-const allowed = computed(() => !!video.value && playerAllowed(video.value.provider))
+const allowed = computed(() => !!player.value && playerAllowed(player.value.site))
+// Without the list of the Library's sites, a site that is switched off must not load.
 const playerSrc = computed(() => {
-  if (!video.value || !(allowed.value || askedFor.value === key.value)) return ''
-  const src = videoPlayer(video.value, autoplayFor.value === key.value, start.value)
-  return video.value.provider === 'youtube' ? listening(src) : src
+  if (!player.value || !sites.value || !(allowed.value || askedFor.value === key.value)) return ''
+  const src = player.value.src(autoplayFor.value === key.value, start.value)
+  return player.value.site === 'youtube' ? listening(src) : src
 })
 function play(): void {
   askedFor.value = autoplayFor.value = key.value
+  needSites()
+}
+const sitesMissing = ref(false)
+function needSites(): void {
+  sitesMissing.value = false
+  if (!sites.value) void readPlayerSites().catch(() => { sitesMissing.value = true })
 }
 function setAlways(event: Event): void {
-  if (!video.value) return
-  allowPlayer(video.value.provider, (event.target as HTMLInputElement).checked)
+  if (!player.value) return
+  allowPlayer(player.value.site, (event.target as HTMLInputElement).checked)
 }
 
 const picture = computed(() => (props.source?.picture && window.prksSafeWorkThumbSrc?.(props.source.picture)) || '')
@@ -75,12 +83,16 @@ const loadedFor = ref('')
 // Clearing the permission, here, in another pane or in another tab, keeps a player that is there.
 watch(allowed, (now) => { if (!now && loadedFor.value === key.value) askedFor.value = key.value })
 watch([connected, playerSrc], ([now, src]) => { if (now && src) loadedFor.value = key.value }, { immediate: true })
-const offline = computed(() => !connected.value && loadedFor.value !== key.value)
+const offline = computed(() => (sitesMissing.value && !sites.value) || (!connected.value && loadedFor.value !== key.value))
 function retry(): void {
+  needSites()
   loadedFor.value = key.value
 }
 const noticeId = newDomId()
-const lead = computed(() => t('work.surface.noEmbed'))
+const lead = computed(() => {
+  const now = presentation.value
+  return now.state === 'link' && now.off ? t('work.surface.siteOff', { site: now.off }) : t('work.surface.noEmbed')
+})
 
 const pane = ref<HTMLElement | null>(null)
 const frame = ref<HTMLIFrameElement | null>(null)
@@ -97,7 +109,7 @@ function checkLength(length: number): void {
 }
 /** A link to a time is a Play for that video. */
 function playAt(place: TimePlace): void {
-  if (video.value && place.from && !videoTakesStart(video.value.provider)) {
+  if (player.value && place.from && !player.value.takesStart) {
     saySiteHasNoStart(place, site.value)
     if (frame.value) return
   }
@@ -108,18 +120,18 @@ function playAt(place: TimePlace): void {
 }
 watch(frame, (element) => {
   live?.stop()
-  live = element && video.value?.provider === 'youtube' ? youtubePlayer(element, checkLength) : null
+  live = element && player.value?.site === 'youtube' ? youtubePlayer(element, checkLength) : null
 }, { flush: 'sync' })
 watch(key, () => {
   start.value = undefined
   asked = undefined
 }, { flush: 'sync' })
 if (props.place?.kind === 'time') playAt(props.place)
-onMounted(() => {
-  if (!pane.value) return
-  shownVideo(pane.value, {
+// The pane is another element after its site was switched off and on.
+watch(pane, (element) => {
+  if (element) shownVideo(element, {
     time: () => live?.time() ?? null,
-    silentSite: () => (video.value?.provider === 'youtube' ? '' : site.value),
+    silentSite: () => (player.value?.site === 'youtube' ? '' : site.value),
     show(place) {
       if (!live) return playAt(place)
       asked = place
@@ -128,12 +140,12 @@ onMounted(() => {
       else live.seek(place.from)
     },
   })
-})
+}, { flush: 'sync' })
 onBeforeUnmount(() => { live?.stop() })
 </script>
 
 <template>
-  <div v-if="video" ref="pane" class="work-pdf-pane work-video-pane">
+  <div v-if="player" ref="pane" class="work-pdf-pane work-video-pane">
     <PrksPictureState v-if="offline" class="work-video-pane__offline" picture="plug" :heading="t('work.surface.videoOffline')" :message="t('work.surface.videoOfflineText')">
       <PrksButton @click="retry">{{ t('work.surface.videoRetry') }}</PrksButton>
     </PrksPictureState>
@@ -158,7 +170,7 @@ onBeforeUnmount(() => { live?.stop() })
           <p :id="noticeId" class="work-video-poster__notice">{{ t(opens ? 'work.surface.openNotice' : 'work.surface.playNotice', { site }) }}</p>
         </div>
       </div>
-      <label class="work-video-always">
+      <label v-if="!everyPlayerAllowed()" class="work-video-always">
         <input type="checkbox" :checked="allowed" @change="setAlways">
         {{ t(opens ? 'work.surface.alwaysOpen' : 'work.surface.alwaysPlay', { site }) }}
       </label>

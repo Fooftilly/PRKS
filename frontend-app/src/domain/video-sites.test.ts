@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 /** The server reads the same file (tests/test_video_sites.py). */
 import known from '../../../tests/fixtures/video_sites.json'
 import { isPlayerAddress, isVideoId, MAX_PROVIDER_ID_CHARS, readVideo, videoPage, videoPlayer, type Video } from './video-sites'
@@ -40,10 +40,10 @@ describe('the video sites', () => {
     for (const provider of ['', 'other', 'toString', '__proto__', null]) expect(isVideoId(provider, 'abc')).toBe(false)
   })
 
-  it('never lets an address choose the origin of the player', () => {
+  it('never lets an address choose the origin of the player', async () => {
     const origins = ['https://www.youtube.com', 'https://player.vimeo.com', 'https://geo.dailymotion.com', 'https://embed.ted.com']
     const hosts = ['www.youtube.com', 'youtu.be', 'vimeo.com', 'dai.ly', 'www.ted.com', 'geo.dailymotion.com']
-    fc.assert(fc.property(fc.constantFrom(...hosts), fc.string(), fc.string(), (host, path, query) => {
+    await fc.assert(fc.property(fc.constantFrom(...hosts), fc.string(), fc.string(), (host, path, query) => {
       const video = readVideo(`https://${host}/${path}?${query}`)
       if (video) expect(origins).toContain(new URL(videoPlayer(video)).origin)
     }))

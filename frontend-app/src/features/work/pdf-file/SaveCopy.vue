@@ -5,7 +5,7 @@
  */
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { PrksApiError } from '../../../api/http'
-import { newUploadKey } from '../../../api/processing-items'
+import { newRequestId } from '../../../api/request-id'
 import { readSourceItem, rightsText, savedFrom, whyNotSaved, type SourceItem, type SourcePdf } from '../../../api/sources'
 import { dropCopy, saveOwnCopy, saveSourceCopy, type CopyAttempt } from '../../../api/work-pdf'
 import PrksButton from '../../../components/PrksButton.vue'
@@ -72,7 +72,7 @@ function forget(): void {
 onBeforeUnmount(forget)
 
 async function saved(of: object, make: (attempt: CopyAttempt) => Promise<void>): Promise<void> {
-  const attempt = attempts.get(of) ?? { key: newUploadKey(), copyShown: false, waiting: '', revision: 0 }
+  const attempt = attempts.get(of) ?? { key: newRequestId(), copyShown: false, waiting: '', revision: 0 }
   attempts.set(of, attempt)
   if (await change('save', () => make(attempt))) reload()
   // The page was left while the PDF was on its way.

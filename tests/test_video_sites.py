@@ -32,7 +32,8 @@ class VideoSiteTests(unittest.TestCase):
     def test_the_page_may_frame_only_the_players(self) -> None:
         rules = dict(rule.split(" ", 1) for rule in CONTENT_SECURITY_POLICY.split("; "))
         origins = {one["player"].split("/", 3)[2] for one in KNOWN["videos"]} | {"archive.org"}
-        self.assertEqual(set(rules["frame-src"].split()), {"https://" + host for host in origins})
+        # The player of an added site stands in a page of PRKS itself.
+        self.assertEqual(set(rules["frame-src"].split()), {"'self'"} | {"https://" + host for host in origins})
         self.assertEqual(rules["connect-src"], "'self' data: blob:")
 
 
