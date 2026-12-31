@@ -274,7 +274,7 @@ Integrity and identity of bytes (SHA-256 unless named):
 | Use | Implementation | What it detects |
 | --- | --- | --- |
 | Stored objects, backup archives, staged restore files | `hashlib` (`storage/objects.py`, `maintenance/backup.py`, `archive.py`, `staging.py`) | Accidental change or truncation, not a malicious archive author |
-| Managed PDF byte identity in the browser | Web Crypto `SHA-256`, and a JavaScript SHA-256 where Web Crypto is absent (plain-HTTP origin; `pdf-managed-write.js`) | That a stored write holds the bytes this viewer exported |
+| Managed PDF byte identity in the browser | Web Crypto `SHA-256` (`pdf-managed-write.js`). A page without Web Crypto never takes the bytes as confirmed | That a stored write holds the bytes this viewer exported |
 | Remote image and portrait reads | `hashlib` against the stored digest | A stored file that changed after its row |
 | Schema files, frontend inventory, sync operations, request outcomes, merge and import fingerprints | `hashlib` | Drift of a checked file; the same operation or request sent twice |
 | Release archive sums | `sha256sum` into `SHA256SUMS`, checked again before publishing | A changed artifact between build and release |

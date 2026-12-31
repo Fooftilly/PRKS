@@ -463,6 +463,20 @@ describe('Merge dialog', () => {
     expect(stubs().closeModals).toHaveBeenCalled()
   })
 
+  it('is not left busy on a page that cannot make a merge id', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    const failure = vi.fn()
+    wrapper!.vm.$.appContext.config.errorHandler = failure
+    confirm().click()
+    await flush()
+    expect(failure).toHaveBeenCalledOnce()
+    expect(stubs().prksOfflineBeginMerge).not.toHaveBeenCalled()
+    expect(confirm().disabled).toBe(false)
+  })
+
   it('sends no merge once the opening tab moved on during the preview', async () => {
     let owns = true
     await open({ tabId: 'tab-1', owns: () => owns })

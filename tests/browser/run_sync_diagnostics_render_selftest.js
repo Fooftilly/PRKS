@@ -252,6 +252,11 @@ async function main() {
     check('a browser without IndexedDB shows the top bar sentences only',
         [host.textContent, lists - listsBefore],
         ['shell.ribbon.noIndexedDBDetail shell.ribbon.noServiceWorkerDetail', 0]);
+    global.__prksMissingBrowserFeatures = new Set(['secure-context']);
+    global.prksOfflineDiagnostics = async () => ({ available: true, entityCount: 2 });
+    global.prksSyncDiagnostics = async () => ({ pendingTotal: 0, byStatus: {} });
+    await global.prksLoadOfflineCacheStatus();
+    check('Diagnostics says that the page is not secure', host.textContent.includes(' shell.ribbon.notSecureDetail'), true);
     global.__prksMissingBrowserFeatures = new Set();
     section.appendChild(node('p'));
     global.prksSyncDiagnostics = async () => { throw new Error('read failed'); };

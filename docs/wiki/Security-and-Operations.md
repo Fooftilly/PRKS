@@ -21,7 +21,7 @@ PRKS_TRUSTED_HOSTS=prks.home.arpa \
 docker compose up -d
 ```
 
-Malformed `PRKS_TRUSTED_HOSTS` entries refuse to start the server. This variable is for extra DNS hostnames on direct HTTP/LAN access. Behind an HTTPS reverse proxy, set `PRKS_PUBLIC_ORIGIN` instead; its host is accepted without listing it here.
+Malformed `PRKS_TRUSTED_HOSTS` entries refuse to start the server. This variable is for extra DNS hostnames when PRKS serves HTTPS itself. Behind an HTTPS reverse proxy, set `PRKS_PUBLIC_ORIGIN` instead; its host is accepted without listing it here.
 
 The HTTP adapter validates `Host` on every request and requires `application/json` for JSON POST/PATCH bodies. Every state-changing `/api/` request, sign-in included, must come from the PRKS page itself: a `Sec-Fetch-Site` header, when sent, must be `same-origin`, and `Origin` must be the expected origin (`Origin: null` is refused) or, when there is no `Origin`, `Sec-Fetch-Site: same-origin` must be present. A script or other non-browser client that sends neither is refused. The expected origin is `PRKS_PUBLIC_ORIGIN` when set, otherwise the request's own origin (`https` with PRKS's own TLS, `http` otherwise) ([login security](https://github.com/Fooftilly/PRKS/blob/master/docs/login-security.md), "Cross-site requests"). PRKS does not send CORS headers and does not allow cross-origin API access.
 
