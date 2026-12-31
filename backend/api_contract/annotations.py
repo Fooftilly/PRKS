@@ -74,6 +74,7 @@ class Highlight(BaseModel):
     text_state: Literal["read", "unread", "failed", "earlier"] = Field(description=(
         "``unread``: the text at this place is not read yet. ``failed``: PRKS could not read the PDF there. ``earlier``: the text is that of a file that was "
         "replaced since."))
+    revision: int = Field(description="The revision of the annotation that this row shows.")
 
 
 class HighlightList(BaseModel):
@@ -98,7 +99,11 @@ class AnnotationLocations(BaseModel):
 
     model_config = _FORBID
 
-    locations: list[AnnotationLocation]
+    locations: list[AnnotationLocation] = Field(
+        description="Empty only when ``work_id`` names a merged Work and no Work has the annotation.")
+    named_work_id: Optional[str] = Field(
+        description="The Work that ``work_id`` names now: after a merge, the Work that was kept. "
+                    "Null when the Library has no such Work, or none was named.")
 
 
 class AnnotationRevision(BaseModel):

@@ -362,7 +362,7 @@ describe('Arguments route bridge', () => {
       ['prks-arg-targets-h', 'No targets.'],
       ['prks-arg-sources-h', 'No sources.'],
       ['prks-arg-resp-h', 'No responses.'],
-      ['prks-arg-mentions-h', 'Not mentioned in research notes.'],
+      ['prks-arg-mentions-h', 'Not mentioned in notes.'],
     ]
     for (const [heading, emptyText] of sections) {
       const title = el.querySelector(`#${heading}`)

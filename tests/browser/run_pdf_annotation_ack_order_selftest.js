@@ -172,7 +172,7 @@ async function main() {
         const mark = (id, x, more) => ({ id, type: 9, pageIndex: 0, color: '#1', contents: '',
             segmentRects: [{ origin: { x, y: 1 }, size: { width: 5, height: 5 } }], ...more });
         const row = (id, more) => ({ id, work_id: 'W', text: 'text of ' + id, text_state: 'read', comment: '',
-            meaning: '', color: '#1', page_index: 0, ...more });
+            meaning: '', color: '#1', page_index: 0, revision: 1, ...more });
         const list = async cache => {
             const kept = await cache.getEntity('highlights', 'library');
             return kept && [kept.value.total, kept.value.highlights.map(each =>
@@ -210,6 +210,21 @@ async function main() {
             assert(await offline.reconcilePdfAnnotation(set(moved, 2), createdNow()));
             assert.deepEqual(await list(cache), [9, [['A', 'W', '', 'unread', '', ''], ...others]],
                 'the text of the old place is not kept');
+        }
+        {
+            const { cache, offline } = await start();
+            /* The list is older than the snapshot, which has the place of another device already. */
+            await cache.putEntity('highlights', 'library', { total: 1, works: [], highlights: [row('A', { revision: 0 })] });
+            assert(await offline.reconcilePdfAnnotation(set(mark('A', 1, { contents: 'mine' }), 2), createdNow()));
+            assert.deepEqual(await list(cache), [1, [['A', 'W', '', 'unread', 'mine', '']]]);
+        }
+        {
+            const { cache, offline } = await start();
+            const early = createdNow();
+            await later();
+            await cache.putEntity('highlights', 'library', { total: 1, works: [], highlights: [row('A', { comment: 'newest', revision: 3 })] });
+            assert(await offline.reconcilePdfAnnotation(set(mark('A', 1, { contents: 'older' }), 2), early));
+            assert.deepEqual(await list(cache), [1, [['A', 'W', 'text of A', 'read', 'newest', '']]], 'a newer row stays');
         }
         {
             const { cache, offline } = await start();

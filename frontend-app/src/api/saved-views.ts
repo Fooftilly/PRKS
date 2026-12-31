@@ -11,7 +11,7 @@ import type { SavedView, SavedViewSearch } from './generated/openapi'
 export type { SavedView, SavedViewSearch }
 
 export const SAVED_VIEW_KEYS = ['id', 'name', 'search', 'revision', 'created_at', 'updated_at'] as const
-export const SAVED_VIEW_SEARCH_KEYS = ['mode', 'q', 'tag', 'author', 'publisher'] as const
+export const SAVED_VIEW_SEARCH_KEYS = ['mode', 'q', 'tag', 'author', 'publisher', 'copy_kind', 'copy_place'] as const
 export const SAVED_VIEW_DELETED_KEYS = ['status'] as const
 
 export const SAVED_VIEW_MODES = ['all', 'advanced', 'tag'] as const
@@ -69,12 +69,16 @@ function parseSearch(value: unknown, message: string): SavedViewSearch {
   requireKeys(record, SAVED_VIEW_SEARCH_KEYS, message)
   const mode = record.mode
   if (typeof mode !== 'string' || !(SAVED_VIEW_MODES as readonly string[]).includes(mode)) throw invalid(message)
+  const copyKind = record.copy_kind
+  if (copyKind !== '' && copyKind !== 'paper') throw invalid(message)
   return {
     mode: mode as SavedViewMode,
     q: requireString(record.q, message),
     tag: requireString(record.tag, message),
     author: requireString(record.author, message),
     publisher: requireString(record.publisher, message),
+    copy_kind: copyKind,
+    copy_place: requireString(record.copy_place, message),
   }
 }
 

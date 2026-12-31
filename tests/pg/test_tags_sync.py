@@ -290,7 +290,7 @@ class FieldTests(TagSyncTestCase):
 
     def test_a_saved_view_keeps_the_former_name(self) -> None:
         tag = self.create_tag("Etics")
-        saved_view_commands.create(self.db, self.ctx, "Mine", {"mode": "tag", "q": "", "tag": "ETICS", "author": "", "publisher": ""},
+        saved_view_commands.create(self.db, self.ctx, "Mine", {"mode": "tag", "q": "", "tag": "ETICS", "author": "", "publisher": "", "copy_kind": "", "copy_place": ""},
                                    test_key("POST /api/saved-views"))
         self.assertEqual(self.send(self.edit(tag, "name", "Ethics"))[1]["tag"]["aliases"], ["Etics"])
 

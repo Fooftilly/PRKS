@@ -862,7 +862,7 @@ function Reader({
         // Space presses a focused control, such as an action of the selection menu.
         if (event.key === ' ' && target !== event.currentTarget) return;
         const meaning = meanings.list()[meaningKey(event)];
-        if (meaning && bySentence) {
+        if (meaning && sentences.started()) {
             event.preventDefault();
             sentences.after(() => {
                 const range = sentences.selected();
@@ -1025,7 +1025,7 @@ function Reader({
                         drawing={!!region && !region.drawn}
                         onTranscribe={onTranscribe}
                     />
-                    <SentenceHint labels={(options.toolbarLabels || TOOLBAR_LABELS).sentence} menu={mode === 'work'} />
+                    <SentenceHint labels={(options.toolbarLabels || TOOLBAR_LABELS).sentence} menu={mode === 'work' || !!options.selectionUses?.length} />
                     <div
                         className="prks-pdf-viewport"
                         data-prks-page-color={color}

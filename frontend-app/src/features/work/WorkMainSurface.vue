@@ -2,6 +2,7 @@
 import { t } from '../../i18n'
 import type { SourcePlace } from '../places/place'
 import PrksDocType from '../../components/PrksDocType.vue'
+import PinButton from '../pins/PinButton.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
 import { computed, shallowRef } from 'vue'
@@ -20,6 +21,9 @@ const props = defineProps<{
   kind: 'pdf' | 'video' | 'empty'
   hasFile: boolean
   video: WorkVideoSource | null
+  /** Says that the file is on paper, and where. */
+  paper: string
+  webPage: string
   place?: SourcePlace | null
 }>()
 const original = computed(() => (props.kind === 'video' && props.video ? youtubePage(props.video) : ''))
@@ -35,7 +39,10 @@ function showProblem(event: Event): void {
   <div class="work-detail">
     <div v-if="showHeader" class="prks-page-header page-header page-header--work">
       <div class="card-heading-row card-heading-row--wrap">
-        <h1 class="page-header--work-title">{{ title }}</h1>
+        <div class="prks-pin-title">
+          <h1 class="page-header--work-title">{{ title }}</h1>
+          <PinButton type="work" :id="workId" :title="title" />
+        </div>
         <PrksDocType data-prks-role="work-header-doc-type" :type="docType" />
         <a v-if="original" class="work-video-original" :href="original" target="_blank" rel="noopener noreferrer">{{ t('work.surface.openOnYoutube') }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
       </div>
@@ -53,7 +60,7 @@ function showProblem(event: Event): void {
           </div>
           <WorkVideoPane v-else-if="kind === 'video'" :source="video" :place="place" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
-            <WorkPdfEmpty :work-id="workId" />
+            <WorkPdfEmpty :work-id="workId" :paper="paper" :web-page="webPage" />
           </div>
           <div
             class="work-split-handle"

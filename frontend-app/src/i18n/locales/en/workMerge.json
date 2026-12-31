@@ -44,7 +44,8 @@
     "playlist": "Playlist",
     "status": "Progress",
     "authorText": "Author text",
-    "researchNotes": "Research Notes",
+    "paper": "Paper copy",
+    "researchNotes": "File notes",
     "reminders": "Reminders"
   },
   "field": {

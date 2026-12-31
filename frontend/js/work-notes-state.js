@@ -5,6 +5,11 @@
  * work-research-note (`text_content`, with canonical markup/index side effects)
  * and work-private-note (`private_notes`, no markup). The browser never parses
  * research markup to decide what an acknowledgement means.
+ *
+ * The text of a free Note (`N-…`) is the same kind of body: the same editor,
+ * base, ACK and recovery rules hold for it. Its page keeps it as the pane's
+ * `note` entity in the shape of a Work (`prksNoteAsWork`), and its operation is
+ * SET_NOTE_FIELD with the field `text`.
  */
 (function (root) {
     'use strict';
@@ -27,15 +32,29 @@
         return new TextEncoder().encode(s || '').length;
     }
 
+    const isFreeNote = id => typeof root.prksIsNoteId === 'function' && root.prksIsNoteId(id);
+
+    /** The Work or the free Note of a pane, whose text the notes editor shows. */
+    function noteOwner(ctx) {
+        return ctx && typeof ctx.getEntity === 'function' ? ctx.getEntity('work') || ctx.getEntity('note') || null : null;
+    }
+
+    /** A save of a body that the notes editor shows. */
+    function isBodyOperation(op) {
+        return !!op && (op.operation === RESEARCH_OP ||
+            (op.operation === 'SET_NOTE_FIELD' && !!op.payload && op.payload.field === 'text'));
+    }
+
     function noteKindOf(op) {
         const opType = op && op.operation;
-        if (opType === RESEARCH_OP) return RESEARCH_KIND;
+        if (isBodyOperation(op)) return RESEARCH_KIND;
         if (opType === PRIVATE_OP) return PRIVATE_KIND;
         return null;
     }
 
     function noteText(op) {
-        return op && op.payload && typeof op.payload.text === 'string' ? op.payload.text : null;
+        const text = op && op.payload ? (op.operation === 'SET_NOTE_FIELD' ? op.payload.value : op.payload.text) : null;
+        return typeof text === 'string' ? text : null;
     }
 
     /* ---- projection shape ---- */
@@ -67,9 +86,9 @@
 
     /* ---- operations per scope ---- */
     function noteOperations(operations, workId, kind) {
-        const opType = kind === RESEARCH_KIND ? RESEARCH_OP : PRIVATE_OP;
-        return (operations || []).filter(op => op && op.operation === opType &&
-            op.entity_type === 'work' && op.entity_id === workId && op.status !== 'acknowledged');
+        const type = isFreeNote(workId) ? 'note' : 'work';
+        return (operations || []).filter(op => op && noteKindOf(op) === kind &&
+            op.entity_type === type && op.entity_id === workId && op.status !== 'acknowledged');
     }
 
     /* RAM copy of the durable queue. Overlay helpers are synchronous because
@@ -262,8 +281,9 @@
     function acceptAck(ctx, event) {
         if (!ctx || !event || !event.acknowledged || !event.op) return;
         const op = event.op;
-        if (op.operation !== RESEARCH_OP && op.operation !== PRIVATE_OP) return;
-        const work = ctx.getEntity && ctx.getEntity('work');
+        const research = isBodyOperation(op);
+        if (!research && op.operation !== PRIVATE_OP) return;
+        const work = noteOwner(ctx);
         if (!work || work.id !== op.entity_id) return;
         const text = noteText(op);
         if (text === null) return;
@@ -271,9 +291,9 @@
         if (!Number.isSafeInteger(rev) || rev < 0) return;
         const canonical = ctx.getResource && ctx.getResource('workNotesCanonical');
         const observed = ctx.getResource && ctx.getResource('workNotesObserved');
-        const held = observed ? (op.operation === RESEARCH_OP ? observed.research : observed.private) : null;
-        const field = op.operation === RESEARCH_OP ? 'text_content' : 'private_notes';
-        const revisionKey = op.operation === RESEARCH_OP ? 'research_note_revision' : 'private_note_revision';
+        const held = observed ? (research ? observed.research : observed.private) : null;
+        const field = research ? 'text_content' : 'private_notes';
+        const revisionKey = research ? 'research_note_revision' : 'private_note_revision';
         /** @type {number | null} */
         let heldRevision = null;
         for (const revision of [
@@ -299,7 +319,7 @@
         if (plan === 'superseded') return;
         const fence = advanceNoteFence(ctx, work.id, field);
         if (plan === 'unproven') rereadNoteBody(ctx, work.id, field, fence);
-        if (op.operation === RESEARCH_OP) {
+        if (research) {
             work.text_content = text;
             work.research_note_revision = rev;
             const refs = event.acknowledged.research_refs;
@@ -322,7 +342,7 @@
         }
         const base = ctx.getResource && ctx.getResource('workNotesObserved');
         if (base) {
-            const slot = op.operation === RESEARCH_OP ? base.research : base.private;
+            const slot = research ? base.research : base.private;
             if (slot) {
                 slot.value = text;
                 slot.revision = rev;
@@ -379,6 +399,14 @@
         return session && String(session.entityId) === String(workId) && !session.retired ? null : true;
     }
 
+    /** The Work, or the free Note in the shape of one, that holds a body. */
+    async function readNoteOwner(id, options) {
+        const free = isFreeNote(id);
+        const read = await root.prksOfflineReadEntity(free ? 'note' : 'work', id,
+            (free ? '/api/notes/' : '/api/works/') + encodeURIComponent(id), options);
+        return free && read && read.value ? Object.assign({}, read, { value: root.prksNoteAsWork(read.value) }) : read;
+    }
+
     /* An unproven ACK was written into this owner's Work: take the body the
      * server holds now, with the revision the same read gives it, unless the
      * owner moved to another Work or a later ACK for this note landed
@@ -392,20 +420,18 @@
         const fresh = { dedupe: false };
         void reconcileCore.adoptFresh(
             async () => {
-                const read = await root.prksOfflineReadEntity('work', workId,
-                    '/api/works/' + encodeURIComponent(workId),
-                    { validate: value => !!value && value.id === workId, requestPolicy: fresh });
+                const read = await readNoteOwner(workId, { validate: value => !!value && value.id === workId, requestPolicy: fresh });
                 if (!read || read.source !== 'server' || !read.value || !isRevision(read.value[revisionKey])) return null;
                 return { source: 'server', value: { work: read.value, revision: read.value[revisionKey] } };
             },
             () => {
                 if (ctx.destroyed || ctx.generation !== generation) return null;
-                const current = ctx.getEntity && ctx.getEntity('work');
+                const current = noteOwner(ctx);
                 return current && current.id === workId ? noteFence(ctx, workId, field) : null;
             },
             fence,
             ({ work: read, revision }) => {
-                const work = ctx.getEntity('work');
+                const work = noteOwner(ctx);
                 const body = read[field] == null ? '' : String(read[field]);
                 const shown = typeof expectedShown === 'string' ? expectedShown
                     : work[field] == null ? '' : String(work[field]);
@@ -505,7 +531,7 @@
      * still refused. */
     function ownsRelayedAck(ctx, event) {
         const op = event.op;
-        if (!op || op.operation !== RESEARCH_OP) return false;
+        if (!isBodyOperation(op)) return false;
         if (typeof root.prksResearchNotesOwnsOperation === 'function' &&
             root.prksResearchNotesOwnsOperation(ctx, op.entity_id, op.op_id)) return true;
         const notes = ctx.getResource && ctx.getResource('workNotes');
@@ -549,8 +575,10 @@
         }
         let row;
         try {
-            row = await root.prksSync.store.saveWorkNote(workId, op, text,
-                { value: observed.value, revision: editRevision(observed) }, options);
+            const base = { value: observed.value, revision: editRevision(observed) };
+            row = isFreeNote(workId)
+                ? await root.prksSync.store.saveNoteField(workId, 'text', text, base)
+                : await root.prksSync.store.saveWorkNote(workId, op, text, base, options);
         } catch (e) {
             return { code: (e && e.prksLocalStoreCode) || 'failed',
                 error: (e && e.message) || 'Store refused write.' };
@@ -647,6 +675,10 @@
         prksAcknowledgedWorkNoteBase: acknowledgedNoteBase,
         prksEffectiveNoteWork: effectiveNoteWork,
         prksWorkNoteOperations: noteOperations,
+        prksNoteOwner: noteOwner,
+        prksReadNoteOwner: readNoteOwner,
+        prksIsNoteBodyOperation: isBodyOperation,
+        prksNoteBodyOf: noteText,
         prksRefreshPendingWorkNotes: refreshPending,
         prksReadPendingWorkNotesSnapshot: readPendingSnapshot,
         prksPendingWorkNoteText: pendingText,

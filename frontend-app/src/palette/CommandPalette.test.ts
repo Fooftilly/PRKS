@@ -414,7 +414,7 @@ describe('command palette dialog with the real engine', () => {
   const recent = (type: 'work' | 'project', id: string, title: string, page: number | null, hours = 0) =>
     ({ type, id, title, page, at: Date.now() - hours * HOUR })
   const searched = (q: string, results: number) =>
-    ({ search: { mode: 'all' as const, q, tag: '', author: '', publisher: '' }, results, at: Date.now() })
+    ({ search: { mode: 'all' as const, q, tag: '', author: '', publisher: '', copy_kind: '' as const, copy_place: '' }, results, at: Date.now() })
 
   function stubActivity(view: ActivityView): { clears: number, notify: () => void } {
     const seen = { clears: 0, notify: () => {} }

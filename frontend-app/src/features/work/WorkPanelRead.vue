@@ -8,6 +8,7 @@ import { t } from '../../i18n'
 import { readOnly } from '../library-role/role'
 import I18nText from '../../i18n/I18nText'
 import { computed } from 'vue'
+import PinButton from '../pins/PinButton.vue'
 import PrksDocType from '../../components/PrksDocType.vue'
 import PrksStatusBadge from '../../components/PrksStatusBadge.vue'
 import WorkPeopleList from './WorkPeopleList.vue'
@@ -16,6 +17,7 @@ import WorkCiteButtons from '../citations/WorkCiteButtons.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import WorkTagList from './WorkTagList.vue'
 import WorkCitation from '../citations/WorkCitation.vue'
+import { paperSearchHref } from './paper-copy'
 import { workPanelBibFields, type WorkPanelReadModel } from './panel-read'
 
 const props = defineProps<{
@@ -93,7 +95,10 @@ function publisherHref(value: string): string {
   </Teleport>
 
   <Teleport v-if="slots.identity" to="[data-prks-role='work-panel-identity']">
-    <p class="card-title">{{ model.display.title }}</p>
+    <div class="prks-pin-title">
+      <p class="card-title">{{ model.display.title }}</p>
+      <PinButton type="work" :id="model.workId" :title="model.display.title" />
+    </div>
     <div class="card-heading-row card-heading-row--wrap">
       <span class="meta-row">{{ t('work.panel.status') }}</span>
       <PrksStatusBadge v-if="readOnly" :status="model.display.status" />
@@ -130,6 +135,7 @@ function publisherHref(value: string): string {
       <a v-if="field.field === 'publisher'" class="route-sidebar__link" :href="publisherHref(field.value)">{{
         field.value
       }}</a>
+      <a v-else-if="field.field === 'copy_kind'" class="route-sidebar__link" :href="paperSearchHref(model.display.paperPlace)">{{ field.value }}</a>
       <template v-else>{{ field.value }}</template>
     </p>
   </Teleport>

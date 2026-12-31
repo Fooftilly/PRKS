@@ -150,7 +150,7 @@ class LanguageWorkflowTests(unittest.TestCase):
             dialog.wait_for(state="visible")
             self.assertIn("⟦", dialog.locator(".modal-header").inner_text(), modal)
             self.assertIn("⟦", dialog.locator("label").first.inner_text(), modal)
-            parts = [f"#{modal} .modal-header", f"#{modal} label", f"#{modal} button"]
+            parts = [f"#{modal} .modal-header", f"#{modal} label:not(.prks-sr-only)", f"#{modal} button"]
             self.assertEqual(page.evaluate(_OVERFLOW, parts), [], modal)
             page.keyboard.press("Escape")
             dialog.wait_for(state="hidden")

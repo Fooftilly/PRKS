@@ -7,6 +7,7 @@
  * `display` people, tags, folder, and playlist.
  */
 import { t } from '../../i18n'
+import { paperCopy } from './paper-copy'
 
 export interface WorkPanelTag {
   readonly id: string
@@ -72,6 +73,9 @@ export interface WorkPanelDisplay {
   readonly sourceUrlHref: string
   /** The Work's own citation style id, or '' for the Library's default. */
   readonly citationStyle: string
+  readonly onPaper: boolean
+  readonly paperPlace: string
+  readonly borrowedUntil: string
   readonly showOriginalUrl: boolean
   readonly hasBibliographicText: boolean
   readonly people: readonly WorkPanelPerson[]
@@ -124,6 +128,9 @@ export const WORK_PANEL_EDITOR_FIELDS = [
   'thumb_page',
   'author_text',
   'citation_style',
+  'copy_kind',
+  'copy_place',
+  'borrowed_until',
   'my_summary',
 ] as const
 
@@ -270,6 +277,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
   const doi = text(effective?.doi)
   const authorText = text(effective?.author_text).trim()
   const thumbPage = text(effective?.thumb_page).trim()
+  const paper = paperCopy(effective)
   const showOriginalUrl = sourceKind === 'pdf' && !!sourceUrl
   const showPublishedDate = !year
   const publishedDisplay = text(input.publishedDisplay).trim()
@@ -287,6 +295,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     doi ||
     abstract ||
     authorText ||
+    paper.onPaper ||
     thumbPage ||
     sourceUrl
   )
@@ -314,6 +323,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     sourceUrl,
     sourceUrlHref: safeHttpUrl(sourceUrl),
     citationStyle: text(effective?.citation_style).trim(),
+    ...paper,
     showOriginalUrl,
     hasBibliographicText,
     people: Object.freeze(people),
@@ -367,6 +377,12 @@ export function workPanelBibFields(display: WorkPanelDisplay): readonly { field:
     const value = text(display[field]).trim()
     if (value) rows.push(Object.freeze({ field, label: labels[field], value }))
   }
+  if (display.onPaper) {
+    rows.push(Object.freeze({ field: 'copy_kind', label: t('fieldLabel.work.copyKind'), value: display.paperPlace || t('work.paper.yes') }))
+    if (display.borrowedUntil) {
+      rows.push(Object.freeze({ field: 'borrowed_until', label: t('fieldLabel.work.borrowedUntil'), value: display.borrowedUntil }))
+    }
+  }
   // Listed for every source kind. The PDF card still renders the same value as the link.
   const sourceUrl = text(display.sourceUrl).trim()
   if (sourceUrl) rows.push(Object.freeze({ field: 'source_url', label: t('work.panel.sourceUrl'), value: sourceUrl }))
@@ -404,6 +420,9 @@ function displayRecord(current: WorkPanelReadModel): Record<string, unknown> {
     thumb_page: display.thumbPage,
     source_url: display.sourceUrl,
     citation_style: display.citationStyle,
+    copy_kind: display.onPaper ? 'paper' : '',
+    copy_place: display.paperPlace,
+    borrowed_until: window.prksParsePublishedDateInput?.(display.borrowedUntil) ?? '',
     my_summary: display.mySummary,
     roles: current.display.people.map(personToRole),
   }

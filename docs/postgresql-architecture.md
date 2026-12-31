@@ -665,6 +665,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Annotations | `annotations` L | `geometry jsonb`; `marked_text`, the text a highlight covers; primary key `(asset_id, id)` because the viewer mints the ID (global uniqueness of a client-minted viewer ID is not something PRKS controls) |
 | Page labels | `asset_page_labels` L | One row per Asset (#446, §11.2 "Page labels"): the labels of the uploaded file, the user's mapping as `/PageLabels` ranges, its revision, and which revision the working bytes embed |
 | Reading places | `reading_places` L | One row per member and Asset (#730): the page where the member stopped, and when. The newest place wins; a merge of Works moves it with its Asset; it is in a backup |
+| Pinned places | `pin_lists` L | One row per member (#2388): the records at the top of the sidebar, in their order. A change names one record and has a key, so one that comes twice counts once. A record that is gone is left out, a merge moves the pin to the record that stays, and it is in a backup |
 | Own activity | `recent_records` L, `recent_searches` L, `recent_activity` L | Per member (#2389): the last 30 opened files and Projects and the last 10 searches, for Search or jump. A record that is gone is left out, a member who keeps no searches has none, and no backup holds them |
 | Passages | `passages` L | One row per source-anchored quotation (#50, `docs/passages.md`): written once but for `title`; belongs to its Asset and follows it through a Work merge; deleted with the Asset |
 | People | `persons` L, `person_aliases` L, `roles` L, `person_groups` L, `person_group_members` L, `person_merges` L, `publishers` L, `publisher_aliases` L | Aliases become rows with keys; `roles` replaces the `rowid` tiebreak with an explicit identity `seq` (`ORDER BY order_index, seq`); publisher names and aliases share one `UNIQUE (library_id, key)` namespace through a `publisher_keys` table (§8.1); group names unique by identity key |
@@ -2594,7 +2595,8 @@ its bytes are durable and adopted, and a failed import changes nothing, so
 **Upload** (`POST /api/processing-items`): the body is the raw PDF
 (`Content-Type: application/pdf`), with `Content-Length` required, the
 original filename percent-encoded (UTF-8) in `PRKS-Filename`, and a
-client-minted `Idempotency-Key` per file. One request carries one file, so a
+client-minted `Idempotency-Key` per file. `PRKS-Folder-Id` may name the
+Folder the draft starts with; one that is gone is left out. One request carries one file, so a
 picker selection and a drop share the same call, and each file has its own
 progress, failure and retry. The controller is `backend/api/processing.py`;
 the wire contract is `backend/api_contract/processing_items.py` and

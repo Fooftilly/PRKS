@@ -132,7 +132,7 @@ def seed_ux_tour_library(storage_root: str) -> dict:
     ids["tour_stance"] = tour_stance["id"]
 
     # --- Saved View. ---
-    saved_view = saved_view_commands.create(db.database, current_context(), SAVED_VIEW_NAME, {"mode": "all", "q": WORK_A_TITLE, "tag": "", "author": "", "publisher": ""},
+    saved_view = saved_view_commands.create(db.database, current_context(), SAVED_VIEW_NAME, {"mode": "all", "q": WORK_A_TITLE, "tag": "", "author": "", "publisher": "", "copy_kind": "", "copy_place": ""},
                                              test_key("POST /api/saved-views"))
     ids["saved_view"] = saved_view["id"]
 

@@ -930,7 +930,8 @@ function prksSyncDockedDetails() {
     const app = document.getElementById('app-container');
     if (!app) return;
     let closed = false;
-    if (prksDetailsPanelDocked()) {
+    // The list for a text field needs the panel only until it ends, so the choice stays stored.
+    if (prksDetailsPanelDocked() && !prksHighlightsFieldOwner()) {
         const chosen =
             (prksFileHasFocus() && prksReadWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY)) ||
             prksReadWorkLayoutPref(PRKS_DETAILS_PREF_KEY);
@@ -945,6 +946,10 @@ function prksSyncDockedDetails() {
 
 /** "Open" where the panel opens by itself is not stored, so it can still make room for a note later. */
 function prksChooseDockedDetails(open) {
+    if (!open && prksHighlightsFieldOwner()) {
+        window.prksVueEndHighlightsField?.();
+        if (!prksDetailsPanelOpen()) return;
+    }
     prksWriteWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY, null);
     prksWriteWorkLayoutPref(PRKS_DETAILS_PREF_KEY, null);
     prksSyncDockedDetails();
@@ -1023,6 +1028,11 @@ function prksToggleRightPanelOverlay(forceOpen) {
     if (prksDetailsPanelDocked()) prksChooseDockedDetails(want);
     else if (want) prksOpenRightPanelOverlay();
     else prksCloseOverlays();
+}
+
+/** Uncovers the page. A panel that stands beside the page stays. */
+function prksCloseDetailsOverlay() {
+    if (!prksDetailsPanelDocked()) prksCloseOverlays();
 }
 
 function initMobileShell() {
@@ -1701,7 +1711,8 @@ window.prksShowHighlightsTab = function (ctx) {
 
 /** The highlights for a text field of a page whose tab is `tabId`; `null` ends them. */
 window.prksShowHighlightsForField = function (tabId) {
-    const drawer = document.body.classList.contains('prks-right-panel-open');
+    // The drawer can show another pane by now.
+    const drawer = document.body.classList.contains('prks-right-panel-open') && !!prksHighlightsFieldOwner();
     prksHighlightsFieldTab = tabId === null ? null : String(tabId);
     if (tabId !== null && typeof prksWorkspaceFocusTab === 'function') prksWorkspaceFocusTab(tabId);
     const ctx = prksGetFocusedTabContext();
@@ -1711,7 +1722,7 @@ window.prksShowHighlightsForField = function (tabId) {
         if (drawer) prksToggleRightPanelOverlay(false);
         return;
     }
-    prksToggleRightPanelOverlay(true);
+    if (!prksDetailsPanelDocked()) prksOpenRightPanelOverlay();
     prksPaintRightPanelTab(true);
 };
 
@@ -2145,8 +2156,14 @@ function renderRouteContextSidebar(mode) {
             line = lede(prksTHtml('sidebar.search.author', { author: s.author }));
         } else if (publisher) {
             line = lede(prksTHtml('sidebar.search.publisher', { publisher: s.publisher }));
-        } else {
+        } else if (!ctx.onPaper) {
             line = lede(esc(t('sidebar.search.empty')));
+        }
+        if (ctx.onPaper) {
+            const place = (ctx.place || '').trim();
+            const paper = place
+                ? prksTHtml('sidebar.search.onPaperAt', { place: strong(place) }) : esc(t('sidebar.search.onPaper'));
+            line += line ? meta(paper) : lede(paper);
         }
         const rc = count(ctx.resultCount);
         return `
@@ -3091,7 +3108,8 @@ function prksPrivateRecoveryKind(family) {
     return {
         kind: PRKS_FOLDER_PRIVATE_RECOVERY_KIND,
         operation: 'SET_FOLDER_FIELD',
-        entityType: 'folder',
+        entityTypeOf: function () { return 'folder'; },
+        liveEntity: function (ctx) { return ctx && ctx.getEntity ? ctx.getEntity('folder') : null; },
         reportSlot: 'folderPrivateNotesRecovery',
         idOf: function (entry) { return entry ? entry.folderId : undefined; },
         observed: function (owner) {
@@ -4751,6 +4769,9 @@ function prksWorkMetaDraftFromWork(rawWork) {
          * Restricting the draft to videos would make a non-video edit read as
          * unchanged, and the leave guard would let it be discarded silently. */
         author_text: work.author_text || '',
+        copy_kind: work.copy_kind || '', copy_place: work.copy_place || '',
+        borrowed_until: (typeof prksWorkFieldToDisplay === 'function'
+            ? prksWorkFieldToDisplay('borrowed_until', work.borrowed_until) : work.borrowed_until) || '',
     };
 }
 
@@ -4877,6 +4898,7 @@ function prksCaptureWorkMetaDraft(ownerCtx) {
         edition: 'meta-edition', journal: 'meta-journal', volume: 'meta-volume', issue: 'meta-issue',
         pages: 'meta-pages', isbn: 'meta-isbn', doi: 'meta-doi', source_url: 'meta-source-url',
         abstract: 'meta-abstract', my_summary: 'meta-my-summary', thumb_page: 'meta-thumb-page', author_text: 'meta-author-text',
+        copy_place: 'meta-copy-place', borrowed_until: 'meta-borrowed-until',
     };
     Object.keys(fields).forEach((key) => {
         const el = panel.querySelector('#' + fields[key]);
@@ -5124,7 +5146,7 @@ function prksWorkCardSummaryForRoleIntent(work, workId) {
     const fields = ['id', 'title', 'doc_type', 'status', 'year', 'published_date',
         'author_text', 'file_path', 'source_kind', 'source_url', 'thumb_url',
         'thumb_page', 'linked_authors', 'primary_author', 'primary_editor',
-        'linked_people', 'folder_id', 'created_at', 'last_opened_at'];
+        'linked_people', 'folder_id', 'created_at', 'last_opened_at', 'copy_kind'];
     const out = {};
     fields.forEach((key) => {
         if (Object.prototype.hasOwnProperty.call(work, key)) out[key] = work[key];
@@ -6623,6 +6645,7 @@ function prksWorkBibRowsHtml(work) {
         .map((field) => {
             const value = work && work[field] != null ? String(work[field]) : '';
             if (!value) return '';
+            if (field === 'copy_kind') return '';
             const label = labels[field] || field;
             // Publisher stays a search link; the rest are plain values.
             const rendered =

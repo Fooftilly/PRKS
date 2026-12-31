@@ -2238,24 +2238,24 @@
                 }
                 const was = items.map(fields).find(item => item && item.id === id);
                 const now = reconcileCore.annotationAckPresent(result) ? fields(result.annotation) : null;
-                /* A snapshot read after the change has the new place already, and tells nothing about the lists. */
-                const before = !!known && known.revision < revision;
-                const moved = !before || !was || !now || was.place !== now.place;
+                const samePlace = !!was && !!now && was.place === now.place;
+                /* The snapshot tells the place that a row had only when both show the same revision. */
+                /** @param {PrksRow} row */
+                const moved = row => !samePlace || !known || row.revision !== known.revision;
                 let done = true;
                 for (const list of holding) {
                     done = await patchProvenEntity('highlights', String(list.id), revision, op, function (value) {
                         const row = held(value.highlights);
-                        return !!row && !!now && !moved && row.comment === now.comment && row.color === now.color &&
-                            row.meaning === now.meaning;
+                        return !!row && !!now && Number.isSafeInteger(row.revision) && Number(row.revision) >= revision;
                     }, function (value) {
                         if (!now) {
                             const rest = value.highlights.filter(row => row !== held(value.highlights));
                             return Object.assign({}, value, { highlights: rest, total: Math.max(rest.length, value.total - 1) });
                         }
-                        const change = { comment: now.comment, color: now.color, meaning: now.meaning };
-                        if (moved) Object.assign(change, { text: '', text_state: 'unread' });
+                        const change = { comment: now.comment, color: now.color, meaning: now.meaning, revision };
                         return Object.assign({}, value, { highlights: value.highlights.map(row => (
-                            row === held(value.highlights) ? Object.assign({}, row, change) : row)) });
+                            row === held(value.highlights) ? Object.assign({}, row, change,
+                                moved(row) ? { text: '', text_state: 'unread' } : null) : row)) });
                     }) && done;
                 }
                 return done ? kept : null;
@@ -3663,6 +3663,8 @@
                 }
                 /* Also without a change: another device deleted it first, and a cached Argument can still quote it. */
                 markArgumentsChanged();
+                /* A Project can hold a file through its Passage alone. */
+                markHighlightsChanged();
                 return done;
             }
 
@@ -6568,9 +6570,8 @@
         /** @type {(() => void)[]} */
         const mergeLearners = [];
 
-        /** Calls `fn` after each merge this page learns of after the fact: one
-         * another page of this scope committed, or one whose answer was lost
-         * and that a close proved committed.
+        /** Calls `fn` after each merge that committed: in this page, once its
+         * cache repair ran, or in another page of this scope.
          * @param {() => void} fn
          */
         function onMergeLearned(fn) {
@@ -6804,6 +6805,7 @@
             announceMerge(pair);
             const recorded = recordMergeRepair(pair);
             const ok = await repairMergedWork(pair, recorded, 0);
+            tellMergeLearned();
             if (ok || await recorded) await clearMergeAttempt(attempt);
             else retryAttempt(attempt, commitMerge);
             return ok;
@@ -6891,7 +6893,6 @@
             if (!openAttempts.has(attempt.attempt_id)) return true;
             if (body.outcome === 'committed') {
                 await commitMerge(attempt);
-                tellMergeLearned();
             } else {
                 await clearMergeAttempt(attempt);
             }

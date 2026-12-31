@@ -49,6 +49,7 @@ class MentionInNote(BaseModel):
 
     note_id: str
     title: str = Field(description="Empty for a Note without a title.")
+    excerpt: str = Field(description="The start of the text, as written.")
     occurrences: list[MentionOccurrence]
 
 

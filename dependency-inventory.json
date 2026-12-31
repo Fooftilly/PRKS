@@ -865,6 +865,33 @@
       "dependabot_monitored": true
     },
     {
+      "name": "barcode-detector",
+      "scope": "vendor",
+      "authoritative_source": "tools/frontend-vendor/package.json -> dependencies.barcode-detector",
+      "manifest": "tools/frontend-vendor/package.json",
+      "lockfile": "tools/frontend-vendor/package-lock.json",
+      "generated_assets": [
+        "frontend/vendor/barcode-detector/barcode-detector.js",
+        "frontend/vendor/barcode-detector/VERSION"
+      ],
+      "version_metadata": "frontend/vendor/barcode-detector/VERSION",
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true
+    },
+    {
+      "name": "zxing-wasm",
+      "scope": "vendor",
+      "authoritative_source": "tools/frontend-vendor/package.json -> dependencies.zxing-wasm",
+      "manifest": "tools/frontend-vendor/package.json",
+      "lockfile": "tools/frontend-vendor/package-lock.json",
+      "generated_assets": [
+        "frontend/vendor/barcode-detector/zxing_reader.wasm"
+      ],
+      "version_metadata": "frontend/vendor/barcode-detector/VERSION",
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true
+    },
+    {
       "name": "katex",
       "scope": "vendor",
       "authoritative_source": "tools/frontend-vendor/package.json -> dependencies.katex",

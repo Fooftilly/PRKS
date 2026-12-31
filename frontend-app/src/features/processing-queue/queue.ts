@@ -36,13 +36,15 @@ import {
 } from '../../api/processing-items'
 import { noteFinalPrksTransportFailure } from '../../api/http'
 import type { AlikeWork } from '../../api/works-alike'
+import { fileKind } from '../add-source/file-kind'
+import { refusal as fileRefusal } from '../add-source/refusal'
 import { rememberAlike } from '../alike/added'
 
 /** The client calls the queue makes; tests pass fakes. */
 export interface ProcessingQueueApi {
   list(options: { cursor?: string | null }): Promise<ProcessingItemPage>
   item(id: string): Promise<ProcessingItem>
-  upload(file: File, key: string, onProgress: (sent: number, total: number) => void): Promise<ProcessingItemUploaded>
+  upload(file: File, key: string, onProgress: (sent: number, total: number) => void, folderId?: string): Promise<ProcessingItemUploaded>
   update(id: string, revision: number, edit: ProcessingItemEdit): Promise<ProcessingItem>
   remove(id: string): Promise<ProcessingItem>
   importOne(id: string, choice?: { revision: number }): Promise<ProcessingItemImported>
@@ -52,7 +54,7 @@ export interface ProcessingQueueApi {
 export const browserProcessingQueueApi: ProcessingQueueApi = {
   list: (options) => listProcessingItems(options),
   item: (id) => getProcessingItem(id),
-  upload: (file, key, onProgress) => uploadProcessingItem(file, key, { onProgress }),
+  upload: (file, key, onProgress, folderId) => uploadProcessingItem(file, key, { onProgress, folderId }),
   update: updateProcessingItem,
   remove: deleteProcessingItem,
   importOne: importProcessingItem,
@@ -170,10 +172,6 @@ export function titleFromFilename(filename: string): string {
   const dot = filename.lastIndexOf('.')
   const stem = /[^.]/.test(filename.slice(0, Math.max(dot, 0))) ? filename.slice(0, dot) : filename
   return stem.trim()
-}
-
-export function isPdfFile(file: File): boolean {
-  return file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
 }
 
 export class ProcessingQueue {
@@ -383,9 +381,10 @@ export class ProcessingQueue {
   /**
    * Upload PDFs one after another, each with its own note and progress.
    * An item appears only once the queue has answered with it, so a failed
-   * upload never shows one. Anything but a PDF is refused here.
+   * upload never shows one. Anything but a PDF is refused here. A new item
+   * starts with the Folder the files were given for.
    */
-  async upload(files: readonly File[]): Promise<void> {
+  async upload(files: readonly File[], folderId = ''): Promise<void> {
     // Keep overlapping progress and warnings. Only the newest drop contributes
     // normal receipts, even for files an earlier batch starts sending later.
     if (!files.length) return
@@ -396,23 +395,25 @@ export class ProcessingQueue {
       // The reactive proxy of this file's note, so progress repaints and stays on this row.
       const own = this.state.uploads[this.state.uploads.length - 1]
       const note = () => own
-      if (!isPdfFile(file)) {
-        Object.assign(note(), { state: 'failed', message: () => t('processing.queue.onlyPdf') })
-        continue
-      }
       this.state.uploading += 1
       try {
+        const refused = fileRefusal(await fileKind(file), file.name)
+        if (refused) {
+          Object.assign(note(), { state: 'failed', message: refused })
+          continue
+        }
         const uploaded = await this.write(() => this.api.upload(file, newUploadKey(), (sent, total) => {
           note().percent = total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 0
-        }))
+        }, folderId))
         this.place(uploaded.item)
+        const filed = !uploaded.created || !folderId || uploaded.item.draft?.target_folder_id === folderId
         this.watchFacts()
         const dup = uploaded.duplicates
         const hasDup = dup.items.length > 0 || dup.works.length > 0
         Object.assign(note(), {
           state: 'done',
           percent: 100,
-          message: uploaded.created ? () => t('processing.queue.added') : () => t('processing.queue.alreadyQueued'),
+          message: !filed ? () => t('addSource.folderNotSet') : uploaded.created ? () => t('processing.queue.added') : () => t('processing.queue.alreadyQueued'),
           itemId: uploaded.item.id,
           alreadyQueued: !uploaded.created,
           duplicates: hasDup ? dup : null,
