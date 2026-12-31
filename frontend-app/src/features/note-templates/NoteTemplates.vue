@@ -169,7 +169,7 @@ function manage(): void {
     </div>
     <form v-if="naming" @submit.prevent="save">
       <PrksField :for-id="nameId" :label="t('work.notes.templates.name')" :error="error()">
-        <input :id="nameId" v-model="name" class="prks-input" type="text" maxlength="80" autocomplete="off">
+        <input :id="nameId" v-model="name" :readonly="busy" class="prks-input" type="text" maxlength="80" autocomplete="off">
       </PrksField>
       <PrksButton type="submit" variant="primary" size="sm" :busy="busy" :disabled="!name.trim()">{{ t('common.action.save') }}</PrksButton>
     </form>

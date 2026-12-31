@@ -781,7 +781,13 @@ class NoteTemplateTests(_WorkNotesPage, unittest.TestCase):
         self.assertEqual(menu.locator('button', has_text='Chapter by chapter').count(), 0)
         menu.get_by_role('button', name='Save this note as a template').click()
         page.keyboard.type('Letters')
+        held = []
+        page.route('**/api/note-templates', lambda route: held.append(route))
         page.keyboard.press('Enter')
+        menu.locator('input[readonly]').wait_for()
+        page.unroute('**/api/note-templates')
+        for route in held:
+            route.continue_()
         menu.locator('li', has_text='Letters').wait_for()
 
         menu.get_by_role('button', name='My templates').click()
