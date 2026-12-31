@@ -193,10 +193,10 @@ def replace_all(scope: LibraryScope, work_id: str, items: list[dict[str, Any]],
 
 
 def adopt(scope: LibraryScope, work_id: str, viewer_items: Optional[Iterable[Any]],
-          source_sha256: str) -> dict[str, Any]:
+          document: store.Document) -> dict[str, Any]:
     """Insert the viewer's user markup the Asset has no row for; never deletes.
 
-    Refused when the Asset no longer holds ``source_sha256``, the document the
+    Refused when the Work no longer shows ``document``, the one the
     viewer read the markup from, and while the stored bytes lag the set (they
     may still show deleted markup); an id with a revision is known absent and
     never comes back from bytes; a successful adoption advances only the
@@ -206,7 +206,7 @@ def adopt(scope: LibraryScope, work_id: str, viewer_items: Optional[Iterable[Any
     if target is None:
         raise WorkAnnotationError("work_not_found", "Work not found.", 404)
     asset_id = store.require_pdf(target)
-    if target.source_sha256 != source_sha256:
+    if target.document != document:
         raise WorkAnnotationError(DOCUMENT_REPLACED_CODE, "The document these annotations come from was replaced.", 409)
     if target.canonical > target.materialized:
         raise WorkAnnotationError(STALE_CODE, "Cannot adopt annotations from known-stale PDF bytes.", 409)

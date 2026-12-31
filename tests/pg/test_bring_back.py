@@ -9,6 +9,7 @@ from typing import Any
 from unittest import mock
 
 from backend.domain.annotations import annotation_commands, materialize
+from backend.domain.annotations.store import Document
 from backend.domain.entity_ids import generate
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import library_command, library_query
@@ -325,12 +326,12 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
             assert now is not None
             annotation_commands.save(self.db, self.ctx, work, json.dumps([{**HIGHLIGHT, "comment": comment}]),
                                      base_set_revision=now["canonical_annotation_set_revision"])
-            return self.sql("SELECT canonical_annotation_set_revision AS revision, content_sha256 AS sha256 "
+            return self.sql("SELECT id, canonical_annotation_set_revision AS revision, content_sha256 AS sha256 "
                             "FROM prks.assets WHERE work_id = %s", (work,))[0]
 
         def claim(drawn: dict[str, Any]) -> Any:
             return library_command(self.db, self.ctx, Capability.EDIT_LIBRARY, lambda scope: materialize.check_claim(
-                scope, work, drawn["revision"], drawn["sha256"]))
+                scope, work, drawn["revision"], Document(drawn["id"], drawn["sha256"])))
 
         archive = self.backup()
         drawn = edit("Before the deletion")
