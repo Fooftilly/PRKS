@@ -154,7 +154,7 @@ defineExpose({ take })
   gap: var(--space-sm);
   width: 100%;
   max-width: 34rem;
-  margin: 0 auto var(--space-md);
+  margin: 0 auto auto;
   padding-inline: var(--space-md);
 }
 .work-save-copy__details {
@@ -164,7 +164,9 @@ defineExpose({ take })
   width: 100%;
   padding: var(--space-md);
   border: 1px solid var(--border);
+  background: var(--surface);
 }
 .work-save-copy__facts, .work-save-copy__own > p { margin: 0; overflow-wrap: anywhere; }
+.work-save-copy__own > p { flex-basis: 100%; }
 .work-save-copy__own { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 </style>

@@ -139,5 +139,5 @@ function picked(event: Event): void {
 .new-file-item__name > .prks-field__help { margin: 0; font-weight: var(--weight-normal); }
 .new-file-item__size { color: var(--text-secondary); font-weight: var(--weight-normal); font-size: var(--text-sm); white-space: nowrap; }
 .new-file-item__file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
-.new-file-item__file > p { flex: 1 1 12rem; margin: 0; overflow-wrap: anywhere; }
+.new-file-item__file > p { flex: 1 0 100%; margin: 0; overflow-wrap: anywhere; }
 </style>

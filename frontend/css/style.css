@@ -13895,6 +13895,9 @@ textarea,
 .work-pdf-state > .prks-picture-state {
     margin-block: auto;
 }
+.work-pdf-state > .prks-picture-state:has(+ .work-save-copy) {
+    margin-bottom: 0;
+}
 .work-pdf-state__below {
     width: 100%;
     max-width: 34rem;
