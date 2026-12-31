@@ -50,10 +50,15 @@ WHERE library_id = %(library_id)s AND id = %(work_id)s
 """
 _FILES_SQL: LiteralString = """
 SELECT a.id, a.kind, a.media_format, a.byte_size, a.content_sha256, f.name,
-       (SELECT count(*) FROM prks.annotations n WHERE n.library_id = a.library_id AND n.asset_id = a.id) AS highlights,
-       (SELECT count(*) FROM prks.passages p WHERE p.library_id = a.library_id AND p.asset_id = a.id) AS passages
+       coalesce(n.count, 0) AS highlights, coalesce(p.count, 0) AS passages
 FROM prks.assets a
 JOIN prks.more_files f ON f.library_id = a.library_id AND f.asset_id = a.id
+LEFT JOIN (SELECT one.asset_id, count(*) AS count FROM prks.annotations one
+           JOIN prks.assets own ON own.library_id = one.library_id AND own.id = one.asset_id
+           WHERE one.library_id = %(library_id)s AND own.work_id = %(work_id)s GROUP BY one.asset_id) n ON n.asset_id = a.id
+LEFT JOIN (SELECT one.asset_id, count(*) AS count FROM prks.passages one
+           JOIN prks.assets own ON own.library_id = one.library_id AND own.id = one.asset_id
+           WHERE one.library_id = %(library_id)s AND own.work_id = %(work_id)s GROUP BY one.asset_id) p ON p.asset_id = a.id
 WHERE a.library_id = %(library_id)s AND a.work_id = %(work_id)s AND a.role = 'attachment'
 ORDER BY a.created_at, a.id COLLATE "C"
 """
