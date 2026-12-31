@@ -6683,6 +6683,16 @@ body.prks-bulk-selection-active :is(.work-card__preview-btn, .work-card__menu-bt
     height: 1lh;
 }
 
+.work-card__more-files {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-inline-end: var(--space-xs);
+    color: var(--text-secondary);
+    font-size: var(--text-2xs);
+    font-weight: 500;
+}
+
 .work-card__file-size {
     font-size: var(--text-2xs);
     font-weight: 500;
@@ -13694,6 +13704,11 @@ textarea,
     }
 }
 
+/* A further file of the source stands in the place of the main one, which keeps its state. */
+.document-view--work .work-workspace:has(> .work-file-pane) > .work-pdf-pane:not(.work-file-pane) {
+    display: none;
+}
+
 .document-view--work .work-pdf-pane--empty {
     flex: 1 1 auto;
     min-height: 120px;
@@ -14412,13 +14427,14 @@ textarea,
     flex: 0 1 auto;
 }
 
-/* A book, a list of recordings or the pages of a source of pictures have no shape of their own. */
+/* A book, a list of recordings, the pages of a source of pictures or a further file have no shape of their own. */
 .document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .work-pdf-pane.work-video-pane:has(.prks-work-video-frame--fill),
-.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .work-pdf-pane.work-pictures {
+.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .work-pdf-pane.work-pictures,
+.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .work-pdf-pane.work-file-pane {
     flex: 1 0 50%;
 }
 
-.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed):has(.work-video-pane, .work-pictures) .work-notes-pane:not([data-notes-keyboard]) {
+.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed):has(.work-video-pane, .work-pictures, .work-file-pane) .work-notes-pane:not([data-notes-keyboard]) {
     position: relative;
     flex: 1 1 160px;
     height: auto;
@@ -17457,6 +17473,10 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
 
 .prks-place--region {
     --place-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 3a2 2 0 0 0-2 2M19 3a2 2 0 0 1 2 2M21 19a2 2 0 0 1-2 2M5 21a2 2 0 0 1-2-2M9 3h1M9 21h1M14 3h1M14 21h1M3 9v1M21 9v1M3 14v1M21 14v1'/%3E%3C/svg%3E");
+}
+
+.prks-place--file {
+    --place-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551'/%3E%3C/svg%3E");
 }
 
 .prks-place--time {

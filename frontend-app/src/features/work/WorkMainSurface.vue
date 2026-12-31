@@ -4,7 +4,7 @@ import type { SourcePlace } from '../places/place'
 import PrksDocType from '../../components/PrksDocType.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { videoSiteName } from '../../domain/video-sites'
 import { usePlayerSites } from '../player-sites/sites'
 import { originalPage, playerOfPage, type WorkVideoSource } from './video-embed'
@@ -17,6 +17,10 @@ import type { WorkPictures } from '../pictures/pages'
 import WorkPicturesPane from '../pictures/WorkPicturesPane.vue'
 import WorkSoundPane from '../sound/WorkSoundPane.vue'
 import WorkVideoFilePane from '../video-file/WorkVideoFilePane.vue'
+import FilePane from '../more-files/FilePane.vue'
+import { closeFile, shownFile } from '../more-files/files'
+import { showFurtherFile } from '../places/open'
+import { detailEditOwnerKey } from '../detail-edit-leave'
 import AddedAnyway from '../alike/AddedAnyway.vue'
 
 const props = defineProps<{
@@ -51,6 +55,17 @@ const original = computed(() => {
   return page && { href: page.href, name: videoSiteName(page.provider) }
 })
 
+const tabId = String(inject(detailEditOwnerKey, null)?.tabId ?? '')
+const further = computed(() => shownFile(tabId, props.workId))
+const workspace = ref<HTMLElement | null>(null)
+const showMain = () => closeFile(tabId)
+onMounted(() => {
+  // A place in the main file is asked for: a highlight, a Passage, a page.
+  workspace.value?.addEventListener('prks:work-pdf-reveal', showMain)
+  if (props.place?.kind === 'file') showFurtherFile(tabId, props.workId, props.place)
+})
+onBeforeUnmount(showMain)
+
 const problem = shallowRef<PdfProblem | null>(null)
 /** The PDF reader (`works-pdf.js`) says what stands in place of the PDF. */
 function showProblem(event: Event): void {
@@ -72,7 +87,7 @@ function showProblem(event: Event): void {
     <AddedAnyway :work-id="workId" :title="title" />
     <div class="document-view document-view--work">
       <div class="work-main-column">
-        <div class="work-workspace" :data-work-id="workId">
+        <div ref="workspace" class="work-workspace" :data-work-id="workId">
           <div v-if="kind === 'pdf' && hasFile" class="work-pdf-pane" @prks-pdf-problem="showProblem">
             <div data-prks-role="pdf-viewer"></div>
             <WorkPdfProblem v-if="problem" :key="problem.kind" :work-id="workId" :problem="problem" />
@@ -85,6 +100,7 @@ function showProblem(event: Event): void {
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
             <WorkPdfEmpty :work-id="workId" :paper="paper" :web-page="webPage" />
           </div>
+          <FilePane v-if="further" :key="further.asset_id" :work-id="workId" :file="further" :title="title" @close="showMain" />
           <div
             class="work-split-handle"
             role="separator"

@@ -1,0 +1,244 @@
+"""The further files of a Work beside its main file (#2376): a supplement, slides, a table, a better scan.
+
+Each is an Asset of the Work's primary Manifestation with the role
+``attachment`` and a name in ``prks.more_files``. It is never an entry of its
+own, and nothing cites it. The upload that brings one names the Work
+(:func:`backend.domain.processing.commands.upload`), so the file is in the
+Work, or nowhere.
+
+Every write holds the Work and answers the whole state. Its ``changed`` only
+grows, so a client tells an older answer.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Final, LiteralString, Mapping, Optional
+
+from backend.db.database import Database
+from backend.domain.annotations import store as annotation_store
+from backend.domain.identity.authorization import Capability
+from backend.domain.identity.library_scope import LibraryScope, library_command
+from backend.domain.identity.request_context import RequestContext
+from backend.domain.objects import lifecycle, media_files
+from backend.domain.objects.content_url import asset_content_url
+from backend.domain.search import text as search_text
+from backend.domain.works import metadata, recordings, revisions, source_rules
+from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey
+
+if TYPE_CHECKING:
+    from backend.domain.works.commands import ManagedFile
+
+FILES_MAX = 200
+NAME_MAX_BYTES = 1024
+FULL = "TOO_MANY_FILES"
+
+PDF_KIND: Final = "managed_file"
+_KIND_NAMES: Final = {
+    PDF_KIND: "pdf",
+    media_files.SOUND_KIND: "sound",
+    media_files.VIDEO_KIND: "video",
+    media_files.PICTURE_KIND: "picture",
+    media_files.OTHER_KIND: "file",
+}
+#: The kinds that can take each other's place as the main file. A source of pictures has pages, not one file.
+_MAIN_KINDS: Final = frozenset({PDF_KIND, media_files.SOUND_KIND, media_files.VIDEO_KIND})
+
+_CHANGED_SQL: LiteralString = """
+SELECT (extract(epoch FROM files_changed_at) * 1000000)::bigint AS changed FROM prks.works
+WHERE library_id = %(library_id)s AND id = %(work_id)s
+"""
+_FILES_SQL: LiteralString = """
+SELECT a.id, a.kind, a.media_format, a.byte_size, a.content_sha256, f.name,
+       (SELECT count(*) FROM prks.annotations n WHERE n.library_id = a.library_id AND n.asset_id = a.id) AS highlights,
+       (SELECT count(*) FROM prks.passages p WHERE p.library_id = a.library_id AND p.asset_id = a.id) AS passages
+FROM prks.assets a
+JOIN prks.more_files f ON f.library_id = a.library_id AND f.asset_id = a.id
+WHERE a.library_id = %(library_id)s AND a.work_id = %(work_id)s AND a.role = 'attachment'
+ORDER BY a.created_at, a.id COLLATE "C"
+"""
+# clock_timestamp(), because the Work is locked by now: of two changes, the later one has the later time.
+_TOUCH_SQL: LiteralString = """
+UPDATE prks.works SET files_changed_at = clock_timestamp() WHERE library_id = %(library_id)s AND id = %(work_id)s
+"""
+_NAME_SQL: LiteralString = """
+INSERT INTO prks.more_files AS f (library_id, asset_id, name) VALUES (%(library_id)s, %(asset_id)s, %(name)s)
+ON CONFLICT (asset_id) DO UPDATE SET name = EXCLUDED.name, updated_at = now() WHERE f.library_id = %(library_id)s
+"""
+_FILE_SQL: LiteralString = """
+SELECT kind, storage_locator, source_locator FROM prks.assets
+WHERE library_id = %(library_id)s AND work_id = %(work_id)s AND id = %(asset_id)s AND role = 'attachment'
+"""
+_DELETE_SQL: LiteralString = "DELETE FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s"
+# The Manifestation too: a file of an edition that was merged into the Work becomes a file of the main one.
+_ROLE_SQL: LiteralString = """
+UPDATE prks.assets SET role = %(role)s, manifestation_id = %(manifestation_id)s, updated_at = now()
+WHERE library_id = %(library_id)s AND id = %(asset_id)s
+"""
+_MAIN_SQL: LiteralString = """
+UPDATE prks.manifestations SET primary_asset_id = %(asset_id)s, updated_at = now()
+WHERE library_id = %(library_id)s AND id = %(manifestation_id)s
+"""
+# A main file keeps no name of its own: the name it came with, else the title of the Work.
+_KEEP_NAME_SQL: LiteralString = """
+INSERT INTO prks.more_files (library_id, asset_id, name)
+SELECT a.library_id, a.id, coalesce(
+  (SELECT i.original_filename FROM prks.processing_items i
+    WHERE i.library_id = a.library_id AND i.imported_work_id = a.work_id AND i.sha256 = a.ingest_sha256
+      AND i.original_filename <> ''
+    ORDER BY i.id LIMIT 1),
+  coalesce(nullif(%(title)s::text, ''), 'file') || '.' || coalesce(a.media_format, 'pdf'))
+FROM prks.assets a WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s
+ON CONFLICT (asset_id) DO NOTHING
+"""
+
+
+class Invalid(ValueError):
+    """A name that no file can have."""
+
+
+class NoSuchFile(LookupError):
+    """The Library has no such Work, or the Work no such further file."""
+
+
+class NotAMainFile(Exception):
+    """The file, or what the Work shows now, cannot change places."""
+
+
+class FilesChanged(Exception):
+    """The files are not the ones that the client shows; ``files`` is what they are."""
+
+    def __init__(self, files: dict[str, Any]) -> None:
+        super().__init__("the files changed")
+        self.files = files
+
+
+def state(scope: LibraryScope, work_id: str) -> dict[str, Any]:
+    """The further files of a Work that exists, the first added first."""
+    # Before the files: a change between the two reads then has a later time than this state says.
+    changed = scope.execute(_CHANGED_SQL, {"work_id": work_id}).fetchone()
+    assert changed is not None
+    return {"changed": changed["changed"], "files": [{
+        "asset_id": row["id"],
+        "name": row["name"],
+        "kind": _KIND_NAMES[row["kind"]],
+        "byte_size": int(row["byte_size"]),
+        "url": asset_content_url(row["id"], row["content_sha256"]),
+        "highlights": int(row["highlights"]),
+        "passages": int(row["passages"]),
+        "may_be_main": row["kind"] in _MAIN_KINDS,
+        "recording": recordings.of_asset(scope, row) if row["kind"] in (media_files.SOUND_KIND, media_files.VIDEO_KIND) else None,
+    } for row in scope.execute(_FILES_SQL, {"work_id": work_id}).fetchall()]}
+
+
+def checked_name(value: Any) -> str:
+    if not isinstance(value, str):
+        raise Invalid("name must be a text.")
+    name = " ".join(value.split())
+    if not name or len(name.encode("utf-8")) > NAME_MAX_BYTES:
+        raise Invalid(f"A name has 1 to {NAME_MAX_BYTES} bytes.")
+    return name
+
+
+def add(scope: LibraryScope, work_id: str, asset_id: str, file: "ManagedFile", objects: StorageBackend) -> Optional[str]:
+    """Put a stored file beside the main file of the Work; a refusal code when it changed nothing."""
+    from backend.domain.works import commands
+
+    row = metadata.target(scope, work_id, for_update=True)
+    if row is None:
+        return commands.WORK_NOT_FOUND
+    if len(state(scope, work_id)["files"]) >= FILES_MAX:
+        return FULL
+    commands.insert_asset(scope, {"work_id": work_id, "manifestation_id": str(row["manifestation_id"]), "asset_id": asset_id},
+                          commands.NewAsset(source=file, attachment=True), objects)
+    scope.execute(_NAME_SQL, {"asset_id": asset_id, "name": file.name or "file"})
+    _touch(scope, work_id)
+    return None
+
+
+def _touch(scope: LibraryScope, work_id: str) -> None:
+    scope.execute(_TOUCH_SQL, {"work_id": work_id})
+    revisions.touch_works(scope, [work_id])
+
+
+def _held(scope: LibraryScope, work_id: str) -> dict[str, Any]:
+    row = metadata.target(scope, work_id, for_update=True)
+    if row is None:
+        raise NoSuchFile
+    return row
+
+
+def _file(scope: LibraryScope, work_id: str, asset_id: str) -> Optional[Mapping[str, Any]]:
+    return scope.execute(_FILE_SQL, {"work_id": work_id, "asset_id": asset_id}).fetchone()
+
+
+def rename(db: Database, ctx: RequestContext, work_id: str, asset_id: str, name: Any) -> dict[str, Any]:
+    wanted = checked_name(name)
+
+    def run(scope: LibraryScope) -> dict[str, Any]:
+        _held(scope, work_id)
+        if _file(scope, work_id, asset_id) is None:
+            raise NoSuchFile
+        scope.execute(_NAME_SQL, {"asset_id": asset_id, "name": wanted})
+        _touch(scope, work_id)
+        return state(scope, work_id)
+
+    return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
+
+
+def remove(db: Database, ctx: RequestContext, work_id: str, asset_id: str, changed: int) -> dict[str, Any]:
+    """Delete a further file with its highlights and Passages; one that is gone already changes nothing.
+
+    Refused when the files changed after ``changed``: the user confirmed
+    what they saw then.
+    """
+
+    def run(scope: LibraryScope) -> dict[str, Any]:
+        _held(scope, work_id)
+        now = state(scope, work_id)
+        file = _file(scope, work_id, asset_id)
+        if file is None:
+            return now
+        if now["changed"] != changed:
+            raise FilesChanged(now)
+        annotation_store.release_asset(scope, asset_id)
+        scope.execute(_DELETE_SQL, {"asset_id": asset_id})
+        search_text.drop_assets(scope, [asset_id])
+        for name in sorted({str(file[key]) for key in ("storage_locator", "source_locator") if file[key] is not None}):
+            lifecycle.release(scope, StorageKey(NAMESPACE_ASSET_OBJECTS, name))
+        _touch(scope, work_id)
+        return state(scope, work_id)
+
+    return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
+
+
+def use_as_main(db: Database, ctx: RequestContext, work_id: str, asset_id: str, instead_of: Any) -> dict[str, Any]:
+    """Make a further file the main file, and the main file ``instead_of`` (None: there is none) a further one.
+
+    Highlights, page labels and reading places name their Asset, so they stay
+    with the file on which they were made.
+    """
+
+    def run(scope: LibraryScope) -> dict[str, Any]:
+        row = _held(scope, work_id)
+        if row["asset_id"] == asset_id:
+            return state(scope, work_id)
+        file = _file(scope, work_id, asset_id)
+        if file is None:
+            raise NoSuchFile
+        if row["asset_id"] != instead_of:
+            raise FilesChanged(state(scope, work_id))
+        if file["kind"] not in _MAIN_KINDS or (row["asset_id"] is not None and row["asset_kind"] not in _MAIN_KINDS):
+            raise NotAMainFile
+        ids = {"manifestation_id": row["manifestation_id"]}
+        if row["asset_id"] is not None:
+            scope.execute(_KEEP_NAME_SQL, {"asset_id": row["asset_id"], "title": " ".join(str(row["title"] or "").split())[:200]})
+            scope.execute(_ROLE_SQL, {**ids, "asset_id": row["asset_id"], "role": "attachment"})
+        scope.execute(_ROLE_SQL, {**ids, "asset_id": asset_id, "role": "document"})
+        scope.execute(_MAIN_SQL, {**ids, "asset_id": asset_id})
+        key = source_rules.scope_key(work_id)
+        revisions.lock(scope, source_rules.SCOPE_TYPE, key)
+        revisions.advance(scope, source_rules.SCOPE_TYPE, key)
+        _touch(scope, work_id)
+        return state(scope, work_id)
+
+    return library_command(db, ctx, Capability.EDIT_LIBRARY, run)

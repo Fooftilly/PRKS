@@ -124,6 +124,13 @@ describe('PrksWorkCard', () => {
     expect(wrapper.html()).not.toContain('data-prks-thumb-src=')
   })
 
+  it('says how many more files a source has', () => {
+    const show = (count: number) => mount(PrksWorkCard, { props: { work: { id: 'W-1', title: 'Harbour books', more_file_count: count } } })
+    expect(show(0).find('.work-card__more-files').exists()).toBe(false)
+    expect(show(1).get('.work-card__more-files .prks-sr-only').text()).toBe('1 more file')
+    expect(show(12).get('.work-card__more-files').attributes('title')).toBe('12 more files')
+  })
+
   it('omits context, hides the type badge, and uses an empty offline thumb', () => {
     const wrapper = mount(PrksWorkCard, {
       props: {

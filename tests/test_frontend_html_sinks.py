@@ -205,6 +205,9 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('v-html="headerIcon"', ICON),
         ('v-html="searchIcon"', ICON),
     ),
+    "frontend-app/src/features/more-files/FileMarkdown.vue": (
+        ('v-html="content"', SANITIZED),
+    ),
     "frontend-app/src/features/person-groups/PersonGroupDetailRoute.vue": (
         ('v-html="parentHint"', ICON),
     ),

@@ -91,7 +91,7 @@ WORK_DETAIL_COLUMNS: tuple[str, ...] = (
 )
 # Added to every Work-shaped row by the Slice-C projection.
 PROJECTION_EXTRAS: tuple[str, ...] = (
-    "primary_manifestation_id", "primary_asset_id", "manifestation_count", "asset_count",
+    "primary_manifestation_id", "primary_asset_id", "manifestation_count", "asset_count", "more_file_count",
     "file_size_bytes",
 )
 MANIFESTATION_FIELDS: tuple[str, ...] = (
@@ -143,6 +143,7 @@ SELECT
   a.materialized_pdf_annotation_revision,
   mc.n AS manifestation_count,
   COALESCE(ac.n, 0) AS asset_count,
+  COALESCE(ac.more, 0) AS more_file_count,
   rn.body AS research_note,
   pn.body AS private_note,
   ff.folder_id,
@@ -158,7 +159,7 @@ LEFT JOIN prks.assets a
 JOIN (SELECT work_id, count(*) AS n FROM prks.manifestations
       WHERE library_id = %(library_id)s GROUP BY work_id) mc
   ON mc.work_id = w.id
-LEFT JOIN (SELECT work_id, count(*) AS n FROM prks.assets
+LEFT JOIN (SELECT work_id, count(*) AS n, count(*) FILTER (WHERE role = 'attachment') AS more FROM prks.assets
            WHERE library_id = %(library_id)s AND state = 'active' GROUP BY work_id) ac
   ON ac.work_id = w.id
 LEFT JOIN prks.work_notes rn
@@ -257,6 +258,7 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         "byte_size": row["byte_size"],
         "manifestation_count": int(row["manifestation_count"]),
         "asset_count": int(row["asset_count"]),
+        "more_file_count": int(row["more_file_count"]),
         "folder_id": row["folder_id"],
         "folder_title": row["folder_title"],
         "playlist_id": row["playlist_id"],

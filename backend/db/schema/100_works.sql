@@ -63,6 +63,8 @@ CREATE TABLE prks.works (
   last_opened_at timestamptz,              -- a max-register (MARK_WORK_OPENED)
   primary_manifestation_id  text NOT NULL, -- deferred FK below
   citation_manifestation_id text,          -- NULL = cite the primary; deferred FK below
+  -- when a further file was added, renamed or removed: a client tells an older answer by it
+  files_changed_at timestamptz NOT NULL DEFAULT now(),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT works_library_id_id_key UNIQUE (library_id, id)
@@ -127,7 +129,7 @@ CREATE TABLE prks.assets (
   id               text PRIMARY KEY CHECK (id ~ '^AS-[0-9A-F]{32}$'),
   manifestation_id text NOT NULL,
   work_id          text NOT NULL,          -- copy of the Manifestation's Work, kept by cascade
-  kind             text NOT NULL CHECK (kind IN ('managed_file', 'media_file', 'video_file', 'picture_file', 'external_stream')),
+  kind             text NOT NULL CHECK (kind IN ('managed_file', 'media_file', 'video_file', 'picture_file', 'other_file', 'external_stream')),
   role             text NOT NULL DEFAULT 'document'
                    CHECK (role IN ('document', 'snapshot', 'readable_text', 'attachment', 'other')),
   storage_locator  text CHECK (length(storage_locator) > 0),  -- working bytes; a key, never a path
@@ -138,6 +140,7 @@ CREATE TABLE prks.assets (
   media_type       text,
   media_format     text CHECK (CASE kind WHEN 'media_file' THEN media_format IN ('mp3', 'm4a', 'ogg', 'flac', 'wav')
                                         WHEN 'video_file' THEN media_format IN ('mp4', 'webm', 'mov', 'mkv')
+                                        WHEN 'other_file' THEN media_format = 'bin'
                                         ELSE media_format IN ('jpg', 'png', 'webp', 'gif', 'bmp', 'tif', 'avif', 'heic') END),
   byte_size        bigint CHECK (byte_size >= 0),
   ingest_sha256    text CHECK (ingest_sha256 ~ '^[0-9a-f]{64}$'),
@@ -182,7 +185,9 @@ CREATE TABLE prks.assets (
            AND origin IS NOT NULL AND source_locator IS NULL
            AND provider IS NULL AND provider_id IS NULL AND url IS NULL
     END),
-  CONSTRAINT assets_kind_format_check CHECK ((kind IN ('media_file', 'video_file', 'picture_file')) = (media_format IS NOT NULL)),
+  CONSTRAINT assets_kind_format_check CHECK ((kind IN ('media_file', 'video_file', 'picture_file', 'other_file')) = (media_format IS NOT NULL)),
+  -- PRKS cannot show such a file, so a Work never opens at it
+  CONSTRAINT assets_other_file_check CHECK (kind <> 'other_file' OR role = 'attachment'),
   CONSTRAINT assets_repaired_source_check CHECK (repaired_sha256 IS NULL OR source_locator IS NOT NULL),
   CONSTRAINT assets_derived_from_check CHECK (derived_from_asset_id <> id),
   CONSTRAINT assets_supersedes_check CHECK (supersedes_asset_id <> id),

@@ -218,6 +218,27 @@ def _give_to_work(scope: LibraryScope, storage: StorageBackend, item_id: str, id
     return Imported(item_id, work_id, str(work["title"]), False)
 
 
+def refuse_beside(scope: LibraryScope, work_id: str) -> None:
+    """Refuse a further file before its bytes come: the Work is gone."""
+    if scope.execute(_WORK_TITLE_SQL, {"work_id": work_id}).fetchone() is None:
+        raise items.Refused(items.WORK_NOT_FOUND)
+
+
+def put_beside(scope: LibraryScope, storage: StorageBackend, item_id: str, work_id: str, asset_id: str) -> dict[str, Any]:
+    """Put the file of a ``ready`` item beside the main file of a Work; the item, imported."""
+    from backend.domain.works import commands, more_files
+
+    items.lock_for_status(scope, item_id)
+    row = dict(scope.execute(_ITEM_SQL, {"item_id": item_id}).fetchone() or {})
+    refused = more_files.add(scope, work_id, asset_id, _file_of(row), storage)
+    if refused is not None:
+        raise items.Refused(items.WORK_NOT_FOUND if refused == commands.WORK_NOT_FOUND else refused)
+    _done(scope, item_id, work_id, None)
+    done = items.item(scope, item_id)
+    assert done is not None
+    return done
+
+
 def _create_people(scope: LibraryScope, people: Sequence[NewPerson],
                    person_ids: Sequence[str]) -> list[tuple[int, roles.InitialRole]]:
     """Create the form's new People; their credits with the place of each."""

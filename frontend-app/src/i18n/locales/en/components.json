@@ -54,6 +54,8 @@
     "noPreview": "No preview",
     "noPdf": "No PDF",
     "sound": "Sound",
+    "moreFiles_one": "{{count}} more file",
+    "moreFiles_other": "{{count}} more files",
     "onPaper": "On paper",
     "author": "Author: {{name}}",
     "editor": "Editor: {{name}}",

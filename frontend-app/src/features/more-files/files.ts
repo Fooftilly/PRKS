@@ -1,0 +1,46 @@
+import { reactive } from 'vue'
+import type { FilesOfWork, MoreFile, MoreFiles } from '../../api/more-files'
+
+export interface HeldFiles {
+  changed: number
+  files: MoreFile[]
+  /** The main file, which another one can replace. */
+  main: string | null
+}
+
+/** One list for each source, so that every pane and the Details show the same files. */
+const held = reactive(new Map<string, HeldFiles>())
+
+/** The files as the source's record brought them, or as a write answered them. A record can be read before a change and arrive after it. */
+export function putFiles(workId: string, { changed, files }: MoreFiles, main?: string | null): HeldFiles {
+  const now = held.get(workId)
+  if (!now) held.set(workId, { changed, files, main: main ?? null })
+  else if (changed >= now.changed) Object.assign(now, { changed, files, ...(main !== undefined && { main }) })
+  return held.get(workId)!
+}
+
+export function filesOfWork(work: Record<string, unknown>): void {
+  const files = work.more_files as MoreFiles | null | undefined
+  if (files) putFiles(String(work.id ?? ''), files, (work.primary_asset_id as string | null | undefined) ?? null)
+}
+
+export const putRead = (workId: string, { files, mainAssetId }: FilesOfWork) => putFiles(workId, files, mainAssetId)
+
+export const heldFiles = (workId: string): HeldFiles | undefined => held.get(workId)
+
+/** The file that a tab shows in place of the main one. */
+const open = reactive(new Map<string, { workId: string; assetId: string }>())
+
+export function openFile(tabId: string, workId: string, assetId: string): void {
+  open.set(tabId, { workId, assetId })
+}
+
+export function closeFile(tabId: string): void {
+  open.delete(tabId)
+}
+
+export function shownFile(tabId: string, workId: string): MoreFile | null {
+  const shown = open.get(tabId)
+  if (shown?.workId !== workId) return null
+  return held.get(workId)?.files.find((file) => file.asset_id === shown.assetId) ?? null
+}

@@ -3,6 +3,7 @@ import WorkArgumentsSection from '../arguments/WorkArgumentsSection.vue'
 import WorkPassagesSection from '../passages/WorkPassagesSection.vue'
 import { assetIdOf } from '../passages/model'
 import NoteMentionsSection from '../note-mentions/NoteMentionsSection.vue'
+import MoreFilesCard from '../more-files/MoreFilesCard.vue'
 import OnMapsSection from '../pictures/OnMapsSection.vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import { t } from '../../i18n'
@@ -36,6 +37,7 @@ const props = defineProps<{
     arguments: boolean
     mentions: boolean
     projects: boolean
+    files: boolean
     passages: boolean
   }
 }>()
@@ -179,6 +181,10 @@ function publisherHref(value: string): string {
   <Teleport v-if="slots.projects" to="[data-prks-role='work-panel-projects']">
     <ProjectReferencesSection target-type="work" :target-id="model.workId" variant="card" />
     <OnMapsSection kind="work" :id="model.workId" variant="card" />
+  </Teleport>
+
+  <Teleport v-if="slots.files" to="[data-prks-role='work-panel-files']">
+    <MoreFilesCard :key="model.workId" :work-id="model.workId" :owner-tab-id="model.ownerTabId" :source-kind="model.editor.sourceKind" />
   </Teleport>
 
   <Teleport v-if="slots.people" to="[data-prks-role='work-people-read']">

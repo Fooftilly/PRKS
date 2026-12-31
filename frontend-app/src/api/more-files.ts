@@ -1,0 +1,48 @@
+/** The further files of a source (`/api/works/{id}/files`, #2376). */
+import type { MoreFile, MoreFiles } from './generated/openapi'
+import { PrksApiError, prksApiRequest } from './http'
+
+export type { MoreFile, MoreFiles }
+
+/** Another tab or member changed the files first; `now` is what they are. */
+export class FilesChanged extends Error {
+  constructor(readonly now: MoreFiles) {
+    super('The files changed.')
+  }
+}
+
+const path = (workId: string, tail: string) => `/api/works/${encodeURIComponent(workId)}/${tail}`
+
+/** Every write answers all files, and the same request can be sent again. */
+async function change(url: string, init: { method: string; body?: string; query?: Record<string, string> }): Promise<MoreFiles> {
+  try {
+    return await prksApiRequest(url, { ...init, readError: (payload) => payload }) as MoreFiles
+  } catch (error) {
+    const now = error instanceof PrksApiError ? (error.detail as { more_files?: MoreFiles } | null)?.more_files : null
+    throw now ? new FilesChanged(now) : error
+  }
+}
+
+export function renameFile(workId: string, assetId: string, name: string): Promise<MoreFiles> {
+  return change(path(workId, `files/${assetId}`), { method: 'PUT', body: JSON.stringify({ name }) })
+}
+
+/** `changed` is of the files that the user saw. */
+export function deleteFile(workId: string, assetId: string, changed: number): Promise<MoreFiles> {
+  return change(path(workId, `files/${assetId}`), { method: 'DELETE', query: { changed: String(changed) } })
+}
+
+/** `insteadOf` is the main file that the user saw, or null. It becomes a further file. */
+export function useAsMainFile(workId: string, assetId: string, insteadOf: string | null): Promise<MoreFiles> {
+  return change(path(workId, 'main-file'), { method: 'PUT', body: JSON.stringify({ asset_id: assetId, instead_of: insteadOf }) })
+}
+
+export interface FilesOfWork {
+  readonly files: MoreFiles
+  readonly mainAssetId: string | null
+}
+
+export async function readFiles(workId: string): Promise<FilesOfWork> {
+  const work = await prksApiRequest(path(workId, '').slice(0, -1)) as { more_files: MoreFiles; primary_asset_id: string | null }
+  return { files: work.more_files, mainAssetId: work.primary_asset_id }
+}

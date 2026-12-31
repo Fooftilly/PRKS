@@ -171,6 +171,8 @@ _NESTED_STATIC = {
             "pdf-copy",
             "pdf-details",
             "pdf-original",
+            "files",
+            "main-file",
             "related_folders",
             "pdf",
             "tags",

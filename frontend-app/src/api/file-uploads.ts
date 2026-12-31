@@ -14,6 +14,9 @@ import type { components } from './generated/openapi'
 type Schemas = components['schemas']
 export type StorageSpace = Schemas['StorageSpace']
 
+/** The type of a file that PRKS only keeps, beside the main file of a source. */
+export const OTHER_FILE = 'application/octet-stream'
+
 /** A file larger than this goes up in parts. */
 export const LARGE_FILE_BYTES = 16 * 1024 * 1024
 
@@ -39,7 +42,7 @@ export async function storageSpace(signal?: AbortSignal): Promise<StorageSpace> 
   const answer = await prksApiRequest('/api/storage-space', { signal }) as Record<string, unknown> | null
   return {
     ...numbers(answer, 'free_bytes', 'total_bytes', 'part_bytes'),
-    limits: numbers(answer?.limits, 'pdf', 'sound', 'video', 'picture'),
+    limits: numbers(answer?.limits, 'pdf', 'sound', 'video', 'picture', 'file'),
   }
 }
 
@@ -49,7 +52,7 @@ function refuse(message: string, status: number, code: string): never {
 
 /** Refuses a file that the server cannot take, before a byte of it goes up. */
 function checkRoom({ size, type }: File, space: StorageSpace): void {
-  const kind = isSoundType(type) ? 'sound' : isVideoType(type) ? 'video' : isPictureType(type) ? 'picture' : 'pdf'
+  const kind = isSoundType(type) ? 'sound' : isVideoType(type) ? 'video' : isPictureType(type) ? 'picture' : type === OTHER_FILE ? 'file' : 'pdf'
   const limit = space.limits[kind]
   if (size > limit) refuse(t('addSource.large.tooLarge', { size: formatByteSize(size), limit: formatByteSize(limit) }), 413, 'PROCESSING_UPLOAD_TOO_LARGE')
   if (size > space.free_bytes) refuse(t('addSource.large.noRoom', { size: formatByteSize(size), free: formatByteSize(space.free_bytes) }), 507, 'STORAGE_FULL')
@@ -116,7 +119,7 @@ function patience() {
  * `signal` stops it and removes what went up, until the server makes the item.
  */
 export async function uploadInParts(
-  file: File, options: { key: string; folderId?: string; signal: AbortSignal; watch: PartsWatch; readError: (payload: unknown) => unknown },
+  file: File, options: { key: string; folderId?: string; workId?: string; signal: AbortSignal; watch: PartsWatch; readError: (payload: unknown) => unknown },
 ): Promise<unknown> {
   const { signal, watch, readError } = options
   const space = await storageSpace(signal)
@@ -164,7 +167,7 @@ export async function uploadInParts(
       return await prksApiRequest(`${path}/finish`, {
         method: 'POST',
         body: JSON.stringify({ size: file.size, media_type: file.type, filename: file.name }),
-        headers: { 'Idempotency-Key': options.key, ...(options.folderId ? { 'PRKS-Folder-Id': options.folderId } : {}) },
+        headers: { 'Idempotency-Key': options.key, ...(options.folderId ? { 'PRKS-Folder-Id': options.folderId } : {}), ...(options.workId ? { 'PRKS-Work-Id': options.workId } : {}) },
         readError,
       })
     } catch (error) {

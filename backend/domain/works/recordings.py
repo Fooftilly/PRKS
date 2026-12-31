@@ -124,18 +124,23 @@ class MarkChanged(Exception):
 
 def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[dict[str, Any]]:
     """The recording of a Work's core row (``projection.work_core``), with its marks; None for another file."""
-    media_format = core["media_format"]
     if core["source_kind"] not in ("audio", "video_file"):
         return None
-    bars = scope.execute(_BARS_SQL, {"asset_id": core["primary_asset_id"]}).fetchone()
+    return of_asset(scope, {**core, "id": core["primary_asset_id"]})
+
+
+def of_asset(scope: LibraryScope, asset: Mapping[str, Any]) -> dict[str, Any]:
+    """The recording of the row of a sound file or video."""
+    asset_id, media_format = asset["id"], asset["media_format"]
+    bars = scope.execute(_BARS_SQL, {"asset_id": asset_id}).fetchone()
     return {
-        "url": asset_content_url(core["primary_asset_id"], core["content_sha256"]),
+        "url": asset_content_url(asset_id, asset["content_sha256"]),
         "format": media_format,
         "content_type": media_files.CONTENT_TYPES[media_format],
-        "byte_size": int(core["byte_size"]),
-        "left_out": scope.execute(_LEFT_OUT_SQL, {"asset_id": core["primary_asset_id"]}).fetchone() is not None,
+        "byte_size": int(asset["byte_size"]),
+        "left_out": scope.execute(_LEFT_OUT_SQL, {"asset_id": asset_id}).fetchone() is not None,
         "bars": list(bytes(bars["bars"])) if bars and bars["bars"] is not None else None,
-        **state(scope, core["primary_asset_id"]),
+        **state(scope, asset_id),
     }
 
 

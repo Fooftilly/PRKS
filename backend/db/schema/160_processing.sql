@@ -22,9 +22,9 @@ CREATE TABLE prks.processing_items (
   object_locator    text,
   sha256            text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
   byte_size         bigint NOT NULL CHECK (byte_size > 0),
-  -- NULL for a PDF, else the format of a sound file, video or picture (`prks.assets.media_format`).
+  -- NULL for a PDF, else `prks.assets.media_format`; `bin` only for a file that went to a Work at once.
   media_format      text CHECK (media_format IN ('mp3', 'm4a', 'ogg', 'flac', 'wav', 'mp4', 'webm', 'mov', 'mkv',
-                                                   'jpg', 'png', 'webp', 'gif', 'bmp', 'tif', 'avif', 'heic')),
+                                                   'jpg', 'png', 'webp', 'gif', 'bmp', 'tif', 'avif', 'heic', 'bin')),
   status            text NOT NULL DEFAULT 'ready' CHECK (status IN ('ready', 'imported', 'deleted')),
   revision          bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
   -- The client's Idempotency-Key for the upload; reserved for good.

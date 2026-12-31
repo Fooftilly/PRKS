@@ -36,7 +36,7 @@ describe('Large uploads', () => {
     })
     const file = largeFile()
     const sent = uploadProcessingItem(file, 'k-1')
-    watch!.room({ free_bytes: 5 * GB, total_bytes: 100 * GB, part_bytes: 4, limits: { pdf: 1, sound: 1, video: 1, picture: 1 } })
+    watch!.room({ free_bytes: 5 * GB, total_bytes: 100 * GB, part_bytes: 4, limits: { pdf: 1, sound: 1, video: 1, picture: 1, file: 1 } })
     watch!.sent(50 * MB)
     expect(largeUploads).toHaveLength(1)
     expect(largeUploads[0]).toMatchObject({ sent: 50 * MB, after: { free: 5 * GB - 100 * MB, low: true } })

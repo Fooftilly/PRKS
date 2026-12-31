@@ -512,6 +512,7 @@ export interface MessageParams {
   'components.workCard.author': { name: string | number }
   'components.workCard.editor': { name: string | number }
   'components.workCard.filter': never
+  'components.workCard.moreFiles': { count: number }
   'components.workCard.noPdf': never
   'components.workCard.noPreview': never
   'components.workCard.noVideoPreview': never
@@ -1551,6 +1552,57 @@ export interface MessageParams {
   'looks.symbols.pen': never
   'looks.symbols.scale': never
   'looks.title': never
+  'moreFiles.add': never
+  'moreFiles.addTitle': never
+  'moreFiles.addedNotRead': never
+  'moreFiles.changed': never
+  'moreFiles.delete': never
+  'moreFiles.deleteMessage': never
+  'moreFiles.deleteTitle': { name: string | number }
+  'moreFiles.deleteWith': { what: string | number }
+  'moreFiles.download': never
+  'moreFiles.highlights': { count: number }
+  'moreFiles.kind.markdown': never
+  'moreFiles.kind.other': never
+  'moreFiles.kind.pdf': never
+  'moreFiles.kind.picture': never
+  'moreFiles.kind.sound': never
+  'moreFiles.kind.table': never
+  'moreFiles.kind.video': never
+  'moreFiles.leaveOut': never
+  'moreFiles.mainMessage': never
+  'moreFiles.mainMessageNone': never
+  'moreFiles.mainTitle': { name: string | number }
+  'moreFiles.menu': { name: string | number }
+  'moreFiles.menuTitle': never
+  'moreFiles.name': never
+  'moreFiles.none': never
+  'moreFiles.notAdded': never
+  'moreFiles.notDeleted': never
+  'moreFiles.notRead': never
+  'moreFiles.notSaved': never
+  'moreFiles.offline': never
+  'moreFiles.onlyDownload': never
+  'moreFiles.opening': never
+  'moreFiles.passages': { count: number }
+  'moreFiles.pictureKeys': never
+  'moreFiles.rename': never
+  'moreFiles.stay': { what: string | number }
+  'moreFiles.table.bar': never
+  'moreFiles.table.column': { number: string | number }
+  'moreFiles.table.columns': { count: number }
+  'moreFiles.table.comma': never
+  'moreFiles.table.empty': never
+  'moreFiles.table.emptyCell': never
+  'moreFiles.table.filter': never
+  'moreFiles.table.found': { count: number; total: string | number }
+  'moreFiles.table.none': never
+  'moreFiles.table.rows': { count: number }
+  'moreFiles.table.semicolon': never
+  'moreFiles.table.tab': never
+  'moreFiles.title': never
+  'moreFiles.tooLarge': { size: string | number }
+  'moreFiles.useAsMain': never
   'notes.reminders.busy': never
   'notes.reminders.changedElsewhere': never
   'notes.reminders.conflict': never
@@ -2292,9 +2344,11 @@ export interface MessageParams {
   'pictures.turnRight': never
   'pictures.zoomIn': never
   'pictures.zoomOut': never
+  'places.file': never
   'places.gone': { place: string | number }
   'places.insert': { keys: string | number }
   'places.menu': never
+  'places.noFile': never
   'places.noPdf': never
   'places.noTime': never
   'places.noVideo': never
@@ -2305,6 +2359,7 @@ export interface MessageParams {
   'places.shortTime': { length: string | number }
   'places.someRegion': { page: string | number }
   'places.thisFile': never
+  'places.titleFile': { title: string | number }
   'places.titlePage': { title: string | number }
   'places.titleRegion': { title: string | number }
   'places.titleTime': { title: string | number }
@@ -3559,6 +3614,7 @@ export interface MessageParams {
   'settings.storage.title': never
   'settings.storage.tryAgain': never
   'settings.storage.use.failed': never
+  'settings.storage.use.file': never
   'settings.storage.use.files': { count: number }
   'settings.storage.use.heading': never
   'settings.storage.use.largest': never
@@ -4522,7 +4578,10 @@ export interface MessageParams {
   'work.delete.final': never
   'work.delete.mentions': { count: number }
   'work.delete.mentionsUnknown': never
+  'work.delete.moreFiles': { count: number }
+  'work.delete.moreFilesNamed': { names: string | number }
   'work.delete.other': never
+  'work.delete.otherFiles': { count: number }
   'work.delete.pdf': never
   'work.delete.pdfPassages': { count: number }
   'work.delete.pdfPassagesUnknown': never

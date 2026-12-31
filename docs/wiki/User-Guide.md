@@ -223,6 +223,16 @@ The page of a video remembers where you stopped. Space plays and pauses, the arr
 
 **Subtitles.** **Add subtitles** takes an SRT or VTT file. The words show in the video and in a list under it. Click a line to play from there, or use **Find in subtitles**. **Search** finds the words too. A text file with times also works. Subtitles inside the video file are not read.
 
+## More files
+
+A source often comes with more than one file: a supplement, slides, a data table, a better scan. Add them in **Details → More files**, or drop them on that card. They belong to the source. They are not entries of their own, and PRKS does not cite them. A small number with a paperclip on the card of the source says how many there are.
+
+Click a file to open it beside your notes. PDFs, sound files, videos, pictures, CSV and TSV tables and Markdown files open in PRKS. A table can be sorted by a click on a column name and filtered with **Filter rows**, and it is read only. Any other file is only for download. The button with the title of the source goes back to its main file.
+
+**Use as main file**, in the "…" menu of a file, puts for example a better scan in the place of the present PDF. The old file stays under More files. Highlights and Passages stay with the file on which you made them, and PRKS does not move them to the new one. You can change the two back at any time. A source of pictures and a video of a site cannot change places.
+
+**Insert place** in the notes links to the file that is open. When you delete the source, its further files are deleted too.
+
 ## Processing queue
 
 Use **Upload files** (the up arrow on a phone) or drop PDFs, sound files, videos and pictures anywhere on the page. Several pictures dropped here become one item each. Choose a filename to review it. The eye opens or closes the preview. The disk saves your draft and the trash button removes the queued file. Moving between drafts keeps your edits. **Save draft** leaves a file in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. Select one or more files to show **Import selected**. Save each edited draft before importing a batch.

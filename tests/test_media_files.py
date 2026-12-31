@@ -21,21 +21,24 @@ HEADS = {
     "avif": (b"\0\0\0\x20ftypavif",),
     "heic": (b"\0\0\0\x18ftypheic", b"\0\0\0\x18ftypmif1"),
 }
+#: The formats that PRKS reads. ``bin`` is any other file.
+READ = set(media_files.CONTENT_TYPES) - set(media_files.OTHERS)
 # The first bytes do not tell a video from a sound, or WebM from Matroska.
-SAME = {"m4a": ["m4a", "mp4"], "webm": ["webm", "mkv"]}
+SAME = {"m4a": ["m4a", "mp4"], "webm": ["mkv", "webm"]}
 OTHERS = (b"%PDF-1.7\n%ab", b"\xff\xf1\x50\x80" + b"\0" * 8, b"RIFF\x24\0\0\0AVI ",
           b"<html><body>", b"\0" * 12, b"\xff", b"")
 
 
 class MediaFileTests(unittest.TestCase):
     def test_a_format_takes_its_own_bytes_only(self):
-        self.assertEqual(set(HEADS) | {"mp4", "mkv"}, set(media_files.CONTENT_TYPES))
+        self.assertEqual(set(HEADS) | {"mp4", "mkv"}, READ)
         for written, heads in HEADS.items():
             for head in heads:
-                taken = [name for name in media_files.CONTENT_TYPES if media_files.holds(name, head)]
+                taken = [name for name in sorted(READ) if media_files.holds(name, head)]
                 self.assertEqual(taken, SAME.get(written, [written]), head)
         for head in OTHERS:
-            self.assertEqual([name for name in media_files.CONTENT_TYPES if media_files.holds(name, head)], [], head)
+            self.assertEqual([name for name in sorted(READ) if media_files.holds(name, head)], [], head)
+            self.assertTrue(media_files.holds("bin", head))
         self.assertFalse(media_files.holds("exe", HEADS["wav"][0]))
 
     def test_the_ending_of_a_stored_name_is_its_format(self):

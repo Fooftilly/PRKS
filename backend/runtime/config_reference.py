@@ -210,7 +210,8 @@ SETTINGS: tuple[Setting, ...] = (
               check=integer(1), owner="backend.domain.processing.limits")
       for name, kind in (("PRKS_MAX_PDF_BYTES", "PDF"), ("PRKS_MAX_SOUND_BYTES", "sound file"),
                          ("PRKS_MAX_VIDEO_BYTES", "video"),
-                         ("PRKS_MAX_PICTURE_BYTES", "picture"))),
+                         ("PRKS_MAX_PICTURE_BYTES", "picture"),
+                         ("PRKS_MAX_OTHER_FILE_BYTES", "other file of a source"))),
     Setting("PRKS_PDF_LINEARIZE", _D, "Linearize PDFs on import. Unset: on when qpdf is installed.",
             "auto", ("serve", "worker"), check=boolean, owner="backend.pdf.pdf_linearize"),
     Setting("PRKS_DOCUMENT_MEMORY_BYTES", _D, "Address space the document parsers of one process may hold "

@@ -56,6 +56,7 @@
  "tests.pg.test_login_limiter": 0.8,
  "tests.pg.test_maintenance_api": 0.9,
  "tests.pg.test_migrate": 8.9,
+ "tests.pg.test_more_files": 6.0,
  "tests.pg.test_new_work_paths": 0.8,
  "tests.pg.test_objects_ingest": 2.9,
  "tests.pg.test_objects_jobs": 6.4,

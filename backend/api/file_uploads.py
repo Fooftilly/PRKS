@@ -20,7 +20,7 @@ from typing import Optional
 from urllib.parse import unquote
 
 from backend.api.processing import (
-    FOLDER_HEADER, IDEMPOTENCY_HEADER, _error, _invalid, _library, _refusal, _storage, into_queue, upload_refused,
+    FOLDER_HEADER, WORK_HEADER, IDEMPOTENCY_HEADER, _error, _invalid, _library, _refusal, _storage, into_queue, upload_refused,
 )
 from backend.api_contract.boundary import parse_request
 from backend.api_contract.operation import BINARY, Operation, Param, body, ok
@@ -131,7 +131,8 @@ def finish(req: Request) -> Response:
     return into_queue(req, lambda: commands.finish_parts(
         library.database, req.ctx, _storage(library), _upload_id(req),
         upload_key=single_header(req, IDEMPOTENCY_HEADER) or "", filename=wanted.filename, size=wanted.size,
-        folder_id=(single_header(req, FOLDER_HEADER) or "").strip(), media_format=_format(wanted.media_type), cache_dir=req.app.thumbs_dir))
+        folder_id=(single_header(req, FOLDER_HEADER) or "").strip(), media_format=_format(wanted.media_type), cache_dir=req.app.thumbs_dir,
+        work_id=(single_header(req, WORK_HEADER) or "").strip()))
 
 
 def forget(req: Request) -> Response:
@@ -195,7 +196,8 @@ ROUTES = (
         request=body(UploadFinishRequest),
         params=(Param("Idempotency-Key", "header", {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"}, required=True,
                       description="As for one upload: send it again when the answer was lost."),
-                Param("PRKS-Folder-Id", "header", description="As for one upload: the Folder the new draft starts with.")))),
+                Param("PRKS-Folder-Id", "header", description="As for one upload: the Folder the new draft starts with."),
+                Param("PRKS-Work-Id", "header", description="As for one upload: the Work that gets it as a further file.")))),
     route("DELETE", ONE, forget, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "forgetFileUpload", "Remove the parts of an upload", _TAG,
         {200: ok(UploadProgress, "Nothing of it is left."), 400: _BAD_ID})),

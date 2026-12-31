@@ -103,6 +103,8 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.annotations",
     # Page labels (145_page_labels.sql).
     "prks.asset_page_labels",
+    # Further files (146_more_files.sql).
+    "prks.more_files",
     # Reading places (147_reading_places.sql).
     "prks.reading_places",
     # Recordings (148_recordings.sql).

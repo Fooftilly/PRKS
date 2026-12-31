@@ -123,6 +123,13 @@ WHERE library_id = %(library_id)s AND work_id = %(work_id)s
 _DELETE_WORK_ANNOTATIONS: LiteralString = (
     "DELETE FROM prks.annotations WHERE library_id = %(library_id)s AND work_id = %(work_id)s"
 )
+_ASSET_ANNOTATIONS: LiteralString = """
+SELECT asset_id, id FROM prks.annotations
+WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
+"""
+_DELETE_ASSET_ANNOTATIONS: LiteralString = (
+    "DELETE FROM prks.annotations WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s"
+)
 _WORK_ASSETS: LiteralString = (
     'SELECT id FROM prks.assets WHERE library_id = %(library_id)s AND work_id = %(work_id)s ORDER BY id COLLATE "C"'
 )
@@ -353,6 +360,14 @@ def materialization(scope: LibraryScope, work_id: str) -> Optional[dict[str, Any
     return {"work_id": work_id, "canonical_annotation_set_revision": target.canonical,
             "materialized_pdf_annotation_revision": target.materialized, "stale": stale,
             "pdf_missing_annotation_ids": list(target.missing), "code": STALE_CODE if stale else None}
+
+
+def release_asset(scope: LibraryScope, asset_id: str) -> None:
+    """As :func:`release_work`, for one file whose Work stays. The caller holds the Work."""
+    present = scope.execute(_ASSET_ANNOTATIONS, {"asset_id": asset_id}).fetchall()
+    revisions.lock_many(scope, [(SCOPE_TYPE, scope_id(asset_id, str(row["id"]))) for row in present])
+    scope.execute(_DELETE_ASSET_ANNOTATIONS, {"asset_id": asset_id})
+    scope.execute(_ADVANCE_ASSET_SCOPES, _scope_prefix(asset_id))
 
 
 def release_work(scope: LibraryScope, work_id: str) -> None:

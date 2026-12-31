@@ -1,0 +1,56 @@
+import { expect, it } from 'vitest'
+import { columnKind, decodeText, parseRows, readTable, sortRows } from './table'
+
+const utf8 = (text: string) => new TextEncoder().encode(text)
+const bytes = (text: string, high: Record<string, number>) => Uint8Array.from([...text].map((sign) => high[sign] ?? sign.charCodeAt(0)))
+const compare = new Intl.Collator('en', { numeric: true }).compare
+const sorted = (values: string[], down = false) => {
+  const rows = values.map((value) => [value])
+  return sortRows(rows, 0, down, columnKind(rows, 0), compare).map(([value]) => value)
+}
+
+it.each([
+  ['a,b\n1,2\n', ','],
+  ['a;b\n1,5;2,5\n3,5;4,5\n', ';'],
+  ['a\tb\n1, 2\t3\n', '\t'],
+  ['a|b\n1|2\n', '|'],
+  ['sep=;\na,b;c\n', ';'],
+  ['one\ntwo\n', ','],
+])('finds the separator of %j', (text, separator) => {
+  expect(readTable(utf8(text))!.separator).toBe(separator)
+})
+
+it('reads fields in quotes, short rows and all line ends', () => {
+  expect(parseRows('a,"b, ""c""\nd"\r\n\r\ne\rf,', ',')).toEqual([['a', 'b, "c"\nd'], ['e'], ['f', '']])
+  expect(parseRows('a,"not closed', ',')).toEqual([['a', 'not closed']])
+  expect(readTable(utf8('\ufeffa,b\n1\n1,2,3\n'))).toMatchObject({ header: ['a', 'b', ''], rows: [['1', '', ''], ['1', '2', '3']] })
+  expect(readTable(utf8('\n\n'))).toBeNull()
+})
+
+it.each([
+  ['utf-8', utf8('Đurđa')],
+  ['windows-1250', bytes('Đurđa Šibenik Žarko Kovač', { Đ: 0xd0, đ: 0xf0, Š: 0x8a, Ž: 0x8e, č: 0xe8 })],
+  ['windows-1252', bytes('Señor à la mode, forêt', { ñ: 0xf1, à: 0xe0, ê: 0xea })],
+  ['windows-1251', bytes('Нови Сад', { Н: 0xcd, о: 0xee, в: 0xe2, и: 0xe8, С: 0xd1, а: 0xe0, д: 0xe4 })],
+  ['utf-16le', Uint8Array.from([...'a,b\nc,d'].flatMap((sign) => [sign.charCodeAt(0), 0]))],
+  ['utf-16be', Uint8Array.from([0xfe, 0xff, ...[...'Đa'].flatMap((sign) => [sign.charCodeAt(0) >> 8, sign.charCodeAt(0) & 255])])],
+])('knows %s', (encoding, content) => {
+  const read = decodeText(content)
+  expect(read.encoding).toBe(encoding)
+  expect(read.text).not.toContain('\ufffd')
+})
+
+it('sorts numbers, dates and words as what they are, with the empty ones last', () => {
+  expect(sorted(['10', '9', '', '-1'])).toEqual(['-1', '9', '10', ''])
+  expect(sorted(['10', '9', '', '-1'], true)).toEqual(['10', '9', '-1', ''])
+  expect(sorted(['1.234,5', '99,5', '1.000'])).toEqual(['99,5', '1.000', '1.234,5'])
+  expect(sorted(['1,234.5', '99.5', '1,000'])).toEqual(['99.5', '1,000', '1,234.5'])
+  expect(sorted(['2.1.1880.', '1. 12. 1879'])).toEqual(['1. 12. 1879', '2.1.1880.'])
+  expect(sorted(['ship 10', 'Ship 9', 'šibenik', 'salt'])).toEqual(['salt', 'Ship 9', 'ship 10', 'šibenik'])
+})
+
+it('reads and sorts 10,000 rows', () => {
+  const table = readTable(utf8(`id;ship\n${Array.from({ length: 10_000 }, (_, at) => `${10_000 - at};Neptun ${at}`).join('\n')}`))!
+  expect(table.rows).toHaveLength(10_000)
+  expect(sortRows(table.rows, 0, false, columnKind(table.rows, 0), compare)[0]).toEqual(['1', 'Neptun 9999'])
+})

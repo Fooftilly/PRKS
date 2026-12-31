@@ -1,0 +1,196 @@
+"""The further files of a Work (#2376): upload, name, download, delete, the main file, rights, search and the merge."""
+
+from __future__ import annotations
+
+import io
+import uuid
+from typing import Any, Optional
+from urllib.parse import quote
+
+from backend.domain.maintenance import bring_back
+from backend.domain.processing import commands as processing
+from backend.domain.works import work_commands
+from tests.pg.http_fixtures import Response
+from tests.pg.server_api_fixtures import ServerApiTestCase
+from tests.pg.test_pictures import BLUE, picture
+from tests.pg.test_restore_commit import RestoreTestCase
+from tests.pg.test_search_text import pdf_bytes
+from tests.request_keys import test_key as key
+
+ANY = "application/octet-stream"
+TABLE = "No.;Ship\n112;Danica\n".encode()
+
+
+class MoreFilesTests(ServerApiTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.work = self.create_pdf_work("Harbour books", "", "harbour scan.pdf", data=pdf_bytes("The old scan"))["id"]
+        self.main = self.shown()["primary_asset_id"]
+
+    def shown(self, work: Optional[str] = None) -> dict[str, Any]:
+        return self.ok(self.get(f"/api/works/{work or self.work}"))
+
+    def files(self, work: Optional[str] = None) -> list[dict[str, Any]]:
+        return self.shown(work)["more_files"]["files"]
+
+    def add(self, data: bytes = TABLE, name: str = "table-of-ships.csv", kind: str = ANY, *, upload: str = "",
+            work: Optional[str] = None) -> Response:
+        return self.call("POST", "/api/processing-items", body=data, content_type=kind, cookies=self.cookies,
+                         epoch=self.library_epoch(), headers=[
+                             ("Idempotency-Key", upload or uuid.uuid4().hex), ("PRKS-Filename", quote(name)),
+                             ("PRKS-Work-Id", work or self.work)])
+
+    def added(self, *args: Any, **more: Any) -> dict[str, Any]:
+        self.ok(self.add(*args, **more), 201)
+        return self.files(more.get("work"))[-1]
+
+    def main_file(self, asset_id: str, instead_of: Optional[str]) -> Response:
+        return self.send("PUT", f"/api/works/{self.work}/main-file", {"asset_id": asset_id, "instead_of": instead_of})
+
+    def remove(self, asset_id: str, changed: Optional[int] = None) -> Response:
+        seen = self.shown()["more_files"]["changed"] if changed is None else changed
+        return self.send("DELETE", f"/api/works/{self.work}/files/{asset_id}?changed={seen}")
+
+    def test_an_added_file_belongs_to_its_source_and_never_waits(self) -> None:
+        first = self.shown()["more_files"]["changed"]
+        answer = self.ok(self.add(upload="once"), 201)
+        self.assertEqual((answer["item"]["status"], answer["item"]["imported_work_id"]), ("imported", self.work))
+        again = self.ok(self.add(upload="once"))
+        self.assertEqual((again["created"], again["item"]["id"]), (False, answer["item"]["id"]))
+        self.ok(self.add(picture(BLUE), "title page.jpg", "image/jpeg"), 201)
+        self.ok(self.add(b"ID3\x04" + b"\0" * 60, "chapter 2.mp3", "audio/mpeg"), 201)
+        shown = self.shown()
+        self.assertGreater(shown["more_files"]["changed"], first)
+        self.assertEqual([(one["name"], one["kind"], one["may_be_main"]) for one in shown["more_files"]["files"]],
+                         [("table-of-ships.csv", "file", False), ("title page.jpg", "picture", False), ("chapter 2.mp3", "sound", True)])
+        self.assertEqual(shown["more_files"]["files"][2]["recording"]["format"], "mp3")
+        self.assertEqual((shown["primary_asset_id"], shown["source_kind"], shown["pictures"]), (self.main, "pdf", None))
+        self.assertEqual(self.ok(self.get("/api/processing-items"))["items"], [])
+        (row,) = self.ok(self.get("/api/works"))
+        self.assertEqual((row["id"], row["more_file_count"]), (self.work, 3))
+
+    def test_a_file_of_an_unknown_kind_is_only_saved(self) -> None:
+        file = self.added(b"<script>alert(1)</script>", "../slides \"of\" the čalk.html")
+        got = self.get(file["url"])
+        self.assertEqual((got.status, got.raw), (200, b"<script>alert(1)</script>"))
+        self.assertEqual((got.header("Content-Type"), got.header("X-Content-Type-Options")), ([ANY], ["nosniff"]))
+        (disposition,) = got.header("Content-Disposition")
+        self.assertTrue(disposition.startswith('attachment; filename="slides _of_ the _alk.html"'), disposition)
+        self.assertIn("%C4%8Dalk.html", disposition)
+
+    def test_only_a_work_takes_any_file(self) -> None:
+        self.assertEqual(self.upload_pdf(TABLE, "table.csv", ANY, status=400)["code"], "VALIDATION_ERROR")
+        for data in (b"", b"x"):
+            with self.subTest(data=data):
+                self.assertEqual(self.add(data).status, 201 if data else 415)
+        self.assertEqual(self.add(work="W-" + "0" * 32).status, 409)
+        self.assertEqual(self.add(b"no picture at all", "a.png", "image/png").status, 415)
+        self.assertEqual(len(self.files()), 1)
+
+    def test_a_large_file_goes_up_in_parts(self) -> None:
+        data = b"x" * 1000
+        where = f"/api/file-uploads/one?offset=0&size={len(data)}&type={ANY}"
+        self.ok(self.call("PUT", where, body=data, content_type=ANY, cookies=self.cookies, epoch=self.library_epoch()))
+        finish = {"size": len(data), "media_type": ANY, "filename": "data.sqlite"}
+        self.ok(self.send("POST", "/api/file-uploads/one/finish", finish,
+                          headers=[("Idempotency-Key", "large"), ("PRKS-Work-Id", self.work)]), 201)
+        self.assertEqual([(one["name"], one["byte_size"]) for one in self.files()], [("data.sqlite", 1000)])
+
+    def test_a_name_is_changed_and_a_file_deleted(self) -> None:
+        file = self.added()
+        where = f"/api/works/{self.work}/files/{file['asset_id']}"
+        renamed = self.ok(self.send("PUT", where, {"name": "  Ships \n of 1891.csv "}))
+        self.assertEqual(renamed["files"][0]["name"], "Ships of 1891.csv")
+        for name in (" ", "x" * 1025, 5):
+            self.assertEqual(self.send("PUT", where, {"name": name}).status, 400)
+        self.assertEqual(self.send("PUT", f"/api/works/{self.work}/files/{self.main}", {"name": "a"}).status, 404)
+        stale = self.remove(file["asset_id"], changed=renamed["changed"] - 1)
+        self.assertEqual((stale.status, stale.body["code"], len(stale.body["more_files"]["files"])), (409, "FILES_CHANGED", 1))
+        gone = self.ok(self.remove(file["asset_id"]))
+        self.assertEqual(gone["files"], [])
+        self.assertEqual(self.ok(self.remove(file["asset_id"], changed=0)), gone)
+        self.assertEqual(self.get(file["url"]).status, 404)
+        self.assertEqual(self.ok(self.remove(self.main))["files"], [])
+        self.assertEqual(self.shown()["primary_asset_id"], self.main)
+
+    def test_a_better_scan_takes_the_place_of_the_file_and_the_highlights_stay_with_the_old_one(self) -> None:
+        self.run_sql("INSERT INTO prks.annotations (library_id, asset_id, id, work_id, type, content, page_index, color, geometry)"
+                     " SELECT library_id, id, 'mark-1', work_id, 'highlight', 'x', 0, '#ff0', '{}' FROM prks.assets WHERE id = %s", (self.main,))
+        better = self.added(pdf_bytes("The better scan"), "better.pdf", "application/pdf")
+        self.assertEqual(self.main_file(better["asset_id"], None).status, 409)
+        now = self.ok(self.main_file(better["asset_id"], self.main))
+        self.assertEqual([(one["asset_id"], one["name"], one["highlights"]) for one in now["files"]],
+                         [(self.main, "harbour scan.pdf", 1)])
+        shown = self.shown()
+        self.assertEqual((shown["primary_asset_id"], shown["annotations"], shown["source_kind"]), (better["asset_id"], "[]", "pdf"))
+        self.assertEqual(self.ok(self.main_file(better["asset_id"], self.main)), now)
+        self.run_jobs()
+        self.assertEqual(len(self.ok(self.get("/api/search?q=better&any=1"))), 1)
+        self.assertEqual(self.ok(self.get("/api/search?q=old&any=1")), [])
+        back = self.ok(self.main_file(self.main, better["asset_id"]))
+        self.assertEqual([one["name"] for one in back["files"]], ["better.pdf"])
+        self.assertIn("mark-1", self.shown()["annotations"])
+        self.ok(self.main_file(better["asset_id"], self.main))
+        self.assertEqual(self.ok(self.remove(self.main))["files"], [])
+        self.assertEqual(self.sql("SELECT 1 FROM prks.annotations"), [])
+
+    def test_only_one_file_changes_places_with_one_file(self) -> None:
+        table = self.added()
+        refused = self.main_file(table["asset_id"], self.main)
+        self.assertEqual((refused.status, refused.body["code"]), (400, "NOT_A_MAIN_FILE"))
+        entry = self.create_work("Only the entry")["id"]
+        sound = self.added(b"ID3\x04" + b"\0" * 60, "talk.mp3", "audio/mpeg", work=entry)
+        self.assertIsNone(self.shown(entry)["primary_asset_id"])
+        self.ok(self.send("PUT", f"/api/works/{entry}/main-file", {"asset_id": sound["asset_id"], "instead_of": None}))
+        shown = self.shown(entry)
+        self.assertEqual((shown["source_kind"], shown["more_files"]["files"]), ("audio", []))
+
+    def test_a_reader_sees_and_saves_and_changes_nothing(self) -> None:
+        file = self.added()
+        self.user("Reader", library=self.lib, role="reader")
+        self.cookies = self.session_cookie("Reader")
+        self.assertEqual(self.get(self.files()[0]["url"]).raw, TABLE)
+        where = f"/api/works/{self.work}/files/{file['asset_id']}"
+        for answer in (self.add(), self.send("PUT", where, {"name": "a"}), self.remove(file["asset_id"]),
+                       self.main_file(file["asset_id"], self.main)):
+            self.assertEqual(answer.status, 403)
+
+    def test_deleting_the_source_deletes_its_files(self) -> None:
+        file = self.added()
+        self.ok(self.send("DELETE", f"/api/works/{self.work}"))
+        self.assertEqual(self.get(file["url"]).status, 404)
+        self.assertEqual(self.sql("SELECT 1 FROM prks.assets"), [])
+
+    def test_a_merge_brings_the_files_of_both(self) -> None:
+        self.added()
+        other = self.create_work("The same book")["id"]
+        moved = self.added(name="slides.pptx", work=other)
+        before = self.shown()["more_files"]["changed"]
+        with self.acting() as ctx:
+            plan = work_commands.merge_preview(self.db, ctx, other, self.work)
+            work_commands.merge_works(self.db, ctx, other, self.work, plan["plan_token"],
+                                      {name: "target" for name in plan["choices"]}, key("POST /api/works/{work_id}/merge"))
+        now = self.shown()["more_files"]
+        self.assertEqual([one["name"] for one in now["files"]], ["table-of-ships.csv", "slides.pptx"])
+        self.assertGreater(now["changed"], before)
+        self.ok(self.remove(moved["asset_id"]))
+
+
+class SavedMoreFilesTests(RestoreTestCase):
+    def test_a_backup_holds_them_and_a_deleted_work_comes_back_with_them(self) -> None:
+        work = self.create(self.put(b"%PDF-1.4 a book"))
+        processing.upload(self.db, self.ctx, self.objects, upload_key="table", filename="ships.csv", body=io.BytesIO(TABLE),
+                          content_length=len(TABLE), max_bytes=1000, media_format="bin", work_id=work)
+        before = self.files(work)
+        archive = self.backup()
+        work_commands.delete(self.db, self.ctx, work)
+        bring_back.bring_back(self.db, self.ctx, self.objects, archive.path, [("work", work)], staging_dir=self.staging_dir)
+        self.assertEqual(self.files(work), before)
+        self.restore(archive.path)
+        self.assertEqual(self.files(work), before)
+        self.assertEqual([one["name"] for one in before], ["ships.csv"])
+
+    def files(self, work: str) -> list[dict[str, Any]]:
+        found = work_commands.detail(self.db, self.ctx, work)
+        assert found is not None
+        return found["more_files"]["files"]

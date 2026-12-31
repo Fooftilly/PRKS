@@ -29,6 +29,8 @@ const props = defineProps<{
   place?: SourcePlace | null
   /** What the search found in the transcript: the first one that it holds is shown. */
   found?: readonly string[] | null
+  /** It stands beside the main file of its source, so a time in the notes cannot name it. */
+  further?: boolean
 }>()
 
 const { assetId, recording } = props.sound
@@ -92,7 +94,7 @@ onBeforeUnmount(() => end.abort())
         </select>
         <span class="work-sound__edit" data-prks-edit>
           <PrksButton icon="map-pin" data-sound-mark @click="marks?.add()">{{ t('sound.addMark') }}</PrksButton>
-          <PrksButton icon="clock" data-sound-insert @click="insertTime">{{ t('sound.insertTime', { time: clock(time) }) }}</PrksButton>
+          <PrksButton v-if="!further" icon="clock" data-sound-insert @click="insertTime">{{ t('sound.insertTime', { time: clock(time) }) }}</PrksButton>
         </span>
       </div>
       <div v-if="held && player.problem" class="work-sound__problem" role="alert">

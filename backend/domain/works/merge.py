@@ -150,6 +150,9 @@ RELATIONSHIPS: tuple[Relationship, ...] = (
     # Nothing to do: page labels belong to the file and follow the Asset.
     Relationship("asset_page_labels", "asset_page_labels_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#446", peer=False),
+    # Nothing to do: the name of a further file follows it.
+    Relationship("more_files", "more_files_asset_fkey", "assets", Disposition.FOLLOWS,
+                 OnSourceDelete.NOT_REACHED, "#2376", peer=False),
     # Nothing to do: a reading place names a page of one file and follows the Asset.
     Relationship("reading_places", "reading_places_asset_fkey", "assets", Disposition.FOLLOWS,
                  OnSourceDelete.NOT_REACHED, "#730", peer=False),
@@ -793,6 +796,10 @@ _MOVE_MANIFESTATIONS: LiteralString = """
 UPDATE prks.manifestations SET work_id = %(target)s, updated_at = now()
 WHERE library_id = %(library_id)s AND work_id = %(source)s
 """
+# The further files of the source came with its Versions.
+_FILES_CHANGED: LiteralString = """
+UPDATE prks.works SET files_changed_at = clock_timestamp() WHERE library_id = %(library_id)s AND id = %(target)s
+"""
 _MOVE_TAGS: LiteralString = """
 UPDATE prks.work_tags SET work_id = %(target)s
 WHERE library_id = %(library_id)s AND work_id = %(source)s AND tag_id = ANY(%(tags)s::text[])
@@ -861,6 +868,7 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
         scope.execute(_FREEZE[name], {"manifestation_id": manifestation_id, "value": value})
         revisions.advance(scope, MANIFESTATION_FIELD_SCOPE_TYPE, scope_id)
     scope.execute(_MOVE_MANIFESTATIONS, pair)
+    scope.execute(_FILES_CHANGED, pair)
     # 4. Re-point the Work-level rows.
     if plan.tags_added:
         scope.execute(_MOVE_TAGS, {**pair, "tags": list(plan.tags_added)})

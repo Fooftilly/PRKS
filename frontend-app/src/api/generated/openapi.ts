@@ -3268,6 +3268,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/{work_id}/files/{asset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Rename a further file of a Work */
+        put: operations["renameMoreFile"];
+        post?: never;
+        /**
+         * Delete a further file of a Work, with its highlights and Passages
+         * @description Deleting a file that is gone changes nothing.
+         */
+        delete: operations["deleteMoreFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{work_id}/folder-state": {
         parameters: {
             query?: never;
@@ -3280,6 +3304,28 @@ export interface paths {
         /** Which Folder a Work is in, and its revision */
         get: operations["getWorkFolderState"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{work_id}/main-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Let a further file and the main file of a Work change places
+         * @description Highlights stay with the file on which they were made.
+         */
+        put: operations["useAsMainFile"];
         post?: never;
         delete?: never;
         options?: never;
@@ -6653,6 +6699,18 @@ export interface components {
              */
             name: string;
         };
+        MainFileRequest: {
+            /**
+             * Asset Id
+             * @description The further file that becomes the main file.
+             */
+            asset_id: string;
+            /**
+             * Instead Of
+             * @description The main file that the client shows, or null. It becomes a further file.
+             */
+            instead_of: string | null;
+        };
         /** @description A place, and the map that it is on. */
         MapPlace: {
             /** Comment */
@@ -7101,6 +7159,64 @@ export interface components {
              * @description The sync wire form: always text, empty when unset.
              */
             value: string;
+        };
+        /** @description A file beside the main file of a Work. */
+        MoreFile: {
+            /** Asset Id */
+            asset_id: string;
+            /** Byte Size */
+            byte_size: number;
+            /**
+             * Highlights
+             * @description Highlights that were made while it was the main file. They go with it.
+             */
+            highlights: number;
+            /**
+             * Kind
+             * @description `file`: any other one. The server never reads it, and sends it as `application/octet-stream`.
+             * @enum {string}
+             */
+            kind: "pdf" | "sound" | "video" | "picture" | "file";
+            /**
+             * May Be Main
+             * @description Whether a file of this kind can be the main file.
+             */
+            may_be_main: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Passages
+             * @description Passages from it. They go with it.
+             */
+            passages: number;
+            /** @description For a sound file or a video. */
+            recording: components["schemas"]["Recording"] | null;
+            /**
+             * Url
+             * @description Where its bytes are, with `Range` support. It changes with the bytes.
+             */
+            url: string;
+        };
+        MoreFileName: {
+            /** Name */
+            name: string;
+        };
+        /** @description The further files of a Work, the first added first. */
+        MoreFiles: {
+            /**
+             * Changed
+             * @description When a file was added, renamed or removed last. It only grows.
+             */
+            changed: number;
+            /** Files */
+            files: components["schemas"]["MoreFile"][];
+        };
+        MoreFilesConflict: {
+            /** Code */
+            code: string;
+            /** Error */
+            error: string;
+            more_files: components["schemas"]["MoreFiles"];
         };
         NameSessionRequest: {
             /**
@@ -8478,6 +8594,11 @@ export interface components {
             manifestation_count: number;
             /** Materialized Pdf Annotation Revision */
             materialized_pdf_annotation_revision: number;
+            /**
+             * More File Count
+             * @description How many files the Work has beside its main file.
+             */
+            more_file_count: number;
             /** Order Index */
             order_index: number;
             /** Pages */
@@ -8888,6 +9009,11 @@ export interface components {
             location: string | null;
             /** Manifestation Count */
             manifestation_count: number;
+            /**
+             * More File Count
+             * @description How many files the Work has beside its main file.
+             */
+            more_file_count: number;
             /** Pages */
             pages: string | null;
             /** Position */
@@ -9224,9 +9350,9 @@ export interface components {
             imported_work_id: string | null;
             /**
              * Media Format
-             * @description The format of a sound file, video or picture; null for a PDF.
+             * @description The format of a sound file, video or picture; null for a PDF. `bin`: another file, which went to a Work.
              */
-            media_format: ("mp3" | "m4a" | "ogg" | "flac" | "wav" | "mp4" | "webm" | "mov" | "mkv") | ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | null;
+            media_format: ("mp3" | "m4a" | "ogg" | "flac" | "wav" | "mp4" | "webm" | "mov" | "mkv") | ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | "bin" | null;
             /** Original Filename */
             original_filename: string;
             pdf: components["schemas"]["ProcessingItemPdf"] | null;
@@ -10130,6 +10256,11 @@ export interface components {
             linked_people: components["schemas"]["LinkedPerson"][];
             /** Manifestation Count */
             manifestation_count: number;
+            /**
+             * More File Count
+             * @description How many files the Work has beside its main file.
+             */
+            more_file_count: number;
             /** Primary Asset Id */
             primary_asset_id: string | null;
             /** Primary Author */
@@ -10200,6 +10331,11 @@ export interface components {
             linked_people: components["schemas"]["LinkedPerson"][];
             /** Manifestation Count */
             manifestation_count: number;
+            /**
+             * More File Count
+             * @description How many files the Work has beside its main file.
+             */
+            more_file_count: number;
             /** Primary Asset Id */
             primary_asset_id: string | null;
             /** Primary Author */
@@ -10740,6 +10876,11 @@ export interface components {
              * @description The fields that hold a word of ``q``, besides the title and the credits. Empty when there is none.
              */
             matches: components["schemas"]["SearchMatch"][];
+            /**
+             * More File Count
+             * @description How many files the Work has beside its main file.
+             */
+            more_file_count: number;
             /** Pages */
             pages: string | null;
             /** Primary Asset Id */
@@ -11154,7 +11295,7 @@ export interface components {
              * @description `other`: the photos of people, and the previews and pasted pictures that PRKS keeps.
              * @enum {string}
              */
-            kind: "pdf" | "video" | "sound" | "picture" | "other";
+            kind: "pdf" | "video" | "sound" | "picture" | "file" | "other";
         };
         StorageLargeFile: {
             /** Bytes */
@@ -11163,7 +11304,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "pdf" | "video" | "sound" | "picture";
+            kind: "pdf" | "video" | "sound" | "picture" | "file";
             /** Title */
             title: string;
             /**
@@ -11651,6 +11792,11 @@ export interface components {
         };
         /** @description The largest file of each kind, in bytes: settings of the server. */
         UploadLimits: {
+            /**
+             * File
+             * @description Any other file, beside the main file of a Work.
+             */
+            file: number;
             /** Pdf */
             pdf: number;
             /** Picture */
@@ -11762,6 +11908,11 @@ export interface components {
             linked_people: components["schemas"]["LinkedPerson"][];
             /** Manifestation Count */
             manifestation_count: number;
+            /**
+             * More File Count
+             * @description How many files the Work has beside its main file.
+             */
+            more_file_count: number;
             /** Primary Asset Id */
             primary_asset_id: string | null;
             /** Primary Author */
@@ -12001,6 +12152,12 @@ export interface components {
              * @description The id asked for, when it was merged into this Work; left out otherwise.
              */
             merged_from?: string;
+            /**
+             * More File Count
+             * @description How many files the Work has beside its main file.
+             */
+            more_file_count: number;
+            more_files: components["schemas"]["MoreFiles"];
             /**
              * My Summary
              * @description The user's own words about the file; empty when none.
@@ -12564,6 +12721,11 @@ export interface components {
             location: string | null;
             /** Manifestation Count */
             manifestation_count: number;
+            /**
+             * More File Count
+             * @description How many files the Work has beside its main file.
+             */
+            more_file_count: number;
             /** Pages */
             pages: string | null;
             /** Primary Asset Id */
@@ -12908,6 +13070,7 @@ export type LoginRequest = components['schemas']['LoginRequest'];
 export type LookupRequest = components['schemas']['LookupRequest'];
 export type LookupResult = components['schemas']['LookupResult'];
 export type LookupService = components['schemas']['LookupService'];
+export type MainFileRequest = components['schemas']['MainFileRequest'];
 export type MapPlace = components['schemas']['MapPlace'];
 export type MapPlaces = components['schemas']['MapPlaces'];
 export type Materialization = components['schemas']['Materialization'];
@@ -12951,6 +13114,10 @@ export type MergeTags = components['schemas']['MergeTags'];
 export type MergeVersions = components['schemas']['MergeVersions'];
 export type MergeWorkRef = components['schemas']['MergeWorkRef'];
 export type MetadataFieldValue = components['schemas']['MetadataFieldValue'];
+export type MoreFile = components['schemas']['MoreFile'];
+export type MoreFileName = components['schemas']['MoreFileName'];
+export type MoreFiles = components['schemas']['MoreFiles'];
+export type MoreFilesConflict = components['schemas']['MoreFilesConflict'];
 export type NameSessionRequest = components['schemas']['NameSessionRequest'];
 export type NeededEntry = components['schemas']['NeededEntry'];
 export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
@@ -14990,6 +15157,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/octet-stream": string;
                     "application/pdf": string;
                     "audio/flac": string;
                     "audio/mp4": string;
@@ -15024,6 +15192,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/octet-stream": string;
                     "application/pdf": string;
                     "audio/flac": string;
                     "audio/mp4": string;
@@ -17396,7 +17565,7 @@ export interface operations {
                 /** @description The size of the whole file. */
                 size: number;
                 /** @description The content type of the whole file. */
-                type: "application/pdf" | "audio/mpeg" | "audio/mp4" | "audio/ogg" | "audio/flac" | "audio/wav" | "video/mp4" | "video/webm" | "video/quicktime" | "video/x-matroska" | "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/bmp" | "image/tiff" | "image/avif" | "image/heic";
+                type: "application/pdf" | "audio/mpeg" | "audio/mp4" | "audio/ogg" | "audio/flac" | "audio/wav" | "video/mp4" | "video/webm" | "video/quicktime" | "video/x-matroska" | "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/bmp" | "image/tiff" | "image/avif" | "image/heic" | "application/octet-stream";
             };
             header: {
                 "Content-Length": number;
@@ -17539,6 +17708,8 @@ export interface operations {
                 "PRKS-Folder-Id"?: string;
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
+                /** @description As for one upload: the Work that gets it as a further file. */
+                "PRKS-Work-Id"?: string;
             };
             path: {
                 upload_id: string;
@@ -21320,12 +21491,15 @@ export interface operations {
                 "PRKS-Folder-Id"?: string;
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
+                /** @description The Work that gets the file beside its main file. The item is imported at once and never waits. Only such an upload can be `application/octet-stream`: any other file. */
+                "PRKS-Work-Id"?: string;
             };
             path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
+                "application/octet-stream": string;
                 "application/pdf": string;
                 "audio/flac": string;
                 "audio/mp4": string;
@@ -25033,6 +25207,120 @@ export interface operations {
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
+    renameMoreFile: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoreFileName"];
+            };
+        };
+        responses: {
+            /** @description The further files as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoreFiles"];
+                };
+            };
+            /** @description The name is empty or too long. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such Work, or the Work no such file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    deleteMoreFile: {
+        parameters: {
+            query: {
+                /** @description The ``changed`` of the files that the client shows. */
+                changed: string;
+            };
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The further files as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoreFiles"];
+                };
+            };
+            /** @description ``changed`` is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such Work. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The files changed after ``changed``. Nothing is deleted. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoreFilesConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
     getWorkFolderState: {
         parameters: {
             query?: never;
@@ -25079,6 +25367,68 @@ export interface operations {
                 };
             };
             503: components["responses"]["Unavailable"];
+        };
+    };
+    useAsMainFile: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MainFileRequest"];
+            };
+        };
+        responses: {
+            /** @description The further files as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoreFiles"];
+                };
+            };
+            /** @description No ``asset_id``, or what the two show cannot change places (`NOT_A_MAIN_FILE`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such Work, or the Work no such file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The main file is not ``instead_of`` any more. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoreFilesConflict"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
     mergeWork: {

@@ -58,11 +58,11 @@ VALUES (%(library_id)s, %(manifestation_id)s, %(work_id)s, %(doc_type)s, %(year)
 _INSERT_ASSET: LiteralString = """
 INSERT INTO prks.assets (library_id, id, manifestation_id, work_id, kind, storage_locator,
                          source_locator, provider, provider_id, url, media_type, byte_size,
-                         ingest_sha256, content_sha256, origin, thumb_page, thumb_url, media_format)
+                         ingest_sha256, content_sha256, origin, thumb_page, thumb_url, media_format, role)
 VALUES (%(library_id)s, %(asset_id)s, %(manifestation_id)s, %(work_id)s, %(kind)s, %(storage_locator)s,
         %(source_locator)s, %(provider)s, %(provider_id)s, %(url)s, %(media_type)s, %(byte_size)s,
         %(ingest_sha256)s, %(sha256)s, %(origin)s, %(thumb_page)s, %(thumb_url)s,
-        %(media_format)s)
+        %(media_format)s, %(role)s)
 """
 _INSERT_NOTE: LiteralString = """
 INSERT INTO prks.work_notes (library_id, work_id, kind, body)
@@ -90,7 +90,7 @@ class ManagedFile:
     ingest_sha256: Optional[str] = None
     # None: a PDF. Else a format of ``objects.media_files``.
     media_format: Optional[str] = None
-    # The name of a picture where it came from.
+    # The name of a picture or a further file where it came from.
     name: str = ""
 
 
@@ -109,6 +109,8 @@ class NewAsset:
     media_type: Optional[str] = None
     thumb_page: Optional[int] = None
     thumb_url: Optional[str] = None
+    # Else ``document``: the main file, or a page of it.
+    attachment: bool = False
 
 
 @dataclass(frozen=True)
@@ -185,7 +187,7 @@ def create_work(scope: LibraryScope, new: NewWork, *, if_absent: bool = False,
         "url": new.citation_url,
     })
     if new.asset is not None:
-        _insert_asset(scope, ids, new.asset, objects)
+        insert_asset(scope, ids, new.asset, objects)
     if new.research_note:
         # As every Research Note writer does (``notes``): the Concepts it
         # names are created when missing, and a Concept or Argument delete
@@ -206,12 +208,12 @@ def create_work(scope: LibraryScope, new: NewWork, *, if_absent: bool = False,
     return new.work_id
 
 
-def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: NewAsset,
+def insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: NewAsset,
                   objects: Optional[StorageBackend]) -> None:
     source = asset.source
     values: dict[str, object] = {
         **ids, "media_type": asset.media_type, "thumb_page": asset.thumb_page,
-        "thumb_url": asset.thumb_url, "media_format": None,
+        "thumb_url": asset.thumb_url, "media_format": None, "role": "attachment" if asset.attachment else "document",
     }
     if isinstance(source, ManagedFile):
         if objects is None:
@@ -241,7 +243,7 @@ def _insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: New
         return
     if source.media_format is None:
         search_text.content_changed(scope, str(ids["asset_id"]), source.sha256)
-    elif source.media_format in media_files.PICTURES:
+    elif source.media_format in media_files.PICTURES and not asset.attachment:
         pictures.add_page(scope, str(ids["manifestation_id"]), str(ids["asset_id"]), source.name)
 
 
@@ -286,7 +288,7 @@ def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile
         return WORK_PAGES_FULL
     ids: dict[str, Optional[str]] = {"work_id": work_id, "manifestation_id": str(row["manifestation_id"]),
                                      "asset_id": asset_id}
-    _insert_asset(scope, ids, NewAsset(source=file), objects)
+    insert_asset(scope, ids, NewAsset(source=file), objects)
     if another_page:
         revisions.touch_works(scope, [work_id])
         return None

@@ -1,0 +1,186 @@
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { MoreFile } from '../../api/more-files'
+import { processingItemRow } from '../../api/processing-items.fixtures'
+import { readOnly } from '../library-role/role'
+import { showFurtherFile } from '../places/open'
+import { closeFile, heldFiles, putFiles, shownFile } from './files'
+import { viewOf } from './kinds'
+import MoreFilesCard from './MoreFilesCard.vue'
+
+enableAutoUnmount(afterEach)
+
+const id = (number: number) => `AS-${String(number).padStart(32, '0')}`
+const file = (number: number, over: Partial<MoreFile> = {}): MoreFile => ({
+  asset_id: id(number), name: `file ${number}.pdf`, kind: 'pdf', format: 'pdf', byte_size: 2048, url: `/api/assets/${id(number)}/content?v=1`,
+  may_be_main: true, highlights: 0, passages: 0, recording: null, ...over,
+} as MoreFile)
+
+let work = ''
+let number = 0
+let requests: { method: string; path: string; body: unknown; headers: Headers }[] = []
+let answer: (method: string, path: string) => Response
+const json = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } })
+const confirm = vi.fn(async () => true)
+
+beforeEach(() => {
+  work = `W-${++number}`
+  requests = []
+  readOnly.value = false
+  confirm.mockClear()
+  window.prksConfirmDialog = confirm
+  window.prksConfirmDestructive = confirm
+  vi.stubGlobal('fetch', async (url: string | URL, init: RequestInit = {}) => {
+    const { pathname, search } = new URL(String(url), location.origin)
+    const method = init.method ?? 'GET'
+    requests.push({ method, path: pathname + search, body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body, headers: new Headers(init.headers) })
+    return answer(method, pathname)
+  })
+})
+afterEach(() => {
+  closeFile('T1')
+  vi.unstubAllGlobals()
+  delete window.prksConfirmDialog
+  delete window.prksConfirmDestructive
+})
+
+const show = (files: MoreFile[], main: string | null = id(99), sourceKind = 'pdf') => {
+  putFiles(work, { changed: 1, files }, main)
+  return mount(MoreFilesCard, { attachTo: document.body, props: { workId: work, ownerTabId: 'T1', sourceKind } })
+}
+async function choose(wrapper: ReturnType<typeof show>, name: string, action: string) {
+  await wrapper.get(`[aria-label="More for ${name}"]`).trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  document.querySelector<HTMLElement>(`[data-file-action="${action}"]`)!.click()
+  await flushPromises()
+  await vi.waitFor(() => expect(document.querySelector('[data-file-action]')).toBeNull())
+  await flushPromises()
+}
+
+it('opens what PRKS knows, and gives the rest for download only', async () => {
+  const wrapper = show([file(1, { highlights: 3, passages: 1 }), file(2, { name: 'slides.html', kind: 'file', may_be_main: false })])
+  expect(wrapper.text()).toContain('PDF · 2 KB')
+  expect(wrapper.get('[data-file-made]').text()).toBe('3 highlights · 1 Passage')
+  const link = wrapper.get(`a[data-file="${id(2)}"]`)
+  expect(link.attributes()).toMatchObject({ href: `/api/assets/${id(2)}/content?v=1`, download: 'slides.html' })
+  await wrapper.get(`button[data-file="${id(1)}"]`).trigger('click')
+  expect(shownFile('T1', work)?.asset_id).toBe(id(1))
+  expect(wrapper.get(`[data-file="${id(1)}"]`).attributes('aria-current')).toBe('true')
+})
+
+it.each([['a.csv', 'table'], ['a.TSV', 'table'], ['README.md', 'markdown'], ['a.txt', null], ['a.svg', null], ['csv', null]])('shows %s as %s', (name, view) => {
+  expect(viewOf({ kind: 'file', name })).toBe(view)
+})
+
+it('gives a file another name', async () => {
+  answer = () => json({ changed: 2, files: [file(1, { name: 'Supplement.pdf' })] })
+  const wrapper = show([file(1)])
+  await choose(wrapper, 'file 1.pdf', 'rename')
+  const field = wrapper.get<HTMLInputElement>('input.prks-input')
+  expect([field.element.selectionStart, field.element.selectionEnd]).toEqual([0, 6])
+  await field.setValue('Supplement.pdf')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(requests[0]).toMatchObject({ method: 'PUT', path: `/api/works/${work}/files/${id(1)}`, body: { name: 'Supplement.pdf' } })
+  expect(wrapper.text()).toContain('Supplement.pdf')
+  expect(wrapper.find('form').exists()).toBe(false)
+})
+
+it('says what goes with a deleted file, and shows what another member changed first', async () => {
+  answer = () => json({ error: { code: 'FILES_CHANGED', message: 'x' }, more_files: { changed: 5, files: [file(1), file(3)] } }, 409)
+  const wrapper = show([file(1, { highlights: 2 })])
+  await choose(wrapper, 'file 1.pdf', 'delete')
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('2 highlights') }))
+  expect(requests[0]).toMatchObject({ method: 'DELETE', path: `/api/works/${work}/files/${id(1)}?changed=1` })
+  expect(wrapper.findAll('[data-file]')).toHaveLength(2)
+  expect(wrapper.text()).toContain('Somebody changed the files meanwhile.')
+})
+
+it('puts a file in the place of the main one that the user saw', async () => {
+  answer = () => json({ changed: 2, files: [file(99)] })
+  const wrapper = show([file(1)])
+  await choose(wrapper, 'file 1.pdf', 'main')
+  expect(requests[0]).toMatchObject({ method: 'PUT', path: `/api/works/${work}/main-file`, body: { asset_id: id(1), instead_of: id(99) } })
+  expect(wrapper.text()).toContain('file 99.pdf')
+})
+
+it('does not offer the place of a main file that cannot leave it', async () => {
+  const wrapper = show([file(1)], id(99), 'pictures')
+  await wrapper.get('[aria-label="More for file 1.pdf"]').trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  expect([...document.querySelectorAll<HTMLElement>('[data-file-action]')].map((entry) => entry.dataset.fileAction)).toEqual(['download', 'rename', 'delete'])
+})
+
+it('adds several files, one after the other, and keeps the one that was refused', async () => {
+  answer = (method, path) => {
+    if (method === 'GET') return json({ id: work, primary_asset_id: id(99), more_files: { changed: 3, files: [file(1, { name: 'data.xyz', kind: 'file' })] } })
+    if (requests.filter((one) => one.path === path).length === 1) return json({ error: { code: 'MALWARE_FOUND', message: 'The file is not safe.' } }, 422)
+    return json({ created: true, duplicates: {}, item: { ...processingItemRow(), status: 'imported', draft: null, imported_work_id: work } }, 201)
+  }
+  const post = async (path: string, headers: Headers) => {
+    requests.push({ method: 'POST', path, body: null, headers })
+    return answer('POST', path)
+  }
+  vi.stubGlobal('XMLHttpRequest', class {
+    path = ''
+    status = 0
+    responseText = ''
+    headers = new Headers()
+    upload = {}
+    onload = () => {}
+    open(_method: string, url: string) { this.path = new URL(url, location.origin).pathname }
+    setRequestHeader(name: string, value: string) { this.headers.set(name, value) }
+    getAllResponseHeaders() { return 'content-type: application/json' }
+    async send() {
+      const response = await post(this.path, this.headers)
+      this.status = response.status
+      this.responseText = await response.text()
+      this.onload()
+    }
+  })
+  const wrapper = show([])
+  const picker = wrapper.get<HTMLInputElement>('[data-file-picker]')
+  Object.defineProperty(picker.element, 'files', { value: [new File(['bad'], 'bad.xyz'), new File(['good'], 'data.xyz')] })
+  Object.defineProperty(picker.element, 'value', { value: '', writable: true })
+  await picker.trigger('change')
+  await vi.waitFor(() => expect(wrapper.find('[data-file]').exists()).toBe(true))
+  const sent = requests.filter((one) => one.method === 'POST')
+  expect(sent).toHaveLength(2)
+  expect(sent[1]!.headers.get('PRKS-Work-Id')).toBe(work)
+  expect(sent[1]!.headers.get('Content-Type')).toBe('application/octet-stream')
+  expect(wrapper.get('[role="alert"]').text()).toContain('bad.xyz')
+  await wrapper.get('[data-files-adding]').findAll('button').find((one) => one.text() === 'Leave out')!.trigger('click')
+  expect(wrapper.find('[data-files-adding]').exists()).toBe(false)
+})
+
+it('lets a Reader open and download, and hides an empty card', async () => {
+  readOnly.value = true
+  const wrapper = show([file(1)])
+  expect(wrapper.find('[data-file-add]').exists()).toBe(false)
+  await wrapper.get('[aria-label="More for file 1.pdf"]').trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  expect([...document.querySelectorAll<HTMLElement>('[data-file-action]')].map((entry) => entry.dataset.fileAction)).toEqual(['download'])
+  putFiles(work, { changed: 2, files: [] })
+  await flushPromises()
+  expect(wrapper.find('[data-more-files]').exists()).toBe(false)
+})
+
+it('keeps the newer list when an older record arrives after it', () => {
+  putFiles(work, { changed: 5, files: [file(1)] }, id(99))
+  putFiles(work, { changed: 4, files: [file(2)] }, id(98))
+  expect(heldFiles(work)).toMatchObject({ changed: 5, main: id(99), files: [{ asset_id: id(1) }] })
+})
+
+it('opens the file of a link, and says when it is gone', () => {
+  const said = vi.fn()
+  window.prksAlertMessage = said
+  putFiles(work, { changed: 1, files: [file(1)] }, id(99))
+  showFurtherFile('T1', work, { kind: 'file', file: id(1) })
+  expect(shownFile('T1', work)?.asset_id).toBe(id(1))
+  showFurtherFile('T1', work, { kind: 'file', file: id(99) })
+  expect(shownFile('T1', work)).toBeNull()
+  expect(said).not.toHaveBeenCalled()
+  showFurtherFile('T1', work, { kind: 'file', file: id(7) })
+  expect(said).toHaveBeenCalledOnce()
+  delete window.prksAlertMessage
+})

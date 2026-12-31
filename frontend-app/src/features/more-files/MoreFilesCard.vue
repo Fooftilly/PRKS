@@ -1,0 +1,269 @@
+<script setup lang="ts">
+/** "More files" in the Details of a source: what belongs to it beside its main file. */
+import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
+import { computed, nextTick, ref, shallowRef } from 'vue'
+import { requestFailureText } from '../../api/failure-text'
+import { deleteFile, FilesChanged, renameFile, useAsMainFile, type MoreFile, type MoreFiles } from '../../api/more-files'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
+import PrksIconButton from '../../components/PrksIconButton.vue'
+import { newDomId } from '../../components/dom-id'
+import { useConnected } from '../../components/use-connected'
+import { t, type LiveText } from '../../i18n'
+import LargeUploadRow from '../add-source/LargeUploadRow.vue'
+import { readOnly } from '../library-role/role'
+import { managedPdfChanged } from '../work/managed-pdf-changed'
+import { addFiles, addingTo, filesChanged, largeOf, leaveOut, tryAgain } from './add'
+import { closeFile, heldFiles, openFile, putFiles, shownFile } from './files'
+import { factsOf, iconOf, madeOn, viewOf } from './kinds'
+
+const props = defineProps<{ workId: string; ownerTabId: string; sourceKind: string }>()
+
+const headingId = newDomId()
+const nameId = newDomId()
+const root = ref<HTMLElement | null>(null)
+const picker = ref<HTMLInputElement | null>(null)
+const connected = useConnected()
+const canEdit = computed(() => !readOnly.value)
+const held = computed(() => heldFiles(props.workId))
+const files = computed(() => held.value?.files ?? [])
+const adding = computed(() => addingTo(props.workId))
+const open = computed(() => shownFile(props.ownerTabId, props.workId)?.asset_id ?? '')
+
+const busy = ref(false)
+const failure = shallowRef<LiveText | null>(null)
+
+/** A source of pictures and a video of a site have no file that could make room. */
+const mainMayChange = computed(() => (held.value?.main ? ['pdf', 'audio', 'video_file'].includes(props.sourceKind) : props.sourceKind !== 'video'))
+
+async function change(run: () => Promise<MoreFiles>, failed: LiveText): Promise<boolean> {
+  if (busy.value) return false
+  busy.value = true
+  failure.value = null
+  try {
+    putFiles(props.workId, await run())
+    filesChanged(props.workId)
+    return true
+  } catch (error) {
+    if (error instanceof FilesChanged) {
+      putFiles(props.workId, error.now)
+      failure.value = () => t('moreFiles.changed')
+    } else failure.value = requestFailureText(error, failed)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function add(chosen: readonly File[]): void {
+  if (chosen.length) addFiles(props.workId, chosen)
+}
+function onPicked(): void {
+  add([...picker.value?.files ?? []])
+  picker.value!.value = ''
+}
+
+const dropping = ref(false)
+const takesDrop = (event: DragEvent) => canEdit.value && connected.value && !!event.dataTransfer?.types.includes('Files')
+function onDragOver(event: DragEvent): void {
+  if (!takesDrop(event)) return
+  event.preventDefault()
+  dropping.value = true
+}
+function onDrop(event: DragEvent): void {
+  dropping.value = false
+  if (!takesDrop(event)) return
+  event.preventDefault()
+  add([...event.dataTransfer!.files])
+}
+
+interface OwnerPane {
+  query?: (selector: string) => Element | null
+  lastResolvedRoute?: { canonicalHash?: string }
+}
+const ownerPane = () => (window.prksGetTabContext as ((tabId: string) => OwnerPane | null) | undefined)?.(props.ownerTabId)
+
+function show(file: MoreFile): void {
+  // Notes that fill the pane make room, and on a phone the Details do.
+  ownerPane()?.query?.('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-pdf-reveal', { detail: { shown: null } }))
+  if (document.body.classList.contains('prks-overlay-open')) window.prksToggleRightPanelOverlay?.(false)
+  openFile(props.ownerTabId, props.workId, file.asset_id)
+}
+
+// The menu of a file
+
+type Action = 'download' | 'rename' | 'main' | 'delete'
+let chosen: { action: Action; file: MoreFile } | null = null
+const actionsOf = (file: MoreFile) => [
+  { id: 'download', icon: 'download', label: t('moreFiles.download') },
+  ...(canEdit.value ? [{ id: 'rename', icon: 'pencil', label: t('moreFiles.rename') }] : []),
+  ...(canEdit.value && file.may_be_main && mainMayChange.value ? [{ id: 'main', icon: 'arrow-left-right', label: t('moreFiles.useAsMain') }] : []),
+  ...(canEdit.value ? [{ id: 'delete', icon: 'trash', label: t('moreFiles.delete') }] : []),
+] as { id: Action; icon: string; label: string }[]
+
+function runChosen(event: Event): void {
+  if (!chosen) return
+  event.preventDefault()
+  const { action, file } = chosen
+  chosen = null
+  if (action !== 'rename') focus(file.asset_id)
+  if (action === 'download') download(file)
+  else if (action === 'rename') startRename(file)
+  else if (action === 'main') void makeMain(file)
+  else void remove(file)
+}
+function focus(id: string): void {
+  root.value?.querySelector<HTMLElement>(`[data-file-menu="${id}"]`)?.focus()
+}
+function download({ url, name }: MoreFile): void {
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+}
+
+const renaming = ref('')
+const name = ref('')
+function startRename(file: MoreFile): void {
+  renaming.value = file.asset_id
+  name.value = file.name
+  void nextTick(() => {
+    const field = document.getElementById(nameId) as HTMLInputElement | null
+    field?.focus()
+    // The ending tells what the file is.
+    field?.setSelectionRange(0, file.name.includes('.') ? file.name.lastIndexOf('.') : file.name.length)
+  })
+}
+async function rename(): Promise<void> {
+  const id = renaming.value
+  if (!name.value.trim() || !(await change(() => renameFile(props.workId, id, name.value), () => t('moreFiles.notSaved')))) return
+  endRename()
+}
+function endRename(): void {
+  const id = renaming.value
+  renaming.value = ''
+  void nextTick(() => focus(id))
+}
+
+async function remove(file: MoreFile): Promise<void> {
+  const { changed } = held.value!
+  const made = madeOn(file)
+  const confirmed = await window.prksConfirmDestructive?.({
+    title: t('moreFiles.deleteTitle', { name: file.name }),
+    message: made ? t('moreFiles.deleteWith', { what: made }) : t('moreFiles.deleteMessage'),
+    confirmLabel: t('moreFiles.delete'),
+  })
+  if (confirmed) await change(() => deleteFile(props.workId, file.asset_id, changed), () => t('moreFiles.notDeleted'))
+}
+
+async function makeMain(file: MoreFile): Promise<void> {
+  const main = held.value?.main ?? null
+  const confirmed = await window.prksConfirmDialog?.({
+    title: t('moreFiles.mainTitle', { name: file.name }),
+    message: main ? t('moreFiles.mainMessage') : t('moreFiles.mainMessageNone'),
+    confirmLabel: t('moreFiles.useAsMain'),
+    danger: false,
+  })
+  if (!confirmed || !(await change(() => useAsMainFile(props.workId, file.asset_id, main), () => t('moreFiles.notSaved')))) return
+  managedPdfChanged(props.workId)
+  closeFile(props.ownerTabId)
+  const hash = ownerPane()?.lastResolvedRoute?.canonicalHash
+  if (hash) window.prksNavigate?.(hash, { replace: true, tabId: props.ownerTabId })
+}
+</script>
+
+<template>
+  <div
+    v-if="canEdit || files.length" ref="root" class="doc-meta-card more-files" :class="{ 'more-files--over': dropping }" role="group" :aria-labelledby="headingId" data-more-files
+    @dragover="onDragOver" @dragleave="dropping = false" @drop="onDrop"
+  >
+    <div class="card-heading-row card-heading-row--wrap">
+      <h3 :id="headingId">{{ t('moreFiles.title') }}</h3>
+      <PrksButton v-if="canEdit" size="sm" icon="plus" data-prks-edit data-file-add :disabled="!connected" :title="connected ? t('moreFiles.addTitle') : t('moreFiles.offline')" @click="picker?.click()">{{ t('moreFiles.add') }}</PrksButton>
+      <input ref="picker" type="file" multiple hidden data-file-picker @change="onPicked">
+    </div>
+    <p v-if="!files.length && !adding.length" class="meta-row more-files__none">{{ t('moreFiles.none') }}</p>
+    <ul v-if="files.length" class="more-files__list">
+      <li v-for="file in files" :key="file.asset_id" class="more-files__row" :class="{ 'more-files__row--open': file.asset_id === open }">
+        <form v-if="renaming === file.asset_id" class="more-files__form" @submit.prevent="rename" @keydown.esc.stop.prevent="endRename">
+          <input :id="nameId" v-model="name" class="prks-input" maxlength="250" :aria-label="t('moreFiles.name')">
+          <span class="more-files__buttons">
+            <PrksButton size="sm" variant="primary" type="submit" :busy="busy" :disabled="!connected || !name.trim()">{{ t('common.action.save') }}</PrksButton>
+            <PrksButton size="sm" variant="ghost" @click="endRename">{{ t('common.action.cancel') }}</PrksButton>
+          </span>
+        </form>
+        <template v-else>
+          <component
+            :is="viewOf(file) ? 'button' : 'a'" class="more-files__file" :data-file="file.asset_id" v-bind="viewOf(file) ? { type: 'button', 'aria-current': file.asset_id === open ? 'true' : undefined } : { href: file.url, download: file.name }"
+            :title="file.name" @click="viewOf(file) && show(file)"
+          >
+            <PrksIcon :name="iconOf(file)" size="nav" />
+            <span class="more-files__words">
+              <strong dir="auto">{{ file.name }}</strong>
+              <span>{{ factsOf(file) }}</span>
+              <span v-if="madeOn(file)" data-file-made>{{ madeOn(file) }}</span>
+            </span>
+          </component>
+          <DropdownMenuRoot :modal="false">
+            <DropdownMenuTrigger as-child>
+              <PrksIconButton :label="t('moreFiles.menu', { name: file.name })" :title="t('moreFiles.menuTitle')" :data-file-menu="file.asset_id"><PrksIcon name="ellipsis" size="nav" /></PrksIconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuPortal>
+              <DropdownMenuContent class="prks-workspace-menu" side="bottom" align="end" :collision-padding="8" loop @close-auto-focus="runChosen">
+                <DropdownMenuItem
+                  v-for="entry in actionsOf(file)" :key="entry.id" as="button" type="button" class="prks-workspace-menu__item" :data-file-action="entry.id"
+                  :disabled="entry.id !== 'download' && (busy || !connected)" @select="chosen = { action: entry.id, file }"
+                >
+                  <span class="prks-workspace-menu__icon" aria-hidden="true"><PrksIcon :name="entry.icon" size="sm" extra-class="prks-workspace-menu__icon-svg" /></span>
+                  <span class="prks-workspace-menu__label">{{ entry.label }}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenuPortal>
+          </DropdownMenuRoot>
+        </template>
+      </li>
+    </ul>
+    <ul v-if="adding.length" class="more-files__list" data-files-adding>
+      <li v-for="one in adding" :key="one.key" class="more-files__adding">
+        <template v-if="one.failure">
+          <p class="more-files__failed" role="alert"><strong dir="auto">{{ one.file.name }}</strong> {{ one.failure() }}</p>
+          <span class="more-files__buttons">
+            <PrksButton size="sm" :disabled="!connected" @click="tryAgain(workId, one.key)">{{ t('common.action.retry') }}</PrksButton>
+            <PrksButton size="sm" variant="ghost" @click="leaveOut(workId, one.key)">{{ t('moreFiles.leaveOut') }}</PrksButton>
+          </span>
+        </template>
+        <LargeUploadRow v-else-if="largeOf(one.key)" :upload="largeOf(one.key)!" />
+        <template v-else>
+          <span class="more-files__sending" dir="auto">{{ one.file.name }}</span>
+          <progress max="1" :value="one.sent" :aria-label="t('processing.queue.uploadingFile', { file: one.file.name })"></progress>
+        </template>
+      </li>
+    </ul>
+    <p v-if="failure" class="prks-status prks-status--danger" role="alert">{{ failure() }}</p>
+  </div>
+</template>
+
+<style scoped>
+.more-files--over { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.more-files__none { margin: 0; }
+.more-files__list { margin: 0; padding: 0; list-style: none; }
+.more-files__row { display: flex; align-items: center; gap: var(--space-xs); }
+li + li { border-top: 1px solid var(--border); }
+.more-files__row--open { background: var(--surface-selected); }
+.more-files__file { display: flex; flex: 1 1 0; align-items: flex-start; gap: var(--space-sm); min-width: 0; padding: var(--space-sm); border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-md); line-height: 1.4; text-align: start; text-decoration: none; cursor: pointer; }
+.more-files__file :deep(svg) { flex: none; margin-top: 2px; color: var(--text-secondary); }
+.more-files__file:is(:hover, :focus-visible) { background: var(--accent-soft); }
+.more-files__file:focus-visible { outline-offset: -2px; }
+.more-files__words { display: grid; min-width: 0; }
+.more-files__words > strong { overflow-wrap: anywhere; font-weight: var(--weight-medium); }
+.more-files__words > span { color: var(--text-secondary); font-size: var(--text-sm); }
+.more-files__form { display: grid; flex: 1; gap: var(--space-xs); padding: var(--space-sm) 0; }
+.more-files__buttons { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.more-files__adding { display: grid; gap: var(--space-xs); padding: var(--space-sm) 0; }
+.more-files__adding progress { width: 100%; accent-color: var(--accent); }
+.more-files__sending { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.more-files__failed { margin: 0; color: var(--text-danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
+@media (max-width: 900px), (any-pointer: coarse) {
+  .more-files__file { min-height: 44px; }
+}
+</style>
