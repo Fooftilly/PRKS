@@ -3691,6 +3691,8 @@ export interface MessageParams {
   'shell.ribbon.noIndexedDBDetail': never
   'shell.ribbon.noServiceWorker': never
   'shell.ribbon.noServiceWorkerDetail': never
+  'shell.ribbon.notSecure': never
+  'shell.ribbon.notSecureDetail': never
   'shell.ribbon.offline': never
   'shell.ribbon.openDiagnostics': never
   'shell.ribbon.openNavigation': never

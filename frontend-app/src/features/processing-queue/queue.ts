@@ -14,6 +14,7 @@
  */
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { reactive } from 'vue'
+import { newRequestId } from '../../api/request-id'
 import type { Look } from '../looks/looks'
 import {
   deleteProcessingItem,
@@ -21,7 +22,6 @@ import {
   importProcessingItem,
   importProcessingItems,
   listProcessingItems,
-  newUploadKey,
   processingErrorMessage,
   processingRefusal,
   updateProcessingItem,
@@ -402,7 +402,7 @@ export class ProcessingQueue {
           Object.assign(note(), { state: 'failed', message: refused })
           continue
         }
-        const uploaded = await this.write(() => this.api.upload(file, newUploadKey(), (sent, total) => {
+        const uploaded = await this.write(() => this.api.upload(file, newRequestId(), (sent, total) => {
           note().percent = total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 0
         }, folderId))
         this.place(uploaded.item)

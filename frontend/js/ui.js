@@ -324,8 +324,8 @@ function prksSetButtonBusy(button, busy, options = {}) {
 
 /**
  * Copies text to the clipboard: the Clipboard API first, then a hidden
- * textarea and `execCommand('copy')` where the API is missing or refused
- * (for example LAN/HTTP pages, which are not a secure context). Rejects when
+ * textarea and `execCommand('copy')` where the browser lacks the API or
+ * refuses it, which it can also do on a secure page. Rejects when
  * neither copies. One helper for classic callers (PDF annotation links) and
  * Vue (recovery Review and Settings → Diagnostics).
  * @param {string} text
@@ -344,7 +344,6 @@ async function prksCopyTextToClipboard(text) {
         }
     }
 
-    // Fallback for older browsers / blocked clipboard access.
     const restore = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const ta = document.createElement('textarea');
     ta.value = s;

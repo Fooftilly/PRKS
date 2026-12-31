@@ -44,6 +44,7 @@ const connectivityLabel = computed(() =>
   chrome.value.connectivity === 'reconnecting' ? t('shell.ribbon.reconnecting') : t('shell.ribbon.offline'),
 )
 const FEATURE_NOTICES = [
+  { feature: 'secure-context', icon: 'triangle-alert', labelKey: 'shell.ribbon.notSecure', detailKey: 'shell.ribbon.notSecureDetail' },
   { feature: 'indexeddb', icon: 'hard-drive', labelKey: 'shell.ribbon.noIndexedDB', detailKey: 'shell.ribbon.noIndexedDBDetail' },
   { feature: 'service-worker', icon: 'cloud-off', labelKey: 'shell.ribbon.noServiceWorker', detailKey: 'shell.ribbon.noServiceWorkerDetail' },
 ] as const satisfies readonly { feature: MissingBrowserFeature; icon: string; labelKey: string; detailKey: string }[]

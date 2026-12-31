@@ -89,13 +89,16 @@ The process listens on **127.0.0.1:8080** only. Optional port (still loopback):
 python prks_app.py --port 9000
 ```
 
-To listen on every local interface (LAN or VPN), pass an explicit host:
+To listen on every local interface (LAN or VPN), pass an explicit host and a certificate for the name that browsers use:
 
 ```bash
+PRKS_TLS_CERT_FILE=/etc/prks/tls/cert.pem \
+PRKS_TLS_KEY_FILE=/etc/prks/tls/key.pem \
+PRKS_TRUSTED_HOSTS=prks.home.arpa \
 python prks_app.py --host 0.0.0.0
 ```
 
-`--host localhost` also works and binds that name. The default is the literal address `127.0.0.1`, not `localhost`. Every account signs in with its password. Still do not expose PRKS to an untrusted network over plain HTTP: serve HTTPS itself or behind a reverse proxy ([HTTPS](docs/https.md)), and see [Security and Operations](docs/wiki/Security-and-Operations.md) before changing the bind/publish address.
+Plain HTTP works only on a loopback address (`--host 127.0.0.1`, the default, or `--host ::1`). With another host, `localhost` included, PRKS does not start without HTTPS. PRKS can serve HTTPS itself or stand behind a reverse proxy ([HTTPS](docs/https.md)). See [Security and Operations](docs/wiki/Security-and-Operations.md) before changing the bind/publish address.
 
 `PRKS_LIBRARY_BACKEND` is no longer read. A process that finds it set, to any value, refuses to start until you remove it. A data root that still holds a pre-0.8 SQLite Library (`prks_data.db` or `prks_data_testing.db`) is refused too: this version does not read it, so start on a new data root.
 

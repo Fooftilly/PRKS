@@ -35,7 +35,8 @@ import { useAlikeCheck } from '../alike/check'
 import { defaultFolderId } from './new-file/folder'
 import { loadList, runtime } from './new-file/runtime'
 import { createWorkFromPdf, pdfUploadKeys } from '../../api/works-create'
-import { newUploadKey, type ProcessingItemPdf } from '../../api/processing-items'
+import type { ProcessingItemPdf } from '../../api/processing-items'
+import { newRequestId } from '../../api/request-id'
 import type { LookupField, LookupResult } from '../../api/metadata-lookup'
 import { animationsReduced } from '../../motion'
 import { BAD_DATE, saveNewFile, type NewFileDraft, type NewFileField, type SourceKind } from './new-file/save'
@@ -265,7 +266,7 @@ function readDraft(): NewFileDraft {
 }
 
 // One upload key per opening and PDF, so Create pressed again resumes the same upload.
-const uploadKeys = pdfUploadKeys(newUploadKey)
+const uploadKeys = pdfUploadKeys(newRequestId)
 
 /** The fields somebody typed in since the PDF was chosen: an emptied field stays empty. */
 const typed = new Set<string>()
