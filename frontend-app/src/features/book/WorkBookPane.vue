@@ -127,9 +127,15 @@ function close(): void {
 }
 /** On a small screen the panel stands over the text. */
 const small = () => !!pane.value && pane.value.clientWidth <= 640
-async function go(place: Target): Promise<void> {
+async function go(place: Target | BookPlace): Promise<void> {
   if (small()) close()
   await reading.jump(place)
+}
+/** False when the book has no such page. */
+async function goToPage(name: string): Promise<boolean> {
+  const place = await reading.printedPage(name)
+  if (place) void go(place)
+  return place !== null
 }
 async function showHit(hit: Hit): Promise<void> {
   chosenHit.value = hit
@@ -312,7 +318,7 @@ onBeforeUnmount(() => {
     <div class="work-book__body">
       <div v-if="panel" :id="panelId" class="work-book__panel">
         <BookPanel
-          v-if="book && panel !== 'highlights'" ref="side" :mode="panel" :book="book" :chapter="reading.chapter.value" :paged="!!now.label" :hits="search.hits.value"
+          v-if="book && panel !== 'highlights'" ref="side" :mode="panel" :book="book" :chapter="reading.chapter.value" :paged="reading.paged.value" :to-page="goToPage" :hits="search.hits.value"
           :searching="search.running.value" :found="search.words.value" :chosen="chosenHit" @go="go" @hit="showHit" @search="find" @close="close"
         />
         <WorkPdfAnnotationDrawer
