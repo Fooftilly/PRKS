@@ -1,5 +1,5 @@
 /**
- * Reads a date such as `around 1844` or `5th century BC` (`docs/dates.md`).
+ * Reads a date such as `around 1844` or `5th century BC`.
  *
  * `backend/domain/dates/reader.py` is the same reader for the server, and
  * `tests/fixtures/dates.json` holds the cases that both must read alike.
