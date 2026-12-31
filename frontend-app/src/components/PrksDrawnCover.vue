@@ -20,11 +20,12 @@ const HOLES = Array.from({ length: 7 }, (_, i) => `M${6 + i * 16} 7h8v5h-8zM${6 
   <svg class="drawn-cover" viewBox="0 0 120 156" aria-hidden="true" focusable="false" fill="none">
     <rect width="120" height="156" :fill="paper" />
     <template v-if="video">
-      <path :d="HOLES" :fill="ink" fill-opacity=".45" />
       <g class="drawn-cover__art">
-        <circle cx="60" cy="114" r="19" :stroke="ink" stroke-width="1.6" />
+        <path :d="cover.art" :fill="cover.line ? 'none' : ink" :stroke="cover.line ? ink : 'none'" :stroke-width="cover.line ?? 0" stroke-opacity=".3" fill-opacity=".3" />
+        <circle cx="60" cy="114" r="19" :fill="paper" :stroke="ink" stroke-width="1.6" />
         <path d="M54 105l15 9-15 9z" :fill="ink" />
       </g>
+      <path :d="HOLES" :fill="ink" fill-opacity=".45" />
     </template>
     <template v-else>
       <path class="drawn-cover__art" :d="cover.art" :fill="cover.line ? 'none' : ink" :stroke="cover.line ? ink : 'none'" :stroke-width="cover.line ?? 0" stroke-opacity=".55" fill-opacity=".75" />

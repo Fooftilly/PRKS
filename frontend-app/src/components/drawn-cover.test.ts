@@ -46,6 +46,13 @@ describe('drawn cover', () => {
     expect(drawnCover('Dialogues', null)).toEqual(drawnCover('Dialogues', 'misc'))
   })
 
+  it('tells two videos apart without their titles', () => {
+    types()
+    const art = (title: string) => mount(PrksDrawnCover, { props: { title, video: true } }).get('.drawn-cover__art').html()
+    expect(new Set(Array.from({ length: 30 }, (_, i) => art(`Lecture ${i}`))).size).toBeGreaterThan(15)
+    expect(art('Debate')).toBe(art('Debate'))
+  })
+
   it('breaks the title into at most four lines that fit', () => {
     expect(titleLines('Critique and critique: a study of evidence')).toEqual(['Critique and', 'critique: a', 'study of', 'evidence'])
     expect(titleLines('One two three four five six seven eight nine ten eleven twelve thirteen').at(-1)).toMatch(/…$/)
