@@ -36,7 +36,7 @@ beforeEach(() => {
   vi.stubGlobal('prksConfirmDestructive', vi.fn(async () => true))
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const [path = '', query = ''] = String(url).split('?')
-    if (path.endsWith('/picture')) return json({ width: 1800, height: 2400, tile: 512, levels: 4, frames: 1, has_place: false })
+    if (path.endsWith('/picture')) return json({ width: 1800, height: 2400, tile: 512, levels: 4, frames: 1, place: 'none', has_copy: false })
     const one = { method: init.method ?? 'GET', path, query, body: typeof init.body === 'string' ? JSON.parse(init.body) as Asked['body'] : {} as Asked['body'] }
     if (!path.includes('/tours/')) return json({ transcriptions: [] })
     asked.push(one)
