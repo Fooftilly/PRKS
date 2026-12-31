@@ -84,6 +84,11 @@ function firstPage(): number {
 let closed = false
 
 function open(id: string): void {
+  // The card of a running tour never stands under another page.
+  if (!closed && id !== current.value) endTour()
+  turnTo(id)
+}
+function turnTo(id: string): void {
   if (closed || id === current.value) return
   current.value = id
   matrix.value = null
@@ -317,7 +322,7 @@ const viewNow = (): TourView | null => (matrix.value && stage.value
 function showStep({ steps }: PictureTour, at: number): void {
   const { asset_id: id, box } = steps[at]!
   if (!pages.some((one) => one.asset_id === id)) return
-  open(id)
+  turnTo(id)
   regions.selected.value = ''
   foundBox.value = null
   const [left, top, right, bottom] = box as [number, number, number, number]
