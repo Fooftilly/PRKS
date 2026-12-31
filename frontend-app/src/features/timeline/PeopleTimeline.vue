@@ -399,7 +399,7 @@ a.timeline__name:hover { color: var(--accent-text); text-decoration: underline; 
 .timeline__death { position: absolute; top: 5px; height: calc(var(--lane-height) + 2px); left: calc(var(--at) * 1%); width: 2px; background: var(--text-primary); }
 .timeline__mark { position: absolute; top: calc(7px + var(--lane) * var(--lane-height)); left: calc(var(--at) * 1%); box-sizing: border-box; width: var(--mark); height: calc(var(--lane-height) - 2px); border: 2px solid var(--accent); background: var(--accent); transform: translateX(-50%); }
 .timeline__mark--entry { background: var(--timeline-paper, var(--bg-color)); }
-.timeline__mark--around { border-style: dotted; }
+.timeline__mark--around { padding: 1px; border-style: dotted; background-clip: content-box; }
 .timeline__mark:hover { z-index: 1; outline: 2px solid var(--text-primary); outline-offset: 1px; }
 .timeline__tip { position: absolute; z-index: 5; top: var(--top); left: var(--left); display: grid; gap: 2px; box-sizing: border-box; width: min(18rem, 100%); padding: var(--space-sm) var(--space-md); border: 1px solid var(--border-strong); background: var(--surface); box-shadow: var(--shadow-md); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.4; text-decoration: none; overflow-wrap: anywhere; pointer-events: none; }
 .timeline__tip strong { color: var(--text-primary); }
