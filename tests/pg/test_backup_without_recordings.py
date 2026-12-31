@@ -163,11 +163,13 @@ class WithoutRecordingsTests(RestoreTestCase):
                 self.assertEqual(self.objects.stat(self.key) is not None, there)
                 self.assertEqual(self.recorded(), [] if there else [self.key.name])
 
-    def rewritten(self, change: Any) -> str:
+    def rewritten(self, change: Any, without: str = "") -> str:
         source = self.backup(without_recordings=True).path
         path = os.path.join(self.out, "changed.prks-backup")
         with zipfile.ZipFile(source) as old, zipfile.ZipFile(path, "w") as new:
             for info in old.infolist():
+                if without and without in info.filename:
+                    continue
                 data = old.read(info)
                 if info.filename == "manifest.json":
                     manifest = json.loads(data)
@@ -175,6 +177,17 @@ class WithoutRecordingsTests(RestoreTestCase):
                     data = json.dumps(manifest).encode()
                 new.writestr(info, data)
         return path
+
+    def test_an_archive_that_leaves_out_a_file_that_waits_is_refused(self) -> None:
+        self.waiting("waits.mp3", SOUND + b"1")
+        name = self.sql("SELECT object_locator FROM prks.processing_items WHERE object_locator IS NOT NULL")[0]["object_locator"]
+        key = f"asset-objects/{name}"
+
+        def leaves_it_out(manifest: dict[str, Any]) -> None:
+            entry = manifest["objects"].pop(key)
+            manifest["left_out"][key] = {"size": entry["size"], "sha256": entry["sha256"]}
+
+        self.refused(self.rewritten(leaves_it_out, without=name), "object_missing")
 
     def test_an_archive_that_leaves_out_what_it_must_hold_is_refused(self) -> None:
         def names_a_pdf(manifest: dict[str, Any]) -> None:
