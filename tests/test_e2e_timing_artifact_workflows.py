@@ -83,7 +83,7 @@ class E2ETimingArtifactWorkflowTests(unittest.TestCase):
         guarded = (
             '          if [[ "${PRKS_E2E_MODULE_AFFINITY_PILOT}" == "1" ]]; then\n'
             '            if [[ "$mode" != "full" ]]; then\n'
-            '              echo "::error::module affinity pilot requires full suite"\n'
+            '              echo "::error::module affinity requires full suite"\n'
             '              exit 1\n'
             '            fi\n'
             '            args+=(--module-affinity-pilot)\n'
