@@ -12,6 +12,7 @@ import { parseServerInstant } from '../../domain/server-time'
 import { isWorkStatus } from '../../domain/work-status'
 import { roleLabel, workStatusLabel } from '../../domain/labels'
 import { formatters, t, type PlainMessageKey } from '../../i18n'
+import { paperCopyLine } from '../work/paper-copy'
 
 export interface MergeOption {
   value: MergeAnswer
@@ -107,6 +108,10 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
     }
     if (name === 'author_text') {
       return { name, label: t('workMerge.label.authorText'), options: sides(preview.author_text.source, preview.author_text.target) }
+    }
+    if (name === 'paper') {
+      const line = (side: 'source' | 'target') => paperCopyLine({ copy_kind: 'paper', ...preview.paper[side] })
+      return { name, label: t('workMerge.label.paper'), options: sides(line('source'), line('target')) }
     }
     const kind = name.startsWith('note:') ? name.slice(5) : name
     const note = preview.notes[kind]

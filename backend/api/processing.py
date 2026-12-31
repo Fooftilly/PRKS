@@ -69,6 +69,7 @@ COLLECTION = "/api/processing-items"
 BATCH_IMPORT = COLLECTION + "/import"
 MAX_BATCH = 500
 FILENAME_HEADER = "PRKS-Filename"
+FOLDER_HEADER = "PRKS-Folder-Id"
 IDEMPOTENCY_HEADER = "Idempotency-Key"
 
 _MESSAGES = {
@@ -250,7 +251,8 @@ def upload(req: Request) -> Response:
             library.database, req.ctx, _storage(library),
             upload_key=upload_key or "", filename=filename,
             body=TimedBody(req.body, content_length),
-            content_length=content_length, max_bytes=MAX_PDF_BYTES)
+            content_length=content_length, max_bytes=MAX_PDF_BYTES,
+            folder_id=(single_header(req, FOLDER_HEADER) or "").strip())
     except UploadTimedOut:
         # The body is unread, so this answer closes the connection.
         LOGGER.warning("processing_upload_timed_out")
@@ -403,6 +405,9 @@ ROUTES = (
                       description="Minted by the client per file: 1-128 of `A-Z a-z 0-9 . _ : -`."),
                 Param("PRKS-Filename", "header",
                       description="The original filename, percent-encoded UTF-8; display only."),
+                Param("PRKS-Folder-Id", "header",
+                      description="The Folder the new draft starts with. A Folder this Library does not "
+                                  "have is left out, and the item is registered without one."),
                 Param("Content-Length", "header", {"type": "integer", "minimum": 5}, required=True)),
         description="The body is the PDF. A used `Idempotency-Key` answers with its item without reading "
                     "the body. Any answer sent before the whole body was read carries "

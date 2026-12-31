@@ -146,13 +146,9 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
         self.assertEqual(client['accepts'][3:], [False] * 7)
 
     def test_creation_and_the_runtime_classify_a_work_the_same_way(self):
-        """Two inference rules that drift are two answers about one row.
+        """Creation stores the kind it decides, and the browser reads the stored kind.
 
-        Creation has to decide what a Work IS by the rule the product later
-        reads it with -- `prksInferWorkSourceKind()`. When they differed, a
-        Work with no kind, no file and a YouTube URL was created as "no kind"
-        and then displayed as a Video, offered the Video source editor, and
-        refused by the aggregate.
+        A row without a kind is an entry: its URL is a link, not a video.
         """
         import json
         from backend.domain.works.rules import effective_source_kind
@@ -172,6 +168,9 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
             {'source_kind': '  VIDEO  ', 'file_path': '', 'source_url': ''},
             {'source_kind': '', 'file_path': '   ', 'source_url': 'https://youtu.be/ABC'},
         ]
+        stored = [{**row, 'source_kind': effective_source_kind(
+            row['source_kind'], row['source_url'], row['file_path']) or None} for row in rows]
+        stored.append({'source_kind': None, 'file_path': '', 'source_url': 'https://example.com/x'})
         # `api.js` is a browser script that touches `window` at load time, so
         # the real function's source is lifted out and evaluated rather than
         # the module being required. It is still the shipped text, not a copy.
@@ -185,10 +184,11 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
         const rows = JSON.parse(process.argv[2]);
         process.stdout.write(JSON.stringify(rows.map(r => infer(r))));
         """
-        proc = subprocess.run(['node', '-e', js, str(ROOT), json.dumps(rows)],
+        proc = subprocess.run(['node', '-e', js, str(ROOT), json.dumps(stored)],
                               cwd=ROOT, capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         runtime = json.loads(proc.stdout)
+        self.assertEqual(runtime.pop(), '')
         for row, seen in zip(rows, runtime):
             with self.subTest(row=row):
                 self.assertEqual(

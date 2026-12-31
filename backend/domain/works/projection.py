@@ -57,7 +57,7 @@ WORK_SUMMARY_COLUMNS: tuple[str, ...] = (
     "id", "title", "status", "published_date", "abstract", "file_path", "source_kind",
     "source_url", "source_mime", "thumb_url", "provider", "provider_id", "urldate",
     "thumb_page", "author_text", "year", "publisher", "location", "edition", "journal",
-    "volume", "issue", "pages", "isbn", "doi", "doc_type", "last_opened_at", "created_at",
+    "volume", "issue", "pages", "isbn", "doi", "doc_type", "copy_kind", "last_opened_at", "created_at",
     "updated_at",
 )
 # Compact browse projection. Deliberately NOT the full work summary: the browse
@@ -70,7 +70,7 @@ WORK_SUMMARY_COLUMNS: tuple[str, ...] = (
 WORK_BROWSE_COLUMNS: tuple[str, ...] = (
     "id", "title", "status", "doc_type", "file_path", "source_kind", "source_url",
     "thumb_url", "thumb_page", "author_text", "year", "published_date", "provider",
-    "provider_id", "created_at", "last_opened_at",
+    "provider_id", "copy_kind", "created_at", "last_opened_at",
 )
 # ``SELECT * FROM works`` on SQLite, less ``citation_manifestation_id`` (the
 # Slice-C projection drops it): the core of ``get_work``.
@@ -79,7 +79,8 @@ WORK_DETAIL_COLUMNS: tuple[str, ...] = (
     "source_kind", "source_url", "source_mime", "thumb_url", "provider", "provider_id",
     "urldate", "thumb_page", "author_text", "year", "publisher", "location", "edition",
     "journal", "volume", "issue", "pages", "isbn", "doi", "doc_type", "private_notes",
-    "hide_pdf_link_annotations", "citation_style", "canonical_annotation_set_revision",
+    "hide_pdf_link_annotations", "citation_style", "copy_kind", "copy_place", "borrowed_until",
+    "canonical_annotation_set_revision",
     "materialized_pdf_annotation_revision", "last_opened_at", "created_at", "updated_at",
     "primary_manifestation_id",
 )
@@ -109,7 +110,7 @@ SELECT
   w.status,
   w.author_text,
   w.hide_pdf_link_annotations,
-  w.citation_style,
+  w.citation_style, w.copy_kind, w.copy_place, w.borrowed_until,
   to_char(w.last_opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.MS') AS last_opened_at,
   to_char(w.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
   to_char(w.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at,
@@ -230,6 +231,9 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         ),
         "hide_pdf_link_annotations": 1 if row["hide_pdf_link_annotations"] else 0,
         "citation_style": row["citation_style"],
+        "copy_kind": row["copy_kind"],
+        "copy_place": row["copy_place"],
+        "borrowed_until": row["borrowed_until"],
         "last_opened_at": row["last_opened_at"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],

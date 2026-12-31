@@ -53,6 +53,7 @@
     "noVideoPreview": "No video preview",
     "noPreview": "No preview",
     "noPdf": "No PDF",
+    "onPaper": "On paper",
     "author": "Author: {{name}}",
     "editor": "Editor: {{name}}",
     "openPreview": "Preview {{title}}",

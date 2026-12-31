@@ -369,6 +369,14 @@ const PRKS_WORKSPACE_RECORD_ROUTES = {
         effective: (rows, ops) => prksEffectiveArguments(rows, ops),
         read: id => ({ domain: PRKS_ARGUMENTS_DOMAIN, validate: value => prksIsArgumentShape(value, id) }),
     },
+    'note-detail': {
+        param: 'noteId', path: '/api/notes/', create: 'CREATE_NOTE', kind: 'note',
+        effective: (rows, ops, id) => {
+            const note = prksNoteIsGone(ops, id) ? null : prksAcknowledgedNote(rows[0] || null, ops, id);
+            return note ? [{ id, title: prksNoteName(prksEffectiveNoteFields(note, ops)) }] : [];
+        },
+        read: id => ({ domain: PRKS_OFFLINE_DOMAIN_NOTES, validate: value => prksIsNoteShape(value, id) }),
+    },
 };
 
 /* Research Projects are read through their Vue records service. A Project needs a connection to be created, so no queued create can hide one. */
@@ -481,6 +489,8 @@ async function fetchSearch(query, tagName, options = {}) {
     const author = options.author != null ? String(options.author).trim() : '';
     const publisher =
         options.publisher != null ? String(options.publisher).trim() : '';
+    const onPaper = options.copy_kind === 'paper';
+    const place = onPaper && options.copy_place != null ? String(options.copy_place).trim() : '';
     const any = options.any != null ? String(options.any).trim() : '';
     const signal = prksApiSignal(options);
     const errorOwner = prksApiErrorOwner(options);
@@ -490,6 +500,8 @@ async function fetchSearch(query, tagName, options = {}) {
             params.set('tag', tagName);
             if (author) params.set('author', author);
             if (publisher) params.set('publisher', publisher);
+            if (onPaper) params.set('copy_kind', 'paper');
+            if (place) params.set('copy_place', place);
             if (any && (any === '1' || any.toLowerCase() === 'true' || any.toLowerCase() === 'yes')) {
                 params.set('any', '1');
             }
@@ -504,12 +516,14 @@ async function fetchSearch(query, tagName, options = {}) {
         }
     }
     const q = (query || '').trim();
-    if (!q && !author && !publisher) return [];
+    if (!q && !author && !publisher && !onPaper) return [];
     try {
         const params = new URLSearchParams();
         if (q) params.set('q', q);
         if (author) params.set('author', author);
         if (publisher) params.set('publisher', publisher);
+        if (onPaper) params.set('copy_kind', 'paper');
+        if (place) params.set('copy_place', place);
         if (any && (any === '1' || any.toLowerCase() === 'true' || any.toLowerCase() === 'yes')) {
             params.set('any', '1');
         }
@@ -759,7 +773,7 @@ async function prksRestoreBackup(token) {
 }
 
 /**
- * Infer pdf vs video for UI. PDFs may have source_url (e.g. original article); explicit source_kind wins.
+ * Infer pdf vs video for UI. Any Work may have a source_url as a link, so it tells nothing about the kind.
  */
 function prksInferWorkSourceKind(work) {
     if (!work || typeof work !== 'object') return '';
@@ -768,7 +782,6 @@ function prksInferWorkSourceKind(work) {
     if (sk === 'pdf') return 'pdf';
     const fp = String(work.file_path || '').trim();
     if (fp) return 'pdf';
-    if (String(work.source_url || '').trim()) return 'video';
     return sk;
 }
 
@@ -1675,9 +1688,9 @@ async function fetchArgumentUsage(argument) {
         if (res.ok) return await res.json();
     } catch (_e) { /* No connection. */ }
     const operations = await Promise.resolve(prksSync.store.listOperations()).catch(() => []);
-    const unsent = new Set(operations.filter(op => op.operation === 'SET_WORK_RESEARCH_NOTE').map(op => op.entity_id));
+    const unsent = new Set(operations.filter(prksIsNoteBodyOperation).map(op => op.entity_id));
     return {
-        mentions: argument.mentions.filter(row => !unsent.has(row.work_id)).length,
+        mentions: argument.mentions.filter(row => !unsent.has(row.id)).length,
         responses: argument.responses.length,
     };
 }

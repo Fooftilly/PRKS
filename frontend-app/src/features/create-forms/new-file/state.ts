@@ -27,6 +27,7 @@ export const FIELD_CONTROL_IDS: Record<NewFileField, string> = {
   date: 'work-date',
   videoDate: 'work-video-published-date',
   playlist: 'work-video-playlist-search',
+  borrowed: 'work-borrowed-until',
 }
 
 /** A quick-create started from one opening of the dialog. */
@@ -41,7 +42,8 @@ interface QuickCreate {
  * what the classic module kept in globals.
  */
 export function createNewFileState() {
-  const kind = ref<SourceKind>('pdf')
+  /** Null until a source is given. */
+  const kind = ref<SourceKind | null>(null)
   /** Catalogues loaded when the dialog opens. */
   const folders = shallowRef<FolderRow[]>([])
   const persons = shallowRef<PersonRow[]>([])
@@ -57,6 +59,7 @@ export function createNewFileState() {
     date: '',
     videoDate: '',
     playlist: '',
+    borrowed: '',
   })
   const peopleError = ref('')
   const status = ref('')
@@ -146,7 +149,7 @@ export function createNewFileState() {
   /** A new opening: nothing from the last one survives. */
   function reset(): void {
     clearFromPdf()
-    kind.value = 'pdf'
+    kind.value = null
     pdf.value = null
     roles.value = []
     tags.value = []

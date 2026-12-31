@@ -199,6 +199,34 @@ function tryCopyLicense(pkgName, destDir) {
   console.log("vendored citeproc", version, hash);
 }
 
+// --- barcode-detector ---
+// Reads an ISBN from the camera where the browser has no BarcodeDetector of
+// its own. Loaded on demand by frontend-app/src/features/scan/reader.ts, which
+// takes the WebAssembly file from here instead of the package's CDN.
+{
+  const version = pkg.dependencies["barcode-detector"];
+  const engine = pkg.dependencies["zxing-wasm"];
+  const needed = JSON.parse(readFileSync(join(root, "node_modules", "barcode-detector", "package.json"), "utf8")).dependencies["zxing-wasm"];
+  if (needed !== engine) throw new Error(`barcode-detector ${version} needs zxing-wasm ${needed}, not ${engine}`);
+  const dest = join(vendorRoot, "barcode-detector");
+  copyOne(join(root, "node_modules", "barcode-detector", "dist", "iife", "ponyfill.js"), join(dest, "barcode-detector.js"));
+  copyOne(join(root, "node_modules", "zxing-wasm", "dist", "reader", "zxing_reader.wasm"), join(dest, "zxing_reader.wasm"));
+  tryCopyLicense("barcode-detector", dest);
+  copyOne(join(root, "node_modules", "zxing-wasm", "LICENSE"), join(dest, "LICENSE-zxing-wasm"));
+  copyOne(join(root, "licenses", "zxing-cpp-LICENSE"), join(dest, "LICENSE-zxing-cpp"));
+  writeVersion(dest, [
+    version,
+    "source: https://github.com/Sec-ant/barcode-detector",
+    "npm: barcode-detector@" + version + ", zxing-wasm@" + engine,
+    "js: node_modules/barcode-detector/dist/iife/ponyfill.js",
+    "wasm: node_modules/zxing-wasm/dist/reader/zxing_reader.wasm",
+    "sha256-js: " + sha256(readFileSync(join(dest, "barcode-detector.js"))),
+    "sha256-wasm: " + sha256(readFileSync(join(dest, "zxing_reader.wasm"))),
+    "license: MIT (zxing-cpp inside the wasm: Apache-2.0)",
+  ]);
+  console.log("vendored barcode-detector", version);
+}
+
 // --- Swagger UI ---
 // Only the admin API reference page (/api/docs) loads it.
 {

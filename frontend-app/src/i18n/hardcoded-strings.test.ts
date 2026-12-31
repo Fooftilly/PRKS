@@ -23,7 +23,8 @@ const texts = (findings: Finding[]) => findings.map((f) => f.text)
 describe('hard-coded user-facing strings', () => {
   it('match the shrink-only baseline', () => {
     expect(scanner.compareWithBaseline(scanner.currentCounts(), scanner.readBaseline())).toEqual([])
-  })
+    // It parses every source file.
+  }, 30_000)
 
   it('fail a new file or a higher count, and a stale baseline', () => {
     expect(scanner.compareWithBaseline({ 'a.vue': 1 }, {})).toHaveLength(1)

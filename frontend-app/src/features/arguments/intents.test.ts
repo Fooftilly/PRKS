@@ -227,14 +227,14 @@ describe('Argument intents', () => {
     window.prksAlertDialog = vi.fn(async () => undefined)
     window.deleteArgument = vi.fn(async () => ({ status: 'deleted' }))
     window.prksNavigate = vi.fn()
-    const mentioned = argument({ mentions: [{ work_id: 'W1', title: 'Notes' }] })
+    const mentioned = argument({ mentions: [{ id: 'W1', href: '#/works/W1', title: 'Notes' }] })
 
     window.fetchArgumentUsage = vi.fn(async () => ({ mentions: 1, responses: 2 }))
     await browserArgumentIntents(detailOwner(), 1).remove(argument())
     expect(window.prksAlertDialog).toHaveBeenLastCalledWith({
       title: 'Cannot delete',
       message: '2 Arguments or Stances respond to “Base”. Remove it from “Responds to” in each one first. ' +
-        '1 research note mentions “Base”. Remove that mention first. This page lists them.',
+        '1 note mentions “Base”. Remove that mention first. This page lists them.',
     })
     expect(window.prksNavigate).toHaveBeenLastCalledWith('#/arguments/A1', { replace: true, tabId: 'tab-main' })
     vi.mocked(window.prksNavigate).mockClear()

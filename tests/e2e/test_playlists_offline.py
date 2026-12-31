@@ -15,7 +15,7 @@ from tests.e2e.fixtures import (
     StorageConfig,
     seed_playlists_library,
 )
-from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.harness import AppServer, choose_video, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
 from tests.e2e.fixtures import open_library
 from tests.acting_context import current_context
@@ -157,9 +157,7 @@ class PlaylistsOfflineTests(unittest.TestCase):
         self.addCleanup(lambda: o._safe_unroute(page, '**/youtube.com/oembed**', stub_oembed))
         page.locator('#prks-ribbon-new-file').click()
         page.wait_for_selector('#work-modal:not(.hidden):not([inert])')
-        page.locator('.prks-kind-toggle__btn[data-kind="video"]').click()
-        page.wait_for_selector('#work-video-url-row:not(.hidden)')
-        page.locator('#work-video-url').fill('https://www.youtube.com/watch?v=e2e0000009')
+        choose_video(page, 'https://www.youtube.com/watch?v=e2e0000009')
         page.locator('#work-title').fill(title)
         if playlist_title:
             # Picked through the Playlist combobox like a user.

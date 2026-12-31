@@ -71,10 +71,12 @@ def _whole(value: Any) -> Optional[int]:
 def annotation_locations(req: Request) -> Response:
     from backend.domain.annotations import annotation_commands
 
-    found = annotation_commands.locations(*req.actor, unquote(req.params["annotation_id"]))
-    if not found:
+    found, named = annotation_commands.locations(
+        *req.actor, unquote(req.params["annotation_id"]), asked := req.query_value("work_id") or None)
+    # After a merge the caller can hold an unsent annotation of the kept Work.
+    if not found and named in (None, asked):
         return json_response(req, 404, {"error": "Annotation not found"})
-    return json_response(req, 200, {"locations": found})
+    return json_response(req, 200, {"locations": found, "named_work_id": named})
 
 
 def annotations_state(req: Request) -> Response:
@@ -310,6 +312,8 @@ ROUTES = (
         "getAnnotationLocations", "The Works and pages of an annotation id", _TAG,
         {200: ok(AnnotationLocations, "Where the annotation is."),
          404: error("No Work shows an annotation with that id.")},
+        params=(Param("work_id", description="The Work that the link names. It comes first; an id that was merged "
+                                              "away means the Work that was kept."),),
         description="A ``[[pdf:...]]`` link in Research Notes can name only the annotation. Two files can hold the "
                     "same id, such as two copies of one PDF. The annotation stored first comes first, and at most "
                     "20 are listed.")),

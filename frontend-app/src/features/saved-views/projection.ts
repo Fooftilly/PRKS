@@ -17,6 +17,8 @@ export function acceptSavedViewDefinition(value: unknown): SavedViewDefinition {
     tag: text(record.tag),
     author: text(record.author),
     publisher: text(record.publisher),
+    copy_kind: record.copy_kind === 'paper' ? 'paper' : '',
+    copy_place: text(record.copy_place),
   }
 }
 

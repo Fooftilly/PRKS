@@ -207,6 +207,19 @@ export const ROUTE_META = {
     detail: true,
     tabIcon: 'telescope',
   }),
+  notes: route(['routes.notes.title'], {
+    navHref: '#/notes',
+    fallbackBack: '#/notes',
+    sectionHash: '#/notes',
+    tabIcon: 'notebook-pen',
+  }),
+  'note-detail': route(['routes.noteDetail.title'], {
+    navHref: '#/notes',
+    fallbackBack: '#/notes',
+    sectionHash: '#/notes',
+    detail: true,
+    tabIcon: 'notebook-pen',
+  }),
   'research-graph': route(['routes.researchGraph.title'], {
     navHref: '#/graph',
     fallbackBack: '#/graph',
@@ -253,6 +266,8 @@ export interface SearchRouteParams {
   readonly tag: string
   readonly author: string
   readonly publisher: string
+  readonly copy_kind: string
+  readonly copy_place: string
   readonly any: string
   /** The Saved View this search was opened from. It is not a criterion. */
   readonly view: string
@@ -291,6 +306,8 @@ export interface PrksRouteParamsByName {
   'argument-detail': { readonly argumentId: string }
   projects: Record<string, never>
   'project-detail': { readonly projectId: string; readonly destination?: ProjectDestination }
+  notes: Record<string, never>
+  'note-detail': { readonly noteId: string }
   'research-graph': { readonly focus: string }
   progress: { readonly status: WorkStatus }
   'processing-files': Record<string, never>
@@ -401,7 +418,9 @@ function queryParams(query: string): URLSearchParams | null {
 }
 
 function parseSearchParams(query: string): SearchRouteParams {
-  const empty: SearchRouteParams = { q: '', tag: '', author: '', publisher: '', any: '', view: '', rev: '' }
+  const empty: SearchRouteParams = {
+    q: '', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '', any: '', view: '', rev: '',
+  }
   if (!query) return empty
   const usp = queryParams(query)
   if (!usp) return empty
@@ -410,6 +429,8 @@ function parseSearchParams(query: string): SearchRouteParams {
     tag: usp.get('tag') || '',
     author: usp.get('author') || '',
     publisher: usp.get('publisher') || '',
+    copy_kind: usp.get('copy_kind') || '',
+    copy_place: usp.get('copy_place') || '',
     any: usp.get('any') || '',
     view: usp.get('view') || '',
     rev: usp.get('rev') || '',
@@ -545,6 +566,12 @@ export function parseRoute(hash: unknown): PrksParsedRoute {
     const destination = projectDestination(split.query)
     return routeRecord('project-detail', rawHash, projectHref(projectId, destination),
       destination ? { projectId, destination } : { projectId })
+  }
+  if (head === 'notes' && segs.length === 1) return routeRecord('notes', rawHash, '#/notes', {})
+  if (head === 'notes' && segs.length === 2) {
+    const noteId = idSegment(segs[1])
+    if (noteId == null) return unknownRoute(rawHash)
+    return routeRecord('note-detail', rawHash, '#/notes/' + encodePathSegment(noteId), { noteId })
   }
   if (head === 'positions' && segs.length === 1) return routeRecord('positions', rawHash, '#/positions', {})
   if (head === 'positions' && segs.length === 2) {

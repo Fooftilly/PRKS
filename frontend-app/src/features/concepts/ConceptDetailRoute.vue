@@ -244,13 +244,13 @@ watch(
           <div v-if="concept.mentions.length" class="research-entity__mentions">
             <div
               v-for="mention in concept.mentions"
-              :key="mention.work_id"
+              :key="mention.id"
               class="research-entity__mention"
             >
               <a
                 class="research-entity__mention-title"
-                :href="`#/works/${encodeURIComponent(mention.work_id)}`"
-              >{{ mention.title || mention.work_id }}</a>
+                :href="mention.href"
+              >{{ mention.title }}</a>
               <p
                 v-for="(occ, idx) in mention.occurrences || []"
                 :key="idx"
