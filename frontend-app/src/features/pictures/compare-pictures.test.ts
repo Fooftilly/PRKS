@@ -1,0 +1,197 @@
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import type { PicturePage } from '../../api/pictures'
+import { inPicture, type Matrix, type Point } from './region-shape'
+import type { PictureViewEvents } from './viewer'
+import { picturesOfWork } from './pages'
+import ComparePictures from './ComparePictures.vue'
+import WorkPicturesPane from './WorkPicturesPane.vue'
+
+enableAutoUnmount(afterEach)
+
+/** A viewer whose picture is 100 by 200 pixels and stands where the test says. */
+interface FakeView { on: PictureViewEvents; follow: Mock<(matrix: Matrix) => void>; open: Mock; move: Mock }
+let views: FakeView[] = []
+function fakeView(on: PictureViewEvents) {
+  const view = {
+    on, open: vi.fn(), turn: vi.fn(), zoomBy: vi.fn(), fullSize: vi.fn(), fit: vi.fn(), move: vi.fn(), show: vi.fn(), fill: vi.fn(), destroy: vi.fn(),
+    follow: vi.fn((matrix: Matrix) => { on.placed(matrix) }),
+  }
+  views.push(view)
+  return view
+}
+vi.mock('./viewer', () => ({ MOST_ZOOM: 8, pictureView: async (_host: HTMLElement, on: PictureViewEvents) => fakeView(on) }))
+
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
+const page = (id: string): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, changed: 1, regions: [], transcription_revision: 0 })
+let works: Record<string, unknown>
+let down = ''
+
+beforeEach(() => {
+  views = []
+  works = {}
+  down = ''
+  vi.stubGlobal('fetch', async (url: string) => {
+    const [path = ''] = String(url).split('?')
+    if (down && path.includes(down)) throw new TypeError('offline')
+    if (path.endsWith('/picture')) return json({ width: 100, height: 200, tile: 512, levels: 1, frames: 1, has_place: false })
+    return json(works[path.split('/').at(-1)!] ?? { transcriptions: [] })
+  })
+})
+afterEach(() => { vi.unstubAllGlobals() })
+
+const at = (scale: number, e = 0, f = 0): Matrix => ({ a: 100 * scale, b: 0, c: 0, d: 200 * scale, e, f })
+const followed = ({ follow }: FakeView, there: Matrix) => {
+  const last = follow.mock.lastCall![0]
+  expect(Object.values(last)).toEqual(Object.values(there).map((one: number) => expect.closeTo(one, 6) as number))
+}
+async function open(second = { title: 'Plan of 1841', pages: [page('X'), page('Y')], at: 0 }) {
+  const pane = mount(ComparePictures, { attachTo: document.body, props: { first: { title: 'Chart of 1786', pages: [page('A')], at: 0 }, second } })
+  await flushPromises()
+  views[0]!.on.placed(at(1))
+  views[1]!.on.placed(at(3, 7, 7))
+  await flushPromises()
+  return pane
+}
+type Pane = Awaited<ReturnType<typeof open>>
+const side = (pane: Pane, which: 0 | 1) => pane.findAll('.compare__view')[which]!
+const press = async (pane: { get: Pane['get'] }, selector: string) => {
+  await pane.get(selector).trigger('click')
+  await flushPromises()
+}
+
+describe('two pictures that are compared', () => {
+  it('move together, whichever one the user moves', async () => {
+    const pane = await open()
+    const [first, second] = views as [FakeView, FakeView]
+    followed(second, at(1))
+    first.on.placed(at(2, -30, 10))
+    followed(second, at(2, -30, 10))
+    first.follow.mockClear()
+    await side(pane, 1).trigger('pointerdown')
+    second.on.placed(at(4, 5, 6))
+    followed(first, at(4, 5, 6))
+    await side(pane, 1).trigger('keydown', { key: 'ArrowDown' })
+    expect([second.move.mock.calls, first.move.mock.calls]).toEqual([[[0, 0.2]], []])
+  })
+
+  it('fit after the user set the same two points, also with the keyboard', async () => {
+    const pane = await open()
+    const [first, second] = views as [FakeView, FakeView]
+    await press(pane, '[data-align]')
+    expect(pane.get('.compare__stage').classes()).toContain('compare__stage--beside')
+    // Each picture moves alone now.
+    second.follow.mockClear()
+    first.on.placed(at(1, 0, 0))
+    second.on.placed(at(1, 0, 0))
+    expect(second.follow).not.toHaveBeenCalled()
+    const use = () => pane.get('[data-align-use]').attributes('disabled') === undefined
+    for (const point of [{ x: 10, y: 20 }, { x: 30, y: 20 }]) first.on.clicked(point)
+    // Outside of the picture there is nothing to point at.
+    second.on.clicked({ x: 300, y: 20 })
+    second.on.clicked({ x: 40, y: 100 })
+    await flushPromises()
+    expect([pane.get('[data-align-points]').text(), use()]).toEqual(['Points: 2 of 2 in the first picture, 1 of 2 in the second.', false])
+    const host = side(pane, 1)
+    Object.defineProperties(host.element, { clientWidth: { value: 160 }, clientHeight: { value: 200 } })
+    await host.trigger('keydown', { key: 'Enter' })
+    expect([pane.findAll('[data-align-pin]').length, use()]).toEqual([4, true])
+    await press(pane, '[data-align-use]')
+    // 40 pixels of the second picture are 20 of the first.
+    const there = second.follow.mock.lastCall![0]
+    const here = (point: Point) => { const { x, y } = inPicture(there, point); return [x * 100, y * 200] }
+    expect([here({ x: 10, y: 20 }), here({ x: 30, y: 20 })]).toEqual([[expect.closeTo(40), expect.closeTo(100)], [expect.closeTo(80), expect.closeTo(100)]])
+    expect(pane.get('.compare__stage').classes()).toContain('compare__stage--slider')
+    await press(pane, '[data-align]')
+    await press(pane, '[data-align-reset]')
+    followed(second, at(1))
+  })
+
+  it('refuse points that are too near, and Escape goes back to the points before', async () => {
+    const pane = await open()
+    await press(pane, '[data-align]')
+    for (const view of views) for (const x of [10, 12]) view.on.clicked({ x, y: 20 })
+    await flushPromises()
+    await press(pane, '[data-align-use]')
+    expect(pane.get('[role="alert"]').text()).toContain('too near')
+    await side(pane, 0).trigger('keydown', { key: 'Escape' })
+    expect([pane.find('[data-aligning]').exists(), pane.emitted('close')]).toEqual([false, undefined])
+    await press(pane, '[data-align]')
+    expect(pane.findAll('[data-align-pin]')).toHaveLength(0)
+    await side(pane, 0).trigger('keydown', { key: 'Escape' })
+    await side(pane, 0).trigger('keydown', { key: 'Escape' })
+    expect(pane.emitted('close')).toHaveLength(1)
+  })
+
+  it('show the line where the user puts it', async () => {
+    const pane = await open()
+    const line = pane.get('[data-compare-line]')
+    await line.trigger('keydown', { key: 'ArrowRight' })
+    expect([line.attributes('aria-valuenow'), (side(pane, 1).element as HTMLElement).style.clipPath]).toEqual(['52', 'inset(0px 0px 0px 52%)'])
+    ;(line.element as HTMLElement).setPointerCapture = vi.fn()
+    pane.get('.compare__stage').element.getBoundingClientRect = () => ({ left: 100, width: 400 }) as DOMRect
+    await line.trigger('pointerdown', { clientX: 300 })
+    await line.trigger('pointermove', { clientX: 200 })
+    await line.trigger('pointerup')
+    await line.trigger('pointermove', { clientX: 400 })
+    expect(line.attributes('aria-valuenow')).toBe('25')
+    await pane.get('input[value="beside"]').setValue(true)
+    expect([pane.find('[data-compare-line]').exists(), (side(pane, 1).element as HTMLElement).style.clipPath]).toEqual([false, ''])
+  })
+
+  it('turn the pages of one side, and say when a picture does not come', async () => {
+    const pane = await open()
+    down = '/Y/'
+    await press(pane, '[data-compare-next]')
+    expect(pane.get('[data-compare-side="1"] [role="alert"]').text()).toContain('PRKS could not get the picture.')
+    down = ''
+    await press(pane, '[data-compare-side="1"] [role="alert"] button')
+    expect([views[1]!.open.mock.lastCall![0], views.length, pane.get('.compare__page').text()]).toEqual(['Y', 2, '2 of 2'])
+    views[1]!.on.placed(at(9))
+    followed(views[1]!, at(1))
+  })
+})
+
+describe('the choice of the other picture', () => {
+  async function menu(pages: string[]) {
+    const pictures = picturesOfWork({ id: `W-${pages.join('')}`, pictures: pages.map(page) })!
+    const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId: `W-${pages.join('')}`, title: 'Chart', pictures } })
+    await flushPromises()
+    pane.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    document.querySelector<HTMLElement>('[data-page-action="compare"]')!.click()
+    await vi.waitFor(() => { if (document.querySelector('[data-page-action]')) throw new Error('open') })
+    await flushPromises()
+    return pane
+  }
+
+  it('takes the next page when there is no other file, and gives the page back at the end', async () => {
+    const pane = await menu(['P', 'Q'])
+    await vi.waitFor(() => { expect(pane.find('[data-compare]').exists()).toBe(true) })
+    await flushPromises()
+    expect([pane.findAll('.compare__title').map((one) => one.text()), pane.get('.work-pictures__all').attributes('inert')]).toEqual([['P.jpg', 'Q.jpg'], 'true'])
+    await press(pane, '[data-compare-end]')
+    expect([pane.find('[data-compare]').exists(), pane.get('.work-pictures__all').attributes('inert'), document.activeElement]).toEqual([false, 'false', pane.get('[data-page-menu]').element])
+  })
+
+  it('says that there is no other picture', async () => {
+    const say = vi.fn()
+    vi.stubGlobal('prksAlertMessage', say)
+    const pane = await menu(['R'])
+    await vi.waitFor(() => { expect(say).toHaveBeenCalledWith('There is no other picture yet. Add a page, or a file with pictures.', 'Compare with another picture') })
+    expect(pane.find('[data-compare]').exists()).toBe(false)
+  })
+
+  it('opens another file with pictures', async () => {
+    vi.stubGlobal('prksOfflineWorksBrowseFetch', async () => ({ value: [{ id: 'W-S', title: 'Chart', source_kind: 'pictures' }, { id: 'W-Z', title: 'Plan of 1841', source_kind: 'pictures' }, { id: 'W-V', title: 'Film', source_kind: 'video' }] }))
+    works = { 'W-Z': { id: 'W-Z', pictures: [page('Z')] } }
+    let offered: { id: string }[] = []
+    vi.stubGlobal('prksOpenResearchPicker', (options: { items: () => { id: string }[]; onPick: (id: string, type: string) => void }) => {
+      offered = options.items()
+      options.onPick(offered[0]!.id, 'work')
+    })
+    const pane = await menu(['S'])
+    await vi.waitFor(() => { expect(pane.find('[data-compare]').exists()).toBe(true) })
+    expect([offered.map(({ id }) => id), pane.findAll('.compare__title').map((one) => one.text())]).toEqual([['W-Z'], ['Chart', 'Plan of 1841']])
+  })
+})

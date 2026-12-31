@@ -5,7 +5,7 @@
  */
 import { pictureTileUrl, type PageTurn, type ShownPicture } from '../../api/pictures'
 import { animationsReduced } from '../../motion'
-import type { Box, Matrix, Point } from './region-shape'
+import { inPicture, type Box, type Matrix, type Point } from './region-shape'
 
 interface Viewport {
   getZoom(current?: boolean): number
@@ -79,6 +79,8 @@ export interface PictureView {
   show(box: Box): void
   /** Fills the pane with a part of the picture, and does so again when the pane gets another size. `still`: at once. */
   fill(box: Box, still?: boolean): void
+  /** Puts the picture where `matrix` says, at once. */
+  follow(matrix: Matrix): void
   destroy(): void
 }
 
@@ -245,6 +247,15 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
     fill(box, still) {
       kept = box.left <= 0 && box.top <= 0 && box.right >= 1 && box.bottom >= 1 ? WHOLE : box
       fill(kept, still)
+    },
+    follow(there) {
+      port((viewport) => {
+        kept = null
+        const { x, y } = inPicture(there, { x: host.clientWidth / 2, y: host.clientHeight / 2 })
+        viewport.setRotation(Math.atan2(there.b, there.a) * 180 / Math.PI, true)
+        viewport.zoomTo(Math.hypot(there.a, there.b) / host.clientWidth, undefined, true)
+        viewport.panTo(viewport.imageToViewportCoordinates(new osd.Point(x * shown.width, y * shown.height)), true)
+      })
     },
     destroy() { viewer.destroy() },
   }

@@ -206,6 +206,8 @@ Zoom with the wheel, with two fingers, or with plus and minus. **0** shows the w
 
 **Lead somebody through the pages.** Open the panel beside the picture and choose **New tour**. Move and zoom the picture to what you want to show, then choose **Add this view as a step** and write a title and a note. **Start** shows the steps one after another; the arrow keys left and right go from step to step, and Escape ends the tour. **Insert in notes** puts a link into your notes that starts the tour. A Reader can start a tour, too. Search does not look in tours.
 
+**Compare two pictures.** Choose **Compare with another picture** in the "…" menu, and then a file with pictures or another page of the same file. **Slider** shows one picture on each side of a line that you drag; **Side by side** shows both. They move and zoom together. When they do not fit, choose **Align** and click the same two points in both, for example two towers on two maps. PRKS moves, turns and scales the second picture until the points agree. It does not keep the alignment after you end the comparison.
+
 PRKS shows the first picture of a TIFF with several. Pictures need a connection to the server.
 
 ## Recordings

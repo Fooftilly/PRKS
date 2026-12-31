@@ -17,6 +17,8 @@ import { readOnly } from '../library-role/role'
 import { sayPlaceGone, shownPages, type PagePlace, type TourPlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { addPages, PagesNotRead, picturesOf } from './add'
+import ComparePictures from './ComparePictures.vue'
+import { pickComparison, type ComparedFile } from './compare-with'
 import LibraryLine from './LibraryLine.vue'
 import LibrarySearch from './LibrarySearch.vue'
 import { useMarking } from './marking'
@@ -35,6 +37,7 @@ import { MOST_ZOOM, pictureView, type PictureView } from './viewer'
 
 const props = defineProps<{
   workId: string
+  title: string
   pictures: WorkPictures
   /** The page of a followed link. */
   place?: SourcePlace | null
@@ -93,6 +96,7 @@ function step(by: number): void {
   if (next) open(next.asset_id)
 }
 function showPlace(place: PagePlace | TourPlace): void {
+  comparing.value = null
   if (place.kind === 'tour') {
     const tour = tours.find(place.tour)
     if (tour) return startTour(tour)
@@ -470,7 +474,7 @@ async function add(files: readonly File[]): Promise<void> {
 
 const dropping = ref(false)
 function takesDrop(event: DragEvent): boolean {
-  return canEdit.value && !locked.value && !!event.dataTransfer?.types.includes('Files')
+  return canEdit.value && !locked.value && !comparing.value && !!event.dataTransfer?.types.includes('Files')
 }
 function onDragOver(event: DragEvent): void {
   if (!takesDrop(event)) return
@@ -484,13 +488,30 @@ function onDrop(event: DragEvent): void {
   void add([...event.dataTransfer!.files])
 }
 
+// Another picture beside this one
+
+const comparing = shallowRef<readonly [ComparedFile, ComparedFile] | null>(null)
+async function compare(): Promise<void> {
+  const own = { title: props.title, pages, at: at.value }
+  const other = await pickComparison(props.workId, own)
+  if (closed || !other) return
+  endTour()
+  marking.cancel()
+  comparing.value = [own, other]
+}
+function endComparing(): void {
+  comparing.value = null
+  void nextTick(() => menuButton.value?.$el.focus())
+}
+
 // The page menu
 
-type Action = 'keep' | 'earlier' | 'later' | 'copy' | 'download' | 'delete'
+type Action = 'compare' | 'keep' | 'earlier' | 'later' | 'copy' | 'download' | 'delete'
 const menuButton = ref<{ $el: HTMLElement } | null>(null)
 const menuOpen = ref(false)
 let chosen: Action | null = null
 const entries = computed(() => [
+  { id: 'compare', icon: 'columns-2', label: t('pictures.compare.with') },
   ...(canEdit.value && from?.may_keep && atLibrary(page.value) ? [{ id: 'keep', icon: 'download', label: t('pictures.library.keep') }] : []),
   ...(canEdit.value && at.value > 0 ? [{ id: 'earlier', icon: 'arrow-left', label: t('pictures.earlier') }] : []),
   ...(canEdit.value && at.value < pages.length - 1 ? [{ id: 'later', icon: 'arrow-right', label: t('pictures.later') }] : []),
@@ -504,7 +525,8 @@ function runChosen(event: Event): void {
   menuButton.value?.$el.focus()
   const action = chosen
   chosen = null
-  if (action === 'keep') void keep()
+  if (action === 'compare') void compare()
+  else if (action === 'keep') void keep()
   else if (action === 'earlier') move(at.value, at.value - 1)
   else if (action === 'later') move(at.value, at.value + 1)
   else if (action === 'delete') void remove()
@@ -544,6 +566,8 @@ onBeforeUnmount(() => {
     ref="pane" class="work-pdf-pane work-pictures" :class="{ 'work-pictures--over': dropping }"
     @dragover="onDragOver" @dragleave="dropping = false" @drop="onDrop"
   >
+    <ComparePictures v-if="comparing" :first="comparing[0]" :second="comparing[1]" @close="endComparing" />
+    <div class="work-pictures__all" :inert="!!comparing">
     <div class="work-pictures__bar" role="toolbar" :aria-label="t('pictures.toolbar')">
       <span class="work-pictures__group">
         <PrksIconButton :label="t('pictures.zoomOut')" :title="t('pictures.zoomOut')" class="work-pictures__zoom-step" data-zoom-out @click="view?.zoomBy(1 / 1.4)"><PrksIcon name="minus" size="nav" /></PrksIconButton>
@@ -574,7 +598,7 @@ onBeforeUnmount(() => {
               <DropdownMenuLabel v-if="size?.has_place" class="work-pictures__place" data-has-place>{{ t('pictures.hasPlace') }}</DropdownMenuLabel>
               <DropdownMenuItem
                 v-for="entry in entries" :key="entry.id" as="button" type="button" class="prks-workspace-menu__item"
-                :disabled="locked && entry.id !== 'download' && entry.id !== 'copy'" :data-page-action="entry.id" @select="chosen = entry.id"
+                :disabled="locked && !['compare', 'download', 'copy'].includes(entry.id)" :data-page-action="entry.id" @select="chosen = entry.id"
               >
                 <span class="prks-workspace-menu__icon" aria-hidden="true"><PrksIcon :name="entry.icon" size="sm" extra-class="prks-workspace-menu__icon-svg" /></span>
                 <span class="prks-workspace-menu__label">{{ entry.label }}</span>
@@ -622,11 +646,13 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <PageStrip v-if="canEdit || pages.length > 1" :class="{ 'work-pictures__strip--panel': panel, 'work-pictures__strip--tour': !!tours.now.value }" :pages="rows" :current="current" :editable="canEdit" :busy="locked" @open="open" @move="move" @add="add" />
+    </div>
   </div>
 </template>
 
 <style scoped>
 .work-pictures.work-pdf-pane { display: flex; flex-direction: column; }
+.work-pictures__all { display: contents; }
 .work-pictures__bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--border); background: var(--surface); }
 .work-pictures__group { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .work-pictures__where { margin-inline-start: auto; color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap; }
@@ -650,17 +676,17 @@ onBeforeUnmount(() => {
 .work-pictures__problem { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: var(--space-sm); padding: var(--space-md); background: var(--surface-muted); text-align: center; }
 .work-pictures__problem p { max-width: 32rem; margin: 0; }
 .work-pictures__place { max-width: 18rem; padding: var(--space-xs) var(--space-sm); color: var(--text-secondary); font-size: var(--text-sm); }
-.work-pictures > :deep(.page-strip) { flex: none; background: var(--surface); border-top: 1px solid var(--border); }
+.work-pictures__all > :deep(.page-strip) { flex: none; background: var(--surface); border-top: 1px solid var(--border); }
 @container prks-pdf-pane (max-width: 640px) {
   .work-pictures__body { flex-direction: column; }
   .work-pictures__panel { flex: 0 1 50%; width: 100%; border-inline-start: 0; border-block-start: 1px solid var(--border); }
   .work-pictures__body--marking > .work-pictures__panel { display: none; }
   .work-pictures__bar { column-gap: var(--space-sm); }
-  .work-pictures > .work-pictures__strip--tour { display: none; }
+  .work-pictures__all > .work-pictures__strip--tour { display: none; }
   .work-pictures__word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @container prks-pdf-pane (max-width: 420px) {
   .work-pictures__zoom-step { display: none; }
-  .work-pictures > .work-pictures__strip--panel { display: none; }
+  .work-pictures__all > .work-pictures__strip--panel { display: none; }
 }
 </style>

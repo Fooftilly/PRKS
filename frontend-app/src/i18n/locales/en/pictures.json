@@ -207,5 +207,30 @@
     "finish": "Finish",
     "end": "End the tour",
     "pageGone": "The page of this step was deleted."
+  },
+  "compare": {
+    "with": "Compare with another picture",
+    "samePages": "Another page of this file",
+    "noOther": "There is no other picture yet. Add a page, or a file with pictures.",
+    "notRead": "PRKS could not get the other file. Check the connection.",
+    "title": "Compare two pictures",
+    "how": "How the pictures stand",
+    "slider": "Slider",
+    "beside": "Side by side",
+    "end": "End the comparison",
+    "first": "First picture: {{name}}",
+    "second": "Second picture: {{name}}",
+    "pageOf": "{{page}} of {{count}}",
+    "previousOf": "Previous page of {{name}}",
+    "nextOf": "Next page of {{name}}",
+    "line": "Line between the pictures",
+    "align": "Align",
+    "alignHint": "Click the same two points in both pictures.",
+    "alignKeys": "With the keyboard: the arrow keys move a picture under the cross, and Enter sets a point there.",
+    "points": "Points: {{first}} of 2 in the first picture, {{second}} of 2 in the second.",
+    "tooNear": "The two points of a picture are too near. Set them further apart.",
+    "use": "Align",
+    "reset": "Undo the alignment",
+    "keys": "The arrow keys move both pictures. Plus and minus zoom, 0 shows the whole picture, 1 the full size. Page Down and Page Up change the page of this picture. Escape ends the comparison."
   }
 }

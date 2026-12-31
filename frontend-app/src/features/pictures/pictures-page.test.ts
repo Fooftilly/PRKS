@@ -53,7 +53,7 @@ const library: PicturesFrom = { manifest_url: 'https://library.example/m', holde
 async function show(ids = ['A', 'B', 'C'], place: { kind: 'page'; page: number } | null = null, from: PicturesFrom | null = null) {
   const workId = `W-${++number}`
   const pictures = picturesOfWork({ id: workId, pictures: ids.map((id) => page(id, from ? { url: null, format: null, byte_size: null, name: `${id}r` } : {})), pictures_from: from })!
-  const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures, place } })
+  const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, title: 'Letters', pictures, place } })
   await flushPromises()
   return pane
 }
@@ -144,7 +144,7 @@ describe('the page of a source of pictures', () => {
   it('shows what somebody else changed meanwhile, in every pane', async () => {
     const pane = await show()
     const { workId, pictures } = pane.props()
-    const beside = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures } })
+    const beside = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, title: 'Letters', pictures } })
     answer = ({ method }) => (method === 'PUT' ? json({ error: 'The pages changed.', code: 'PAGES_CHANGED', pages: [page('C'), page('D')] }, 409) : null)
     await press(pane, '[data-turn-right]')
     expect(pane.get('[role="alert"]').text()).toContain('Somebody changed the pages')
@@ -180,7 +180,7 @@ describe('the page of a source of pictures', () => {
     expect(pane.find('[data-turn-right], [data-add-pages]').exists()).toBe(false)
     pane.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await flushPromises()
-    expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.textContent)).toEqual(['Download the original'])
+    expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.textContent)).toEqual(['Compare with another picture', 'Download the original'])
   })
 
   it('says that a photo holds its place, and gives a copy without it', async () => {
@@ -253,7 +253,7 @@ const placed = async () => {
 }
 async function open(pages: PicturePage[], more: { place?: SourcePlace; found?: string[] } = {}) {
   const workId = `W-${++number}`
-  const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures: picturesOfWork({ id: workId, pictures: pages })!, ...more } })
+  const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, title: 'Letters', pictures: picturesOfWork({ id: workId, pictures: pages })!, ...more } })
   await flushPromises()
   await placed()
   return pane
@@ -880,7 +880,7 @@ describe('pages that stay at a library', () => {
     const closed = await show(['A', 'B'], null, { ...library, may_keep: false })
     closed.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await flushPromises()
-    expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.getAttribute('data-page-action'))).toEqual(['later', 'delete'])
+    expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.getAttribute('data-page-action'))).toEqual(['compare', 'later', 'delete'])
   })
 
   it('keeps regions and transcription readable when the library does not answer', async () => {
