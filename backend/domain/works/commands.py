@@ -249,8 +249,7 @@ WORK_NOT_FOUND = "ENTITY_NOT_FOUND"
 WORK_HAS_FILE = "WORK_HAS_FILE"
 
 _SET_PRIMARY_ASSET: LiteralString = """
-UPDATE prks.manifestations SET primary_asset_id = %(asset_id)s, url = coalesce(nullif(url, ''), %(played_url)s),
-       updated_at = now()
+UPDATE prks.manifestations SET primary_asset_id = %(asset_id)s, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(manifestation_id)s
 """
 
@@ -285,7 +284,9 @@ def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile
     ids: dict[str, Optional[str]] = {"work_id": work_id, "manifestation_id": str(row["manifestation_id"]),
                                      "asset_id": asset_id}
     _insert_asset(scope, ids, NewAsset(source=file), objects, supersedes=row["asset_id"])
-    scope.execute(_SET_PRIMARY_ASSET, {**ids, "played_url": row["stream_url"]})
+    scope.execute(_SET_PRIMARY_ASSET, ids)
+    if row["stream_url"] and (now := metadata.target(scope, work_id, for_update=True)) is not None and not now["url"]:
+        metadata.set_synced_field(scope, now, "source_url", str(row["stream_url"]))
     key = source_rules.scope_key(work_id)
     revisions.lock(scope, source_rules.SCOPE_TYPE, key)
     revisions.advance(scope, source_rules.SCOPE_TYPE, key)

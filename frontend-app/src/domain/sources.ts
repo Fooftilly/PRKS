@@ -1,5 +1,5 @@
 /**
- * The outside sources (`docs/sources.md`): which addresses name an item, and
+ * The outside sources: which addresses name an item, and
  * its page and player. The rules come from the server's adapters through
  * `scripts/write_sources.py`, so both sides read an address alike, and this
  * side also without a connection. `tests/fixtures/sources.json` checks both.

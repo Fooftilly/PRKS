@@ -140,7 +140,7 @@ CREATE TABLE prks.assets (
   origin           text CHECK (origin IN ('upload', 'processing_import', 'adopted', 'web_capture')),
   origin_url       text,
   origin_ref       text,
-  -- a PDF of an outside source (docs/sources.md): which one, the exact version and the rights as it
+  -- a PDF of an outside source: which one, the exact version and the rights as it
   -- stated them; origin_url is then the page, origin_ref the identifier and captured_at the date
   origin_source    text,
   origin_version   text CHECK (octet_length(origin_version) <= 100),

@@ -1,4 +1,4 @@
--- What the sites outside permit to this PRKS as a whole (docs/sources.md):
+-- What the sites outside permit to this PRKS as a whole:
 -- the time between two requests, the requests at once, and a wait a site
 -- asked for. Instance state, not content: every process of the server counts
 -- here (backend/domain/sources/ledger.py), and a backup leaves it out.

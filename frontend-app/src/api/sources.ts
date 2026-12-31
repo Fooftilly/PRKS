@@ -1,5 +1,5 @@
 /**
- * Typed client for the outside sources (`docs/sources.md`). The PRKS server
+ * Typed client for the outside sources. The PRKS server
  * asks them and downloads from them; the page never does.
  */
 import { sourceOf } from '../domain/sources'
