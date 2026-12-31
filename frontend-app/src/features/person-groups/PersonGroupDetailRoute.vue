@@ -214,9 +214,8 @@ const showTimeline = computed(() => timelineChosen.value && !membersEditing.valu
 const timelinePeople = computed(() => filteredMembers.value.map((member) => member.id))
 
 function openOnlyMember(): void {
-  if (memberKey.value && filteredMembers.value.length === 1) {
-    rootEl.value?.querySelector<HTMLAnchorElement>('.group-detail__members .prks-people-list__link')?.click()
-  }
+  const [only, another] = filteredMembers.value
+  if (memberKey.value && only && !another) window.prksNavigate?.(personHref(only.id), { tabId: intents?.ownerTabId() })
 }
 
 function clearMemberFilter(): void {

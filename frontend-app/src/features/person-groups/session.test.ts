@@ -131,11 +131,18 @@ describe('Person Groups session', () => {
     await search(' KIM b ')
     expect(el.querySelector('.group-detail__count')?.textContent).toBe('6')
     expect(el.querySelector('.group-detail__members .prks-scope-line')?.textContent).toMatch(/1\D+6/)
-    const link = el.querySelector<HTMLAnchorElement>('.prks-people-list__link')!
-    expect(link.getAttribute('href')).toBe('#/people/P5')
-    const click = vi.spyOn(link, 'click').mockImplementation(() => {})
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
-    expect(click).toHaveBeenCalledOnce()
+    expect(el.querySelector('.prks-people-list__link')?.getAttribute('href')).toBe('#/people/P5')
+    const navigate = vi.fn()
+    vi.stubGlobal('prksNavigate', navigate)
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    const [list, timeline] = el.querySelectorAll<HTMLButtonElement>('[data-prks-role="timeline-switch"] button')
+    for (const view of [list!, timeline!]) {
+      view.click()
+      await flushView()
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    }
+    expect(el.querySelector('.prks-people-list__link')).toBeNull()
+    expect(navigate.mock.calls).toEqual(Array(2).fill(['#/people/P5', { tabId: 'members' }]))
     render(true)
     await flushView()
     expect(el.querySelector('.group-members-filter')).toBeNull()
