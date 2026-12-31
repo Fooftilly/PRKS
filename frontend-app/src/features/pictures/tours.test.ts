@@ -312,6 +312,33 @@ describe('a tour through pictures', () => {
     expect(pane.find('[data-tour-form]').exists()).toBe(false)
   })
 
+  it('does not make a deleted tour again from the form of its name', async () => {
+    const pane = await open([tour([step('A', 'One')])])
+    const gone = 'Somebody deleted this tour meanwhile. Copy your text if you need it.'
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-edit]')
+    await pane.get('[data-tour-title]').setValue('A long name')
+    kept = { tours: [], changes: 5 }
+    takeTours(`W-T${number}`, kept)
+    await flushPromises()
+    expect([alert(pane), pane.get<HTMLInputElement>('[data-tour-title]').element.value]).toEqual([gone, 'A long name'])
+    await pane.get('[data-tour-form]').trigger('submit')
+    await flushPromises()
+    expect(asked).toEqual([])
+  })
+
+  it('says so when a new tour was kept without an answer and deleted before the second try', async () => {
+    const pane = await open()
+    await press(pane, '[data-panel]')
+    await press(pane, '[data-tour-new]')
+    answer = () => json({ error: 'No answer' }, 500)
+    await fill(pane, 'Mine')
+    answer = () => json({ error: 'Changed', code: 'TOUR_CHANGED', tours: [], changes: 7 }, 409)
+    await fill(pane, 'Mine')
+    expect([alert(pane), pane.get<HTMLInputElement>('[data-tour-title]').element.value]).toEqual(['Somebody deleted this tour meanwhile. Copy your text if you need it.', 'Mine'])
+    expect(pane.find('[data-tour-form] [type="submit"]').exists()).toBe(false)
+  })
+
   it('opens from a link in a note, puts its link into the notes, and tells when it is gone', async () => {
     const say = vi.fn()
     vi.stubGlobal('prksAlertMessage', say)

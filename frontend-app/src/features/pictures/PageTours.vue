@@ -31,7 +31,7 @@ const root = ref<HTMLElement | null>(null)
 const headingId = newDomId()
 const numbers = computed(() => new Map(props.pages.map((page, at) => [page.asset_id, at + 1])))
 const pageName = (id: string) => (numbers.value.has(id) ? t('pictures.tour.page', { page: numbers.value.get(id)! }) : t('pictures.tour.noPage'))
-const isNew = computed(() => edit.kind === 'tour' && !props.tours.find(edit.tour))
+const isNew = computed(() => edit.kind === 'tour' && !lost.value && !props.tours.find(edit.tour))
 const inForm = (tour: PictureTour, at: number) => edit.kind === 'step' && edit.tour === tour.id && formAt.value === at
 
 async function focus(selector: string): Promise<void> {

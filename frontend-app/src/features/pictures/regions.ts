@@ -53,6 +53,8 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
 
   /** The server answered the last change with another state. */
   let refused = false
+  /** What the server answered the last change that it kept. The shared pages can be newer already. */
+  let answered: PicturePage[] = []
   /** One change at a time. False when it was not kept, and `problem` tells why. */
   async function write(assetId: string, id: string, run: () => Promise<PicturePage[]>, failed: LiveText): Promise<boolean> {
     if (busy.value) return false
@@ -61,7 +63,8 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     refused = false
     const before = onOtherMaps(id)
     try {
-      putPages(workId, await run())
+      answered = await run()
+      putPages(workId, answered)
       mapPlacesChanged()
       for (const other of new Set([...before, ...onOtherMaps(id)])) refreshOpenPages(other)
       window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
@@ -183,8 +186,9 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     const kept = await put(one)
     const now = find(one.assetId, one.id)
     if (kept) {
-      // The form is of the same region, and only its shape is new.
-      if (now && edit.id === one.id && edit.revision === one.revision) edit.revision = now.revision
+      // The form is of the same region, and only its shape is new. A revision of another pane would hide that pane's comment.
+      const mine = answered.find((page) => page.asset_id === one.assetId)?.regions.find(({ id }) => id === one.id)
+      if (mine && edit.id === one.id && edit.revision === one.revision) edit.revision = mine.revision
     } else if (!refused) return false
     else if (now && !(now.shape === one.shape && now.points.join() === one.points.join())) {
       // Somebody changed the region. The new shape waits for the user's choice.
