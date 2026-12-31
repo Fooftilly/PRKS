@@ -2595,7 +2595,8 @@ its bytes are durable and adopted, and a failed import changes nothing, so
 **Upload** (`POST /api/processing-items`): the body is the raw PDF
 (`Content-Type: application/pdf`), with `Content-Length` required, the
 original filename percent-encoded (UTF-8) in `PRKS-Filename`, and a
-client-minted `Idempotency-Key` per file. One request carries one file, so a
+client-minted `Idempotency-Key` per file. `PRKS-Folder-Id` may name the
+Folder the draft starts with; one that is gone is left out. One request carries one file, so a
 picker selection and a drop share the same call, and each file has its own
 progress, failure and retry. The controller is `backend/api/processing.py`;
 the wire contract is `backend/api_contract/processing_items.py` and

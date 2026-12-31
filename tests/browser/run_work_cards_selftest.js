@@ -12,7 +12,6 @@ function prksInferWorkSourceKind(work) {
     if (sk === 'pdf') return 'pdf';
     const fp = String(work.file_path || '').trim();
     if (fp) return 'pdf';
-    if (String(work.source_url || '').trim()) return 'video';
     return sk;
 }
 

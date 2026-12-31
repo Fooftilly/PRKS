@@ -11,6 +11,7 @@ import {
   workCardCreditText,
   workCardEmptyThumbTitle,
   workCardFileSizeLabel,
+  workCardSourceKind,
   workCardThumbOptions,
   workCardThumbUrl,
   workCardYearPlain,
@@ -22,6 +23,11 @@ afterEach(() => {
 })
 
 describe('Work-card helpers', () => {
+  it('does not take an entry with a link for a video', () => {
+    expect(workCardSourceKind({ id: 'W-1', source_url: 'https://example.org/essay' })).toBe('')
+    expect(workCardSourceKind({ id: 'W-1', source_kind: 'video', source_url: 'https://youtu.be/dQw4w9WgXcQ' })).toBe('video')
+  })
+
   it('keeps bibliographic credit and year separate from contextual subtitle', () => {
     const work = {
       id: 'W-1',

@@ -42,7 +42,8 @@ interface QuickCreate {
  * what the classic module kept in globals.
  */
 export function createNewFileState() {
-  const kind = ref<SourceKind>('pdf')
+  /** Null until a source is given. */
+  const kind = ref<SourceKind | null>(null)
   /** Catalogues loaded when the dialog opens. */
   const folders = shallowRef<FolderRow[]>([])
   const persons = shallowRef<PersonRow[]>([])
@@ -148,7 +149,7 @@ export function createNewFileState() {
   /** A new opening: nothing from the last one survives. */
   function reset(): void {
     clearFromPdf()
-    kind.value = 'pdf'
+    kind.value = null
     pdf.value = null
     roles.value = []
     tags.value = []
