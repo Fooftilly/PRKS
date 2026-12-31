@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string) => {
     const [path = ''] = String(url).split('?')
     if (down && path.includes(down)) throw new TypeError('offline')
-    if (path.endsWith('/picture')) return json({ width: 100, height: 200, tile: 512, levels: 1, frames: 1, has_place: false })
+    if (path.endsWith('/picture')) return json({ width: 100, height: 200, tile: 512, levels: 1, frames: 1, place: 'none', has_copy: false })
     return json(works[path.split('/').at(-1)!] ?? { transcriptions: [] })
   })
 })
