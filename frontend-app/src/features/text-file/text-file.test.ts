@@ -6,7 +6,7 @@ import sanitizeSource from '../../../../frontend/js/markdown-sanitize.js?raw'
 import { asKnown, fileKind } from '../add-source/file-kind'
 import { refusal } from '../add-source/refusal'
 import { openSection, readSection, sectionText } from '../book/section'
-import { lineAt } from '../book/place'
+import { lineAt, pageNumberOf, placeOfPageNumber, startsOf } from '../book/place'
 import { renderNoteMarkdown } from '../../note-markdown/render'
 import { copyIntoNote, fitsNote } from './copy-into-note'
 import { decodeText } from './decode'
@@ -174,6 +174,18 @@ describe('Markdown', () => {
     expect([...part.querySelectorAll('a[href^="http"]')].map((link) => link.getAttribute('href'))).toEqual(['https://example.org'])
     expect(text).toMatch(/The keeper\s*wrote it\.\s+Twice\./)
     expect(text).toContain('[none][q]')
+  })
+})
+
+describe('a place in a part', () => {
+  it('is kept in a footnote that the part takes from another one, and in one that this footnote cites', async () => {
+    const book = await openText(blob(`one[^a] two[^a] three[^b]\n\n${'word '.repeat(70_000)}\n\n# B\n\n[^a]: ${'note '.repeat(5000)}[^c]\n\n[^b]: short\n\n[^c]: ${'last '.repeat(2000)}\n\n[^d]: ${'other '.repeat(9000)}\n`), 'md')
+    const { text } = await openSection(book, 0)
+    const starts = startsOf(book)
+    const place = { section: 0, at: text.lastIndexOf('last') }
+    expect(place.at).toBeGreaterThan(380_000)
+    expect(placeOfPageNumber(starts, pageNumberOf(starts, place))).toEqual(place)
+    expect(starts[1]).toBeLessThan(text.length + 1000)
   })
 })
 
