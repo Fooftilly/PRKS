@@ -368,6 +368,11 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "POST /api/works/{work_id}/pdf": Case(path={"work_id": "@paper"}, body=pdf_bytes("Xlib replacement")),
     "POST /api/works/{work_id}/pdf/repair": Case(path={"work_id": "@pdfwork"},
                                                   body={"file_path": "@pdfwork.file_path"}),
+    "PUT /api/works/{work_id}/files/{asset_id}": Case(
+        path={"work_id": "@more.work", "asset_id": "@more"}, body={"name": "Other.mp3"}),
+    "DELETE /api/works/{work_id}/files/{asset_id}": Case(
+        path={"work_id": "@more.work", "asset_id": "@more"}, query={"changed": "@more.changed"}),
+    "PUT /api/works/{work_id}/main-file": Case(path={"work_id": "@more.work"}, body={"asset_id": "@more", "instead_of": None}),
     "GET /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "PUT /api/assets/{asset_id}/reading-place": Case(
@@ -384,6 +389,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         body={"name": "talk.vtt", "cues": [{"at_ms": 9, "text": "Other"}], "revision": 1}),
     "DELETE /api/assets/{asset_id}/transcripts/{transcript_id}": Case(
         path={"asset_id": "@recording.asset", "transcript_id": "@recording.transcript"}, query={"revision": "1"}),
+    "PUT /api/assets/{asset_id}/cover": Case(path={"asset_id": "@film"}, body={"picture_id": "@film.picture"}),
     "GET /api/assets/{asset_id}/picture": Case(path={"asset_id": "@picture"}),
     "GET /api/assets/{asset_id}/picture/small": Case(path={"asset_id": "@picture"}),
     "GET /api/assets/{asset_id}/picture/copy": Case(path={"asset_id": "@picture"}),
@@ -643,6 +649,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "GET /api/assets/{asset_id}/picture/small": {"query.turn": "degrees"},
     "GET /api/assets/{asset_id}/picture/{level}/{column}/{row}": {
         "path.level": "a number of a tile", "path.column": "a number of a tile", "path.row": "a number of a tile"},
+    "DELETE /api/works/{work_id}/files/{asset_id}": {"query.changed": "a time compared with that of the Work's files"},
     "GET /api/player-sites/{site_id}/frame": {"query.video": "the site's own name of a video", "query.autoplay": "a flag"},
     "GET /api/player-sites/test-frame": {"query.player": "an address on another site"},
     "PATCH /api/settings": {
@@ -780,10 +787,18 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/arguments/{argument_id}": {"path.argument_id": (404, "Argument not found.")},
     "GET /api/arguments/{argument_id}/sync-state": {"path.argument_id": (404, "Argument not found")},
     "GET /api/arguments/{argument_id}/usage": {"path.argument_id": (404, "Argument not found.")},
+    "PUT /api/works/{work_id}/files/{asset_id}": {
+        "path.work_id": (404, "The Work has no such file."), "path.asset_id": (404, "The Work has no such file.")},
+    "DELETE /api/works/{work_id}/files/{asset_id}": {
+        "path.work_id": (404, "The Work has no such file."), "path.asset_id": (200, None)},
+    "PUT /api/works/{work_id}/main-file": {
+        "path.work_id": (404, "The Work has no such file."), "body.asset_id": (404, "The Work has no such file.")},
     "GET /api/assets/{asset_id}/content": {"path.asset_id": (404, "File not found")},
     "GET /api/assets/{asset_id}/pages": {"path.asset_id": (404, "not_found")},
     "PUT /api/assets/{asset_id}/reading-place": {
         "path.asset_id": (404, "File not found"), "body.user_id": (409, "Another account read this page.")},
+    "PUT /api/assets/{asset_id}/cover": {
+        "path.asset_id": (404, "Recording not found"), "body.picture_id": (400, "The Library has no such picture.")},
     "PUT /api/assets/{asset_id}/recording": {"path.asset_id": (404, "Recording not found")},
     "PUT /api/assets/{asset_id}/marks/{mark_id}": {
         "path.asset_id": (404, "Recording not found"), "path.mark_id": (409, "MARK_CHANGED")},
@@ -1059,9 +1074,10 @@ _ACCOUNTS_SQL = (
     "   FROM prks.sessions s WHERE s.user_id = u.id AND s.library_id = %(library)s)) AS v"
     " FROM prks.users u JOIN prks.library_memberships m ON m.user_id = u.id AND m.library_id = %(library)s) a"
 )
+_FILM = b"\0\0\0\x20ftypisom" + b"\0" * 60
 _SOUND = b"ID3\x04" + b"\0" * 60
 _SHADES = count(1)
-_WORLD_KINDS = ("picture", "recording", "sound", "playersite", "video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "note", "member")
+_WORLD_KINDS = ("more", "film", "picture", "recording", "sound", "playersite", "video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "note", "member")
 
 
 # Kinds one POST makes: the route and the body for a name.
@@ -1271,6 +1287,25 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
                     {"shape": "point", "points": [at, at], "color": "#ffcd45", "name": made["name"], "comment": "", "revision": None})
         self.ok(side, "PUT", f"/api/assets/{made['id']}/regions/{made['twin']}/links/person/{made['person']}", {})
         self.ok(side, "PUT", f"/api/assets/{made['id']}/transcription", {"text": made["name"], "revision": 0})
+
+    def _make_more(self, side: str, made: dict[str, Any]) -> None:
+        """The only file of a Work, beside its entry."""
+        made["work"] = self.ok(side, "POST", "/api/works", {"title": made["name"]})["id"]
+        with self.on(side) as one:
+            self.call("POST", "/api/processing-items", body=_SOUND + made["name"].encode(), content_type="audio/mpeg",
+                      cookies=one.cookies, epoch=self.library_epoch(one.library), headers=[
+                          ("Idempotency-Key", uuid.uuid4().hex), ("PRKS-Filename", "talk.mp3"), ("PRKS-Work-Id", made["work"])])
+        shown = self.ok(side, "GET", f"/api/works/{made['work']}")["more_files"]
+        made["id"], made["changed"] = shown["files"][0]["asset_id"], str(shown["changed"])
+
+    def _make_film(self, side: str, made: dict[str, Any]) -> None:
+        """The video file of a new Work, and a saved picture."""
+        made["picture"] = uuid.uuid4().hex
+        with self.on(side) as one:
+            work = self.create_pdf_work(made["name"], "", "film.mp4", data=_FILM + made["name"].encode(), content_type="video/mp4")["id"]
+            self.call("PUT", f"/api/note-images/{made['picture']}", body=portrait_png(), content_type="image/png",
+                      cookies=one.cookies, epoch=self.library_epoch(one.library))
+        made["id"] = self.ok(side, "GET", f"/api/works/{work}")["primary_asset_id"]
 
     def _make_recording(self, side: str, made: dict[str, Any]) -> None:
         """The mark of a new Work's sound file, which also has a transcript."""
