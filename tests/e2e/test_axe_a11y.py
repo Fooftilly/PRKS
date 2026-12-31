@@ -62,6 +62,8 @@ class AccessibilityTests(unittest.TestCase):
 
         # Focus starts inside the dialog, so Escape has to give it back.
         page.locator("#prks-settings-tab-general").focus()
+        self.assertTrue(page.evaluate(
+            "() => document.activeElement.matches('#settings-modal:not(.hidden) #prks-settings-tab-general')"))
         page.keyboard.press("Escape")
         page.locator("#settings-modal").wait_for(state="hidden")
         page.wait_for_function("() => document.activeElement?.classList.contains('settings-btn')")
