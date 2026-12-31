@@ -1,6 +1,6 @@
 # PRKS — Personal Research Knowledge System
 
-PRKS is a self-hosted, local-first research library for organizing PDFs, Markdown research notes, online video references, bibliographic metadata, people, tags, reading progress, PDF annotations, playlists, and structured research relationships.
+PRKS is a self-hosted, local-first research library for organizing PDFs, Markdown notes, online video references, bibliographic metadata, people, tags, reading progress, PDF annotations, playlists, and structured research relationships.
 
 **License:** [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). See [Licensing](#licensing) for third-party notices and source-availability details.
 
@@ -16,7 +16,7 @@ It runs as a Python web application with its Library in PostgreSQL 18 and its PD
 
 - Organize research with Works, Folders, Tags, People/Roles, Playlists, progress, and Saved Views.
 - Read and annotate managed PDFs inside PRKS.
-- Keep Research Notes alongside source material and connect them to Concepts, Positions, Arguments/Stances, and the Research Graph.
+- Keep file notes alongside source material and connect them to Concepts, Positions, Arguments/Stances, and the Research Graph.
 - Work across in-app tabs and split panes without opening a collection of browser tabs.
 - Use progressively local-first/offline-capable workflows with durable browser-side operations for supported domains.
 - Back up and restore the canonical PRKS library through the application.

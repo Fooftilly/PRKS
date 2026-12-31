@@ -48,6 +48,12 @@
       "strict": true,
       "volatility": "i"
     },
+    "prks.marked_rects(text,jsonb)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.marked_rects(type text, geometry jsonb)\n RETURNS jsonb\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE\nBEGIN ATOMIC\n SELECT\n         CASE\n             WHEN ((jsonb_typeof((geometry -> 'segmentRects'::text)) = 'array'::text) AND ((geometry -> 'segmentRects'::text) <> '[]'::jsonb)) THEN (geometry -> 'segmentRects'::text)\n             WHEN ((lower(type) = ANY (ARRAY['9'::text, '10'::text, '11'::text, '12'::text, 'highlight'::text, 'underline'::text, 'squiggly'::text, 'strike'::text, 'strikeout'::text])) AND (jsonb_typeof((geometry -> 'rect'::text)) = 'object'::text)) THEN jsonb_build_array((geometry -> 'rect'::text))\n             ELSE NULL::jsonb\n         END AS \"case\";\nEND\n",
+      "parallel": "s",
+      "strict": false,
+      "volatility": "i"
+    },
     "prks.phrase_patterns(text)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.phrase_patterns(phrase text)\n RETURNS text[]\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT array_agg(DISTINCT (((('%'::text ||\n         CASE\n             WHEN (spelled.words ~ '^[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]'::text) THEN ''::text\n             ELSE ' '::text\n         END) || spelled.words) ||\n         CASE\n             WHEN (spelled.words ~ '[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]$'::text) THEN ''::text\n             ELSE ' '::text\n         END) || '%'::text)) AS array_agg\n    FROM ( SELECT btrim(prks.search_phrase(regexp_replace(phrase_patterns.phrase, '([[:alpha:]])[-‐]([[:alpha:]])'::text, '\\1\\2'::text, 'g'::text))) AS words\n         UNION ALL\n          SELECT ((array_to_string(one.w[:n.n], ' '::text) ||\n                 CASE\n                     WHEN (n.n < cardinality(one.w)) THEN '-'::text\n                     ELSE ''::text\n                 END) || array_to_string(one.w[(n.n + 1):], ' '::text))\n            FROM (( SELECT string_to_array(btrim(prks.search_phrase(phrase_patterns.phrase)), ' '::text) AS w) one\n              CROSS JOIN LATERAL generate_series(1, cardinality(one.w)) n(n))) spelled\n   WHERE (spelled.words <> ''::text);\nEND\n",
       "parallel": "s",
@@ -164,6 +170,7 @@
     "140_annotations.sql",
     "145_page_labels.sql",
     "147_reading_places.sql",
+    "148_pins.sql",
     "150_objects.sql",
     "160_processing.sql",
     "170_backup.sql",
@@ -173,6 +180,7 @@
     "196_recent_activity.sql",
     "200_derived_search.sql",
     "210_notes.sql",
+    "220_note_templates.sql",
     "800_library_isolation.sql",
     "850_runtime_privileges.sql"
   ],
@@ -782,6 +790,23 @@
           "type": "jsonb"
         },
         {
+          "default": "''::text",
+          "name": "marked_text",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "marked_sha256",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "default": "false",
+          "name": "marked_failed",
+          "not_null": true,
+          "type": "boolean"
+        },
+        {
           "default": "now()",
           "name": "created_at",
           "not_null": true,
@@ -797,6 +822,7 @@
       "constraints": {
         "annotations_asset_fkey": "FOREIGN KEY (library_id, asset_id, work_id) REFERENCES prks.assets(library_id, id, work_id) ON UPDATE CASCADE",
         "annotations_asset_id_not_null": "NOT NULL asset_id",
+        "annotations_check": "CHECK (NOT marked_failed OR marked_text = ''::text AND marked_sha256 IS NOT NULL)",
         "annotations_color_not_null": "NOT NULL color",
         "annotations_content_not_null": "NOT NULL content",
         "annotations_created_at_not_null": "NOT NULL created_at",
@@ -806,6 +832,10 @@
         "annotations_id_not_null": "NOT NULL id",
         "annotations_library_id_asset_id_id_key": "UNIQUE (library_id, asset_id, id)",
         "annotations_library_id_not_null": "NOT NULL library_id",
+        "annotations_marked_failed_not_null": "NOT NULL marked_failed",
+        "annotations_marked_sha256_check": "CHECK (marked_sha256 ~ '^[0-9a-f]{64}$'::text)",
+        "annotations_marked_text_check": "CHECK (char_length(marked_text) <= 10000)",
+        "annotations_marked_text_not_null": "NOT NULL marked_text",
         "annotations_page_index_check": "CHECK (page_index >= 0)",
         "annotations_pkey": "PRIMARY KEY (asset_id, id)",
         "annotations_type_not_null": "NOT NULL type",
@@ -868,12 +898,17 @@
           "name": "created_at",
           "not_null": true,
           "type": "timestamp with time zone"
+        },
+        {
+          "name": "passage_id",
+          "not_null": false,
+          "type": "text"
         }
       ],
       "constraints": {
         "argument_sources_argument_fkey": "FOREIGN KEY (library_id, argument_id) REFERENCES prks.arguments(library_id, id) ON DELETE CASCADE",
         "argument_sources_argument_id_not_null": "NOT NULL argument_id",
-        "argument_sources_citation_key": "UNIQUE NULLS NOT DISTINCT (argument_id, work_id, manifestation_id, pages)",
+        "argument_sources_citation_key": "UNIQUE NULLS NOT DISTINCT (argument_id, work_id, manifestation_id, pages, passage_id)",
         "argument_sources_created_at_not_null": "NOT NULL created_at",
         "argument_sources_library_id_not_null": "NOT NULL library_id",
         "argument_sources_manifestation_fkey": "FOREIGN KEY (library_id, manifestation_id, work_id) REFERENCES prks.manifestations(library_id, id, work_id) ON UPDATE CASCADE",
@@ -881,14 +916,16 @@
         "argument_sources_order_index_not_null": "NOT NULL order_index",
         "argument_sources_pages_check": "CHECK (char_length(pages) <= 100 AND pages = btrim(pages) AND pages !~ '[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]'::text)",
         "argument_sources_pages_not_null": "NOT NULL pages",
+        "argument_sources_passage_fkey": "FOREIGN KEY (library_id, passage_id) REFERENCES prks.passages(library_id, id)",
         "argument_sources_pkey": "PRIMARY KEY (argument_id, order_index)",
         "argument_sources_work_fkey": "FOREIGN KEY (library_id, work_id) REFERENCES prks.works(library_id, id)",
         "argument_sources_work_id_not_null": "NOT NULL work_id"
       },
       "force_row_security": true,
       "indexes": {
-        "argument_sources_citation_key": "CREATE UNIQUE INDEX argument_sources_citation_key ON prks.argument_sources USING btree (argument_id, work_id, manifestation_id, pages) NULLS NOT DISTINCT",
+        "argument_sources_citation_key": "CREATE UNIQUE INDEX argument_sources_citation_key ON prks.argument_sources USING btree (argument_id, work_id, manifestation_id, pages, passage_id) NULLS NOT DISTINCT",
         "argument_sources_manifestation": "CREATE INDEX argument_sources_manifestation ON prks.argument_sources USING btree (library_id, manifestation_id) WHERE (manifestation_id IS NOT NULL)",
+        "argument_sources_passage": "CREATE UNIQUE INDEX argument_sources_passage ON prks.argument_sources USING btree (library_id, passage_id, argument_id) WHERE (passage_id IS NOT NULL)",
         "argument_sources_pkey": "CREATE UNIQUE INDEX argument_sources_pkey ON prks.argument_sources USING btree (argument_id, order_index)",
         "argument_sources_work": "CREATE INDEX argument_sources_work ON prks.argument_sources USING btree (library_id, work_id)"
       },
@@ -3043,6 +3080,85 @@
       },
       "row_security": true
     },
+    "prks.note_templates": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "body",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "0",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "note_templates_body_check": "CHECK (octet_length(body) >= 1 AND octet_length(body) <= 65536)",
+        "note_templates_body_not_null": "NOT NULL body",
+        "note_templates_created_at_not_null": "NOT NULL created_at",
+        "note_templates_id_check": "CHECK (id ~ '^NT-[0-9A-F]{32}$'::text)",
+        "note_templates_id_not_null": "NOT NULL id",
+        "note_templates_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "note_templates_library_id_not_null": "NOT NULL library_id",
+        "note_templates_name_check": "CHECK (name <> ''::text AND name = btrim(name) AND char_length(name) <= 80 AND name !~ '[\\x01-\\x1f\\x7f]'::text)",
+        "note_templates_name_not_null": "NOT NULL name",
+        "note_templates_pkey": "PRIMARY KEY (id)",
+        "note_templates_revision_check": "CHECK (revision >= 0)",
+        "note_templates_revision_not_null": "NOT NULL revision",
+        "note_templates_updated_at_not_null": "NOT NULL updated_at",
+        "note_templates_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
+        "note_templates_user_id_not_null": "NOT NULL user_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "note_templates_pkey": "CREATE UNIQUE INDEX note_templates_pkey ON prks.note_templates USING btree (id)",
+        "note_templates_user": "CREATE INDEX note_templates_user ON prks.note_templates USING btree (library_id, user_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
     "prks.notes": {
       "columns": [
         {
@@ -3849,6 +3965,71 @@
         "persons_library_last_name": "CREATE INDEX persons_library_last_name ON prks.persons USING btree (library_id, last_name, id)",
         "persons_pkey": "CREATE UNIQUE INDEX persons_pkey ON prks.persons USING btree (id)",
         "persons_portrait_locator": "CREATE INDEX persons_portrait_locator ON prks.persons USING btree (portrait_locator) WHERE (portrait_locator IS NOT NULL)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.pin_lists": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "'[]'::jsonb",
+          "name": "pins",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "default": "'[]'::jsonb",
+          "name": "applied",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "default": "'[]'::jsonb",
+          "name": "refused",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "name": "changed_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "pin_lists_applied_check": "CHECK (jsonb_typeof(applied) = 'array'::text)",
+        "pin_lists_applied_not_null": "NOT NULL applied",
+        "pin_lists_changed_at_not_null": "NOT NULL changed_at",
+        "pin_lists_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "pin_lists_library_id_not_null": "NOT NULL library_id",
+        "pin_lists_pins_check": "CHECK (jsonb_typeof(pins) = 'array'::text)",
+        "pin_lists_pins_not_null": "NOT NULL pins",
+        "pin_lists_pkey": "PRIMARY KEY (library_id, user_id)",
+        "pin_lists_refused_check": "CHECK (jsonb_typeof(refused) = 'array'::text)",
+        "pin_lists_refused_not_null": "NOT NULL refused",
+        "pin_lists_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
+        "pin_lists_user_id_not_null": "NOT NULL user_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "pin_lists_pkey": "CREATE UNIQUE INDEX pin_lists_pkey ON prks.pin_lists USING btree (library_id, user_id)"
       },
       "policies": {
         "library_isolation": [

@@ -118,10 +118,10 @@ def research_note_refusal(text_content) -> ResearchError:
     backends refuse a note with the same message.
     """
     if not isinstance(text_content, str):
-        return ResearchError("invalid_text", "Research notes must be a string.")
+        return ResearchError("invalid_text", "Notes must be a string.")
     if CONTROL_RE.search(text_content):
-        return ResearchError("invalid_text", "Research notes contain invalid characters.")
-    return ResearchError("invalid_text", "Research notes are too long.")
+        return ResearchError("invalid_text", "Notes contain invalid characters.")
+    return ResearchError("invalid_text", "Notes are too long.")
 
 
 def note_snippet(text: str, start: int, end: int) -> tuple[str, int]:

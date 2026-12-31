@@ -2,10 +2,13 @@ import { inject, onBeforeUnmount, type InjectionKey } from 'vue'
 import { pageLeaveGuard } from '../lifecycle/page-leave-guard'
 import type { LeaveAssessResult, LeaveProbe } from '../lifecycle/tab-leave'
 
-interface EditOwner {
+export type EditingFlag =
+  | 'argumentEditing' | 'conceptEditing' | 'positionEditing' | 'personGroupEditing' | 'folderEditing'
+
+export interface EditOwner {
   tabId?: string
   destroyed?: boolean
-  ui?: { argumentEditing?: boolean; personGroupEditing?: boolean; folderEditing?: boolean }
+  ui?: Partial<Record<EditingFlag, boolean>>
 }
 
 export const detailEditOwnerKey: InjectionKey<EditOwner> = Symbol('detail-edit-owner')
@@ -32,7 +35,7 @@ async function discardConfirmed(owner: object, editor: Editor): Promise<boolean>
 /** Only the mounted editor in the departing pane may prompt. Read its live
  * fields again when leaving, including changes made by the group picker. */
 export function useDetailEditLeave(
-  field: 'argumentEditing' | 'personGroupEditing' | 'folderEditing',
+  field: EditingFlag,
   changed: () => boolean,
   message: () => string,
 ): DetailEditLeave {

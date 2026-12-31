@@ -173,6 +173,7 @@ FEATURES = {
             "tests.e2e.test_app.DesignSystemGalleryTests",
             "tests.e2e.test_page_states",
             "tests.e2e.test_command_palette_start",
+            "tests.e2e.test_pinned_places",
         ),
     },
     "tabs": {
@@ -266,11 +267,12 @@ FEATURES = {
         ),
     },
     "notes": {
-        "description": "Research Notes / Reminders offline (Work note aggregates)",
+        "description": "Research Notes / Reminders offline (Work note aggregates), and Notes that belong to no file",
         "selectors": (
             "tests.e2e.test_work_notes_offline",
             "tests.e2e.test_note_markdown",
             "tests.e2e.test_folder_reminders",
+            "tests.e2e.test_free_notes",
         ),
     },
     "pdf-annotations": {
@@ -299,6 +301,7 @@ FEATURES = {
             "tests.e2e.test_pdf_reading_aids",
             "tests.e2e.test_comment_margin",
             "tests.e2e.test_highlight_meanings",
+            "tests.e2e.test_highlights_panel",
             "tests.e2e.test_pdf_page_labels",
             "tests.e2e.test_app.PdfTouchSelectionTests",
             "tests.e2e.test_app.PdfAnnotationUndoTests",
@@ -645,6 +648,11 @@ AFFECTED_RULES = (
             "frontend-app/src/lifecycle/note-save*.ts",
             "frontend-app/scripts/build-note-save.mjs",
             "backend/domain/works/note_rules.py",
+            "frontend/js/note-state.js",
+            "frontend-app/src/features/notes/**",
+            "backend/api/notes.py",
+            "backend/domain/notes/**",
+            "backend/sync/handlers/note.py",
         ),
         "features": ("notes",),
     },

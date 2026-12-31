@@ -13,10 +13,12 @@ import type {
   ArgumentMentionRef,
   ArgumentResponseRef,
   ArgumentSourceAuthor,
+  ArgumentSourcePassage,
   ArgumentSourceRef,
   ArgumentTargetRef,
   ArgumentVerdict,
 } from './types'
+import { noteName } from '../notes/view'
 import { normalizeArgumentKindFilter } from './match'
 
 /**
@@ -142,6 +144,29 @@ function asTargets(value: unknown): ArgumentTargetRef[] {
     .filter((entry): entry is ArgumentTargetRef => entry != null)
 }
 
+function asPassage(value: unknown, workId: string, workTitle: string): ArgumentSourcePassage | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  const index = (page: unknown) => (Number.isSafeInteger(page) ? (page as number) : 0)
+  const quote = asString(row.quote)
+  if (!quote) return null
+  return {
+    title: asString(row.title),
+    quote,
+    work_id: workId,
+    work_title: workTitle,
+    asset_id: asString(row.asset_id),
+    asset_state: row.asset_state === 'trashed' ? 'trashed' : 'active',
+    asset_primary: row.asset_primary === true,
+    source_sha256: asString(row.source_sha256) || null,
+    source_state: row.source_state === 'replaced' ? 'replaced' : 'current',
+    page_index_start: index(row.page_index_start),
+    page_index_end: index(row.page_index_end),
+    page_label_start: asString(row.page_label_start),
+    page_label_end: asString(row.page_label_end),
+  }
+}
+
 function asSources(value: unknown): ArgumentSourceRef[] {
   if (!Array.isArray(value)) return []
   const out: ArgumentSourceRef[] = []
@@ -150,10 +175,13 @@ function asSources(value: unknown): ArgumentSourceRef[] {
     const row = entry as Record<string, unknown>
     const workId = asString(row.work_id).trim()
     if (!workId) continue
+    const workTitle = asString(row.work_title).trim() || workId
     out.push({
       work_id: workId,
-      work_title: asString(row.work_title).trim() || workId,
+      work_title: workTitle,
       pages: asString(row.pages),
+      passage_id: asString(row.passage_id),
+      passage: asPassage(row.passage, workId, workTitle),
       authors: asAuthors(row.authors),
     })
   }
@@ -179,15 +207,18 @@ function asResponses(value: unknown): ArgumentResponseRef[] {
     .filter((entry): entry is ArgumentResponseRef => entry != null)
 }
 
-function asMentions(value: unknown): ArgumentMentionRef[] {
+/** Files by `work_id`, or free Notes by `note_id`. */
+function asMentions(value: unknown, page: 'works' | 'notes'): ArgumentMentionRef[] {
   if (!Array.isArray(value)) return []
   return value
     .map((entry) => {
       if (!entry || typeof entry !== 'object') return null
-      const row = entry as { work_id?: unknown; title?: unknown }
-      const workId = asString(row.work_id).trim()
-      if (!workId) return null
-      return { work_id: workId, title: asString(row.title).trim() || workId }
+      const row = entry as { work_id?: unknown; note_id?: unknown; title?: unknown; excerpt?: unknown }
+      const id = asString(page === 'notes' ? row.note_id : row.work_id).trim()
+      if (!id) return null
+      const title = page === 'notes'
+        ? noteName({ title: asString(row.title), excerpt: asString(row.excerpt) }) : asString(row.title).trim() || id
+      return { id, href: `#/${page}/${encodeURIComponent(id)}`, title }
     })
     .filter((entry): entry is ArgumentMentionRef => entry != null)
 }
@@ -223,7 +254,7 @@ export function acceptArgumentDetail(value: unknown): ArgumentDetail | null {
     targets: asTargets(row.targets),
     sources: asSources(row.sources),
     responses: asResponses(row.responses),
-    mentions: asMentions(row.mentions),
+    mentions: [...asMentions(row.mentions, 'works'), ...asMentions(row.notes, 'notes')],
     verdicts: asVerdicts(row.verdicts),
   }
 }
@@ -266,6 +297,8 @@ export function draftFromArgument(
       work_id: source.work_id,
       work_title: source.work_title,
       pages: source.pages,
+      passage_id: source.passage_id,
+      quote: source.passage ? source.passage.quote || source.passage.title : '',
     })),
   }
 }
@@ -287,6 +320,8 @@ export function argumentEditorDraftFromForm(form: ArgumentEditorForm): ArgumentE
       work_id: row.work_id,
       work_title: row.work_title,
       pages: row.pages,
+      passage_id: row.passage_id,
+      quote: row.quote,
     })),
   }
 }

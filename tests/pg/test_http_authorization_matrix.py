@@ -100,6 +100,7 @@ ROWS: tuple[Row, ...] = (
         {"base_revision": 0, "base_document_version": "{document}", "ranges": []},
         allowed=(409,)),
     Row("passages", READ, "GET", "/api/works/{work}/passages"),
+    Row("highlights", READ, "GET", "/api/highlights"),
     Row("passages", READ, "GET", "/api/works/{work}/passage-ids"),
     Row("passages", READ, "GET", "/api/assets/{asset}/pages"),
     # A row of the caller alone: every member may write it.
@@ -108,9 +109,14 @@ ROWS: tuple[Row, ...] = (
     Row("activity", READ, "GET", "/api/activity"),
     Row("activity", READ, "PUT", "/api/activity",
         {"user_id": "{caller}", "opened": [{"type": "work", "id": "{work}", "age_ms": 0}]}, verify="opened_kept"),
+    Row("pins", READ, "GET", "/api/pins"),
+    Row("pins", READ, "PUT", "/api/pins",
+        {"user_id": "{caller}", "changes": [{"key": "k", "type": "work", "id": "{work}", "pinned": True}]}, verify="pin_kept"),
     Row("works", READ, "GET", "/api/works/{work}/note-mentions"),
     Row("persons", READ, "GET", "/api/persons/{person}/note-mentions"),
     Row("notes", READ, "GET", "/api/notes"),
+    Row("note_templates", READ, "GET", "/api/note-templates"),
+    Row("note_templates", EDIT, "POST", "/api/note-templates", {"name": "Matrix template {unique}", "body": "## Claim"}),
     Row("passages", EDIT, "POST", "/api/passages",
         {"asset_id": "{asset}", "base_document_version": "{document}", "page_index_start": 0, "page_index_end": 0, "quote": "Matrix quote {unique}",
          "geometry": [{"page_index": 0, "rects": [[10, 10, 90, 20]]}], "capture_method": "pdf_text"}),
@@ -173,8 +179,10 @@ ROWS: tuple[Row, ...] = (
 # admission answers, ``common`` holds shared helpers, and
 # ``health`` serves the unauthenticated probes (tests/test_health_probes.py).
 _NOT_FAMILIES = frozenset({"__init__", "setup", "session", "common", "health", "identity", "csp_reports"})
-# Families with no mutating route. A reading place and the own activity are writes that every member has the right to.
-_READ_ONLY = frozenset({"activity", "reading_places", "search", "deployment", "pdfs", "thumbnails", "research_graph", "notes"})
+# Families with no mutating route. A reading place, the own activity and the own pins are writes that every member
+# has the right to.
+_READ_ONLY = frozenset({"activity", "pins", "highlights", "reading_places", "search", "deployment", "pdfs", "thumbnails",
+                        "research_graph", "notes"})
 
 
 class AuthorizationMatrixTests(HttpAuthTestCase):
@@ -289,6 +297,9 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
 
     def verify_place_kept(self, body: dict[str, Any], res: Response) -> None:
         self.assertEqual(res.body["page"], body["page"])
+
+    def verify_pin_kept(self, body: dict[str, Any], res: Response) -> None:
+        self.assertEqual([row["id"] for row in res.body["pins"]], [body["changes"][0]["id"]])
 
     def verify_opened_kept(self, body: dict[str, Any], res: Response) -> None:
         self.assertEqual([row["id"] for row in res.body["records"]], [body["opened"][0]["id"]])

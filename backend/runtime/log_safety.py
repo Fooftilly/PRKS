@@ -114,13 +114,16 @@ _STATIC_API_PATHS = frozenset(
         "/api/concepts",
         "/api/positions",
         "/api/notes",
+        "/api/note-templates",
         "/api/projects",
         "/api/projects/references",
         "/api/passages",
+        "/api/highlights",
         "/api/openapi.json",
         "/api/research-graph",
         "/api/remote-images",
         "/api/activity",
+        "/api/pins",
     }
 )
 
@@ -139,6 +142,7 @@ _RESOURCE_SLOT = {
     "concepts": ":id",
     "positions": ":id",
     "notes": ":id",
+    "note-templates": ":id",
     "arguments": ":id",
     "projects": ":id",
     "passages": ":id",

@@ -8,7 +8,7 @@ const rootDir = path.resolve(__dirname, '../..');
 const outlinePath = path.join(rootDir, 'tools/pdf-viewer/src/outline.ts');
 
 const runner = `
-import { buildOutline, outlineKey, visibleOutline } from ${JSON.stringify(outlinePath)};
+import { buildOutline, outlineChapters, outlineKey, readOutline, visibleOutline } from ${JSON.stringify(outlinePath)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 
@@ -86,6 +86,19 @@ check('space activates', key([], '1', ' '), { focus: '1', expanded: [], activate
 check('unknown focus starts at first row', key([], 'gone', 'ArrowDown'), { focus: '1', expanded: [], activate: false });
 check('other keys stay with the page', key([], '0', 'PageDown'), null);
 check('empty tree owns no keys', outlineKey([], new Set(), '', 'ArrowDown'), null);
+
+const source = (list) => ({
+    ensureLoaded: async () => {},
+    getChildren: (ref) => (ref ? ref.children || [] : list).map((item) => ({ ...item, ref: item })),
+});
+const chapters = async (list) => outlineChapters(await readOutline(source(list), { getPageIndex: pageIndexOf(5) }));
+check('chapters are the first level', await chapters(bookmarks.slice(0, 2)), [
+    { title: 'Part One', pageIndex: 0 }, { title: 'Part Two', pageIndex: 4 },
+]);
+check('one entry around the outline is no chapter', await chapters([{ title: 'The Book', children: bookmarks.slice(0, 1) }]), [
+    { title: 'Chapter 1.1', pageIndex: 1 }, { title: 'Chapter 1.2', pageIndex: 3 },
+]);
+check('no outline', await chapters([]), []);
 
 console.log(JSON.stringify(rows));
 `;

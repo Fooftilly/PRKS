@@ -4,6 +4,8 @@
  * catalogue or durable-operation store. Arguments and Stances are one family.
  */
 
+import type { PassagePlace } from '../projects/picker'
+
 export type ArgumentKind = 'argument' | 'stance'
 export type ArgumentKindFilter = 'all' | ArgumentKind
 
@@ -19,6 +21,9 @@ export interface ArgumentIndexSource {
   readonly work_title: string
   readonly pages: string
 }
+
+/** The Passage a source quotes. */
+export type ArgumentSourcePassage = PassagePlace
 
 /** One effective Argument/Stance index row from the complete collection. */
 export interface ArgumentIndexItem {
@@ -55,6 +60,9 @@ export interface ArgumentSourceRef {
   readonly work_id: string
   readonly work_title: string
   readonly pages: string
+  readonly passage_id: string
+  /** Null without a Passage, and while this device cannot read it. */
+  readonly passage: ArgumentSourcePassage | null
   readonly authors: readonly ArgumentSourceAuthor[]
 }
 
@@ -67,7 +75,9 @@ export interface ArgumentResponseRef {
 }
 
 export interface ArgumentMentionRef {
-  readonly work_id: string
+  readonly id: string
+  /** The page of the file or the free Note that names the Argument. */
+  readonly href: string
   readonly title: string
 }
 
@@ -99,6 +109,9 @@ export interface ArgumentEditorSource {
   work_id: string
   work_title: string
   pages: string
+  passage_id: string
+  /** The words the row shows for its Passage. */
+  quote: string
 }
 
 /** Local row identity. Stripped before the durable draft is saved. */

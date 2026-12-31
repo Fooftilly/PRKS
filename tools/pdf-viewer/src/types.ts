@@ -3,6 +3,7 @@ export type InteractionMode = 'pointer' | 'pan';
 export type MarkupTool = 'highlight' | 'underline';
 
 import type { CaptureNotice, CaptureStart, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
+import type { OutlineChapter } from './outline';
 import type { PageSpread } from './page-width';
 import type { PageColor, ToolbarLabels } from './toolbar-labels';
 import type { HighlightChoice } from './markup';
@@ -13,6 +14,13 @@ export type { CaptureNotice, PrksPassageMarker, PrksPassageRegion, PrksPassageSe
 export type PageColorChoice = {
     read: () => PageColor;
     write: (color: PageColor) => void;
+    subscribe: (listener: () => void) => () => void;
+};
+
+/** Whether the reader wants the map of the document. `subscribe` tells when it can have changed, also from another reader. */
+export type DocumentMapChoice = {
+    read: () => boolean;
+    write: (shown: boolean) => void;
     subscribe: (listener: () => void) => () => void;
 };
 
@@ -87,8 +95,14 @@ export interface PrksPdfViewerOptions {
     toolbarLabels?: ToolbarLabels;
     /** The Latin letter of a shortcut on any keyboard layout. Without it the viewer has no shortcut for Find. */
     shortcutLetter?: (event: KeyboardEvent) => string;
+    /** The same for a letter pressed alone, or '' while the user turned such shortcuts off. Without it the viewer has none. */
+    singleKeyLetter?: (event: KeyboardEvent) => string;
+    /** How many pixels at the lower edge of the viewer another surface covers. */
+    coveredBelow?: { read: () => number; subscribe: (listener: () => void) => () => void };
     /** Without it the pages are white and the zoom menu offers no color. */
     pageColor?: PageColorChoice;
+    /** Without it there is no map of the document. */
+    documentMap?: DocumentMapChoice;
     /** The colors of the highlighter with their meanings. Without it there is one color, and it means nothing. */
     highlights?: HighlightChoice;
     /** Toolbar control. Does not own the drawer session. */
@@ -175,6 +189,8 @@ export interface PrksPdfViewerHandle {
     goToPage(pageNumber: number, options?: { jump?: boolean; rect?: readonly number[] }): void;
     getCurrentPage(): number;
     getPageCount(): number;
+    /** The chapters that the outline of the PDF names. Empty when the PDF has no outline. */
+    getChapters(): Promise<OutlineChapter[]>;
     setInteractionMode(mode: InteractionMode): void;
     activateMarkupTool(tool: MarkupTool): void;
     clearActiveTool(): void;

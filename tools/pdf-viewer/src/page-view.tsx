@@ -7,6 +7,7 @@ import { markerBoxes } from './passage-selection';
 import { usePassageMarkers } from './passage-markers-context';
 import { PassageRegionBox } from './passage-region';
 import { SearchMarks } from './search-marks';
+import { SentenceFrame } from './sentence-mode';
 import { AnnotationAnchor } from './annotation-menu';
 
 /** The layers of one page, in page space. */
@@ -26,6 +27,7 @@ export function PageView({ page }: { page: PageContextValue }) {
             <LinkLayer />
             <SelectionLayer />
             <SearchMarks page={page} />
+            <SentenceFrame page={page} size={size} />
             {marks.map((mark, index) => (
                 <div
                     key={`${mark.id}:${index}`}

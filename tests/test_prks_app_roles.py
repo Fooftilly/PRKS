@@ -189,6 +189,7 @@ class SourceCheckoutTests(unittest.TestCase):
             "backend/media/person_image.py",
             "backend/pdf/pdf_details.py",
             "backend/pdf/pdf_facts.py",
+            "backend/pdf/pdf_marked_text.py",
             "backend/pdf/pdf_page_labels.py",
             "backend/pdf/pdf_repair.py",
             "backend/pdf/pdf_text.py",

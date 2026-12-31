@@ -222,6 +222,43 @@ def _add_imported_highlight(pdf_path: str) -> None:
         doc.close()
 
 
+def seed_marked_library(storage_root: str) -> dict:
+    """The default library with three highlights in Work A and both Works in one Folder."""
+    import json
+
+    import pymupdf
+
+    from backend.domain.annotations import annotation_commands
+    from backend.domain.organization import folder_commands
+    from backend.domain.projects import commands as project_commands
+    from backend.domain.research import argument_commands, concept_commands
+    from tests.request_keys import test_key
+
+    ids = seed_library(storage_root)
+    db = open_library(StorageConfig.for_testing(storage_root))
+    items = []
+    with pymupdf.open(str(MINIMAL_PDF)) as doc:
+        for name, page, words, more in (
+            ("mark-one", 0, "Hello page one", {"custom": {"prksMeaning": "claim"}}),
+            ("mark-two", 1, "page two", {"custom": {"prksMeaning": "evidence"}, "color": "#86efac", "contents": "My *own* thought"}),
+            ("mark-scan", 1, "", {}),
+        ):
+            box = doc[page].search_for(words)[0] if words else pymupdf.Rect(400, 700, 480, 720)
+            rect = {"origin": {"x": box.x0, "y": box.y0}, "size": {"width": box.width, "height": box.height}}
+            items.append({"id": name, "type": 9, "pageIndex": page, "contents": "", "color": "#ffcd45",
+                          "rect": rect, "segmentRects": [rect], **more})
+    annotation_commands.save(db.database, current_context(), ids["work_a"], json.dumps(items))
+    ids["folder"] = folder_commands.create(db.database, current_context(), "Marked files", "", None)
+    for work in (ids["work_a"], ids["work_b"]):
+        folder_commands.file_work(db.database, current_context(), ids["folder"], work)
+    ids["argument"] = argument_commands.create(
+        db.database, current_context(), name="Pages speak", kind="argument", main_text="A first thought.")["id"]
+    ids["concept"] = concept_commands.create(db.database, current_context(), "Page", "Synthetic definition.")["id"]
+    ids["project"] = project_commands.create(
+        db.database, current_context(), {"title": "Synthetic project", "purpose": "Read pages"}, test_key("POST /api/projects"))["id"]
+    return ids
+
+
 def seed_imported_highlight_library(storage_root: str) -> dict:
     """The default library, but Work B's PDF carries a highlight made elsewhere.
 
@@ -298,6 +335,36 @@ def _long_search_pdf(pdf_path: str) -> None:
 def seed_long_search_library(storage_root: str) -> dict:
     """The default library, but Work B's PDF is long and holds one search match on page 2."""
     return seed_library(storage_root, prepare_related_pdf=_long_search_pdf)
+
+
+MAPPED_BOOK_PAGES = 40
+MAPPED_BOOK_CHAPTERS = (("First part", 1), ("Second part", 11), ("Third part", 31))
+
+
+def _mapped_book_pdf(pdf_path: str) -> None:
+    """A book with three chapters under its title, highlights on the pages 21 and 36, and one word on the pages 6 and 26."""
+    import pymupdf
+
+    doc = pymupdf.open()
+    try:
+        for number in range(1, MAPPED_BOOK_PAGES + 1):
+            page = doc.new_page()
+            page.insert_text((72, 396), "Sentence of page %d" % number, fontsize=12)
+            if number in (6, 26):
+                page.insert_text((72, 430), "wombat", fontsize=12)
+            if number in (21, 36):
+                mark = page.add_highlight_annot(page.search_for("Sentence of page", quads=True))
+                mark.set_colors(stroke=(0, 0.5, 0) if number == 21 else (0.5, 0, 0))
+                mark.update()
+        doc.set_toc([[1, "The whole book", 1], *([2, title, number] for title, number in MAPPED_BOOK_CHAPTERS)])
+        doc.save(pdf_path)
+    finally:
+        doc.close()
+
+
+def seed_mapped_book_library(storage_root: str) -> dict:
+    """The default library, but Work B's PDF is a book. Work A's has two pages."""
+    return seed_library(storage_root, prepare_related_pdf=_mapped_book_pdf)
 
 
 # Width, height and /Rotate of each page, and the line of text on it.
