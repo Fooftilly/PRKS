@@ -253,6 +253,25 @@ class HighlightsPanelTests(unittest.TestCase):
         self.assertFalse(page.locator("#panel-highlights").is_visible())
         page.wait_for_function("() => document.activeElement?.id === 'prks-concept-edit-def'")
 
+    def test_the_list_borrows_a_closed_panel_and_gives_it_back(self):
+        page = self.start()
+        kept = "() => ['prks.ui.detailsPanel', 'prks.ui.fileDetailsPanel'].map((key) => localStorage.getItem(key))"
+        page.evaluate("""() => {
+            localStorage.setItem('prks.ui.detailsPanel', 'closed');
+            localStorage.setItem('prks.ui.fileDetailsPanel', 'open');
+        }""")
+        page.evaluate("(id) => { prksNavigate('#/concepts/' + id); }", self.server.ids["concept"])
+        page.locator("#prks-concept-edit-def").click()
+        panel = page.locator("#right-panel")
+        panel.wait_for(state="hidden")
+        for end in (lambda: page.keyboard.press("Escape"), lambda: page.locator("#prks-mobile-details-btn").click()):
+            page.get_by_role("button", name="Insert a highlight").click()
+            self.cards(page).nth(1).wait_for()
+            end()
+            panel.wait_for(state="hidden")
+            self.assertIsNone(page.evaluate("() => prksTopLayer()?.className ?? null"))
+            self.assertEqual(page.evaluate(kept), ["closed", "open"])
+
     def test_a_closed_page_keeps_the_drawer_that_shows_another_pane(self):
         page = self.start()
         page.evaluate("(id) => { prksNavigate('#/concepts/' + id); }", self.server.ids["concept"])

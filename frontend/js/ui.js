@@ -930,7 +930,8 @@ function prksSyncDockedDetails() {
     const app = document.getElementById('app-container');
     if (!app) return;
     let closed = false;
-    if (prksDetailsPanelDocked()) {
+    // The list for a text field needs the panel only until it ends, so the choice stays stored.
+    if (prksDetailsPanelDocked() && !prksHighlightsFieldOwner()) {
         const chosen =
             (prksFileHasFocus() && prksReadWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY)) ||
             prksReadWorkLayoutPref(PRKS_DETAILS_PREF_KEY);
@@ -945,6 +946,10 @@ function prksSyncDockedDetails() {
 
 /** "Open" where the panel opens by itself is not stored, so it can still make room for a note later. */
 function prksChooseDockedDetails(open) {
+    if (!open && prksHighlightsFieldOwner()) {
+        window.prksVueEndHighlightsField?.();
+        if (!prksDetailsPanelOpen()) return;
+    }
     prksWriteWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY, null);
     prksWriteWorkLayoutPref(PRKS_DETAILS_PREF_KEY, null);
     prksSyncDockedDetails();
@@ -1717,7 +1722,7 @@ window.prksShowHighlightsForField = function (tabId) {
         if (drawer) prksToggleRightPanelOverlay(false);
         return;
     }
-    prksToggleRightPanelOverlay(true);
+    if (!prksDetailsPanelDocked()) prksOpenRightPanelOverlay();
     prksPaintRightPanelTab(true);
 };
 
