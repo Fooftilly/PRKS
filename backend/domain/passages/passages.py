@@ -29,7 +29,7 @@ of ``title``. An edit names the revision its form opened on; any other is
 
 from __future__ import annotations
 
-from typing import Any, Callable, LiteralString, Optional
+from typing import Any, Callable, Literal, LiteralString, Optional
 
 from psycopg.types.json import Jsonb
 
@@ -111,7 +111,10 @@ SELECT title, revision FROM prks.passages
 WHERE library_id = %(library_id)s AND id = %(passage_id)s
 """
 _LOCK_SQL: LiteralString = _HELD_SQL + " FOR UPDATE"
+# A key share stays possible: each edit refreshes the search words of all Passages of its Asset.
+_EDIT_SQL: LiteralString = _HELD_SQL + " FOR NO KEY UPDATE"
 _SHARE_SQL: LiteralString = _HELD_SQL + " FOR KEY SHARE"
+_LOCKS: dict[str, LiteralString] = {"share": _SHARE_SQL, "edit": _EDIT_SQL, "delete": _LOCK_SQL}
 _UPDATE_SQL: LiteralString = """
 UPDATE prks.passages SET title = %(title)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(passage_id)s
@@ -258,11 +261,13 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
     return row_or_refuse(scope, passage_id)
 
 
-def held(scope: LibraryScope, passage_id: str, *, write: bool = False) -> Optional[tuple[str, int]]:
+def held(
+    scope: LibraryScope, passage_id: str, *, lock: Literal["share", "edit", "delete"] = "share",
+) -> Optional[tuple[str, int]]:
     """The Passage's title and revision under its row lock; None when this Library holds no such Passage."""
     if not usable(passage_id):
         return None
-    found = scope.execute(_LOCK_SQL if write else _SHARE_SQL, {"passage_id": passage_id}).fetchone()
+    found = scope.execute(_LOCKS[lock], {"passage_id": passage_id}).fetchone()
     return None if found is None else (str(found["title"]), int(found["revision"]))
 
 
@@ -284,7 +289,7 @@ def update(scope: LibraryScope, passage_id: str, base_revision: Any, fields: dic
     if "title" not in fields:
         raise PassageError("nothing_to_update", "Nothing to update.")
     title = rules.title(fields["title"])
-    stored = held(scope, passage_id, write=True)
+    stored = held(scope, passage_id, lock="edit")
     if stored is None:
         raise refuse(NOT_FOUND)
     if base != stored[1]:
@@ -296,6 +301,6 @@ def update(scope: LibraryScope, passage_id: str, base_revision: Any, fields: dic
 
 def delete(scope: LibraryScope, passage_id: str) -> None:
     """Delete the Passage; a Passage that corrects it stays and names nothing."""
-    if held(scope, passage_id, write=True) is None:
+    if held(scope, passage_id, lock="delete") is None:
         raise refuse(NOT_FOUND)
     remove(scope, passage_id)

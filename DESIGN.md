@@ -250,6 +250,7 @@ Do not use opacity hacks to manufacture a fourth hierarchy.
 | `--accent-hover` | Hover of accent |
 | `--accent-strong` / `--accent-strong-hover` | Primary action fill under `--text-inverse`; it MUST keep 4.5:1 text contrast in both themes |
 | `--accent-soft` | Soft accent fill |
+| `--search-mark` | Words that a search found, in a result |
 | `--danger` / `--danger-soft` | Destructive |
 | `--success` / `--success-soft` | Success |
 | `--warning` / `--warning-soft` | Warning |
@@ -825,7 +826,7 @@ Headings in the source stay close to the text: 20px for level 1, 17px for level 
 
 - A box in the preview changes one line of the note, with undo, and the note saves as usual. The focus stays on the box. A Reader and paper see the same boxes, locked. A box is at least 24px on a touch screen. The text of a finished task is struck through and uses `--text-secondary`, so it stays readable.
 - A footnote number and its way back are buttons. Each finds its pair in its own note, so the same note can be open in two panes.
-- Marked words use `--note-mark`. Selection, search results and PDF highlights MUST NOT use it.
+- Marked words use `--note-mark`. Selection, search results and PDF highlights MUST NOT use it. The words that a search found use `--search-mark`.
 - Each paragraph, heading, list, quote and table cell follows the direction of its own letters, so Arabic or Hebrew begins at the right and English in the same note at the left. The editor has one direction for the whole note: the direction of most of its letters. Titles, names and text fields also follow their own letters; the layout of the app does not change. A line that joins facts, such as author and year, MUST use `joinFacts`, so that a number does not change its place.
 - A formula that cannot be read shows its own text and a short message in `--text-danger`. A wide formula scrolls inside its own box. The formula program loads with the first formula.
 

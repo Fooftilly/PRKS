@@ -78,16 +78,18 @@ async function onMore(): Promise<void> {
     <template v-else>
       <ul class="search-highlights__list">
         <li v-for="each in rows" :key="each.key" class="search-highlight" :data-highlight-id="each.row.id">
-          <HighlightChip :color="each.row.color || '#e2e8f0'" :icon="each.icon" />
           <a class="search-highlight__open" data-prks-pdf-place :href="each.href" @click="open(each.row, $event)" @auxclick="open(each.row, $event)">
-            <span v-if="each.kind" class="prks-sr-only">{{ each.kind }}. </span>
-            <span v-if="each.text.length" class="search-highlight__text">
-              <template v-for="(part, at) in each.text" :key="at"><mark v-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
-            </span>
-            <span v-if="each.state" class="search-highlight__state">{{ each.state }}</span>
-            <span class="search-highlight__source" :title="each.source">{{ each.title }} · {{ t('search.highlights.page', { page: each.row.page_label || each.row.page_index + 1 }) }}</span>
-            <span v-if="each.comment.length" class="search-highlight__comment">
-              <template v-for="(part, at) in each.comment" :key="at"><mark v-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
+            <HighlightChip :color="each.row.color || '#e2e8f0'" :icon="each.icon" />
+            <span class="search-highlight__body">
+              <span v-if="each.kind" class="prks-sr-only">{{ each.kind }}. </span>
+              <span v-if="each.text.length" class="search-highlight__text">
+                <template v-for="(part, at) in each.text" :key="at"><mark v-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
+              </span>
+              <span v-if="each.state" class="search-highlight__state">{{ each.state }}</span>
+              <span class="search-highlight__source" :title="each.source">{{ each.title }} · {{ t('search.highlights.page', { page: each.row.page_label || each.row.page_index + 1 }) }}</span>
+              <span v-if="each.comment.length" class="search-highlight__comment">
+                <template v-for="(part, at) in each.comment" :key="at"><mark v-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
+              </span>
             </span>
           </a>
         </li>
@@ -113,21 +115,18 @@ async function onMore(): Promise<void> {
 .search-highlights__tools p { margin: 0; }
 .search-highlights__tools select { width: auto; max-width: 100%; }
 .search-highlights__list { margin: 0; padding: 0; list-style: none; }
-.search-highlight {
+.search-highlight { border-bottom: 1px solid var(--border); }
+.search-highlight:first-child { border-top: 1px solid var(--border); }
+.search-highlight__open {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-md);
   padding: var(--space-md) 0;
-  border-bottom: 1px solid var(--border);
-}
-.search-highlight:first-child { border-top: 1px solid var(--border); }
-.search-highlight__open {
-  display: grid;
-  gap: var(--space-xs);
   color: var(--text-primary);
   text-decoration: none;
   overflow-wrap: anywhere;
 }
+.search-highlight__body { display: grid; gap: var(--space-xs); }
 .search-highlight__text {
   max-width: 75ch;
   font-family: var(--font-family-serif);
@@ -138,5 +137,5 @@ async function onMore(): Promise<void> {
 .search-highlight__state,
 .search-highlight__source { color: var(--text-secondary); font-size: var(--text-sm); }
 .search-highlight__comment { max-width: 75ch; font-size: var(--text-sm); }
-.search-highlight mark { color: inherit; background: var(--note-mark); }
+.search-highlight mark { color: inherit; background: var(--search-mark); }
 </style>

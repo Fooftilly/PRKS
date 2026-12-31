@@ -409,6 +409,27 @@ class SearchHighlightsTests(unittest.TestCase):
         page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').viewer.getCurrentPage() === 2")
         self.collector.assert_clean()
 
+    def test_each_visit_of_a_search_keeps_its_own_tab(self):
+        page = self.start()
+        tab = page.locator("[data-search-tab][aria-selected=true]")
+        go = "(hash) => { prksNavigate(hash); }"
+        page.evaluate(go, "#/search?any=1&q=page")
+        page.get_by_role("tab", name="Highlights").click()
+        page.locator(".search-highlight").first.wait_for()
+        page.evaluate("async () => { await handleRoute(); }")
+        page.locator(".search-highlight").first.wait_for()
+        self.assertEqual(tab.get_attribute("data-search-tab"), "highlights")
+        page.evaluate(go, "#/recent")
+        tab.wait_for(state="detached")
+        page.evaluate(go, "#/search?any=1&q=page")
+        tab.wait_for()
+        self.assertEqual(tab.get_attribute("data-search-tab"), "files")
+        page.go_back()
+        tab.wait_for(state="detached")
+        page.go_back()
+        tab.wait_for()
+        self.assertEqual(tab.get_attribute("data-search-tab"), "highlights")
+
     def test_the_highlights_are_found_when_the_files_have_no_answer(self):
         page = self.start()
         page.route(self.server.origin + "/api/search?**", lambda call: call.fulfill(status=500, body="{}"))

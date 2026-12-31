@@ -5,12 +5,16 @@ import { savedViewRecords, SavedViewOfflineRefusal, type SavedViewRecords } from
 import { definitionFromRoute, hashFromDefinition, setFilters, setSource, type SearchDefinition } from './codec'
 import { sameSearch } from './projection'
 import { linkTarget, type Highlight } from '../highlights/model'
-import { keepSearchTab, keptSearchTab, type SearchTab } from './search-tabs'
 import type { SearchCriterion, SearchFormDraft, SearchRequest, SearchSource } from './types'
 
 /** Owning TabContext fields Search intents need. Not a second route model. */
+export type SearchTab = 'files' | 'highlights'
+
 export interface SearchIntentOwner {
   tabId?: string
+  /** This visit of the page, and the place that the classic navigation keeps for each. */
+  visit?: string
+  navigation?: { routeStates?: ReadonlyMap<string, { tab?: string }> }
   isCurrent?: (generation: number) => boolean
   lastResolvedRoute?: { name?: string } | null
   route?: { name?: string } | null
@@ -30,7 +34,6 @@ export interface SearchIntents {
   openHighlight(row: Highlight, event: MouseEvent): void
   /** The results on show, kept while the user comes back to this search. */
   readonly tab: SearchTab
-  showTab(tab: SearchTab): void
   /** Navigate this owner to the submitted search. False when stale or empty. */
   run(draft: SearchFormDraft): boolean
   /** Drop one criterion from the submitted search and keep the others. */
@@ -88,10 +91,8 @@ export function browserSearchIntents(
     return { status: 'updated' }
   }
 
-  const tabId = owner?.tabId ?? ''
   return {
-    tab: keptSearchTab(tabId, canonicalHash),
-    showTab: (tab) => keepSearchTab(tabId, canonicalHash, tab),
+    tab: owner?.navigation?.routeStates?.get(owner.visit ?? '')?.tab === 'highlights' ? 'highlights' : 'files',
     openHighlight(row, event) {
       const intent = window.prksWorkspaceNavigationIntent?.(event) ?? 'current'
       if (intent === 'ignore') return

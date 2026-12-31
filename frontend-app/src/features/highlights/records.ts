@@ -41,8 +41,9 @@ async function kept(scope: HighlightScope): Promise<HighlightList | null> {
   return isHighlightList(held) ? held : null
 }
 
-function fromDevice(list: HighlightList): HighlightRead {
-  return { list, source: 'device', partial: list.total > list.highlights.length }
+/** The device keeps no list of the saved Passages. */
+function fromDevice(list: HighlightList, passages = false): HighlightRead {
+  return { list, source: 'device', partial: passages || list.total > list.highlights.length }
 }
 
 /** The sources with the changes that this device still sends, as `readUnsent` last found them. */
@@ -78,7 +79,7 @@ export async function readHighlights(query: HighlightQuery, signal: AbortSignal)
     noteFinalPrksTransportFailure(error)
     const list = await kept(scope)
     if (!list) return null
-    return fromDevice(list)
+    return fromDevice(list, query.passages)
   }
 }
 

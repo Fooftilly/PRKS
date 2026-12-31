@@ -40,18 +40,21 @@ LEFT JOIN derived.passage_search ps ON ps.library_id = p.library_id AND ps.passa
 
 _ON_CONFLICT: LiteralString = (" DO UPDATE SET source = excluded.source, words = excluded.words"
                               " WHERE kept.library_id = %(library_id)s")
+# Two edits of one Asset write the same missing rows, so each writes them in one order.
 _REFRESH: tuple[LiteralString, ...] = (
     "INSERT INTO derived.annotation_search AS kept (library_id, asset_id, annotation_id, source, words) "
     "SELECT n.library_id, n.asset_id, n.id, " + _source(_ANNOTATION_TEXT) + ", " + _fold(_ANNOTATION_TEXT) + """
 FROM prks.annotations n""" + ANNOTATION_ROW + """
 WHERE n.library_id = %(library_id)s AND n.asset_id = ANY(%(asset_ids)s::text[])
   AND (%(again)s OR ns.source IS DISTINCT FROM """ + _source(_ANNOTATION_TEXT) + """)
+ORDER BY n.asset_id, n.id
 ON CONFLICT (asset_id, annotation_id)""" + _ON_CONFLICT,
     "INSERT INTO derived.passage_search AS kept (library_id, passage_id, source, words) "
     "SELECT p.library_id, p.id, " + _source(_PASSAGE_TEXT) + ", " + _fold(_PASSAGE_TEXT) + """
 FROM prks.passages p""" + PASSAGE_ROW + """
 WHERE p.library_id = %(library_id)s AND p.asset_id = ANY(%(asset_ids)s::text[])
   AND (%(again)s OR ps.source IS DISTINCT FROM """ + _source(_PASSAGE_TEXT) + """)
+ORDER BY p.id
 ON CONFLICT (passage_id)""" + _ON_CONFLICT,
 )
 

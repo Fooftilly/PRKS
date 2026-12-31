@@ -7,7 +7,7 @@ import type { Highlight, HighlightList } from '../highlights/model'
 const request = vi.hoisted(() => vi.fn())
 vi.mock('../../api/http', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api/http')>()), prksApiRequest: request }))
 import SearchHighlights from './SearchHighlights.vue'
-import { keepSearchTab, keptSearchTab } from './search-tabs'
+import { browserSearchIntents } from './intents'
 
 const row = (id: string, more: Partial<Highlight> = {}): Highlight => ({
   id, passage_id: '', passage: null, work_id: 'W-1', type: '9', page_index: 4, page_label: '', color: '#ffcd45', meaning: '', comment: '',
@@ -111,10 +111,16 @@ it('says why there is no list', async () => {
   expect(count).not.toHaveBeenCalled()
 })
 
-it('returns to the highlights of the same search in the same tab', () => {
-  keepSearchTab('t1', '#/search?q=sand', 'highlights')
-  expect(keptSearchTab('t1', '#/search?q=sand')).toBe('highlights')
-  expect([keptSearchTab('t2', '#/search?q=sand'), keptSearchTab('t1', '#/search?q=mud')]).toEqual(['files', 'files'])
-  keepSearchTab('t1', '#/search?q=sand', 'files')
-  expect(keptSearchTab('t1', '#/search?q=sand')).toBe('files')
+it('returns to the tab of the same visit only', () => {
+  const navigation = { routeStates: new Map([['1 #/search?q=sand', { tab: 'highlights' }]]) }
+  const tabOf = (visit: string) => browserSearchIntents({ tabId: 't1', visit, navigation }, 1, '#/search?q=sand').tab
+  expect([tabOf('1 #/search?q=sand'), tabOf('3 #/search?q=sand')]).toEqual(['highlights', 'files'])
+})
+
+it('says that the list is not whole without a connection: the device has no saved Passages', async () => {
+  window.prksOfflinePeekEntity = async () => answer(row('a'))
+  request.mockRejectedValue(new TypeError('offline'))
+  const wrapper = await open()
+  expect(wrapper.findAll('.search-highlight')).toHaveLength(1)
+  expect(wrapper.text()).toContain('stores only a part of these highlights')
 })

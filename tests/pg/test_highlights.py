@@ -9,9 +9,12 @@ one Library.
 
 from __future__ import annotations
 
+import contextvars
 import json
+import threading
 import uuid
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 from unittest import mock
 from urllib.parse import quote
@@ -23,6 +26,7 @@ from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import library_command
 from backend.domain.organization import folder_commands
 from backend.domain.page_labels import materialize as page_labels
+from backend.domain.passages import passages
 from backend.domain.search import rebuild
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
@@ -417,6 +421,27 @@ class HighlightListTests(HighlightTestCase):
         self.command(lambda scope: rebuild.enqueue(scope, ("text",)))
         self.run_marks(lambda registry: rebuild.attach(registry, self.objects))
         self.assertEqual(self.old_rows(), [])
+
+    def test_two_titles_of_one_file_are_saved_at_the_same_time_without_its_words(self) -> None:
+        asset_id = self.asset(self.work("Mine", mark(contents="note")))["id"]
+        ids = [self.capture(asset_id)["id"] for _ in range(2)]
+        self.sql("DELETE FROM derived.passage_search")
+        both = threading.Barrier(2, timeout=10)
+        real = passages.set_title
+
+        def together(*args: Any) -> None:
+            both.wait()
+            real(*args)
+
+        def save(passage_id: str) -> str:
+            return str(library_command(self.db, self.ctx, Capability.EDIT_LIBRARY, lambda scope: passages.update(
+                scope, passage_id, 0, {"title": "Šuma " + passage_id}))["title"])
+
+        with mock.patch.object(passages, "set_title", together), ThreadPoolExecutor(2) as pool:
+            titles = list(pool.map(lambda run: run[0].run(save, run[1]),
+                                   [(contextvars.copy_context(), each) for each in ids]))
+        self.assertEqual(titles, ["Šuma " + each for each in ids])
+        self.assertCountEqual(self.ids("?passages=1&q=suma"), ids)
 
     def test_another_library_does_not_write_the_words(self) -> None:
         asset_id = self.asset(self.work("Mine", mark(contents="secret")))["id"]

@@ -12,8 +12,7 @@ import SearchHighlights from './SearchHighlights.vue'
 import SearchBangList from './SearchBangList.vue'
 import SearchResultsCollection from './SearchResultsCollection.vue'
 import { newDomId } from '../../components/dom-id'
-import type { SearchIntents } from './intents'
-import type { SearchTab } from './search-tabs'
+import type { SearchIntents, SearchTab } from './intents'
 import type { SearchCriterion } from './types'
 import { bangHints, bangOf, parseBangs, withoutPart } from './bangs'
 import { definitionFromRoute, summaryText } from './codec'
@@ -59,17 +58,12 @@ const tabs = computed(() => [
   { id: 'highlights' as const, label: t('search.tabs.highlights'), count: highlightCount.value },
 ])
 
-function showTab(next: SearchTab): void {
-  tab.value = next
-  props.intents.showTab(next)
-}
-
 function onTabKey(event: KeyboardEvent): void {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   const next = { ArrowLeft: files.value ? 'highlights' : 'files', ArrowRight: files.value ? 'highlights' : 'files', Home: 'files', End: 'highlights' }[event.key]
   if (!next) return
   event.preventDefault()
-  showTab(next as SearchTab)
+  tab.value = next as SearchTab
   rootEl.value?.querySelector<HTMLElement>(`[data-search-tab="${next}"]`)?.focus()
 }
 
@@ -459,7 +453,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
         :aria-selected="tab === each.id"
         :aria-controls="`${domId}-${each.id}-results`"
         :tabindex="tab === each.id ? undefined : -1"
-        @click="showTab(each.id)"
+        @click="tab = each.id"
       >
         {{ each.label }} <span v-if="each.count !== null" class="search-tabs__count">{{ formatters().number(each.count) }}</span>
       </button>
