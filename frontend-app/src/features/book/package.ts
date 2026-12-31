@@ -33,7 +33,7 @@ export interface Book {
   readonly zip: Pick<Zip, 'bytes' | 'sizeOf'>
   readonly format: 'epub' | 'md' | 'txt'
   /** Gives the parsed text of a section that does not stand in the archive. */
-  readonly read?: (number: number) => Document
+  readonly read?: (number: number) => Document | Promise<Document>
   /** The whole text of a file that is no e-book. */
   readonly text?: string
   /** Of a plain text: the number of the first line of each section. */

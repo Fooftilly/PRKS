@@ -46,13 +46,17 @@ export function mathPlaceholder(tex: string, block: boolean): HTMLElement {
   return el
 }
 
+function renderInto(el: HTMLElement, katex: Katex, output: 'htmlAndMathml' | 'mathml' = 'htmlAndMathml'): void {
+  katex.render(el.textContent ?? '', el, {
+    displayMode: el.classList.contains('note-math--block'), throwOnError: true, strict: false, trust: false, maxSize: 20, output,
+  })
+}
+
 function draw(el: HTMLElement, katex: Katex): void {
   const tex = el.textContent ?? ''
   el.classList.remove(PENDING)
   try {
-    katex.render(tex, el, {
-      displayMode: el.classList.contains('note-math--block'), throwOnError: true, strict: false, trust: false, maxSize: 20,
-    })
+    renderInto(el, katex)
   } catch {
     el.classList.add('note-math--error')
     const message = document.createElement('small')
@@ -66,6 +70,21 @@ export function drawNoteMath(root: ParentNode): void {
   const katex = ready
   if (!katex) return
   for (const el of root.querySelectorAll<HTMLElement>(`.${PENDING}`)) draw(el, katex)
+}
+
+/** Turns the formulas of `root` into MathML, which needs no styles or fonts of its own. One that cannot be read or drawn keeps its text. */
+export async function mathToMarkup(root: ParentNode): Promise<void> {
+  const waiting = root.querySelectorAll<HTMLElement>(`.${PENDING}`)
+  const katex = waiting.length ? await loadKatex().catch(() => null) : null
+  if (!katex) return
+  for (const el of waiting) {
+    const tex = el.textContent
+    try {
+      renderInto(el, katex, 'mathml')
+    } catch {
+      el.textContent = tex
+    }
+  }
 }
 
 /** From the first formula on, every formula that comes into the page is drawn. */

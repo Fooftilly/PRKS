@@ -138,6 +138,17 @@ describe('a tour through pictures', () => {
     expect([now(pane), current(pane)]).toEqual(['Step 1 of 1', 'B'])
   })
 
+  it('ends when the user opens another page than that of the step', async () => {
+    const pane = await open([tour([step('A', 'One'), step('A', 'Two')])])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-start]')
+    await press(pane, '[data-tour-next]')
+    expect(now(pane)).toBe('Step 2 of 2')
+    await pane.get('[data-picture-view]').trigger('keydown', { key: 'PageDown' })
+    await flushPromises()
+    expect([current(pane), pane.find('[data-tour-card]').exists()]).toEqual(['B', false])
+  })
+
   it('changes, moves and deletes steps', async () => {
     const pane = await open([tour([step('A', 'One'), step('B', 'Two')])])
     await press(pane, `[data-tour="${ID}"]`)
