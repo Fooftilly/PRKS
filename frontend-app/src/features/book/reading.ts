@@ -27,6 +27,8 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
   const opening = shallowRef(true)
   /** Where the reader stands. `share` is the part of the book that is read, from 0 to 1. */
   const now = shallowReactive({ at: 0, page: 1, pages: 1, share: 0, label: '', moves: 0 })
+  /** The book has the numbers of printed pages. */
+  const paged = shallowRef(false)
   const steps = shallowReactive({ back: [] as BookPlace[], forward: [] as BookPlace[] })
   const view = shallowRef<BookView | null>(null)
   let printed: PrintedPages | null = null
@@ -34,6 +36,7 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
   let starts: number[] = []
   let turn = 0
   let labels = 0
+  let asked = 0
   const end = new AbortController()
 
   const chapter = computed(() => (book.value && section.value ? chapterAt(book.value, section.value, now.at) : -1))
@@ -52,6 +55,7 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
       if (end.signal.aborted) return
       book.value = read
       printed = new PrintedPages(read)
+      paged.value = !!read.pages.length
       starts = read.sections.reduce((sums, { name }) => [...sums, sums.at(-1)! + read.zip.sizeOf(name) + 1], [0])
       view.value = new BookView(host.value!, moved)
       const start = first()
@@ -152,11 +156,21 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
     const from = starts[shown.number]!
     now.share = (from + view.value.progress() * (starts[shown.number + 1]! - from)) / starts.at(-1)!
     const mine = ++labels
-    void pageLabel(now.at).then((label) => { if (mine === labels) now.label = label })
+    void pageLabel(now.at).then(async (label) => {
+      if (mine === labels) now.label = label
+      if (!paged.value && (label || await printed?.has(shown))) paged.value = true
+    })
   }
 
   /** The printed page at a place of the open section, or an empty text. */
   const pageLabel = (at: number): Promise<string> => (printed && section.value ? printed.at(section.value, at) : Promise.resolve(''))
+
+  /** Where a printed page starts. Null when the book has no such page, undefined when a newer wish came first. */
+  async function printedPage(name: string): Promise<BookPlace | Target | null | undefined> {
+    const [mine, before] = [++asked, turn]
+    const place = await printed?.find(name)
+    return mine === asked && before === turn ? place : undefined
+  }
 
   watch(bookLook, () => {
     view.value?.flow(bookLook.flow === 'pages')
@@ -170,7 +184,7 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
     section.value?.close()
   })
 
-  return { book, section, view, problem, opening, now, steps, chapter, chapterName, open, show, jump, step, here, move, nextSection, canMove, toEnd, pageLabel }
+  return { book, section, view, problem, opening, now, steps, chapter, chapterName, open, show, jump, step, here, move, nextSection, canMove, toEnd, pageLabel, paged, printedPage }
 }
 
 export type Reading = ReturnType<typeof useReading>
