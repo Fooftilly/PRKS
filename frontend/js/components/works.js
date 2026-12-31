@@ -110,7 +110,12 @@ function prksPruneResearchDrafts() {
     }
 }
 
-function prksResearchNotesTextForWork(workId, serverText, ctx) {
+/**
+ * The text a pane shows for its note. A committed session keeps its text
+ * over a read that may predate its save, not over a note the server gave a
+ * later revision than that save.
+ */
+function prksResearchNotesTextForWork(workId, serverText, ctx, serverRevision) {
     const id = String(workId || '');
     const server = String(serverText == null ? '' : serverText);
     const acknowledged = (typeof prksPendingWorkNoteText === 'function')
@@ -120,13 +125,25 @@ function prksResearchNotesTextForWork(workId, serverText, ctx) {
     if (!entry || String(entry.ownerTabId) !== String(ctx && ctx.tabId != null ? ctx.tabId : '')) {
         return acknowledged;
     }
-    if (entry.state === 'committed' && !entry.promise && entry.text === acknowledged && !prksResearchNotesOwnRowPending(entry)) {
+    const saved = entry.acknowledged;
+    const replaced = !!saved && saved.text === entry.text && serverRevision > saved.revision;
+    if (entry.state === 'committed' && !entry.promise && (replaced || entry.text === acknowledged) &&
+        !prksResearchNotesOwnRowPending(entry)) {
         prksWorkResearchDrafts.delete(entry.key);
         prksResearchRecoveryRelease(entry);
         if (ctx.ui && ctx.ui.workResearchNoteSession === entry) ctx.ui.workResearchNoteSession = null;
         return acknowledged;
     }
     return entry.text;
+}
+
+/** The server holds the body of `op` at `revision`; the sessions with that text keep the proof. */
+function prksResearchNotesAcknowledged(op, revision) {
+    const text = prksNoteBodyOf(op);
+    if (!prksIsNoteBodyOperation(op) || text === null) return;
+    prksWorkResearchDrafts.forEach(function (entry) {
+        if (entry.workId === String(op.entity_id) && entry.text === text) entry.acknowledged = { text: text, revision: revision };
+    });
 }
 
 /**
@@ -711,6 +728,7 @@ window.prksRefreshResearchNotesRecovery = function (ctx, workId) {
 };
 window.prksRestoreResearchNotesRecovery = prksRestoreResearchNotesRecovery;
 window.prksResearchNotesTextForWork = prksResearchNotesTextForWork;
+window.prksResearchNotesAcknowledged = prksResearchNotesAcknowledged;
 window.prksResearchNotesAdoptBody = prksResearchNotesAdoptBody;
 window.prksResearchNotesConflictDiscarded = prksResearchNotesConflictDiscarded;
 /* work-notes-state.js writes a corrective body through it; named here, not
@@ -1306,7 +1324,7 @@ function prksNotesFollowText(ctx, work, editor) {
 function prksResearchNotesHtml(ctx, work) {
     const notes = ctx.getResource('workNotes');
     const text = notes && notes.editor ? notes.editor.value()
-        : prksResearchNotesTextForWork(work.id, work.text_content, ctx);
+        : prksResearchNotesTextForWork(work.id, work.text_content, ctx, work.research_note_revision);
     return text.trim() ? prksRenderResearchNotes(ctx, work, text) : '';
 }
 window.prksResearchNotesHtml = prksResearchNotesHtml;

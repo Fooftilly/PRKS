@@ -157,7 +157,6 @@ export function handOffNoteSave(from: NoteSave): NoteSave {
  * that shows exactly that text is committed. Returns whether it was.
  */
 export function adoptConfirmed(save: NoteSave, text: string): boolean {
-  check(save)
   if (saveInFlight(save) || save.text !== noteText(text)) return false
   save.state = 'committed'
   return true

@@ -1561,6 +1561,8 @@ async function unsettledRowPinsTheEditBaseNotTheAckGuard() {
         },
     };
     const reads = [];
+    const offered = [];
+    globalThis.prksTakeNewerResearchNote = (_ctx, id, base) => { offered.push([id, base.value]); };
     globalThis.prksOfflineReadEntity = async (kind) => {
         reads.push(kind);
         return { value: { work_id: 'W-Q', research_note_revision: 3, private_note_revision: 0 }, source: 'server' };
@@ -1588,12 +1590,14 @@ async function unsettledRowPinsTheEditBaseNotTheAckGuard() {
         assert.equal(work.text_content, 'C', 'the late ACK of B is superseded by revision 3');
         assert.deepEqual([slot.value, slot.revision, slot.editRevision], ['C', 3, 1]);
         assert.deepEqual(reads, [], 'a superseded ACK needs no corrective read');
+        assert.deepEqual(offered, [['W-Q', 'B']], 'a pane that still shows B takes the newer note');
 
         await globalThis.prksSaveWorkNoteDurably('W-Q', RESEARCH_KIND, 'B and more', slot);
         assert.deepEqual(saved, [['B and more', { value: 'C', revision: 1 }]],
             'the next save conflicts instead of overwriting revision 3');
     } finally {
         delete globalThis.prksSync;
+        delete globalThis.prksTakeNewerResearchNote;
         delete globalThis.prksOfflineReadEntity;
     }
 }
