@@ -16,9 +16,10 @@ async function projects(): Promise<Item[]> {
 
 const TARGETS: readonly string[] = ['work', 'person', 'concept'] satisfies PlaceLink['kind'][]
 
-/** Asks for a record that the place leads to. Null when the user takes none. */
-export async function pickPlaceTarget(region: PictureRegion, mapId: string): Promise<Pick<PlaceLink, 'kind' | 'id'> | null> {
+/** Asks for a record that the place leads to. Null when the user takes none, or left the map while the records came. */
+export async function pickPlaceTarget(region: PictureRegion, mapId: string, isOpen: () => boolean): Promise<Pick<PlaceLink, 'kind' | 'id'> | null> {
   const [catalogs, own] = await Promise.all([loadPickerCatalogs(), projects()])
+  if (!isOpen()) return null
   const held = new Set([`work:${mapId}`, ...region.links.map(({ kind, id }) => `${kind}:${id}`)])
   const items: Item[] = [...projectPickerItems(catalogs, { questions: [] }, null).filter(({ pickType }) => TARGETS.includes(pickType)), ...own]
   const picked = await pickRecord(t('pictures.place.linkTitle', { name: region.name }), items.filter((item) => !held.has(itemKey(item as PickerItem))))
@@ -26,15 +27,17 @@ export async function pickPlaceTarget(region: PictureRegion, mapId: string): Pro
 }
 
 /** Asks which place is the same one: its region, or null. The places with the same name come first. */
-export async function pickSamePlace(region: PictureRegion, onPage: readonly PictureRegion[]): Promise<string | null> {
+export async function pickSamePlace(region: PictureRegion, onPage: readonly PictureRegion[], isOpen: () => boolean): Promise<string | null> {
   const held = new Set([...onPage.map(({ id }) => id), ...region.same.map((one) => one.region_id)])
   let places
   try {
     places = (await readMapPlaces(null)).filter((one) => !held.has(one.region_id))
   } catch (error) {
+    if (!isOpen()) return null
     await window.prksAlertMessage?.(requestFailureText(error, () => t('pictures.place.notRead'))(), t('pictures.place.same'))
     return null
   }
+  if (!isOpen()) return null
   if (!places.length) {
     await window.prksAlertMessage?.(t('pictures.place.noOther'), t('pictures.place.same'))
     return null
