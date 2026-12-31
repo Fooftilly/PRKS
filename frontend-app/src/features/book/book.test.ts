@@ -201,6 +201,23 @@ describe('search words', () => {
   })
 })
 
+describe('letters with their marks as signs of their own', () => {
+  const S = 'S\u030c'
+
+  it('are found as the same letters, with their marks', () => {
+    const text = `Ova ${S}ola, ${S}`
+    const letters = plainLetters(text)
+    expect(letters).toHaveLength(text.length)
+    for (const words of ['Šola', 'sola', `${S}ola`]) expect(findWords(letters, words, 10)).toEqual([{ start: 4, end: 9 }])
+    expect(findWords(letters, 'š', 10)).toEqual([{ start: 4, end: 6 }, { start: 11, end: 13 }])
+    expect(findWords(plainLetters('Šola'), `${S}ola`, 10)).toEqual([{ start: 0, end: 4 }])
+  })
+
+  it('keep the signs of other scripts that are no marks of a letter', () => {
+    expect(findWords(plainLetters('कि'), 'का', 10)).toEqual([])
+  })
+})
+
 describe('places', () => {
   it('are one number for the server', () => {
     const sizes: Record<string, number> = { a: 3_000_000, b: 0, c: 500 }
