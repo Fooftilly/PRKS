@@ -19,17 +19,18 @@ const props = defineProps<{
   variant?: 'section' | 'card'
 }>()
 
+// The query reads again by itself when it is enabled again.
+const connected = useConnected()
 const query = useQuery({
   queryKey: computed(() => prksQueryKeys.mapPlaces.of(`${props.kind}:${props.id}`)),
   queryFn: ({ signal }) => readMapPlaces({ kind: props.kind, id: props.id }, signal),
-  enabled: computed(() => !!props.id),
+  enabled: computed(() => !!props.id && connected.value),
   // Another member can have changed a map since the last read.
   staleTime: 0,
   retry: false,
 }, prksQueryClient())
-useConnected(() => void query.refetch())
 
-const places = computed(() => (query.isError.value ? [] : query.data.value ?? []))
+const places = computed(() => (!connected.value || query.isError.value ? [] : query.data.value ?? []))
 const headingId = newDomId()
 </script>
 
