@@ -78,10 +78,12 @@ def received(req: Request) -> Response:
 
     library = _library(req)
     try:
-        found = commands.received(library.database, req.ctx, _storage(library), _upload_id(req))
+        found = commands.received(library.database, req.ctx, _storage(library), _upload_id(req), check=req.query_value("check") == "1")
+    except PartialGone:
+        return _error(req, 409, "UPLOAD_NOT_THERE")
     except ValueError as exc:
         return _invalid(req, str(exc))
-    return json_response(req, 200, {"received": found.received, "busy": found.busy})
+    return json_response(req, 200, {"received": found.received, "busy": found.busy, "crc32": found.crc32})
 
 
 def part(req: Request) -> Response:
@@ -118,7 +120,7 @@ def part(req: Request) -> Response:
         return _invalid(req, str(exc))
     finally:
         req.body.settimeout(previous_timeout)
-    return json_response(req, 200, {"received": added.received, "busy": added.busy})
+    return json_response(req, 200, {"received": added.received, "busy": added.busy, "crc32": None})
 
 
 def finish(req: Request) -> Response:
@@ -142,7 +144,7 @@ def forget(req: Request) -> Response:
         commands.drop_parts(library.database, req.ctx, _storage(library), _upload_id(req))
     except ValueError as exc:
         return _invalid(req, str(exc))
-    return json_response(req, 200, {"received": 0, "busy": False})
+    return json_response(req, 200, {"received": 0, "busy": False, "crc32": None})
 
 
 _TAG = "processing-items"
@@ -160,7 +162,9 @@ ROUTES = (
         {200: ok(StorageUse, "The space by kind of file, and the largest files.")})),
     route("GET", ONE, received, contract=Operation(
         "getFileUpload", "How much of an upload in parts the server has", _TAG,
-        {200: ok(UploadProgress, "What is stored; 0 for an upload that it does not know."), 400: _BAD_ID})),
+        {200: ok(UploadProgress, "What is stored; 0 for an upload that it does not know."), 400: _BAD_ID,
+         409: _refusal("With ``check``: another request works on the upload now (UPLOAD_NOT_THERE).")},
+        params=(Param("check", description="``1`` also answers the CRC-32 of the stored bytes."),))),
     route("PUT", ONE, part, Body.STREAM, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "addFileUploadPart", "Add the next part of an upload", _TAG,
         {200: ok(UploadProgress, "The part is stored."),

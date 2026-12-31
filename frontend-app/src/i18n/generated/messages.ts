@@ -100,6 +100,7 @@ export interface MessageParams {
   'addSource.large.left': { time: string | number }
   'addSource.large.low': { free: string | number }
   'addSource.large.noRoom': { free: string | number; size: string | number }
+  'addSource.large.notAdded': { file: string | number; reason: string | number }
   'addSource.large.notCreated': { file: string | number; reason: string | number }
   'addSource.large.open': never
   'addSource.large.sent': { sent: string | number; size: string | number }

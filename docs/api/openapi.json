@@ -7072,6 +7072,17 @@
         "tags": [
           "processing-items"
         ],
+        "parameters": [
+          {
+            "name": "check",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "``1`` also answers the CRC-32 of the stored bytes."
+          }
+        ],
         "responses": {
           "200": {
             "description": "What is stored; 0 for an upload that it does not know.",
@@ -7098,6 +7109,16 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "With ``check``: another request works on the upload now (UPLOAD_NOT_THERE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -44316,11 +44337,24 @@
             "description": "Another request adds a part now, or makes the item of the complete file.",
             "title": "Busy",
             "type": "boolean"
+          },
+          "crc32": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The CRC-32 of these bytes, when the request asks for it.",
+            "title": "Crc32"
           }
         },
         "required": [
           "received",
-          "busy"
+          "busy",
+          "crc32"
         ],
         "type": "object"
       },

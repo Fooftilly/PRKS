@@ -11618,6 +11618,11 @@ export interface components {
              */
             busy: boolean;
             /**
+             * Crc32
+             * @description The CRC-32 of these bytes, when the request asks for it.
+             */
+            crc32: number | null;
+            /**
              * Received
              * @description The first bytes that are safely stored: the next part starts there.
              */
@@ -17233,7 +17238,10 @@ export interface operations {
     };
     getFileUpload: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description ``1`` also answers the CRC-32 of the stored bytes. */
+                check?: string;
+            };
             header?: never;
             path: {
                 upload_id: string;
@@ -17262,6 +17270,15 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
+            /** @description With ``check``: another request works on the upload now (UPLOAD_NOT_THERE). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };
