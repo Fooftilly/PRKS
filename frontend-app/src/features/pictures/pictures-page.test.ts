@@ -3,6 +3,8 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PicturePage, PictureRegion, PicturesFrom } from '../../api/pictures'
 import { assessDetailEditLeave, detailEditOwnerKey, type EditOwner } from '../detail-edit-leave'
+import { prksQueryClient } from '../../query/client'
+import { prksQueryKeys } from '../../query/keys'
 import { readOnly } from '../library-role/role'
 import { followPlaceLink, openPlaces } from '../places/open'
 import type { SourcePlace } from '../places/place'
@@ -409,6 +411,21 @@ describe('marked regions', () => {
     await press(pane, '[data-region-retry]')
     expect(written('/regions/').at(-1)!.body).toMatchObject({ points: [0.1, 0.1, 0.6, 0.6], comment: 'Theirs', revision: 2 })
     expect([pane.find('[data-region-draft]').exists(), pane.find('[role="alert"]').exists()]).toEqual([false, false])
+  })
+
+  it('reads the lists of map places again also when a change got no answer', async () => {
+    const again = vi.spyOn(prksQueryClient(), 'invalidateQueries')
+    const reads = () => again.mock.calls.filter(([one]) => JSON.stringify((one as { queryKey?: unknown }).queryKey) === JSON.stringify(prksQueryKeys.mapPlaces.all())).length
+    const pane = await open([page('A', { regions: [region('A')] }), page('B')])
+    answer = ({ method }) => { if (method === 'PUT') throw new TypeError('offline'); return null }
+    await press(pane, '[data-region-edit]')
+    await pane.get('[data-region-comment]').setValue('Mine')
+    await pane.get('.page-regions__form').trigger('submit')
+    await flushPromises()
+    expect(reads()).toBe(1)
+    await press(pane, '[data-turn-left]')
+    expect(reads()).toBe(2)
+    again.mockRestore()
   })
 
   it('sends the old comment again when a save got no answer, because PRKS may have the new one', async () => {
