@@ -14,7 +14,7 @@ import LargeUploadRow from '../add-source/LargeUploadRow.vue'
 import { readOnly } from '../library-role/role'
 import { managedPdfChanged } from '../work/managed-pdf-changed'
 import { addFiles, addingTo, filesChanged, largeOf, leaveOut, tryAgain } from './add'
-import { dropFile, heldFiles, mayLeaveFile, openFile, putFiles, putRead, shownFile } from './files'
+import { dropFile, heldFiles, mayBecomeMain, openFile, putFiles, putRead, shownFile } from './files'
 import { factsOf, iconOf, madeOn, viewOf } from './kinds'
 
 const props = defineProps<{ workId: string; ownerTabId: string; sourceKind: string }>()
@@ -172,7 +172,7 @@ async function makeMain(file: MoreFile): Promise<void> {
     confirmLabel: t('moreFiles.useAsMain'),
     danger: false,
   })
-  if (!confirmed || !await mayLeaveFile(props.ownerTabId)) return
+  if (!confirmed || !await mayBecomeMain(props.ownerTabId, file.asset_id)) return
   if (!(await change(() => useAsMainFile(props.workId, file.asset_id, main), () => t('moreFiles.notSaved')))) return
   managedPdfChanged(props.workId)
   dropFile(props.ownerTabId)
