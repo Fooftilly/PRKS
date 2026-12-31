@@ -67,6 +67,14 @@ describe('Uploads in parts', () => {
     expect(at.sent).toEqual(['8', 'finish'])
   })
 
+  it('needs room only for the bytes that are still to come', async () => {
+    const { at } = server({ held: 8, free: 2 })
+    const { watch, done } = start(FILE)
+    await expect(done).resolves.toBe(DONE)
+    expect(at.sent).toEqual(['8', 'finish'])
+    expect(watch.room).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ free_bytes: 2 }), 2)
+  })
+
   it('waits for a lost connection, asks what arrived, and goes on', async () => {
     const { at, fail } = server()
     fail.push((method) => method === 'PUT' && at.received === 4 ? new TypeError('Failed to fetch') : null)
