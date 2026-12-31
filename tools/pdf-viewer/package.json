@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Isolated PRKS PDF viewer build (EmbedPDF v3.6.0 headless). Not used at application runtime.",
+  "description": "Isolated PRKS PDF viewer build (headless EmbedPDF). Not used at application runtime.",
   "scripts": {
     "build": "node build.mjs",
     "guard": "node scripts/guard.mjs"
