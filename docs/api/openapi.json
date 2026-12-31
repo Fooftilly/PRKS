@@ -21924,7 +21924,7 @@
             }
           },
           "400": {
-            "description": "No list or no set revision, or a malformed one (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "No list, set revision or asset_id, or a malformed one (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -21950,7 +21950,7 @@
             }
           },
           "409": {
-            "description": "The set revision is not the current one (ANNOTATION_SET_STALE), or an id a deleted annotation used (ANNOTATION_ID_REUSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The set revision is not the current one (ANNOTATION_SET_STALE), the Work has another PDF now (ANNOTATION_DOCUMENT_REPLACED), or an id a deleted annotation used (ANNOTATION_ID_REUSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -25999,11 +25999,18 @@
             "description": "The set revision the list was edited at.",
             "title": "Canonical Annotation Set Revision",
             "type": "integer"
+          },
+          "asset_id": {
+            "description": "The PDF the list belongs to.",
+            "pattern": "^AS-[0-9A-Za-z-]{1,64}$",
+            "title": "Asset Id",
+            "type": "string"
           }
         },
         "required": [
           "annotations_json",
-          "canonical_annotation_set_revision"
+          "canonical_annotation_set_revision",
+          "asset_id"
         ],
         "type": "object"
       },

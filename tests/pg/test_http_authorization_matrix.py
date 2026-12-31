@@ -93,7 +93,7 @@ ROWS: tuple[Row, ...] = (
     Row("research_notes", EDIT, "PATCH", "/api/works/{work}", {"text_content": "A note from the matrix {unique}"},
         verify="note_saved"),
     Row("annotations", READ, "GET", "/api/works/{work}/annotations"),
-    Row("annotations", EDIT, "POST", "/api/works/{work}/annotations", {"annotations_json": "[]", "canonical_annotation_set_revision": 0}),
+    Row("annotations", EDIT, "POST", "/api/works/{work}/annotations", {"annotations_json": "[]", "canonical_annotation_set_revision": 0, "asset_id": "{asset}"}),
     Row("more_files", EDIT, "PUT", "/api/works/{work}/files/{asset}", {"name": "a"}, allowed=(404,)),  # the matrix file is the main one
     Row("more_files", EDIT, "DELETE", "/api/works/{work}/files/{asset}?changed=x", allowed=(400,)),
     Row("more_files", EDIT, "PUT", "/api/works/{work}/main-file", {"asset_id": 5, "instead_of": None}, allowed=(400,)),
