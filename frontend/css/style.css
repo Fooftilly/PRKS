@@ -456,7 +456,7 @@ body {
     #prks-save-view-btn, #prks-saved-view-edit, #prks-saved-view-delete, [data-sv-index-edit], [data-sv-index-delete],
     #prks-playlists-header-new, .route-sidebar__hint-btn, #prks-playlist-toggle-edit, #prks-playlist-delete-btn,
     #save-work-metadata-btn, #save-work-source-btn, #pd-save-btn, #gd-save-btn, #prks-folder-parent-save-btn,
-    #prks-playlist-edit-save, #prks-arg-form button[type="submit"], .prks-project-form button[type="submit"],
+    #prks-playlist-edit-save, #prks-arg-form button[type="submit"], [data-prks-role="research-text-save"], .prks-project-form button[type="submit"],
     .prks-work-passages__edit button[type="submit"],
     .editor-toolbar > button:is(.bold, .italic, .heading, .quote, .unordered-list, .ordered-list, .link, .image,
         .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-insert-highlight,
@@ -17566,7 +17566,8 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
 
 /* PDF annotation links from research notes ([[pdf:…]]) */
 .editor-preview-side .wiki-link-pdf-ann,
-.editor-preview .wiki-link-pdf-ann {
+.editor-preview .wiki-link-pdf-ann,
+:is(.research-md, .prks-project-text) .wiki-link-pdf-ann {
     color: var(--accent-text);
     text-decoration: none;
     font-weight: 500;
@@ -17574,7 +17575,8 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
 }
 
 .editor-preview-side .wiki-link-pdf-ann:hover,
-.editor-preview .wiki-link-pdf-ann:hover {
+.editor-preview .wiki-link-pdf-ann:hover,
+:is(.research-md, .prks-project-text) .wiki-link-pdf-ann:hover {
     text-decoration: underline;
     border-bottom-color: transparent;
 }

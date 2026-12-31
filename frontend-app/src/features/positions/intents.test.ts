@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { browserPositionIntents, type PositionIntents } from './intents'
 import type { ModalConfirmOptions, ModalPromptOptions } from '../../modal/types'
+import type { AskText } from '../research-text/text-edit'
 import type { PositionDetail } from './types'
 
 afterEach(() => {
@@ -55,6 +56,9 @@ function answerPrompts(...answers: (string | null)[]) {
 
 const changedElsewhere = (current: string) =>
   Object.assign(new Error('Changed elsewhere.'), { code: 'changed_elsewhere', current })
+
+/** The page of the Position answers with what the dialog mock holds. */
+const ask: AskText = (options) => window.prksPromptTextDialog!({ title: '', ...options })
 
 describe('browserPositionIntents', () => {
   it('creates a Position and navigates the owning tab', async () => {
@@ -140,7 +144,7 @@ describe('browserPositionIntents', () => {
     answerPrompts('')
     const update = vi.fn(async () => ({ id: 'P1' }))
     window.updatePosition = update
-    await browserPositionIntents(detailOwner(), 1).editDescription(position({ description: 'Body' }))
+    await browserPositionIntents(detailOwner(), 1).editDescription(position({ description: 'Body' }), ask)
     expect(update).toHaveBeenCalledWith('P1', { description: '' }, { shown: { description: 'Body' } })
   })
 
@@ -150,7 +154,7 @@ describe('browserPositionIntents', () => {
       .mockRejectedValueOnce(changedElsewhere('Their text'))
       .mockResolvedValueOnce({ id: 'P1' })
     window.updatePosition = update
-    await browserPositionIntents(detailOwner(), 1).editDescription(position({ description: 'Old' }))
+    await browserPositionIntents(detailOwner(), 1).editDescription(position({ description: 'Old' }), ask)
     const again = prompt.mock.calls[1]![0]
     expect(again.defaultValue).toBe('My draft')
     expect(again.message).toContain('Their text')
@@ -163,7 +167,7 @@ describe('browserPositionIntents', () => {
       .mockRejectedValueOnce(new Error('Try again shortly.'))
       .mockResolvedValueOnce({ id: 'P1' })
     window.updatePosition = update
-    await browserPositionIntents(detailOwner(), 1).editDescription(position({ description: 'Old' }))
+    await browserPositionIntents(detailOwner(), 1).editDescription(position({ description: 'Old' }), ask)
     expect(prompt.mock.calls[1]![0]).toMatchObject({ defaultValue: 'My draft', message: 'Try again shortly.', unsaved: true })
     expect(update).toHaveBeenLastCalledWith('P1', { description: 'My draft' }, { shown: { description: 'Old' } })
   })
@@ -198,7 +202,7 @@ describe('browserPositionIntents', () => {
       editing.push(owner.ui.positionEditing)
       throw changedElsewhere('Newer')
     })
-    await browserPositionIntents(owner, 1).editDescription(position())
+    await browserPositionIntents(owner, 1).editDescription(position(), ask)
     expect(editing).toEqual([true, true, true])
     expect(owner.ui.positionEditing).toBe(false)
   })
@@ -226,7 +230,7 @@ describe('browserPositionIntents', () => {
     window.prksPromptTextDialog = prompt
     window.updatePosition = vi.fn(() => new Promise<{ id?: string }>(resolve => { settle = () => resolve({}) }))
     const intents = browserPositionIntents(owner, 1)
-    const first = intents.editDescription(position())
+    const first = intents.editDescription(position(), ask)
     await vi.waitFor(() => expect(window.updatePosition).toHaveBeenCalledTimes(1))
     await intents.rename(position())
     await intents.createArgument(position(), 'argument')

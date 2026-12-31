@@ -44,6 +44,7 @@ import { registerUndo } from './features/undo/undo'
 import { registerWorkStatus } from './features/work/work-status'
 import { registerWorkDetailBridge } from './features/work/session'
 import { registerHighlightsPanelBridge } from './features/highlights/session'
+import { registerPdfLinks } from './features/passages/linked-text'
 import { registerHighlightMeanings } from './features/work/highlight-meanings'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
 import { registerNoteMentions } from './features/note-mentions/register'
@@ -122,6 +123,7 @@ registerUndo(window)
 registerWorkStatus(window)
 registerHighlightMeanings(window)
 registerHighlightsPanelBridge(window)
+registerPdfLinks(document)
 registerWorkPdfAnnotationPopupBridge(window)
 registerPassageTitleLeave(window)
 registerSavedPassageBridge(window)

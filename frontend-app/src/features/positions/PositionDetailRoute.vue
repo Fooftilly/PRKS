@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { formatters, t } from '../../i18n'
-import { computed, inject, nextTick, ref, watch } from 'vue'
+import { computed, inject, nextTick, provide, ref, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
+import { highlightsRecordKey } from '../highlights/session'
+import ResearchTextEditor from '../research-text/ResearchTextEditor.vue'
+import { useTextEdit } from '../research-text/text-edit'
 import { positionIntentsKey } from './intents'
 import { researchMarkdownHtml } from './markdown'
 import { emptyParagraphHtml } from '../../research-index/markdown'
@@ -24,6 +27,17 @@ const rootEl = ref<HTMLElement | null>(null)
 const availability = computed(() => props.projection.availability)
 const position = computed(() => props.projection.position)
 const ready = computed(() => availability.value === 'ready' && !!position.value)
+provide(highlightsRecordKey, computed(() => (position.value ? { type: 'position' as const, id: position.value.id } : null)))
+const { state: description, run: editDescription, save: saveDescription, cancel: cancelDescription, inFocusedPane } = useTextEdit({
+  flag: 'positionEditing',
+  generation: () => props.projection.generation,
+  discardMessage: () => t('positions.detail.discardDescription', { name: position.value?.name ?? '' }),
+  opener: () => rootEl.value?.querySelector<HTMLElement>('#prks-position-edit-desc'),
+})
+function onEditDescription(): void {
+  const current = position.value
+  if (current && intents) void editDescription((ask) => intents.editDescription(current, ask))
+}
 const argumentList = computed(() => position.value?.arguments ?? [])
 const descriptionHtml = computed(() => {
   const text = String(position.value?.description || '')
@@ -126,7 +140,7 @@ watch(
               {{ t('positions.detail.targeting', { count: argumentList.length }) }}
             </PrksButton>
           </div>
-          <div class="page-header__actions">
+          <div v-if="!description.open" class="page-header__actions">
             <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-position-view-graph" @click="onViewGraph" />
             <PrksButton icon="pencil" id="prks-position-rename" :data-prks-role="MUTATION_ROLE" @click="intents?.rename(position)">
               {{ t('common.action.rename') }}
@@ -148,12 +162,23 @@ watch(
           <PrksResearchSectionHead
             :title="t('positions.detail.description')"
             heading-id="prks-position-desc-h"
-            action-id="prks-position-edit-desc"
+            :action-id="description.open ? undefined : 'prks-position-edit-desc'"
             :action-label="t('common.action.edit')"
             :action-role="MUTATION_ROLE"
-            @action="position && intents?.editDescription(position)"
+            @action="onEditDescription"
           />
-          <div class="research-md" v-html="descriptionHtml"></div>
+          <ResearchTextEditor
+            v-if="description.open"
+            v-model="description.draft"
+            :state="description"
+            :may-focus="inFocusedPane"
+            :label="t('positions.detail.description')"
+            heading-id="prks-position-desc-h"
+            :help="t('positions.dialog.markdown')"
+            @save="saveDescription"
+            @cancel="cancelDescription"
+          />
+          <div v-else class="research-md" v-html="descriptionHtml"></div>
         </section>
         <section class="research-entity__section position-arguments" aria-labelledby="prks-position-args-h">
           <PrksResearchSectionHead
@@ -161,7 +186,7 @@ watch(
             heading-id="prks-position-args-h"
             :count="argumentList.length"
           >
-            <template #actions>
+            <template v-if="!description.open" #actions>
               <PrksButton
                 icon="plus"
                 size="sm"
