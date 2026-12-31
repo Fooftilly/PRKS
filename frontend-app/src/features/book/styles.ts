@@ -53,6 +53,21 @@ function rulesOf(rules: CSSRuleList): string {
   return text
 }
 
+/** Whether a rule of the book can hide an element of the section. A later rule can still show it. */
+export function mayHide(styles: readonly string[], source: Document): boolean {
+  const hides = (rules: CSSRuleList): boolean => [...rules].some((rule) => {
+    if (rule instanceof CSSMediaRule) return hides(rule.cssRules)
+    if (!(rule instanceof CSSStyleRule) || rule.style.getPropertyValue('display').trim() !== 'none') return false
+    try {
+      return !!source.querySelector(rule.selectorText)
+    } catch {
+      return true
+    }
+  })
+  return [...source.querySelectorAll('[style]')].some((one) => /display\s*:\s*none/i.test(one.getAttribute('style')!))
+    || styles.some((text) => hides(sheet(text).cssRules))
+}
+
 function sheet(text: string): CSSStyleSheet {
   const made = new CSSStyleSheet()
   made.replaceSync(text)
@@ -100,6 +115,8 @@ img { max-width: 100%; height: auto; object-fit: contain; break-inside: avoid; }
 .md :is(td, th) { border: 1px solid var(--book-line); }
 .md table { margin-bottom: 1em; }
 .md blockquote { margin: 0 0 .8em; padding-inline-start: 1em; border-inline-start: 3px solid var(--book-line); }
+.md .note-math__tex { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.md .note-math__tex + math { user-select: none; }
 .md .note-math--block { display: block; margin-bottom: 1em; overflow-x: auto; }
 .md pre { padding: .8em; border: 1px solid var(--book-line); }
 .md li > p { margin-bottom: .3em; }

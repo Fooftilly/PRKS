@@ -37,6 +37,8 @@
     "markdown": "Markdown file"
   },
   "film": {
+    "tries": "PRKS tries the video in this browser…",
+    "unknown": "This browser did not say if it can play this video. You can add it. An MP4 with H.264 plays in every browser.",
     "unplayable": "This browser cannot play this video. You can add it and look at it in another browser. An MP4 with H.264 plays in every browser: the free program HandBrake makes one.",
     "onlySound": "This browser plays only the sound of this video. An MP4 with H.264 plays in every browser: the free program HandBrake makes one.",
     "notEverywhere": "This browser plays this video. Others, such as Safari, may not. An MP4 with H.264 plays in every browser."
@@ -120,6 +122,7 @@
     "created": "File {{target}} created",
     "open": "Open file",
     "notCreated": "{{file}} was not created: {{reason}}",
+    "notAdded": "{{file}} was not added to Files for Processing: {{reason}}",
     "unknown": "The server did not answer for {{file}}. Look in Files for Processing."
   },
   "text": {

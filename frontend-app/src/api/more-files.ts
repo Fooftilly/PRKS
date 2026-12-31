@@ -27,14 +27,15 @@ export function renameFile(workId: string, assetId: string, name: string): Promi
   return change(path(workId, `files/${assetId}`), { method: 'PUT', body: JSON.stringify({ name }) })
 }
 
-/** `changed` is of the files that the user saw. */
-export function deleteFile(workId: string, assetId: string, changed: number): Promise<MoreFiles> {
-  return change(path(workId, `files/${assetId}`), { method: 'DELETE', query: { changed: String(changed) } })
+/** `changed` is of the files that the user saw, and `file` tells what they were told goes with it. */
+export function deleteFile(workId: string, file: MoreFile, changed: number): Promise<MoreFiles> {
+  const query = { changed: String(changed), highlights: String(file.highlights), passages: String(file.passages) }
+  return change(path(workId, `files/${file.asset_id}`), { method: 'DELETE', query })
 }
 
-/** `insteadOf` is the main file that the user saw, or null. It becomes a further file. */
-export function useAsMainFile(workId: string, assetId: string, insteadOf: string | null): Promise<MoreFiles> {
-  return change(path(workId, 'main-file'), { method: 'PUT', body: JSON.stringify({ asset_id: assetId, instead_of: insteadOf }) })
+/** `insteadOf` is the main file that the user saw, or null. It becomes a further file. `changed` is of the files then. */
+export function useAsMainFile(workId: string, assetId: string, insteadOf: string | null, changed: number): Promise<MoreFiles> {
+  return change(path(workId, 'main-file'), { method: 'PUT', body: JSON.stringify({ asset_id: assetId, instead_of: insteadOf, changed }) })
 }
 
 export interface FilesOfWork {

@@ -476,7 +476,7 @@ function onFound(result: LookupResult): void {
 }
 
 async function onSave(): Promise<void> {
-  if (state.busy.value || state.archive.value === 'asking') return
+  if (state.busy.value || state.archive.value === 'asking' || state.triesFilm.value) return
   details.hold()
   const opening = state.currentOpening()
   const w = runtime()
@@ -888,7 +888,7 @@ useDialogLifecycle({
       class="prks-btn prks-btn--primary"
       :title="t('createForms.newFile.saveTitle')"
       aria-keyshortcuts="Control+Enter Meta+Enter"
-      :disabled="state.busy.value || state.archive.value === 'asking'"
+      :disabled="state.busy.value || state.archive.value === 'asking' || state.triesFilm.value"
       :aria-busy="state.busy.value ? 'true' : 'false'"
       @click="onSave"
       @keydown="onKeydown"
