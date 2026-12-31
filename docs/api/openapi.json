@@ -6051,6 +6051,123 @@
         ]
       }
     },
+    "/api/highlights": {
+      "get": {
+        "operationId": "listHighlights",
+        "summary": "The highlights of a file, a Folder, a Research Project or the Library",
+        "tags": [
+          "annotations"
+        ],
+        "description": "A highlight belongs to the file its Work shows. Without a scope the whole Library is read.",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only this Work."
+          },
+          {
+            "name": "folder_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only the Works in this Folder, without the Folders inside it."
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only the Works this Research Project refers to, itself or by a Passage."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Words that the marked text or the comment has, each anywhere in it."
+          },
+          {
+            "name": "meaning",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The id of a meaning."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One part of them. An unknown record has none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HighlightList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Two scopes, a number out of its range (INVALID_FILTER), or a search past a limit (QUERY_TOO_LONG, QUERY_TOO_COMPLEX).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/login": {
       "post": {
         "operationId": "login",
@@ -25264,6 +25381,142 @@
         ],
         "type": "object"
       },
+      "Highlight": {
+        "additionalProperties": false,
+        "description": "One marked text of a file: a highlight, an underline, a squiggly line or a strikeout.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "type": {
+            "description": "The PDF subtype number (9: highlight), or its name.",
+            "title": "Type",
+            "type": "string"
+          },
+          "page_index": {
+            "title": "Page Index",
+            "type": "integer"
+          },
+          "page_label": {
+            "description": "The label the page shows; empty when it has none or PRKS has not read it.",
+            "title": "Page Label",
+            "type": "string"
+          },
+          "color": {
+            "title": "Color",
+            "type": "string"
+          },
+          "meaning": {
+            "description": "The id of its meaning in the setting ``highlight_meanings``; empty when none.",
+            "title": "Meaning",
+            "type": "string"
+          },
+          "comment": {
+            "title": "Comment",
+            "type": "string"
+          },
+          "text": {
+            "description": "The marked text; empty when the PDF has no text there, as in a scan.",
+            "title": "Text",
+            "type": "string"
+          },
+          "text_state": {
+            "description": "``unread``: the text at this place is not read yet. ``failed``: PRKS could not read the PDF there. ``earlier``: the text is that of a file that was replaced since.",
+            "enum": [
+              "read",
+              "unread",
+              "failed",
+              "earlier"
+            ],
+            "title": "Text State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "work_id",
+          "type",
+          "page_index",
+          "page_label",
+          "color",
+          "meaning",
+          "comment",
+          "text",
+          "text_state"
+        ],
+        "type": "object"
+      },
+      "HighlightAuthor": {
+        "description": "A credit of the Work: ``linked_people`` of a Work summary.",
+        "properties": {
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          },
+          "role_type": {
+            "title": "Role Type",
+            "type": "string"
+          },
+          "credit_name": {
+            "title": "Credit Name",
+            "type": "string"
+          },
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "last_name": {
+            "title": "Last Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "role_type",
+          "credit_name",
+          "first_name",
+          "last_name"
+        ],
+        "type": "object"
+      },
+      "HighlightList": {
+        "additionalProperties": false,
+        "description": "``GET /api/highlights``.",
+        "properties": {
+          "highlights": {
+            "description": "By title of the Work, then in page order.",
+            "items": {
+              "$ref": "#/components/schemas/Highlight"
+            },
+            "title": "Highlights",
+            "type": "array"
+          },
+          "works": {
+            "description": "The Works of these highlights.",
+            "items": {
+              "$ref": "#/components/schemas/HighlightWork"
+            },
+            "title": "Works",
+            "type": "array"
+          },
+          "total": {
+            "description": "How many highlights match, before ``limit`` and ``offset``.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "highlights",
+          "works",
+          "total"
+        ],
+        "type": "object"
+      },
       "HighlightMeaning": {
         "additionalProperties": false,
         "description": "What one highlight color means.",
@@ -25318,6 +25571,69 @@
           "name",
           "icon",
           "color"
+        ],
+        "type": "object"
+      },
+      "HighlightWork": {
+        "additionalProperties": false,
+        "description": "What a quote from the Work names it by.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "author_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Text"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "published_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Date"
+          },
+          "linked_people": {
+            "items": {
+              "$ref": "#/components/schemas/HighlightAuthor"
+            },
+            "title": "Linked People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "author_text",
+          "year",
+          "published_date",
+          "linked_people"
         ],
         "type": "object"
       },

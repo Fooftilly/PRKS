@@ -1058,6 +1058,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/highlights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The highlights of a file, a Folder, a Research Project or the Library
+         * @description A highlight belongs to the file its Work shows. Without a scope the whole Library is read.
+         */
+        get: operations["listHighlights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/login": {
         parameters: {
             query?: never;
@@ -5333,6 +5353,76 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** @description One marked text of a file: a highlight, an underline, a squiggly line or a strikeout. */
+        Highlight: {
+            /** Color */
+            color: string;
+            /** Comment */
+            comment: string;
+            /** Id */
+            id: string;
+            /**
+             * Meaning
+             * @description The id of its meaning in the setting ``highlight_meanings``; empty when none.
+             */
+            meaning: string;
+            /** Page Index */
+            page_index: number;
+            /**
+             * Page Label
+             * @description The label the page shows; empty when it has none or PRKS has not read it.
+             */
+            page_label: string;
+            /**
+             * Text
+             * @description The marked text; empty when the PDF has no text there, as in a scan.
+             */
+            text: string;
+            /**
+             * Text State
+             * @description ``unread``: the text at this place is not read yet. ``failed``: PRKS could not read the PDF there. ``earlier``: the text is that of a file that was replaced since.
+             * @enum {string}
+             */
+            text_state: "read" | "unread" | "failed" | "earlier";
+            /**
+             * Type
+             * @description The PDF subtype number (9: highlight), or its name.
+             */
+            type: string;
+            /** Work Id */
+            work_id: string;
+        };
+        /** @description A credit of the Work: ``linked_people`` of a Work summary. */
+        HighlightAuthor: {
+            /** Credit Name */
+            credit_name: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string;
+            /** Person Id */
+            person_id: string;
+            /** Role Type */
+            role_type: string;
+        };
+        /** @description ``GET /api/highlights``. */
+        HighlightList: {
+            /**
+             * Highlights
+             * @description By title of the Work, then in page order.
+             */
+            highlights: components["schemas"]["Highlight"][];
+            /**
+             * Total
+             * @description How many highlights match, before ``limit`` and ``offset``.
+             */
+            total: number;
+            /**
+             * Works
+             * @description The Works of these highlights.
+             */
+            works: components["schemas"]["HighlightWork"][];
+        };
         /** @description What one highlight color means. */
         HighlightMeaning: {
             /**
@@ -5355,6 +5445,21 @@ export interface components {
              * @description Empty for the standard name of ``claim``, ``evidence``, ``definition`` or ``question``.
              */
             name: string;
+        };
+        /** @description What a quote from the Work names it by. */
+        HighlightWork: {
+            /** Author Text */
+            author_text: string | null;
+            /** Id */
+            id: string;
+            /** Linked People */
+            linked_people: components["schemas"]["HighlightAuthor"][];
+            /** Published Date */
+            published_date: string | null;
+            /** Title */
+            title: string;
+            /** Year */
+            year: string | null;
         };
         /** @description An author as People knows them. Only a ``known`` one can be linked. */
         ImportAuthor: {
@@ -11431,7 +11536,11 @@ export type GraphTooLarge = components['schemas']['GraphTooLarge'];
 export type GroupChip = components['schemas']['GroupChip'];
 export type GroupMemberRequest = components['schemas']['GroupMemberRequest'];
 export type GroupMemberScope = components['schemas']['GroupMemberScope'];
+export type Highlight = components['schemas']['Highlight'];
+export type HighlightAuthor = components['schemas']['HighlightAuthor'];
+export type HighlightList = components['schemas']['HighlightList'];
 export type HighlightMeaning = components['schemas']['HighlightMeaning'];
+export type HighlightWork = components['schemas']['HighlightWork'];
 export type ImportAuthor = components['schemas']['ImportAuthor'];
 export type ImportConflictRefusal = components['schemas']['ImportConflictRefusal'];
 export type ImportCreated = components['schemas']['ImportCreated'];
@@ -15322,6 +15431,51 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["EpochChanged"];
             503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    listHighlights: {
+        parameters: {
+            query?: {
+                /** @description Only the Works in this Folder, without the Folders inside it. */
+                folder_id?: string;
+                limit?: number;
+                /** @description The id of a meaning. */
+                meaning?: string;
+                offset?: number;
+                /** @description Only the Works this Research Project refers to, itself or by a Passage. */
+                project_id?: string;
+                /** @description Words that the marked text or the comment has, each anywhere in it. */
+                q?: string;
+                /** @description Only this Work. */
+                work_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One part of them. An unknown record has none. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HighlightList"];
+                };
+            };
+            /** @description Two scopes, a number out of its range (INVALID_FILTER), or a search past a limit (QUERY_TOO_LONG, QUERY_TOO_COMPLEX). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
         };
     };
     login: {

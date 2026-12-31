@@ -48,6 +48,12 @@
       "strict": true,
       "volatility": "i"
     },
+    "prks.marked_rects(text,jsonb)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.marked_rects(type text, geometry jsonb)\n RETURNS jsonb\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE\nBEGIN ATOMIC\n SELECT\n         CASE\n             WHEN ((jsonb_typeof((geometry -> 'segmentRects'::text)) = 'array'::text) AND ((geometry -> 'segmentRects'::text) <> '[]'::jsonb)) THEN (geometry -> 'segmentRects'::text)\n             WHEN ((lower(type) = ANY (ARRAY['9'::text, '10'::text, '11'::text, '12'::text, 'highlight'::text, 'underline'::text, 'squiggly'::text, 'strike'::text, 'strikeout'::text])) AND (jsonb_typeof((geometry -> 'rect'::text)) = 'object'::text)) THEN jsonb_build_array((geometry -> 'rect'::text))\n             ELSE NULL::jsonb\n         END AS \"case\";\nEND\n",
+      "parallel": "s",
+      "strict": false,
+      "volatility": "i"
+    },
     "prks.phrase_patterns(text)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.phrase_patterns(phrase text)\n RETURNS text[]\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT array_agg(DISTINCT (((('%'::text ||\n         CASE\n             WHEN (spelled.words ~ '^[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]'::text) THEN ''::text\n             ELSE ' '::text\n         END) || spelled.words) ||\n         CASE\n             WHEN (spelled.words ~ '[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]$'::text) THEN ''::text\n             ELSE ' '::text\n         END) || '%'::text)) AS array_agg\n    FROM ( SELECT btrim(prks.search_phrase(regexp_replace(phrase_patterns.phrase, '([[:alpha:]])[-‐]([[:alpha:]])'::text, '\\1\\2'::text, 'g'::text))) AS words\n         UNION ALL\n          SELECT ((array_to_string(one.w[:n.n], ' '::text) ||\n                 CASE\n                     WHEN (n.n < cardinality(one.w)) THEN '-'::text\n                     ELSE ''::text\n                 END) || array_to_string(one.w[(n.n + 1):], ' '::text))\n            FROM (( SELECT string_to_array(btrim(prks.search_phrase(phrase_patterns.phrase)), ' '::text) AS w) one\n              CROSS JOIN LATERAL generate_series(1, cardinality(one.w)) n(n))) spelled\n   WHERE (spelled.words <> ''::text);\nEND\n",
       "parallel": "s",
@@ -783,6 +789,23 @@
           "type": "jsonb"
         },
         {
+          "default": "''::text",
+          "name": "marked_text",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "marked_sha256",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "default": "false",
+          "name": "marked_failed",
+          "not_null": true,
+          "type": "boolean"
+        },
+        {
           "default": "now()",
           "name": "created_at",
           "not_null": true,
@@ -798,6 +821,7 @@
       "constraints": {
         "annotations_asset_fkey": "FOREIGN KEY (library_id, asset_id, work_id) REFERENCES prks.assets(library_id, id, work_id) ON UPDATE CASCADE",
         "annotations_asset_id_not_null": "NOT NULL asset_id",
+        "annotations_check": "CHECK (NOT marked_failed OR marked_text = ''::text AND marked_sha256 IS NOT NULL)",
         "annotations_color_not_null": "NOT NULL color",
         "annotations_content_not_null": "NOT NULL content",
         "annotations_created_at_not_null": "NOT NULL created_at",
@@ -807,6 +831,10 @@
         "annotations_id_not_null": "NOT NULL id",
         "annotations_library_id_asset_id_id_key": "UNIQUE (library_id, asset_id, id)",
         "annotations_library_id_not_null": "NOT NULL library_id",
+        "annotations_marked_failed_not_null": "NOT NULL marked_failed",
+        "annotations_marked_sha256_check": "CHECK (marked_sha256 ~ '^[0-9a-f]{64}$'::text)",
+        "annotations_marked_text_check": "CHECK (char_length(marked_text) <= 10000)",
+        "annotations_marked_text_not_null": "NOT NULL marked_text",
         "annotations_page_index_check": "CHECK (page_index >= 0)",
         "annotations_pkey": "PRIMARY KEY (asset_id, id)",
         "annotations_type_not_null": "NOT NULL type",

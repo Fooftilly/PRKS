@@ -100,6 +100,7 @@ ROWS: tuple[Row, ...] = (
         {"base_revision": 0, "base_document_version": "{document}", "ranges": []},
         allowed=(409,)),
     Row("passages", READ, "GET", "/api/works/{work}/passages"),
+    Row("highlights", READ, "GET", "/api/highlights"),
     Row("passages", READ, "GET", "/api/works/{work}/passage-ids"),
     Row("passages", READ, "GET", "/api/assets/{asset}/pages"),
     # A row of the caller alone: every member may write it.
@@ -178,7 +179,7 @@ ROWS: tuple[Row, ...] = (
 _NOT_FAMILIES = frozenset({"__init__", "setup", "session", "common", "health", "identity", "csp_reports"})
 # Families with no mutating route. A reading place, the own activity and the own pins are writes that every member
 # has the right to.
-_READ_ONLY = frozenset({"activity", "pins", "reading_places", "search", "deployment", "pdfs", "thumbnails",
+_READ_ONLY = frozenset({"activity", "pins", "highlights", "reading_places", "search", "deployment", "pdfs", "thumbnails",
                         "research_graph", "notes"})
 
 

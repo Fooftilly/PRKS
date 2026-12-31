@@ -32,6 +32,60 @@ class PdfAnnotation(BaseModel):
     updated_at: str = omittable("When it was last stored, ``YYYY-MM-DD HH:MM:SS`` UTC.")
 
 
+class HighlightAuthor(BaseModel):
+    """A credit of the Work: ``linked_people`` of a Work summary."""
+
+    model_config = _IGNORE
+
+    person_id: str
+    role_type: str
+    credit_name: str
+    first_name: str
+    last_name: str
+
+
+class HighlightWork(BaseModel):
+    """What a quote from the Work names it by."""
+
+    model_config = _FORBID
+
+    id: str
+    title: str
+    author_text: Optional[str]
+    year: Optional[str]
+    published_date: Optional[str]
+    linked_people: list[HighlightAuthor]
+
+
+class Highlight(BaseModel):
+    """One marked text of a file: a highlight, an underline, a squiggly line or a strikeout."""
+
+    model_config = _FORBID
+
+    id: str
+    work_id: str
+    type: str = Field(description="The PDF subtype number (9: highlight), or its name.")
+    page_index: int
+    page_label: str = Field(description="The label the page shows; empty when it has none or PRKS has not read it.")
+    color: str
+    meaning: str = Field(description="The id of its meaning in the setting ``highlight_meanings``; empty when none.")
+    comment: str
+    text: str = Field(description="The marked text; empty when the PDF has no text there, as in a scan.")
+    text_state: Literal["read", "unread", "failed", "earlier"] = Field(description=(
+        "``unread``: the text at this place is not read yet. ``failed``: PRKS could not read the PDF there. ``earlier``: the text is that of a file that was "
+        "replaced since."))
+
+
+class HighlightList(BaseModel):
+    """``GET /api/highlights``."""
+
+    model_config = _FORBID
+
+    highlights: list[Highlight] = Field(description="By title of the Work, then in page order.")
+    works: list[HighlightWork] = Field(description="The Works of these highlights.")
+    total: int = Field(description="How many highlights match, before ``limit`` and ``offset``.")
+
+
 class AnnotationLocation(BaseModel):
     model_config = _FORBID
 
