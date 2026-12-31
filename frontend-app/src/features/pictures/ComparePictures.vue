@@ -111,7 +111,8 @@ async function show(side: Which): Promise<void> {
         if (!box) return
         own.wanted = null
         // The viewer is still at work on the picture that it opened.
-        requestAnimationFrame(() => { if (own.page === page.asset_id) showPart(side, box) })
+        const shown = own.page
+        requestAnimationFrame(() => { if (own.page === shown) showPart(side, box) })
       },
       draws: () => false,
       pressed: () => {}, dragged: () => {}, released: () => {}, pinched: () => {},

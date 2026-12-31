@@ -323,7 +323,7 @@ describe('the choice of the other picture', () => {
   it('opens another file with pictures', async () => {
     vi.stubGlobal('prksOfflineWorksBrowseFetch', async () => ({ value: [{ id: 'W-S', title: 'Chart', source_kind: 'pictures' }, { id: 'W-Z', title: 'Plan of 1841', source_kind: 'pictures' }, { id: 'W-V', title: 'Film', source_kind: 'video' }] }))
     const region = { id: `RG-${'A'.repeat(32)}`, number: 1, shape: 'rect', points: [0.1, 0.2, 0.3, 0.4], color: '#ffcd45', name: '', comment: '', revision: 1, links: [], same: [] } as unknown as PicturePage['regions'][number]
-    works = { 'W-Z': { id: 'W-Z', pictures: [{ ...page('Y'), regions: [region] }, page('Z')] } }
+    works = { 'W-Z': { id: 'W-Z', pictures: [page('Y'), page('Z'), { ...page('X'), regions: [region] }] } }
     let offered: { id: string }[] = []
     vi.stubGlobal('prksOpenResearchPicker', (options: { items: () => { id: string }[]; onPick: (id: string, type: string) => void }) => {
       offered = options.items()
@@ -351,8 +351,8 @@ describe('the choice of the other picture', () => {
       return went
     }
     const second = views.find(({ open: opened }) => opened.mock.lastCall?.[0] === 'Z')!
-    expect(await follow('W-Z', `page=1&region=${region.id}`)).toBe('shown')
-    expect(second.open.mock.lastCall![0]).toBe('Y')
+    expect(await follow('W-Z', `page=3&region=${region.id}`)).toBe('shown')
+    expect(second.open.mock.lastCall![0]).toBe('X')
     second.on.placed(at(1))
     expect(second.show.mock.calls).toEqual([[{ left: 0.1, top: 0.2, right: 0.3, bottom: 0.4 }]])
     expect(say).not.toHaveBeenCalled()
