@@ -111,6 +111,16 @@ describe('a PDF of an outside source', () => {
     await expect(createWorkFromPdf(pdf, keys, DRAFT)).rejects.toBeInstanceOf(SameFileInLibrary)
     expect(asked).toEqual(['POST /api/processing-items/from-source'])
     await expect(createWorkFromPdf(pdf, keys, DRAFT)).resolves.toBe('W')
+    await dropPdfUpload(keys)
+    expect(asked.some(one => one.startsWith('DELETE'))).toBe(false)
+  })
+  it('leaves the queue when the Library has the file and no press follows', async () => {
+    const asked = server({ status: 'ready' }, { ...NONE, works: [{ id: 'W-OLD', title: 'Goody' }] })
+    const pdf = new SourcePdf('archive', 'goody', 'goody.pdf', '', 9)
+    const keys = pdfUploadKeys(() => 'key')('1', pdf)
+    await expect(createWorkFromPdf(pdf, keys, DRAFT)).rejects.toBeInstanceOf(SameFileInLibrary)
+    await dropPdfUpload(keys)
+    expect(asked).toEqual(['POST /api/processing-items/from-source', 'DELETE /api/processing-items/I?revision=0'])
   })
 
   it('that a person downloaded says where it comes from', async () => {

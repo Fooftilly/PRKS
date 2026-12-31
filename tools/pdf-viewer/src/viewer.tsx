@@ -68,6 +68,7 @@ import { meaningKey, placeStep, readingKeyMove } from './reading-keys';
 import { BackToPlace, ReadingPlaces, ReadingPlacesContext, useReadingPlaces } from './reading-places';
 import { TOOLBAR_LABELS } from './toolbar-labels';
 import { PageTextContext, ScanNotice, usePageTextOf } from './scan-notice';
+import { inMenu } from './floating-menu';
 import { SentenceHint, SentenceModeContext, useSentenceMode, useSentenceModeOf } from './sentence-mode';
 import { ReaderFit, ReaderFitContext, useReaderFit } from './reader-fit';
 import { DocumentMap, useDocumentMap } from './document-map-view';
@@ -775,6 +776,10 @@ function Overlay({
                         passageCaptureBusyLabel={options.passageCaptureBusyLabel}
                         onPassageProjectRequest={options.onPassageProjectRequest}
                         passageProjectLabel={options.passageProjectLabel}
+                        onLookUpRequest={options.onLookUpRequest}
+                        lookUpLabels={options.lookUpLabels}
+                        readOnly={options.readOnly}
+                        coveredBelow={options.coveredBelow}
                         labels={options.toolbarLabels}
                     />
                 )}
@@ -890,7 +895,7 @@ function Reader({
             });
             return;
         }
-        if (!target.closest('.prks-pdf-floating-menu')) {
+        if (!inMenu(target)) {
             const starts = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey
                 && options.singleKeyLetter?.(event.nativeEvent) === 's';
             if (starts) sentences.start();
@@ -1019,7 +1024,7 @@ function Reader({
                     className={`prks-pdf-viewport-host${bySentence ? ' prks-pdf-viewport-host--keys' : ''}`}
                     onPointerDownCapture={(event) => {
                         places.mark();
-                        if (!(event.target as Element).closest('.prks-pdf-floating-menu')) sentences.leave();
+                        if (!inMenu(event.target as Element)) sentences.leave();
                     }}
                     onKeyDownCapture={() => places.mark()}
                 >

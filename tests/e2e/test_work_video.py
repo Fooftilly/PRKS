@@ -6,7 +6,7 @@ import os
 import unittest
 
 from tests.e2e.fixtures import MINIMAL_PDF, seed_playlists_library
-from tests.e2e.harness import AppServer, choose_video, describe_videos, open_app_page, require_chromium
+from tests.e2e.harness import AppServer, choose_video, describe_videos, open_app_page, require_chromium, wait_for_async
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -316,8 +316,21 @@ class InternetArchiveTests(unittest.TestCase):
         expect(page.locator("[data-prks-alike] [data-alike-match='file']")).to_have_count(1)
         page.locator("#save-work-btn").click()
         page.locator("#work-modal").wait_for(state="hidden")
-        self.assertEqual(taken[-1][0], taken[-2][0])
+        # The second press uses the PDF that the first one brought.
+        self.assertEqual(len(taken), 3)
         self.assertEqual(self.asked, [])
+
+        # Without the second press the PDF leaves Files for Processing.
+        page.goto(f"{self.server.origin}/#/folders")
+        self._choose(_ITEM)
+        page.locator("#save-work-btn").click()
+        expect(page.locator("#upload-status-msg")).to_contain_text("This Library has the same PDF already.")
+        with page.expect_response(lambda got: got.request.method == "DELETE") as dropped:
+            page.keyboard.press("Escape")
+            page.get_by_role("button", name="Discard").click()
+        self.assertEqual(dropped.value.status, 200)
+        waiting = page.evaluate("async () => (await (await fetch('/api/processing-items')).json()).items.filter(one => one.status === 'ready').length")
+        self.assertEqual(waiting, 0)
 
     def test_an_entry_gets_the_pdf_later_and_keeps_its_notes(self):
         from playwright.sync_api import expect
@@ -414,6 +427,27 @@ class InternetArchiveTests(unittest.TestCase):
         page.goto(f"{self.server.origin}/#/folders")
         self._choose(_ITEM)
         expect(page.locator("[data-prks-alike] [data-alike-match='same']")).to_have_count(1)
+
+    def test_the_details_of_a_book_in_the_player_can_be_corrected(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        self._choose({**_ITEM, "saving": "none", "why_not": "lent", "pdfs": []})
+        page.locator("#save-work-btn").click()
+        page.get_by_role("button", name="Open from archive.org").wait_for()
+        work_id = self._work("id")[0]
+        page.evaluate("id => prksWaitForWorkOnServer(id)", work_id)
+        page.get_by_role("button", name="Edit metadata").first.click()
+        expect(page.locator("#meta-publisher")).to_have_value("Coast Press")
+        expect(page.locator("#meta-video-url")).to_have_value(_PAGE)
+        page.locator("#meta-publisher").fill("Harbour Press")
+        page.locator("#meta-doc-type-trigger").click()
+        page.locator("#meta-doc-type-listbox").get_by_role("option", name="Manual").click()
+        page.locator("#save-work-metadata-btn").click()
+        wait_for_async(page, """async id => {
+            const work = await (await fetch('/api/works/' + id)).json();
+            return work.publisher === 'Harbour Press' && work.doc_type === 'manual';
+        }""", arg=work_id)
 
     def test_without_a_connection_the_entry_with_the_link_is_kept(self):
         from playwright.sync_api import expect

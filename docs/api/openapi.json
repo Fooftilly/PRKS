@@ -34,6 +34,9 @@
       "name": "diagnostics"
     },
     {
+      "name": "dictionaries"
+    },
+    {
       "name": "folders"
     },
     {
@@ -5181,6 +5184,268 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/dictionaries": {
+      "get": {
+        "operationId": "listDictionaries",
+        "summary": "The dictionaries for looking up a word",
+        "tags": [
+          "dictionaries"
+        ],
+        "responses": {
+          "200": {
+            "description": "Every dictionary, with its state in this Library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DictionaryList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/dictionaries/word": {
+      "get": {
+        "operationId": "lookUpWord",
+        "summary": "Look up a word",
+        "tags": [
+          "dictionaries"
+        ],
+        "description": "Reads the database of this server only.",
+        "parameters": [
+          {
+            "name": "text",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The selected text, in any inflected form, in Latin or Cyrillic."
+          },
+          {
+            "name": "work",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The File it stands in: the dictionary of its language is read first."
+          },
+          {
+            "name": "app",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The language of the app, as a BCP 47 tag: read next."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its entries, the nearest words when it has none, and the number of Files with it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookedUpWord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The text is no word or short phrase.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/dictionaries/{language}": {
+      "parameters": [
+        {
+          "name": "language",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "removeDictionary",
+        "summary": "Remove a dictionary",
+        "tags": [
+          "dictionaries"
+        ],
+        "description": "Needs the Library owner.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed. The entries go when no other Library uses them.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DictionaryList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/EpochRequired"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "PRKS has no dictionary of that language.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "addDictionary",
+        "summary": "Download a dictionary",
+        "tags": [
+          "dictionaries"
+        ],
+        "description": "Needs the Library owner.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A job downloads it, or it is there already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DictionaryList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/EpochRequired"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "PRKS has no dictionary of that language.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
           }
         },
         "security": [
@@ -24916,6 +25181,192 @@
         ],
         "type": "object"
       },
+      "Dictionary": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "description": "Wiktionary's code: English, or Serbo-Croatian.",
+            "enum": [
+              "en",
+              "sh"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "available",
+              "loading",
+              "ready",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unreachable",
+                  "broken",
+                  "storage",
+                  "stopped"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last download failed; null in every other state.",
+            "title": "Error"
+          },
+          "download_bytes": {
+            "description": "About how large the download is.",
+            "title": "Download Bytes",
+            "type": "integer"
+          },
+          "stored_bytes": {
+            "description": "The space it takes in the database; about, until it is ready.",
+            "title": "Stored Bytes",
+            "type": "integer"
+          },
+          "read_bytes": {
+            "description": "How much of the download is read while `loading`.",
+            "title": "Read Bytes",
+            "type": "integer"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "entries": {
+            "description": "How many words it has once `ready`.",
+            "title": "Entries",
+            "type": "integer"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day its source made the file, as YYYY-MM-DD.",
+            "title": "Published"
+          }
+        },
+        "required": [
+          "language",
+          "state",
+          "error",
+          "download_bytes",
+          "stored_bytes",
+          "read_bytes",
+          "total_bytes",
+          "entries",
+          "published"
+        ],
+        "type": "object"
+      },
+      "DictionaryEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "enum": [
+              "en",
+              "sh"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "word": {
+            "description": "The basic form.",
+            "title": "Word",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "noun",
+              "verb",
+              "adjective",
+              "adverb",
+              "name",
+              "pronoun",
+              "preposition",
+              "conjunction",
+              "determiner",
+              "article",
+              "numeral",
+              "interjection",
+              "particle",
+              "phrase",
+              "proverb",
+              "prefix",
+              "suffix",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "sound": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pronunciation in the phonetic alphabet.",
+            "title": "Sound"
+          },
+          "senses": {
+            "description": "Short definitions in English.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Senses",
+            "type": "array"
+          },
+          "translations": {
+            "description": "An English word in Serbo-Croatian, when that is the language of the app; else empty.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Translations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "language",
+          "word",
+          "kind",
+          "sound",
+          "senses",
+          "translations"
+        ],
+        "type": "object"
+      },
+      "DictionaryList": {
+        "additionalProperties": false,
+        "properties": {
+          "dictionaries": {
+            "description": "Every dictionary that PRKS can download.",
+            "items": {
+              "$ref": "#/components/schemas/Dictionary"
+            },
+            "title": "Dictionaries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dictionaries"
+        ],
+        "type": "object"
+      },
       "DismissNoticesRequest": {
         "properties": {
           "versions": {
@@ -27707,6 +28158,63 @@
         ],
         "type": "object"
       },
+      "LookedUpWord": {
+        "additionalProperties": false,
+        "properties": {
+          "word": {
+            "description": "The text without the punctuation around it.",
+            "title": "Word",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/DictionaryEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "nearest": {
+            "description": "Words with the same beginning, when no entry matches.",
+            "items": {
+              "$ref": "#/components/schemas/NearWord"
+            },
+            "title": "Nearest",
+            "type": "array"
+          },
+          "dictionaries": {
+            "description": "The dictionaries that were searched.",
+            "items": {
+              "enum": [
+                "en",
+                "sh"
+              ],
+              "type": "string"
+            },
+            "title": "Dictionaries",
+            "type": "array"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many Files a search of all fields finds; null for a text that the search refuses.",
+            "title": "Files"
+          }
+        },
+        "required": [
+          "word",
+          "entries",
+          "nearest",
+          "dictionaries",
+          "files"
+        ],
+        "type": "object"
+      },
       "LookupRequest": {
         "description": "One identifier to look up: a DOI at Crossref or an ISBN at Open Library.",
         "properties": {
@@ -28956,6 +29464,28 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "NearWord": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "enum": [
+              "en",
+              "sh"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "word": {
+            "title": "Word",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "word"
         ],
         "type": "object"
       },
@@ -32718,6 +33248,10 @@
             "title": "Citation Style",
             "type": "string"
           },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
           "copy_place": {
             "title": "Copy Place",
             "type": "string"
@@ -32798,6 +33332,7 @@
           "private_notes",
           "hide_pdf_link_annotations",
           "citation_style",
+          "language",
           "copy_place",
           "borrowed_until",
           "canonical_annotation_set_revision",
@@ -41128,6 +41663,11 @@
             "title": "Citation Style",
             "type": "string"
           },
+          "language": {
+            "description": "The ISO 639 code of the language it is written in; empty when not set.",
+            "title": "Language",
+            "type": "string"
+          },
           "copy_kind": {
             "description": "`paper`: there is a copy on paper.",
             "enum": [
@@ -41335,6 +41875,7 @@
           "doi",
           "hide_pdf_link_annotations",
           "citation_style",
+          "language",
           "copy_kind",
           "copy_place",
           "borrowed_until",
@@ -41750,6 +42291,9 @@
           "journal": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
+          "language": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
           "location": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
@@ -41786,6 +42330,7 @@
           "isbn",
           "issue",
           "journal",
+          "language",
           "location",
           "pages",
           "published_date",
@@ -42119,6 +42664,11 @@
           "citation_style": {
             "description": "A style id, or empty for the Library's.",
             "title": "Citation Style",
+            "type": "string"
+          },
+          "language": {
+            "description": "An ISO 639 code of the list that PRKS offers, or empty.",
+            "title": "Language",
             "type": "string"
           },
           "copy_kind": {

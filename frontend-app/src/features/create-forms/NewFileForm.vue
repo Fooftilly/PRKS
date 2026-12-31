@@ -405,6 +405,8 @@ function fillFromLookup(fields: Partial<LookupResult['fields']>): void {
 }
 
 function onItem(fields: Record<string, string> | null): void {
+  details.drop()
+  uploadedItem = ''
   fillFromLookup(fields ?? {})
   const isbn = fields?.isbn ?? ''
   const now = fieldValue('work-isbn')
@@ -503,7 +505,8 @@ async function onSave(): Promise<void> {
       waitForTags: (ids) => (typeof w.prksWaitForTagsOnServer === 'function' ? w.prksWaitForTagsOnServer(ids) : Promise.resolve(true)),
       uploadKeys: (file: PdfOrigin) => uploadKeys(opening, file),
       createPdfWork: createWorkFromPdf,
-      showSameFile: (itemId) => {
+      showSameFile: (itemId, keys) => {
+        details.keep(keys)
         uploadedItem = itemId
         setBusy(false)
         lookForAlike()

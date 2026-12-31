@@ -20,6 +20,7 @@ const ITEM = {
 }
 const TAKE = '/api/processing-items/from-source'
 const IMPORT = '/api/processing-items/I/import'
+const DROP = '/api/processing-items/I?revision=0'
 const NONE = { items: [], works: [], more_items: false, more_works: false }
 const uploaded = (duplicates = NONE) => ({ status: 201, body: { item: processingItemRow({ id: 'I', revision: 0 }), created: true, duplicates } })
 let answers: Record<string, { status: number; body: unknown }>
@@ -96,6 +97,41 @@ describe('a copy of an outside source for a Work without a PDF', () => {
     expect(to(IMPORT)).toEqual([])
     await press('[data-prks-save-copy-now]')
     expect(to(IMPORT)).toHaveLength(1)
+  })
+
+  it.each([
+    ['the box closes', () => press('[data-prks-save-copy-open]')],
+    ['the page is left', async () => { wrapper.unmount(); await flushPromises() }],
+  ])('takes the same PDF back when %s', async (_name, leave) => {
+    answers[TAKE] = uploaded({ ...NONE, works: [{ id: 'W2', title: 'Old book' }] } as unknown as typeof NONE)
+    await show('https://archive.org/details/goody')
+    await press('[data-prks-save-copy-open]')
+    await press('[data-prks-save-copy-now]')
+    expect(to(DROP)).toEqual([])
+    await leave()
+    expect(to(DROP)).toHaveLength(1)
+  })
+
+  it('takes the same PDF back when the page was left during the download', async () => {
+    answers[TAKE] = uploaded({ ...NONE, works: [{ id: 'W2', title: 'Old book' }] } as unknown as typeof NONE)
+    await show('https://archive.org/details/goody')
+    await press('[data-prks-save-copy-open]')
+    void wrapper.get('[data-prks-save-copy-now]').trigger('click')
+    wrapper.unmount()
+    await flushPromises()
+    expect(to(DROP)).toHaveLength(1)
+    expect(to(IMPORT)).toEqual([])
+  })
+
+  it('sends another key after the PDF was taken back', async () => {
+    answers[TAKE] = uploaded({ ...NONE, works: [{ id: 'W2', title: 'Old book' }] } as unknown as typeof NONE)
+    await show('https://archive.org/details/goody')
+    await press('[data-prks-save-copy-open]')
+    await press('[data-prks-save-copy-now]')
+    await press('[data-prks-save-copy-open]')
+    await press('[data-prks-save-copy-open]')
+    await press('[data-prks-save-copy-now]')
+    expect(to(TAKE)[1]!.key).not.toBe(to(TAKE)[0]!.key)
   })
 
   it('takes a PDF that a person downloaded, with its source', async () => {

@@ -269,6 +269,14 @@ export async function deleteProcessingItem(id: string, revision?: number): Promi
   return requireItem(await prksApiRequest(itemPath(id), { method: 'DELETE', query, readError: readRefusal }))
 }
 
+/** The revision of an uploaded item that nobody has edited. */
+export const UNTOUCHED = 0
+
+/** Take an uploaded item that nothing needs out of the queue, unless somebody edited it there. */
+export async function dropUntouchedItem(id: string): Promise<void> {
+  await deleteProcessingItem(id, UNTOUCHED).catch(() => undefined)
+}
+
 export interface ProcessingItemImported {
   itemId: string
   workId: string

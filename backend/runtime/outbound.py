@@ -2,7 +2,8 @@
 
 Two clients send every outbound HTTP request. :func:`fetch` reaches a fixed
 provider (DOI and ISBN lookup, the oEmbed answers of video sites, the
-outside sources) at a host that PRKS names, and :func:`download` streams a file of one.
+outside sources) at a host that PRKS names, :func:`opened` reads the large
+answer of one (a dictionary) piece by piece, and :func:`download` streams a file of one.
 ``backend/media/person_image.py`` reaches a user-named public image URL at a
 checked and pinned address. Both refuse redirects (a download follows its
 service's own to a machine of the same domain), bound the answer in size
@@ -45,12 +46,14 @@ MAX_URL_BYTES = 2048
 #: The longest wait for a service's slot. Only requests inside the share
 #: (:class:`Share`) wait, so the share, not this bound, caps the threads that wait.
 SLOT_WAIT_SECONDS = 30
-#: The longest silence of a download.
-DOWNLOAD_IDLE_SECONDS = 30
 #: Name lookups that may run at once; a lookup past its request's deadline keeps its place until it returns.
 RESOLVING = 8
 
 _resolving = threading.BoundedSemaphore(RESOLVING)
+
+
+#: The longest wait for the other side, also when the deadline is far away.
+SILENCE_SECONDS = 30
 
 
 class Busy(OSError):
@@ -275,7 +278,7 @@ class Service:
         ledger = _ledger
         last = time.monotonic() + SLOT_WAIT_SECONDS
         # A process that dies keeps its place only until its request would have ended.
-        while not isinstance(place := ledger.take(self.limit, self.timeout_seconds + DOWNLOAD_IDLE_SECONDS), str):
+        while not isinstance(place := ledger.take(self.limit, self.timeout_seconds + SILENCE_SECONDS), str):
             if time.monotonic() + place > last:
                 raise Paused(self.name, place)
             time.sleep(place)
@@ -327,7 +330,7 @@ def _open_socket(address: tuple[str, int], deadline: float) -> socket.socket:
             error = failed
             continue
         try:
-            sock.settimeout(left)
+            sock.settimeout(min(left, SILENCE_SECONDS))
             sock.connect(sockaddr)
             return sock
         except OSError as failed:
@@ -425,48 +428,8 @@ def _refused(service: Service, error: urllib.error.HTTPError) -> OSError:
     return Paused(service.name, wait)
 
 
-def fetch(service: Service, url: str) -> Optional[bytes]:
-    """GET ``url`` on one of ``service``'s hosts: the body of a 200, ``None`` for a 404.
-
-    Raises ``ValueError`` for a URL the service may not send, :class:`Busy`
-    when no slot frees in time, and ``OSError`` for anything else (no
-    connection, a redirect or another status, another content type than
-    ``service.accept``, a broken, late or too large answer). Name lookup and
-    every connection attempt share the one deadline. HTTPS only; an ``HTTPS_PROXY`` from the environment is used as a
-    tunnel, and TLS still checks the service's host name.
-    """
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme != "https" or parts.hostname not in service.hosts or parts.port not in (None, 443) \
-            or parts.username is not None or not url_fits(url):
-        raise ValueError(f"not a {service.name} URL")
-    with service.slot() as deadline:
-        watchdog = SocketDeadlineWatchdog(deadline)
-        opener = urllib.request.build_opener(_NoRedirect(), _DeadlineHTTPSHandler(watchdog, deadline))
-        request = urllib.request.Request(url, headers={"User-Agent": service.user_agent, "Accept": service.accept})
-        try:
-            with opener.open(request, timeout=remaining(deadline) or 0.001) as answer:
-                if answer.headers.get_content_type() != service.accept:
-                    raise OSError(f"{service.name} answered {answer.headers.get_content_type()}")
-                body = answer.read(service.max_answer_bytes + 1)
-        except urllib.error.HTTPError as error:
-            error.close()
-            if error.code == 404:
-                return None
-            raise _refused(service, error) from None
-        except (http.client.HTTPException, ValueError) as error:
-            # A broken answer (a cut-off body, a bad status line, a socket shut at the deadline) is no OSError.
-            raise OSError(f"{service.name} answer broken: {type(error).__name__}") from None
-        finally:
-            watchdog.cancel()
-    if remaining(deadline) is None:
-        # The watchdog may have cut the answer short: a close-delimited body then just ends.
-        raise OSError(f"{service.name} timed out")
-    if len(body) > service.max_answer_bytes:
-        raise OSError(f"{service.name} answer too large")
-    return body
-
-
-_DOWNLOAD_HOPS = 2
+#: The redirects that one request follows, for a service that declares where they go.
+_HOPS = 2
 
 
 class DownloadBroken(OSError):
@@ -504,41 +467,109 @@ def _hop(service: Service, url: str) -> str:
 
 
 @contextmanager
-def download(service: Service, url: str) -> Iterator[Download]:
-    """GET ``url`` on one of ``service``'s hosts as a stream; the caller bounds :attr:`Download.length`.
+def _answered(service: Service, url: str) -> Iterator[tuple[Any, float]]:
+    """GET ``url`` on one of ``service``'s hosts: the open 200 and the request's deadline; ``None`` for a 404.
 
-    Follows at most two redirects, each to a host that ends in the
-    service's ``redirect_to``, and none without one. Raises ``ValueError`` for a URL the service may not
-    send and ``OSError`` for anything else: no connection, another status or
-    content type, no ``Content-Length``. The slot is held, and the whole
-    deadline runs, until the block ends; :data:`DOWNLOAD_IDLE_SECONDS`
-    bounds each wait. Certificates are verified as in :func:`fetch`.
+    Follows at most :data:`_HOPS` redirects, each to a host that ends in the
+    service's ``redirect_to``, and none without one. The slot is held, and the
+    whole deadline runs, until the block ends; :data:`SILENCE_SECONDS` bounds
+    the connection and each wait. HTTPS only; an ``HTTPS_PROXY`` from the
+    environment is used as a tunnel, and TLS still checks the service's host name.
+
+    Raises ``ValueError`` for a URL the service may not send, :class:`Busy`
+    when no slot frees in time, and ``OSError`` for anything else: no
+    connection, another status or content type.
     """
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "https" or parts.hostname not in service.hosts or parts.port not in (None, 443) \
             or parts.username is not None or not url_fits(url):
         raise ValueError(f"not a {service.name} URL")
     with service.slot() as deadline:
-        for hop in range(_DOWNLOAD_HOPS + 1):
+        for hop in range(_HOPS + 1):
             watchdog = SocketDeadlineWatchdog(deadline)
             opener = urllib.request.build_opener(_NoRedirect(), _DeadlineHTTPSHandler(watchdog, deadline))
-            request = urllib.request.Request(url, headers={
-                "User-Agent": service.user_agent, "Accept": service.accept, "Accept-Encoding": "identity"})
+            request = urllib.request.Request(url, headers={"User-Agent": service.user_agent, "Accept": service.accept})
             try:
-                with opener.open(request, timeout=DOWNLOAD_IDLE_SECONDS) as answer:
-                    length = answer.headers.get("Content-Length") or ""
-                    if answer.headers.get_content_type() != service.accept or not (length.isascii() and length.isdigit()):
-                        raise OSError(f"{service.name} answered without a file")
-                    yield Download(answer, int(length), service.name)
+                try:
+                    raw = opener.open(request, timeout=min(remaining(deadline) or 0.001, SILENCE_SECONDS))
+                except urllib.error.HTTPError as error:
+                    location = error.headers.get("Location") or ""
+                    error.close()
+                    if error.code in (301, 302, 303, 307, 308) and location and service.redirect_to and hop < _HOPS:
+                        url = _hop(service, urllib.parse.urljoin(url, location))
+                        continue
+                    if error.code != 404:
+                        raise _refused(service, error) from None
+                    raw = None
+                except (http.client.HTTPException, ValueError) as error:
+                    # A broken answer (a bad status line, a socket shut at the deadline) is no OSError.
+                    raise OSError(f"{service.name} answer broken: {type(error).__name__}") from None
+                if raw is None:
+                    yield None, deadline
                     return
-            except urllib.error.HTTPError as error:
-                location = error.headers.get("Location") or ""
-                error.close()
-                if error.code not in (301, 302, 303, 307, 308) or not location or not service.redirect_to \
-                        or hop == _DOWNLOAD_HOPS:
-                    raise _refused(service, error) from None
-                url = _hop(service, urllib.parse.urljoin(url, location))
-            except http.client.HTTPException as error:
-                raise OSError(f"{service.name} answer broken: {type(error).__name__}") from None
+                with raw:
+                    if raw.headers.get_content_type() != service.accept:
+                        raise OSError(f"{service.name} answered {raw.headers.get_content_type()}")
+                    yield raw, deadline
+                return
             finally:
                 watchdog.cancel()
+
+
+class Answer:
+    """The body of a 200, read piece by piece inside the request's deadline and size bound."""
+
+    def __init__(self, service: Service, raw: Any, deadline: float) -> None:
+        self._service = service
+        self._raw = raw
+        self._deadline = deadline
+        #: Bytes read so far.
+        self.position = 0
+        length = str(raw.headers.get("Content-Length", ""))
+        #: The size the server names, when it names one.
+        self.length = int(length) if length.isascii() and length.isdecimal() else None
+        self.modified = raw.headers.get("Last-Modified")
+
+    def readable(self) -> bool:
+        return True
+
+    def read(self, size: int = -1) -> bytes:
+        """Up to ``size`` bytes, all of them for -1; empty at the end. Raises ``OSError`` for a broken, late or too large body."""
+        service = self._service
+        allowed = service.max_answer_bytes + 1 - self.position
+        try:
+            piece: bytes = self._raw.read(allowed if size < 0 else min(size, allowed))
+        except (http.client.HTTPException, ValueError) as error:
+            raise OSError(f"{service.name} answer broken: {type(error).__name__}") from None
+        if remaining(self._deadline) is None:
+            # The watchdog may have cut the answer short: a close-delimited body then just ends.
+            raise OSError(f"{service.name} timed out")
+        self.position += len(piece)
+        if self.position > service.max_answer_bytes:
+            raise OSError(f"{service.name} answer too large")
+        if (size < 0 or (size and not piece)) and self.length is not None and self.position < self.length:
+            raise OSError(f"{service.name} answer cut off")
+        return piece
+
+
+@contextmanager
+def opened(service: Service, url: str) -> Iterator[Optional[Answer]]:
+    """The :class:`Answer` of a 200, ``None`` for a 404; it raises what :func:`_answered` raises."""
+    with _answered(service, url) as (raw, deadline):
+        yield None if raw is None else Answer(service, raw, deadline)
+
+
+def fetch(service: Service, url: str) -> Optional[bytes]:
+    """The whole body of a 200 from :func:`opened`, ``None`` for a 404; it raises what :func:`opened` raises."""
+    with opened(service, url) as answer:
+        return None if answer is None else answer.read()
+
+
+@contextmanager
+def download(service: Service, url: str) -> Iterator[Download]:
+    """A file of ``service`` as a stream of a declared length, which the caller bounds; no file is an ``OSError``."""
+    with _answered(service, url) as (raw, _deadline):
+        length = "" if raw is None else raw.headers.get("Content-Length") or ""
+        if not (length.isascii() and length.isdigit()):
+            raise OSError(f"{service.name} answered without a file")
+        yield Download(raw, int(length), service.name)

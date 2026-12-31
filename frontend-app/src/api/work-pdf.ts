@@ -5,7 +5,7 @@
 import { t, type LiveText } from '../i18n'
 import { requestFailureText } from './failure-text'
 import { PrksApiError, prksApiRequest, prksCoordinatedMutation } from './http'
-import { PROCESSING_ITEMS_PATH, processingErrorMessage, takeSourcePdf, uploadProcessingItem, type ProcessingItemUploaded } from './processing-items'
+import { PROCESSING_ITEMS_PATH, dropUntouchedItem, processingErrorMessage, takeSourcePdf, uploadProcessingItem, type ProcessingItemUploaded } from './processing-items'
 import { SOURCE_REFUSALS, sourceFailure, type SavedFrom, type SourcePdf } from './sources'
 
 function pdfPath(workId: string, tail = ''): string {
@@ -46,6 +46,15 @@ export interface CopyAttempt {
   readonly key: string
   /** The person knows that the Library has this file. */
   copyShown: boolean
+  /** The PDF in Files for Processing that waits for the next press, or ''. */
+  waiting: string
+}
+
+/** The person does not press again: the PDF that waits leaves the queue. */
+export async function dropCopy(attempt: CopyAttempt): Promise<void> {
+  const id = attempt.waiting
+  attempt.waiting = ''
+  if (id) await dropUntouchedItem(id)
 }
 
 /** PRKS stored nothing, and `say` tells why. */
@@ -70,8 +79,10 @@ async function takeCopy(workId: string, attempt: CopyAttempt, send: () => Promis
   const [same] = sent.duplicates.works
   if (same && !attempt.copyShown) {
     attempt.copyShown = true
+    attempt.waiting = sent.item.id
     throw new CopyRefused(() => t('work.saveCopy.sameFile', { title: same.title }))
   }
+  attempt.waiting = ''
   await addQueuedPdf(workId, sent.item.id, sent.item.revision, savedFrom)
 }
 

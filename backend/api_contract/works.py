@@ -255,6 +255,7 @@ class WorkDetail(BaseModel):
     doi: Optional[str]
     hide_pdf_link_annotations: Literal[0, 1]
     citation_style: str = Field(description="The Work's citation style id; empty for the Library's.")
+    language: str = Field(description="The ISO 639 code of the language it is written in; empty when not set.")
     copy_kind: Literal["", "paper"] = Field(description="`paper`: there is a copy on paper.")
     copy_place: str = Field(description="Where the paper copy is; empty when not said.")
     borrowed_until: str = Field(description="`YYYY-MM-DD`, or empty.")
@@ -309,6 +310,7 @@ class WorkMetadataFields(BaseModel):
     isbn: MetadataFieldValue
     issue: MetadataFieldValue
     journal: MetadataFieldValue
+    language: MetadataFieldValue
     location: MetadataFieldValue
     pages: MetadataFieldValue
     published_date: MetadataFieldValue
@@ -446,6 +448,7 @@ class WorkPatch(BaseModel):
     source_mime: Optional[str] = omittable()
     hide_pdf_link_annotations: Union[bool, int, str] = omittable("true, 1 or \"1\"/\"true\"/\"yes\" hide them.")
     citation_style: str = omittable("A style id, or empty for the Library's.")
+    language: str = omittable("An ISO 639 code of the list that PRKS offers, or empty.")
     copy_kind: str = omittable("`paper`, or empty: there is no copy on paper.")
     copy_place: str = omittable("Where the paper copy is: at most 200 characters.")
     borrowed_until: str = omittable("`YYYY-MM-DD`, or empty.")

@@ -3,11 +3,11 @@
  * "Save a copy in PRKS" for a Work without a PDF whose address is an item of an
  * outside source: the Work keeps its notes, id and address, and gets the PDF.
  */
-import { computed, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { PrksApiError } from '../../../api/http'
 import { newUploadKey } from '../../../api/processing-items'
 import { readSourceItem, rightsText, savedFrom, whyNotSaved, type SourceItem, type SourcePdf } from '../../../api/sources'
-import { saveOwnCopy, saveSourceCopy, type CopyAttempt } from '../../../api/work-pdf'
+import { dropCopy, saveOwnCopy, saveSourceCopy, type CopyAttempt } from '../../../api/work-pdf'
 import PrksButton from '../../../components/PrksButton.vue'
 import PrksField from '../../../components/PrksField.vue'
 import PrksInlineMessage from '../../../components/PrksInlineMessage.vue'
@@ -58,24 +58,35 @@ function toggle(): void {
   if (!answer.value) return void ask()
   questions += 1
   answer.value = null
+  forget()
 }
 
 /** The same key for the same PDF: a save that failed is repeated, not made twice. */
-const attempts = new WeakMap<object, CopyAttempt>()
-function attempt(of: object): CopyAttempt {
-  const known = attempts.get(of) ?? { key: newUploadKey(), copyShown: false }
-  attempts.set(of, known)
-  return known
+const attempts = new Map<object, CopyAttempt>()
+
+function forget(): void {
+  for (const attempt of attempts.values()) void dropCopy(attempt)
+  attempts.clear()
+}
+
+onBeforeUnmount(forget)
+
+async function saved(of: object, make: (attempt: CopyAttempt) => Promise<void>): Promise<void> {
+  const attempt = attempts.get(of) ?? { key: newUploadKey(), copyShown: false, waiting: '' }
+  attempts.set(of, attempt)
+  if (await change('save', () => make(attempt))) reload()
+  // The page was left while the PDF was on its way.
+  if (!attempts.has(of)) await dropCopy(attempt)
 }
 
 async function save(): Promise<void> {
   const chosen = pdf.value
-  if (chosen && await change('save', () => saveSourceCopy(props.workId, chosen, attempt(chosen)))) reload()
+  if (chosen) await saved(chosen, (attempt) => saveSourceCopy(props.workId, chosen, attempt))
 }
 
 async function saveFile(file: File | null): Promise<void> {
   const of = item.value
-  if (file && of && await change('save', () => saveOwnCopy(props.workId, file, savedFrom(of), attempt(file)))) reload()
+  if (file && of) await saved(file, (attempt) => saveOwnCopy(props.workId, file, savedFrom(of), attempt))
 }
 
 /** A PDF dropped on the page while the item waits for it. Answers whether it is taken. */

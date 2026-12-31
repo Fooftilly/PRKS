@@ -8,7 +8,7 @@ import { sourceOf } from '../../../domain/sources'
 import { readVideo } from '../../../domain/video-sites'
 import type { VideoDetailsResult } from '../../../api/video-details'
 import { SOURCE_REFUSALS, sourceFailure, SourcePdf, type SavedFrom } from '../../../api/sources'
-import { PdfCreatedWithOtherDetails, pdfKeptAfter, SameFileInLibrary, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
+import { dropPdfUpload, PdfCreatedWithOtherDetails, pdfKeptAfter, SameFileInLibrary, type PdfOrigin, type PdfUploadKeys } from '../../../api/works-create'
 import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
 /** `reference`: a file known by its DOI or ISBN, without a PDF. `source`: an item of an outside source. `paper`: one that stands on a shelf. */
@@ -124,7 +124,7 @@ export interface NewFileSaveDeps {
     file: PdfOrigin, keys: PdfUploadKeys, draft: ProcessingDraftFill, people: ProcessingNewPerson[], savedFrom: SavedFrom | null,
   ) => Promise<string>
   /** The Library has this file already: the form shows where. */
-  showSameFile: (itemId: string) => void
+  showSameFile: (itemId: string, keys: PdfUploadKeys) => void
   /** The Work exists: stale the cached projections it joins (never Recent). */
   markCreated: (changes: { people: boolean }) => void
   failureText: (errText: string) => string
@@ -399,12 +399,13 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     deps.setStatus(pdf.size ? t('addSource.item.getting', { site, size: formatByteSize(pdf.size) }) : t('addSource.item.gettingUnknown', { site }))
   }
   let workId: string
+  const keys = deps.uploadKeys(pdf)
   try {
-    workId = await deps.createPdfWork(pdf, deps.uploadKeys(pdf), fill, importedPeople(credited), draft.savedFrom)
+    workId = await deps.createPdfWork(pdf, keys, fill, importedPeople(credited), draft.savedFrom)
   } catch (error) {
     if (error instanceof SameFileInLibrary) {
-      if (!stillOpening()) return
-      deps.showSameFile(error.itemId)
+      if (!stillOpening()) return dropPdfUpload(keys)
+      deps.showSameFile(error.itemId, keys)
       deps.setStatus(t('addSource.item.sameFile'))
       return
     }

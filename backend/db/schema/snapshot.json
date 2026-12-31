@@ -24,6 +24,12 @@
       "strict": true,
       "volatility": "i"
     },
+    "prks.clear_dictionary(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.clear_dictionary(language text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nBEGIN\n  IF language NOT IN ('en', 'sh') THEN\n    RAISE EXCEPTION 'no such dictionary';\n  END IF;\n  EXECUTE format('TRUNCATE prks.%I', 'dictionary_entries_' || language);\nEND\n$function$\n",
+      "parallel": "u",
+      "strict": false,
+      "volatility": "v"
+    },
     "prks.create_restore_staging(uuid)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.create_restore_staging(run uuid)\n RETURNS text\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE\n  name text := 'restore_' || replace(run::text, '-', '');\nBEGIN\n  EXECUTE format('CREATE SCHEMA %I', name);\n  EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO prks_runtime', name);\n  RETURN name;\nEND\n$function$\n",
       "parallel": "u",
@@ -182,6 +188,7 @@
     "200_derived_search.sql",
     "210_notes.sql",
     "220_note_templates.sql",
+    "221_dictionaries.sql",
     "800_library_isolation.sql",
     "850_runtime_privileges.sql"
   ],
@@ -2030,6 +2037,317 @@
         "devices_pkey": "CREATE UNIQUE INDEX devices_pkey ON prks.devices USING btree (user_id, id)"
       }
     },
+    "prks.dictionaries": {
+      "columns": [
+        {
+          "name": "language",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "state",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "job_id",
+          "not_null": true,
+          "type": "uuid"
+        },
+        {
+          "name": "error",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "default": "0",
+          "name": "read_bytes",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "name": "total_bytes",
+          "not_null": false,
+          "type": "bigint"
+        },
+        {
+          "default": "0",
+          "name": "entries",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "name": "published",
+          "not_null": false,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "dictionaries_check": "CHECK ((state = 'failed'::text) = (error IS NOT NULL))",
+        "dictionaries_entries_check": "CHECK (entries >= 0)",
+        "dictionaries_entries_not_null": "NOT NULL entries",
+        "dictionaries_error_check": "CHECK (error = ANY (ARRAY['unreachable'::text, 'broken'::text, 'storage'::text, 'stopped'::text]))",
+        "dictionaries_job_id_not_null": "NOT NULL job_id",
+        "dictionaries_language_check": "CHECK (language = ANY (ARRAY['en'::text, 'sh'::text]))",
+        "dictionaries_language_not_null": "NOT NULL language",
+        "dictionaries_pkey": "PRIMARY KEY (language)",
+        "dictionaries_read_bytes_check": "CHECK (read_bytes >= 0)",
+        "dictionaries_read_bytes_not_null": "NOT NULL read_bytes",
+        "dictionaries_state_check": "CHECK (state = ANY (ARRAY['loading'::text, 'ready'::text, 'failed'::text]))",
+        "dictionaries_state_not_null": "NOT NULL state",
+        "dictionaries_total_bytes_check": "CHECK (total_bytes > 0)"
+      },
+      "indexes": {
+        "dictionaries_pkey": "CREATE UNIQUE INDEX dictionaries_pkey ON prks.dictionaries USING btree (language)"
+      }
+    },
+    "prks.dictionary_entries": {
+      "columns": [
+        {
+          "name": "language",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "position",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "name": "word",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "collation": "C",
+          "name": "head",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "kind",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "sound",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "senses",
+          "not_null": true,
+          "type": "text[]"
+        },
+        {
+          "name": "translations",
+          "not_null": true,
+          "type": "text[]"
+        },
+        {
+          "name": "meanings",
+          "not_null": true,
+          "type": "text[]"
+        },
+        {
+          "name": "lemmas",
+          "not_null": true,
+          "type": "text[]"
+        },
+        {
+          "name": "keys",
+          "not_null": true,
+          "type": "text[]"
+        }
+      ],
+      "constraints": {
+        "dictionary_entries_head_not_null": "NOT NULL head",
+        "dictionary_entries_keys_not_null": "NOT NULL keys",
+        "dictionary_entries_kind_not_null": "NOT NULL kind",
+        "dictionary_entries_language_not_null": "NOT NULL language",
+        "dictionary_entries_lemmas_not_null": "NOT NULL lemmas",
+        "dictionary_entries_meanings_not_null": "NOT NULL meanings",
+        "dictionary_entries_pkey": "PRIMARY KEY (language, \"position\")",
+        "dictionary_entries_position_not_null": "NOT NULL \"position\"",
+        "dictionary_entries_senses_not_null": "NOT NULL senses",
+        "dictionary_entries_translations_not_null": "NOT NULL translations",
+        "dictionary_entries_word_not_null": "NOT NULL word"
+      },
+      "indexes": {
+        "dictionary_entries_head": "CREATE INDEX dictionary_entries_head ON ONLY prks.dictionary_entries USING btree (head)",
+        "dictionary_entries_keys": "CREATE INDEX dictionary_entries_keys ON ONLY prks.dictionary_entries USING gin (keys)",
+        "dictionary_entries_meanings": "CREATE INDEX dictionary_entries_meanings ON ONLY prks.dictionary_entries USING gin (meanings)",
+        "dictionary_entries_pkey": "CREATE UNIQUE INDEX dictionary_entries_pkey ON ONLY prks.dictionary_entries USING btree (language, \"position\")"
+      },
+      "partition_key": "LIST (language)",
+      "partitioned": true
+    },
+    "prks.dictionary_entries_en": {
+      "columns": [
+        {
+          "name": "language",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "position",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "name": "word",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "collation": "C",
+          "name": "head",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "kind",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "sound",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "senses",
+          "not_null": true,
+          "type": "text[]"
+        },
+        {
+          "name": "translations",
+          "not_null": true,
+          "type": "text[]"
+        },
+        {
+          "name": "meanings",
+          "not_null": true,
+          "type": "text[]"
+        },
+        {
+          "name": "lemmas",
+          "not_null": true,
+          "type": "text[]"
+        },
+        {
+          "name": "keys",
+          "not_null": true,
+          "type": "text[]"
+        }
+      ],
+      "constraints": {
+        "dictionary_entries_en_pkey": "PRIMARY KEY (language, \"position\")",
+        "dictionary_entries_head_not_null": "NOT NULL head",
+        "dictionary_entries_keys_not_null": "NOT NULL keys",
+        "dictionary_entries_kind_not_null": "NOT NULL kind",
+        "dictionary_entries_language_not_null": "NOT NULL language",
+        "dictionary_entries_lemmas_not_null": "NOT NULL lemmas",
+        "dictionary_entries_meanings_not_null": "NOT NULL meanings",
+        "dictionary_entries_position_not_null": "NOT NULL \"position\"",
+        "dictionary_entries_senses_not_null": "NOT NULL senses",
+        "dictionary_entries_translations_not_null": "NOT NULL translations",
+        "dictionary_entries_word_not_null": "NOT NULL word"
+      },
+      "indexes": {
+        "dictionary_entries_en_head_idx": "CREATE INDEX dictionary_entries_en_head_idx ON prks.dictionary_entries_en USING btree (head)",
+        "dictionary_entries_en_keys_idx": "CREATE INDEX dictionary_entries_en_keys_idx ON prks.dictionary_entries_en USING gin (keys)",
+        "dictionary_entries_en_meanings_idx": "CREATE INDEX dictionary_entries_en_meanings_idx ON prks.dictionary_entries_en USING gin (meanings)",
+        "dictionary_entries_en_pkey": "CREATE UNIQUE INDEX dictionary_entries_en_pkey ON prks.dictionary_entries_en USING btree (language, \"position\")"
+      },
+      "parents": [
+        "prks.dictionary_entries"
+      ],
+      "partition_bound": "FOR VALUES IN ('en')"
+    },
+    "prks.dictionary_entries_sh": {
+      "columns": [
+        {
+          "name": "language",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "position",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "name": "word",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "collation": "C",
+          "name": "head",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "kind",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "sound",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "senses",
+          "not_null": true,
+          "type": "text[]"
+        },
+        {
+          "name": "translations",
+          "not_null": true,
+          "type": "text[]"
+        },
+        {
+          "name": "meanings",
+          "not_null": true,
+          "type": "text[]"
+        },
+        {
+          "name": "lemmas",
+          "not_null": true,
+          "type": "text[]"
+        },
+        {
+          "name": "keys",
+          "not_null": true,
+          "type": "text[]"
+        }
+      ],
+      "constraints": {
+        "dictionary_entries_head_not_null": "NOT NULL head",
+        "dictionary_entries_keys_not_null": "NOT NULL keys",
+        "dictionary_entries_kind_not_null": "NOT NULL kind",
+        "dictionary_entries_language_not_null": "NOT NULL language",
+        "dictionary_entries_lemmas_not_null": "NOT NULL lemmas",
+        "dictionary_entries_meanings_not_null": "NOT NULL meanings",
+        "dictionary_entries_position_not_null": "NOT NULL \"position\"",
+        "dictionary_entries_senses_not_null": "NOT NULL senses",
+        "dictionary_entries_sh_pkey": "PRIMARY KEY (language, \"position\")",
+        "dictionary_entries_translations_not_null": "NOT NULL translations",
+        "dictionary_entries_word_not_null": "NOT NULL word"
+      },
+      "indexes": {
+        "dictionary_entries_sh_head_idx": "CREATE INDEX dictionary_entries_sh_head_idx ON prks.dictionary_entries_sh USING btree (head)",
+        "dictionary_entries_sh_keys_idx": "CREATE INDEX dictionary_entries_sh_keys_idx ON prks.dictionary_entries_sh USING gin (keys)",
+        "dictionary_entries_sh_meanings_idx": "CREATE INDEX dictionary_entries_sh_meanings_idx ON prks.dictionary_entries_sh USING gin (meanings)",
+        "dictionary_entries_sh_pkey": "CREATE UNIQUE INDEX dictionary_entries_sh_pkey ON prks.dictionary_entries_sh USING btree (language, \"position\")"
+      },
+      "parents": [
+        "prks.dictionary_entries"
+      ],
+      "partition_bound": "FOR VALUES IN ('sh')"
+    },
     "prks.duplicate_decisions": {
       "columns": [
         {
@@ -2637,6 +2955,42 @@
       "indexes": {
         "libraries_pkey": "CREATE UNIQUE INDEX libraries_pkey ON prks.libraries USING btree (id)"
       }
+    },
+    "prks.library_dictionaries": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "language",
+          "not_null": true,
+          "type": "text"
+        }
+      ],
+      "constraints": {
+        "library_dictionaries_language_fkey": "FOREIGN KEY (language) REFERENCES prks.dictionaries(language)",
+        "library_dictionaries_language_not_null": "NOT NULL language",
+        "library_dictionaries_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id) ON DELETE CASCADE",
+        "library_dictionaries_library_id_not_null": "NOT NULL library_id",
+        "library_dictionaries_pkey": "PRIMARY KEY (library_id, language)"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "library_dictionaries_language": "CREATE INDEX library_dictionaries_language ON prks.library_dictionaries USING btree (language)",
+        "library_dictionaries_pkey": "CREATE UNIQUE INDEX library_dictionaries_pkey ON prks.library_dictionaries USING btree (library_id, language)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.library_memberships": {
       "columns": [

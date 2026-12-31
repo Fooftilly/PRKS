@@ -11,6 +11,7 @@ import { parseServerInstant } from '../../domain/server-time'
 import { sourceOf } from '../../domain/sources'
 import { formatters, t } from '../../i18n'
 import { joinFacts } from '../../i18n/bidi'
+import { languageName } from './languages'
 import { paperCopy } from './paper-copy'
 
 export interface WorkPanelTag {
@@ -79,6 +80,7 @@ export interface WorkPanelDisplay {
   readonly sourceUrlHref: string
   /** The Work's own citation style id, or '' for the Library's default. */
   readonly citationStyle: string
+  readonly language: string
   readonly onPaper: boolean
   readonly paperPlace: string
   readonly borrowedUntil: string
@@ -134,6 +136,7 @@ export const WORK_PANEL_EDITOR_FIELDS = [
   'thumb_page',
   'author_text',
   'citation_style',
+  'language',
   'copy_kind',
   'copy_place',
   'borrowed_until',
@@ -298,6 +301,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
   const isbn = text(effective?.isbn)
   const doi = text(effective?.doi)
   const authorText = text(effective?.author_text).trim()
+  const language = text(effective?.language)
   const thumbPage = text(effective?.thumb_page).trim()
   const paper = paperCopy(effective)
   const showOriginalUrl = sourceKind === 'pdf' && !!sourceUrl
@@ -319,6 +323,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     authorText ||
     paper.onPaper ||
     thumbPage ||
+    language ||
     sourceUrl
   )
   const status = text(effective?.status).trim() || 'Not Started' // i18n-exempt: stored status value
@@ -345,6 +350,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     sourceUrl,
     sourceUrlHref: safeHttpUrl(sourceUrl),
     citationStyle: text(effective?.citation_style).trim(),
+    language,
     ...paper,
     showOriginalUrl,
     hasBibliographicText,
@@ -400,6 +406,7 @@ export function workPanelBibFields(display: WorkPanelDisplay): readonly { field:
     const value = text(display[field]).trim()
     if (value) rows.push(Object.freeze({ field, label: labels[field], value }))
   }
+  if (display.language) rows.push(Object.freeze({ field: 'language', label: t('work.meta.language'), value: languageName(display.language) }))
   if (display.onPaper) {
     rows.push(Object.freeze({ field: 'copy_kind', label: t('fieldLabel.work.copyKind'), value: display.paperPlace || t('work.paper.yes') }))
     if (display.borrowedUntil) {
@@ -443,6 +450,7 @@ function displayRecord(current: WorkPanelReadModel): Record<string, unknown> {
     thumb_page: display.thumbPage,
     source_url: display.sourceUrl,
     citation_style: display.citationStyle,
+    language: display.language,
     copy_kind: display.onPaper ? 'paper' : '',
     copy_place: display.paperPlace,
     borrowed_until: window.prksParsePublishedDateInput?.(display.borrowedUntil) ?? '',

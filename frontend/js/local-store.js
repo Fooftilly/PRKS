@@ -8684,10 +8684,13 @@
                     return request(STORE_OPERATIONS, function (store) {
                         return store.put(next);
                     }).then(function () {
-                        /* Conflict means THIS op's tombstone no longer awaits
-                         * the server. Clear only when this op owns the marker
-                         * so a sibling CREATE/DELETE is left intact. */
-                        if (next.status === STATUS_CONFLICT &&
+                        /* A conflict means THIS op's tombstone no longer awaits
+                         * the server, and so does an acknowledged CREATE: the
+                         * queue counts neither. A deletion keeps its mark until
+                         * its retirement, while the cached Work is still there.
+                         * Clear only when this op owns the marker so a sibling
+                         * CREATE/DELETE is left intact. */
+                        if ((next.status === STATUS_CONFLICT || next.status === STATUS_ACKNOWLEDGED) &&
                             next.operation === 'CREATE_WORK') {
                             return clearWorkLifecycleIfOwnedIn(
                                 request, next.entity_id, WORK_LIFECYCLE_CREATE, next.op_id

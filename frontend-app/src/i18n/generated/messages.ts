@@ -857,6 +857,74 @@ export interface MessageParams {
   'dialogs.help': never
   'dialogs.notice': never
   'dialogs.ok': never
+  'dictionary.action': { word: string | number }
+  'dictionary.askOwner': never
+  'dictionary.card': { word: string | number }
+  'dictionary.close': never
+  'dictionary.files': { count: number }
+  'dictionary.getDictionary': never
+  'dictionary.kind.adjective': never
+  'dictionary.kind.adverb': never
+  'dictionary.kind.article': never
+  'dictionary.kind.conjunction': never
+  'dictionary.kind.determiner': never
+  'dictionary.kind.interjection': never
+  'dictionary.kind.name': never
+  'dictionary.kind.noun': never
+  'dictionary.kind.numeral': never
+  'dictionary.kind.other': never
+  'dictionary.kind.particle': never
+  'dictionary.kind.phrase': never
+  'dictionary.kind.prefix': never
+  'dictionary.kind.preposition': never
+  'dictionary.kind.pronoun': never
+  'dictionary.kind.proverb': never
+  'dictionary.kind.suffix': never
+  'dictionary.kind.verb': never
+  'dictionary.language.en': never
+  'dictionary.language.sh': never
+  'dictionary.loading': { word: string | number }
+  'dictionary.more': { count: number }
+  'dictionary.nearest': never
+  'dictionary.newConcept': never
+  'dictionary.newConceptNamed': { name: string | number }
+  'dictionary.noDictionary': never
+  'dictionary.none': { word: string | number }
+  'dictionary.offline': never
+  'dictionary.openConcept': { name: string | number }
+  'dictionary.retry': never
+  'dictionary.settings.cancel': never
+  'dictionary.settings.cancelNamed': { language: string | number }
+  'dictionary.settings.download': never
+  'dictionary.settings.downloadNamed': { language: string | number }
+  'dictionary.settings.englishUse': never
+  'dictionary.settings.failed.broken': never
+  'dictionary.settings.failed.stopped': never
+  'dictionary.settings.failed.storage': never
+  'dictionary.settings.failed.unreachable': never
+  'dictionary.settings.finishing': never
+  'dictionary.settings.heading': never
+  'dictionary.settings.hint': never
+  'dictionary.settings.kaikki': never
+  'dictionary.settings.licence': never
+  'dictionary.settings.loading': { read: string | number; total: string | number }
+  'dictionary.settings.progress': { language: string | number }
+  'dictionary.settings.published': { date: string | number }
+  'dictionary.settings.readerHint': never
+  'dictionary.settings.ready': { count: number; stored: string | number }
+  'dictionary.settings.remove': { language: string | number }
+  'dictionary.settings.removeAction': never
+  'dictionary.settings.removeMessage': { language: string | number }
+  'dictionary.settings.removeTitle': never
+  'dictionary.settings.serboCroatianUse': never
+  'dictionary.settings.size': { download: string | number; stored: string | number }
+  'dictionary.settings.source': { kaikki: string | number; licence: string | number; wiktionary: string | number }
+  'dictionary.settings.unreachable': never
+  'dictionary.settings.unread': never
+  'dictionary.settings.waiting': never
+  'dictionary.settings.wiktionary': never
+  'dictionary.source': never
+  'dictionary.unread': never
   'editorRecovery.characters': { count: number }
   'editorRecovery.completeness.beingEdited': never
   'editorRecovery.completeness.complete': never
@@ -1086,6 +1154,7 @@ export interface MessageParams {
   'fieldLabel.work.isbn': never
   'fieldLabel.work.issue': never
   'fieldLabel.work.journal': never
+  'fieldLabel.work.language': never
   'fieldLabel.work.location': never
   'fieldLabel.work.mySummary': never
   'fieldLabel.work.pages': never
@@ -4408,6 +4477,8 @@ export interface MessageParams {
   'work.meta.isbn': never
   'work.meta.issue': never
   'work.meta.journal': never
+  'work.meta.language': never
+  'work.meta.languageUnset': never
   'work.meta.libraryDefault': { style: string | number }
   'work.meta.location': never
   'work.meta.locationHelp': never
@@ -4419,7 +4490,11 @@ export interface MessageParams {
   'work.meta.publication': never
   'work.meta.publishedDate': never
   'work.meta.publisher': never
+  'work.meta.readerHelp': never
+  'work.meta.readerSource': never
+  'work.meta.readerUrl': never
   'work.meta.save': never
+  'work.meta.saveReaderSource': never
   'work.meta.saveSource': never
   'work.meta.sourceUrl': never
   'work.meta.sourceUrlHelp': never

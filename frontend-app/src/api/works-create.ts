@@ -10,13 +10,14 @@
 import { SourcePdf, type SavedFrom } from './sources'
 import { PrksApiError, noteFinalPrksTransportFailure } from './http'
 import {
-  deleteProcessingItem,
+  dropUntouchedItem,
   fillProcessingItem,
   getProcessingItem,
   importProcessingItem,
   processingRefusal,
   takeSourcePdf,
   uploadProcessingItem,
+  UNTOUCHED,
   type ProcessingDraftFill,
   type ProcessingImportChoice,
   type ProcessingItem,
@@ -126,7 +127,7 @@ export class PdfCreatedWithOtherDetails extends Error {
   }
 }
 
-/** The Library has the file already. Nothing is created, and the next press goes on. */
+/** The Library has the file already. Nothing is created: the next press goes on, and `dropPdfUpload` takes the PDF back. */
 export class SameFileInLibrary extends Error {
   constructor(readonly itemId: string) {
     super('The Library has this file already.')
@@ -180,9 +181,6 @@ export function startPdfUpload(file: File, keys: PdfUploadKeys): Promise<string 
   return item
 }
 
-/** The revision of an uploaded item that nobody has edited. */
-const UNTOUCHED = 0
-
 /**
  * Take back an early upload no Create used, unless somebody edited it in the
  * queue. The upload ends first: a server that has the whole PDF keeps it even
@@ -192,7 +190,7 @@ export async function dropPdfUpload(keys: PdfUploadKeys): Promise<void> {
   const early = keys.early()
   if (!early || early.used) return
   const id = await early.item
-  if (id) await deleteProcessingItem(id, UNTOUCHED).catch(() => undefined)
+  if (id) await dropUntouchedItem(id)
 }
 
 /** The item of the upload that began when the PDF was chosen, as it now is. */
@@ -218,7 +216,10 @@ async function upload(file: PdfOrigin, keys: PdfUploadKeys, ofSource: boolean): 
   try {
     const { item, duplicates } = await send(file, keys.current())
     // The form could not show it before Create: the PDF came only now.
-    if (item.status === 'ready' && duplicates.works.length && ofSource && keys.firstCopy()) throw new SameFileInLibrary(item.id)
+    if (item.status === 'ready' && duplicates.works.length && ofSource && keys.firstCopy()) {
+      keys.setEarly({ item: Promise.resolve(item.id), used: false })
+      throw new SameFileInLibrary(item.id)
+    }
     if (item.status !== 'imported' || item.imported_work_id) return item
   } catch (error) {
     if (!(error instanceof PrksApiError) || error.code !== 'PROCESSING_ITEM_DELETED') throw error

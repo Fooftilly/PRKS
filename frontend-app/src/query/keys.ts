@@ -35,6 +35,10 @@ export const prksQueryKeys = {
     all: () => ['deployment-settings'] as const,
     list: () => ['deployment-settings', 'list'] as const,
   },
+  dictionaries: {
+    all: () => ['dictionaries'] as const,
+    list: () => ['dictionaries', 'list'] as const,
+  },
   performanceDiagnostics: {
     all: () => ['performance-diagnostics'] as const,
     snapshot: () => ['performance-diagnostics', 'snapshot'] as const,

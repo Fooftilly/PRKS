@@ -89,6 +89,12 @@ export interface PrksPdfViewerOptions {
     onPassageProjectRequest?: CaptureStart;
     /** The name of that control, in the interface language. Without it the control is absent. */
     passageProjectLabel?: string;
+    /** Fills `element` at the selected word with what the host knows about it. The answer empties it. */
+    onLookUpRequest?: (word: string, element: HTMLElement, close: () => void) => () => void;
+    /** The names of that control and of its card, in the interface language. Without them the control is absent. */
+    lookUpLabels?: { action: (word: string) => string; card: (word: string) => string };
+    /** The user can never mark text here, so the menu of a selection only looks up and copies, at once. */
+    readOnly?: () => boolean;
     /** What the selected text of a preview can be used for, such as the title of a form. The reader sends the text; the host owns the form. */
     selectionUses?: SelectionUse[];
     /** Names of the toolbar controls, in the interface language. */

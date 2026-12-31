@@ -5,7 +5,7 @@ import '../../../../frontend/js/research-links.js'
 import CreateFormsHost from './CreateFormsHost.vue'
 import { beginOpening, dialogsClosed, dismissDialogInnerLayer, hideDialogs, resetDialogsForTest, showDialog } from '../../modal/dialogs'
 import { saveNewFile } from './new-file/save'
-import { deleteProcessingItem, getProcessingItem, uploadProcessingItem, type ProcessingItemPdf } from '../../api/processing-items'
+import { dropUntouchedItem, getProcessingItem, uploadProcessingItem, type ProcessingItemPdf } from '../../api/processing-items'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import { PrksApiError } from '../../api/http'
 import { VueQueryPlugin } from '@tanstack/vue-query'
@@ -37,7 +37,7 @@ let unmount: () => void
 beforeEach(() => {
   vi.mocked(uploadProcessingItem).mockReset().mockRejectedValue(new TypeError('offline'))
   vi.mocked(getProcessingItem).mockReset()
-  vi.mocked(deleteProcessingItem).mockReset().mockResolvedValue(processingItemRow())
+  vi.mocked(dropUntouchedItem).mockReset().mockResolvedValue(undefined)
   vi.mocked(findAlikeWorks).mockReset().mockResolvedValue([])
   vi.stubGlobal('fetchPersons', async () => [])
   vi.stubGlobal('fetchFolders', async () => [{ id: 'coast', title: 'Coast' }])
@@ -367,7 +367,7 @@ describe('New File reads the chosen PDF', () => {
     byId('upload-pdf-change-btn').click()
     await flushPromises()
     expect([byId('work-title').value, byId('work-year').value, byId('work-doi').value, people()]).toEqual(['', '2002', '', []])
-    expect(deleteProcessingItem).toHaveBeenCalledExactlyOnceWith('I', 0)
+    expect(dropUntouchedItem).toHaveBeenCalledExactlyOnceWith('I')
   })
 
   it('takes the upload back when the dialog closes without Create, and stops asking', async () => {
@@ -380,7 +380,7 @@ describe('New File reads the chosen PDF', () => {
     dialogsClosed()
     await flushPromises()
     const asked = vi.mocked(getProcessingItem).mock.calls.length
-    expect(deleteProcessingItem).toHaveBeenCalledExactlyOnceWith('I', 0)
+    expect(dropUntouchedItem).toHaveBeenCalledExactlyOnceWith('I')
     await new Promise(resolve => { setTimeout(resolve, 1200) })
     expect(getProcessingItem).toHaveBeenCalledTimes(asked)
   })
