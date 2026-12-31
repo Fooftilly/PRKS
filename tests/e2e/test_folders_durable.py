@@ -699,6 +699,35 @@ class DragFilesTests(unittest.TestCase):
         books.wait_for(timeout=30000)
         self.assertEqual(books.inner_text(), '1 completed, 2 not started')
 
+    def test_the_shelf_follows_a_status_that_changed_while_the_library_loaded(self):
+        from playwright.sync_api import expect
+        page = self.page
+        books = page.locator(f'.prks-tile--main .prks-folder-tree__row[data-folder-id="{self.ids["home"]}"] .prks-folder-shelf')
+        page.evaluate("() => prksNavigate('#/folders')")
+        books.wait_for()
+        page.evaluate("""() => {
+            const ask = window.fetch;
+            window.fetch = async (...sent) => {
+                const url = new URL(sent[0].url || sent[0], location.href);
+                const answer = await ask(...sent);
+                if (url.pathname !== '/api/folders' || window.__held) return answer;
+                window.__held = true;
+                await new Promise(resolve => { window.__release = resolve; });
+                return answer;
+            };
+            void prksNavigate('#/folders');
+        }""")
+        page.wait_for_function('() => window.__release')
+        saved = page.evaluate("""async id => {
+            const saved = await prksSaveWorkFieldDurably(id, 'status', 'Completed');
+            await prksSync.settled(20000);
+            const left = (await prksSync.store.listOperations()).filter(op => op.payload?.field === 'status' && op.status !== 'acknowledged');
+            return [saved.code, left.length];
+        }""", self.ids['one'])
+        self.assertEqual(saved, ['saved', 0])
+        page.evaluate('() => window.__release()')
+        expect(books).to_have_text('1 completed, 2 not started')
+
     def test_the_tree_scrolls_near_its_edge(self):
         page = self.page
         tree = page.locator('.prks-tile--main [data-prks-folder-tree-host]')
