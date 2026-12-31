@@ -35,19 +35,41 @@ function around({ text, breaks }: Pick<ReturnType<typeof sectionText>, 'text' | 
   }
 }
 
+/** The text with a space at each break, where the words of two blocks touch, and the way back to the places of the text. */
+function parted(text: string, breaks: readonly number[]): { text: string; back: (at: number) => number } {
+  const cuts = [...new Set(breaks)].sort((one, other) => one - other)
+  const spaces = cuts.map((at, index) => at + index)
+  let out = ''
+  let from = 0
+  for (const at of cuts) {
+    out += `${text.slice(from, at)} `
+    from = at
+  }
+  return { text: out + text.slice(from), back: (at) => {
+    let [low, high] = [0, spaces.length]
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (spaces[middle]! < at) low = middle + 1
+      else high = middle
+    }
+    return at - low
+  } }
+}
+
 export function useBookSearch() {
   const hits = shallowRef<readonly Hit[]>([])
   const running = shallowRef(false)
   /** What the hits are for. */
   const words = shallowRef('')
-  const texts = new Map<number, ReturnType<typeof sectionText> & { letters: string }>()
+  const texts = new Map<number, ReturnType<typeof sectionText> & { letters: string; back: (at: number) => number }>()
   let turn = 0
 
   async function textOf(book: Book, section: number) {
     const held = texts.get(section)
     if (held) return held
     const whole = sectionText(await readSection(book, section))
-    const read = { ...whole, letters: plainLetters(whole.text) }
+    const { text, back } = parted(whole.text, whole.breaks)
+    const read = { ...whole, letters: plainLetters(text), back }
     texts.set(section, read)
     return read
   }
@@ -64,7 +86,7 @@ export function useBookSearch() {
         // A section that cannot be read has no hits; the reader tells of it when it is opened.
         const read = await textOf(book, section).catch(() => null)
         if (mine !== turn) return
-        const here = read ? findWords(read.letters, text, MOST_HITS - found.length) : []
+        const here = read ? findWords(read.letters, text, MOST_HITS - found.length).map(({ start, end }) => ({ start: read.back(start), end: read.back(end) })) : []
         if (!here.length) continue
         found = [...found, ...here.map(({ start, end }) => ({
           section, start, end, ...around(read!, start, end),

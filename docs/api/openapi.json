@@ -33774,6 +33774,18 @@
             "title": "Kind",
             "type": "string"
           },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its format as PRKS stored it, such as `md`. The name can say another one.",
+            "title": "Format"
+          },
           "byte_size": {
             "title": "Byte Size",
             "type": "integer"
@@ -33814,6 +33826,7 @@
           "asset_id",
           "name",
           "kind",
+          "format",
           "byte_size",
           "url",
           "highlights",

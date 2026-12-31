@@ -78,6 +78,34 @@ it('plays with its own controls and with the keys', async () => {
   expect(proto.pause).not.toHaveBeenCalled()
 })
 
+it('keeps the time that was chosen before Play', async () => {
+  const save = vi.fn()
+  vi.stubGlobal('prksReadingPlaces', { open: () => null, save })
+  const wrapper = show()
+  await known(wrapper)
+  await wrapper.get('video').trigger('keydown', { key: 'ArrowRight' })
+  expect(save).toHaveBeenCalledWith(wrapper.props().sound.assetId, { page: 6 }, expect.any(Number))
+})
+
+it('puts the time of the picture in the notes, also when the video goes on meanwhile', async () => {
+  const insert = vi.fn()
+  vi.stubGlobal('prksInsertPictureInNotes', insert)
+  vi.spyOn(proto, 'readyState', 'get').mockReturnValue(4)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as never)
+  let done!: BlobCallback
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((run) => { done = run })
+  const wrapper = show()
+  await known(wrapper)
+  const { element } = wrapper.get<HTMLVideoElement>('video')
+  element.currentTime = 10.4
+  await wrapper.get('[data-video-picture]').trigger('click')
+  element.currentTime = 20
+  done(new Blob(['x'], { type: 'image/jpeg' }))
+  await flushPromises()
+  const [, , picture, at] = insert.mock.calls[0]!
+  expect([(picture as File).name, at]).toEqual(['0:10.jpg', 10])
+})
+
 it('names a way out when the browser cannot play the file', async () => {
   const wrapper = show({ format: 'mkv' })
   await wrapper.get('video').trigger('error')

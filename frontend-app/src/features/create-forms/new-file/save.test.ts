@@ -568,13 +568,14 @@ describe('saveNewFile', () => {
     expect(r.status).toEqual([''])
   })
 
-  it('tells the end of a large file whose form was closed', async () => {
+  it.each(['the first file', 'a further page'])('tells the end of a large file whose form was closed: %s', async (which) => {
     const large = new File(['%PDF'], 'atlas.pdf', { type: 'application/pdf' })
-    Object.defineProperty(large, 'size', { value: 17 * 1024 ** 2 })
+    const page = new File(['%PNG'], 'map.png', { type: 'image/png' })
+    Object.defineProperty(which === 'a further page' ? page : large, 'size', { value: 17 * 1024 ** 2 })
     const closed = (createPdfWork: NewFileSaveDeps['createPdfWork']) => {
       let open = true
       return recorder({
-        readDraft: () => draft({ pdf: large, title: 'Atlas' }),
+        readDraft: () => draft({ pdf: large, furtherPages: [page], title: 'Atlas' }),
         stillOpening: () => open,
         createPdfWork: (...sent) => {
           open = false
