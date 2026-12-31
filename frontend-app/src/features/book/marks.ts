@@ -1,5 +1,5 @@
 /** Finds a marked text again: by its CFI, else by its characters, else by its words. */
-import type { Section } from './section'
+import { isHidden, readable, type Section } from './section'
 import { placeOfCfi } from './cfi'
 
 export interface MarkedText {
@@ -16,7 +16,8 @@ const bare = (text: string) => text.replace(/\s+/g, '')
 export function findMarked(section: Section, mark: MarkedText): { start: number; end: number } | null {
   const wanted = bare(mark.quote)
   if (!wanted) return null
-  const holds = (place: { start: number; end: number } | null) => !!place && bare(section.text.slice(place.start, place.end)) === wanted
+  const holds = (place: { start: number; end: number } | null) => !!place
+    && (bare(section.text.slice(place.start, place.end)) === wanted || bare(readable(section, place.start, place.end)) === wanted)
   const named = placeOfCfi(section, mark.cfi)
   if (holds(named)) return named
   const counted = { start: mark.start, end: mark.end }
@@ -24,10 +25,13 @@ export function findMarked(section: Section, mark: MarkedText): { start: number;
 
   const places: number[] = []
   let words = ''
-  for (let at = 0; at < section.text.length; at += 1) {
-    if (!section.text[at]!.trim()) continue
-    words += section.text[at]
-    places.push(at)
+  for (const piece of section.pieces) {
+    if (isHidden(piece)) continue
+    for (let at = piece.start; at < piece.end; at += 1) {
+      if (!section.text[at]!.trim()) continue
+      words += section.text[at]
+      places.push(at)
+    }
   }
   const before = bare(mark.prefix ?? '')
   let found = words.indexOf(before + wanted)
