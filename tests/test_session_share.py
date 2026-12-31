@@ -160,10 +160,10 @@ class RouteCostTests(unittest.TestCase):
 _CHILD_CALLS = frozenset({
     "render_bounded", "transcode_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
     "is_pdf_linearized", "read_native", "read_upload", "of_asset", "extract_pdf", "extract_pdf_bounded",
-    "repair_to", "make_tiles", "open_tiles",
+    "repair_to", "make_tiles", "open_tiles", "cover_bounded", "read_facts", "extract_text",
 })
 _CHILD_MODULES = frozenset({"pdf_details", "pdf_facts", "pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text",
-                            "pdf_linearize", "pdf_repair", "picture_cache"})
+                            "pdf_linearize", "pdf_repair", "picture_cache", "epub"})
 REVIEWED_CHILD_CALLS = {
     # Requests whose route declares a cost (ROUTES_THAT_START_A_CHILD).
     ("backend/api/persons.py", "_uncached"): "request",
@@ -173,10 +173,9 @@ REVIEWED_CHILD_CALLS = {
     ("backend/api/remote_images.py", "_prepare"): "request",
     ("backend/api/pictures.py", "_shown"): "request",
     ("backend/api/remote_images.py", "paste_image"): "request",
-    ("backend/api/thumbnails.py", "first_page"): "request",
+    ("backend/api/thumbnails.py", "_render"): "request",
     ("backend/api/thumbnails.py", "small_picture"): "request",
     ("backend/api/works.py", "_preview"): "request",
-    ("backend/api/thumbnails.py", "thumbnail"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_annotation_names"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_page_labels"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_store_pdf"): "request",
@@ -198,6 +197,7 @@ REVIEWED_CHILD_CALLS = {
     ("backend/domain/page_labels/materialize.py", "_one_pass"): "job",
     ("backend/domain/processing/facts.py", "run"): "job",
     ("backend/domain/search/text.py", "extract_pdf"): "job",
+    ("backend/domain/search/text.py", "extract_book"): "job",
 }
 ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/works/{work_id}/thumbnail"),

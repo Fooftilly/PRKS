@@ -91,8 +91,8 @@ def run(command: Callable[[Callable[[LibraryScope], Any]], Any], storage: Storag
         return "nothing"
     try:
         with readable_path(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, str(row["object_locator"]))) as path:
-            read = pdf_facts.read if row["media_format"] is None else epub.read_facts
-            found = read(path, str(row["original_filename"]))
+            name = str(row["original_filename"])
+            found = pdf_facts.read(path, name) if row["media_format"] is None else epub.read_facts(path, name)
     except ObjectNotFound:
         return "missing"
     return found.state if command(lambda scope: store(scope, item_id, found)) else "nothing"
