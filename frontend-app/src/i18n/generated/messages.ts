@@ -1927,6 +1927,12 @@ export interface MessageParams {
   'pdfViewer.previousPage': never
   'pdfViewer.redo': never
   'pdfViewer.scan': never
+  'pdfViewer.sentence.actions': never
+  'pdfViewer.sentence.end': never
+  'pdfViewer.sentence.more': never
+  'pdfViewer.sentence.next': never
+  'pdfViewer.sentence.select': never
+  'pdfViewer.sentence.word': never
   'pdfViewer.twoPages': never
   'pdfViewer.twoPagesCover': never
   'pdfViewer.underline': never
@@ -3661,7 +3667,12 @@ export interface MessageParams {
   'shortcuts.action.pdfLast': never
   'shortcuts.action.pdfPlaceBack': never
   'shortcuts.action.pdfPlaceForward': never
+  'shortcuts.action.pdfSentence': never
+  'shortcuts.action.pdfSentenceMenu': never
+  'shortcuts.action.pdfSentenceMore': never
+  'shortcuts.action.pdfSentences': never
   'shortcuts.action.pdfStep': never
+  'shortcuts.action.pdfWordMore': never
   'shortcuts.action.plain': never
   'shortcuts.action.preview': never
   'shortcuts.action.quote': never

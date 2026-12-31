@@ -1128,6 +1128,33 @@ window.jumpToPdfAnnotationByIndex = async (idx, ctx) => {
     await window.jumpToPdfAnnotation(id, pageIndex, item, owner);
 };
 
+/** The height of the PDF pane under the notes, which are a drawer over it in a narrow pane. */
+function prksPdfCoveredByNotes(ctx) {
+    const pdf = ctx.root?.querySelector('.work-pdf-pane')?.getBoundingClientRect();
+    const notes = ctx.root?.querySelector('.work-notes-pane')?.getBoundingClientRect();
+    if (!pdf || !notes || !notes.width || notes.left >= pdf.right || notes.right <= pdf.left) return 0;
+    return Math.max(0, pdf.bottom - Math.max(notes.top, pdf.top));
+}
+
+/** Tells when the reader or the notes of the pane have another size, after both are laid out. */
+function prksWatchPdfPlace(ctx, listener) {
+    if (typeof ResizeObserver !== 'function') return () => undefined;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(listener);
+    });
+    ctx.root?.querySelectorAll('.work-pdf-pane, .work-notes-pane').forEach(pane => observer.observe(pane));
+    return () => {
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+    };
+}
+
+function prksSingleKeyLetter(event) {
+    return window.prksSingleKeyShortcuts?.() === false ? '' : window.prksShortcutLetter(event);
+}
+
 function prksPdfToolbarLabels() {
     return {
         previousPage: prksI18n.t('pdfViewer.previousPage'),
@@ -1150,6 +1177,18 @@ function prksPdfToolbarLabels() {
         transcribeRegion: prksI18n.t('passages.region.action'),
         drawRegion: prksI18n.t('pdfViewer.drawRegion'),
         closeNotice: prksI18n.t('common.action.close'),
+        sentence: {
+            select: prksI18n.t('pdfViewer.sentence.select'),
+            shift: prksI18n.t('shortcuts.key.shift'),
+            enter: prksI18n.t('shortcuts.key.enter'),
+            escape: prksI18n.t('shortcuts.key.escape'),
+            next: prksI18n.t('pdfViewer.sentence.next'),
+            more: prksI18n.t('pdfViewer.sentence.more'),
+            word: prksI18n.t('pdfViewer.sentence.word'),
+            actions: prksI18n.t('pdfViewer.sentence.actions'),
+            end: prksI18n.t('pdfViewer.sentence.end'),
+            blank: prksI18n.t('pdfViewer.blankPage'),
+        },
         onePage: prksI18n.t('pdfViewer.onePage'),
         twoPages: prksI18n.t('pdfViewer.twoPages'),
         twoPagesCover: prksI18n.t('pdfViewer.twoPagesCover'),
@@ -1223,6 +1262,7 @@ window.prksMountPdfPreview = function (target, src, title, { selectionUses } = {
         documentTitle: title || 'Document',
         toolbarLabels: prksPdfToolbarLabels(),
         shortcutLetter: window.prksShortcutLetter,
+        singleKeyLetter: prksSingleKeyLetter,
         pageColor: prksPdfPageColor,
         selectionUses,
         onError: (err) => console.error('PDF preview failed', err),
@@ -3153,6 +3193,9 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         documentTypeColor: typeMeta && typeMeta.color ? typeMeta.color : undefined,
         documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
         toolbarLabels: prksPdfToolbarLabels(),
+        shortcutLetter: window.prksShortcutLetter,
+        singleKeyLetter: prksSingleKeyLetter,
+        coveredBelow: { read: () => prksPdfCoveredByNotes(ctx), subscribe: listener => prksWatchPdfPlace(ctx, listener) },
         pageColor: prksPdfPageColor,
         highlights: window.prksHighlightMeanings,
         initialZoom: (runtime.pageSession && runtime.pageSession.zoom) || undefined,

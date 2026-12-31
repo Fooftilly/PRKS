@@ -232,10 +232,6 @@
     gap: 4px;
 }
 
-.prks-pdf-toolbar__more {
-    display: none;
-}
-
 /* The panel that this control opens is at the right edge of the reader. */
 .prks-pdf-toolbar__end {
     margin-inline-start: auto;
@@ -259,6 +255,7 @@
 }
 
 /* The menu copies of the controls that a narrow toolbar has no room for. */
+.prks-pdf-toolbar__narrow,
 .prks-pdf-toolbar__compact,
 .prks-pdf-toolbar__compact-tools {
     display: none;
@@ -302,14 +299,14 @@
     }
 }
 
-@container (max-width: 800px) {
+@container (max-width: 840px) {
     .prks-pdf-toolbar__secondary,
     .prks-pdf-toolbar__sep--secondary {
         display: none;
     }
 
-    .prks-pdf-toolbar__more {
-        display: block;
+    .prks-pdf-toolbar__narrow {
+        display: flex;
     }
 }
 
@@ -645,6 +642,18 @@
     isolation: isolate;
 }
 
+/* The keys of the selection by sentence stand under the pages, so that a whole page also shows its last line. */
+.prks-pdf-viewport-host--keys {
+    display: flex;
+    flex-direction: column;
+    background: var(--pdf-pane-chrome-light, #dfe3e9);
+}
+
+.prks-pdf-viewport-host--keys > .prks-pdf-viewport {
+    flex: 1;
+    height: auto;
+}
+
 .prks-pdf-stage-view {
     height: 100%;
 }
@@ -876,6 +885,23 @@ div.prks-pdf-search-mark[data-prks-current] {
     background: #1f2937;
 }
 
+.prks-pdf-sentence {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.prks-pdf-sentence path {
+    fill: none;
+    stroke: var(--focus-ring, #6d6cf7);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
 .prks-pdf-passage-marker {
     position: absolute;
     pointer-events: none;
@@ -968,7 +994,8 @@ div.prks-pdf-search-mark[data-prks-current] {
     margin-inline-end: auto;
 }
 
-.prks-pdf-scan {
+.prks-pdf-scan,
+.prks-pdf-keys {
     position: absolute;
     z-index: 3;
     bottom: 12px;
@@ -991,8 +1018,40 @@ div.prks-pdf-search-mark[data-prks-current] {
     box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18);
 }
 
-.prks-pdf-scan:empty {
+.prks-pdf-scan:empty,
+.prks-pdf-keys:empty {
     visibility: hidden;
+}
+
+.prks-pdf-keys {
+    gap: 4px 14px;
+    color: var(--text-secondary, #475569);
+    pointer-events: none;
+}
+
+.prks-pdf-viewport-host--keys > .prks-pdf-keys {
+    position: static;
+    order: 1;
+    flex: none;
+    align-self: center;
+    margin-block: 8px;
+    translate: none;
+    box-shadow: none;
+}
+
+.prks-pdf-keys kbd {
+    font: inherit;
+    font-weight: 600;
+    color: var(--text-primary, #1e293b);
+}
+
+.prks-pdf-said {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 /* The region can start under the notice. */
@@ -1001,7 +1060,8 @@ div.prks-pdf-search-mark[data-prks-current] {
     pointer-events: none;
 }
 
-.prks-pdf-scan p {
+.prks-pdf-scan p,
+.prks-pdf-keys p {
     margin: 0;
 }
 

@@ -10,7 +10,7 @@ import {
 } from '@embedpdf/react/runtime';
 import { Stage, useStage } from '@embedpdf/react/stage';
 import { useInteraction } from '@embedpdf/react/interaction';
-import { SelectionHandles, SelectionMenu, useSelection, useSelectionState } from '@embedpdf/react/selection';
+import { copySelection, SelectionHandles, SelectionMenu, useSelection, useSelectionState } from '@embedpdf/react/selection';
 import { AnnotationMenu, useAnnotation, useAnnotationState } from '@embedpdf/react/annotation';
 import { useHistory } from '@embedpdf/react/history';
 import { useSearch } from '@embedpdf/react/search';
@@ -57,7 +57,7 @@ import { layLines, type TextRow } from './comment-lines';
 import { drawCommentLines, firstLine, placesOf, takesComment, type Commented } from './comment-places';
 import { HighlightMeanings } from './markup';
 import { PrksTextToken } from './text-plugin';
-import { SelectionClipboard } from './selection-clipboard';
+import { SelectionClipboard, useReadingSelection } from './selection-clipboard';
 import { PrksSyncToken } from './sync-plugin';
 import { PrksMarkupToken } from './markup-plugin';
 import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ReaderZoom, ViewerMode } from './types';
@@ -66,6 +66,7 @@ import { meaningKey, placeStep, readingKeyMove } from './reading-keys';
 import { BackToPlace, ReadingPlaces, ReadingPlacesContext, useReadingPlaces } from './reading-places';
 import { TOOLBAR_LABELS } from './toolbar-labels';
 import { PageTextContext, ScanNotice, usePageTextOf } from './scan-notice';
+import { SentenceHint, SentenceModeContext, useSentenceMode, useSentenceModeOf } from './sentence-mode';
 import { ReaderFit, ReaderFitContext, useReaderFit } from './reader-fit';
 import './styles.css';
 
@@ -752,6 +753,7 @@ function Overlay({
     controller: ViewerController;
     meanings: HighlightMeanings;
 }) {
+    const { on: bySentence } = useSentenceMode();
     return (
         <>
             <svg className="prks-pdf-comment-lines" aria-hidden="true" />
@@ -777,7 +779,7 @@ function Overlay({
                     <AnnotationActions onDeleteRequest={options.onAnnotationDeleteRequest} />
                 </AnnotationMenu>
             ) : null}
-            <SelectionHandles />
+            {bySentence ? null : <SelectionHandles />}
             <PassageRegionCover />
         </>
     );
@@ -811,18 +813,86 @@ function Reader({
     places.use(stage);
     const fit = useRef(new ReaderFit()).current;
     const pageText = usePageTextOf();
+    const reading = useReadingSelection();
+    const sentences = useSentenceModeOf(host, controller.reportError, options.coveredBelow);
+    const bySentence = useSyncExternalStore(sentences.subscribe, () => sentences.now().on);
     const onTranscribe = mode === 'work' ? options.onTranscribeRegionRequest : undefined;
+    const highlightAs = (id: string, quiet = false) => {
+        meanings.choose(id);
+        return markup.markSelection('highlight', quiet);
+    };
+    // While PRKS stores the last highlight no text can be marked, and the keys are faster than that.
+    const owed = useRef<{ id: string; range: NonNullable<ReturnType<typeof sentences.selected>> }[]>([]);
+    const modeNow = useRef(mode);
+    modeNow.current = mode;
+    const writes = useRef(false);
+    writes.current ||= mode === 'work';
+    const settling = useRef(false);
+    const settleOwed = async () => {
+        if (settling.current) return;
+        settling.current = true;
+        try {
+            while (owed.current.length && modeNow.current === 'work' && controller.allowsUserAnnotationMutation()) {
+                const { id, range } = owed.current[0];
+                await sentences.onRange(range, async () => {
+                    // PRKS can start to store while a step before this one runs.
+                    if (modeNow.current !== 'work' || !controller.allowsUserAnnotationMutation()) return;
+                    owed.current.shift();
+                    await highlightAs(id, true);
+                });
+            }
+        } catch (error) {
+            controller.reportError(error);
+        } finally {
+            settling.current = false;
+        }
+    };
+    useEffect(() => {
+        if (mode === 'work') void settleOwed();
+    }, [mode]);
+    useEffect(() => {
+        // Who may only read gets no highlights later.
+        if (!bySentence && !writes.current) owed.current = [];
+    }, [bySentence]);
     const onReadingKey = (event: ReactKeyboardEvent<HTMLElement>) => {
         const target = event.target as HTMLElement;
         if (event.defaultPrevented || event.nativeEvent.isComposing || isForeignEditable(target)) return;
         // Space presses a focused control, such as an action of the selection menu.
         if (event.key === ' ' && target !== event.currentTarget) return;
         const meaning = meanings.list()[meaningKey(event)];
-        if (meaning && mode === 'work' && selection.hasSelection() && controller.allowsUserAnnotationMutation()) {
+        if (meaning && sentences.started()) {
             event.preventDefault();
-            meanings.choose(meaning.id);
-            void markup.markSelection('highlight').catch(controller.reportError);
+            sentences.after(() => {
+                const range = sentences.selected();
+                if (!range) return;
+                owed.current.push({ id: meaning.id, range });
+                void settleOwed();
+            });
             return;
+        }
+        if (meaning && selection.hasSelection() && mode === 'work' && controller.allowsUserAnnotationMutation()) {
+            event.preventDefault();
+            void highlightAs(meaning.id).catch(controller.reportError);
+            return;
+        }
+        const copies = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+            && options.shortcutLetter?.(event.nativeEvent) === 'c';
+        if (copies && sentences.busy()) {
+            event.preventDefault();
+            sentences.settled(() => {
+                if (selection.hasSelection()) void copySelection(reading).catch(controller.reportError);
+            });
+            return;
+        }
+        if (!target.closest('.prks-pdf-floating-menu')) {
+            const starts = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey
+                && options.singleKeyLetter?.(event.nativeEvent) === 's';
+            if (starts) sentences.start();
+            if (starts || sentences.press(event)) {
+                event.preventDefault();
+                event.stopPropagation();
+                return;
+            }
         }
         const move = readingKeyMove(event, stage.getViewportSize().height);
         if (!move) return;
@@ -882,6 +952,7 @@ function Reader({
         <ReadingPlacesContext.Provider value={places}>
         <ReaderFitContext.Provider value={fit}>
         <PageTextContext.Provider value={pageText}>
+        <SentenceModeContext.Provider value={sentences}>
             <ApiBinder
                 controller={controller}
                 ids={ids}
@@ -938,8 +1009,11 @@ function Reader({
                     onClose={() => setOutlineOpen(false)}
                 />
                 <div
-                    className="prks-pdf-viewport-host"
-                    onPointerDownCapture={() => places.mark()}
+                    className={`prks-pdf-viewport-host${bySentence ? ' prks-pdf-viewport-host--keys' : ''}`}
+                    onPointerDownCapture={(event) => {
+                        places.mark();
+                        if (!(event.target as Element).closest('.prks-pdf-floating-menu')) sentences.leave();
+                    }}
                     onKeyDownCapture={() => places.mark()}
                 >
                     <BackToPlace labels={options.toolbarLabels || TOOLBAR_LABELS} />
@@ -948,10 +1022,12 @@ function Reader({
                         drawing={!!region && !region.drawn}
                         onTranscribe={onTranscribe}
                     />
+                    <SentenceHint labels={(options.toolbarLabels || TOOLBAR_LABELS).sentence} menu={mode === 'work' || !!options.selectionUses?.length} />
                     <div
                         className="prks-pdf-viewport"
                         data-prks-page-color={color}
-                        role="region"
+                        // A screen reader in browse mode keeps the arrow keys, except in an application.
+                        role={bySentence ? 'application' : 'region'}
                         aria-label="PDF pages"
                         tabIndex={0}
                         onKeyDown={onReadingKey}
@@ -965,6 +1041,7 @@ function Reader({
                     </div>
                 </div>
             </div>
+        </SentenceModeContext.Provider>
         </PageTextContext.Provider>
         </ReaderFitContext.Provider>
         </ReadingPlacesContext.Provider>

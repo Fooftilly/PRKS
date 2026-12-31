@@ -46,6 +46,22 @@ name of the meaning. Other programs can read both. A subject that another progra
 wrote stays. When an owner changes a name, the subject changes the next time that
 you choose a meaning for the highlight.
 
+You can also select text without a mouse. Click in the pages or move the focus
+to them, and press **S**, or choose **Select by sentence** in More tools (⋯).
+The first sentence in view gets a frame.
+
+- Down and Up go to the next and the previous sentence.
+- Shift+Down and Shift+Up add and remove a sentence, also over the end of a
+  column or a page. A sentence that goes on on the next page has two parts:
+  Shift+Down adds the second one.
+- Right and Left add and remove a word at the end.
+- Enter opens the actions: highlight, underline, save as a Passage, copy. The
+  keys 1 to 4 highlight at once, and Ctrl/Cmd+C copies.
+- Esc ends it, and the arrow keys scroll again.
+
+A scan has no text to select. The switch in **Keyboard shortcuts** (press `?`)
+turns the key S off.
+
 To see your comments while you read, press **Comments** above the notes beside
 the PDF. Each comment stands beside its text, with a thin line to it, and moves
 with the pages. Press a comment to find its highlight and to change the comment

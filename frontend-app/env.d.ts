@@ -1192,6 +1192,8 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** Whether a key without Ctrl or Alt may be a shortcut (`features/shortcuts/shortcuts.ts`). */
+  prksSingleKeyShortcuts?: () => boolean
   prksReadNoteForPage?: (
     noteId: string, signal?: AbortSignal,
   ) => Promise<import('./src/features/notes/records').NotePageRead | null>
