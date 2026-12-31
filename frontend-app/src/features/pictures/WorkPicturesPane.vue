@@ -150,6 +150,7 @@ async function showPicture(): Promise<void> {
     const found = size.value ?? await pictureSize(id, signal, atLibrary(page.value))
     if (signal.aborted) return
     sizes.set(source, found)
+    size.value = found
     const held = view.value ?? await pictureView(stage.value!, {
       zoomed: (ratio) => { zoom.value = ratio },
       failed: () => { problem.value = noPicture() },
@@ -163,7 +164,6 @@ async function showPicture(): Promise<void> {
       return
     }
     view.value = held
-    size.value = found
     held.open(id, found, page.value.turn)
     opening.value = false
   } catch (error) {
@@ -536,11 +536,21 @@ type Action = 'keep' | 'earlier' | 'later' | 'copy' | 'download' | 'delete'
 const menuButton = ref<{ $el: HTMLElement } | null>(null)
 const menuOpen = ref(false)
 let chosen: Action | null = null
+/** Whether the original holds the place where it was taken. A download waits until this is known, or known to stay open. */
+const holds = computed(() => size.value?.place ?? (opening.value ? 'checking' : 'unknown'))
+const several = computed(() => (size.value?.frames ?? 1) > 1)
+const placeNote = computed(() => {
+  if (holds.value === 'none' || atLibrary(page.value)) return ''
+  if (holds.value === 'checking') return t('pictures.placeChecking')
+  const said = holds.value === 'unknown' ? t('pictures.placeUnknown') : several.value ? t('pictures.placeHeldInFile') : t('pictures.placeHeld')
+  return size.value && !size.value.has_copy ? `${said} ${t('pictures.placeNoCopy')}` : said
+})
+const waits = (id: Action) => (id === 'download' ? holds.value === 'checking' : id !== 'copy' && locked.value)
 const entries = computed(() => [
   ...(canEdit.value && from?.may_keep && atLibrary(page.value) ? [{ id: 'keep', icon: 'download', label: t('pictures.library.keep') }] : []),
   ...(canEdit.value && at.value > 0 ? [{ id: 'earlier', icon: 'arrow-left', label: t('pictures.earlier') }] : []),
   ...(canEdit.value && at.value < pages.length - 1 ? [{ id: 'later', icon: 'arrow-right', label: t('pictures.later') }] : []),
-  ...(size.value?.has_place ? [{ id: 'copy', icon: 'map-pin-off', label: t('pictures.downloadCopy') }] : []),
+  ...(size.value?.has_copy ? [{ id: 'copy', icon: 'map-pin-off', label: several.value ? t('pictures.downloadFirst') : t('pictures.downloadCopy') }] : []),
   ...(atLibrary(page.value) ? [] : [{ id: 'download', icon: 'download', label: t('pictures.download') }]),
   ...(canEdit.value && pages.length > 1 ? [{ id: 'delete', icon: 'trash', label: t('pictures.deletePage') }] : []),
 ] as { id: Action; icon: string; label: string }[])
@@ -617,10 +627,10 @@ onBeforeUnmount(() => {
           </DropdownMenuTrigger>
           <DropdownMenuPortal>
             <DropdownMenuContent class="prks-workspace-menu" side="bottom" align="end" :collision-padding="8" loop @close-auto-focus="runChosen">
-              <DropdownMenuLabel v-if="size?.has_place" class="work-pictures__place" data-has-place>{{ t('pictures.hasPlace') }}</DropdownMenuLabel>
+              <DropdownMenuLabel v-if="placeNote" class="work-pictures__place" data-place>{{ placeNote }}</DropdownMenuLabel>
               <DropdownMenuItem
                 v-for="entry in entries" :key="entry.id" as="button" type="button" class="prks-workspace-menu__item"
-                :disabled="locked && entry.id !== 'download' && entry.id !== 'copy'" :data-page-action="entry.id" @select="chosen = entry.id"
+                :disabled="waits(entry.id)" :data-page-action="entry.id" @select="chosen = entry.id"
               >
                 <span class="prks-workspace-menu__icon" aria-hidden="true"><PrksIcon :name="entry.icon" size="sm" extra-class="prks-workspace-menu__icon-svg" /></span>
                 <span class="prks-workspace-menu__label">{{ entry.label }}</span>

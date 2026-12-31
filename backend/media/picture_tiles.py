@@ -1,8 +1,8 @@
 """Copies of a picture for the screen: tiles of every size, and a small whole one (#2371).
 
 :func:`build_bounded` decodes the picture once, in a restricted child, and writes one
-file: the JPEG tiles, a copy to share when the picture holds the place where it
-was taken, then an index of their places, then the length of the index in :data:`TRAILER_BYTES` bytes. Level 0 has the full size and each next
+file: the JPEG tiles, a copy to share when the file holds the place where a picture
+of it was taken or may hold it, then an index of their places, then the length of the index in :data:`TRAILER_BYTES` bytes. Level 0 has the full size and each next
 level half of it, down to one tile, so a browser loads only the tiles in view.
 The copy to share has the full size and nothing but the picture.
 The small picture is kept in all four turns, because a browser cannot turn an
@@ -18,7 +18,7 @@ import json
 import os
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, BinaryIO, Final, Optional, cast
+from typing import TYPE_CHECKING, Any, BinaryIO, Final, Literal, Optional, cast, get_args
 
 from backend.runtime import restricted_process
 
@@ -37,6 +37,14 @@ _MAX_TILES_BYTES: Final = 1024 * 1024 * 1024
 _FORMATS: Final = ("JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF", "AVIF", "HEIF")
 _QUALITY: Final = 86
 _COPY_QUALITY: Final = 95
+#: The JPEG encoder of Pillow takes no longer side.
+_MAX_COPY_SIDE: Final = 65_500
+#: These formats describe the file once. In the others each frame can have a place of its own.
+_ONE_DESCRIPTION: Final = ("GIF", "PNG", "WEBP", "AVIF")
+_MAX_FRAMES_CHECKED: Final = 2000
+
+#: Whether any picture of the original holds the place where it was taken. ``unknown``: PRKS could not check all of them.
+PlaceState = Literal["none", "held", "unknown"]
 
 #: What :func:`build_bounded` answers. ``failed``: the picture cannot be read. ``too_large``: over :data:`MAX_PIXELS`.
 #: ``unavailable``: this host cannot decode pictures now.
@@ -52,7 +60,8 @@ class Index:
     frames: int
     levels: tuple[tuple[int, ...], ...]
     small: tuple[int, ...]
-    #: The length of the copy without the place; 0 when the picture holds none.
+    place: PlaceState
+    #: The length of the copy without the place; 0 when there is none.
     copy: int
 
     def size(self, level: int) -> tuple[int, int]:
@@ -88,11 +97,11 @@ def _index(raw: Any, tiles_bytes: int) -> Index:
             raise ValueError("a level of the tile index is not a list")
         return tuple(whole(one, 1, tiles_bytes) for one in value)
 
-    if not isinstance(raw, dict) or not isinstance(raw.get("levels"), list):
+    if not isinstance(raw, dict) or not isinstance(raw.get("levels"), list) or raw.get("place") not in get_args(PlaceState):
         raise ValueError("the tile index is not an object")
     found = Index(whole(raw.get("width"), 1, MAX_SIDE), whole(raw.get("height"), 1, MAX_SIDE),
                   whole(raw.get("frames"), 1, 2**31), tuple(lengths(level) for level in raw["levels"]),
-                  lengths(raw.get("small")), whole(raw.get("copy"), 0, tiles_bytes))
+                  lengths(raw.get("small")), raw["place"], whole(raw.get("copy"), 0, tiles_bytes))
     grids = [found.grid(level) for level in range(len(found.levels))]
     if (len(found.levels) != level_count(found.width, found.height) or len(found.small) != len(TURNS)
             or any(len(level) != columns * rows for level, (columns, rows) in zip(found.levels, grids))
@@ -138,7 +147,7 @@ def small(tiles: BinaryIO, turn: int) -> bytes:
 
 
 def copy_without_place(tiles: BinaryIO) -> Optional[bytes]:
-    """The whole picture as a JPEG that says nothing about where it was taken; None when the original does not either."""
+    """The shown picture as a JPEG that says nothing about where it was taken; None when the original does not either, or is too long for a JPEG."""
     index = read_index(tiles)
     if not index.copy:
         return None
@@ -207,6 +216,26 @@ def _holds_place(picture: Picture) -> bool:
             or b"GPSLatitude" in (xmp.encode() if isinstance(xmp, str) else xmp))
 
 
+def _place(picture: Picture, path: str, frames: int) -> PlaceState:
+    """Whether any frame of the file at ``path``, whose loaded one is ``picture``, holds a place."""
+    from PIL import Image
+
+    try:
+        if _holds_place(picture):
+            return "held"
+        if frames == 1 or picture.format in _ONE_DESCRIPTION:
+            return "none"
+        # The shown picture stays at its own frame.
+        with Image.open(path, formats=_FORMATS) as again:
+            for frame in range(min(frames, _MAX_FRAMES_CHECKED)):
+                again.seek(frame)
+                if _holds_place(again):
+                    return "held"
+    except Exception:
+        return "unknown"
+    return "none" if frames <= _MAX_FRAMES_CHECKED else "unknown"
+
+
 def _write_jpeg(picture: Picture, out: BinaryIO, quality: int = _QUALITY) -> int:
     before = out.tell()
     picture.info = {}  # Pillow writes a comment that it finds here.
@@ -214,7 +243,7 @@ def _write_jpeg(picture: Picture, out: BinaryIO, quality: int = _QUALITY) -> int
     return out.tell() - before
 
 
-def write_tiles(picture: Picture, frames: int, out: BinaryIO, *, share: bool = False) -> None:
+def write_tiles(picture: Picture, frames: int, out: BinaryIO, *, place: PlaceState = "none") -> None:
     from PIL import Image
 
     width, height = picture.size
@@ -237,8 +266,8 @@ def write_tiles(picture: Picture, frames: int, out: BinaryIO, *, share: bool = F
         view = (whole or level).copy() if way is None else (whole or level).transpose(way)
         view.thumbnail(SMALL, Image.Resampling.LANCZOS)
         lengths.append(_write_jpeg(view, out))
-    copy = _write_jpeg(picture, out, _COPY_QUALITY) if share else 0
-    index = json.dumps({"width": width, "height": height, "frames": frames, "levels": levels, "small": lengths, "copy": copy},
+    copy = _write_jpeg(picture, out, _COPY_QUALITY) if place != "none" and max(picture.size) <= _MAX_COPY_SIDE else 0
+    index = json.dumps({"width": width, "height": height, "frames": frames, "levels": levels, "small": lengths, "place": place, "copy": copy},
                        separators=(",", ":")).encode("ascii")
     out.write(index + len(index).to_bytes(TRAILER_BYTES, "big"))
 
@@ -266,10 +295,10 @@ def _child_main(argv: list[str]) -> None:
                 return
             frames = int(getattr(picture, "n_frames", 1) or 1)
             picture.load()
-            share = _holds_place(picture)
+            place = _place(picture, argv[0], frames)
             shown = _for_screen(picture)
         with open(restricted_process.OUTPUT_NAME, "wb") as out:
-            write_tiles(shown, frames, out, share=share)
+            write_tiles(shown, frames, out, place=place)
         result: dict[str, Any] = {"ok": True}
     except Exception:
         result = {"failed": True}

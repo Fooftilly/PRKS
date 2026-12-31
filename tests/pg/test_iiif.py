@@ -96,7 +96,7 @@ class IiifTests(ServerApiTestCase):
             _work, answer = self.add()
             picture = f"/api/assets/{answer['pages'][1]['asset_id']}/iiif-picture"
             self.assertEqual(self.ok(self.get(picture)), {
-                "width": 2600, "height": 3900, "tile": 1024, "levels": 3, "frames": 1, "has_place": False})
+                "width": 2600, "height": 3900, "tile": 1024, "levels": 3, "frames": 1, "place": "none", "has_copy": False})
             tile = self.get(picture + "/0/2/3")
             self.assertEqual((tile.status, tile.header("Content-Type"), Image.open(io.BytesIO(tile.raw)).size),
                              (200, ["image/jpeg"], (552, 828)))
