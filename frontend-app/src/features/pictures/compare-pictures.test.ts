@@ -46,8 +46,8 @@ const followed = ({ follow }: FakeView, there: Matrix) => {
   const last = follow.mock.lastCall![0]
   expect(Object.values(last)).toEqual(Object.values(there).map((one: number) => expect.closeTo(one, 6) as number))
 }
-async function open(second = { title: 'Plan of 1841', pages: [page('X'), page('Y')] as PicturePage[], page: 'X' }) {
-  const pane = mount(ComparePictures, { attachTo: document.body, props: { first: { title: 'Chart of 1786', pages: [page('A')], page: 'A' }, second } })
+async function open(second = { workId: 'W-2', title: 'Plan of 1841', pages: [page('X'), page('Y')] as PicturePage[], page: 'X' }) {
+  const pane = mount(ComparePictures, { attachTo: document.body, props: { first: { workId: 'W-1', title: 'Chart of 1786', pages: [page('A')], page: 'A' }, second } })
   await flushPromises()
   views[0]!.on.placed(at(1))
   views[1]!.on.placed(at(3, 7, 7))
@@ -191,7 +191,7 @@ describe('two pictures that are compared', () => {
 describe('pages that change while two pictures are compared', () => {
   it('stay with their pictures, and a deleted one gives way to the next', async () => {
     const pages = putPages('W-CMP', ['A', 'B', 'C'].map(page))
-    const pane = await open({ title: 'Atlas', pages, page: 'B' })
+    const pane = await open({ workId: 'W-CMP', title: 'Atlas', pages, page: 'B' })
     const [, second] = views as [FakeView, FakeView]
     const shown = () => [second.open.mock.lastCall![0], pane.get('.compare__page').text()]
     second.open.mockClear()
@@ -223,19 +223,23 @@ describe('the choice of the other picture', () => {
     return pane
   }
 
-  it('puts the page of the comparison into the notes, not the page under it', async () => {
-    const pane = await menu(['P', 'Q', 'R'])
-    await vi.waitFor(() => { expect(pane.find('[data-compare]').exists()).toBe(true) })
+  const putInTab = (element: Element, id: string) => {
     const root = document.createElement('div')
     root.getClientRects = () => [{}] as unknown as DOMRectList
-    pane.element.before(root)
-    root.append(pane.element)
-    vi.stubGlobal('prksForEachLiveTabContext', (run: (owner: unknown) => void) => { run({ root, tabId: 't', getEntity: () => ({ id: 'W-PQR' }), getResource: () => null }) })
+    element.before(root)
+    root.append(element)
+    vi.stubGlobal('prksForEachLiveTabContext', (run: (owner: unknown) => void) => { run({ root, tabId: 't', getEntity: () => ({ id }), getResource: () => null }) })
+  }
+
+  it('offers the pages of the comparison to the notes, not the page under it', async () => {
+    const pane = await menu(['P', 'Q', 'R'])
+    await vi.waitFor(() => { expect(pane.find('[data-compare]').exists()).toBe(true) })
+    putInTab(pane.element, 'W-PQR')
     const pageNow = () => openPlaces('t').map(({ place }) => place)
-    expect(pageNow()).toEqual([{ kind: 'page', page: 1 }])
+    expect(pageNow()).toEqual([{ kind: 'page', page: 1 }, { kind: 'page', page: 2 }])
     await press(pane, '[data-compare-side="0"] [data-compare-next]')
     await press(pane, '[data-compare-side="0"] [data-compare-next]')
-    expect(pageNow()).toEqual([{ kind: 'page', page: 3 }])
+    expect(pageNow()).toEqual([{ kind: 'page', page: 3 }, { kind: 'page', page: 2 }])
     await press(pane, '[data-compare-end]')
     expect(pageNow()).toEqual([{ kind: 'page', page: 1 }])
   })
@@ -275,7 +279,7 @@ describe('the choice of the other picture', () => {
 
   it('opens another file with pictures', async () => {
     vi.stubGlobal('prksOfflineWorksBrowseFetch', async () => ({ value: [{ id: 'W-S', title: 'Chart', source_kind: 'pictures' }, { id: 'W-Z', title: 'Plan of 1841', source_kind: 'pictures' }, { id: 'W-V', title: 'Film', source_kind: 'video' }] }))
-    works = { 'W-Z': { id: 'W-Z', pictures: [page('Z')] } }
+    works = { 'W-Z': { id: 'W-Z', pictures: [page('Y'), page('Z')] } }
     let offered: { id: string }[] = []
     vi.stubGlobal('prksOpenResearchPicker', (options: { items: () => { id: string }[]; onPick: (id: string, type: string) => void }) => {
       offered = options.items()
@@ -284,5 +288,11 @@ describe('the choice of the other picture', () => {
     const pane = await menu(['S'])
     await vi.waitFor(() => { expect(pane.find('[data-compare]').exists()).toBe(true) })
     expect([offered.map(({ id }) => id), pane.findAll('.compare__title').map((one) => one.text())]).toEqual([['W-Z'], ['Chart', 'Plan of 1841']])
+    putInTab(pane.element, 'W-S')
+    await press(pane, '[data-compare-side="1"] [data-compare-next]')
+    expect(openPlaces('t')).toEqual([
+      { workId: 'W-S', title: '', place: { kind: 'page', page: 1 }, label: 'page 1', icon: 'file' },
+      { workId: 'W-Z', title: 'Plan of 1841', place: { kind: 'page', page: 2 }, label: 'page 2', icon: 'file' },
+    ])
   })
 })
