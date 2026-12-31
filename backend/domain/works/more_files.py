@@ -190,11 +190,12 @@ def rename(db: Database, ctx: RequestContext, work_id: str, asset_id: str, name:
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
 
-def remove(db: Database, ctx: RequestContext, work_id: str, asset_id: str, changed: int) -> dict[str, Any]:
+def remove(db: Database, ctx: RequestContext, work_id: str, asset_id: str, changed: int, *, highlights: int,
+           passages: int) -> dict[str, Any]:
     """Delete a further file with its highlights and Passages; one that is gone already changes nothing.
 
-    Refused when the files changed after ``changed``: the user confirmed
-    what they saw then.
+    Refused when the files changed after ``changed``, or when the file has another number of highlights or Passages:
+    the user confirmed what they saw then. A capture does not advance ``changed``.
     """
 
     def run(scope: LibraryScope) -> dict[str, Any]:
@@ -203,7 +204,8 @@ def remove(db: Database, ctx: RequestContext, work_id: str, asset_id: str, chang
         file = _file(scope, work_id, asset_id)
         if file is None:
             return now
-        if now["changed"] != changed:
+        lost = next((one["highlights"], one["passages"]) for one in now["files"] if one["asset_id"] == asset_id)
+        if now["changed"] != changed or lost != (highlights, passages):
             raise FilesChanged(now)
         annotation_store.release_asset(scope, asset_id)
         scope.execute(_DELETE_SQL, {"asset_id": asset_id})
@@ -216,8 +218,11 @@ def remove(db: Database, ctx: RequestContext, work_id: str, asset_id: str, chang
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run)
 
 
-def use_as_main(db: Database, ctx: RequestContext, work_id: str, asset_id: str, instead_of: Any) -> dict[str, Any]:
+def use_as_main(db: Database, ctx: RequestContext, work_id: str, asset_id: str, instead_of: Any, changed: int) -> dict[str, Any]:
     """Make a further file the main file, and the main file ``instead_of`` (None: there is none) a further one.
+
+    ``changed`` is of the files that the user saw. Without it, a request that is sent again would undo a later choice
+    of the first main file.
 
     Highlights, page labels and reading places name their Asset, so they stay
     with the file on which they were made.
@@ -230,8 +235,9 @@ def use_as_main(db: Database, ctx: RequestContext, work_id: str, asset_id: str, 
         file = _file(scope, work_id, asset_id)
         if file is None:
             raise NoSuchFile
-        if row["asset_id"] != instead_of:
-            raise FilesChanged(state(scope, work_id))
+        now = state(scope, work_id)
+        if row["asset_id"] != instead_of or now["changed"] != changed:
+            raise FilesChanged(now)
         if file["kind"] not in _MAIN_KINDS or (row["asset_id"] is not None and row["asset_kind"] not in _MAIN_KINDS):
             raise NotAMainFile
         ids = {"manifestation_id": row["manifestation_id"]}

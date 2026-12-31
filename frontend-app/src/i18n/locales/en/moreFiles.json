@@ -56,7 +56,7 @@
     "bar": "vertical bar",
     "column": "Column {{number}}",
     "empty": "The table is empty.",
-    "tooWide": "PRKS shows a table with up to {{most}} columns. Download it to open it in another program.",
+    "tooLarge": "PRKS shows a table with up to {{rows}} rows, {{columns}} columns and {{cells}} cells. Download it to open it in another program.",
     "none": "No row has these words.",
     "emptyCell": "Empty"
   }

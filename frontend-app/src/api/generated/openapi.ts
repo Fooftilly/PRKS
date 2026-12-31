@@ -6754,6 +6754,11 @@ export interface components {
              */
             asset_id: string;
             /**
+             * Changed
+             * @description The ``changed`` of the files that the client shows.
+             */
+            changed: number;
+            /**
              * Instead Of
              * @description The main file that the client shows, or null. It becomes a further file.
              */
@@ -25351,6 +25356,10 @@ export interface operations {
             query: {
                 /** @description The ``changed`` of the files that the client shows. */
                 changed: string;
+                /** @description How many highlights the user was told go with the file. */
+                highlights: string;
+                /** @description How many Passages the user was told go with the file. */
+                passages: string;
             };
             header: {
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
@@ -25373,7 +25382,7 @@ export interface operations {
                     "application/json": components["schemas"]["MoreFiles"];
                 };
             };
-            /** @description ``changed`` is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description A parameter is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -25393,7 +25402,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The files changed after ``changed``. Nothing is deleted. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The files are not what the parameters say. Nothing is deleted. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -25480,7 +25489,7 @@ export interface operations {
                     "application/json": components["schemas"]["MoreFiles"];
                 };
             };
-            /** @description No ``asset_id``, or what the two show cannot change places (`NOT_A_MAIN_FILE`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description No ``asset_id`` or ``changed``, or what the two show cannot change places (`NOT_A_MAIN_FILE`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -25500,7 +25509,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The main file is not ``instead_of`` any more. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The main file is not ``instead_of`` any more, or the files changed after ``changed``. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -372,8 +372,8 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "PUT /api/works/{work_id}/files/{asset_id}": Case(
         path={"work_id": "@more.work", "asset_id": "@more"}, body={"name": "Other.mp3"}),
     "DELETE /api/works/{work_id}/files/{asset_id}": Case(
-        path={"work_id": "@more.work", "asset_id": "@more"}, query={"changed": "@more.changed"}),
-    "PUT /api/works/{work_id}/main-file": Case(path={"work_id": "@more.work"}, body={"asset_id": "@more", "instead_of": None}),
+        path={"work_id": "@more.work", "asset_id": "@more"}, query={"changed": "@more.changed", "highlights": "0", "passages": "0"}),
+    "PUT /api/works/{work_id}/main-file": Case(path={"work_id": "@more.work"}, body={"asset_id": "@more", "instead_of": None, "changed": "@more.changed"}),
     "GET /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "PUT /api/assets/{asset_id}/reading-place": Case(
@@ -650,7 +650,9 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "GET /api/assets/{asset_id}/picture/small": {"query.turn": "degrees"},
     "GET /api/assets/{asset_id}/picture/{level}/{column}/{row}": {
         "path.level": "a number of a tile", "path.column": "a number of a tile", "path.row": "a number of a tile"},
-    "DELETE /api/works/{work_id}/files/{asset_id}": {"query.changed": "a time compared with that of the Work's files"},
+    "DELETE /api/works/{work_id}/files/{asset_id}": {
+        "query.changed": "a time compared with that of the Work's files",
+        "query.highlights": "a count compared with that of the file", "query.passages": "a count compared with that of the file"},
     "GET /api/player-sites/{site_id}/frame": {"query.video": "the site's own name of a video", "query.autoplay": "a flag"},
     "GET /api/player-sites/test-frame": {"query.player": "an address on another site"},
     "PATCH /api/settings": {
@@ -1299,7 +1301,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
                       cookies=one.cookies, epoch=self.library_epoch(one.library), headers=[
                           ("Idempotency-Key", uuid.uuid4().hex), ("PRKS-Filename", "talk.mp3"), ("PRKS-Work-Id", made["work"])])
         shown = self.ok(side, "GET", f"/api/works/{made['work']}")["more_files"]
-        made["id"], made["changed"] = shown["files"][0]["asset_id"], str(shown["changed"])
+        made["id"], made["changed"] = shown["files"][0]["asset_id"], shown["changed"]
 
     def _make_film(self, side: str, made: dict[str, Any]) -> None:
         """The video file of a new Work, and a saved picture."""

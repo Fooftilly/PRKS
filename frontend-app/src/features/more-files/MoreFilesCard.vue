@@ -156,18 +156,19 @@ function endRename(): void {
 
 async function remove(file: MoreFile): Promise<void> {
   const { changed } = held.value!
-  const made = madeOn(file)
+  const seen = { ...file }
+  const made = madeOn(seen)
   const confirmed = await window.prksConfirmDestructive?.({
     title: t('moreFiles.deleteTitle', { name: file.name }),
     message: made ? t('moreFiles.deleteWith', { what: made }) : t('moreFiles.deleteMessage'),
     confirmLabel: t('moreFiles.delete'),
   })
-  if (confirmed) await change(() => deleteFile(props.workId, file.asset_id, changed), () => t('moreFiles.notDeleted'))
+  if (confirmed) await change(() => deleteFile(props.workId, seen, changed), () => t('moreFiles.notDeleted'))
 }
 
 async function makeMain(file: MoreFile): Promise<void> {
   const route = ownerPane()?.generation
-  const main = held.value?.main ?? null
+  const { main, changed } = held.value!
   const confirmed = await window.prksConfirmDialog?.({
     title: t('moreFiles.mainTitle', { name: file.name }),
     message: main ? t('moreFiles.mainMessage') : t('moreFiles.mainMessageNone'),
@@ -176,7 +177,7 @@ async function makeMain(file: MoreFile): Promise<void> {
   })
   if (!confirmed || !await mayBecomeMain(props.ownerTabId, file.asset_id)) return
   const before = open.value
-  if (!(await change(() => useAsMainFile(props.workId, file.asset_id, main), () => t('moreFiles.notSaved')))) return
+  if (!(await change(() => useAsMainFile(props.workId, file.asset_id, main, changed), () => t('moreFiles.notSaved')))) return
   managedPdfChanged(props.workId)
   if (ownerPane()?.generation !== route) return
   const showAgain = () => {

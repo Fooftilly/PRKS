@@ -1603,7 +1603,7 @@ export interface MessageParams {
   'moreFiles.table.rows': { count: number }
   'moreFiles.table.semicolon': never
   'moreFiles.table.tab': never
-  'moreFiles.table.tooWide': { most: string | number }
+  'moreFiles.table.tooLarge': { cells: string | number; columns: string | number; rows: string | number }
   'moreFiles.title': never
   'moreFiles.tooLarge': { size: string | number }
   'moreFiles.useAsMain': never

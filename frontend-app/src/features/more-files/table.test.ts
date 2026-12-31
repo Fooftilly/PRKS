@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { columnKind, decodeText, parseRows, readTable, sortRows } from './table'
+import { columnKind, decodeText, MOST, parseRows, readTable, sortRows, TableTooLarge } from './table'
 
 const utf8 = (text: string) => new TextEncoder().encode(text)
 const bytes = (text: string, high: Record<string, number>) => Uint8Array.from([...text].map((sign) => high[sign] ?? sign.charCodeAt(0)))
@@ -28,6 +28,15 @@ it('reads fields in quotes, short rows and all line ends', () => {
 })
 
 it.each([
+  ['rows', 'a\n'.repeat(MOST.rows + 2), 'a\n'.repeat(MOST.rows + 1)],
+  ['columns', ','.repeat(MOST.columns), ','.repeat(MOST.columns - 1)],
+  ['cells', `${','.repeat(999)}\n`.repeat(MOST.cells / 1000 + 1), `${','.repeat(999)}\n`.repeat(MOST.cells / 1000 - 1)],
+])('stops at too many %s', (_what, over, under) => {
+  expect(() => parseRows(over, ',')).toThrow(TableTooLarge)
+  expect(parseRows(under, ',').length).toBeGreaterThan(0)
+})
+
+it.each([
   ['utf-8', utf8('Đurđa')],
   ['windows-1250', bytes('Đurđa Šibenik Žarko Kovač', { Đ: 0xd0, đ: 0xf0, Š: 0x8a, Ž: 0x8e, č: 0xe8 })],
   ['windows-1252', bytes('Señor à la mode, forêt', { ñ: 0xf1, à: 0xe0, ê: 0xea })],
@@ -50,9 +59,9 @@ it('sorts numbers, dates and words as what they are, with the empty ones last', 
 })
 
 it('reads a wide header above short rows without the cells that are not there', () => {
-  const table = readTable(utf8(`${','.repeat(9_999)}\n${'1\n'.repeat(10_000)}`))!
-  expect([table.header.length, table.rows.length, table.rows[0]]).toEqual([10_000, 10_000, ['1']])
-  expect([columnKind(table.rows, 9_999), sortRows(table.rows, 9_999, true, 'text', compare)]).toEqual(['text', table.rows])
+  const table = readTable(utf8(`${','.repeat(999)}\n${'1\n'.repeat(10_000)}`))!
+  expect([table.header.length, table.rows.length, table.rows[0]]).toEqual([1000, 10_000, ['1']])
+  expect([columnKind(table.rows, 999), sortRows(table.rows, 999, true, 'text', compare)]).toEqual(['text', table.rows])
 })
 
 it('reads and sorts 10,000 rows', () => {

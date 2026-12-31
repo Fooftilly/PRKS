@@ -22230,6 +22230,24 @@
             "description": "The ``changed`` of the files that the client shows."
           },
           {
+            "name": "highlights",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "How many highlights the user was told go with the file."
+          },
+          {
+            "name": "passages",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "How many Passages the user was told go with the file."
+          },
+          {
             "name": "PRKS-Library-Epoch",
             "in": "header",
             "required": true,
@@ -22253,7 +22271,7 @@
             }
           },
           "400": {
-            "description": "``changed`` is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "A parameter is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22279,7 +22297,7 @@
             }
           },
           "409": {
-            "description": "The files changed after ``changed``. Nothing is deleted. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The files are not what the parameters say. Nothing is deleted. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22545,7 +22563,7 @@
             }
           },
           "400": {
-            "description": "No ``asset_id``, or what the two show cannot change places (`NOT_A_MAIN_FILE`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "No ``asset_id`` or ``changed``, or what the two show cannot change places (`NOT_A_MAIN_FILE`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22571,7 +22589,7 @@
             }
           },
           "409": {
-            "description": "The main file is not ``instead_of`` any more. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The main file is not ``instead_of`` any more, or the files changed after ``changed``. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -31636,11 +31654,17 @@
             ],
             "description": "The main file that the client shows, or null. It becomes a further file.",
             "title": "Instead Of"
+          },
+          "changed": {
+            "description": "The ``changed`` of the files that the client shows.",
+            "title": "Changed",
+            "type": "integer"
           }
         },
         "required": [
           "asset_id",
-          "instead_of"
+          "instead_of",
+          "changed"
         ],
         "type": "object"
       },
