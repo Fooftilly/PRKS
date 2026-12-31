@@ -1,5 +1,6 @@
 import { computed, reactive, ref, shallowRef, watch, type Ref } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
+import { PrksApiError } from '../../api/http'
 import {
   addPlaceLink, deleteRegion, newRegionId, PagesChanged, putSamePlace, removePlaceLink, saveRegion,
   type PicturePage, type PictureRegion, type PlaceLink, type RegionDraft,
@@ -22,17 +23,22 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   const selected = ref('')
   const color = ref<RegionColor>('#ffcd45')
   const unsaved = shallowRef<Unsaved | null>(null)
+  /** What saves sent that got no answer. The server may have any of it. */
+  const sent = shallowRef<readonly { name: string; comment: string; color: RegionColor }[]>([])
   /** `wasComment`, `wasColor` and `revision` are of the region that the form shows: another pane can change it meanwhile. */
   const edit = reactive({ id: '', assetId: '', name: '', comment: '', color: color.value, wasName: '', wasComment: '', wasColor: color.value, revision: 0, conflict: false })
 
   const regionsOf = (assetId: string) => pages.find((one) => one.asset_id === assetId)?.regions ?? []
   const find = (assetId: string, id: string) => regionsOf(assetId).find((one) => one.id === id)
-  const typed = () => edit.name.trim() !== edit.wasName || edit.comment.trim() !== edit.wasComment
-  const changed = () => !!edit.id && (typed() || edit.color !== edit.wasColor)
+  const nameChanged = () => [edit.wasName, ...sent.value.map((one) => one.name)].some((one) => one !== edit.name.trim())
+  const commentChanged = () => [edit.wasComment, ...sent.value.map((one) => one.comment)].some((one) => one !== edit.comment.trim())
+  const colorChanged = () => [edit.wasColor, ...sent.value.map((one) => one.color)].some((one) => one !== edit.color)
+  const typed = () => nameChanged() || commentChanged()
+  const changed = () => !!edit.id && (typed() || colorChanged())
   /** Names and comments that were not saved, of regions that are gone now. */
   const orphans = ref<{ id: string; comment: string }[]>([])
   const leave = useDetailEditLeave(null, () => changed() || !!unsaved.value || orphans.value.length > 0, () => t('pictures.region.discard'))
-  watch([edit, unsaved, orphans], leave.sync)
+  watch([edit, sent, unsaved, orphans], leave.sync)
   watch(() => pages.map((one) => one.asset_id), (ids) => {
     if (unsaved.value && !ids.includes(unsaved.value.assetId)) {
       unsaved.value = null
@@ -53,6 +59,8 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
 
   /** The server answered the last change with another state. */
   let refused = false
+  /** The server answered that it did not keep the last change. */
+  let declined = false
   /** What the server answered the last change that it kept. The shared pages can be newer already. */
   let answered: PicturePage[] = []
   /** One change at a time. False when it was not kept, and `problem` tells why. */
@@ -62,6 +70,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     problem.value = null
     refused = false
     const before = onOtherMaps(id)
+    declined = false
     try {
       answered = await run()
       putPages(workId, answered)
@@ -70,6 +79,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
       window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
       return true
     } catch (error) {
+      declined = error instanceof PrksApiError && error.status >= 400 && error.status < 500
       if (error instanceof PagesChanged) {
         refused = true
         putPages(workId, error.now)
@@ -90,13 +100,15 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
 
   /** What the user did not touch shows the present value. What the user typed stays, and only Save sends it. */
   function takeNow(now: PictureRegion): void {
-    if (edit.name.trim() === edit.wasName) edit.name = now.name
-    if (edit.comment.trim() === edit.wasComment) edit.comment = now.comment
-    if (edit.color === edit.wasColor) edit.color = now.color
+    if (!nameChanged()) edit.name = now.name
+    if (!commentChanged()) edit.comment = now.comment
+    if (!colorChanged()) edit.color = now.color
+    sent.value = []
     Object.assign(edit, { wasName: now.name, wasComment: now.comment, wasColor: now.color, revision: now.revision, conflict: true })
   }
 
   function openForm(assetId: string, region: PictureRegion): void {
+    sent.value = []
     Object.assign(edit, {
       id: region.id, assetId, name: region.name, comment: region.comment, color: region.color,
       wasName: region.name, wasComment: region.comment, wasColor: region.color, revision: region.revision, conflict: false,
@@ -117,7 +129,11 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
       return false
     }
     const { shape, points } = unsaved.value?.id === edit.id ? unsaved.value : now
+    const before = sent.value
+    sent.value = [...before, { name, comment, color: edit.color }]
     const kept = await put({ id: edit.id, assetId: edit.assetId, shape, points, name, comment, color: edit.color, revision: edit.revision })
+    if (kept) sent.value = []
+    else if (declined) sent.value = before
     if (kept && unsaved.value?.id === edit.id) unsaved.value = null
     if (kept) color.value = edit.color
     return kept
