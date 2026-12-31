@@ -80,7 +80,8 @@
     "transcription": "In the transcription",
     "place": "Place:",
     "region": "Marked region:",
-    "book": "In the text of the e-book"
+    "book": "In the text of the e-book",
+    "text": "In the text of the file"
   },
   "unsavable": "This search combination cannot be saved as a view.",
   "noMatch": {

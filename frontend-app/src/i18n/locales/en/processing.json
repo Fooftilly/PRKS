@@ -98,7 +98,8 @@
     "useAsTitle": "Use as title",
     "useAsAuthor": "Use as author",
     "titleTaken": "Title: {{text}}",
-    "authorTaken": "Author: {{text}}"
+    "authorTaken": "Author: {{text}}",
+    "textTab": "Text"
   },
   "queue": {
     "upload": "Upload files",

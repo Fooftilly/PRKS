@@ -4,6 +4,7 @@ import { processingItemThumbnailUrl, type ProcessingItem } from '../../api/proce
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { t } from '../../i18n'
+import { textFormat } from '../text-file/formats'
 import type { ProcessingDeparture, ProcessingQueueState } from './queue'
 
 const props = defineProps<{
@@ -88,7 +89,7 @@ function about(item: ProcessingItem): string {
 }
 
 const noPicture = ref(new Set<string>())
-const hasPicture = (item: ProcessingItem) => !noPicture.value.has(item.id) && (item.pdf?.state ?? 'read') === 'read'
+const hasPicture = (item: ProcessingItem) => !textFormat(item.media_format) && !noPicture.value.has(item.id) && (item.pdf?.state ?? 'read') === 'read'
 
 defineExpose({
   /** Moves the focus to the link of the newest imported file. */

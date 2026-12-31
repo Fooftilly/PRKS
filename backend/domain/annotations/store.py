@@ -173,7 +173,7 @@ class Target:
 
 
 def _resolve(scope: LibraryScope, work_id: str, *, lock: bool, books: bool = False) -> Target:
-    kinds = ["managed_file", "book_file"] if books else ["managed_file"]
+    kinds = ["managed_file", "book_file", "text_file"] if books else ["managed_file"]
     row = scope.execute(_PRIMARY_FILE, {"work_id": work_id, "kinds": kinds}).fetchone()
     if row is None:
         return Target(work_id, None)

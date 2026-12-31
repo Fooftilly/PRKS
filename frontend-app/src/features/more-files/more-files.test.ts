@@ -68,7 +68,7 @@ it('opens what PRKS knows, and gives the rest for download only', async () => {
   expect(wrapper.get(`[data-file="${id(1)}"]`).attributes('aria-current')).toBe('true')
 })
 
-it.each([['a.csv', 'table'], ['a.TSV', 'table'], ['README.md', 'markdown'], ['a.txt', null], ['a.svg', null], ['csv', null]])('shows %s as %s', (name, view) => {
+it.each([['a.csv', 'table'], ['a.TSV', 'table'], ['README.md', null], ['a.txt', null], ['a.svg', null], ['csv', null]])('shows %s as %s', (name, view) => {
   expect(viewOf({ kind: 'file', name })).toBe(view)
 })
 

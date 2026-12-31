@@ -117,10 +117,11 @@ TYPE_NAMES = {name: (name,) for name in DOC_TYPES} | {
     "techreport": ("techreport", "technical report", "report"),
     "audio": ("audio", "recording"),
     "archival": ("archival", "archive document", "archive"),
-    # Not entry types: a Work whose file is a video, pictures, a recording or an e-book.
+    # Not entry types: a Work whose file is a video, pictures, a recording, an e-book or a text.
     "video": ("video",),
     "pictures": ("pictures", "picture", "photos", "scan"),
     "ebook": ("ebook", "e book", "epub"),
+    "text": ("text", "text file", "markdown"),
     "sound": ("sound", "recording", "audio"),
 }
 
@@ -214,6 +215,7 @@ WHERE w.library_id = %(library_id)s
        OR (a.kind IN ('external_stream', 'video_file') AND 'video' = ANY(%(names)s::text[]))
        OR (a.kind = 'media_file' AND 'sound' = ANY(%(names)s::text[]))
        OR (a.kind = 'book_file' AND 'ebook' = ANY(%(names)s::text[]))
+       OR (a.kind = 'text_file' AND 'text' = ANY(%(names)s::text[]))
        OR (a.kind = 'picture_file' AND 'pictures' = ANY(%(names)s::text[])))
 """
 _BY_TEXT: dict[str, LiteralString] = {"author": _AUTHOR_SQL, "journal": _JOURNAL_SQL, "tag": _TAG_SQL, "notes": _NOTES_SQL}
@@ -239,7 +241,7 @@ def _clause_work_ids(scope: LibraryScope, clause: Clause) -> set[str]:
     if clause.kind == "year":
         return _years(scope, clause.value)
     if clause.kind == "pdf":
-        return set(text.file_text_matches(scope, clause.value, limit=None, kinds=("managed_file", "book_file")))
+        return set(text.file_text_matches(scope, clause.value, limit=None, kinds=("managed_file", "book_file", "text_file")))
     if clause.kind in ("status", "type"):
         names = named(STATUS_NAMES if clause.kind == "status" else TYPE_NAMES, clause.value)
         rows = scope.execute(_STATUS_SQL if clause.kind == "status" else _TYPE_SQL, {"names": names})

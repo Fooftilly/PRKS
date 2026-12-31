@@ -2302,7 +2302,7 @@ export interface paths {
         get: operations["listProcessingItems"];
         put?: never;
         /**
-         * Upload one PDF, sound file, video, picture or e-book into the queue
+         * Upload one PDF, sound file, video, picture, e-book or text into the queue
          * @description The body is the file. A used `Idempotency-Key` answers with its item without reading the body. Any answer sent before the whole body was read carries `Connection: close`. Duplicates by content are a warning only.
          */
         post: operations["uploadProcessingItem"];
@@ -2384,13 +2384,13 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** A ready item's sound file or video as uploaded, with Range support */
+        /** A ready item's sound file, video or text as uploaded, with Range support */
         get: operations["getProcessingItemSound"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
-        /** A ready item's sound file or video as uploaded, with Range support (headers only) */
+        /** A ready item's sound file, video or text as uploaded, with Range support (headers only) */
         head: operations["getProcessingItemSoundHead"];
         patch?: never;
         trace?: never;
@@ -5084,15 +5084,15 @@ export interface components {
             /** Year */
             year?: boolean;
         };
-        /** @description The e-book of a Work. The browser reads it; the server reads its text for Search. */
+        /** @description The e-book, Markdown or text file of a Work. The browser reads it; the server reads its text for Search. */
         BookFile: {
             /** Byte Size */
             byte_size: number;
             /**
              * Format
-             * @constant
+             * @enum {string}
              */
-            format: "epub";
+            format: "epub" | "txt" | "md";
             /**
              * Url
              * @description Where its bytes are, with `Range` support. It changes with the bytes.
@@ -7199,7 +7199,7 @@ export interface components {
              * @description `file`: any other one. The server never reads it, and sends it as `application/octet-stream`.
              * @enum {string}
              */
-            kind: "pdf" | "sound" | "video" | "picture" | "ebook" | "file";
+            kind: "pdf" | "sound" | "video" | "picture" | "ebook" | "text" | "file";
             /**
              * May Be Main
              * @description Whether a file of this kind can be the main file.
@@ -8649,7 +8649,7 @@ export interface components {
             /** Role Type */
             role_type: string;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook" | "text") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -9058,7 +9058,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook" | "text") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -9373,9 +9373,9 @@ export interface components {
             imported_work_id: string | null;
             /**
              * Media Format
-             * @description The format of a sound file, video or picture; null for a PDF. `bin`: another file, which went to a Work.
+             * @description The format of a sound file, video, picture, e-book or text; null for a PDF. `bin`: another file, which went to a Work.
              */
-            media_format: ("mp3" | "m4a" | "ogg" | "flac" | "wav" | "mp4" | "webm" | "mov" | "mkv") | ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | ("epub" | "bin") | null;
+            media_format: ("mp3" | "m4a" | "ogg" | "flac" | "wav" | "mp4" | "webm" | "mov" | "mkv") | ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | ("epub" | "txt" | "md" | "bin") | null;
             /** Original Filename */
             original_filename: string;
             pdf: components["schemas"]["ProcessingItemPdf"] | null;
@@ -10305,7 +10305,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook" | "text") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -10378,7 +10378,7 @@ export interface components {
             /** Published Date */
             published_date: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook" | "text") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -10832,7 +10832,7 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "transcription" | "book" | "copy_place" | "archive" | "place" | "region";
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "transcript" | "transcription" | "book" | "text" | "copy_place" | "archive" | "place" | "region";
             /**
              * Text
              * @description The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, ``transcription`` and ``book``.
@@ -10927,7 +10927,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook" | "text") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -11322,7 +11322,7 @@ export interface components {
              * @description `other`: the photos of people, and the previews and pasted pictures that PRKS keeps.
              * @enum {string}
              */
-            kind: "pdf" | "ebook" | "video" | "sound" | "picture" | "file" | "other";
+            kind: "pdf" | "ebook" | "text" | "video" | "sound" | "picture" | "file" | "other";
         };
         StorageLargeFile: {
             /** Bytes */
@@ -11331,7 +11331,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "pdf" | "ebook" | "video" | "sound" | "picture" | "file";
+            kind: "pdf" | "ebook" | "text" | "video" | "sound" | "picture" | "file";
             /** Title */
             title: string;
             /**
@@ -11832,6 +11832,8 @@ export interface components {
             picture: number;
             /** Sound */
             sound: number;
+            /** Text */
+            text: number;
             /** Video */
             video: number;
         };
@@ -11959,7 +11961,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook" | "text") | null;
             /** Source Url */
             source_url: string | null;
             /** Status */
@@ -12247,7 +12249,7 @@ export interface components {
             /** Roles */
             roles: components["schemas"]["WorkRole"][];
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook" | "text") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -12669,7 +12671,7 @@ export interface components {
              * @description Empty: the Work has no Asset.
              * @enum {string}
              */
-            source_kind: "pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook" | "";
+            source_kind: "pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook" | "text" | "";
             /**
              * Source Url
              * @description Empty when unset.
@@ -12776,7 +12778,7 @@ export interface components {
             /** Publisher */
             publisher: string | null;
             /** Source Kind */
-            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook") | null;
+            source_kind: ("pdf" | "video" | "video_file" | "audio" | "pictures" | "ebook" | "text") | null;
             /** Source Mime */
             source_mime: string | null;
             /** Source Url */
@@ -15205,6 +15207,8 @@ export interface operations {
                     "image/png": string;
                     "image/tiff": string;
                     "image/webp": string;
+                    "text/markdown": string;
+                    "text/plain": string;
                     "video/mp4": string;
                     "video/quicktime": string;
                     "video/webm": string;
@@ -15241,6 +15245,8 @@ export interface operations {
                     "image/png": string;
                     "image/tiff": string;
                     "image/webp": string;
+                    "text/markdown": string;
+                    "text/plain": string;
                     "video/mp4": string;
                     "video/quicktime": string;
                     "video/webm": string;
@@ -17599,7 +17605,7 @@ export interface operations {
                 /** @description The size of the whole file. */
                 size: number;
                 /** @description The content type of the whole file. */
-                type: "application/pdf" | "audio/mpeg" | "audio/mp4" | "audio/ogg" | "audio/flac" | "audio/wav" | "video/mp4" | "video/webm" | "video/quicktime" | "video/x-matroska" | "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/bmp" | "image/tiff" | "image/avif" | "image/heic" | "application/epub+zip" | "application/octet-stream";
+                type: "application/pdf" | "audio/mpeg" | "audio/mp4" | "audio/ogg" | "audio/flac" | "audio/wav" | "video/mp4" | "video/webm" | "video/quicktime" | "video/x-matroska" | "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/bmp" | "image/tiff" | "image/avif" | "image/heic" | "application/epub+zip" | "text/plain" | "text/markdown" | "application/octet-stream";
             };
             header: {
                 "Content-Length": number;
@@ -17673,7 +17679,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK). */
+            /** @description The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK, PROCESSING_NOT_THE_TEXT). */
             415: {
                 headers: {
                     [name: string]: unknown;
@@ -21549,6 +21555,8 @@ export interface operations {
                 "image/png": string;
                 "image/tiff": string;
                 "image/webp": string;
+                "text/markdown": string;
+                "text/plain": string;
                 "video/mp4": string;
                 "video/quicktime": string;
                 "video/webm": string;
@@ -21621,7 +21629,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description Not sent as a PDF, sound file, video, picture or e-book (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK). */
+            /** @description Not sent as a PDF, sound file, video, picture, e-book or text (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK, PROCESSING_NOT_THE_TEXT). */
             415: {
                 headers: {
                     [name: string]: unknown;
@@ -22066,6 +22074,8 @@ export interface operations {
                     "audio/mpeg": string;
                     "audio/ogg": string;
                     "audio/wav": string;
+                    "text/markdown": string;
+                    "text/plain": string;
                     "video/mp4": string;
                     "video/quicktime": string;
                     "video/webm": string;
@@ -22091,6 +22101,8 @@ export interface operations {
                     "audio/mpeg": string;
                     "audio/ogg": string;
                     "audio/wav": string;
+                    "text/markdown": string;
+                    "text/plain": string;
                     "video/mp4": string;
                     "video/quicktime": string;
                     "video/webm": string;
@@ -22099,7 +22111,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description No ready item with a sound file or video by that id (ENTITY_NOT_FOUND). */
+            /** @description No ready item with a sound file, video or text by that id (ENTITY_NOT_FOUND). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -22176,7 +22188,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description No ready item with a sound file or video by that id (ENTITY_NOT_FOUND). */
+            /** @description No ready item with a sound file, video or text by that id (ENTITY_NOT_FOUND). */
             404: {
                 headers: {
                     [name: string]: unknown;

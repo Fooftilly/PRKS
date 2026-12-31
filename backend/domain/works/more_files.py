@@ -39,10 +39,12 @@ _KIND_NAMES: Final = {
     media_files.VIDEO_KIND: "video",
     media_files.PICTURE_KIND: "picture",
     media_files.BOOK_KIND: "ebook",
+    media_files.TEXT_KIND: "text",
     media_files.OTHER_KIND: "file",
 }
 #: The kinds that can take each other's place as the main file. A source of pictures has pages, not one file.
-_MAIN_KINDS: Final = frozenset({PDF_KIND, media_files.SOUND_KIND, media_files.VIDEO_KIND, media_files.BOOK_KIND})
+_MAIN_KINDS: Final = frozenset({PDF_KIND, media_files.SOUND_KIND, media_files.VIDEO_KIND, media_files.BOOK_KIND,
+                                    media_files.TEXT_KIND})
 
 _CHANGED_SQL: LiteralString = """
 SELECT (extract(epoch FROM files_changed_at) * 1000000)::bigint AS changed FROM prks.works

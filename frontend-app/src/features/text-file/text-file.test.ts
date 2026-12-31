@@ -1,0 +1,141 @@
+// @vitest-environment jsdom
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import purifySource from '../../../../frontend/vendor/dompurify/purify.min.js?raw'
+import sanitizeSource from '../../../../frontend/js/markdown-sanitize.js?raw'
+import { asKnown, fileKind } from '../add-source/file-kind'
+import { refusal } from '../add-source/refusal'
+import { openSection } from '../book/section'
+import { lineAt } from '../book/place'
+import { copyIntoNote, fitsNote } from './copy-into-note'
+import { decodeText } from './decode'
+import { textTitle } from './formats'
+import { markdownParts, openText, plainParts } from './text-book'
+
+const blob = (text: string | Uint8Array<ArrayBuffer>) => {
+  const bytes = typeof text === 'string' ? new TextEncoder().encode(text) : text
+  return { arrayBuffer: async () => bytes.slice().buffer } as Blob
+}
+const shown = async (text: string | Uint8Array<ArrayBuffer>, format: 'md' | 'txt' = 'md', number = 0) => {
+  const book = await openText(blob(text), format)
+  return { book, section: await openSection(book, number) }
+}
+/** "Čovek je išao đačkom stazom žurno" in Windows-1250. */
+const WINDOWS_1250 = new Uint8Array([...'\xc8ovek je i\x9aao \xf0a\xe8kom stazom \x9eurno, a no\xe6 je bila duga.'].map((sign) => sign.charCodeAt(0)))
+
+beforeAll(() => {
+  new Function(purifySource).call(window)
+  new Function(sanitizeSource).call(window)
+})
+
+describe('Markdown', () => {
+  it('shows headings, lists, tables and links', async () => {
+    const { book, section } = await shown('# Harbour\n\n- one\n- two\n\n| Ship | Year |\n|---|---|\n| Vila | 1911 |\n\n[The port](https://example.org/port)\n\nTides *turn*\n============\n')
+    expect(section.shown.querySelectorAll('h1')).toHaveLength(2)
+    expect([...section.shown.querySelectorAll('li')].map((item) => item.textContent)).toEqual(['one', 'two'])
+    expect([...section.shown.querySelectorAll('td')].map((cell) => cell.textContent)).toEqual(['Vila', '1911'])
+    expect(section.shown.querySelector('a')?.getAttribute('href')).toBe('https://example.org/port')
+    expect(book.contents.map(({ label, level }) => [label, level])).toEqual([['Harbour', 1], ['Tides turn', 1]])
+  })
+
+  it('runs no script and loads nothing', async () => {
+    const { section } = await shown('<script>window.bad = 1</script><img src="https://evil.example/x.png" onerror="bad()">\n\n<iframe src="https://evil.example"></iframe>\n\n[go](javascript:alert(1))\n\n<style>p{background:url(https://evil.example)}</style>\n\nafter')
+    expect(section.shown.querySelector('script, iframe, style, [onerror], [src]')).toBeNull()
+    expect(section.shown.innerHTML).not.toMatch(/evil\.example|javascript:/)
+    expect(section.text).toContain('after')
+  })
+
+  it('leads a link of its own contents to the heading', async () => {
+    const { book } = await shown('[Second](#the-end)\n\n# Start\n\n# The end\n\n# The end\n')
+    expect(book.contents.map(({ id }) => id)).toEqual(['start', 'the-end', 'the-end-1'])
+  })
+
+  it('takes a # in code and the facts above the text for no heading', async () => {
+    const { book, section } = await shown('---\ntitle: Tides\n---\n\n```sh\n# a comment\n```\n\n# Real\n')
+    expect(book.contents.map(({ label }) => label)).toEqual(['Real'])
+    expect(section.text).toContain('title: Tides')
+  })
+
+  it('shows the boxes of a list of tasks', async () => {
+    const { section } = await shown('- [x] read\n- [ ] write\n')
+    expect(section.text).toMatch(/☑\s*read/)
+    expect(section.text).toMatch(/☐\s*write/)
+  })
+
+  it('cuts a long text at headings, never in code, and keeps the addresses of its links', async () => {
+    const code = `\`\`\`\n${'# no heading\n'.repeat(30)}\`\`\``
+    const text = `# A\n${'word '.repeat(20)}\n${code}\n# B\nsee [port][p]\n\n[p]: https://example.org/port\n`
+    const { parts, headings } = markdownParts(text, 50)
+    expect(parts.join('\n')).toBe(text)
+    expect(parts[0]).toContain(code)
+    expect(headings.map(({ label, part }) => [label, part])).toEqual([['A', 0], ['B', 1]])
+    const long = await openText(blob(`[port][p]\n\n${'word '.repeat(70_000)}\n\n# B\n\n[p]: https://example.org/port\n`), 'md')
+    expect(long.sections).toHaveLength(2)
+    expect((await openSection(long, 0)).shown.querySelector('a')?.getAttribute('href')).toBe('https://example.org/port')
+  })
+})
+
+describe('plain text', () => {
+  it('keeps every line and shows nothing as HTML', async () => {
+    const { book, section } = await shown('one\r\n\r\n  <b>two</b> # x\nthree', 'txt')
+    expect(section.shown.querySelectorAll('.line')).toHaveLength(4)
+    expect(section.shown.querySelector('b')).toBeNull()
+    expect(section.text).toBe('one\n\n  <b>two</b> # x\nthree')
+    expect(lineAt(book, section, section.text.indexOf('three'))).toBe(4)
+  })
+
+  it('counts the lines on in the next part', () => {
+    const text = 'line\n'.repeat(100)
+    const parts = plainParts(text, 50)
+    expect(parts.map((part) => part.text).join('')).toBe(text)
+    expect(parts[1]).toMatchObject({ line: 12 })
+    expect(plainParts('')).toEqual([{ text: '', line: 1 }])
+    expect(plainParts('x'.repeat(200), 50).map((part) => part.text).join('')).toBe('x'.repeat(200))
+  })
+
+  it('reads the letters of Windows-1250', async () => {
+    expect(decodeText(WINDOWS_1250).encoding).toBe('windows-1250')
+    expect((await shown(WINDOWS_1250, 'txt')).section.text).toBe('Čovek je išao đačkom stazom žurno, a noć je bila duga.')
+  })
+})
+
+describe('adding', () => {
+  it.each([
+    ['a.txt', 'plain words', 'text/plain'], ['a.md', '# One', 'text/markdown'], ['A.MARKDOWN', 'x', 'text/markdown'], ['old.txt', WINDOWS_1250, 'text/plain'],
+  ])('takes %s', async (name, content, type) => {
+    const file = new File([content as BlobPart], name)
+    const known = await fileKind(file)
+    expect(refusal(known, name)).toBeNull()
+    expect(asKnown(file, known).type).toBe(type)
+  })
+
+  it.each(['a.log', 'notes'])('refuses %s and says what to do', async (name) => {
+    expect(refusal(await fileKind(new File(['plain words'], name)), name)?.()).toContain('.txt')
+  })
+
+  it('refuses bytes that are no text', async () => {
+    const file = new File([new Uint8Array([1, 2, 3, 4, 5, 200, 0, 7])], 'a.txt')
+    expect(refusal(await fileKind(file), 'a.txt')).not.toBeNull()
+  })
+
+  it('takes the ending off the name', () => {
+    expect(['a.b.txt', 'a.MD', 'a.markdown'].map(textTitle)).toEqual(['a.b', 'a', 'a'])
+  })
+})
+
+describe('a note from the text', () => {
+  const create = vi.fn(async () => ({ entity_id: 'N-1' }))
+  beforeEach(() => {
+    create.mockClear()
+    window.prksCreateNoteDurably = create
+  })
+
+  it('holds the title and the text, without signs that a note cannot keep', async () => {
+    await copyIntoNote('  My\ntext ', 'a\x07b\n\tc')
+    expect(create).toHaveBeenCalledWith({ title: 'My text', text: 'ab\n\tc' })
+  })
+
+  it('has a limit in bytes', () => {
+    expect(fitsNote('a'.repeat(20_000_000))).toBe(true)
+    expect(fitsNote('ш'.repeat(17_000_000))).toBe(false)
+  })
+})

@@ -1,0 +1,143 @@
+/**
+ * A Markdown or text file for the reader of e-books: its parts, headings and lines.
+ *
+ * Markdown becomes HTML by the rules of the notes, sanitizer included, and
+ * `openSection` then makes each allowed element of it again, as for a book.
+ */
+import { renderNoteMarkdown } from '../../note-markdown/render'
+import type { Book, ContentsEntry } from '../book/package'
+import { BookProblem } from '../book/zip'
+import { decodeText } from './decode'
+
+/** About as much text as the page lays out at once without a wait. A shorter file is one part. */
+const PART = 300_000
+const HEADING = /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/
+const UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/
+const FENCE = /^ {0,3}(`{3,}|~{3,})/
+/** What other parts of the file name: the address of a link, or a footnote. */
+const DEFINITION = /^ {0,3}\[[^\]\n]+\]:[ \t]*\S.*$/
+
+interface Part {
+  readonly text: string
+  /** The number of its first line, from 1. */
+  readonly line: number
+}
+
+/** Cuts at the end of a line; a line that is longer than a part is cut inside. */
+export function plainParts(text: string, size = PART): Part[] {
+  const parts: Part[] = []
+  let line = 1
+  for (let from = 0; from < text.length || !parts.length;) {
+    let to = text.length
+    if (to - from > size * 1.5) {
+      const end = text.indexOf('\n', from + size) + 1
+      to = end && end <= from + size * 2 ? end : from + size
+      // Never between the two halves of one sign.
+      if (/[\uD800-\uDBFF]/.test(text[to - 1]!)) to += 1
+    }
+    const part = text.slice(from, to)
+    parts.push({ text: part, line })
+    line += part.split('\n').length - 1
+    from = to
+    if (from >= text.length) break
+  }
+  return parts
+}
+
+interface Heading { readonly level: number; readonly label: string; readonly part: number }
+
+const bare = (text: string) => text
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]*>/g, '').replace(/[*`~]|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '').replace(/\\(.)/g, '$1').trim()
+
+/** The parts of a Markdown text and its headings. A part never starts inside of a block of code. */
+export function markdownParts(text: string, size = PART): { parts: string[]; headings: Heading[] } {
+  const parts: string[] = []
+  const headings: Heading[] = []
+  let lines: string[] = []
+  let long = 0
+  let fence = ''
+  const cut = () => {
+    if (lines.length) parts.push(lines.join('\n'))
+    lines = []
+    long = 0
+  }
+  for (const line of text.split('\n')) {
+    const mark = FENCE.exec(line)?.[1]
+    const heading = fence || mark ? null : HEADING.exec(line)
+    if (fence ? mark && mark.startsWith(fence) && !line.trim().slice(mark.length).trim() : mark) fence = fence ? '' : mark!
+    if (!fence && !mark && long > size && (heading || (long > size * 2 && !line.trim()))) cut()
+    const above = lines.at(-1) ?? ''
+    if (heading) headings.push({ level: heading[1]!.length, label: bare(heading[2]!), part: parts.length })
+    else if (!fence && !mark && UNDERLINE.test(line) && /^ {0,3}[^\s>#|`~*+-]/.test(above) && !(lines.at(-2) ?? '').trim()) {
+      headings.push({ level: line.includes('=') ? 1 : 2, label: bare(above), part: parts.length })
+    }
+    lines.push(line)
+    long += line.length + 1
+  }
+  cut()
+  return { parts: parts.length ? parts : [''], headings }
+}
+
+/** The name of a heading in an address, as other programs make it. */
+const slug = (label: string) => label.toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '').trim().replace(/\s+/g, '-')
+
+function markdownBook(text: string) {
+  // Other programs put facts about a note above it. Markdown would read them as a heading.
+  const whole = text.replace(/^---\n([^]*?)\n(?:---|\.\.\.)[ \t]*(?=\n|$)/, (_all, facts: string) => `~~~yaml\n${facts}\n~~~`)
+  const { parts, headings } = markdownParts(whole)
+  const taken = new Map<string, number>()
+  const contents: (ContentsEntry & { part: number })[] = headings.map(({ level, label, part }) => {
+    const name = slug(label)
+    const before = taken.get(name) ?? 0
+    taken.set(name, before + 1)
+    return { label, level, part, section: part, id: before ? `${name}-${before}` : name }
+  })
+  const definitions = parts.length > 1 ? whole.split('\n').filter((line) => DEFINITION.test(line)) : []
+  return {
+    parts, contents,
+    read(number: number): Document {
+      const own = parts[number]!
+      const others = definitions.filter((line) => !own.includes(line))
+      const read = new DOMParser().parseFromString(renderNoteMarkdown([own, ...others].join('\n\n')), 'text/html')
+      const mine = contents.filter(({ part }) => part === number)
+      read.querySelectorAll('body > :is(h1, h2, h3, h4, h5, h6)').forEach((element, index) => {
+        if (mine[index]) element.id = mine[index].id
+      })
+      for (const box of read.querySelectorAll('input[type="checkbox"]')) box.replaceWith(box.hasAttribute('checked') ? '☑ ' : '☐ ')
+      return read
+    },
+  }
+}
+
+function plainBook(text: string) {
+  const parts = plainParts(text)
+  return {
+    parts: parts.map((part) => part.text), contents: [], lines: parts.map(({ line }) => line),
+    read(number: number): Document {
+      const read = document.implementation.createHTMLDocument()
+      read.body.dir = 'auto'
+      read.body.append(...(parts[number]!.text.match(/[^\n]*\n|[^\n]+$/g) ?? []).map((line) => {
+        const row = read.createElement('div')
+        row.className = 'line'
+        row.textContent = line
+        return row
+      }))
+      return read
+    },
+  }
+}
+
+export async function openText(file: Blob, format: 'md' | 'txt'): Promise<Book> {
+  const { text } = decodeText(new Uint8Array(await file.arrayBuffer()))
+  const clean = text.replace(/\r\n?/g, '\n').replace(/\0/g, ' ')
+  const { parts, ...book } = format === 'md' ? markdownBook(clean) : plainBook(clean)
+  const sections = parts.map((_part, number) => ({ name: String(number + 1), step: 0 }))
+  return {
+    ...book, sections, language: '', spineStep: 0, pages: [], fixed: false, mediaType: () => '', format, text: clean,
+    zip: {
+      sizeOf: (name) => parts[Number(name) - 1]?.length ?? 0,
+      // A picture beside the file is not in it.
+      bytes: () => Promise.reject(new BookProblem('damaged')),
+    },
+  }
+}

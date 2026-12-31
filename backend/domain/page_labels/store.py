@@ -39,7 +39,7 @@ WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'manage
 """
 _BOOK: LiteralString = """
 SELECT content_sha256, document_sha256 FROM prks.assets
-WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind = 'book_file'
+WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind IN ('book_file', 'text_file')
 """
 _ROW: LiteralString = """
 SELECT native_sha256, page_count, native_ranges, custom_ranges, revision,
@@ -132,7 +132,7 @@ def read_asset(scope: LibraryScope, asset_id: str, *, lock: bool = False) -> Opt
 
 
 def read_book(scope: LibraryScope, asset_id: str) -> Optional[tuple[str, str]]:
-    """The hashes of the document and of the bytes of an e-book, which has no page labels to keep; None for another file."""
+    """The hashes of the document and of the bytes of an e-book or text, which has no page labels to keep; None for another file."""
     row = scope.execute(_BOOK, {"asset_id": asset_id}).fetchone()
     return None if row is None else (str(row["document_sha256"]), str(row["content_sha256"]))
 

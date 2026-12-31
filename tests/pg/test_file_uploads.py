@@ -92,7 +92,7 @@ class PartsTests(PartsTestCase):
             self.assertEqual(self.refused(self.part(0, data, size=5000, kind=kind), 415)["code"], code)
         for offset, data, size in ((0, b"%PDF-" + b"x" * PART, 9000), (0, b"%PDF-1.7", 6), (8, b"", 5000)):
             self.refused(self.part(offset, data, size=size), 400)
-        self.refused(self.part(0, size=9000, kind="text/plain"), 400)
+        self.refused(self.part(0, size=9000, kind="text/css"), 400)
         with mock.patch.dict(os.environ, {"PRKS_MAX_SOUND_BYTES": "5000"}):
             self.refused(self.part(0, MP3[:PART], size=5001, kind="audio/mpeg"), 413)
             self.ok(self.part(0, MP3[:PART], size=5000, kind="audio/mpeg"))
@@ -103,7 +103,8 @@ class PartsTests(PartsTestCase):
         with self.disk(free=len(self.data) + 9 * PART):
             space = self.ok(self.get("/api/storage-space"))
             self.assertEqual((space["free_bytes"], space["part_bytes"]), (len(self.data) - PART, PART))
-            self.assertEqual(space["limits"], dict.fromkeys(("pdf", "sound", "video", "picture", "ebook", "file"), 2 * 1024 ** 3))
+            self.assertEqual(space["limits"], {
+                **dict.fromkeys(("pdf", "sound", "video", "picture", "ebook", "file"), 2 * 1024 ** 3), "text": 50 * 1024 ** 2})
             self.assertEqual(self.refused(self.part(0), 507)["code"], "STORAGE_FULL")
             self.assertEqual(self.upload_pdf(self.data, status=507)["code"], "STORAGE_FULL")
         with mock.patch.object(LocalFilesystemStorage, "append_partial", side_effect=StorageFull("full")):
@@ -130,7 +131,7 @@ class SpaceTests(PartsTestCase):
         pictures = sum(item["byte_size"] for item in items)
         use = self.ok(self.get("/api/storage-use"))
         self.assertEqual(use["kinds"], [
-            {"kind": "pdf", "files": 1, "bytes": len(self.data)}, {"kind": "ebook", "files": 0, "bytes": 0},
+            {"kind": "pdf", "files": 1, "bytes": len(self.data)}, {"kind": "ebook", "files": 0, "bytes": 0}, {"kind": "text", "files": 0, "bytes": 0},
             {"kind": "video", "files": 0, "bytes": 0}, {"kind": "sound", "files": 1, "bytes": waiting["byte_size"]},
             {"kind": "picture", "files": 2, "bytes": pictures}, {"kind": "file", "files": 0, "bytes": 0},
             {"kind": "other", "files": 0, "bytes": 0}])

@@ -9,6 +9,7 @@ import { largeUploads } from '../add-source/large-uploads'
 import { isBookType } from '../book/formats'
 import { isPictureType } from '../pictures/formats'
 import { isSoundType } from '../sound/formats'
+import { isTextType } from '../text-file/formats'
 import { isVideoType } from '../video-file/formats'
 import { putRead } from './files'
 
@@ -34,7 +35,7 @@ export function filesChanged(workId: string): void {
 async function typed(file: File): Promise<File> {
   const kind = await fileKind(file)
   const known = kind.kind === 'pdf' ? new File([file], file.name, { type: 'application/pdf', lastModified: file.lastModified }) : asKnown(file, kind)
-  if (kind.kind === 'pdf' || isSoundType(known.type) || isVideoType(known.type) || isPictureType(known.type) || isBookType(known.type)) return known
+  if (kind.kind === 'pdf' || isSoundType(known.type) || isVideoType(known.type) || isPictureType(known.type) || isBookType(known.type) || isTextType(known.type)) return known
   return new File([file], file.name, { type: OTHER_FILE, lastModified: file.lastModified })
 }
 

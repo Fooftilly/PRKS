@@ -213,6 +213,8 @@ SETTINGS: tuple[Setting, ...] = (
                          ("PRKS_MAX_PICTURE_BYTES", "picture"),
                          ("PRKS_MAX_EBOOK_BYTES", "e-book"),
                          ("PRKS_MAX_OTHER_FILE_BYTES", "other file of a source"))),
+    Setting("PRKS_MAX_TEXT_BYTES", _D, "Largest Markdown or text file that one upload may bring, in bytes.", "52428800 (50 MiB)",
+            ("serve",), check=integer(1), owner="backend.domain.processing.limits"),
     Setting("PRKS_PDF_LINEARIZE", _D, "Linearize PDFs on import. Unset: on when qpdf is installed.",
             "auto", ("serve", "worker"), check=boolean, owner="backend.pdf.pdf_linearize"),
     Setting("PRKS_DOCUMENT_MEMORY_BYTES", _D, "Address space the document parsers of one process may hold "

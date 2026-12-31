@@ -33,7 +33,7 @@ function declarations(style: CSSStyleDeclaration): [string, string][] {
       // Letters of the book stay readable at the size that the reader chose.
       if (/^[\d.]+(em|rem|%)$/.test(size)) kept.push([name, `max(0.7em, ${size.replace('rem', 'em')})`])
     } else if (name === 'font-family') {
-      if (/monospace/i.test(value)) kept.push([name, 'var(--font-mono, monospace)'])
+      if (/monospace/i.test(value)) kept.push([name, 'var(--font-family-mono)'])
     } else if (KEPT.has(name) && (name !== 'display' || DISPLAYS.has(value)) && !(name.startsWith('margin') && value.startsWith('-'))) {
       kept.push([name, relative(value)])
     }
@@ -87,13 +87,25 @@ export function readerSheet(): CSSStyleSheet {
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; break-after: avoid; hyphens: none; }
 p { margin: 0 0 .8em; orphans: 2; widows: 2; }
 img { max-width: 100%; height: auto; object-fit: contain; break-inside: avoid; }
+.txt .line { position: relative; white-space: pre-wrap; }
+@media (max-width: 600px) { :host([data-lines]:not([data-pages])) .book { padding-inline-start: 0; } }
+:host([data-lines]) .txt { padding-inline-start: 3.5em; }
+:host([data-lines]) .txt .line::before { counter-increment: line; content: counter(line); position: absolute; inset-inline-end: calc(100% + 1em);
+  color: var(--book-quiet); font-size: .75em; line-height: calc(1.6em / .75); font-variant-numeric: tabular-nums; }
+.md :is(h1, h2, h3, h4) { margin: 1.4em 0 .5em; }
+.md > :first-child { margin-top: 0; }
+.md :is(td, th) { border: 1px solid var(--book-line); }
+.md table { margin-bottom: 1em; }
+.md blockquote { margin: 0 0 .8em; padding-inline-start: 1em; border-inline-start: 3px solid var(--book-line); }
+.md pre { padding: .8em; border: 1px solid var(--book-line); }
+.md li > p { margin-bottom: .3em; }
 :host([data-pages]) img { max-height: calc(var(--page-height) - 2em); }
 img.missing { min-width: 4em; min-height: 1.5em; outline: 1px dashed currentColor; }
 figure { margin: 1em 0; }
 table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 td, th { padding: .2em .5em; border-color: var(--book-line); }
 pre { overflow-x: auto; white-space: pre-wrap; }
-pre, code, kbd, samp { font-family: var(--font-mono, monospace); font-size: .9em; }
+pre, code, kbd, samp { font-family: var(--font-family-mono); font-size: .9em; }
 a { color: var(--book-link); }
 a:not([href]) { color: inherit; }
 a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

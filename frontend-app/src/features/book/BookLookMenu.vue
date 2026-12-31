@@ -9,6 +9,7 @@ import { newDomId } from '../../components/dom-id'
 import { t } from '../../i18n'
 import { bookLook, SIZES, WIDTHS, type BookPaper, type BookWidth } from './look'
 
+defineProps<{ /** The text has lines to number. */ lines?: boolean }>()
 const id = newDomId()
 const size = computed(() => SIZES.indexOf(bookLook.size as (typeof SIZES)[number]))
 function grow(by: 1 | -1): void {
@@ -43,6 +44,7 @@ const paper = computed<BookPaper>({ get: () => held.value, set: (color) => color
         <PrksChoiceGroup :id="`${id}-width`" v-model="width" :label="t('book.width')" :choices="['narrow', 'medium', 'wide'] as const" :label-for="(name) => t(name === 'narrow' ? 'book.narrow' : name === 'medium' ? 'book.medium' : 'book.wide')" :disabled="false" />
         <PrksChoiceGroup :id="`${id}-paper`" v-model="paper" :label="t('pdfViewer.pageColor')" :choices="['white', 'warm', 'dark'] as const" :label-for="(name) => t(PAPERS[name])" :disabled="false" />
         <PrksChoiceGroup :id="`${id}-flow`" v-model="bookLook.flow" :label="t('book.flow')" :choices="['scroll', 'pages'] as const" :label-for="(flow) => t(flow === 'pages' ? 'book.pages' : 'book.scroll')" :disabled="false" />
+        <label v-if="lines" class="book-look__lines"><input v-model="bookLook.lines" type="checkbox" data-line-numbers>{{ t('book.lineNumbers') }}</label>
       </PopoverContent>
     </PopoverPortal>
   </PopoverRoot>
@@ -53,6 +55,7 @@ const paper = computed<BookPaper>({ get: () => held.value, set: (color) => color
 .book-look .prks-field { margin: var(--space-sm) 0 0; }
 .book-look .prks-choice-group:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .book-look__size { display: flex; align-items: center; gap: var(--space-sm); }
+.book-look__lines { display: flex; align-items: center; gap: var(--space-sm); min-height: 44px; margin-top: var(--space-sm); font-size: var(--text-md); }
 .book-look__size .prks-field__label { flex: 1; margin: 0; }
 .book-look__size [role='status'] { min-width: 2ch; font-variant-numeric: tabular-nums; text-align: center; }
 </style>

@@ -8,7 +8,6 @@ import WorkBookPane from '../book/WorkBookPane.vue'
 import { soundOfFile } from '../sound/recordings'
 import WorkSoundPane from '../sound/WorkSoundPane.vue'
 import WorkVideoFilePane from '../video-file/WorkVideoFilePane.vue'
-import FileMarkdown from './FileMarkdown.vue'
 import FilePdf from './FilePdf.vue'
 import FilePicture from './FilePicture.vue'
 import FileProblem from './FileProblem.vue'
@@ -52,9 +51,8 @@ async function close(): Promise<void> {
     <WorkSoundPane v-else-if="view === 'sound'" further :work-id="workId" :title="file.name" :sound="sound" dated="" permission="" />
     <WorkVideoFilePane v-else-if="view === 'video'" further :work-id="workId" :title="file.name" :sound="sound" dated="" permission="" />
     <FilePicture v-else-if="view === 'picture'" :file="file" />
-    <WorkBookPane v-else-if="view === 'ebook'" further :work-id="workId" :title="file.name" :file="{ assetId: file.asset_id, url: file.url, left: null }" />
+    <WorkBookPane v-else-if="view === 'ebook' || view === 'text'" further :work-id="workId" :title="file.name" :file="{ assetId: file.asset_id, url: file.url, format: view === 'ebook' ? 'epub' : /\.(md|markdown)$/i.test(file.name) ? 'md' : 'txt', left: null }" />
     <FileTable v-else-if="view === 'table'" :file="file" />
-    <FileMarkdown v-else-if="view === 'markdown'" :file="file" />
     <FileProblem v-else :message="t('moreFiles.onlyDownload')" />
   </section>
 </template>

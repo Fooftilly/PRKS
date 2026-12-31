@@ -12,13 +12,15 @@ export interface BookLook {
   /** Of a line, in letters. */
   width: number
   flow: BookFlow
+  /** The numbers beside the lines of a plain text. */
+  lines: boolean
 }
 
 const STORE = 'prks.bookLook'
 export const SIZES = [14, 16, 18, 20, 23, 26, 30, 36] as const
 export const WIDTHS = { narrow: 28, medium: 36, wide: 48 } as const
 export type BookWidth = keyof typeof WIDTHS
-const STANDARD: BookLook = { font: 'serif', size: 18, width: WIDTHS.medium, flow: 'scroll' }
+const STANDARD: BookLook = { font: 'serif', size: 18, width: WIDTHS.medium, flow: 'scroll', lines: true }
 
 function stored(): BookLook {
   try {
@@ -28,6 +30,7 @@ function stored(): BookLook {
       size: (SIZES as readonly unknown[]).includes(read?.size) ? read!.size! : STANDARD.size,
       width: (Object.values(WIDTHS) as unknown[]).includes(read?.width) ? read!.width! : STANDARD.width,
       flow: read?.flow === 'pages' ? 'pages' : 'scroll',
+      lines: read?.lines !== false,
     }
   } catch {
     return { ...STANDARD }

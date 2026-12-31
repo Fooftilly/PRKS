@@ -18,6 +18,8 @@ import ProcessingFolderPicker from './ProcessingFolderPicker.vue'
 import MetadataLookup from '../work/MetadataLookup.vue'
 import { pictureFormatName } from '../pictures/formats'
 import { formatName } from '../sound/formats'
+import { textFormat } from '../text-file/formats'
+import TextPreview from '../text-file/TextPreview.vue'
 import { videoFormatName } from '../video-file/formats'
 import { previewPlays } from '../sound/player'
 import { repaintDraft, titleFromFilename, type ProcessingQueueOption, type QueueAction } from './queue'
@@ -249,11 +251,16 @@ const pictureName = computed(() => pictureFormatName(props.item.media_format ?? 
 
 const videoName = computed(() => videoFormatName(props.item.media_format ?? ''))
 
+const textName = computed(() => {
+  const format = textFormat(props.item.media_format)
+  return format && (format === 'md' ? 'Markdown' : t('addSource.kind.text'))
+})
+
 const facts = computed(() => {
   const pages = props.item.pdf?.page_count
   return joinFacts([
     size.value,
-    isBook.value ? 'EPUB' : props.item.media_format ? pictureName.value ?? videoName.value ?? formatName(props.item.media_format) : '',
+    isBook.value ? 'EPUB' : props.item.media_format ? pictureName.value ?? videoName.value ?? textName.value ?? formatName(props.item.media_format) : '',
     pages ? t('processing.card.pages', { count: pages }) : '',
     t('processing.card.uploaded', { date: uploaded.value }),
   ])
@@ -325,7 +332,7 @@ watch(draft, () => {
         type="button" class="prks-tab" role="tab" :data-processing-tab="name"
         :aria-selected="tab === name ? 'true' : 'false'" :aria-controls="`${domId}-${name}`"
         :tabindex="tab === name ? 0 : -1" @click="emit('update:tab', name)"
-      >{{ name === 'details' ? t('processing.card.detailsTab') : isBook ? t('processing.card.coverTab') : pictureName ? t('processing.card.pictureTab') : videoName ? t('processing.card.videoTab') : item.media_format ? t('processing.card.soundTab') : t('processing.card.pdfTab') }}</button>
+      >{{ name === 'details' ? t('processing.card.detailsTab') : isBook ? t('processing.card.coverTab') : pictureName ? t('processing.card.pictureTab') : videoName ? t('processing.card.videoTab') : textName ? t('processing.card.textTab') : item.media_format ? t('processing.card.soundTab') : t('processing.card.pdfTab') }}</button>
     </div>
     <div class="prks-processing-card__body">
       <form
@@ -415,6 +422,7 @@ watch(draft, () => {
         <p v-if="bookProblem" class="meta-row" data-processing-book-problem>{{ bookProblem }}</p>
         <img v-else-if="pictureName || isBook" class="prks-processing-card__picture" :src="processingItemThumbnailUrl(item.id)" :alt="item.original_filename" data-processing-picture @error="noCover = isBook">
         <video v-else-if="videoName" class="prks-processing-card__video" controls playsinline preload="metadata" :src="processingItemSoundUrl(item.id)" :aria-label="item.original_filename" data-processing-video @play="previewPlays($event.target as HTMLMediaElement)"></video>
+        <TextPreview v-else-if="textName" :source="processingItemSoundUrl(item.id)" />
         <audio v-else-if="item.media_format" class="prks-processing-card__sound" controls preload="metadata" :src="processingItemSoundUrl(item.id)" :aria-label="item.original_filename" data-processing-sound @play="previewPlays($event.target as HTMLMediaElement)"></audio>
         <div v-else ref="previewHost" class="prks-processing-card__preview" data-processing-preview-host></div>
       </div>

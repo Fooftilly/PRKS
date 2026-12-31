@@ -203,6 +203,7 @@ export function workCardEmptyThumbTitle(
   if (workCardIsVideoKind(work)) return t('components.workCard.noVideoPreview')
   if (workCardHasCover(work)) return t('components.workCard.noPreview')
   if (workCardSourceKind(work) === 'audio') return t('components.workCard.sound')
+  if (workCardSourceKind(work) === 'text') return t('components.workCard.text')
   return work?.copy_kind === 'paper' ? t('components.workCard.onPaper') : t('components.workCard.noPdf')
 }
 

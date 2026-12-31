@@ -70,10 +70,12 @@ export interface MessageParams {
   'addSource.choose': never
   'addSource.chosen.ebook': never
   'addSource.chosen.film': never
+  'addSource.chosen.markdown': never
   'addSource.chosen.paper': never
   'addSource.chosen.pictures': { count: number }
   'addSource.chosen.reference': never
   'addSource.chosen.sound': never
+  'addSource.chosen.text': never
   'addSource.chosen.video': { site: string | number }
   'addSource.drag.any': never
   'addSource.drag.file': { count: number }
@@ -99,6 +101,7 @@ export interface MessageParams {
   'addSource.kind.pdf': never
   'addSource.kind.pictures': never
   'addSource.kind.sound': never
+  'addSource.kind.text': never
   'addSource.kind.video': never
   'addSource.large.closeForm': never
   'addSource.large.created': { target: string | number }
@@ -132,11 +135,13 @@ export interface MessageParams {
   'addSource.refused.ebook': { format: string | number }
   'addSource.refused.empty': never
   'addSource.refused.picture': { format: string | number }
-  'addSource.refused.text': { format: string | number }
+  'addSource.refused.text': never
   'addSource.refused.unknown': never
   'addSource.refused.unreadable': never
   'addSource.refused.video': { format: string | number }
   'addSource.refused.webPage': { format: string | number }
+  'addSource.text.encoding': { encoding: string | number }
+  'addSource.text.start': never
   'addSource.unknownAddress': { host: string | number }
   'addSource.withoutFile': never
   'aliases.add': never
@@ -247,8 +252,10 @@ export interface MessageParams {
   'arguments.work.title': never
   'book.back': never
   'book.contents': never
+  'book.copyIntoNote': never
   'book.damaged': never
   'book.download': never
+  'book.downloadText': never
   'book.fixed': never
   'book.flow': never
   'book.font': never
@@ -261,18 +268,25 @@ export interface MessageParams {
   'book.hits': { count: number }
   'book.keys': never
   'book.larger': never
+  'book.line': { line: string | number }
+  'book.lineNumbers': never
+  'book.lines': { first: string | number; last: string | number }
   'book.look': never
   'book.manyHits': { count: string | number }
   'book.medium': never
   'book.narrow': never
   'book.next': never
   'book.noContents': never
+  'book.noHeadings': never
   'book.noPage': never
   'book.noPages': never
   'book.noPart': never
   'book.notSaved': never
   'book.notSavedTitle': never
+  'book.noteFailed': never
+  'book.noteMade': { title: string | number }
   'book.offline': never
+  'book.openNote': never
   'book.opening': never
   'book.pages': never
   'book.part': { number: string | number }
@@ -284,12 +298,15 @@ export interface MessageParams {
   'book.sans': never
   'book.scroll': never
   'book.search': never
+  'book.searchText': never
   'book.searching': never
   'book.selection': never
   'book.serif': never
   'book.size': never
   'book.smaller': never
   'book.text': { title: string | number }
+  'book.textToolbar': never
+  'book.tooLongForNote': never
   'book.toolbar': never
   'book.wide': never
   'book.width': never
@@ -572,6 +589,7 @@ export interface MessageParams {
   'components.workCard.openPreviewTooltip': never
   'components.workCard.previewOffline': never
   'components.workCard.sound': never
+  'components.workCard.text': never
   'components.workCard.untitled': never
   'components.workPreview.enlarge': never
   'components.workPreview.enlargeNamed': { name: string | number }
@@ -1617,12 +1635,12 @@ export interface MessageParams {
   'moreFiles.download': never
   'moreFiles.highlights': { count: number }
   'moreFiles.kind.ebook': never
-  'moreFiles.kind.markdown': never
   'moreFiles.kind.other': never
   'moreFiles.kind.pdf': never
   'moreFiles.kind.picture': never
   'moreFiles.kind.sound': never
   'moreFiles.kind.table': never
+  'moreFiles.kind.text': never
   'moreFiles.kind.video': never
   'moreFiles.leaveOut': never
   'moreFiles.mainMessage': never
@@ -2551,6 +2569,7 @@ export interface MessageParams {
   'processing.card.saving': never
   'processing.card.select': { file: string | number }
   'processing.card.soundTab': never
+  'processing.card.textTab': never
   'processing.card.titleFallback': { title: string | number }
   'processing.card.titleTaken': { text: string | number }
   'processing.card.type': never
@@ -3051,6 +3070,7 @@ export interface MessageParams {
   'search.match.subtitle': never
   'search.match.summary': never
   'search.match.tag': never
+  'search.match.text': never
   'search.match.transcript': never
   'search.match.transcription': never
   'search.match.year': never
@@ -3693,6 +3713,7 @@ export interface MessageParams {
   'settings.storage.use.pdf': never
   'settings.storage.use.picture': never
   'settings.storage.use.sound': never
+  'settings.storage.use.text': never
   'settings.storage.use.total': never
   'settings.storage.use.video': never
   'settings.storage.use.waits': never
@@ -4657,6 +4678,9 @@ export interface MessageParams {
   'work.delete.pdf': never
   'work.delete.pdfPassages': { count: number }
   'work.delete.pdfPassagesUnknown': never
+  'work.delete.text': never
+  'work.delete.textPassages': { count: number }
+  'work.delete.textPassagesUnknown': never
   'work.delete.title': never
   'work.lookup.busy': never
   'work.lookup.conflict': { date: string | number; year: string | number }

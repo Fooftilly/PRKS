@@ -67,6 +67,7 @@ export interface Section {
 
 /** What one parsed section says, before anything is built for the page. */
 export async function readSection(book: Book, number: number): Promise<Document> {
+  if (book.read) return book.read(number)
   const text = decoded(await book.zip.bytes(book.sections[number]!.name, MOST_TEXT))
   const read = new DOMParser().parseFromString(text, 'application/xhtml+xml')
   // Old books hold HTML that is no XML.
@@ -214,7 +215,8 @@ export async function openSection(book: Book, number: number): Promise<Section> 
 
   const inlineStyles: [HTMLElement, string][] = []
   const shown = document.createElement('div')
-  shown.className = 'section'
+  shown.className = `section ${book.format}`
+  if (book.lines) shown.style.setProperty('counter-reset', `line ${book.lines[number]! - 1}`)
   const body = bodyOf(source)
   const root = source.documentElement
   shown.lang = body.getAttribute('lang') || root.getAttribute('lang') || root.getAttribute('xml:lang') || book.language

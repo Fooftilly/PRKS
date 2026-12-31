@@ -54,6 +54,7 @@
     "noPreview": "No preview",
     "noPdf": "No PDF",
     "sound": "Sound",
+    "text": "Text",
     "moreFiles_one": "{{count}} more file",
     "moreFiles_other": "{{count}} more files",
     "onPaper": "On paper",

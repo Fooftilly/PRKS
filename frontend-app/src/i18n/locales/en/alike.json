@@ -1,5 +1,5 @@
 {
-  "file": "This PDF is already in your library: {{work}}",
+  "file": "This file is already in your library: {{work}}",
   "same": "You already have this: {{work}}",
   "similar": "Similar to a file you have: {{work}}",
   "inFolder": "in {{folder}}",

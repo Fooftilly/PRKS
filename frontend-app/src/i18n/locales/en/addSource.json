@@ -13,7 +13,8 @@
     "sound": "Sound",
     "video": "Video",
     "archive": "Internet Archive",
-    "identifier": "DOI, ISBN"
+    "identifier": "DOI, ISBN",
+    "text": "Text"
   },
   "withoutFile": "Nothing to choose?",
   "paper": "Book on paper",
@@ -31,7 +32,9 @@
     "pictures_other": "{{count}} pictures as one source",
     "video": "Video from {{site}}. It can be played in PRKS.",
     "reference": "Without a file",
-    "paper": "On paper"
+    "paper": "On paper",
+    "text": "Text file",
+    "markdown": "Markdown file"
   },
   "film": {
     "unplayable": "This browser cannot play this video. You can add it and look at it in another browser. An MP4 with H.264 plays in every browser: the free program HandBrake makes one.",
@@ -46,7 +49,7 @@
     "picture": "PRKS cannot show this kind of picture{{format}}. Save it as PNG, JPEG or PDF and add that.",
     "ebook": "This is an e-book of another kind{{format}}. PRKS opens EPUB. Save it as EPUB or PDF, or enter its ISBN.",
     "document": "This is a document{{format}}. PRKS cannot open it. Save it as a PDF and add that.",
-    "text": "This is a text{{format}}. PRKS cannot open it yet. Save it as a PDF and add that.",
+    "text": "This is a text of a kind that PRKS does not open. PRKS opens Markdown (.md) and plain text (.txt). If the file is plain text, change the ending of its name to .txt and add it again.",
     "webPage": "This is a saved web page{{format}}. PRKS cannot open it yet. Print it as a PDF and add that.",
     "archive": "This is an archive{{format}}. Unpack it and add the files in it.",
     "empty": "This file is empty. Choose another file.",
@@ -118,5 +121,9 @@
     "open": "Open file",
     "notCreated": "{{file}} was not created: {{reason}}",
     "unknown": "The server did not answer for {{file}}. Look in Files for Processing."
+  },
+  "text": {
+    "start": "Start of the text",
+    "encoding": "The letters are read as {{encoding}}. If they look wrong, save the file as UTF-8 in another program and add it again."
   }
 }

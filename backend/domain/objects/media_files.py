@@ -1,4 +1,4 @@
-"""The sound files, videos, pictures and e-books a Library takes: their formats, first bytes and content types.
+"""The sound files, videos, pictures, e-books and texts a Library takes: their formats, first bytes and content types.
 
 The sound formats are those that every current browser plays. Of a video, the
 browser decides: MOV and MKV play in some, and a format says nothing of the
@@ -37,14 +37,17 @@ PICTURES: Final[dict[str, str]] = {
     "heic": "image/heic",
 }
 BOOKS: Final[dict[str, str]] = {"epub": "application/epub+zip"}
+#: The reader finds the letters that a text is written in; the type names none.
+TEXTS: Final[dict[str, str]] = {"txt": "text/plain", "md": "text/markdown"}
 OTHERS: Final[dict[str, str]] = {"bin": "application/octet-stream"}
 #: Format (``prks.assets.media_format``, and the ending of the stored name) -> content type.
-CONTENT_TYPES: Final[dict[str, str]] = {**SOUNDS, **VIDEOS, **PICTURES, **BOOKS, **OTHERS}
+CONTENT_TYPES: Final[dict[str, str]] = {**SOUNDS, **VIDEOS, **PICTURES, **BOOKS, **TEXTS, **OTHERS}
 #: ``prks.assets.kind`` of each.
 SOUND_KIND: Final = "media_file"
 VIDEO_KIND: Final = "video_file"
 PICTURE_KIND: Final = "picture_file"
 BOOK_KIND: Final = "book_file"
+TEXT_KIND: Final = "text_file"
 #: Any other file, only beside the main file of a Work: PRKS keeps it and never reads it.
 OTHER_KIND: Final = "other_file"
 FORMATS: Final[dict[str, str]] = {content_type: name for name, content_type in CONTENT_TYPES.items()}
@@ -72,6 +75,8 @@ def kind_of(media_format: str) -> str:
         return PICTURE_KIND
     if media_format in BOOKS:
         return BOOK_KIND
+    if media_format in TEXTS:
+        return TEXT_KIND
     if media_format in OTHERS:
         return OTHER_KIND
     return VIDEO_KIND if media_format in VIDEOS else SOUND_KIND
@@ -85,10 +90,22 @@ def _mp3(head: bytes) -> bool:
             and head[1] & 0x18 != 0x08 and head[1] & 0x06 != 0)
 
 
+def _text(head: bytes) -> bool:
+    """Whether these can be the first letters of a text. A zero stands only beside each letter of UTF-16."""
+    if head.startswith((b"%PDF-", b"PK\x03\x04")):
+        return False
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return True
+    zeros = {at % 2 for at, byte in enumerate(head) if not byte}
+    return len(zeros) < 2 and not any(0 < byte < 9 or 13 < byte < 27 for byte in head)
+
+
 def holds(media_format: str, head: bytes) -> bool:
     """Whether ``head``, the first :data:`HEAD_BYTES` bytes, starts a file of this format."""
     if media_format in OTHERS:
         return True
+    if media_format in TEXTS:
+        return _text(head)
     if media_format == "epub":
         # A ZIP archive. Its own mark comes later in the file, and many books miss it.
         return head.startswith(b"PK\x03\x04")

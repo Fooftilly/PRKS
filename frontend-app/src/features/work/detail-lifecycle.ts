@@ -212,7 +212,7 @@ export async function mountWorkDetail(
     video: described.kind === 'video' ? workVideoSourceFromWork(current) : null,
     sound: described.kind === 'audio' || described.kind === 'video_file' ? soundOfWork(current) : null,
     pictures: described.kind === 'pictures' ? picturesOfWork(current) : null,
-    book: described.kind === 'ebook' ? bookOfWork(current) : null,
+    book: described.kind === 'ebook' || described.kind === 'text' ? bookOfWork(current) : null,
   })
   shells.set(ctx, shell)
   filesOfWork(current)

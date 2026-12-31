@@ -16,7 +16,7 @@ class MoreFile(BaseModel):
 
     asset_id: str
     name: str
-    kind: Literal["pdf", "sound", "video", "picture", "ebook", "file"] = Field(
+    kind: Literal["pdf", "sound", "video", "picture", "ebook", "text", "file"] = Field(
         description="`file`: any other one. The server never reads it, and sends it as `application/octet-stream`.")
     byte_size: int
     url: str = Field(description="Where its bytes are, with `Range` support. It changes with the bytes.")

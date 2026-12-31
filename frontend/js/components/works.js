@@ -1770,10 +1770,13 @@ function prksMoreFilesDeleted(work) {
 function prksWorkDeleteMessage(work, passages, noteDrafts, mentions) {
     const t = prksI18n.t;
     let what = t('work.delete.other');
-    if (prksInferWorkSourceKind(work) === 'ebook') {
+    const kind = prksInferWorkSourceKind(work);
+    if (kind === 'ebook') {
         what = passages ? t('work.delete.bookPassages', { count: passages }) : t(passages == null ? 'work.delete.bookPassagesUnknown' : 'work.delete.book');
+    } else if (kind === 'text') {
+        what = passages ? t('work.delete.textPassages', { count: passages }) : t(passages == null ? 'work.delete.textPassagesUnknown' : 'work.delete.text');
     } else if (passages > 0) what = t('work.delete.pdfPassages', { count: passages });
-    else if (prksInferWorkSourceKind(work) === 'pdf') what = t(passages == null ? 'work.delete.pdfPassagesUnknown' : 'work.delete.pdf');
+    else if (kind === 'pdf') what = t(passages == null ? 'work.delete.pdfPassagesUnknown' : 'work.delete.pdf');
     return [what, prksMoreFilesDeleted(work), mentions === null ? t('work.delete.mentionsUnknown') : mentions ? t('work.delete.mentions', { count: mentions }) : '', t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
 }
 

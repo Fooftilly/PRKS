@@ -1,4 +1,4 @@
-"""E-books (#2374): an EPUB is added, read, marked and cited, and nothing in it runs or leaves PRKS."""
+"""E-books (#2374) and texts (#2375): a file is added, read, marked and cited, and nothing in it runs or leaves PRKS."""
 from __future__ import annotations
 
 import os
@@ -35,7 +35,7 @@ def tearDownModule():
     _PW.stop()
 
 
-class BookTests(unittest.TestCase):
+class _Reader(unittest.TestCase):
     def open(self, service_workers: str = "block"):
         server = AppServer(seed_fn=seed_playlists_library)
         self.addCleanup(server.stop_later)
@@ -57,10 +57,10 @@ class BookTests(unittest.TestCase):
         chooser.value.set_files({"name": name, "mimeType": "", "buffer": data})
         page.locator("#upload-selected-file", has_text=name).wait_for()
 
-    def add(self, data: bytes, title: str) -> str:
+    def add(self, data: bytes, title: str, name: str = "letters.epub") -> str:
         from playwright.sync_api import expect
 
-        self.choose("letters.epub", data)
+        self.choose(name, data)
         expect(self.page.locator("#work-title")).to_have_value(title)
         self.page.locator("#save-work-btn").click()
         self.text.wait_for()
@@ -72,6 +72,8 @@ class BookTests(unittest.TestCase):
         self.page.evaluate(SELECT, words)
         self.page.locator("[data-book-selection]").wait_for()
 
+
+class BookTests(_Reader):
     def test_a_book_is_added_with_its_details_and_read_with_the_keyboard(self):
         from playwright.sync_api import expect
 
@@ -232,6 +234,110 @@ class BookTests(unittest.TestCase):
         page.context.set_offline(False)
         wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
         self.assertEqual(page.evaluate("id => window.prksRequest('/api/works/' + id + '/annotations-snapshot').then(r => r.json()).then(all => JSON.stringify(all).includes('wrote a letter'))", work), True)
+
+
+MARKDOWN = """# Tides
+
+The *slow* water climbs [the wall](https://example.org/wall), see [Storm](#storm).
+
+- [x] measured
+- [ ] drawn
+
+| Port | Height |
+|------|--------|
+| Kotor | 31 cm |
+
+<script>window.hurt = 1</script><img src="https://evil.example/x.png" onerror="window.hurt = 1">
+
+""" + "\n\n".join(f"Tides, paragraph {number}." for number in range(60)) + """
+
+## Storm
+
+The marmalade harbour was closed.
+"""
+OLD_TEXT = "\r\n".join(["Čovek je išao đačkom stazom.", "", "  Žuta ćuprija <b>je</b> daleko.", *(f"Red {number}." for number in range(4, 200))])
+
+
+class TextFileTests(_Reader):
+    def test_markdown_is_read_marked_found_and_copied_into_a_note(self):
+        from playwright.sync_api import expect
+
+        page = self.open()
+        self.choose("tides.md", MARKDOWN.encode())
+        expect(page.locator("#work-modal")).to_contain_text("Markdown file")
+        expect(page.locator("#work-modal [data-text-preview]")).to_contain_text("| Kotor | 31 cm |")
+        expect(page.locator("#work-title")).to_have_value("tides")
+        page.locator("#save-work-btn").click()
+        expect(self.text.get_by_role("heading", name="Tides")).to_be_visible()
+        expect(self.text.get_by_role("cell", name="Kotor")).to_be_visible()
+        expect(self.text.get_by_role("listitem").first).to_have_text(re.compile("☑ *measured"))
+        self.assertEqual(self.text.locator("script, input, [onerror]").count(), 0)
+        self.assertIsNone(page.evaluate("() => window.hurt ?? null"))
+        wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
+        work = page.evaluate("() => String(prksFocusedEntity('work').id)")
+
+        self.text.get_by_role("link", name="Storm").click()
+        expect(self.text.get_by_role("heading", name="Storm")).to_be_in_viewport()
+        page.locator("[data-book-back]").click()
+        page.locator("[data-book-contents]").click()
+        page.locator("[data-book-entry]", has_text="Storm").click()
+        self.mark_words("harbour was closed")
+        page.locator("[data-book-selection]").get_by_role("button", name="Passage").click()
+        passages = page.locator("[data-prks-work-passages]")
+        expect(passages).to_contain_text("harbour was closed")
+        expect(passages).to_contain_text("Storm")
+
+        page.locator("[data-copy-into-note]").click()
+        expect(page.get_by_role("link", name="Open note")).to_be_visible()
+        wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
+        self.assertEqual(page.evaluate("""async () => {
+          const [{ id, title }] = await window.prksRequest('/api/notes').then(r => r.json())
+          return [title, (await window.prksRequest('/api/notes/' + id).then(r => r.json())).text]
+        }"""), ["tides", MARKDOWN])
+
+        wait_for_async(page, "async () => (await window.prksRequest('/api/search?any=1&q=marmalade%20harbour').then(r => r.json())).length > 0")
+        page.evaluate("() => { location.hash = '#/search?any=1&q=marmalade%20harbour' }")
+        found = page.locator("#page-content")
+        expect(found).to_contain_text("In the text of the file")
+        found.get_by_role("link", name=re.compile("tides")).first.click()
+        page.wait_for_function("id => String(prksFocusedEntity('work')?.id) === id", arg=work)
+        page.wait_for_function(f"() => ({PAINTED})('chosen').join() === 'marmalade harbour'")
+        self.assertEqual(self.foreign, [])
+
+    def test_an_old_text_shows_its_letters_and_lines_also_without_a_connection(self):
+        from playwright.sync_api import expect
+
+        page = self.open("allow")
+        page.wait_for_function("() => navigator.serviceWorker.ready.then(() => true)")
+        page.reload()
+        page.wait_for_function("() => !!navigator.serviceWorker.controller")
+        self.choose("put.txt", OLD_TEXT.encode("cp1250"))
+        preview = page.locator("#work-modal [data-text-preview]")
+        expect(preview).to_contain_text("Žuta ćuprija <b>je</b> daleko.")
+        expect(preview.locator("[data-text-encoding]")).to_contain_text("Windows-1250")
+        page.locator("#save-work-btn").click()
+        expect(self.text.get_by_text("Čovek je išao đačkom stazom.")).to_be_visible()
+        expect(self.text.get_by_text("  Žuta ćuprija <b>je</b> daleko.")).to_be_visible()
+        expect(self.text).to_have_attribute("data-lines", "")
+        page.locator("[data-book-look]").click()
+        page.locator("[data-line-numbers]").uncheck()
+        page.keyboard.press("Escape")
+        expect(self.text).not_to_have_attribute("data-lines", "")
+
+        self.text.get_by_text("Red 150.").scroll_into_view_if_needed()
+        self.mark_words("Red 150.")
+        page.locator("[data-book-selection]").get_by_role("button", name="Passage").click()
+        expect(page.locator("[data-prks-work-passages]")).to_contain_text("line 150")
+        wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
+        work = page.evaluate("() => String(prksFocusedEntity('work').id)")
+        page.reload()
+        self.text.wait_for()
+        wait_for_async(page, "async () => (await Promise.all((await caches.keys()).map(async name => (await (await caches.open(name)).keys()).some(one => one.url.includes('/api/assets/'))))).includes(true)")
+        page.evaluate("() => prksNavigate('#/recent')")
+        page.context.set_offline(True)
+        self.addCleanup(page.context.set_offline, False)
+        page.evaluate("id => prksNavigate('#/works/' + id)", work)
+        expect(self.text.get_by_text("Čovek je išao đačkom stazom.")).to_be_visible()
 
 
 if __name__ == "__main__":

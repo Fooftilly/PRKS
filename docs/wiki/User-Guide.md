@@ -233,11 +233,19 @@ Mark words to highlight them, to comment on them or to save a **Passage**, as in
 
 **What PRKS cannot open.** A book that its shop protects (DRM) opens only in the app of the shop. PRKS keeps the file, but it does not remove the protection. For Kindle books and other formats, save them as EPUB first, for example with the free program [calibre](https://calibre-ebook.com). A book whose pages are laid out like pictures, such as a comic, shows only its text and single pictures.
 
+## Markdown and text files
+
+PRKS opens Markdown (`.md`) and plain text (`.txt`), for example notes from another program or an old transcription. Add them as you add a PDF. Before you save, **Start of the text** shows the first lines. PRKS also reads older files in Windows-1250, Windows-1251, Windows-1252 and UTF-16. If the letters look wrong there, save the file as UTF-8 in another program and add it again.
+
+The text opens beside your notes in the reader of e-books, so highlights, comments, Passages, **Find in the text** and **Letters and page** work the same. Markdown shows its headings, lists, tables and links; **Contents** lists the headings, and a Passage names its heading. Pictures that a Markdown file names are not shown. A plain text keeps its lines and has line numbers, and a Passage names its line. **Line numbers** in **Letters and page** takes the numbers away.
+
+PRKS does not change the file, and **Download the file** gives you the original. To go on writing, use **Copy into a note**: it makes a new note with the whole text.
+
 ## More files
 
 A source often comes with more than one file: a supplement, slides, a data table, a better scan. Add them in **Details → More files**, or drop them on that card. They belong to the source. They are not entries of their own, and PRKS does not cite them. A small number with a paperclip on the card of the source says how many there are.
 
-Click a file to open it beside your notes. PDFs, e-books, sound files, videos, pictures, CSV and TSV tables and Markdown files open in PRKS. A further e-book can be read, but not marked. A table can be sorted by a click on a column name and filtered with **Filter rows**, and it is read only. Any other file is only for download. The button with the title of the source goes back to its main file.
+Click a file to open it beside your notes. PDFs, e-books, sound files, videos, pictures, CSV and TSV tables, and Markdown and text files open in PRKS. A further e-book or text can be read, but not marked. A table can be sorted by a click on a column name and filtered with **Filter rows**, and it is read only. Any other file is only for download. The button with the title of the source goes back to its main file.
 
 **Use as main file**, in the "…" menu of a file, puts for example a better scan in the place of the present PDF. The old file stays under More files. Highlights and Passages stay with the file on which you made them, and PRKS does not move them to the new one. You can change the two back at any time. A source of pictures and a video of a site cannot change places.
 
@@ -245,7 +253,7 @@ Click a file to open it beside your notes. PDFs, e-books, sound files, videos, p
 
 ## Processing queue
 
-Use **Upload files** (the up arrow on a phone) or drop PDFs, e-books, sound files, videos and pictures anywhere on the page. Several pictures dropped here become one item each. Choose a filename to review it. The eye opens or closes the preview. The disk saves your draft and the trash button removes the queued file. Moving between drafts keeps your edits. **Save draft** leaves a file in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. Select one or more files to show **Import selected**. Save each edited draft before importing a batch.
+Use **Upload files** (the up arrow on a phone) or drop PDFs, e-books, Markdown and text files, sound files, videos and pictures anywhere on the page. Several pictures dropped here become one item each. Choose a filename to review it. The eye opens or closes the preview. The disk saves your draft and the trash button removes the queued file. Moving between drafts keeps your edits. **Save draft** leaves a file in the queue. **Save and import** saves edits first and stops if saving fails or you make another edit while it saves. Select one or more files to show **Import selected**. Save each edited draft before importing a batch.
 
 A large file, such as a long recording, shows how much of it is on the server, about how long the rest takes, and how much space the server has afterwards. You can open other pages meanwhile, but keep PRKS open in the browser. After a lost connection the upload goes on by itself. If you closed the browser, choose the same file again within a day: PRKS sends only the rest. **Stop** ends the upload and removes it. PRKS refuses a file that does not fit on the server before it sends anything.
 

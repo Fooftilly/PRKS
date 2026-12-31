@@ -25,6 +25,13 @@ export function chapterAt(book: Pick<Book, 'contents'>, section: Pick<Section, '
   return found
 }
 
+/** The line of a plain text, counted from 1. */
+export function lineAt({ lines }: Pick<Book, 'lines'>, { number, text }: Pick<Section, 'number' | 'text'>, at: number): number {
+  let line = lines?.[number] ?? 1
+  for (let end = text.indexOf('\n'); end >= 0 && end < at; end = text.indexOf('\n', end + 1)) line += 1
+  return line
+}
+
 /** The printed pages of a book. A section can start in the middle of one, so the last page before it is needed too. */
 export class PrintedPages {
   private readonly lastOf = new Map<number, string>()
@@ -37,6 +44,7 @@ export class PrintedPages {
   }
 
   private async has(section: Section): Promise<boolean> {
+    if (this.book.format !== 'epub') return false
     if (this.book.pages.length || section.pages.length) return true
     // A book that marks its pages does so all through: the text near this one tells it.
     for (const near of [section.number - 1, section.number + 1]) if (await this.last(near)) return true

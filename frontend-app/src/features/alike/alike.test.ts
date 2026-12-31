@@ -116,7 +116,7 @@ describe('the notice', () => {
       work({ match: 'file', folder: { id: 'F-1', title: 'The hard problem' } }), work({ id: 'W-2', match: 'similar', author: '', year: '' }),
     ] } })
     expect(view.findAll('[data-alike-match]').map(row => row.text().replace(/\s+/g, ' '))).toEqual([
-      'This PDF is already in your library: Facing Up · David Chalmers · 1995 · in The hard problem Open it',
+      'This file is already in your library: Facing Up · David Chalmers · 1995 · in The hard problem Open it',
       'Similar to a file you have: Facing Up Open it',
     ])
     const link = view.get('a')

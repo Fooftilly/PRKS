@@ -32,7 +32,7 @@ describe('the kind of a file', () => {
     ['<!DOCTYPE html><title>', 'page.html', 'webPage', 'HTML'],
     ['<?xml version="1.0"?>\n<svg xmlns', 'map.svg', 'picture', 'SVG'],
     ['# Notes\n', 'notes.md', 'text', 'Markdown'],
-    ['Harbour \xc4\x8duvar', 'notes.txt', 'text', ''],
+    ['Harbour \xc4\x8duvar', 'notes.txt', 'text', 'Text'],
     ['\x01\x02\x03\xff', 'data.bin', 'unknown', ''],
     ['', 'nothing.pdf', 'empty', ''],
   ])('reads %j as what it is (%s)', async (content, name, kind, format) => {
@@ -52,7 +52,7 @@ describe('the kind of a file', () => {
     expect(await said('%PDF-1.7', 'scan.pdf')).toBeUndefined()
     expect(await said('<html><body>Sign in', 'paper.pdf')).toContain('saved web page (HTML)')
     expect(await said('half a download', 'paper.pdf')).toBe('This file is not a readable PDF. It may be damaged. Download or save it again.')
-    expect(await said('Notes', 'notes.txt')).toBe('This is a text. PRKS cannot open it yet. Save it as a PDF and add that.')
+    expect(await said('Notes', 'notes.log')).toMatch(/^This is a text of a kind that PRKS does not open\./)
   })
 })
 

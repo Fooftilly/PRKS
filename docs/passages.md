@@ -70,6 +70,10 @@ empty, because the place of the words changes with the letter size. The page
 labels are the printed pages of `capture_detail`. A project link gives the
 `chapter` (`null` for a PDF).
 
+A Markdown or plain text file has the same fields. `cfi` is empty, and the
+sections are parts that only the reader makes from a long file. `chapter` is
+the heading of a Markdown file, and the line or lines of a plain text.
+
 ## Capture provenance
 
 `capture_method` says how the quote text was obtained. `capture_detail` is
@@ -79,7 +83,7 @@ an object whose keys the method owns (`rules.CAPTURE_DETAIL_KEYS`).
 | --- | --- | --- |
 | `pdf_text` | The PDF's own text layer, as selected | none |
 | `transcription` | Typed by the researcher for a region | none |
-| `reader_text` | The words marked in the reader of an e-book | `start`, `end`: characters in the section; `cfi`; `chapter`; `page_start`, `page_end`: printed pages, empty when the book has none |
+| `reader_text` | The words marked in the reader of an e-book or a text file | `start`, `end`: characters in the section; `cfi`; `chapter`; `page_start`, `page_end`: printed pages, empty when the book has none |
 | `ocr` | Reserved for OCR text (#49) | Refused (`capture_method_unavailable`) until #49 defines it |
 
 A new method adds one entry to `CAPTURE_DETAIL_KEYS` and one value to the

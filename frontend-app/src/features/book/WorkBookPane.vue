@@ -25,6 +25,9 @@ import { useReading } from './reading'
 import { useBookSearch, type Hit } from './search'
 import { fontOf } from './styles'
 import type { WorkBook } from './book'
+import { copyIntoNote, fitsNote } from '../text-file/copy-into-note'
+import { textTitle } from '../text-file/formats'
+import { showMessage } from '../undo/undo'
 
 const props = defineProps<{
   workId: string
@@ -52,14 +55,14 @@ function first(): BookPlace | null {
   const left = remembers() ? window.prksReadingPlaces?.open(assetId, props.file.left) : null
   return left ? placeOfPageNumber(left.page) : null
 }
-const reading = useReading({ url: props.file.url, assetId }, host, first)
+const reading = useReading({ url: props.file.url, format: props.file.format, assetId }, host, first)
 const { book, problem, opening, now, steps, chapterName } = reading
 const search = useBookSearch()
 type Panel = 'contents' | 'search' | 'highlights'
 const panel = ref<Panel | null>(null)
 const chosenHit = shallowRef<Hit | null>(null)
 const marking = useMarking({ workId: props.workId, assetId, title: props.title, further: props.further }, reading, () => (panel.value === 'search' ? search.hits.value : []), () => chosenHit.value)
-const { popup, selected, notice, editable, drawer } = marking
+const { popup, selected, notice, editable, drawer, readOnly } = marking
 
 // -- the place ----------------------------------------------------------------------------------
 
@@ -85,6 +88,9 @@ watch(() => [reading.section.value?.number, now.at], () => {
   unsaved = { page: pageNumberOf(place), at: Date.now() }
   turned = window.setTimeout(saveNow, 600)
 })
+const isText = props.file.format !== 'epub'
+const searchName = computed(() => t(isText ? 'book.searchText' : 'book.search'))
+const downloadName = computed(() => t(isText ? 'book.downloadText' : 'book.download'))
 const share = computed(() => formatters().number(now.share, { style: 'percent', maximumFractionDigits: 0 }))
 const pageName = computed(() => (now.label ? t('places.page', { page: now.label }) : ''))
 const where = computed(() => joinFacts([pageName.value || chapterName.value, share.value]))
@@ -219,6 +225,21 @@ function onWheel(event: WheelEvent): void {
 }
 let wheeled = 0
 
+const copying = ref(false)
+async function toNote(): Promise<void> {
+  const text = book.value?.text
+  if (text === undefined || copying.value) return
+  if (!fitsNote(text)) return showMessage(t('book.tooLongForNote'))
+  copying.value = true
+  try {
+    await copyIntoNote(props.further ? textTitle(props.title) : props.title, text, tabId)
+  } catch {
+    showMessage(t('book.noteFailed'))
+  } finally {
+    copying.value = false
+  }
+}
+
 /** The end of the text in a book that scrolls: a button leads on. */
 async function goOn(): Promise<void> {
   reading.nextSection(1)
@@ -265,10 +286,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="pane" class="work-pdf-pane work-book" :class="`work-book--${paper}`" @keydown="onKeydown">
-    <div class="work-book__bar" role="toolbar" :aria-label="t('book.toolbar')">
+    <div class="work-book__bar" role="toolbar" :aria-label="isText ? t('book.textToolbar') : t('book.toolbar')">
       <span class="work-book__group">
-        <PrksIconButton :label="t('book.contents')" :title="t('book.contents')" :aria-expanded="panel === 'contents'" :aria-controls="panelId" :disabled="!book" data-book-contents @click="show('contents')"><PrksIcon name="table-of-contents" size="nav" /></PrksIconButton>
-        <PrksIconButton :label="t('book.search')" :title="t('book.search')" aria-keyshortcuts="Control+F Meta+F" :aria-expanded="panel === 'search'" :aria-controls="panelId" :disabled="!book" data-book-search @click="show('search')"><PrksIcon name="search" size="nav" /></PrksIconButton>
+        <PrksIconButton v-if="file.format !== 'txt'" :label="t('book.contents')" :title="t('book.contents')" :aria-expanded="panel === 'contents'" :aria-controls="panelId" :disabled="!book" data-book-contents @click="show('contents')"><PrksIcon name="table-of-contents" size="nav" /></PrksIconButton>
+        <PrksIconButton :label="searchName" :title="searchName" aria-keyshortcuts="Control+F Meta+F" :aria-expanded="panel === 'search'" :aria-controls="panelId" :disabled="!book" data-book-search @click="show('search')"><PrksIcon name="search" size="nav" /></PrksIconButton>
         <PrksIconButton v-if="steps.back.length" :label="t('book.back')" :title="t('pdfViewer.backKeys')" data-book-back @click="reading.step('back')"><PrksIcon name="undo-2" size="nav" /></PrksIconButton>
       </span>
       <span class="work-book__title" dir="auto">{{ further ? '' : title }}</span>
@@ -280,8 +301,9 @@ onBeforeUnmount(() => {
       </span>
       <span class="work-book__group">
         <PrksIconButton v-if="!further" :label="t('book.highlights')" :title="t('book.highlights')" :aria-expanded="panel === 'highlights'" :aria-controls="panelId" data-book-highlights @click="show('highlights')"><PrksIcon name="highlighter" size="nav" /></PrksIconButton>
-        <BookLookMenu />
-        <a v-if="!further" class="prks-icon-btn" :href="file.url" :download="`${title}.epub`" :aria-label="t('book.download')" :title="t('book.download')" data-book-download><PrksIcon name="download" size="nav" /></a>
+        <PrksIconButton v-if="book?.text !== undefined && !readOnly" :label="t('book.copyIntoNote')" :title="t('book.copyIntoNote')" :disabled="copying" data-copy-into-note @click="toNote"><PrksIcon name="notebook-pen" size="nav" /></PrksIconButton>
+        <BookLookMenu :lines="!!book?.lines" />
+        <a v-if="!further" class="prks-icon-btn" :href="file.url" :download="`${title}.${file.format}`" :aria-label="downloadName" :title="downloadName" data-book-download><PrksIcon name="download" size="nav" /></a>
       </span>
     </div>
     <p v-if="book?.fixed" class="work-book__note">{{ t('book.fixed') }}</p>
@@ -298,7 +320,7 @@ onBeforeUnmount(() => {
       </div>
       <div ref="stage" class="work-book__stage" :aria-busy="opening ? 'true' : undefined">
         <div
-          ref="host" class="work-book__text" tabindex="-1" data-book-text data-prks-role="pdf-viewer" :lang="book?.language || undefined" :aria-label="t('book.text', { title })" :aria-describedby="keysId"
+          ref="host" class="work-book__text" tabindex="-1" data-book-text :data-lines="book?.lines && bookLook.lines ? '' : undefined" data-prks-role="pdf-viewer" :lang="book?.language || undefined" :aria-label="t('book.text', { title })" :aria-describedby="keysId"
           :style="{ '--book-size': `${bookLook.size}px`, '--book-width': String(bookLook.width), '--book-font': fontOf(bookLook.font) }"
           @click="onClick" @pointerdown="onPointerDown" @pointerup="onPointerUp" @wheel.passive="onWheel"
         >
@@ -328,9 +350,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .work-book.work-pdf-pane { display: flex; flex-direction: column; }
-.work-book { --book-ink: #1f2933; --book-paper: #fff; --book-line: #cbd5e1; --book-link: #1d4ed8; }
-.work-book--warm { --book-ink: #3b2f1e; --book-paper: #f8f0de; --book-line: #d6c7a5; --book-link: #7c3a00; }
-.work-book--dark { --book-ink: #e2e8f0; --book-paper: #16202e; --book-line: #475569; --book-link: #93c5fd; }
+.work-book { --book-ink: #1f2933; --book-paper: #fff; --book-line: #cbd5e1; --book-link: #1d4ed8; --book-quiet: #52606d; }
+.work-book--warm { --book-ink: #3b2f1e; --book-paper: #f8f0de; --book-line: #d6c7a5; --book-link: #7c3a00; --book-quiet: #6b5a3e; }
+.work-book--dark { --book-ink: #e2e8f0; --book-paper: #16202e; --book-line: #475569; --book-link: #93c5fd; --book-quiet: #a3b1c6; }
 .work-book__bar { display: flex; flex: none; align-items: center; gap: var(--space-xs) var(--space-md); padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--border); background: var(--surface); }
 .work-book__group { display: inline-flex; flex: none; align-items: center; gap: var(--space-xs); }
 .work-book__title { flex: 1 1 0; min-width: 0; overflow: hidden; font-size: var(--text-md); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }

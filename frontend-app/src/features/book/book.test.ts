@@ -208,8 +208,8 @@ describe('the look of books', () => {
   }
 
   it('is kept, and a broken choice gives the standard one', async () => {
-    expect(await look('{"font":"sans","size":23,"width":48,"flow":"pages"}')).toEqual({ font: 'sans', size: 23, width: 48, flow: 'pages' })
-    const standard = { font: 'serif', size: 18, width: 36, flow: 'scroll' }
+    expect(await look('{"font":"sans","size":23,"width":48,"flow":"pages","lines":false}')).toEqual({ font: 'sans', size: 23, width: 48, flow: 'pages', lines: false })
+    const standard = { font: 'serif', size: 18, width: 36, flow: 'scroll', lines: true }
     expect(await look('{"font":"x","size":900,"width":1,"flow":2}')).toEqual(standard)
     expect(await look('{')).toEqual(standard)
   })

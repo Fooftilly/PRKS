@@ -100,7 +100,7 @@ function showProblem(event: Event): void {
           <WorkSoundPane v-else-if="kind === 'audio' && sound" :key="sound.assetId" :work-id="workId" :title="title" :sound="sound" :dated="dated" :permission="permission" :place="place" :found="found" />
           <WorkVideoFilePane v-else-if="kind === 'video_file' && sound" :key="'video ' + sound.assetId" :work-id="workId" :title="title" :sound="sound" :dated="dated" :permission="permission" :place="place" :found="found" />
           <WorkPicturesPane v-else-if="kind === 'pictures' && pictures" :key="workId" :work-id="workId" :pictures="pictures" :place="place" :found="found" />
-          <WorkBookPane v-else-if="kind === 'ebook' && book" :key="book.assetId" :work-id="workId" :title="title" :file="book" :place="place" :found="found" />
+          <WorkBookPane v-else-if="(kind === 'ebook' || kind === 'text') && book" :key="book.assetId" :work-id="workId" :title="title" :file="book" :place="place" :found="found" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
             <WorkPdfEmpty :work-id="workId" :paper="paper" :web-page="webPage" />
           </div>

@@ -47,5 +47,17 @@
   "noPart": "The book does not have this part. PRKS opened its start.",
   "fixed": "The pages of this book are laid out like pictures. PRKS shows their text in its own way.",
   "notSavedTitle": "The highlight was not saved",
-  "notSaved": "This device could not keep the change. Try again."
+  "notSaved": "This device could not keep the change. Try again.",
+  "textToolbar": "Text",
+  "searchText": "Find in the text",
+  "downloadText": "Download the file",
+  "noHeadings": "This text has no headings.",
+  "line": "line {{line}}",
+  "lines": "lines {{first}}–{{last}}",
+  "lineNumbers": "Line numbers",
+  "copyIntoNote": "Copy into a note",
+  "noteMade": "Note {{title}} created",
+  "openNote": "Open note",
+  "noteFailed": "The note could not be created. Try again.",
+  "tooLongForNote": "This text is too long for a note."
 }

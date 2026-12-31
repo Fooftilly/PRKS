@@ -139,8 +139,8 @@ class ProcessingItem(BaseModel):
     original_filename: str
     sha256: str
     byte_size: int
-    media_format: MediaFormat | PictureFormat | Literal["epub", "bin"] | None = Field(
-        description="The format of a sound file, video or picture; null for a PDF. `bin`: another file, which went to a Work.")
+    media_format: MediaFormat | PictureFormat | Literal["epub", "txt", "md", "bin"] | None = Field(
+        description="The format of a sound file, video, picture, e-book or text; null for a PDF. `bin`: another file, which went to a Work.")
     status: ProcessingItemStatus
     revision: int
     created_at: str

@@ -12,7 +12,7 @@ Canonical data is the Library in the PostgreSQL database plus the managed resear
 
 For the full path/environment-variable reference, see [Configuration and Operations](Configuration-and-Operations.md).
 
-**Settings → Storage** shows the Library owner how much space PDFs, e-books, videos, sound files, pictures, other files and previews use, and the ten largest files with links to them.
+**Settings → Storage** shows the Library owner how much space PDFs, e-books, texts, videos, sound files, pictures, other files and previews use, and the ten largest files with links to them.
 
 ## Backup and restore
 
@@ -25,7 +25,7 @@ PRKS refuses the download of an archive it made 24 hours after it made it. The w
 A verified `.prks-backup` archive (format 2) holds one Library:
 
 - a consistent snapshot of the Library's rows in the database (works, people, roles, tags, folders, playlists, annotations, relationships, research, Files for Processing items, and the Library's settings), one CSV file per table
-- every managed object that snapshot names: PDFs, e-books, sound files, videos, pictures, the other files of a source, portraits, and the files queued in Files for Processing
+- every managed object that snapshot names: PDFs, e-books, texts, sound files, videos, pictures, the other files of a source, portraits, and the files queued in Files for Processing
 - display names of the Library's users and devices, but no login names, passwords, or sessions
 
 It does **not** include thumbnails, the derived search and research-reference rows, logs, or temporary maintenance files. After a restore those are rebuilt in the background.

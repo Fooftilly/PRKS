@@ -2839,6 +2839,18 @@
                   "format": "binary"
                 }
               },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
               "application/octet-stream": {
                 "schema": {
                   "type": "string",
@@ -2994,6 +3006,18 @@
                 }
               },
               "application/epub+zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/markdown": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -7358,6 +7382,8 @@
                 "image/avif",
                 "image/heic",
                 "application/epub+zip",
+                "text/plain",
+                "text/markdown",
                 "application/octet-stream"
               ]
             },
@@ -7477,7 +7503,7 @@
             }
           },
           "415": {
-            "description": "The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK).",
+            "description": "The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK, PROCESSING_NOT_THE_TEXT).",
             "content": {
               "application/json": {
                 "schema": {
@@ -14342,7 +14368,7 @@
       },
       "post": {
         "operationId": "uploadProcessingItem",
-        "summary": "Upload one PDF, sound file, video, picture or e-book into the queue",
+        "summary": "Upload one PDF, sound file, video, picture, e-book or text into the queue",
         "tags": [
           "processing-items"
         ],
@@ -14524,6 +14550,18 @@
                 "format": "binary"
               }
             },
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "text/markdown": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
             "application/octet-stream": {
               "schema": {
                 "type": "string",
@@ -14624,7 +14662,7 @@
             }
           },
           "415": {
-            "description": "Not sent as a PDF, sound file, video, picture or e-book (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK).",
+            "description": "Not sent as a PDF, sound file, video, picture, e-book or text (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK, PROCESSING_NOT_THE_TEXT).",
             "content": {
               "application/json": {
                 "schema": {
@@ -15672,7 +15710,7 @@
       ],
       "get": {
         "operationId": "getProcessingItemSound",
-        "summary": "A ready item's sound file or video as uploaded, with Range support",
+        "summary": "A ready item's sound file, video or text as uploaded, with Range support",
         "tags": [
           "processing-items"
         ],
@@ -15772,6 +15810,18 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -15866,6 +15916,18 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -15876,7 +15938,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "No ready item with a sound file or video by that id (ENTITY_NOT_FOUND).",
+            "description": "No ready item with a sound file, video or text by that id (ENTITY_NOT_FOUND).",
             "content": {
               "application/json": {
                 "schema": {
@@ -15912,7 +15974,7 @@
       },
       "head": {
         "operationId": "getProcessingItemSoundHead",
-        "summary": "A ready item's sound file or video as uploaded, with Range support (headers only)",
+        "summary": "A ready item's sound file, video or text as uploaded, with Range support (headers only)",
         "tags": [
           "processing-items"
         ],
@@ -16004,7 +16066,7 @@
             "description": "The session's role lacks the route's capability, or the Origin is not allowed."
           },
           "404": {
-            "description": "No ready item with a sound file or video by that id (ENTITY_NOT_FOUND)."
+            "description": "No ready item with a sound file, video or text by that id (ENTITY_NOT_FOUND)."
           },
           "416": {
             "description": "The range is outside the file.",
@@ -27537,7 +27599,7 @@
       },
       "BookFile": {
         "additionalProperties": false,
-        "description": "The e-book of a Work. The browser reads it; the server reads its text for Search.",
+        "description": "The e-book, Markdown or text file of a Work. The browser reads it; the server reads its text for Search.",
         "properties": {
           "url": {
             "description": "Where its bytes are, with `Range` support. It changes with the bytes.",
@@ -27545,7 +27607,11 @@
             "type": "string"
           },
           "format": {
-            "const": "epub",
+            "enum": [
+              "epub",
+              "txt",
+              "md"
+            ],
             "title": "Format",
             "type": "string"
           },
@@ -32813,6 +32879,7 @@
               "video",
               "picture",
               "ebook",
+              "text",
               "file"
             ],
             "title": "Kind",
@@ -36300,7 +36367,8 @@
                   "video_file",
                   "audio",
                   "pictures",
-                  "ebook"
+                  "ebook",
+                  "text"
                 ],
                 "type": "string"
               },
@@ -37542,7 +37610,8 @@
                   "video_file",
                   "audio",
                   "pictures",
-                  "ebook"
+                  "ebook",
+                  "text"
                 ],
                 "type": "string"
               },
@@ -38748,6 +38817,8 @@
               {
                 "enum": [
                   "epub",
+                  "txt",
+                  "md",
                   "bin"
                 ],
                 "type": "string"
@@ -38756,7 +38827,7 @@
                 "type": "null"
               }
             ],
-            "description": "The format of a sound file, video or picture; null for a PDF. `bin`: another file, which went to a Work.",
+            "description": "The format of a sound file, video, picture, e-book or text; null for a PDF. `bin`: another file, which went to a Work.",
             "title": "Media Format"
           },
           "status": {
@@ -41160,7 +41231,8 @@
                   "video_file",
                   "audio",
                   "pictures",
-                  "ebook"
+                  "ebook",
+                  "text"
                 ],
                 "type": "string"
               },
@@ -41436,7 +41508,8 @@
                   "video_file",
                   "audio",
                   "pictures",
-                  "ebook"
+                  "ebook",
+                  "text"
                 ],
                 "type": "string"
               },
@@ -42681,6 +42754,7 @@
               "transcript",
               "transcription",
               "book",
+              "text",
               "copy_place",
               "archive",
               "place",
@@ -42762,7 +42836,8 @@
                   "video_file",
                   "audio",
                   "pictures",
-                  "ebook"
+                  "ebook",
+                  "text"
                 ],
                 "type": "string"
               },
@@ -44051,6 +44126,7 @@
             "enum": [
               "pdf",
               "ebook",
+              "text",
               "video",
               "sound",
               "picture",
@@ -44101,6 +44177,7 @@
             "enum": [
               "pdf",
               "ebook",
+              "text",
               "video",
               "sound",
               "picture",
@@ -45251,6 +45328,11 @@
             "title": "Ebook",
             "type": "integer"
           },
+          "text": {
+            "minimum": 1,
+            "title": "Text",
+            "type": "integer"
+          },
           "file": {
             "description": "Any other file, beside the main file of a Work.",
             "minimum": 1,
@@ -45264,6 +45346,7 @@
           "video",
           "picture",
           "ebook",
+          "text",
           "file"
         ],
         "type": "object"
@@ -45425,7 +45508,8 @@
                   "video_file",
                   "audio",
                   "pictures",
-                  "ebook"
+                  "ebook",
+                  "text"
                 ],
                 "type": "string"
               },
@@ -45975,7 +46059,8 @@
                   "video_file",
                   "audio",
                   "pictures",
-                  "ebook"
+                  "ebook",
+                  "text"
                 ],
                 "type": "string"
               },
@@ -47707,6 +47792,7 @@
               "audio",
               "pictures",
               "ebook",
+              "text",
               ""
             ],
             "title": "Source Kind",
@@ -47823,7 +47909,8 @@
                   "video_file",
                   "audio",
                   "pictures",
-                  "ebook"
+                  "ebook",
+                  "text"
                 ],
                 "type": "string"
               },
