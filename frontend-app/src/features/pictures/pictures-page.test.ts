@@ -952,6 +952,37 @@ describe('pages that stay at a library', () => {
     expect(document.querySelector('[data-page-action="download"]')).not.toBeNull()
   })
 
+  it('shows the stored page when the answer to saving it was lost', async () => {
+    const listeners: ((state: string) => void)[] = []
+    const tellState = (state: string) => { listeners.forEach((run) => { run(state) }) }
+    vi.stubGlobal('prksOfflineRuntimeState', () => 'online')
+    vi.stubGlobal('prksOfflineRuntimeSubscribe', (run: typeof tellState) => { listeners.push(run); return () => {} })
+    let reaches = true
+    let stored = false
+    answer = ({ path, method }) => {
+      if (path.endsWith('/iiif-picture')) return json(size)
+      if (method === 'PUT') { stored = true; throw new TypeError('lost') }
+      if (!path.startsWith('/api/works/')) return null
+      if (!reaches) throw new TypeError('offline')
+      return json({ pictures: [page('A', stored ? {} : { url: null }), page('B', { url: null })] })
+    }
+    const shownFrom = () => (view.open.mock.lastCall![1] as { atLibrary?: boolean }).atLibrary ?? false
+    const pane = await show(['A', 'B'], null, library)
+    await choose(pane, 'keep')
+    expect([shownFrom(), pane.find('[role="alert"]').exists()]).toEqual([false, false])
+
+    stored = reaches = false
+    const other = await show(['A', 'B'], null, library)
+    await choose(other, 'keep')
+    expect([shownFrom(), other.find('[role="alert"]').exists()]).toEqual([true, true])
+    reaches = true
+    tellState('offline')
+    await flushPromises()
+    tellState('online')
+    await flushPromises()
+    expect([shownFrom(), other.find('[role="alert"]').exists()]).toEqual([false, false])
+  })
+
   it('shows a page from PRKS that another pane saved meanwhile', async () => {
     answer = ({ path }) => (path.endsWith('/iiif-picture') ? json(size) : null)
     const pane = await show(['A', 'B'], null, library)
