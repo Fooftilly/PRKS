@@ -1979,7 +1979,7 @@ class ReaderRoleTests(_AccountPages):
         page.mouse.up()
         copy = menu.get_by_role("button", name="Copy", exact=True)
         copy.wait_for()
-        self.assertEqual(menu.get_by_role("button").count(), 1)
+        page.wait_for_function("() => document.querySelectorAll('.prks-pdf-selection-popup button').length === 1")
         self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.server.origin)
         copy.click()
         page.wait_for_function("async () => (await navigator.clipboard.readText()).includes('Selectable PRKS')")
