@@ -21,7 +21,7 @@ from tests.e2e.fixtures import (
     WORK_B_TITLE,
     seed_folders_library,
 )
-from tests.e2e.harness import AppServer, choose_video, open_app_page, require_chromium, wait_for_async
+from tests.e2e.harness import AppServer, choose_video, describe_videos, open_app_page, require_chromium, wait_for_async
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -747,12 +747,7 @@ class FoldersOfflineTests(unittest.TestCase):
         self.cache(page, ids, all_domains=True)
         before = self.generations(page)
         # Canonical creation always files the Work, defaulting to Uncategorized.
-        def stub_oembed(route):
-            route.fulfill(status=200, content_type='application/json',
-                          body=json.dumps({'title': 'Folderless Creation', 'author_name': 'E2E'}))
-
-        page.route('**/youtube.com/oembed**', stub_oembed)
-        self.addCleanup(lambda: o._safe_unroute(page, '**/youtube.com/oembed**', stub_oembed))
+        describe_videos(page, 'Folderless Creation', 'E2E')
         page.locator('#prks-ribbon-new-file').click()
         page.wait_for_selector('#work-modal:not(.hidden):not([inert])')
         choose_video(page, 'https://www.youtube.com/watch?v=e2e0000042')

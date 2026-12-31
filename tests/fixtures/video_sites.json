@@ -1,0 +1,106 @@
+{
+ "videos": [
+  {
+   "provider": "youtube",
+   "id": "dQw4-_9WgXc",
+   "page": "https://www.youtube.com/watch?v=dQw4-_9WgXc",
+   "player": "https://www.youtube.com/embed/dQw4-_9WgXc",
+   "addresses": [
+    "https://www.youtube.com/watch?v=dQw4-_9WgXc",
+    "http://youtube.com/watch?list=PL1&v=dQw4-_9WgXc#t=12",
+    "https://m.youtube.com/watch?v=dQw4-_9WgXc",
+    "https://youtu.be/dQw4-_9WgXc?t=90",
+    "https://www.youtube.com/embed/dQw4-_9WgXc?autoplay=1",
+    "https://www.youtube.com/shorts/dQw4-_9WgXc",
+    "https://www.youtube.com/live/dQw4-_9WgXc?si=1",
+    "https://WWW.YouTube.com:443/watch?v=dQw4-_9WgXc"
+   ]
+  },
+  {
+   "provider": "vimeo",
+   "id": "123456789",
+   "page": "https://vimeo.com/123456789",
+   "player": "https://player.vimeo.com/video/123456789",
+   "addresses": [
+    "https://vimeo.com/123456789",
+    "http://www.vimeo.com/123456789/?share=copy#t=30s",
+    "https://player.vimeo.com/video/123456789?badge=0",
+    "https://vimeo.com/channels/staffpicks/123456789",
+    "https://vimeo.com/groups/talks/videos/123456789",
+    "https://vimeo.com/album/12/video/123456789",
+    "https://vimeo.com/showcase/12/video/123456789",
+    "https://vimeo.com/123456789/likes"
+   ]
+  },
+  {
+   "provider": "vimeo",
+   "id": "123456789-0a1b2c3d4e",
+   "page": "https://vimeo.com/123456789/0a1b2c3d4e",
+   "player": "https://player.vimeo.com/video/123456789?h=0a1b2c3d4e",
+   "addresses": [
+    "https://vimeo.com/123456789/0a1b2c3d4e",
+    "https://vimeo.com/123456789/0a1b2c3d4e?share=copy",
+    "https://vimeo.com/123456789?h=0a1b2c3d4e",
+    "https://player.vimeo.com/video/123456789?h=0a1b2c3d4e&badge=0"
+   ]
+  },
+  {
+   "provider": "dailymotion",
+   "id": "x8abc12",
+   "page": "https://www.dailymotion.com/video/x8abc12",
+   "player": "https://geo.dailymotion.com/player.html?video=x8abc12",
+   "addresses": [
+    "https://www.dailymotion.com/video/x8abc12",
+    "https://dailymotion.com/video/x8abc12_a-talk-about-clocks_tech",
+    "https://dai.ly/x8abc12",
+    "https://www.dailymotion.com/embed/video/x8abc12",
+    "https://geo.dailymotion.com/player.html?video=x8abc12",
+    "https://geo.dailymotion.com/player/xa1.html?video=x8abc12"
+   ]
+  },
+  {
+   "provider": "ted",
+   "id": "ada_example_how_clocks_work",
+   "page": "https://www.ted.com/talks/ada_example_how_clocks_work",
+   "player": "https://embed.ted.com/talks/ada_example_how_clocks_work",
+   "addresses": [
+    "https://www.ted.com/talks/ada_example_how_clocks_work",
+    "https://ted.com/talks/Ada_Example_How_Clocks_Work?language=sr",
+    "https://embed.ted.com/talks/ada_example_how_clocks_work",
+    "https://embed.ted.com/talks/lang/sr/ada_example_how_clocks_work",
+    "https://www.ted.com/talks/ada_example_how_clocks_work/transcript"
+   ]
+  }
+ ],
+ "others": [
+  "",
+  "not a url",
+  "https://example.com/video",
+  "ftp://youtube.com/watch?v=A",
+  "javascript://youtube.com/watch?v=A",
+  "https://notyoutube.com/watch?v=A",
+  "https://youtube.com.example.org/watch?v=A",
+  "https://vimeo.com.example.org/123456789",
+  "https://notvimeo.com/123456789",
+  "https://www.youtube.com/",
+  "https://youtube.com/watch?v=",
+  "https://youtube.com/watch?v=&v=A",
+  "https://youtu.be/",
+  "https://www.youtube.com/watch?v=a%20b",
+  "https://www.youtube.com/watch?v=%22onload",
+  "https://www.youtube.com/watch?v=a.b",
+  "https://vimeo.com/",
+  "https://vimeo.com/user12345",
+  "https://vimeo.com/event/123456789",
+  "https://player.vimeo.com/123456789",
+  "https://vimeo.com/%31%32",
+  "https://dailymotion.com/playlist/x8abc12",
+  "https://www.dailymotion.com/video/",
+  "https://geo.dailymotion.com/player.html",
+  "https://dai.ly/x8-abc",
+  "https://www.ted.com/talks",
+  "https://www.ted.com/speakers/ada_example",
+  "https://www.ted.com/talks/ada%2Fexample",
+  "https://www.ted.com/playlists/12/talks"
+ ]
+}

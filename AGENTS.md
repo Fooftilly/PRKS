@@ -133,4 +133,4 @@ Rules for all issues:
 - `tests/`: unittest; `tests/pg/` runs through `scripts/test-postgres`. Fixtures and answers: `tests/AGENTS.md`.
 - Frontend build outputs (`frontend/vue/`, the npm vendors in `frontend/vendor/`, the generated `frontend/js/` bridges, `frontend/sw.js`, `DEPENDENCY-MANIFEST.json`) are not in Git. Build them with `python scripts/build_frontend.py` (Node 24) after a clone or a frontend change; never commit or hand-edit them. List and checks: `docs/frontend-build-outputs.md`.
 
-New File creates a PDF Work through Files for Processing (upload, draft `PATCH`, import) and a YouTube Work through durable `CREATE_WORK`. Never add a second creation API. Processing is a managed upload queue (`backend/domain/processing/`); do not bring back a scanned inbox directory.
+New File creates a PDF Work through Files for Processing (upload, draft `PATCH`, import) and a video Work through durable `CREATE_WORK`. Never add a second creation API. Processing is a managed upload queue (`backend/domain/processing/`); do not bring back a scanned inbox directory.

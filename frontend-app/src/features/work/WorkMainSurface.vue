@@ -6,7 +6,8 @@ import PinButton from '../pins/PinButton.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
 import { computed, shallowRef } from 'vue'
-import { youtubePage, type WorkVideoSource } from './video-embed'
+import { videoSiteName } from '../../domain/video-sites'
+import { originalPage, type WorkVideoSource } from './video-embed'
 import WorkPdfEmpty from './pdf-file/WorkPdfEmpty.vue'
 import WorkPdfProblem, { type PdfProblem } from './pdf-file/WorkPdfProblem.vue'
 import WorkVideoPane from './WorkVideoPane.vue'
@@ -26,7 +27,7 @@ const props = defineProps<{
   webPage: string
   place?: SourcePlace | null
 }>()
-const original = computed(() => (props.kind === 'video' && props.video ? youtubePage(props.video) : ''))
+const original = computed(() => (props.kind === 'video' && props.video ? originalPage(props.video) : null))
 
 const problem = shallowRef<PdfProblem | null>(null)
 /** The PDF reader (`works-pdf.js`) says what stands in place of the PDF. */
@@ -44,7 +45,7 @@ function showProblem(event: Event): void {
           <PinButton type="work" :id="workId" :title="title" />
         </div>
         <PrksDocType data-prks-role="work-header-doc-type" :type="docType" />
-        <a v-if="original" class="work-video-original" :href="original" target="_blank" rel="noopener noreferrer">{{ t('work.surface.openOnYoutube') }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
+        <a v-if="original" class="work-video-original" :href="original.href" target="_blank" rel="noopener noreferrer">{{ t('work.surface.openOnSite', { site: videoSiteName(original.provider) }) }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
       </div>
       <PrksRelSummary :parts="relSummaryParts" />
     </div>

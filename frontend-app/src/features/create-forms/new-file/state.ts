@@ -1,7 +1,8 @@
 import { inject, reactive, ref, shallowRef, type InjectionKey } from 'vue'
 import type { NewPerson } from '../person-options'
 import type { NewFileField, SourceKind } from './save'
-import type { FolderRow, PersonRow, RoleLink, VideoMeta } from './runtime'
+import type { VideoDetailsResult } from '../../../api/video-details'
+import type { FolderRow, PersonRow, RoleLink } from './runtime'
 
 export interface UploadRole extends RoleLink {
   /** The name shown on this file: the credit, else the profile name. */
@@ -66,7 +67,8 @@ export function createNewFileState() {
   const busy = ref(false)
   const folderDefault = ref(false)
   const playlistId = ref('')
-  const videoEmbedUrl = ref('')
+  /** What the site says about the video, `asking` while it is asked, `silent` when it says nothing. */
+  const videoMeta = shallowRef<VideoDetailsResult | 'asking' | 'silent' | null>(null)
   const counts = reactive({ biblio: 0, more: 0 })
   /** The People row whose "Name on file" editor is open, or -1. */
   const creditIdx = ref(-1)
@@ -80,7 +82,6 @@ export function createNewFileState() {
   /** Why the chosen PDF says nothing. */
   const pdfProblem = ref<'protected' | 'unreadable' | ''>('')
 
-  let videoMeta: VideoMeta | null = null
   let lastPreviewUrl = ''
   let previewSeq = 0
   let personPending: { opening: string; done: Promise<boolean> } | null = null
@@ -158,12 +159,11 @@ export function createNewFileState() {
     busy.value = false
     folderDefault.value = false
     playlistId.value = ''
-    videoEmbedUrl.value = ''
     creditIdx.value = -1
     counts.biblio = 0
     counts.more = 0
     personLocked.value = false
-    videoMeta = null
+    videoMeta.value = null
     lastPreviewUrl = ''
     // A quick-create still running for the previous form no longer concerns
     // this one: Create must not wait on it.
@@ -184,7 +184,7 @@ export function createNewFileState() {
     busy,
     folderDefault,
     playlistId,
-    videoEmbedUrl,
+    videoMeta,
     counts,
     creditIdx,
     personLocked,
@@ -203,10 +203,6 @@ export function createNewFileState() {
     getInFlight: () => inFlight.value,
     setInFlight: (opening: string | null) => {
       inFlight.value = opening
-    },
-    getVideoMeta: () => videoMeta,
-    setVideoMeta: (meta: VideoMeta | null) => {
-      videoMeta = meta
     },
     getLastPreviewUrl: () => lastPreviewUrl,
     setLastPreviewUrl: (url: string) => {

@@ -38,13 +38,6 @@ export interface PlaylistRow {
   [key: string]: unknown
 }
 
-export interface VideoMeta {
-  title?: string
-  author_name?: string
-  thumbnail_url?: string
-  [key: string]: unknown
-}
-
 export interface RoleLink {
   person_id: string
   role_type: string
@@ -105,7 +98,6 @@ export interface NewFileWindow {
   // Form widgets
   initPrksDocTypeMenu?: (hiddenId: string, options: { selectedValue: string; disabled: boolean }) => void
   prksParsePublishedDateInput?: (raw: string) => string
-  prksExtractYoutubeVideoId?: (url: string) => string
   prksRefreshIcons?: (root: Element) => void
   prksIcon?: (name: string, options?: { size?: string }) => string
   // Dialog, routing and messages

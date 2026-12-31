@@ -19,10 +19,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from backend.api import works as works_api
 from backend.domain.objects import malware_scan
 from backend.domain.objects.malware_scan import ClamdAddress, ClamdScanner, Verdict
-from backend.domain.works import lookup
+from backend.domain.works import lookup, video_details
 from backend.media import person_image
 from backend.runtime import outbound, security_events
 from backend.runtime.security_events import Event, Outcome
@@ -140,7 +139,7 @@ class ControlRefusalTests(unittest.TestCase):
         error = urllib.error.URLError(ssl.SSLCertVerificationError("certificate has expired"))
         with mock.patch.object(outbound._DeadlineHTTPSHandler, "https_open", side_effect=error), \
                 mock.patch("urllib.request.getproxies", return_value={}):
-            self.assertIsNone(works_api.fetch_youtube_oembed("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+            self.assertIsNone(video_details.video_details("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
         self.assert_refused("oembed_tls")
 
     def test_an_image_host_certificate_that_fails_verification(self) -> None:

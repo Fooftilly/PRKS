@@ -19,7 +19,7 @@ server, survive reload, and reconcile on acknowledgement):
 
 - Work Tags: `ADD_WORK_TAG`, `REMOVE_WORK_TAG`
 - the Tag vocabulary: `CREATE_TAG`, `SET_TAG_FIELD`, `DELETE_TAG`, `MERGE_TAG`
-- Work creation (video / YouTube): `CREATE_WORK`
+- Work creation (video): `CREATE_WORK`
 - Work deletion: `DELETE_WORK`
 - Work opens: `MARK_WORK_OPENED`
 - Work metadata: `SET_WORK_METADATA_FIELD`

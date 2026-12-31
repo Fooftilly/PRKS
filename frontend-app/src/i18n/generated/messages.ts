@@ -48,7 +48,7 @@ export interface MessageParams {
   'addSource.choose': never
   'addSource.chosen.paper': never
   'addSource.chosen.reference': never
-  'addSource.chosen.video': never
+  'addSource.chosen.video': { site: string | number }
   'addSource.drag.any': never
   'addSource.drag.file': { count: number }
   'addSource.drag.form': never
@@ -65,7 +65,7 @@ export interface MessageParams {
   'addSource.folderNotSet': never
   'addSource.kind.identifier': never
   'addSource.kind.pdf': never
-  'addSource.kind.youtube': never
+  'addSource.kind.video': never
   'addSource.leave.confirm': never
   'addSource.leave.message': never
   'addSource.leave.title': never
@@ -592,7 +592,7 @@ export interface MessageParams {
   'createForms.newFile.edition': never
   'createForms.newFile.editionPlaceholder': never
   'createForms.newFile.error.badDate': never
-  'createForms.newFile.error.badYoutubeUrl': never
+  'createForms.newFile.error.badVideoUrl': never
   'createForms.newFile.error.createdWithOtherDetails': never
   'createForms.newFile.error.enrichmentNotAdded': never
   'createForms.newFile.error.nothingSaved': never
@@ -752,11 +752,11 @@ export interface MessageParams {
   'createForms.source.file': never
   'createForms.source.heading': never
   'createForms.source.pdf': never
-  'createForms.source.preview': never
   'createForms.source.protected': never
   'createForms.source.unreadable': never
-  'createForms.source.youtubeHint': never
-  'createForms.source.youtubeUrl': never
+  'createForms.source.videoLooking': { site: string | number }
+  'createForms.source.videoSilent': { site: string | number }
+  'createForms.source.videoUrl': never
   'createForms.tags.alreadyAdded': never
   'createForms.tags.createFailed': never
   'createForms.tags.createRow': { name: string | number }
@@ -2236,6 +2236,9 @@ export interface MessageParams {
   'places.page': { page: string | number }
   'places.shortPdf': { count: number }
   'places.shortVideo': { length: string | number }
+  'places.siteStart': { place: string | number; site: string | number }
+  'places.siteStartTitle': { place: string | number }
+  'places.siteTime': { site: string | number }
   'places.thisFile': never
   'places.titlePage': { title: string | number }
   'places.titleTime': { title: string | number }
@@ -4387,11 +4390,11 @@ export interface MessageParams {
   'work.meta.title': never
   'work.meta.unlistedStyle': never
   'work.meta.unsaved': never
+  'work.meta.videoHelp': never
   'work.meta.videoSource': never
+  'work.meta.videoUrl': never
   'work.meta.volume': never
   'work.meta.year': never
-  'work.meta.youtubeHelp': never
-  'work.meta.youtubeUrl': never
   'work.noteMentions.showAll': { count: string | number }
   'work.noteMentions.title': never
   'work.notes.ambiguousLink': { count: string | number }
@@ -4678,6 +4681,7 @@ export interface MessageParams {
   'work.pdfSearch.position': { current: string | number; total: string | number }
   'work.pdfSearch.searching': never
   'work.surface.aboutReminders': never
+  'work.surface.alwaysPlay': { site: string | number }
   'work.surface.collapse': never
   'work.surface.collapseTitle': never
   'work.surface.hideKeyboard': never
@@ -4686,7 +4690,9 @@ export interface MessageParams {
   'work.surface.notFound': never
   'work.surface.notesOnly': never
   'work.surface.openLink': never
-  'work.surface.openOnYoutube': never
+  'work.surface.openOnSite': { site: string | number }
+  'work.surface.playFrom': { host: string | number }
+  'work.surface.playNotice': { site: string | number }
   'work.surface.reminders': never
   'work.surface.remindersPlaceholder': never
   'work.surface.researchNotes': never

@@ -11648,22 +11648,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     padding: 0 var(--space-sm);
     font-size: var(--text-md);
 }
-#work-modal #upload-viewer .prks-video-preview__frame {
-    width: 100%;
-    max-width: 20rem;
-    aspect-ratio: 16 / 9;
-    border: 1px solid var(--border);
-}
-#work-modal #upload-viewer .prks-video-preview__frame iframe {
-    display: block;
-    width: 100%;
-    height: 100%;
-    border: 0;
-}
-#work-modal .upload-video-preview:not(.hidden) {
-    border: none;
-    background: none;
-}
 /* The shared credit picker says `hidden` before a person is chosen. */
 #work-modal .prks-role-credit-picker[hidden] {
     display: none;
@@ -11882,11 +11866,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 #upload-pdf-change-btn {
     flex: 0 0 auto;
-}
-.upload-video-preview:not(.hidden) {
-    margin-top: var(--space-sm);
-    border: 1px solid var(--border);
-    background: var(--surface-muted);
 }
 .work-upload-meta__summary-optional {
     font-size: var(--text-xs);

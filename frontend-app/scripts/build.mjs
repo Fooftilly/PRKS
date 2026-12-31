@@ -138,6 +138,14 @@ if (routeModelBuild.status !== 0) {
   process.exit(routeModelBuild.status || 1);
 }
 
+const videoSitesBuild = spawnSync(process.execPath, [join(appRoot, "scripts/build-video-sites.mjs")], {
+  cwd: appRoot,
+  stdio: "inherit",
+});
+if (videoSitesBuild.status !== 0) {
+  process.exit(videoSitesBuild.status || 1);
+}
+
 const syncReconcileBuild = spawnSync(process.execPath, [join(appRoot, "scripts/build-sync-reconcile.mjs")], {
   cwd: appRoot,
   stdio: "inherit",
