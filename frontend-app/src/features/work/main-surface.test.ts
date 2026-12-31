@@ -55,6 +55,7 @@ function surface(ctx: WorkCtx, over: Partial<WorkMainSurfaceModel> = {}): WorkMa
     kind: 'empty',
     hasFile: false,
     paper: '',
+    webPage: '',
     showHeader: true,
     title: 'Lecture',
     docType: 'online',

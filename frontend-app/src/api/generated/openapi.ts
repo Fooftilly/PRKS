@@ -18445,6 +18445,8 @@ export interface operations {
                 "Idempotency-Key": string;
                 /** @description The original filename, percent-encoded UTF-8; display only. */
                 "PRKS-Filename"?: string;
+                /** @description The Folder the new draft starts with. A Folder this Library does not have is left out, and the item is registered without one. */
+                "PRKS-Folder-Id"?: string;
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
             };

@@ -10,6 +10,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from backend.db.database import Isolation, Transaction
+from backend.domain.organization import folder_commands
 from backend.domain.processing import commands, facts, items
 from backend.jobs import queue
 from backend.jobs.handlers import REGISTRY
@@ -51,6 +52,13 @@ class PdfFactsTests(QueueTestCase):
         self.assertEqual(found["revision"], 0)
         self.assertFalse(self.serializable(lambda scope: facts.store(scope, item["id"], pdf_facts.PdfFacts())))
         self.assertEqual(self.import_(item["id"]).title, "The Structure of Attention")
+
+    def test_a_folder_from_the_upload_does_not_stop_the_fill(self) -> None:
+        folder = folder_commands.create(self.db, self.ctx, "Harbour")
+        item = self.ready(folder_id=folder)
+        self.run_jobs()
+        draft = self.draft(item["id"])
+        self.assertEqual((draft["title"], draft["target_folder_id"]), ("The Structure of Attention", folder))
 
     def test_an_edited_draft_keeps_every_field(self) -> None:
         item = self.ready()

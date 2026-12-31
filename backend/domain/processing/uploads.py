@@ -24,6 +24,7 @@ from typing import Any, LiteralString
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import ingest, lifecycle, malware_scan
 from backend.domain.objects.lifecycle import StoredObject
+from backend.domain.organization import folders
 from backend.domain.processing import facts, items
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey, mint_name
 
@@ -45,7 +46,8 @@ ON CONFLICT (library_id, upload_key) DO NOTHING
 RETURNING id
 """
 _INSERT_DRAFT_SQL: LiteralString = """
-INSERT INTO prks.processing_item_drafts (library_id, item_id) VALUES (%(library_id)s, %(item_id)s)
+INSERT INTO prks.processing_item_drafts (library_id, item_id, target_folder_id)
+VALUES (%(library_id)s, %(item_id)s, %(folder_id)s)
 """
 _SAME_ITEMS_SQL: LiteralString = """
 SELECT id, original_filename FROM prks.processing_items
@@ -165,15 +167,19 @@ def duplicates(scope: LibraryScope, found: dict[str, Any]) -> dict[str, Any]:
 
 
 def register(scope: LibraryScope, storage: StorageBackend, obj: StoredObject, *, item_id: str,
-             upload_key: str, filename: str, uploaded_by: str | None) -> Registered:
+             upload_key: str, filename: str, uploaded_by: str | None, folder_id: str = "") -> Registered:
     """Adopt ``obj`` and insert its item and empty draft; or answer with the item that holds the key.
 
     Raises ``lifecycle.ObjectMissing`` (nothing committed) when the bytes
     are gone or not the ones written. A lost race commits the release of
     this upload's own key and returns the winner as :func:`existing` does.
+    A ``folder_id`` that is gone leaves the draft without a Folder: the file
+    is not lost over it.
     """
     if obj.key.namespace != NAMESPACE_ASSET_OBJECTS:
         raise ValueError("an upload lives in the asset-objects namespace")
+    # The Folder before the item, the order an edit locks them in.
+    held_folder = folder_id if folder_id and folders.share(scope, folder_id) else None
     lifecycle.adopt(scope, storage, obj)
     inserted = scope.execute(_INSERT_ITEM_SQL, {
         "item_id": item_id, "filename": filename, "locator": obj.key.name, "sha256": obj.sha256,
@@ -186,7 +192,7 @@ def register(scope: LibraryScope, storage: StorageBackend, obj: StoredObject, *,
         if found is None:  # pragma: no cover - the conflicting row is committed and markers stay
             raise RuntimeError("the upload key's item vanished")
         return found
-    scope.execute(_INSERT_DRAFT_SQL, {"item_id": item_id})
+    scope.execute(_INSERT_DRAFT_SQL, {"item_id": item_id, "folder_id": held_folder})
     facts.enqueue(scope, item_id)
     created = items.item(scope, item_id)
     assert created is not None

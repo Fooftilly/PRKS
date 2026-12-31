@@ -1222,7 +1222,7 @@
     /** What a new Work without a file names beside the fields every new Work has. */
     const WORK_REFERENCE_FIELDS = Object.freeze([
         'publisher', 'location', 'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi',
-        'copy_kind', 'copy_place', 'borrowed_until',
+        'copy_kind', 'copy_place', 'borrowed_until', 'source_url',
     ]);
 
     /** @type {Readonly<Record<string, Readonly<Record<string, PrksFieldRule>>>>} */
@@ -1246,6 +1246,7 @@
         note: { title: lineRule(240), text: noteTextRule(WORK_RESEARCH_NOTE_BYTES) },
         work: {
             title: bytesRule(64 * 1024), abstract: bytesRule(1024 * 1024), author_text: bytesRule(64 * 1024),
+            source_url: bytesRule(64 * 1024),
             year: charsRule(50), published_date: charsRule(40), thumb_url: rawBytesRule(2048),
             credit_name: rawBytesRule(500), private_notes: bytesRule(64 * 1024),
             publisher: charsRule(500), location: charsRule(500), edition: charsRule(200), journal: charsRule(500),

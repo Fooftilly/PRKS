@@ -27,6 +27,7 @@ import { pdfDetails } from './new-file/pdf-details'
 import MetadataLookup from '../work/MetadataLookup.vue'
 import AlikeNotice from '../alike/AlikeNotice.vue'
 import { namesIn } from '../add-by-identifier/add'
+import { sendToProcessing } from '../add-source/to-processing'
 import { takeStart, type NewFileStart } from '../add-by-identifier/start'
 import type { Identifier } from '../../domain/identifiers'
 import { rememberAlike } from '../alike/added'
@@ -200,7 +201,7 @@ function onDateBlur(field: DateField): void {
 /** The type of a file nobody chose one for. */
 const defaultDocType = (kind = state.kind.value) => (kind === 'paper' ? 'book' : 'article')
 
-function initDocTypeMenu(kind: SourceKind): void {
+function initDocTypeMenu(kind: SourceKind | null): void {
   const init = runtime().initPrksDocTypeMenu
   if (kind === 'video') {
     if (typeof init === 'function') init('work-doc-type', { selectedValue: 'online', disabled: true })
@@ -217,7 +218,7 @@ function initDocTypeMenu(kind: SourceKind): void {
 
 let shownDefault = 'article'
 
-function onKindChanged(kind: SourceKind): void {
+function onKindChanged(kind: SourceKind | null): void {
   initDocTypeMenu(kind)
   if (kind === 'video' && !fieldValue('work-video-urldate').trim()) {
     setFieldValue('work-video-urldate', t('createForms.newFile.today'))
@@ -396,6 +397,24 @@ function onIdentifier(next: Identifier | null): void {
   refreshCounts()
 }
 
+function onSourceIdentifier(next: Identifier): void {
+  identifier.value?.set(next.value)
+  void identifier.value?.lookUp()
+}
+
+/** They wait in Files for Processing with the Folder that is chosen here. */
+async function onFiles(files: File[]): Promise<void> {
+  const opening = state.currentOpening()
+  if (window.prksModalHasUnsavedChanges?.('work-modal')) {
+    const confirmed = await window.prksConfirmDestructive?.({
+      title: t('addSource.leave.title'), message: t('addSource.leave.message'), confirmLabel: t('addSource.leave.confirm'),
+    })
+    if (!confirmed || !state.isOpening(opening)) return
+  }
+  void sendToProcessing(files, fieldValue('work-folder-id').trim())
+  runtime().closeModals?.()
+}
+
 function onFound(result: LookupResult): void {
   fillFromLookup(result.fields)
   if (result.fields.doi && !fieldValue('work-doi').trim()) {
@@ -546,8 +565,13 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
 
 function startWith(start: NewFileStart | null): void {
   if (!start) return
-  source.value?.setKind(start.kind, false)
-  identifier.value?.set(start.identifier)
+  if (start.folderId !== undefined) folder.value?.applyFolder(start.folderId)
+  if (start.onPaper) source.value?.setKind('paper')
+  if (start.identifier) {
+    source.value?.setKind('reference')
+    identifier.value?.set(start.identifier)
+  }
+  if (start.files) source.value?.takeFiles(start.files)
 }
 
 function focusInitial(): void {
@@ -572,6 +596,7 @@ useDialogLifecycle({
   opened: (opening) => prepare(opening.isCurrent),
   focusInitial,
   closed: () => {
+    source.value?.stop()
     details.drop()
     uploadedItem = ''
     alike.drop()
@@ -591,7 +616,7 @@ useDialogLifecycle({
     @change="scheduleCounts"
     @click="scheduleCounts"
   >
-    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')">
+    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')" :on-identifier="onSourceIdentifier" :on-files="onFiles">
       <template #file-note><AlikeNotice :works="sameFile" /></template>
       <template #identifier>
         <NewFileIdentifier ref="identifier" :book="state.kind.value === 'paper'" :disabled="state.busy.value" @changed="onIdentifier" @found="onFound" @known="alike.show" />
@@ -600,7 +625,7 @@ useDialogLifecycle({
       </template>
     </NewFileSource>
 
-    <section class="prks-create-section" aria-labelledby="work-create-basic-heading">
+    <section v-show="state.kind.value" class="prks-create-section" aria-labelledby="work-create-basic-heading">
       <h4 id="work-create-basic-heading" class="prks-create-section__title">{{ t('createForms.newFile.basic') }}</h4>
 
       <div class="prks-field">
@@ -640,7 +665,7 @@ useDialogLifecycle({
       <NewFilePeople ref="people" />
     </section>
 
-    <details id="work-upload-biblio-details" class="work-upload-meta__details" @toggle="syncDisclosureInert">
+    <details v-show="state.kind.value" id="work-upload-biblio-details" class="work-upload-meta__details" @toggle="syncDisclosureInert">
       <summary class="work-upload-meta__summary">
         <span class="work-upload-meta__summary-chevron" aria-hidden="true"></span>
         <span class="work-upload-meta__summary-text">
@@ -676,7 +701,7 @@ useDialogLifecycle({
               <input id="work-edition" type="text" :placeholder="t('createForms.newFile.editionPlaceholder')" autocomplete="off" data-prks-count>
             </div>
           </div>
-          <div id="work-pdf-source-url-row" class="prks-field" :class="{ hidden: state.kind.value !== 'pdf' }">
+          <div id="work-pdf-source-url-row" class="prks-field">
             <label for="work-pdf-source-url">{{ t('createForms.newFile.sourceUrl') }}</label>
             <input id="work-pdf-source-url" type="url" :placeholder="t('createForms.newFile.sourceUrlPlaceholder')" autocomplete="off" data-prks-count aria-describedby="work-pdf-source-url-hint">
             <p id="work-pdf-source-url-hint" class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.newFile.sourceUrlHint') }}</p>
@@ -740,7 +765,7 @@ useDialogLifecycle({
       </div>
     </details>
 
-    <details id="work-upload-more-details" class="work-upload-meta__details" @toggle="syncDisclosureInert">
+    <details v-show="state.kind.value" id="work-upload-more-details" class="work-upload-meta__details" @toggle="syncDisclosureInert">
       <summary class="work-upload-meta__summary">
         <span class="work-upload-meta__summary-chevron" aria-hidden="true"></span>
         <span class="work-upload-meta__summary-text">
@@ -790,6 +815,7 @@ useDialogLifecycle({
       reopen-and-save must reach the opening-scoped gate in saveNewFile.
     -->
     <button
+      v-show="state.kind.value"
       id="save-work-btn"
       type="button"
       class="prks-btn prks-btn--primary"

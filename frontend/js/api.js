@@ -773,7 +773,7 @@ async function prksRestoreBackup(token) {
 }
 
 /**
- * Infer pdf vs video for UI. PDFs may have source_url (e.g. original article); explicit source_kind wins.
+ * Infer pdf vs video for UI. Any Work may have a source_url as a link, so it tells nothing about the kind.
  */
 function prksInferWorkSourceKind(work) {
     if (!work || typeof work !== 'object') return '';
@@ -782,7 +782,6 @@ function prksInferWorkSourceKind(work) {
     if (sk === 'pdf') return 'pdf';
     const fp = String(work.file_path || '').trim();
     if (fp) return 'pdf';
-    if (String(work.source_url || '').trim()) return 'video';
     return sk;
 }
 

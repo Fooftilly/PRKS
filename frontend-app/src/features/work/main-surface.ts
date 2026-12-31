@@ -21,4 +21,6 @@ export interface WorkMainSurfaceModel {
   relSummaryParts: RelSummaryPart[]
   video: WorkVideoSource | null
   paper: string
+  /** The address of a file without a PDF. */
+  webPage: string
 }

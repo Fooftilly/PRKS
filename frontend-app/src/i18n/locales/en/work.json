@@ -151,6 +151,7 @@
   },
   "pdfFile": {
     "none": "No PDF yet",
+    "openWebPage": "Open the web page",
     "noneHint": "Drop one here, or pick one from Files for Processing.",
     "add": "Add a PDF",
     "adding": "Adding…",

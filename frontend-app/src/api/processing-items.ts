@@ -175,7 +175,7 @@ export interface ProcessingItemUploaded {
 export async function uploadProcessingItem(
   file: Blob & { name?: string },
   key: string,
-  options: { signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {},
+  options: { folderId?: string; signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {},
 ): Promise<ProcessingItemUploaded> {
   const body = file.type === 'application/pdf' ? file : new Blob([file], { type: 'application/pdf' })
   const payload = record(await prksApiRequest(PROCESSING_ITEMS_PATH, {
@@ -184,6 +184,7 @@ export async function uploadProcessingItem(
     headers: {
       'Idempotency-Key': key,
       'PRKS-Filename': encodeURIComponent(file.name || 'upload.pdf'),
+      ...(options.folderId ? { 'PRKS-Folder-Id': options.folderId } : {}),
     },
     signal: options.signal,
     readError: readRefusal,

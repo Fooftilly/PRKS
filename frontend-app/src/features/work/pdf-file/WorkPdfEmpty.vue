@@ -14,6 +14,7 @@ const props = defineProps<{
   workId: string
   /** Says that the file is on paper, and where. */
   paper: string
+  webPage?: string
 }>()
 
 const root = ref<HTMLElement | null>(null)
@@ -81,6 +82,7 @@ function dropped(event: DragEvent): void {
           :aria-expanded="choosing" data-prks-queued-pdf @click="choosing = !choosing"
         >{{ navLinkLabel(PROCESSING_LINK) }}</PrksButton>
       </template>
+      <a v-if="webPage" class="prks-btn prks-btn--secondary" :href="webPage" target="_blank" rel="noopener noreferrer" data-prks-web-page>{{ t('work.pdfFile.openWebPage') }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
     </PrksPictureState>
     <PrksInlineMessage v-if="failure()" class="work-pdf-state__below" tone="error" status data-prks-pdf-file-error>{{ failure() }}</PrksInlineMessage>
     <QueuedPdfPicker

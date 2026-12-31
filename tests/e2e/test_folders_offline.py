@@ -21,7 +21,7 @@ from tests.e2e.fixtures import (
     WORK_B_TITLE,
     seed_folders_library,
 )
-from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.harness import AppServer, choose_video, open_app_page, require_chromium, wait_for_async
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -755,9 +755,7 @@ class FoldersOfflineTests(unittest.TestCase):
         self.addCleanup(lambda: o._safe_unroute(page, '**/youtube.com/oembed**', stub_oembed))
         page.locator('#prks-ribbon-new-file').click()
         page.wait_for_selector('#work-modal:not(.hidden):not([inert])')
-        page.locator('.prks-kind-toggle__btn[data-kind="video"]').click()
-        page.wait_for_selector('#work-video-url-row:not(.hidden)')
-        page.locator('#work-video-url').fill('https://www.youtube.com/watch?v=e2e0000042')
+        choose_video(page, 'https://www.youtube.com/watch?v=e2e0000042')
         page.locator('#work-title').fill('Folderless Creation')
         page.locator('#save-work-btn').click()
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0", timeout=20000)

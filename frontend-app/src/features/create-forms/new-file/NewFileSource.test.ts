@@ -11,7 +11,7 @@ function setup() {
   document.body.innerHTML = '<div id="work-modal"></div>'
   const wrapper = mount(NewFileSource, {
     attachTo: '#work-modal',
-    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onIdentifierGone: vi.fn() },
+    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onIdentifierGone: vi.fn(), onIdentifier: vi.fn(), onFiles: vi.fn() },
     global: { provide: { [NEW_FILE_STATE]: state } },
   })
   unmount = () => wrapper.unmount()
@@ -25,24 +25,6 @@ afterEach(() => {
 })
 
 describe('New File source', () => {
-  it('switches between PDF and YouTube as one radio group', async () => {
-    const { state, wrapper } = setup()
-    const group = wrapper.get('[role="radiogroup"]')
-    const radios = () => group.findAll('[role="radio"]').map(radio =>
-      [radio.attributes('data-kind'), radio.attributes('aria-checked'), radio.attributes('tabindex')])
-    expect(radios()).toEqual([['pdf', 'true', '0'], ['video', 'false', '-1'], ['reference', 'false', '-1'], ['paper', 'false', '-1']])
-    for (const [key, kind] of [
-      ['ArrowRight', 'video'], ['ArrowRight', 'reference'], ['ArrowRight', 'paper'], ['ArrowRight', 'pdf'], ['ArrowLeft', 'paper'], ['ArrowLeft', 'reference'], ['ArrowLeft', 'video'], ['ArrowLeft', 'pdf'],
-      ['ArrowDown', 'video'], ['ArrowUp', 'pdf'], ['End', 'paper'], ['Home', 'pdf'], ['End', 'paper'],
-    ]) {
-      await group.trigger('keydown', { key })
-      await nextTick()
-      expect(state.kind.value, key).toBe(kind)
-      expect(document.activeElement?.getAttribute('data-kind'), key).toBe(kind)
-    }
-    expect(radios()).toEqual([['pdf', 'false', '-1'], ['video', 'false', '-1'], ['reference', 'false', '-1'], ['paper', 'true', '0']])
-  })
-
   it.each([
     ['file', '#upload-drop-zone', '#work-file-error'],
     ['videoUrl', '#work-video-url', '#work-video-url-error'],
@@ -54,12 +36,6 @@ describe('New File source', () => {
     expect(wrapper.get(control).attributes('aria-describedby')?.split(' ')).toContain(message.slice(1))
     expect(wrapper.get(message).text()).toBe('Refused')
     expect(wrapper.get(message).attributes('role')).toBe('alert')
-  })
-
-  it('says that a file and a YouTube URL are required', () => {
-    const { wrapper } = setup()
-    expect(wrapper.get('#work-file').attributes('aria-required')).toBe('true')
-    expect(wrapper.get('#work-video-url').attributes('aria-required')).toBe('true')
   })
 
   it('keeps only the details of the latest YouTube URL', async () => {
@@ -81,5 +57,22 @@ describe('New File source', () => {
     await flushPromises()
     expect(state.getVideoMeta()).toEqual({ title: 'Second' })
     expect(state.getLastPreviewUrl()).toBe('https://youtube.com/watch?v=second')
+  })
+
+  it.each(['stop', 'setKind'] as const)('drops a file whose reading ends after %s', async (later) => {
+    const { state, wrapper } = setup()
+    const source = wrapper.vm as unknown as { setKind: (kind: 'pdf' | null) => void, stop: () => void }
+    source.setKind('pdf')
+    await nextTick()
+    const slow = new File(['%PDF-'], 'slow.pdf')
+    let read: (bytes: ArrayBuffer) => void = () => {}
+    vi.spyOn(slow, 'slice').mockReturnValue({ arrayBuffer: () => new Promise<ArrayBuffer>(resolve => { read = resolve }) } as Blob)
+    const drop = Object.assign(new Event('drop', { cancelable: true }), { dataTransfer: { files: [slow] } })
+    wrapper.get('#upload-selected-file').element.dispatchEvent(drop)
+    if (later === 'stop') source.stop()
+    else source.setKind(null)
+    read(new TextEncoder().encode('%PDF-1.7').buffer as ArrayBuffer)
+    await flushPromises()
+    expect(state.pdf.value).toBeNull()
   })
 })
