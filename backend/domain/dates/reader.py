@@ -293,7 +293,7 @@ def _read_edtf_point(text: str, calendar: Calendar) -> Optional[Point]:
 
 
 def _century_point(count: int, before_christ: bool) -> Optional[Point]:
-    if count < 1 or count > (99 if before_christ else 100):
+    if not 1 <= count <= 99:
         return None
     return Point("century", iso_year(count * 100, True) if before_christ else (count - 1) * 100)
 

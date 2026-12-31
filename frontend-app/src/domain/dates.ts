@@ -233,7 +233,7 @@ function dateOf(parts: Parts | null, calendar: Calendar): ScholarlyDate | null {
 // --- EDTF --------------------------------------------------------------------
 
 function centuryPoint(count: number, beforeChrist: boolean, calendar: Calendar): Point | null {
-  if (count < 1 || count > (beforeChrist ? 99 : 100)) return null
+  if (count < 1 || count > 99) return null
   return point('century', calendar, beforeChrist ? isoYear(count * 100, true) : (count - 1) * 100)
 }
 
