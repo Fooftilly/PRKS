@@ -65,6 +65,10 @@ JOIN prks.assets a
   ON a.library_id = m.library_id AND a.id = m.primary_asset_id AND a.manifestation_id = m.id
 WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s AND a.kind = 'managed_file'
 """
+_NAMED_PDF: LiteralString = """
+SELECT id FROM prks.assets
+WHERE library_id = %(library_id)s AND work_id = %(work_id)s AND id = %(asset_id)s AND kind = 'managed_file'
+"""
 _ASSET_REVISIONS: LiteralString = """
 SELECT canonical_annotation_set_revision AS canonical, materialized_pdf_annotation_revision AS materialized,
        pdf_missing_annotation_ids AS missing, content_sha256, document_sha256 AS source_sha256
@@ -171,8 +175,8 @@ class Target:
         return {"work_id": self.work_id, "asset_id": self.asset_id, **more}
 
 
-def _resolve(scope: LibraryScope, work_id: str, *, lock: bool) -> Target:
-    row = scope.execute(_PRIMARY_PDF, {"work_id": work_id}).fetchone()
+def _resolve(scope: LibraryScope, work_id: str, *, lock: bool, named: Optional[str] = None) -> Target:
+    row = scope.execute(_PRIMARY_PDF if named is None else _NAMED_PDF, {"work_id": work_id, "asset_id": named}).fetchone()
     if row is None:
         return Target(work_id, None)
     asset_id = str(row["id"])
@@ -191,11 +195,11 @@ def read_target(scope: LibraryScope, work_id: str) -> Optional[Target]:
     return _resolve(scope, work_id, lock=False)
 
 
-def lock_target(scope: LibraryScope, work_id: str) -> Optional[Target]:
-    """Lock the Work, then its Asset, for a write; None when there is no such Work."""
+def lock_target(scope: LibraryScope, work_id: str, named: Optional[str] = None) -> Optional[Target]:
+    """Lock the Work, then its Asset, for a write; None when there is no such Work. ``named``: this file of the Work, not the main one."""
     if scope.execute(_LOCK_WORK, {"work_id": work_id}).fetchone() is None:
         return None
-    return _resolve(scope, work_id, lock=True)
+    return _resolve(scope, work_id, lock=True, named=named)
 
 
 def lock_for_rewrite(scope: LibraryScope, work_id: str) -> Optional[Target]:
@@ -203,6 +207,11 @@ def lock_for_rewrite(scope: LibraryScope, work_id: str) -> Optional[Target]:
     if scope.execute(_LOCK_WORK_FOR_REWRITE, {"work_id": work_id}).fetchone() is None:
         return None
     return _resolve(scope, work_id, lock=True)
+
+
+def is_main(scope: LibraryScope, target: Target) -> bool:
+    row = scope.execute(_PRIMARY_PDF, {"work_id": target.work_id}).fetchone()
+    return row is not None and str(row["id"]) == target.asset_id
 
 
 def require_pdf(target: Target) -> str:

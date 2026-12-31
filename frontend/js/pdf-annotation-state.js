@@ -162,6 +162,7 @@
             next.set(scopeKey(op.entity_id, annotationId), {
                 work_id: op.entity_id,
                 annotation_id: annotationId,
+                asset_id: op.payload.asset_id || '',
                 operation: op.operation,
                 present: op.operation !== 'DELETE_PDF_ANNOTATION',
                 annotation: op.operation === 'DELETE_PDF_ANNOTATION'
@@ -192,9 +193,10 @@
 
     /**
      * Acknowledged list + pending intents = effective annotations.
-     * Never mutates the acknowledged array.
+     * Never mutates the acknowledged array. `assetId`: the PDF that shows them;
+     * an intent for another file of the Work is not laid over it.
      */
-    function effectiveWorkAnnotations(list, workId) {
+    function effectiveWorkAnnotations(list, workId, assetId) {
         const base = Array.isArray(list) ? list.slice() : [];
         if (!workId || !pendingByScope.size) return base;
         const byId = new Map();
@@ -203,7 +205,7 @@
             if (id) byId.set(id, item);
         });
         pendingByScope.forEach(function (entry) {
-            if (entry.work_id !== workId) return;
+            if (entry.work_id !== workId || otherFile(entry.asset_id, assetId)) return;
             if (!entry.present) {
                 byId.delete(entry.annotation_id);
                 return;
@@ -256,6 +258,16 @@
     function managedPdfPath(filePath) {
         const raw = String(filePath || '').split('#')[0].trim();
         return /^\/api\/assets\/AS-[0-9A-Za-z-]+\/content(?:\?v=[0-9a-f]{1,64})?$/.test(raw) ? raw : '';
+    }
+
+    /** The Asset whose PDF the reader shows, or ''. */
+    function pdfAssetOf(runtime) {
+        const path = managedPdfPath(runtime && runtime.filePath);
+        return path ? path.split('/')[3] : '';
+    }
+
+    function otherFile(named, shown) {
+        return !!named && !!shown && named !== shown;
     }
 
     async function hasCachedManagedPdf(filePath) {
@@ -827,13 +839,15 @@
                 : null;
             if (!runtime || runtime._destroyed) return;
             if (String(runtime.workId) !== String(data.work_id)) return;
+            if (op && op.payload && otherFile(op.payload.asset_id, pdfAssetOf(runtime))) return;
             if (!patchRuntimeAcknowledged(runtime, data, op)) return;
             touched.push(runtime);
             if (typeof root.prksReconcileViewerAnnotations === 'function' && runtime.viewer) {
                 const effective = function () {
                     return effectiveWorkAnnotations(
                         (runtime.annotationCache && runtime.annotationCache.items) || [],
-                        String(data.work_id)
+                        String(data.work_id),
+                        pdfAssetOf(runtime)
                     );
                 };
                 // A viewer that is gone or cannot read its annotations shows nothing.
@@ -949,7 +963,8 @@
                 }
                 return Promise.resolve(true);
             }
-            if (typeof root.prksOfflineReconcilePdfAnnotation === 'function') {
+            // The cached set is the one of the main file.
+            if (data.main_file !== false && typeof root.prksOfflineReconcilePdfAnnotation === 'function') {
                 return root.prksOfflineReconcilePdfAnnotation(data, op).then(function (ok) {
                     if (!ok) return false;
                     return afterAck();
@@ -973,6 +988,7 @@
         prksPdfAnnotationsSemanticallyEqual: annotationsSemanticallyEqual,
         prksRoundTripPdfAnnotation: roundTripAnnotation,
         prksEffectiveWorkAnnotations: effectiveWorkAnnotations,
+        prksPdfAssetOf: pdfAssetOf,
         prksAcknowledgedPdfAnnotationBase: acknowledgedBase,
         prksPdfAnnotationBaseForWrite: baseForWrite,
         prksPdfAnnotationBaseUnavailable: pdfAnnotationBaseUnavailable,

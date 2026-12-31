@@ -160,6 +160,7 @@ export function createPdfAnnotationEdits(deps) {
             const state = runtime.annotationState || null;
             const base = acknowledgedPdfAnnotationBase(ackList, state, id);
             if (evt.kind === 'delete') base.annotation_id = id;
+            base.asset_id = window.prksPdfAssetOf(runtime);
             return base;
         }
         const captured = currentBase();
@@ -296,7 +297,7 @@ export function createPdfAnnotationEdits(deps) {
             ? runtime.annotationCache.items
             : [];
         const effective = typeof window.prksEffectiveWorkAnnotations === 'function'
-            ? window.prksEffectiveWorkAnnotations(ackOnly, String(workId))
+            ? window.prksEffectiveWorkAnnotations(ackOnly, String(workId), window.prksPdfAssetOf(runtime))
             : ackOnly;
         return (effective || []).some(function (row) {
             const rowId = row && (row.id || row.uuid || row.annotationId);
