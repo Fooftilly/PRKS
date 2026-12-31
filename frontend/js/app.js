@@ -1853,6 +1853,14 @@ async function prksWorksWithStatus() {
 }
 window.prksWorksWithStatus = prksWorksWithStatus;
 
+/** Every person and every file as this device shows them, for the timeline; null when the people cannot be read. */
+async function prksPeopleAndWorks() {
+    const [people, works] = await Promise.all([
+        prksOfflinePeopleFetch(undefined, { preferCacheWhenOffline: true }), prksWorksWithStatus()]);
+    return people && Array.isArray(people.value) ? { people: people.value, works } : null;
+}
+window.prksPeopleAndWorks = prksPeopleAndWorks;
+
 /** The same for source rows: an unsent citation carries only its Work's id. */
 async function prksNameArgumentSources(sources) {
     if (!Array.isArray(sources) || sources.every(row => !row || row.work_title)) return sources;

@@ -19,6 +19,8 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import PrksField from '../../components/PrksField.vue'
 import { useDetailEditLeave } from '../detail-edit-leave'
 import { personGroupIntentsKey, type PersonGroupSaveResult } from './intents'
+import PeopleTimeline from '../timeline/PeopleTimeline.vue'
+import ViewSwitch from '../timeline/ViewSwitch.vue'
 import { usePersonGroupPendingAction } from './pending-action'
 import type { PersonGroupDetailProjection } from './projection'
 import type { PersonGroupFieldDraft, PersonGroupMemberItem } from './types'
@@ -206,6 +208,10 @@ const filteredMembers = computed(() => {
   if (!memberKey.value) return members
   return members.filter(member => nameMatches(memberName(member), memberKey.value))
 })
+
+const timelineChosen = ref(false)
+const showTimeline = computed(() => timelineChosen.value && !membersEditing.value && !!filteredMembers.value.length)
+const timelinePeople = computed(() => filteredMembers.value.map((member) => member.id))
 
 function openOnlyMember(): void {
   if (memberKey.value && filteredMembers.value.length === 1) {
@@ -410,6 +416,7 @@ onUpdated(stampEditor)
             <div class="group-detail__section-head">
               <h2 :id="`${memberPickerId}-heading`">{{ t('personGroups.detail.members') }}</h2>
               <span class="group-detail__count">{{ group.members.length }}</span>
+              <ViewSwitch v-if="group.members.length && !membersEditing" v-model="timelineChosen" />
               <PrksButton
                 :icon="membersEditing ? 'check' : 'user-plus'"
                 :aria-expanded="membersEditing"
@@ -465,8 +472,9 @@ onUpdated(stampEditor)
               @click="clearMemberFilter"
             >{{ memberQuery }}</PrksButton>
             <PrksScopeLine v-if="memberKey" :shown="filteredMembers.length" :total="group.members.length" :filter="true" />
+            <PeopleTimeline v-if="showTimeline" :people="timelinePeople" />
             <div
-              v-if="filteredMembers.length"
+              v-else-if="filteredMembers.length"
               class="prks-people-library__scroll prks-people-library__scroll--embedded"
               data-prks-group-members-host
             >
@@ -510,6 +518,10 @@ onUpdated(stampEditor)
 </template>
 
 <style scoped>
+.group-detail__members :deep(.timeline) {
+  --timeline-paper: var(--surface);
+  margin-top: var(--space-sm);
+}
 .group-members-filter :deep(input) {
   width: 100%;
   min-width: 0;

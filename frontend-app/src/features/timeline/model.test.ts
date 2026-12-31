@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest'
+import { ageAt, buildTimeline, lanesOf, lifetimeOf, sortTimeline, yearsOf } from './model'
+import { dateYearText, readYear, yearStep, yearText } from './years'
+
+const person = (id: string, birth_date = '', death_date = '') => ({ id, first_name: id, last_name: '', birth_date, death_date })
+const work = (id: string, year: string, credits: [string, string][] = [], more = {}) => ({
+  id, title: id, year, linked_people: credits.map(([person_id, role_type]) => ({ person_id, role_type })), ...more,
+})
+const one = (birth: string, death: string, ...years: string[]) =>
+  buildTimeline({ people: ['a'] }, [person('a', birth, death)], years.map((year, index) => work(`w${index}`, year, [['a', 'Author']])))[0]!
+
+describe('readYear', () => {
+  it.each([
+    ['1974', 1974, false], ['1937-07-04', 1937, false], ['-428', -427, false], ['-384-03-15', -383, false],
+    ['399 BCE', -398, false], ['400-350 BC', -399, false], ['950 CE', 950, false], ['1998-99', 1998, false],
+    ['1739–1740', 1739, false], ['2020-05', 2020, false], ['c. 1844', 1844, true], ['ca. 350 BC', -349, true],
+    ['around 1844', 1844, true], ['1844?', 1844, true],
+  ])('reads %s', (value, year, uncertain) => {
+    expect(readYear(value)).toMatchObject({ year, uncertain })
+  })
+
+  it.each(['', '0', '19th century', 'late period', 'spring 1900', '1844 or later'])('names no year for "%s"', (value) => {
+    expect(readYear(value)).toBeNull()
+  })
+
+  it('writes years before our era with their era', () => {
+    expect(yearText(readYear('-428')!.year)).toBe('428 BC')
+    expect(dateYearText(readYear('1844?')!)).toBe('around 1844')
+  })
+})
+
+describe('buildTimeline', () => {
+  it('gives a person all files that credit them, without the files that only mention them', () => {
+    const [row] = buildTimeline({ people: ['a'] }, [person('a', '1900')], [
+      work('late', '1950', [['a', 'Author']]), work('early', '1930', [['a', 'Editor'], ['b', 'Author']]),
+      work('about', '1990', [['a', 'Mentioned']]), work('undated', 'late period', [['a', 'Author']]),
+    ])
+    expect(row!.marks.map((mark) => mark.workId)).toEqual(['early', 'late', 'undated'])
+    expect(row!.marks[0]!.roles).toEqual(['Editor'])
+    expect(row!.marks[2]).toMatchObject({ date: null, dateText: 'late period' })
+  })
+
+  it('brings in the people of a file, with only the files that it names', () => {
+    const rows = buildTimeline({ people: ['a'], works: ['w', 'alone'] }, [person('a'), person('b'), person('c')], [
+      work('w', '1950', [['b', 'Author']]), work('other', '1960', [['b', 'Author'], ['a', 'Author']]), work('alone', '1970'),
+    ])
+    expect(rows.map((row) => [row.personId, row.marks.map((mark) => mark.workId)])).toEqual([['a', ['other']], ['b', ['w']], ['', ['alone']]])
+  })
+
+  it('knows an entry without a file', () => {
+    const [row] = buildTimeline({ people: ['a'] }, [person('a')], [
+      work('entry', '1', [['a', 'Author']]), work('paper', '2', [['a', 'Author']], { copy_kind: 'paper' }),
+      work('pdf', '3', [['a', 'Author']], { file_path: '/api/assets/x/content' }),
+    ])
+    expect(row!.marks.map((mark) => mark.stored)).toEqual([false, false, true])
+  })
+})
+
+describe('a lifetime', () => {
+  it('ends at the death', () => {
+    expect(lifetimeOf(one('1596', '1650', '1641'), 2026, 10)).toEqual({ from: 1596, to: 1650, softStart: false, softEnd: false })
+  })
+
+  it('fades out after the last file without a death, and never after this year', () => {
+    expect(lifetimeOf(one('1937', '', '1974'), 2026, 10)).toMatchObject({ to: 1984, softEnd: true })
+    expect(lifetimeOf(one('1966', '', '2024'), 2026, 10)).toMatchObject({ to: 2026, softEnd: true })
+    expect(lifetimeOf(one('1966', '', '2030'), 2026, 10)).toMatchObject({ to: 2030 })
+  })
+
+  it('has soft ends for uncertain dates, and no bar without a birth', () => {
+    expect(lifetimeOf(one('c. 1844', '1900?'), 2026, 10)).toMatchObject({ softStart: true, softEnd: true })
+    expect(lifetimeOf(one('', '1900', '1890'), 2026, 10)).toBeNull()
+  })
+})
+
+describe('ageAt', () => {
+  it.each([
+    ['1966', '', '1995', { kind: 'age', years: 29, exact: false }],
+    ['1966-04-20', '', '1995-04-19', { kind: 'age', years: 28, exact: true }],
+    ['-428', '-348', '375 BC', { kind: 'age', years: 53, exact: false }],
+    ['-10', '', '10', { kind: 'age', years: 19, exact: false }],
+    ['1942', '2024', '2025', { kind: 'after-death' }],
+    ['1942', '', '1940', null],
+    ['', '', '1940', null],
+  ])('born %s, died %s, file %s', (birth, death, year, expected) => {
+    const row = one(birth, death, year)
+    expect(ageAt(row, row.marks[0]!)).toEqual(expected)
+  })
+
+  it('takes the exact day of a file only when it agrees with its year', () => {
+    const rowOf = (published_date: string) => buildTimeline({ people: ['a'] }, [person('a', '1966-04-20')],
+      [work('w', '1995', [['a', 'Author']], { published_date })])[0]!
+    expect(ageAt(rowOf('1995-04-19'), rowOf('1995-04-19').marks[0]!)).toMatchObject({ years: 28, exact: true })
+    expect(ageAt(rowOf('2001-01-01'), rowOf('2001-01-01').marks[0]!)).toMatchObject({ years: 29, exact: false })
+  })
+})
+
+describe('the line', () => {
+  it('sorts by birth, by first file and by name, with unknown years last', () => {
+    const rows = buildTimeline({ people: ['a', 'b', 'c'], works: ['x'] }, [person('c', '1900'), person('a'), person('b', '1800')],
+      [work('1', '1920', [['c', 'Author']]), work('2', '1950', [['b', 'Author']]), work('x', '1700')])
+    const order = (sort: Parameters<typeof sortTimeline>[1]) => sortTimeline(rows, sort).map((row) => row.personId)
+    expect(order('birth')).toEqual(['b', 'c', 'a', ''])
+    expect(order('first-file')).toEqual(['c', 'b', 'a', ''])
+    expect(order('name')).toEqual(['a', 'b', 'c', ''])
+  })
+
+  it('goes from the first to the last year with some room', () => {
+    expect(yearsOf([one('1900', '2000')])).toEqual({ from: 1896, to: 2004 })
+    expect(yearsOf([one('', '')])).toBeNull()
+  })
+
+  it('puts marks that would cover each other below each other', () => {
+    expect(lanesOf([0, 5, 9, 14, 40], 10)).toEqual([0, 1, 2, 0, 0])
+  })
+
+  it('has steps of 1, 2 and 5', () => {
+    expect([0.2, 1.5, 3, 11, 60, 726].map(yearStep)).toEqual([1, 2, 5, 20, 100, 1000])
+  })
+})

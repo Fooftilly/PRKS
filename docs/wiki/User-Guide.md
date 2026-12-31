@@ -97,6 +97,8 @@ In either list, press **Enter** to open a single match or **Escape** to clear th
 
 Use **Link file** on a person’s profile to choose a file and role for that person. Use **Edit relationships** to remove a link.
 
+On the page of a group, and at the linked records of a project, choose **Timeline** to see the people as bars from birth to death and their files as marks at their year. Rest the pointer on a mark for its title and the age of the person, and click it to open the file. The plus shows fewer years. **Show as table** gives the same facts as text. PRKS names the dates that it cannot read as a year below the timeline.
+
 People are first-class records rather than free-text author strings. A Work can link to People through Roles/credits. Person Groups organize related people separately from Work Folders.
 
 Remote profile images are optional and deliberately constrained: PRKS accepts direct public image URLs only, refuses private/local targets and redirects, bounds the download, decodes the result, and stores a transcoded cache rather than the original remote bytes.

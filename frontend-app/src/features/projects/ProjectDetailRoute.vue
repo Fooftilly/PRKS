@@ -30,6 +30,8 @@ import ProjectRefusedChanges from './ProjectRefusedChanges.vue'
 import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
 import { matchesProjectLink, projectBibliographyParts, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, questionTreeSize, targetTypeLabel } from './view'
+import PeopleTimeline from '../timeline/PeopleTimeline.vue'
+import ViewSwitch from '../timeline/ViewSwitch.vue'
 import OnMapsSection from '../pictures/OnMapsSection.vue'
 import { openLook } from '../looks/look-request'
 import { lookChanges, lookOf } from '../looks/looks'
@@ -93,6 +95,8 @@ function followReference() {
 }
 
 onMounted(followReference)
+// The row of a link is in the list only.
+watch(() => props.destination, (next) => { if (next?.kind === 'link') timelineChosen.value = false })
 watch([() => project.value?.id, () => props.destination?.kind, () => props.destination?.id],
   followReference, { flush: 'post' })
 
@@ -137,6 +141,12 @@ watch(
   () => ordering.value && canOrder(ordering.value === 'question' ? forest.value.questions : forest.value.openProblems),
   (orderable) => { if (orderable === false) ordering.value = null },
 )
+const linkedIds = (type: 'person' | 'work') => [...new Set(
+  (project.value?.links ?? []).filter((link) => link.target.type === type).map((link) => link.target.id))]
+const timelinePeople = computed(() => linkedIds('person'))
+const timelineWorks = computed(() => linkedIds('work'))
+const timelineChosen = ref(false)
+const showTimeline = computed(() => timelineChosen.value && timelinePeople.value.length + timelineWorks.value.length > 0)
 const linkGroups = computed(() => (project.value ? projectLinkGroups(project.value.links) : []))
 const projectLinkCount = computed(() => linkGroups.value.reduce((sum, group) => sum + group.links.length, 0))
 const linkFilterId = projectEditorDomId('linked-search')
@@ -152,6 +162,7 @@ const matchingLinks = computed(() => {
 })
 /** Clear the Linked records filter only when it hides this link. */
 function revealLink(id: string): void {
+  timelineChosen.value = false
   if (linkQuery.value && !matchingLinks.value.has(id) &&
     linkGroups.value.some(group => group.links.some(link => link.id === id))) linkQuery.value = ''
 }
@@ -509,7 +520,13 @@ watch(project, refreshIcons, { flush: 'post' })
             :action-busy="adding"
             :action-label="t('projects.link.linkRecord')"
             @action="linkToProject"
-          />
+          >
+            <template v-if="timelinePeople.length || timelineWorks.length" #actions>
+              <ViewSwitch v-model="timelineChosen" />
+            </template>
+          </PrksResearchSectionHead>
+          <PeopleTimeline v-if="showTimeline" :people="timelinePeople" :works="timelineWorks" />
+          <template v-else>
           <PrksNameFilter
             v-if="projectLinkCount >= 5 || linkQuery || linkFilterFocus.held.value"
             v-model="linkQuery"
@@ -542,6 +559,7 @@ watch(project, refreshIcons, { flush: 'post' })
             </div>
           </template>
           <p v-else class="meta-row">{{ t('projects.detail.noLinks') }}</p>
+          </template>
         </section>
         <OnMapsSection kind="project" :id="project.id" />
       </div>

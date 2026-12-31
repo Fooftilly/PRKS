@@ -146,6 +146,15 @@ Work Edit metadata has one `Save` button in its sticky footer, beside Close. It 
 
 On group detail, each subgroup opens directly. The member count moves focus to the membership controls in the same pane without changing modes.
 
+**Timeline of people and files** (`features/timeline/`). The members of a group and the linked records of a project have the choice **List** or **Timeline**. The timeline has one row for each person: a bar from birth to death, and a mark for each file at its year. A group shows all files of its members. A project shows all files of the linked people, and brings in the people of the linked files with only those files; files without a linked person have the last row. A role as Mentioned gives no mark.
+
+- A bar without a date of death fades out after the last file and never after this year: PRKS does not say that somebody is alive. A date with “c.”, “around” or a question mark has a soft end, and a file with such a year has a dotted mark. A person without a date of birth has only the marks.
+- A mark is filled for a file in the library and empty for an entry without a file. Marks at almost the same year stand below each other. Shape says the difference, not only colour.
+- The pointer on a mark shows a line down the year and a card with year, type, status, title and age. “About” stands before an age that comes from years only. A click opens the file. A finger opens the card first, and the card opens the file.
+- Minus and plus change how many years fit; the drawing then scrolls to the side, and the names stay. Order: by birth, by first file, by name.
+- The drawing is hidden from screen readers and has no tab stop. **Show as table** has the same facts.
+- **Not on the line** names each file and person whose date PRKS cannot read as a year.
+
 Person Groups are classification entities. Group detail presents description, hierarchy, and membership as primary content. Metadata editing and membership management are separate modes; add/remove membership belongs in Members, and Edit group stands in the page header. The page has no Details panel. The line under the name shows the parent group as a link, or “Top-level group”; the way to the list is the back link. A filtered Group tree is automatically expanded for hierarchy context and exposes no misleading collapse controls. Group-library live runtime belongs to its rendered root, never a `window` singleton.
 
 ---
