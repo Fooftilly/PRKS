@@ -77,14 +77,16 @@ let own: CSSStyleSheet | null = null
 export function readerSheet(): CSSStyleSheet {
   return own ??= sheet(`
 :host { display: block; position: absolute; inset: 0; overflow: hidden; color: var(--book-ink); background: var(--book-paper); }
-.scroller { position: relative; box-sizing: border-box; height: 100%; overflow: hidden auto; outline: none; }
-.scroller:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.book { box-sizing: content-box; max-width: calc(var(--book-width) * 1em); margin: 0 auto; padding: 32px 24px 48px;
+:host > .scroller { position: relative; box-sizing: border-box; height: 100%; overflow: hidden auto; outline: none; }
+:host > .scroller:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.scroller > .book { box-sizing: content-box; max-width: calc(var(--book-width) * 1em); margin: 0 auto; padding: 32px 24px 48px;
   font: var(--book-size)/1.6 var(--book-font); overflow-wrap: break-word; hyphens: auto; }
-:host([data-pages]) .scroller { width: var(--page-width); height: calc(100% - 48px); margin: 24px auto; overflow: hidden; }
-:host([data-pages]) .book { height: 100%; max-width: none; margin: 0; padding: 0; column-width: var(--page-width); column-gap: var(--page-gap); column-fill: auto; }
+:host([data-pages]) > .scroller { width: var(--page-width); height: calc(100% - 48px); margin: 24px auto; overflow: hidden; }
+:host([data-pages]) > .scroller > .book { height: 100%; max-width: none; margin: 0; padding: 0; column-width: var(--page-width); column-gap: var(--page-gap); column-fill: auto; }
 :host([data-pages]) slot { display: none; }
-.section { min-height: 1px; }
+body { display: block !important; float: none !important; width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important;
+  font-family: inherit !important; font-size: inherit !important; border: 0 !important; }
+.book > .section { min-height: 1px; }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; break-after: avoid; hyphens: none; }
 p { margin: 0 0 .8em; orphans: 2; widows: 2; }
 img { max-width: 100%; height: auto; object-fit: contain; break-inside: avoid; }

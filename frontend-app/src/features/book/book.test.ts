@@ -85,7 +85,7 @@ describe('openSection', () => {
   it('makes only allowed elements and attributes, and loads nothing foreign', async () => {
     const { section } = await sectionOf(HOSTILE)
     const all = [...section.shown.querySelectorAll('*')]
-    expect(all.map(({ localName }) => localName)).toEqual(['p', 'img', 'a', 'img'])
+    expect(all.map(({ localName }) => localName)).toEqual(['body', 'p', 'img', 'a', 'img'])
     expect(new Set(all.flatMap((one) => one.getAttributeNames()))).toEqual(new Set(['alt', 'class', 'src']))
     expect(all.flatMap((one) => one.getAttribute('src') ?? [])).toEqual(['blob:0'])
     expect(section.shown.outerHTML).not.toMatch(/foreign|hurt|secret/)
