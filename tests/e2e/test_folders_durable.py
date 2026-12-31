@@ -682,6 +682,23 @@ class DragFilesTests(unittest.TestCase):
         self.assertFolders({'one': 'linguistics', 'two': 'home', 'three': 'home', 'four': 'linguistics'})
         self.assertEqual(page.evaluate(routes), before)
 
+    def test_the_shelf_of_an_open_library_follows_a_status_of_the_other_pane(self):
+        page = self.page
+        books = page.locator(f'.prks-tile--main .prks-folder-tree__row[data-folder-id="{self.ids["home"]}"] .prks-folder-shelf')
+        page.evaluate("() => prksNavigate('#/folders')")
+        books.wait_for()
+        page.evaluate("id => { void prksNavigate('#/works/' + id, {target: 'tile'}); }", self.ids['one'])
+        save = "([id, status]) => prksSaveWorkFieldDurably(id, 'status', status)"
+        status = page.evaluate("id => fetch('/api/works/' + id).then(answer => answer.json()).then(work => work.status)", self.ids['one'])
+        # Reads the revision, which the device needs without a connection.
+        self.assertEqual(page.evaluate(save, [self.ids['one'], status]), {'code': 'unchanged'})
+        page.context.set_offline(True)
+        self.assertEqual(page.evaluate(save, [self.ids['one'], 'Completed']), {'code': 'saved'})
+        books.wait_for(state='detached')
+        page.context.set_offline(False)
+        books.wait_for(timeout=30000)
+        self.assertEqual(books.inner_text(), '1 completed, 2 not started')
+
     def test_the_tree_scrolls_near_its_edge(self):
         page = self.page
         tree = page.locator('.prks-tile--main [data-prks-folder-tree-host]')

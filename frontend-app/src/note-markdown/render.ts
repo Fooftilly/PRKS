@@ -1,4 +1,4 @@
-import { Marked, type Token, type TokenizerAndRendererExtension, type Tokens } from 'marked'
+import { Lexer, Marked, type Token, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 import { t } from '../i18n'
 import { hasRightToLeft } from '../i18n/bidi'
 import { mathPlaceholder, watchNoteMath } from './math'
@@ -24,6 +24,42 @@ const MARKED = /^==(?=[^\s=])([^\n]*?[^\s=])==(?!=)/
 const INLINE_MATH = /^\$(?![\s$])((?:\\.|[^\\$\n])*?(?:\\.|[^\\$\s]))\$(?!\d)/
 const INLINE_BLOCK_MATH = /^\$\$([^$]+)\$\$/
 const BLOCK_MATH = /^ {0,3}\$\$([^$]+)\$\$[ \t]*(?:\n|$)/
+
+/** The footnote that the text starts with, all its lines included. */
+function footnoteOf(src: string): { raw: string; label: string; body: string } | undefined {
+  const match = DEFINITION.exec(src)
+  if (!match) return undefined
+  const [head, label, first] = match as unknown as [string, string, string]
+  DEFINITION_LINE.lastIndex = head.length
+  let end = head.length
+  while (DEFINITION_LINE.test(src)) end = DEFINITION_LINE.lastIndex
+  return { raw: src.slice(0, src[end] === '\n' ? end + 1 : end), label, body: (first + src.slice(head.length, end)).replace(/\n[ \t]{2,4}/g, '\n') }
+}
+/** Where a footnote ends the paragraph. The rest of a long text is not searched again for each paragraph. */
+function footnoteStart(src: string): number {
+  const end = src.search(/\n[ \t]*\n/)
+  return (end < 0 ? src : src.slice(0, end)).search(/^\[\^[^\]\s]+\]:/m)
+}
+
+/** Blocks as a note has them, without their words: for a text that is too long to render at once. */
+export function noteBlocks(): { lexer: Lexer; definitions: (tokens: Token[]) => string[] } {
+  const engine = new Marked({ gfm: true, breaks: true, extensions: [{
+    name: 'noteDefinition', level: 'block', start: footnoteStart, renderer: () => '',
+    tokenizer(src) {
+      const note = footnoteOf(src)
+      return note && { type: 'noteDefinition', raw: note.raw }
+    },
+  }] })
+  return {
+    lexer: new Lexer(engine.defaults),
+    /** What other text can name: the address of a link, or a footnote. */
+    definitions(tokens) {
+      const found: string[] = []
+      engine.walkTokens(tokens, ({ type, raw }) => { if (type === 'def' || type === 'noteDefinition') found.push(raw.trimEnd()) })
+      return found
+    },
+  }
+}
 
 const lineBreaks = (text: string) => text.split('\n').length - 1
 
@@ -90,17 +126,12 @@ export function renderNoteMarkdown(markdown: string, tasks?: NoteTaskOptions): s
     {
       name: 'noteDefinition',
       level: 'block',
-      start: (src) => src.search(/^\[\^[^\]\s]+\]:/m),
+      start: footnoteStart,
       tokenizer(src) {
-        const match = DEFINITION.exec(src)
-        if (!match) return undefined
-        const [head, label, first] = match as unknown as [string, string, string]
-        DEFINITION_LINE.lastIndex = head.length
-        let end = head.length
-        while (DEFINITION_LINE.test(src)) end = DEFINITION_LINE.lastIndex
-        const body = first + src.slice(head.length, end)
-        const raw = src.slice(0, src[end] === '\n' ? end + 1 : end)
-        const tokens = this.lexer.blockTokens(body.replace(/\n[ \t]{2,4}/g, '\n'))
+        const note = footnoteOf(src)
+        if (!note) return undefined
+        const { raw, label, body } = note
+        const tokens = this.lexer.blockTokens(body)
         if (!notes.has(label)) notes.set(label, { label, tokens })
         return { type: 'noteDefinition', raw, tokens }
       },
