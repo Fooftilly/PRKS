@@ -24,7 +24,7 @@ All columns on `works`. "Canonical identity" means a reader uses it to decide
 | `source_kind` | TEXT | yes | no (API only) | yes — from the create request | **yes** — first term of every inference | `pdf` \| `video`; nullable for old rows |
 | `file_path` | TEXT | yes | no (API only) | yes — upload/import | **yes** for PDFs | `/api/assets/<AS-id>/content?v=<hash>` |
 | `source_url` | TEXT | **yes, for non-video Works only** | partly | yes for video | **context-dependent** — see §7 | labelled "Original URL (optional)" |
-| `provider` | TEXT | no | no | yes — host detection | **yes** for video | `youtube`, `vimeo`, `dailymotion` or `ted` |
+| `provider` | TEXT | no | no | yes — host detection | **yes** for video | `youtube`, `vimeo`, `dailymotion`, `ted` or `archive` |
 | `provider_id` | TEXT | no | no | yes — extracted from URL | **yes** for video, and it *outranks* the URL | never recomputed after creation |
 | `thumb_url` | TEXT | no | no | yes — oEmbed | no — presentation | remote image |
 | `source_mime` | TEXT | yes | no | optional hint | no | **0 rows populated** |
@@ -118,9 +118,20 @@ dailymotion.com/video/x8abc, dai.ly/x8abc                          ->  dailymoti
 ted.com/talks/name                                                 ->  ted, name
 ```
 
+An outside source with a player names a provider and an id in the same way, by
+the rules of its adapter (`docs/sources.md`):
+
+```
+archive.org/details/item, /details/item/page/n5, /download/item/…  ->  archive, item
+archive.org/details/item/side a.mp3                                ->  archive, item/side%20a.mp3
+```
+
 The second code of an unlisted Vimeo video is part of its id, because the
-player refuses the video without it. `tests/fixtures/video_sites.json` holds the
-cases that both sides must read alike.
+player refuses the video without it. An item of the Internet Archive can be a
+book or sound too: its Work is a video by source, with its own document type and
+publication fields. One recording of an item is named by the file that was
+uploaded, percent-encoded in the one spelling both sides write. `tests/fixtures/video_sites.json` and
+`tests/fixtures/sources.json` hold the cases that both sides must read alike.
 
 So **the raw URL is not the identity** — many URLs denote one video. The id is
 the identity; the URL is one spelling of it. Reconstruction is asymmetric:

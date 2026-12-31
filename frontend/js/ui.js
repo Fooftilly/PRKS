@@ -4793,7 +4793,7 @@ function prksBeginWorkMetaSession(ctx, work) {
     if (!ctx || !ctx.ui || !work) return;
     if (ctx.ui.workMetaDraftWorkId === String(work.id) && ctx.ui.workMetaDraft && ctx.ui.workMetaBaseline) return;
     const seed = prksWorkMetaDraftFromWork(work);
-    if (typeof prksInferWorkSourceKind === 'function' && prksInferWorkSourceKind(work) === 'video' &&
+    if (typeof prksWorkFormKind === 'function' && prksWorkFormKind(work) === 'video' &&
         typeof prksNormalizeDocType === 'function') {
         seed.doc_type = prksNormalizeDocType('online');
     }
@@ -4989,9 +4989,9 @@ function prksMountWorkMetaEditor(ownerCtx, work) {
     if (!ownerCtx || !work || !prksRightPanelOwnedBy(ownerCtx)) return;
     if (prksWorkDetailsMode(ownerCtx, work) !== 'metadata') return;
     prksBeginWorkMetaSession(ownerCtx, work);
-    const sourceKind = typeof prksInferWorkSourceKind === 'function' ? prksInferWorkSourceKind(work) : '';
+    const formKind = typeof prksWorkFormKind === 'function' ? prksWorkFormKind(work) : '';
     if (typeof prksVuePresentWorkMetadataEditor === 'function') {
-        prksVuePresentWorkMetadataEditor(ownerCtx, sourceKind);
+        prksVuePresentWorkMetadataEditor(ownerCtx, formKind);
     }
     prksBindWorkMetaDraftEditor(ownerCtx, work);
     const panel = document.getElementById('panel-content');

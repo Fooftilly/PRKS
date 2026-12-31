@@ -83,6 +83,7 @@ from backend.domain.page_labels import materialize as page_labels
 from backend.domain.processing import facts as processing_facts
 from backend.domain.search import rebuild as search_rebuild
 from backend.domain.search import text as search_text
+from backend.domain.sources.ledger import DatabaseLedger
 from backend.domain.annotations import marked_text
 from backend.jobs import queue
 from backend.jobs.diagnostics import WorkerStats
@@ -90,7 +91,7 @@ from backend.jobs.handlers import REGISTRY, HandlerRegistry
 from backend.jobs.prune import PRUNE_KIND  # importing it registers jobs.prune
 from backend.jobs.queue import DEFAULT_BACKOFF, DEFAULT_LEASE, Backoff, ClaimedJob
 from backend.jobs.runner import MAINTENANCE_DELAY, JobRun, Outcome, run_job
-from backend.runtime import security_events
+from backend.runtime import outbound, security_events
 from backend.storage.errors import StorageRootError
 from backend.storage.file_lock import SharedFileLock
 from backend.storage.root_binding import acquire_shared_root_lease
@@ -707,6 +708,7 @@ def main(
         return EXIT_REFUSED
     try:
         with db:
+            outbound.use_ledger(DatabaseLedger(db))
             worker = Worker(
                 db,
                 registry=worker_registry,

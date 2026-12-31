@@ -5,6 +5,8 @@ import PrksButton from '../../../components/PrksButton.vue'
 import PrksIcon from '../../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../../components/PrksInlineMessage.vue'
 import type { Identifier } from '../../../domain/identifiers'
+import { SOURCES } from '../../../domain/generated/sources'
+import type { SourceAddress } from '../../../domain/sources'
 import { t, type LiveText } from '../../../i18n'
 import I18nText from '../../../i18n/I18nText'
 import { readTypedSource } from '../../add-source/address'
@@ -17,6 +19,8 @@ const emit = defineEmits<{
   /** Several files: they go to Files for Processing. */
   files: [files: File[]]
   video: [url: string]
+  /** An item of an outside source. */
+  source: [url: string, item: SourceAddress]
   identifier: [identifier: Identifier]
   /** An entry without a file. */
   entry: [url: string]
@@ -62,6 +66,7 @@ function look(): void {
     field.value?.focus()
   } else if (source.kind === 'identifier') emit('identifier', source.identifier)
   else if (source.kind === 'video') emit('video', source.url)
+  else if (source.kind === 'source') emit('source', source.url, source.item)
   else link.value = source
 }
 
@@ -105,7 +110,7 @@ function onPaste(event: ClipboardEvent): void {
   forget()
   typed.value = text
   field.value?.focus()
-  if (readTypedSource(text)?.kind === 'video') look()
+  if (['video', 'source'].includes(readTypedSource(text)?.kind ?? '')) look()
 }
 
 function reset(): void {
@@ -173,6 +178,7 @@ defineExpose({ take, reset, stop, focus: () => zone.value?.focus(), zone })
 
     <ul class="new-file-choose__kinds" :aria-label="t('addSource.canAdd')">
       <li v-for="kind in KINDS" :key="kind.label"><PrksIcon :name="kind.icon" size="sm" /> {{ t(kind.label) }}</li>
+      <li v-for="source in SOURCES" :key="source.id"><PrksIcon name="landmark" size="sm" /> {{ source.name }}</li>
     </ul>
 
     <div class="new-file-choose__more">

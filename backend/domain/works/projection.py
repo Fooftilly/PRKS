@@ -131,6 +131,8 @@ SELECT
   a.provider_id,
   a.thumb_page,
   a.thumb_url,
+  a.origin_source, a.origin_ref, a.origin_url, a.origin_version, a.origin_rights,
+  to_char(a.captured_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS captured_at,
   a.canonical_annotation_set_revision,
   a.materialized_pdf_annotation_revision,
   mc.n AS manifestation_count,
@@ -229,6 +231,9 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         "materialized_pdf_annotation_revision": int(
             _asset_value(row, "materialized_pdf_annotation_revision", 0)
         ),
+        "saved_from": None if row["origin_source"] is None else {
+            "source": row["origin_source"], "id": row["origin_ref"], "url": row["origin_url"],
+            "version": row["origin_version"] or "", "rights": row["origin_rights"] or "", "date": row["captured_at"]},
         "hide_pdf_link_annotations": 1 if row["hide_pdf_link_annotations"] else 0,
         "citation_style": row["citation_style"],
         "language": row["language"] or "",
@@ -317,6 +322,7 @@ def work_detail(core: Mapping[str, Any]) -> dict[str, Any]:
     out.update(_pick(core, PROJECTION_EXTRAS))
     out.update({
         "my_summary": core["my_summary"],
+        "saved_from": core["saved_from"],
         "roles": [role_row(credit) for credit in _credits(core)],
         "arguments": [],
         "research_refs": {"concepts": [], "arguments": []},

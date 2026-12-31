@@ -167,6 +167,8 @@ def prepare_identity(args, config, environ=None, target=None):
     from backend.domain.identity.login_limiter import LimiterConfigError
     from backend.domain.identity.sessions import SessionConfigError
     from backend.domain.identity.web_start import WebAuthConfigError, settings_from_env
+    from backend.domain.sources.ledger import DatabaseLedger
+    from backend.runtime import outbound
 
     testing = config.mode == "testing" and bool(args.testing)
     if testing:
@@ -213,6 +215,7 @@ def prepare_identity(args, config, environ=None, target=None):
         except SystemExit:
             db.close()
             raise
+    outbound.use_ledger(DatabaseLedger(db))
     return db, settings
 
 

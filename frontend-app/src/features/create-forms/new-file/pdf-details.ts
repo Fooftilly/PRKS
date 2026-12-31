@@ -41,6 +41,11 @@ export function pdfDetails(found: (pdf: ProcessingItemPdf) => void, uploaded: (i
         })
         .catch(() => undefined)
     },
+    /** Create sent this PDF and waits for the next press: `drop` takes it back. */
+    keep(keys: PdfUploadKeys): void {
+      this.drop()
+      current = { keys, stop: new AbortController() }
+    },
     /** Create runs: the fields stay as they are now. The upload goes on. */
     hold(): void {
       held = true

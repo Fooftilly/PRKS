@@ -59,7 +59,7 @@ function showProblem(event: Event): void {
             <WorkPdfProblem v-if="problem" :key="problem.kind" :work-id="workId" :problem="problem" />
             <div data-prks-role="pdf-annotation-popup-host"></div>
           </div>
-          <WorkVideoPane v-else-if="kind === 'video'" :source="video" :place="place" />
+          <WorkVideoPane v-else-if="kind === 'video'" :work-id="workId" :doc-type="docType" :source="video" :place="place" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
             <WorkPdfEmpty :work-id="workId" :paper="paper" :web-page="webPage" />
           </div>

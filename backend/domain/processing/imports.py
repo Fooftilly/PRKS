@@ -19,11 +19,12 @@ import hashlib
 import json
 import os
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.processing import items
+from backend.domain.sources.registry import SavedFrom
 from backend.storage.objects import StorageBackend
 
 if TYPE_CHECKING:
@@ -36,7 +37,7 @@ FROM prks.processing_item_drafts WHERE library_id = %(library_id)s AND item_id =
 """
 _WORK_TITLE_SQL: LiteralString = "SELECT title FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 _ITEM_SQL: LiteralString = """
-SELECT original_filename, object_locator, sha256, byte_size FROM prks.processing_items
+SELECT original_filename, object_locator, sha256, byte_size, saved_from, created_at FROM prks.processing_items
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
 _ROLES_SQL: LiteralString = """
@@ -52,7 +53,7 @@ ORDER BY tag_id COLLATE "C"
 _MARK_IMPORTED_SQL: LiteralString = """
 UPDATE prks.processing_items
 SET status = 'imported', imported_at = now(), imported_work_id = %(work_id)s, object_locator = NULL,
-    pdf_facts = NULL, imported_choice = %(choice)s, revision = revision + 1, updated_at = now()
+    pdf_facts = NULL, saved_from = NULL, imported_choice = %(choice)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
 _IMPORTED_FROM_SQL: LiteralString = """
@@ -117,6 +118,7 @@ class Chosen:
     tag_ids: Sequence[str] = ()
     new_people: Sequence[NewPerson] = ()
     work_id: Optional[str] = None  # the Work that takes the file; None: a new Work
+    saved_from: Optional[SavedFrom] = None  # where the person says the PDF is from (``by_hand``)
 
     def digest(self) -> Optional[str]:
         """What an import records of a form's choice; None without a revision (a queue import)."""
@@ -124,7 +126,8 @@ class Chosen:
             return None
         chosen = [self.revision, self.folder_id, sorted(self.person_ids), sorted(self.tag_ids),
                   [[one.first_name, one.last_name, [[c.position, c.role_type, c.credit_name] for c in one.credits]]
-                   for one in self.new_people], self.work_id]
+                   for one in self.new_people], self.work_id,
+                  None if self.saved_from is None else asdict(self.saved_from)]
         return hashlib.sha256(json.dumps(chosen, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -157,9 +160,11 @@ def _file_of(row: dict[str, Any]) -> Any:
     """The item's stored object as a Work's managed file."""
     from backend.domain.works import commands
 
+    saved_from = row["saved_from"]
     return commands.ManagedFile(
         storage_locator=str(row["object_locator"]), sha256=str(row["sha256"]), byte_size=int(row["byte_size"]),
-        origin="processing_import", ingest_sha256=str(row["sha256"]))
+        origin="processing_import", ingest_sha256=str(row["sha256"]),
+        saved_from=None if saved_from is None else SavedFrom(**saved_from), saved_at=row["created_at"])
 
 
 def _give_to_work(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds, row: dict[str, Any],
@@ -245,6 +250,8 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     draft = scope.execute(_DRAFT_SQL, {"item_id": item_id}).fetchone()
     if row is None or draft is None:  # pragma: no cover - a ready item has both, under the lock
         raise RuntimeError("a ready item has no draft")
+    if row["saved_from"] is None and chosen.saved_from is not None:
+        row = {**row, "saved_from": asdict(chosen.saved_from)}
     if chosen.work_id is not None:
         return _give_to_work(scope, storage, item_id, ids, dict(row), chosen.work_id, chosen.digest())
     folder_id = chosen.folder_id
