@@ -4,8 +4,8 @@
  * Markdown becomes HTML by the rules of the notes, sanitizer included, and
  * `openSection` then makes each allowed element of it again, as for a book.
  */
-import { Lexer, type Token } from 'marked'
-import { renderNoteMarkdown } from '../../note-markdown/render'
+import type { Token } from 'marked'
+import { noteBlocks, renderNoteMarkdown } from '../../note-markdown/render'
 import type { Book, ContentsEntry } from '../book/package'
 import { BookProblem } from '../book/zip'
 import { decodeText } from './decode'
@@ -14,8 +14,6 @@ import { decodeText } from './decode'
 const PART = 300_000
 const HEADING = /^ {0,3}#{1,6}[ \t]/
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
-/** What other parts of the file name: the address of a link, or a footnote. */
-const DEFINITION = /^ {0,3}\[[^\]\n]+\]:[ \t]*\S.*$/
 
 interface Part {
   readonly text: string
@@ -60,7 +58,7 @@ const wordsOf = (tokens: readonly Token[]): string => tokens.map((token) => {
 }).join('')
 
 /** The parts of a Markdown text and its headings. A part never starts inside of a block of code. */
-export function markdownParts(text: string, size = PART): { parts: string[]; headings: Heading[] } {
+export function markdownParts(text: string, size = PART): { parts: string[]; headings: Heading[]; definitions: string[][] } {
   const parts: string[] = []
   let lines: string[] = []
   let long = 0
@@ -80,12 +78,16 @@ export function markdownParts(text: string, size = PART): { parts: string[]; hea
   }
   cut()
   // The parser of the notes, so that these are the headings that the part shows.
+  const definitions: string[][] = []
   const headings = parts.flatMap((own, part) => {
-    const lexer = new Lexer({ gfm: true, breaks: true })
-    return lexer.blockTokens(own).flatMap((token) => (token.type === 'heading'
+    const blocks = noteBlocks()
+    const { lexer } = blocks
+    const tokens = lexer.blockTokens(own)
+    definitions.push(blocks.definitions(tokens))
+    return tokens.flatMap((token) => (token.type === 'heading'
       ? [{ level: Number(token.depth), label: wordsOf(lexer.inlineTokens(String(token.text))).trim(), part }] : []))
   })
-  return { parts: parts.length ? parts : [''], headings }
+  return { parts: parts.length ? parts : [''], headings, definitions }
 }
 
 /** Gives the headings on the page their names. One that the file wrote as HTML is not among the contents. */
@@ -117,7 +119,7 @@ function idOf(address: string): string {
 function markdownBook(text: string) {
   // Other programs put facts about a note above it. Markdown would read them as a heading.
   const whole = text.replace(/^---\n([^]*?)\n(?:---|\.\.\.)[ \t]*(?=\n|$)/, (_all, facts: string) => `~~~yaml\n${facts}\n~~~`)
-  const { parts, headings } = markdownParts(whole)
+  const { parts, headings, definitions } = markdownParts(whole)
   const taken = new Map<string, number>()
   const idFor = (name: string) => {
     let id = name
@@ -127,12 +129,11 @@ function markdownBook(text: string) {
   }
   const contents: (ContentsEntry & { part: number })[] = headings.map(({ level, label, part }) => (
     { label, level, part, section: part, id: idFor(slug(label)) }))
-  const definitions = parts.length > 1 ? whole.split('\n').filter((line) => DEFINITION.test(line)) : []
   return {
     parts, contents,
     read(number: number): Document {
       const own = parts[number]!
-      const others = definitions.filter((line) => !own.includes(line))
+      const others = definitions.flatMap((defined, part) => (part === number ? [] : defined))
       const read = new DOMParser().parseFromString(renderNoteMarkdown([own, ...others].join('\n\n')), 'text/html')
       const mine = contents.filter(({ part }) => part === number)
       nameHeadings([...read.querySelectorAll('body > :is(h1, h2, h3, h4, h5, h6)')], mine)
