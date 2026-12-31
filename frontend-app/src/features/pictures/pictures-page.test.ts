@@ -719,7 +719,7 @@ describe('places on a map', () => {
   it('says that two places are the same one, the equal name first', async () => {
     const other = { region_id: ID('B'), name: 'place a', comment: '', work_id: 'W-B', title: 'The Bay', page: 2 }
     const far = { ...other, region_id: ID('C'), name: 'Harbour', title: 'Old map' }
-    answer = ({ method, path }) => (path === '/api/map-places' ? json({ places: [far, { ...far, region_id: ID('A') }, other] })
+    answer = ({ method, path }) => (path === '/api/map-places' ? json({ places: [far, { ...far, region_id: ID('A') }, other], total: 3 })
       : method === 'PUT' ? json({ pages: [page('A', { regions: [point('A', 0.2, 0.2, { same: [other] })] })] }) : null)
     const picker = picks('place a')
     vi.stubGlobal('prksOpenResearchPicker', picker)
@@ -806,22 +806,42 @@ describe('places on a map', () => {
   })
 
   it('shows on the page of a record which maps have it', async () => {
-    answer = ({ path }) => (path === '/api/map-places' ? json({ places: [{ region_id: ID('B'), name: 'Customs Tower', comment: 'Lists', work_id: 'W-B', title: 'The Bay', page: 2 }] }) : null)
+    answer = ({ path }) => (path === '/api/map-places' ? json({ places: [{ region_id: ID('B'), name: 'Customs Tower', comment: 'Lists', work_id: 'W-B', title: 'The Bay', page: 2 }], total: 1 }) : null)
     let tellState = (_: string) => {}
     vi.stubGlobal('prksOfflineRuntimeSubscribe', (run: typeof tellState) => { tellState = run; return () => {} })
     const section = mount(OnMapsSection, { props: { kind: 'person', id: 'P-1' } })
     await vi.waitFor(() => { expect(section.find('a').exists()).toBe(true) })
-    expect(asked[0]!.query).toBe('kind=person&id=P-1')
+    expect(asked[0]!.query).toBe('kind=person&id=P-1&limit=100')
     expect([section.get('a').text(), section.get('a').attributes('data-prks-place')]).toEqual(['Customs TowerThe Bay, page 2Lists', `page=2&region=${ID('B')}`])
     tellState('offline')
     await flushPromises()
     expect(section.find('a').exists()).toBe(false)
   })
 
+  it('shows more places of a record when the user asks, and none of another record', async () => {
+    answer = ({ path, query }) => {
+      if (path !== '/api/map-places') return null
+      const { id, limit } = Object.fromEntries(new URLSearchParams(query)) as { id: string; limit: string }
+      return json({ total: 130, places: Array.from({ length: Math.min(Number(limit), 130) }, (_, at) => ({
+        region_id: `RG-${at}`, name: `${id} ${at}`, comment: '', work_id: 'W-B', title: 'The Bay', page: 1,
+      })) })
+    }
+    const section = mount(OnMapsSection, { props: { kind: 'person', id: 'P-1' } })
+    await vi.waitFor(() => { expect(section.findAll('a')).toHaveLength(100) })
+    expect(section.text()).toContain('130')
+    await section.get('button').trigger('click')
+    expect(section.findAll('a')).toHaveLength(100)
+    await vi.waitFor(() => { expect(section.findAll('a')).toHaveLength(130) })
+    expect(section.find('button').exists()).toBe(false)
+    await section.setProps({ id: 'P-2' })
+    expect(section.findAll('a')).toHaveLength(0)
+    await vi.waitFor(() => { expect(section.findAll('a')).toHaveLength(100) })
+  })
+
   it('names the new page of a place after its map was arranged', async () => {
     let number = 1
     answer = ({ path, method }) => {
-      if (path === '/api/map-places') return json({ places: [{ region_id: ID('A'), name: 'Tower', comment: '', work_id: 'W-B', title: 'The Bay', page: number }] })
+      if (path === '/api/map-places') return json({ places: [{ region_id: ID('A'), name: 'Tower', comment: '', work_id: 'W-B', title: 'The Bay', page: number }], total: 1 })
       if (method !== 'PUT') return null
       number = 2
       return json({ pages: [page('B'), page('A')] })

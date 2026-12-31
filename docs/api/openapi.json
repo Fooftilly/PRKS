@@ -8254,7 +8254,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "``work``, ``person``, ``concept`` or ``project``. Without it: every place by name, at most 2000."
+            "description": "``work``, ``person``, ``concept`` or ``project``. Without it: every place by name."
           },
           {
             "name": "id",
@@ -8264,6 +8264,15 @@
               "type": "string"
             },
             "description": "The record, with ``kind``."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The most places to answer; 2000 without it, and never more."
           }
         ],
         "responses": {
@@ -8278,7 +8287,7 @@
             }
           },
           "400": {
-            "description": "An unknown kind, or no id.",
+            "description": "An unknown kind, no id, or a limit that is not possible.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30283,10 +30292,16 @@
             },
             "title": "Places",
             "type": "array"
+          },
+          "total": {
+            "description": "How many there are. More than ``places`` has when ``limit`` cut them.",
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
-          "places"
+          "places",
+          "total"
         ],
         "type": "object"
       },
