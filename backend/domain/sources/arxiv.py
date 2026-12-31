@@ -174,9 +174,9 @@ SOURCE = Source(
     written=(
         AddressRule(rf"(?:[aA][rR][xX][iI][vV]: ?)?({_NEW}(?:{_VERSION})?)", "{1}"),
         AddressRule(rf"(?:[aA][rR][xX][iI][vV]: ?)?({_CLASS})(?:\.[A-Za-z-]+)?/({_OLD}(?:{_VERSION})?)", "{1}/{2}"),
-        # The DOI that arXiv gives to a preprint. Crossref does not know it.
-        AddressRule(rf"(?:(?:https?://)?(?:dx\.)?doi\.org/|[dD][oO][iI]: ?)?10\.48550/[aA][rR][xX][iI][vV]\.({_NEW})", "{1}"),
-        AddressRule(rf"(?:(?:https?://)?(?:dx\.)?doi\.org/|[dD][oO][iI]: ?)?10\.48550/[aA][rR][xX][iI][vV]\.({_CLASS})/({_OLD})", "{1}/{2}"),
+        # The bare DOI that arXiv gives to a preprint; its other spellings are read before. Crossref does not know it.
+        AddressRule(rf"10\.48550/[aA][rR][xX][iI][vV]\.({_NEW})", "{1}"),
+        AddressRule(rf"10\.48550/[aA][rR][xX][iI][vV]\.({_CLASS})/({_OLD})", "{1}/{2}"),
     ),
     pattern=rf"(?:{_NEW}|{_CLASS}/{_OLD})(?:{_VERSION})?", version=_VERSION,
     page="https://arxiv.org/abs/{id}", limit=LIMIT, services=(API, LICENCES, DOWNLOAD), describe=describe, open_pdf=open_pdf,

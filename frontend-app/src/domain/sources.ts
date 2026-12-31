@@ -5,6 +5,7 @@
  * side also without a connection. `tests/fixtures/sources.json` checks both.
  */
 import { SOURCES } from './generated/sources'
+import { readIdentifier } from './identifiers'
 
 export interface SourceRules {
   readonly id: string
@@ -55,9 +56,11 @@ function named(source: SourceRules, rule: { path: string; id: string }, text: st
 
 /** The item that somebody names without an address, or null. */
 export function readWrittenSource(text: string): SourceAddress | null {
+  const identifier = readIdentifier(text)
+  const written = identifier?.kind === 'doi' ? identifier.value : text.trim()
   for (const source of SOURCES) {
     for (const rule of source.written) {
-      const found = named(source, rule, text.trim())
+      const found = named(source, rule, written)
       if (found) return found
     }
   }

@@ -141,7 +141,7 @@ class Source:
     has_parts: bool = False
     #: The name inside a sentence, such as ``the Internet Archive``; "" for ``name``.
     name_in_text: str = ""
-    #: The forms that people write without an address, such as ``arXiv:2301.00001``. ``path`` matches the whole text.
+    #: The forms that people write without an address, such as ``arXiv:2301.00001``. ``path`` matches the whole text, or the bare DOI in it.
     written: tuple[AddressRule, ...] = ()
     #: What ends an identifier that names one version of the item, as a pattern; "" when there are no versions.
     version: str = ""
