@@ -1,5 +1,6 @@
 import { formatters, t } from '../../i18n'
 import { workCardYearPlain } from '../../components/work-card'
+import { plainInline, plainLine } from '../passages/quote'
 
 export const TEMPLATE_FIELDS = ['title', 'author', 'year', 'date'] as const
 export type TemplateField = (typeof TEMPLATE_FIELDS)[number]
@@ -19,17 +20,17 @@ export interface PdfChapter {
   readonly pageName: string
 }
 
-/** Text from a file or a record, as plain text in Markdown: it makes no link, image, Concept or HTML. */
-export function plainMarkdown(text: string): string {
-  return text.replace(/\s+/g, ' ').trim().replace(/[\\`[\]<>]/g, '\\$&')
-}
+const oneLine = (text: string) => text.replace(/\s+/g, ' ')
+
+/** The name of a chapter in its heading. Signs at the end would close the heading. */
+const headingText = (text: string) => plainInline(oneLine(text)).replace(/(^| )(?=#+$)/, '$1\\')
 
 const section = (heading: string) => `## ${heading}\n\n\n\n`
 const sections = (...headings: string[]) => headings.map(section).join('').trimEnd() + '\n\n'
 
 function chapterText({ title, page, pageName }: PdfChapter): string {
   const label = pageName.replace(/[[\]|]/g, ' ').trim()
-  return section(plainMarkdown(title) + (page === null ? '' : ` [[pdf:page=${page}|${label}]]`))
+  return section(headingText(title) + (page === null ? '' : ` [[pdf:page=${page}|${label}]]`))
 }
 
 const FIRST_FOR: Readonly<Record<string, string>> = {
@@ -80,7 +81,7 @@ export function templateFields(record: Record<string, unknown>, title: string): 
 const FIELD = new RegExp(`\\{\\{\\s*(${TEMPLATE_FIELDS.join('|')})\\s*\\}\\}`, 'gi')
 
 export function fillTemplate(body: string, fields: Record<TemplateField, string>): string {
-  return body.replace(FIELD, (_all, name: string) => plainMarkdown(fields[name.toLowerCase() as TemplateField]))
+  return body.replace(FIELD, (_all, name: string) => plainLine(oneLine(fields[name.toLowerCase() as TemplateField])))
 }
 
 export interface TemplatePlace { readonly line: number; readonly ch: number }

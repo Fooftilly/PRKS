@@ -80,14 +80,19 @@ export function citeLabel(work: CitedWork, place: CitedPages): string {
   return [[who, year].filter(Boolean).join(' '), pagesOf(place)].filter(Boolean).join(', ')
 }
 
-/** The text as it is, where the note would read a mark or an address of its own. */
-function plain(line: string): string {
+/** Text for the middle of a line, where the note would read a mark or an address of its own. */
+export function plainInline(line: string): string {
   return line
     .trim()
     .replace(/[\\`*_[\]<$~]/g, '\\$&')
     .replace(/&(?=#?\w+;)/g, '\\&')
     .replace(/={2,}/g, (signs) => '\\='.repeat(signs.length))
     .replace(/:(?=\/\/)|(?<=\bwww)\.|(?<=\S)@(?=\S)/gi, '\\$&')
+}
+
+/** Text for a line of its own. */
+export function plainLine(line: string): string {
+  return plainInline(line)
     .replace(/^([#+\-=>|])/, '\\$1')
     .replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2')
 }
@@ -99,7 +104,7 @@ function plain(line: string): string {
 export function quoteMarkup(quote: string, target: string, label: string): string {
   const paragraphs = quote
     .split(/\r?\n[^\S\n]*\r?\n/)
-    .map((paragraph) => paragraph.split(/\r?\n/).map(plain).filter(Boolean).join('  \n'))
+    .map((paragraph) => paragraph.split(/\r?\n/).map(plainLine).filter(Boolean).join('  \n'))
     .filter(Boolean)
   const link = `([[${target}|${label.replace(/[[\]|]/g, ' ').replace(/\s+/g, ' ').trim()}]])`
   return [...paragraphs, link].join('\n\n').split('\n').map((line) => line ? `> ${line}` : '>').join('\n')

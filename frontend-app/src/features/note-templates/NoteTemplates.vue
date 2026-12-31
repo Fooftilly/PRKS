@@ -26,19 +26,26 @@ const choices = computed<NoteTemplateChoice[]>(() => [
   ...own.value.map(({ id, name, body }) => ({ id, name, body, icon: 'layout-template', description: '' })),
 ])
 
+let chapterTurn = 0
 async function readChapters(): Promise<void> {
   if (props.freeNote) return
-  chapters.value = await props.source.chapters().catch(() => [])
+  const turn = ++chapterTurn
+  const read = await props.source.chapters().catch(() => [])
+  if (turn === chapterTurn) chapters.value = read
 }
 
+/** The PDF, and the names of its pages, can come after the note. */
+const CHAPTER_EVENTS = ['prks:work-pdf-shown', 'prks:work-pdf-page-labels']
 const place = ref<HTMLElement | null>(null)
 let workspace: HTMLElement | null | undefined
 onMounted(() => {
   workspace = place.value?.closest<HTMLElement>('.work-workspace')
-  workspace?.addEventListener('prks:work-pdf-shown', readChapters)
+  for (const name of CHAPTER_EVENTS) workspace?.addEventListener(name, readChapters)
   void readChapters()
 })
-onBeforeUnmount(() => workspace?.removeEventListener('prks:work-pdf-shown', readChapters))
+onBeforeUnmount(() => {
+  for (const name of CHAPTER_EVENTS) workspace?.removeEventListener(name, readChapters)
+})
 
 /** The list stands inside the editor, under the first line, while the note has no text. */
 const start = document.createElement('div')

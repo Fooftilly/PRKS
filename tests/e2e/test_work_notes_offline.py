@@ -705,6 +705,30 @@ class NoteTemplateTests(_WorkNotesPage, unittest.TestCase):
         page.locator('.prks-notes-template').click()
         page.locator(self.MENU).wait_for()
 
+    def test_chapters_take_page_names_that_come_after_the_pdf(self):
+        server, page, _context = self.start(seed_fn=seed_page_labels_library)
+        held = []
+        page.route('**/api/works/*/page-labels', lambda route: held.append(route))
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
+        _wait_pdf_viewer(page)
+        page.locator('.CodeMirror').wait_for()
+        self.set_notes(page, '')
+        chapters = page.locator(self.START).locator('button', has_text='Chapter by chapter')
+        chapters.wait_for()
+        names = """async () => (await prksWorkPdfChapters(prksGetFocusedTabContext())).map((one) => one.pageName)"""
+        before = page.evaluate(names)
+        page.unroute('**/api/works/*/page-labels')
+        for route in held:
+            route.continue_()
+        page.wait_for_function(
+            "() => !!prksGetFocusedTabContext().getResource('pdf').pageLabels")
+        after = page.evaluate(names)
+        self.assertNotEqual(before, after)
+        chapters.click()
+        text = self.editor_text(page)
+        for name in after:
+            self.assertIn(f'|{name}]]', text)
+
     def test_an_empty_note_starts_with_the_chapters_of_its_pdf(self):
         server, page, _context = self.start(seed_fn=seed_page_labels_library)
         page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])

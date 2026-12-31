@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { builtInTemplates, fillTemplate, plainMarkdown, templateFields, templateInsert, writingPlace } from './templates'
+import { renderNoteMarkdown } from '../../note-markdown/render'
+import { builtInTemplates, fillTemplate, templateFields, templateInsert, writingPlace } from './templates'
 
 const CHAPTERS = [
   { title: 'Introduction', page: 12, pageName: 'p. 1' },
@@ -21,7 +22,7 @@ it('does not offer chapters for a PDF without an outline', () => {
 it('links each chapter to its page, and lets no outline title make a link, a Concept or HTML', () => {
   const { body } = builtInTemplates(CHAPTERS, 'book')[0]!
   expect(body).toContain('## Introduction [[pdf:page=12|p. 1]]\n')
-  expect(body).toContain('## Part \\[\\[concept:Two\\]\\] \\<img src=x\\>\n')
+  expect(body).toContain('## Part \\[\\[concept:Two\\]\\] \\<img src=x>\n')
 })
 
 it('fills the fields as plain text on one line', () => {
@@ -30,7 +31,27 @@ it('fills the fields as plain text on one line', () => {
   expect(fillTemplate('{{title}} / {{ Author }} / {{year}} / {{other}}', fields))
     .toBe('On \\`Tides\\` ## and \\[\\[Moons\\]\\] / A. Writer / 1904 / {{other}}')
   expect(fields.date).toMatch(/\d{4}/)
-  expect(plainMarkdown('a\\b')).toBe('a\\\\b')
+})
+
+it.each([
+  'See https://example.org/a_b, www.example.org and ana@example.org',
+  '==Marked== *and* **bold** _text_ ~~gone~~ `code` $x$ [[Work]] <b>b</b> &amp;',
+  '# 1',
+  '- One',
+  '1. Introduction',
+  'In C #',
+])('shows "%s" as it is, from a field and as a chapter', (text) => {
+  window.prksSanitizeMarkdownPreviewHtml = (html: string) => html
+  const shown = (markdown: string) =>
+    new DOMParser().parseFromString(renderNoteMarkdown(markdown), 'text/html').body.firstElementChild!
+  const field = shown(fillTemplate('{{title}}', { title: text, author: '', year: '', date: '' }))
+  const chapter = shown(builtInTemplates([{ title: text, page: null, pageName: '' }], 'book')[0]!.body)
+  delete window.prksSanitizeMarkdownPreviewHtml
+  for (const [element, tag] of [[field, 'P'], [chapter, 'H2']] as const) {
+    expect(element.tagName).toBe(tag)
+    expect(element.textContent).toBe(text)
+    expect(element.children).toHaveLength(0)
+  }
 })
 
 it('starts writing under the first heading, or in the first empty list item', () => {

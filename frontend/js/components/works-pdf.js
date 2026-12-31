@@ -2537,6 +2537,7 @@ function prksWatchPdfPageLabels(ctx, work, runtime) {
         runtime.pageLabels = Array.isArray(labels) ? labels : null;
         prksShowPdfPageLabels(runtime);
         prksSyncAnnotationDrawer(ctx);
+        ctx.query('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-pdf-page-labels'));
     });
 }
 

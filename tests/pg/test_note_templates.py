@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import uuid
 from typing import Any
+from unittest import mock
 
+from backend.domain.identity.request_context import RequestContext
 from backend.domain.notes import templates
+from backend.domain.request_outcomes import RequestKey
+from tests.pg.scope_fixtures import ScopeTestCase
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
 _PATH = "/api/note-templates"
@@ -76,3 +80,21 @@ class NoteTemplateTests(ServerApiTestCase):
         self.assertEqual(self.listed(), [theirs])
         self.cookies = owner
         self.assertEqual(self.listed(), [mine])
+
+
+class NoteTemplateLibraryTests(ScopeTestCase):
+    def test_a_user_of_two_libraries_adds_to_the_open_one_only(self) -> None:
+        user = self.member("Both", "owner")
+        self.join(user, self.lib_b, "owner")
+        first, second = self.ctx(user, self.lib_a), self.ctx(user, self.lib_b)
+
+        def add(ctx: RequestContext, name: str) -> dict[str, Any]:
+            return templates.create(self.db, ctx, name, "x", RequestKey(str(uuid.uuid4()), _PATH, "0" * 64))
+
+        with mock.patch.object(templates, "TEMPLATES_MAX", 1):
+            mine = add(first, "First")
+            other = add(second, "Second")
+            with self.assertRaises(templates.TemplateRefused):
+                add(first, "Third")
+        self.assertEqual(templates.listing(self.db, first), [mine])
+        self.assertEqual(templates.listing(self.db, second), [other])
