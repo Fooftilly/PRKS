@@ -1,8 +1,8 @@
 import { useQuery, type QueryClient } from '@tanstack/vue-query'
 import { computed, readonly, ref } from 'vue'
 import {
-  createNoteTemplate, deleteNoteTemplate, isNoteTemplateList, listNoteTemplates, NOTE_TEMPLATES_PATH,
-  updateNoteTemplate, type NoteTemplate, type NoteTemplateInput,
+  closeNoteTemplateCreate, createNoteTemplate, deleteNoteTemplate, isNoteTemplateList, listNoteTemplates,
+  NOTE_TEMPLATES_PATH, updateNoteTemplate, type NoteTemplate, type NoteTemplateInput,
 } from '../../api/note-templates'
 import { PrksApiError } from '../../api/http'
 import { newRequestId } from '../../api/request-id'
@@ -61,17 +61,37 @@ async function write<T>(
   }
 }
 
-/** Saves new templates. The same text sent again after a lost answer makes one template. */
+/**
+ * Saves new templates. A create without an answer is settled before another text is sent: when it did
+ * make a template, that template takes the new text. `startOver` begins a form for a further template,
+ * and what an earlier form made then stays as it is.
+ */
 export function noteTemplateCreator(client: QueryClient = prksQueryClient()) {
-  let sent = { input: '', key: '' }
-  return async (input: NoteTemplateInput): Promise<NoteTemplate> => {
-    const same = JSON.stringify([input.name, input.body])
-    if (sent.input !== same) sent = { input: same, key: newRequestId() }
-    const made = await write(() => createNoteTemplate(input, sent.key),
-      (list, one) => [...list.filter(({ id }) => id !== one.id), one], client)
-    sent = { input: '', key: '' }
-    return made
+  let open: { input: string, key: string, earlierForm: boolean } | null = null
+
+  async function send(input: NoteTemplateInput, same: string): Promise<NoteTemplate> {
+    if (open && open.input !== same) {
+      const made = await closeNoteTemplateCreate(open.key)
+      if (made && !open.earlierForm) return updateNoteTemplate(made.id, input, made.revision)
+      open = null
+    }
+    open ??= { input: same, key: newRequestId(), earlierForm: false }
+    return createNoteTemplate(input, open.key)
   }
+
+  async function create(input: NoteTemplateInput): Promise<NoteTemplate> {
+    try {
+      const made = await write(() => send(input, JSON.stringify([input.name, input.body])),
+        (list, one) => [...list.filter(({ id }) => id !== one.id), one], client)
+      open = null
+      return made
+    } catch (error) {
+      // The template was changed or deleted elsewhere: the next save makes one of its own.
+      if (error instanceof PrksApiError && (error.status === 404 || error.code === 'revision_conflict')) open = null
+      throw error
+    }
+  }
+  return { create, startOver: () => { if (open) open = { ...open, earlierForm: true } } }
 }
 
 export const changeNoteTemplate = (

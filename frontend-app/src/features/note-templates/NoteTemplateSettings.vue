@@ -17,7 +17,7 @@ import { TEMPLATE_FIELDS } from './templates'
 // Settings mounts hidden with the page.
 const { templates, loading, failed, retry } = useNoteTemplates(
   () => settingsOpenCount.value > 0 && settingsActiveCategory.value === 'reading')
-const create = noteTemplateCreator()
+const { create, startOver } = noteTemplateCreator()
 
 /** `held` is the version that the form started from; null for a new template. */
 const form = reactive({ open: false, held: null as NoteTemplate | null, name: '', body: '' })
@@ -28,6 +28,7 @@ const fields = TEMPLATE_FIELDS.map((field) => `{{${field}}}`).join(' ')
 async function edit(held: NoteTemplate | null): Promise<void> {
   Object.assign(form, { open: true, held, name: held?.name ?? '', body: held?.body ?? '' })
   error.value = NO_TEXT
+  startOver()
   await nextTick()
   document.getElementById('prks-note-template-name')?.focus()
 }

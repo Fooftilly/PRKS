@@ -99,7 +99,7 @@ const name = ref('')
 const busy = ref(false)
 const error = shallowRef<LiveText>(NO_TEXT)
 const saved = ref('')
-const create = noteTemplateCreator()
+const { create, startOver } = noteTemplateCreator()
 
 async function toggled(event: ToggleEvent): Promise<void> {
   if (!(await placeNotesPopover(event, menu.value, '.prks-notes-template'))) return
@@ -112,6 +112,7 @@ async function toggled(event: ToggleEvent): Promise<void> {
 
 async function startNaming(): Promise<void> {
   naming.value = true
+  startOver()
   saved.value = ''
   await nextTick()
   document.getElementById(nameId)?.focus()

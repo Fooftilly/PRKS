@@ -1,6 +1,7 @@
 import type { NoteTemplate } from './generated/openapi'
 import { PrksApiError, prksApiRequest } from './http'
 import { PRKS_REQUEST_KEY_HEADER } from './request-id'
+import { closeRequestKey } from './request-outcomes'
 
 export type { NoteTemplate }
 export type NoteTemplateInput = Pick<NoteTemplate, 'name' | 'body'>
@@ -32,6 +33,12 @@ export async function createNoteTemplate({ name, body }: NoteTemplateInput, requ
   return checked(await prksApiRequest(NOTE_TEMPLATES_PATH, {
     method: 'POST', body: JSON.stringify({ name, body }), headers: { [PRKS_REQUEST_KEY_HEADER]: requestKey },
   }), isTemplate)
+}
+
+/** The template that an unanswered create made, or null when that create can no longer run. */
+export async function closeNoteTemplateCreate(requestKey: string): Promise<NoteTemplate | null> {
+  const closed = await closeRequestKey(requestKey)
+  return closed.outcome === 'committed' ? checked(closed.response, isTemplate) : null
 }
 
 export async function updateNoteTemplate(

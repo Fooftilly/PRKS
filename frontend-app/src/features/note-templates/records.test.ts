@@ -40,14 +40,48 @@ it('offers the copy of this device while PRKS does not answer', async () => {
   expect(isNoteTemplateList([{ ...HELD, body: null }])).toBe(false)
 })
 
-it('sends a new template again with its key after a lost answer, and changed text with a new one', async () => {
-  const create = noteTemplateCreator(client)
-  request.mockRejectedValueOnce(new TypeError('network'))
+const lost = () => Promise.reject(new TypeError('network'))
+const closed = (outcome: object) => async (url: string) =>
+  answer(200, { request_key: decodeURIComponent(url.split('/').at(-2)!), ...outcome })
+const sentTo = () => request.mock.calls.map(([url, { method }]) => `${method} ${String(url).replace(/[^/]+(?=\/close)/, 'key')}`)
+const NEW = { name: 'Diaries', body: 'Day:' }
+
+it('sends a new template again with its key after a lost answer', async () => {
+  const { create } = noteTemplateCreator(client)
+  request.mockImplementationOnce(lost)
   await expect(create(HELD)).rejects.toThrow()
   await create(HELD)
-  await create({ ...HELD, name: 'Diaries' })
+  await create(HELD)
   expect(keyOf(0)).toBeTruthy()
   expect(keyOf(1)).toBe(keyOf(0))
+  expect(keyOf(2)).not.toBe(keyOf(0))
+})
+
+it('puts changed text into the template that a create without an answer made', async () => {
+  const { create } = noteTemplateCreator(client)
+  request.mockImplementationOnce(lost).mockImplementationOnce(lost)
+    .mockImplementationOnce(closed({ outcome: 'committed', response: HELD }))
+  await expect(create(HELD)).rejects.toThrow()
+  await expect(create(NEW)).rejects.toThrow()
+  await create(NEW)
+  expect(sentTo()).toEqual([
+    'POST /api/note-templates', 'POST /api/request-outcomes/key/close', 'POST /api/request-outcomes/key/close',
+    'PATCH /api/note-templates/NT-1',
+  ])
+  expect(request.mock.calls[2]![0]).toContain(keyOf(0))
+  expect(JSON.parse(request.mock.calls[3]![1].body)).toEqual({ base_revision: 3, ...NEW })
+})
+
+it.each([
+  ['the first create never ran', false, { outcome: 'closed' }],
+  ['the first create belongs to an earlier form', true, { outcome: 'committed', response: HELD }],
+])('makes a template with a key of its own when %s', async (_case, again, outcome) => {
+  const { create, startOver } = noteTemplateCreator(client)
+  request.mockImplementationOnce(lost).mockImplementationOnce(closed(outcome))
+  await expect(create(HELD)).rejects.toThrow()
+  if (again) startOver()
+  await create(NEW)
+  expect(sentTo()).toEqual(['POST /api/note-templates', 'POST /api/request-outcomes/key/close', 'POST /api/note-templates'])
   expect(keyOf(2)).not.toBe(keyOf(0))
 })
 
@@ -80,7 +114,7 @@ it('shows a stored change also when the list cannot be read again', async () => 
   await settle()
   expect(templates.value.map(({ body }) => body)).toEqual(['New'])
   request.mockResolvedValueOnce(answer(200, { ...HELD, id: 'NT-2' }))
-  await noteTemplateCreator(client)(HELD)
+  await noteTemplateCreator(client).create(HELD)
   await removeNoteTemplate(HELD.id, client)
   await settle()
   expect(templates.value.map(({ id }) => id)).toEqual(['NT-2'])
