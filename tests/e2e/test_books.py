@@ -139,6 +139,36 @@ class BookTests(_Reader):
         expect(self.text.get_by_text("Mountain, paragraph 12.")).to_be_in_viewport()
         self.assertEqual(self.foreign, [])
 
+    def test_the_end_of_a_section_is_its_last_screen_and_the_styles_know_the_body(self):
+        from playwright.sync_api import expect
+
+        page = self.open()
+        last = epub_files.page("The Mountain", f'{epub_files.SECOND}<p class="alternate">Another edition.</p><p>The very end.</p>\n\n  ')
+        self.add(epub_files.book(files={
+            "OEBPS/text/two.xhtml": last.replace("<body>", '<body class="edition book">'),
+            "OEBPS/style/book.css": "body { margin: 9em; font-size: 40px } .edition .alternate { display: none } body.edition > p { font-style: italic }",
+        }), "The Marmalade Letters")
+        end = self.text.get_by_text("The very end.")
+        self.text.get_by_role("document").focus()
+        page.keyboard.press("End")
+        expect(end).to_be_in_viewport()
+        expect(end).to_have_css("font-style", "italic")
+        expect(self.text.get_by_text("Another edition.")).to_be_hidden()
+        body = self.text.locator("body")
+        self.assertEqual(body.evaluate("one => [getComputedStyle(one).margin, getComputedStyle(one).padding, one.offsetWidth === one.parentElement.offsetWidth]"),
+                         ["0px", "0px", True])
+        self.assertEqual(body.evaluate("one => getComputedStyle(one).fontSize === getComputedStyle(one.parentElement).fontSize"), True)
+
+        page.locator("[data-book-look]").click()
+        page.get_by_role("radio", name="Pages").check()
+        page.keyboard.press("Escape")
+        expect(end).to_be_in_viewport()
+        self.text.get_by_role("document").focus()
+        page.keyboard.press("Home")
+        expect(self.text.get_by_role("heading", name="The Harbour")).to_be_in_viewport()
+        page.keyboard.press("End")
+        expect(end).to_be_in_viewport()
+
     def test_words_are_marked_commented_and_cited(self):
         from playwright.sync_api import expect
 

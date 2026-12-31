@@ -8,6 +8,9 @@ from typing import Any, Optional
 from unittest import mock
 from urllib.parse import quote
 
+from backend.domain.annotations import operations as annotations
+from backend.domain.identity.authorization import Capability
+from backend.domain.identity.library_scope import library_command
 from backend.domain.maintenance import bring_back
 from backend.domain.processing import commands as processing
 from backend.domain.works import more_files, work_commands
@@ -142,6 +145,24 @@ class MoreFilesTests(ServerApiTestCase):
         self.ok(self.main_file(better["asset_id"], self.main))
         self.assertEqual(self.ok(self.remove(self.main))["files"], [])
         self.assertEqual(self.sql("SELECT 1 FROM prks.annotations"), [])
+
+    def test_a_highlight_that_waited_goes_to_the_file_on_which_it_was_made(self) -> None:
+        better = self.added(pdf_bytes("The better scan"), "better.pdf", "application/pdf")["asset_id"]
+        self.ok(self.main_file(better, self.main))
+        mark = {"id": "mark-1", "type": 9, "contents": "", "pageIndex": 0, "color": "#ffcd45"}
+
+        def write(run: Any) -> tuple[int, dict[str, Any]]:
+            with self.acting() as ctx:
+                return library_command(self.db, ctx, Capability.EDIT_LIBRARY, run)
+
+        old = {"annotation_id": "mark-1", "asset_id": self.main}
+        status, made = write(lambda scope: annotations.apply_create(scope, self.work, {**old, "annotation": mark}))
+        self.assertEqual((status, made["main_file"]), (200, False))
+        self.assertEqual((self.shown()["annotations"], self.files()[0]["highlights"]), ("[]", 1))
+        self.assertEqual(write(lambda scope: annotations.apply_set(scope, self.work, {**old, "annotation": {**mark, "contents": "x"}}, 0))[0], 200)
+        self.assertEqual(write(lambda scope: annotations.apply_delete(scope, self.work, old, 1))[0], 200)
+        self.ok(self.remove(self.main))
+        self.assertEqual(write(lambda scope: annotations.apply_create(scope, self.work, {**old, "annotation": mark}))[1]["code"], "ENTITY_NOT_FOUND")
 
     def test_only_one_file_changes_places_with_one_file(self) -> None:
         table = self.added()
