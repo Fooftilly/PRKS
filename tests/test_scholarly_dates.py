@@ -34,12 +34,12 @@ def _digits(year: int) -> str:
     return f"{'-' if year < 0 else ''}{abs(year):04}"
 
 
-YEARS = st.integers(-9000, 9000)
+YEARS = st.integers(-9999, 9999)
 SIGNS = st.sampled_from(["", "~", "?", "%"])
 POINTS = st.one_of(
     YEARS.map(_digits), st.builds("{}-{:02}".format, YEARS.map(_digits), st.integers(1, 12)),
     st.builds("{}-{:02}-{:02}".format, YEARS.map(_digits), st.integers(1, 12), st.integers(1, 28)),
-    st.integers(1, 899).map("{:03}X".format), st.builds("{}{:02}XX".format, st.sampled_from(["", "-"]), st.integers(0, 89)),
+    st.integers(1, 999).map("{:03}X".format), st.builds("{}{:02}XX".format, st.sampled_from(["", "-"]), st.integers(0, 99)),
 )
 SIGNED = st.builds("{}{}".format, POINTS, SIGNS)
 VALUES = st.one_of(
@@ -86,7 +86,7 @@ class RuleTests(unittest.TestCase):
         if date and date.first is not None and date.last is not None:
             self.assertLessEqual(date.first, date.last)
 
-    @given(YEARS, st.integers(1, 12), st.integers(1, 28), CALENDARS, st.sampled_from(["", "~"]))
+    @given(st.integers(-9899, 9899), st.integers(1, 12), st.integers(1, 28), CALENDARS, st.sampled_from(["", "~"]))
     def test_a_wider_date_holds_the_narrower(self, year: int, month: int, day: int, calendar: Calendar, sign: str) -> None:
         digits = _digits(year)
         wider = [f"{digits}-{month:02}-{day:02}", f"{digits}-{month:02}", digits]

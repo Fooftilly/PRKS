@@ -1942,10 +1942,7 @@
   },
   {
    "text": "before -9999",
-   "edtf": "[..-9999]",
-   "words": "before 9999 BC",
-   "first": null,
-   "last": "-9999-12-31"
+   "edtf": null
   },
   {
    "text": "circa",
@@ -2056,6 +2053,46 @@
   {
    "text": "early 5",
    "edtf": null
+  },
+  {
+   "text": "9999 BC",
+   "edtf": "-9998",
+   "words": "9999 BC",
+   "first": "-9998-01-01",
+   "last": "-9998-12-31"
+  },
+  {
+   "text": "10000 BC",
+   "edtf": null
+  },
+  {
+   "text": "after 9999 BC",
+   "edtf": "[-9997..]",
+   "words": "after 9999 BC",
+   "first": "-9997-01-01",
+   "last": null
+  },
+  {
+   "text": "before 9999 BC",
+   "edtf": null
+  },
+  {
+   "text": "-9999-01-01",
+   "edtf": null
+  },
+  {
+   "text": "-9998-01-01",
+   "edtf": "-9998-01-01",
+   "words": "1 January 9999 BC",
+   "first": "-9998-01-01",
+   "last": "-9998-01-01"
+  },
+  {
+   "text": "[..-9998]",
+   "edtf": "[..-9998]",
+   "words": "before 9998 BC",
+   "first": null,
+   "last": "-9998-12-31"
   },
   {
    "text": "",

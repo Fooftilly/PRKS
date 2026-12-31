@@ -18,7 +18,8 @@ Calendar = Literal["gregorian", "julian"]
 Precision = Literal["day", "month", "year", "decade", "century"]
 
 MAX_CHARS = 100
-LAST_YEAR = 9999
+#: 9999 BC to 9999, so that each year in words has four digits at most.
+FIRST_YEAR, LAST_YEAR = -9998, 9999
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December")
@@ -122,7 +123,7 @@ def _year_digits(year: int) -> str:
 # --- One written date --------------------------------------------------------
 
 def _point(precision: Precision, year: int, month: int = 1, day: int = 1, *, calendar: Calendar) -> Optional[Point]:
-    if abs(year) > LAST_YEAR or not 1 <= month <= 12 or not 1 <= day <= _month_days(year, month, calendar):
+    if not FIRST_YEAR <= year <= LAST_YEAR or not 1 <= month <= 12 or not 1 <= day <= _month_days(year, month, calendar):
         return None
     return Point(precision, year, month, day)
 
@@ -178,7 +179,7 @@ def _next_to(point: Point, step: Literal[-1, 1], calendar: Calendar) -> Optional
         found = _shifted(point, step, calendar)
     else:
         found = replace(point, precision="year", year=first.year - 1 if step == -1 else last.year + 1)
-    return found if abs(found.year) <= LAST_YEAR else None
+    return found if FIRST_YEAR <= found.year <= LAST_YEAR else None
 
 
 # --- The value ---------------------------------------------------------------

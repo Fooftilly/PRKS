@@ -85,6 +85,7 @@ more than four digits, and no list of dates.
 - **Day before month.** `05/04/1844` is 5 April. `05/13/1844` is not understood.
 - **Old style.** The value keeps the written day. The days are those of the
   common calendar. Without the mark PRKS assumes nothing, also before 1582.
+- **Limits.** The years are 9999 BC to 9999.
 - **Length.** A text of more than 100 characters is not understood.
 
 ## Store a date

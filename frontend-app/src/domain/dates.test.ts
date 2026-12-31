@@ -7,7 +7,7 @@ import {
 
 const digits = (year: number) => `${year < 0 ? '-' : ''}${String(Math.abs(year)).padStart(4, '0')}`
 const two = (value: number) => String(value).padStart(2, '0')
-const year = fc.integer({ min: -9000, max: 9000 })
+const year = fc.integer({ min: -9999, max: 9999 })
 const month = fc.integer({ min: 1, max: 12 })
 const day = fc.integer({ min: 1, max: 28 })
 const calendar = fc.constantFrom<Calendar[]>('gregorian', 'julian')
@@ -15,8 +15,8 @@ const plain = fc.oneof(
   year.map(digits),
   fc.tuple(year, month).map(([y, m]) => `${digits(y)}-${two(m)}`),
   fc.tuple(year, month, day).map(([y, m, d]) => `${digits(y)}-${two(m)}-${two(d)}`),
-  fc.integer({ min: 1, max: 899 }).map(decade => `${String(decade).padStart(3, '0')}X`),
-  fc.tuple(fc.constantFrom('', '-'), fc.integer({ min: 0, max: 89 })).map(([sign, century]) => `${sign}${two(century)}XX`),
+  fc.integer({ min: 1, max: 999 }).map(decade => `${String(decade).padStart(3, '0')}X`),
+  fc.tuple(fc.constantFrom('', '-'), fc.integer({ min: 0, max: 99 })).map(([sign, century]) => `${sign}${two(century)}XX`),
 )
 const signed = fc.tuple(plain, fc.constantFrom('', '~', '?', '%')).map(([value, sign]) => value + sign)
 const value = fc.oneof(

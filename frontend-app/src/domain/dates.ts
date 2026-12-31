@@ -42,6 +42,8 @@ interface Parts {
 }
 
 const MAX_CHARS = 100
+/** 9999 BC to 9999, so that each year in words has four digits at most. */
+const FIRST_YEAR = -9998
 const LAST_YEAR = 9999
 
 const MONTHS = [
@@ -110,7 +112,7 @@ export function isoDay(day: number): string {
 // --- One written date --------------------------------------------------------
 
 function point(precision: Precision, calendar: Calendar, year: number, month = 1, day = 1): Point | null {
-  if (Math.abs(year) > LAST_YEAR || month < 1 || month > 12 || day < 1 || day > monthDays(year, month, calendar)) return null
+  if (year < FIRST_YEAR || year > LAST_YEAR || month < 1 || month > 12 || day < 1 || day > monthDays(year, month, calendar)) return null
   return { precision, year, month, day, approximate: false, uncertain: false }
 }
 
@@ -159,7 +161,7 @@ function nextTo(at: Point, step: -1 | 1, calendar: Calendar): Point | null {
   } else {
     found = { ...at, precision: 'year', year: step === -1 ? first.year - 1 : last.year + 1 }
   }
-  return Math.abs(found.year) <= LAST_YEAR ? found : null
+  return found.year >= FIRST_YEAR && found.year <= LAST_YEAR ? found : null
 }
 
 // --- The value ---------------------------------------------------------------
