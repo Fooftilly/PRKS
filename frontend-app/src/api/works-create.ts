@@ -8,6 +8,7 @@
  * submit coordinator.
  */
 import { stopLarge } from '../features/add-source/large-uploads'
+import { pageLeaveGuard } from '../lifecycle/page-leave-guard'
 import { ArchivePdf } from './archive-item'
 import { PrksApiError, isAbortError, noteFinalPrksTransportFailure } from './http'
 import {
@@ -250,6 +251,8 @@ async function fill(item: ProcessingItem, keys: PdfUploadKeys, wanted: Wanted): 
   return written.revision
 }
 
+let creating = 0
+
 /**
  * The new Work's id. Every step repeats safely under the same upload key: a
  * submit pressed again after an unconfirmed answer finds the item it
@@ -260,6 +263,9 @@ export async function createWorkFromPdf(
   pages: readonly FurtherPage[] = [], sending: (number: number) => void = () => {},
 ): Promise<string> {
   let uploaded = false
+  // Only this page knows the draft and the further files, also after the form was closed.
+  creating += 1
+  pageLeaveGuard().hold('create-work', () => creating > 0)
   try {
     sending(1)
     let item = await upload(file, keys)
@@ -288,5 +294,8 @@ export async function createWorkFromPdf(
     noteFinalPrksTransportFailure(error)
     if (uploaded && error instanceof PrksApiError) keptUploads.add(error)
     throw error
+  } finally {
+    creating -= 1
+    if (!creating) pageLeaveGuard().release('create-work')
   }
 }

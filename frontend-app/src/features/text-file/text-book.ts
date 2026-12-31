@@ -110,11 +110,15 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
   cut()
   // The parser of the notes, so that these are the headings that the part shows.
   const definitions: string[][] = []
-  const headings = parts.flatMap((own, part) => {
-    const blocks = noteBlocks()
-    const { lexer } = blocks
+  const read = parts.map((own) => {
+    const { lexer, definitions: definitionsOf } = noteBlocks()
     const tokens = lexer.blockTokens(own)
-    definitions.push(blocks.definitions(tokens))
+    definitions.push(definitionsOf(tokens))
+    return { lexer, tokens }
+  })
+  const links: typeof read[number]['lexer']['tokens']['links'] = Object.assign({}, ...read.map(({ lexer }) => lexer.tokens.links).reverse())
+  const headings = read.flatMap(({ lexer, tokens }, part) => {
+    lexer.tokens.links = { ...links, ...lexer.tokens.links }
     return tokens.flatMap((token) => (token.type === 'heading'
       ? [{ level: Number(token.depth), label: wordsOf(lexer.inlineTokens(String(token.text))).trim(), part }] : []))
   })

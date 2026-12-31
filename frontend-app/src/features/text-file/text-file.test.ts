@@ -139,6 +139,12 @@ describe('Markdown', () => {
     expect(code.at(-1)).toMatch(/\n```\nafter$/)
   })
 
+  it('names a heading by its words when the address of its link is in another part', async () => {
+    const long = await openText(blob(`# [Port][p]\n\n[b]: https://example.org/b\n\n${'word '.repeat(70_000)}\n\n# [Bay][b]\n\n[to](#port)\n\n[p]: https://example.org/p\n`), 'md')
+    expect(long.contents.map(({ label, id }) => [label, id])).toEqual([['Port', 'port'], ['Bay', 'bay']])
+    expect([(await openSection(long, 0)).places.get('port'), (await openSection(long, 1)).places.get('bay')]).toEqual([0, 0])
+  })
+
   it('shows links and footnotes whose definition in another part has several lines', async () => {
     const defined = '[p]:\n  https://example.org\n\n[^1]: The keeper\n  wrote it.\n\n  Twice.\n\n```\n[q]: https://example.org/code\n```\n'
     const long = await openText(blob(`[port][p] and[^1] and [none][q]\n\n${'word '.repeat(70_000)}\n\n# B\n\n${defined}`), 'md')
