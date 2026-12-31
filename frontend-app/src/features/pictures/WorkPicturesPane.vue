@@ -82,6 +82,7 @@ let closed = false
 
 function open(id: string): void {
   if (closed || id === current.value) return
+  wanted = null
   current.value = id
   matrix.value = null
   stood = at.value
@@ -196,8 +197,8 @@ const transcription = ref<InstanceType<typeof PageTranscription> | null>(null)
 const written = computed(() => pages.some((one) => one.regions.length > 0 || one.transcription_revision > 0))
 const panel = ref(written.value)
 const panelId = newDomId()
-/** The part that the picture shows as soon as it stands in the pane. */
-let wanted: Box | null = null
+/** The part that a picture shows as soon as it stands in the pane. */
+let wanted: { readonly on: string; readonly box: Box } | null = null
 /** Where the library found the words. */
 const foundBox = shallowRef<{ id: string; shape: RegionShape } | null>(null)
 
@@ -243,14 +244,14 @@ function placed(next: Matrix): void {
   if (opening.value) return
   matrix.value = next
   if (!wanted) return
-  const box = wanted
+  const { on, box } = wanted
   wanted = null
   // The viewer is still at work on the picture that it opened.
-  requestAnimationFrame(() => view.value?.show(box))
+  requestAnimationFrame(() => { if (current.value === on) view.value?.show(box) })
 }
 function showBox(box: Box): void {
   if (matrix.value) view.value?.show(box)
-  else wanted = box
+  else wanted = { on: current.value, box }
 }
 function showHit({ asset_id: id, box }: LibraryHit): void {
   open(id)
