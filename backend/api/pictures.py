@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, BinaryIO, Optional
 
 from backend.api.common import objects
+from backend.api.pdfs import file_answer
 from backend.api.thumbnails import image_answer
 from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, Param, body, error, ok
 from backend.api_contract.pictures import (
@@ -46,8 +47,14 @@ def _shown(req: Request, answer: "Callable[[BinaryIO], Optional[Response]]") -> 
     tiles = picture_cache.open_tiles(objects(req), StorageKey(NAMESPACE_ASSET_OBJECTS, name), req.app.thumbs_dir)
     if tiles is None:
         return json_response(req, 503, {"error": "PRKS cannot show this picture now."})
-    with tiles:
-        return answer(tiles) or missing
+    try:
+        found = answer(tiles) or missing
+    except BaseException:
+        tiles.close()
+        raise
+    if found.cleanup is None:
+        tiles.close()
+    return found
 
 
 def size(req: Request) -> Response:
@@ -83,8 +90,8 @@ def small(req: Request) -> Response:
 
 def copy(req: Request) -> Response:
     def answer(tiles: BinaryIO) -> Optional[Response]:
-        found = picture_tiles.copy_without_place(tiles)
-        return None if found is None else image_answer(found, JPEG, "picture")
+        length = picture_tiles.seek_copy(tiles)
+        return file_answer(tiles, length, JPEG, "picture.jpeg") if length else None
 
     return _shown(req, answer)
 
