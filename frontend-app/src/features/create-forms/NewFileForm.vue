@@ -42,6 +42,7 @@ import { loadList, runtime } from './new-file/runtime'
 import { createWorkFromPdf, pdfUploadKeys } from '../../api/works-create'
 import { keptRecording } from '../../api/archive-item'
 import { addLibraryPages } from '../../api/pictures'
+import { managedPdfChanged } from '../work/managed-pdf-changed'
 import { newUploadKey, type ProcessingItemPdf } from '../../api/processing-items'
 import type { PdfOrigin, PdfUploadKeys } from '../../api/works-create'
 import type { LookupField, LookupResult } from '../../api/metadata-lookup'
@@ -520,6 +521,8 @@ async function onSave(): Promise<void> {
         try {
           if (!(await window.prksWaitForWorkOnServer?.(workId) ?? true)) return false
           await addLibraryPages(workId, manifest)
+          // The new Work was shown before it had pages.
+          managedPdfChanged(workId)
           return true
         } catch {
           triedManifests.set(workId, manifest)

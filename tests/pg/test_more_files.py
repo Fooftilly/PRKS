@@ -5,11 +5,12 @@ from __future__ import annotations
 import io
 import uuid
 from typing import Any, Optional
+from unittest import mock
 from urllib.parse import quote
 
 from backend.domain.maintenance import bring_back
 from backend.domain.processing import commands as processing
-from backend.domain.works import work_commands
+from backend.domain.works import more_files, work_commands
 from tests.pg.http_fixtures import Response
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from tests.pg.test_pictures import BLUE, picture
@@ -86,6 +87,14 @@ class MoreFilesTests(ServerApiTestCase):
         self.assertEqual(self.add(work="W-" + "0" * 32).status, 409)
         self.assertEqual(self.add(b"no picture at all", "a.png", "image/png").status, 415)
         self.assertEqual(len(self.files()), 1)
+
+    def test_a_source_holds_a_bounded_number_of_further_files(self) -> None:
+        self.added()
+        with mock.patch.object(more_files, "FILES_MAX", 2):
+            self.added(name="second.csv")
+            refused = self.add(name="third.csv")
+            self.assertEqual((refused.status, refused.body["code"]), (409, "TOO_MANY_FILES"))
+        self.assertEqual([one["name"] for one in self.files()], ["table-of-ships.csv", "second.csv"])
 
     def test_a_large_file_goes_up_in_parts(self) -> None:
         data = b"x" * 1000
