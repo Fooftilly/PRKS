@@ -5236,7 +5236,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
         ? `<p class="meta-row"><strong>${escapeHtml(prksI18n.t('work.panel.year'))}</strong> ${escapeHtml(work.year)}</p>`
         : '';
     const publishedRow = parts && parts.showPublishedDate && work.published_date
-        ? `<p class="meta-row"><strong>${escapeHtml(prksI18n.t('work.panel.published'))}</strong> ${escapeHtml(typeof prksFormatPublishedForDisplay === 'function' ? prksFormatPublishedForDisplay(work.published_date) : work.published_date)}</p>`
+        ? `<p class="meta-row"><strong>${escapeHtml(prksI18n.t(work.doc_type === 'archival' ? 'work.panel.date' : 'work.panel.published'))}</strong> ${escapeHtml(typeof prksFormatPublishedForDisplay === 'function' ? prksFormatPublishedForDisplay(work.published_date) : work.published_date)}</p>`
         : '';
     const originalUrl = parts && parts.originalUrlPdf
         ? prksExternalUrlRowHtml(prksI18n.t('work.panel.sourceUrl'), parts.originalUrlPdf)
@@ -5350,7 +5350,7 @@ function renderWorkMetaTab(work, ownerCtx) {
      * same answer. */
     if (typeof prksEffectiveWorkSync === 'function') work = prksEffectiveWorkSync(work);
 
-    const showPublishedDate = !(work.year && String(work.year).trim());
+    const showPublishedDate = work.doc_type === 'archival' || !(work.year && String(work.year).trim());
     const inferredKindView = typeof prksInferWorkSourceKind === 'function' ? prksInferWorkSourceKind(work) : '';
     const originalUrlPdf = inferredKindView === 'pdf' ? String(work.source_url || '').trim() : '';
     const statusRaw = String(work.status || '').trim();
