@@ -81,7 +81,7 @@ export function bangOf(kind: BangKind): Bang {
 }
 
 /** The files that `!pdf` searches. */
-const FILE_PLACES = ['pdf', 'book']
+const FILE_PLACES = ['pdf', 'book', 'text']
 
 /** What the search looked for in one place of a file: the clauses for that place, else the text. */
 export function textToFindIn(written: string, place: string): string {

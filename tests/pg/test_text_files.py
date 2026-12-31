@@ -42,8 +42,9 @@ class TextFileSourceTests(ServerApiTestCase):
         search_text.attach(registry, LocalFilesystemStorage.for_config(require(self.storage)))
         while (job := queue.claim(self.db, "test-worker", lease=LEASE)) is not None:
             run_job(self.db, job, registry=registry, lease=LEASE)
-        (found,) = self.ok(self.get("/api/search?q=%C4%8Duvar&any=1"))
-        self.assertEqual((found["title"], [one["field"] for one in found["matches"]]), ("Razgovor", ["text"]))
+        for query in ("%C4%8Duvar&any=1", "!pdf%20%C4%8Duvar"):
+            (found,) = self.ok(self.get(f"/api/search?q={query}"))
+            self.assertEqual((found["title"], [one["field"] for one in found["matches"]]), ("Razgovor", ["text"]))
 
     def test_words_are_highlighted_and_kept_as_a_passage(self) -> None:
         asset = self.shown()["primary_asset_id"]
