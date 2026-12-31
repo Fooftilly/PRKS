@@ -294,8 +294,9 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     archiveBox: text(effective?.archive_box).trim(),
     archiveFolder: text(effective?.archive_folder).trim(),
   }
+  const docType = docTypeOf(input, text(effective?.doc_type))
   const showOriginalUrl = sourceKind === 'pdf' && !!sourceUrl
-  const showPublishedDate = !year
+  const showPublishedDate = !year || docType.value === 'archival'
   const publishedDisplay = text(input.publishedDisplay).trim()
   const hasBibliographicText = !!(
     year ||
@@ -320,7 +321,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
   const display: WorkPanelDisplay = Object.freeze({
     title: text(effective?.title),
     status,
-    docType: docTypeOf(input, text(effective?.doc_type)),
+    docType,
     year,
     publishedDisplay,
     showPublishedDate,

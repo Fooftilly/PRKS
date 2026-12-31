@@ -27,8 +27,8 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [assetId: string] }>()
 
 interface Text { readonly text: string; readonly revision: number }
-/** `sent` is another text that the server has or may have: of a save that runs or got no answer, or of somebody else. `clash` means that another text came first, and the user has to choose. */
-interface Draft { text: string; was: string; revision: number; sent?: string; clash?: boolean }
+/** `sent` holds the other texts that the server has or may have: of each save that runs or got no answer, or of somebody else. `clash` means that another text came first, and the user has to choose. */
+interface Draft { text: string; was: string; revision: number; sent: readonly string[]; clash?: boolean }
 
 const root = ref<HTMLElement | null>(null)
 const headingId = newDomId()
@@ -43,7 +43,7 @@ const draft = computed(() => drafts.get(id.value))
 const missing = (page: PicturePage) => page.transcription_revision > (texts.get(page.asset_id)?.revision ?? 0)
 const typed = (one: Draft) => one.text.replace(/\r\n?/g, '\n').trim()
 /** The server does not have this text, or may have another one. */
-const changed = (one: Draft) => typed(one) !== one.was || (one.sent !== undefined && typed(one) !== one.sent)
+const changed = (one: Draft) => [one.was, ...one.sent].some((text) => text !== typed(one))
 const text = computed(() => texts.get(id.value)?.text ?? '')
 
 /** Texts that were not saved, of pages that are gone now. */
@@ -68,7 +68,7 @@ const query = ref('')
 const wanted = shallowRef(props.found ?? null)
 const end = new AbortController()
 let reading: Promise<void> | null = null
-const revisions = () => props.pages.map((page) => page.transcription_revision).join()
+const revisions = () => props.pages.map((page) => `${page.asset_id} ${page.transcription_revision}`).join()
 
 function read(): Promise<void> {
   reading ??= readMissing().finally(() => { reading = null })
@@ -130,7 +130,7 @@ async function write(): Promise<void> {
   query.value = ''
   // Typing over a text that this page did not show would replace it.
   if (!draft.value && missing(props.page)) await read()
-  if (!draft.value && !missing(props.page)) drafts.set(id.value, { text: text.value, was: text.value, revision: texts.get(id.value)?.revision ?? 0 })
+  if (!draft.value && !missing(props.page)) drafts.set(id.value, { text: text.value, was: text.value, revision: texts.get(id.value)?.revision ?? 0, sent: [] })
   void focus('textarea')
 }
 
@@ -139,14 +139,15 @@ async function save(): Promise<void> {
   if (!one || busy.value) return
   busy.value = true
   problem.value = null
-  const sent = one.sent = typed(one)
+  const [sent, before] = [typed(one), one.sent]
+  one.sent = [...before, sent]
   try {
     const pages = await saveTranscription(assetId, sent, one.revision)
     const revision = pages.find((page) => page.asset_id === assetId)?.transcription_revision ?? 0
     // Another revision, or a newer text here: somebody has replaced it already.
     if (revision <= one.revision + 1 && revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: sent, revision })
     one.clash = false
-    one.sent = undefined
+    one.sent = []
     // What was typed during the request stays in the field.
     if (typed(one) === sent) drafts.delete(assetId)
     else Object.assign(one, { was: sent, revision })
@@ -157,8 +158,8 @@ async function save(): Promise<void> {
     if (error instanceof TranscriptionChanged) {
       if (error.revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: error.text, revision: error.revision })
       one.clash = true
-      one.sent = error.text
-    } else if (error instanceof PagesChanged || (error instanceof PrksApiError && error.status >= 400 && error.status < 500)) one.sent = undefined
+      one.sent = [error.text]
+    } else if (error instanceof PagesChanged || (error instanceof PrksApiError && error.status >= 400 && error.status < 500)) one.sent = before
     if (error instanceof PagesChanged) putPages(props.workId, error.now)
     else if (assetId === id.value) problem.value = requestFailureText(error, () => t('pictures.text.notSaved'))
   } finally {
