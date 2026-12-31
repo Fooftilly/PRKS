@@ -157,6 +157,14 @@ def _scope_prefix(asset_id: str) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
+class Document:
+    """What a viewer shows. Two files of one Work can hold the same bytes, so the hash alone does not name it."""
+
+    asset_id: str
+    source_sha256: str
+
+
+@dataclass(frozen=True)
 class Target:
     """The Asset a Work's annotations live on, its two set revisions and its document.
 
@@ -171,6 +179,10 @@ class Target:
     missing: tuple[str, ...] = ()  # annotations of the materialized set the bytes lack
     content_sha256: Optional[str] = None
     source_sha256: Optional[str] = None
+
+    @property
+    def document(self) -> Optional[Document]:
+        return Document(self.asset_id, self.source_sha256) if self.asset_id and self.source_sha256 else None
 
     def params(self, **more: Any) -> dict[str, Any]:
         return {"work_id": self.work_id, "asset_id": self.asset_id, **more}

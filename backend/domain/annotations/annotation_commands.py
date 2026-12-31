@@ -96,9 +96,9 @@ def materialization(db: Database, ctx: RequestContext, work_id: str) -> Optional
     return library_query(db, ctx, lambda scope: store.materialization(scope, work_id))
 
 
-def adopt(db: Database, ctx: RequestContext, work_id: str, viewer_items: Any, source_sha256: str) -> dict[str, Any]:
+def adopt(db: Database, ctx: RequestContext, work_id: str, viewer_items: Any, document: store.Document) -> dict[str, Any]:
     """Adopt the user markup only the PDF bytes hold (``operations.adopt``)."""
-    return _command(db, ctx, lambda scope: operations.adopt(scope, work_id, viewer_items, source_sha256))
+    return _command(db, ctx, lambda scope: operations.adopt(scope, work_id, viewer_items, document))
 
 
 def replace_all(db: Database, ctx: RequestContext, work_id: str, items: List[dict], *,
@@ -115,16 +115,15 @@ def save(db: Database, ctx: RequestContext, work_id: str, raw_json: Any, *,
 
 
 def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
-                    write: Writer, claimed_revision: Any, source_sha256: str) -> dict[str, Any]:
-    """Store the viewer's render of the document ``source_sha256`` as the Work's bytes at ``claimed_revision``.
+                    write: Writer, claimed_revision: Any, document: store.Document) -> dict[str, Any]:
+    """Store the viewer's render of ``document`` as the Work's bytes at ``claimed_revision``.
 
     Records the annotations of that set whose name the bytes do not hold.
 
     One command rechecks the claim under the Work and Asset locks and adopts
     the bytes (:func:`backend.domain.annotations.materialize.commit`).
     """
-    checked = library_query(db, ctx, lambda scope: materialize.check_claim(scope, work_id, claimed_revision,
-                                                                              source_sha256),
+    checked = library_query(db, ctx, lambda scope: materialize.check_claim(scope, work_id, claimed_revision, document),
                             capability=Capability.EDIT_LIBRARY)
     if isinstance(checked, str):
         _raise_refused(checked)
@@ -132,7 +131,7 @@ def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, 
     labels = _labels(storage, written)
     names = _annotation_names(storage, written)
     done = _command(db, ctx, lambda scope: materialize.commit(scope, storage, work_id, written, claimed_revision,
-                                                              source_sha256, names))
+                                                              document, names))
     if isinstance(done, str):
         _raise_refused(done)
     _mention(db, ctx, work_id, labels)
