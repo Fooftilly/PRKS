@@ -93,7 +93,7 @@ export function sectionText(source: Document): Pick<Section, 'text' | 'places' |
         parts.push((node as Text).data)
         at += (node as Text).data.length
       }
-      else if (node instanceof Element && !HIDDEN.has(tagOf(node)) && node.namespaceURI !== SVG) {
+      else if (node instanceof Element && !HIDDEN.has(tagOf(node)) && node.namespaceURI !== SVG && !NOT_COUNTED.has(node)) {
         if (node.id && !places.has(node.id)) places.set(node.id, at)
         if (isPageMark(node)) {
           const label = pageOfMark(node)
@@ -137,6 +137,7 @@ export async function openSection(book: Book, number: number, pictures = true): 
   const urls: Promise<string>[] = []
   let at = 0
   let broken = false
+  let counted = true
   let closed = false
 
   function picture(image: HTMLImageElement, bytes: Promise<BlobPart>, type: string): void {
@@ -189,9 +190,10 @@ export async function openSection(book: Book, number: number, pictures = true): 
         const text = node as Text
         if (!text.data) continue
         const shown = document.createTextNode(text.data)
+        to.append(shown)
+        if (!counted) continue
         pieces.push({ source: text, shown, start: at, end: at += text.data.length, block, afterBreak: broken })
         broken = false
-        to.append(shown)
       } else if (node instanceof Element) element(node, to, block)
     }
   }
@@ -207,6 +209,13 @@ export async function openSection(book: Book, number: number, pictures = true): 
     }
     if (from.namespaceURI === SVG) {
       if (tag === 'svg') to.append(drawing(from))
+      return
+    }
+    if (NOT_COUNTED.has(from) && counted) {
+      to.lastElementChild?.setAttribute('aria-hidden', 'true')
+      counted = false
+      element(from, to, block)
+      counted = true
       return
     }
     if (from.namespaceURI === MATH) {
@@ -271,6 +280,9 @@ export async function openSection(book: Book, number: number, pictures = true): 
     },
   }
 }
+
+/** Elements that are shown and are no text of the section: the text beside them says the same. */
+export const NOT_COUNTED = new WeakSet<Element>()
 
 /** The `style` attribute that an element of the book had. `styles.ts` takes the harmless part of it. */
 export const INLINE = new WeakMap<HTMLElement, string>()
