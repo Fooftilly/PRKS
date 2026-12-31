@@ -21550,7 +21550,7 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
                         return places;
                     }"""
                 )
-                self.assertEqual(len(places), 10)
+                self.assertEqual(len(places), 11)
                 self.assertEqual(len(set(places)), 1, places)
                 if width == 390:
                     self.assertEqual(places[0].split(",")[:2], ["0", "844"], "Settings fills a phone")

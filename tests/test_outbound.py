@@ -14,7 +14,7 @@ import socket
 import threading
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Iterator, Optional
 from unittest import mock
@@ -73,6 +73,9 @@ class LocalServer:
                     pass
 
     def close(self) -> None:
+        # Wakes an accept() that no request came to.
+        with suppress(OSError):
+            self._listener.shutdown(socket.SHUT_RDWR)
         self._listener.close()
         self._thread.join(5)
 
@@ -102,8 +105,11 @@ class _NoTLS:
 
 
 @contextmanager
-def _reaching(server: Optional[LocalServer]) -> Iterator[list[str]]:
-    """Every HTTPS connection reaches ``server`` in plain HTTP; yields the hosts asked for."""
+def _reaching(server: Optional[LocalServer], names: Optional[dict[str, list[str]]] = None) -> Iterator[list[str]]:
+    """Every HTTPS connection reaches ``server`` in plain HTTP; yields the hosts asked for.
+
+    ``names`` gives hosts the addresses the client's check sees before it connects.
+    """
     hosts: list[str] = []
 
     class Plain(http.client.HTTPConnection):
@@ -111,7 +117,8 @@ def _reaching(server: Optional[LocalServer]) -> Iterator[list[str]]:
             super().__init__(host, **kwargs)
             hosts.append(host)
 
-    def connect(_address: Any, deadline: float) -> socket.socket:
+    def connect(address: Any, deadline: float, check: Any = lambda records: records) -> socket.socket:
+        check([(socket.AF_INET, socket.SOCK_STREAM, 0, "", (ip, 443)) for ip in (names or {}).get(address[0], [])])
         if server is None:
             raise AssertionError("no connection was expected")
         return socket.create_connection(server.address, outbound.remaining(deadline))
@@ -339,6 +346,63 @@ class FetchTests(unittest.TestCase):
             b"application/json", b"application/json; charset=utf-8"))
         with _reaching(server):
             self.assertEqual(outbound.fetch(_service(), "https://provider.example/x"), body)
+
+
+PUBLIC, PRIVATE, TAILNET = "93.184.215.14", "192.168.1.9", "100.100.4.4"
+
+
+class VisitTests(unittest.TestCase):
+    def test_only_a_site_on_the_web_is_an_address(self) -> None:
+        for url in ("http://site.example/", "https://site.example:8443/", "https://me@site.example/", "https://localhost/",
+                    "https://127.0.0.1/", "https://[::1]/", "https://2130706433/", "https://a..example/", "file:///etc/passwd",
+                    "https://site.example;frame-src/", "javascript:alert(1)", "https://site.example/" + "a" * 2048,
+                    "https://site.example/" + "é" * 400):
+            with self.subTest(url=url[:50]), self.assertRaises(ValueError):
+                outbound.site_url(url)
+        self.assertEqual(outbound.site_url('https://Bücher.example/a "{id}"?q=é#part'),
+                         "https://xn--bcher-kva.example/a%20%22%7Bid%7D%22?q=%C3%A9")
+
+    def test_an_address_that_is_not_public_gets_no_request(self) -> None:
+        for ip in (PRIVATE, TAILNET, "127.0.0.1", "169.254.169.254", "::1", "fd00::1", "::ffff:192.168.1.9", "0.0.0.0"):
+            server = LocalServer(self, _answer("200 OK"))
+            # One private address among public ones is enough: the browser or a second lookup could take it.
+            with self.subTest(ip=ip), _reaching(server, {"site.example": [PUBLIC, ip]}), self.assertRaises(outbound.NotPublic):
+                outbound.visit(_service(), "https://site.example/", types=("application/json",))
+            self.assertEqual(server.requests, [])
+
+    def test_the_owners_network_is_for_the_named_host_and_never_this_machine(self) -> None:
+        for ip in (PRIVATE, TAILNET, "fd00::1"):
+            with self.subTest(ip=ip), _reaching(LocalServer(self, _answer("200 OK", b"{}")), {"site.example": [ip]}):
+                self.assertEqual(outbound.visit(_service(), "https://site.example/", types=("application/json",), own_network="site.example").body, b"{}")
+        for host, ip in (("other.example", PRIVATE), ("site.example", "127.0.0.1"), ("site.example", "169.254.169.254")):
+            with self.subTest(host=host, ip=ip), _reaching(LocalServer(self), {host: [ip]}), \
+                    self.assertRaises(outbound.NotPublic):
+                outbound.visit(_service(), f"https://{host}/", types=("application/json",), own_network="site.example")
+
+    def test_each_redirect_is_checked_again(self) -> None:
+        names = {"site.example": [PUBLIC], "www.site.example": [PUBLIC], "inside.example": [PRIVATE]}
+        server = LocalServer(self, _answer("302 Found", b"", "Location: https://www.site.example/v/1"),
+                             _answer("200 OK", b"{}", "X-Frame-Options: DENY"))
+        with _reaching(server, names):
+            answer = outbound.visit(_service(), "https://site.example/v", types=("application/json",))
+        self.assertEqual((answer.url, answer.status, answer.headers["X-Frame-Options"]),
+                         ("https://www.site.example/v/1", 200, "DENY"))
+        for location, error in (("https://inside.example/", outbound.NotPublic), ("http://site.example/", OSError),
+                                ("https://site.example/loop", OSError)):
+            server = LocalServer(self, *[_answer("302 Found", b"", f"Location: {location}")] * 4)
+            with self.subTest(location=location), _reaching(server, names), self.assertRaises(error):
+                outbound.visit(_service(), "https://site.example/", types=("application/json",))
+
+    def test_an_error_page_and_the_start_of_a_long_page_are_answers(self) -> None:
+        with _reaching(LocalServer(self, _answer("404 Not Found", b"no")), {"site.example": [PUBLIC]}):
+            self.assertEqual(outbound.visit(_service(), "https://site.example/", types=("application/json",)).status, 404)
+        with _reaching(LocalServer(self, _answer("200 OK", b"x" * 5000)), {"site.example": [PUBLIC]}):
+            self.assertEqual(len(outbound.visit(_service(), "https://site.example/", types=("application/json",)).body), 1024)
+
+    def test_a_body_of_another_type_is_not_read(self) -> None:
+        with _reaching(LocalServer(self, _answer("200 OK", b"{}")), {"site.example": [PUBLIC]}):
+            answer = outbound.visit(_service(), "https://site.example/", types=("text/html",))
+        self.assertEqual((answer.status, answer.body), (200, b""))
 
 
 class DeadlineTests(unittest.TestCase):
@@ -639,6 +703,8 @@ class OutboundOwnerTests(unittest.TestCase):
             ("POST", "/api/sources/describe"),
             ("POST", "/api/processing-items/from-source"),
             ("POST", "/api/works/video-details"),
+            ("POST", "/api/player-sites"),
+            ("POST", "/api/player-sites/check"),
         })
 
     def test_only_the_two_outbound_clients_open_http_connections(self) -> None:

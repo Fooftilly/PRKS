@@ -144,7 +144,10 @@ function prksWatchFirstServiceWorker(registration) {
 }
 
 window.addEventListener('load', () => {
-    if ('serviceWorker' in navigator) {
+    // Browsers have no service worker on such a page, so one notice names the cause and the effects.
+    if (window.isSecureContext === false) {
+        prksNoteMissingBrowserFeature('secure-context');
+    } else if ('serviceWorker' in navigator) {
         Promise.resolve().then(() => navigator.serviceWorker.register('/sw.js')).then((registration) => {
             prksWatchFirstServiceWorker(registration);
             prksNudgeWaitingServiceWorker(registration);
@@ -2914,14 +2917,15 @@ async function prksLoadOfflineCacheStatus() {
     await prksCheckIndexedDB();
     if (!active()) return;
     // The same sentences as the top bar notices, so both say what this browser cannot do.
-    const workerNote = __prksMissingBrowserFeatures.has('service-worker')
-        ? ' ' + prksI18n.t('shell.ribbon.noServiceWorkerDetail')
-        : '';
+    const pageNote = [
+        ['secure-context', 'shell.ribbon.notSecureDetail'],
+        ['service-worker', 'shell.ribbon.noServiceWorkerDetail'],
+    ].filter(([feature]) => __prksMissingBrowserFeatures.has(feature)).map(([, key]) => ' ' + prksI18n.t(key)).join('');
     if (__prksMissingBrowserFeatures.has('indexeddb')) {
-        summaryEl.textContent = prksI18n.t('shell.ribbon.noIndexedDBDetail') + workerNote;
+        summaryEl.textContent = prksI18n.t('shell.ribbon.noIndexedDBDetail') + pageNote;
         return;
     }
-    summaryEl.textContent = cache + workerNote;
+    summaryEl.textContent = cache + pageNote;
     // Unsynced changes live in the durable queue, not in the disposable
     // cache, so they are listed whatever happened to the cache read.
     if (typeof prksSyncDiagnostics !== 'function') return;

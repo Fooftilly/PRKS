@@ -344,14 +344,3 @@ export async function importProcessingItems(ids: readonly string[]): Promise<Pro
 export function processingItemPdfUrl(id: string): string {
   return itemPath(id, '/pdf')
 }
-
-/**
- * A fresh idempotency key for one upload. ``randomUUID`` needs a secure
- * context, so a plain-HTTP LAN origin falls back to 16 random bytes from
- * ``getRandomValues``, which every supported browser has.
- */
-export function newUploadKey(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
-}

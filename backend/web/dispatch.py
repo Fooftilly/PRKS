@@ -67,8 +67,9 @@ HSTS_VALUE = "max-age=31536000; includeSubDomains"
 # constructable stylesheet. Images are PRKS's own too: a video thumbnail or a
 # note figure on another site is served as a saved copy (/api/remote-images,
 # #1351). The only other sites a page loads are the players of the video
-# sites and the outside sources (backend/domain/works/video_sites.py).
-# Nothing may frame PRKS, and no page URL leaves in Referer.
+# sites and the outside sources (backend/domain/works/video_sites.py); a player
+# of a site the Owner added loads in a page of its own, with its own policy.
+# Nothing else may frame PRKS, and no page URL leaves in Referer.
 CONTENT_SECURITY_POLICY = "; ".join((
     "default-src 'self'",
     "script-src 'self' 'wasm-unsafe-eval'",
@@ -78,7 +79,8 @@ CONTENT_SECURITY_POLICY = "; ".join((
     "connect-src 'self' data: blob:",
     "worker-src 'self' blob:",
     "media-src 'self' blob:",
-    "frame-src " + " ".join(player_origins()),
+    # 'self' is for the frame of a site the Owner added (player_sites.frame_page): it alone may be framed.
+    "frame-src 'self' " + " ".join(player_origins()),
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
@@ -92,19 +94,20 @@ CONTENT_SECURITY_POLICY = "; ".join((
 SANDBOXED_POLICY = CONTENT_SECURITY_POLICY + "; sandbox"
 
 
-def security_headers(*, sandbox: bool) -> tuple[tuple[str, str], ...]:
+def security_headers(*, sandbox: bool, framed_policy: Optional[str] = None) -> tuple[tuple[str, str], ...]:
     """The headers every answer carries; ``sandbox`` for an answer that is not a page.
 
     No other site may load an answer as a subresource (CORP). A page and the
     frontend's files also keep their browsing context group to PRKS's own
     origin (COOP); a sandboxed answer omits it, because browsers refuse to
-    show a sandboxed document with COOP.
+    show a sandboxed document with COOP. ``framed_policy`` is the policy of
+    the one kind of page that PRKS shows in a frame.
     """
     page = () if sandbox else (("Cross-Origin-Opener-Policy", "same-origin"),)
     return (
         ("X-Content-Type-Options", "nosniff"),
-        ("X-Frame-Options", "DENY"),
-        ("Content-Security-Policy", SANDBOXED_POLICY if sandbox else CONTENT_SECURITY_POLICY),
+        ("X-Frame-Options", "SAMEORIGIN" if framed_policy else "DENY"),
+        ("Content-Security-Policy", framed_policy or (SANDBOXED_POLICY if sandbox else CONTENT_SECURITY_POLICY)),
         ("Reporting-Endpoints", 'csp="/csp-report"'),
         ("Referrer-Policy", "no-referrer"),
         ("Cross-Origin-Resource-Policy", "same-origin"),
@@ -623,7 +626,8 @@ def finalize(request: Request, response: Response) -> Response:
     # Every response declares its own Content-Type; no response may be
     # re-interpreted as HTML by MIME sniffing. Framing, CSP and Referer
     # limits ride on every answer too (#1305).
-    headers.extend(security_headers(sandbox=not response.public and not _is_page(response)))
+    headers.extend(security_headers(sandbox=not response.public and not _is_page(response),
+                                    framed_policy=response.framed_policy))
     if request.scheme == "https":
         # Served over PRKS's own TLS (#1339): browsers keep to https for a
         # year, on every name below this host too (PRKS needs a host of its own).

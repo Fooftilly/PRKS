@@ -241,7 +241,8 @@
     "storage": "Storage",
     "maintenance": "Maintenance",
     "diagnostics": "Diagnostics",
-    "deployment": "Deployment"
+    "deployment": "Deployment",
+    "players": "Players"
   },
   "restore": {
     "dialogTitle": "Replace library?",
@@ -674,5 +675,47 @@
     "you": "You",
     "library": "Library",
     "technical": "Technical"
+  },
+  "players": {
+    "title": "Players from other sites",
+    "hint": "Videos and sound from these sites can play inside PRKS. All other addresses open in a new tab.",
+    "added": "added to this library",
+    "peertube": "PeerTube, added to this library",
+    "playerFrom": "player from {{host}}",
+    "remove": "Remove {{site}}",
+    "removeTitle": "Remove site",
+    "removeMessage": "Remove “{{site}}”? Its videos stay in the library as links that open in a new tab.",
+    "removeConfirm": "Remove site",
+    "add": "Add a site",
+    "address": "Address of a video",
+    "addressPlaceholder": "https://media.example.org/v/clock",
+    "addHint": "PRKS asks this site for its player and shows you a test before you allow it.",
+    "check": "Check",
+    "checking": "Asking the site…",
+    "ownNetwork": "This site is in my own network. PRKS may ask it.",
+    "test": "Does the video play? Then allow {{host}}. PRKS will load players only from {{playerHost}}.",
+    "testFrame": "Test of the player",
+    "allow": "Allow {{host}}",
+    "cancel": "Cancel",
+    "allowed": "{{host}} is allowed. Its videos play in PRKS.",
+    "afterPlay": "Load a player only after I press Play",
+    "afterPlayHint": "“Always play” under a video makes an exception for its site.",
+    "loadFailed": "Could not read the sites.",
+    "unreachable": "PRKS did not answer. Check the connection and try again.",
+    "refused": {
+      "address": "Paste the https address of one video on another site.",
+      "known": "PRKS knows this site already. It is in the list above.",
+      "private": "This site is in a private network. PRKS asks it only when you allow this below.",
+      "privateElsewhere": "This site or its player is on an address that PRKS may not ask.",
+      "silent": "The site does not answer. Check the address and try again.",
+      "noPlayer": "PRKS found no player it can use on this page. You can still add the address in New File: it opens in a new tab.",
+      "shortLink": "This is a short link. Open it, then enter the address that the browser shows on the page of the video.",
+      "forbids": "This site does not let other sites show its player. You can still add the address in New File: it opens in a new tab.",
+      "changed": "The site now names another player. Check it again.",
+      "limit": "The library holds the most sites. Remove one first."
+    },
+    "alsoSound": "{{host}}, also sound and books",
+    "stateOn": "On",
+    "stateOff": "Off"
   }
 }

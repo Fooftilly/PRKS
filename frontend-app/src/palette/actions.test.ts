@@ -35,7 +35,7 @@ describe('the actions of Search or jump', () => {
     }
     role = 'reader'
     expect(listed().filter((action) => action.id.startsWith('settings-')).map((action) => action.id))
-      .toEqual(['settings-general', 'settings-account', 'settings-reading', 'settings-export', 'settings-diagnostics'])
+      .toEqual(['settings-general', 'settings-account', 'settings-reading', 'settings-export', 'settings-players', 'settings-diagnostics'])
   })
 
   it('change the theme', () => {

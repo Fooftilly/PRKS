@@ -22,6 +22,8 @@ from importlib.metadata import PackageNotFoundError, version as dist_version
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
+from backend.runtime.switches import read_switch
+
 
 # ---------------------------------------------------------------------------
 # Paths / constants
@@ -223,8 +225,7 @@ def detect_externally_managed(sysconfig_get_path: Callable[[str], str] | None = 
 
 def detect_prks_docker(environ: Mapping[str, str] | None = None) -> bool:
     env = environ if environ is not None else os.environ
-    val = (env.get("PRKS_CONTAINER") or "").strip().lower()
-    return val in ("1", "true", "yes")
+    return bool(read_switch(env.get("PRKS_CONTAINER")))
 
 
 def detect_platform_context(

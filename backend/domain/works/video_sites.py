@@ -155,6 +155,16 @@ def keeps_doc_type(provider: str) -> bool:
     return source is not None and source.keeps_doc_type
 
 
+#: Every site with a player that PRKS knows.
+PLAYER_PROVIDERS = (*SITES, *(source.id for source in registry.SOURCES.values() if source.player is not None))
+
+
+def is_player_host(host: str) -> bool:
+    """Whether ``host`` belongs to a site whose player PRKS knows."""
+    return any(host in site.hosts for site in SITES.values()) or \
+        any(host in source.hosts for source in registry.SOURCES.values() if source.player is not None)
+
+
 def player_origins() -> tuple[str, ...]:
     """The only origins that a page of PRKS may frame."""
     return (*(site.player for site in SITES.values()),

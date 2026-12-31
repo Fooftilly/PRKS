@@ -27,6 +27,7 @@ const SETTINGS_WORDS: Record<SettingsCategoryId, PlainMessageKey> = {
   export: 'palette.words.export',
   members: 'palette.words.members',
   backup: 'palette.words.backup',
+  players: 'palette.words.players',
   storage: 'palette.words.storage',
   maintenance: 'palette.words.maintenance',
   diagnostics: 'palette.words.diagnostics',

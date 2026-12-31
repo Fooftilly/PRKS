@@ -722,6 +722,10 @@ describe('app chrome presentation', () => {
     classicWindow.prksNoteShellChrome?.({ missingFeatures: ['service-worker'] })
     await nextTick()
     expect(notices().map((notice) => notice.dataset.prksMissingFeature)).toEqual(['service-worker'])
+    classicWindow.prksNoteShellChrome?.({ missingFeatures: ['secure-context'] })
+    await nextTick()
+    expect(notices().map((notice) => notice.querySelector('.prks-feature-notice__label')?.textContent)).toEqual(['Address not secure'])
+    expect(notices()[0].querySelector('.prks-sr-only')?.textContent).toContain('open http://localhost with the same port')
 
     const cue = document.getElementById('prks-sync-queue-cue')
     expect(cue?.hidden).toBe(true)

@@ -5,9 +5,11 @@ import PrksDocType from '../../components/PrksDocType.vue'
 import PinButton from '../pins/PinButton.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
-import { computed, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { videoSiteName } from '../../domain/video-sites'
-import { originalPage, type WorkVideoSource } from './video-embed'
+import { sayNotInFile } from '../places/open'
+import { readPlayerSites, usePlayerSites } from '../player-sites/sites'
+import { originalPage, playerOfPage, type WorkVideoSource } from './video-embed'
 import WorkPdfEmpty from './pdf-file/WorkPdfEmpty.vue'
 import WorkPdfProblem, { type PdfProblem } from './pdf-file/WorkPdfProblem.vue'
 import WorkVideoPane from './WorkVideoPane.vue'
@@ -27,7 +29,28 @@ const props = defineProps<{
   webPage: string
   place?: SourcePlace | null
 }>()
-const original = computed(() => (props.kind === 'video' && props.video ? originalPage(props.video) : null))
+const sites = usePlayerSites(() => props.kind === 'empty' && !!props.webPage)
+const added = computed(() => playerOfPage(props.kind, props.webPage, sites.value))
+const root = ref<HTMLElement | null>(null)
+let open = true
+onBeforeUnmount(() => { open = false })
+/** A link to a time in a web page: PRKS knows with the list of sites if that is a video. */
+async function checkPlace(): Promise<void> {
+  const { place, kind } = props
+  if (kind !== 'empty' || place?.kind !== 'time') return
+  if (!sites.value) await readPlayerSites().catch(() => {})
+  if (open && !added.value) sayNotInFile(place)
+}
+void checkPlace()
+// The sites can come after the file is open, and Notes start as beside any other video.
+watch(added, (now, before) => {
+  if (now && !before && root.value) window.prksWorkNotesStartAsVideo?.(root.value, props.workId)
+}, { flush: 'post' })
+const original = computed(() => {
+  if (added.value) return { href: props.webPage, name: added.value.name }
+  const page = props.kind === 'video' && props.video ? originalPage(props.video) : null
+  return page && { href: page.href, name: videoSiteName(page.provider) }
+})
 
 const problem = shallowRef<PdfProblem | null>(null)
 /** The PDF reader (`works-pdf.js`) says what stands in place of the PDF. */
@@ -37,7 +60,7 @@ function showProblem(event: Event): void {
 </script>
 
 <template>
-  <div class="work-detail">
+  <div ref="root" class="work-detail">
     <div v-if="showHeader" class="prks-page-header page-header page-header--work">
       <div class="card-heading-row card-heading-row--wrap">
         <div class="prks-pin-title">
@@ -45,7 +68,7 @@ function showProblem(event: Event): void {
           <PinButton type="work" :id="workId" :title="title" />
         </div>
         <PrksDocType data-prks-role="work-header-doc-type" :type="docType" />
-        <a v-if="original" class="work-video-original" :href="original.href" target="_blank" rel="noopener noreferrer">{{ t('work.surface.openOnSite', { site: videoSiteName(original.provider) }) }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
+        <a v-if="original" class="work-video-original" :href="original.href" target="_blank" rel="noopener noreferrer">{{ t('work.surface.openOnSite', { site: original.name }) }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
       </div>
       <PrksRelSummary :parts="relSummaryParts" />
     </div>
@@ -59,7 +82,7 @@ function showProblem(event: Event): void {
             <WorkPdfProblem v-if="problem" :key="problem.kind" :work-id="workId" :problem="problem" />
             <div data-prks-role="pdf-annotation-popup-host"></div>
           </div>
-          <WorkVideoPane v-else-if="kind === 'video'" :work-id="workId" :doc-type="docType" :source="video" :place="place" />
+          <WorkVideoPane v-else-if="kind === 'video' || added" :work-id="workId" :doc-type="docType" :source="added ? { provider: '', providerId: '', sourceUrl: webPage } : video" :place="place" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
             <WorkPdfEmpty :work-id="workId" :paper="paper" :web-page="webPage" />
           </div>

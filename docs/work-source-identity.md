@@ -137,6 +137,11 @@ A source without a player, such as arXiv, names no provider. The Work keeps the
 address of the item in `source_url`, with its version, and a saved PDF keeps the
 identifier in `origin_ref`.
 
+A site that the Owner added has no provider: its video keeps only the address. Whether
+that address plays is decided when the file is opened, from the Library's list
+(`frontend-app/src/domain/player-sites.ts`), so nothing stored changes when a site
+is added or removed.
+
 So **the raw URL is not the identity** — many URLs denote one video. The id is
 the identity; the URL is one spelling of it. Reconstruction is asymmetric:
 `url -> provider_id` is reliable, `provider_id -> url` is a *choice* of form.

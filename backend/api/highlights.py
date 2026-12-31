@@ -37,7 +37,7 @@ def highlight_list(req: Request) -> Response:
             raise ValueError("A filter is not valid.")
         found = highlights.highlights(
             *req.actor, where=scopes[0] if scopes else None, q=req.query_value("q"),
-            meaning=req.query_value("meaning"),
+            meaning=req.query_value("meaning"), passages=_whole(req, "passages", 0, 0, 1) == 1,
             limit=_whole(req, "limit", highlights.DEFAULT_LIMIT, 1, highlights.MAX_LIMIT),
             offset=_whole(req, "offset", 0, 0))
     except QueryRefused as refused:
@@ -59,6 +59,10 @@ ROUTES = (
                                                 "Passage."),
                 Param("q", description="Words that the marked text or the comment has, each anywhere in it."),
                 Param("meaning", description="The id of a meaning."),
+                Param("passages", description="1 adds the saved Passages. The Passage of a found highlight goes with its "
+                                                "highlight, and each other one is an entry of the type passage. "
+                                                "A meaning leaves these out.",
+                      schema={"type": "integer", "minimum": 0, "maximum": 1, "default": 0}),
                 Param("limit", schema={"type": "integer", "minimum": 1, "maximum": 200, "default": 50}),
                 Param("offset", schema={"type": "integer", "minimum": 0, "default": 0})),
         description="A highlight belongs to the file its Work shows. Without a scope the whole Library is read.")),

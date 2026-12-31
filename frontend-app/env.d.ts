@@ -384,6 +384,7 @@ interface PrksClassicGlobals {
   prksWaitForWorkOnServer?: (workId: string) => Promise<boolean>
   prksSetWorkDetailsMode?: (mode: string, focusTarget?: string) => Promise<void>
   prksWorkNotesStartCollapsed?: (workId: string) => boolean
+  prksWorkNotesStartAsVideo?: (el: HTMLElement, workId: string) => void
   prksSetWorkLayout?: (layout: import('./src/app-shell/chrome').WorkLayout) => void
   prksStepWorkLayout?: (step: 1 | -1) => import('./src/app-shell/chrome').WorkLayout | null
   prksNavAttentionBadgeHtml?: (options: { count?: number | null; ariaLabel?: string }) => string
@@ -625,6 +626,7 @@ interface PrksClassicGlobals {
     options?: { requestPolicy?: { dedupe?: boolean } },
   ) => Promise<{ value?: unknown } | null | undefined>
   prksEffectiveWorkPassages?: (rows: unknown, operations: readonly unknown[], workId: string) => unknown
+  prksPendingPassages?: (operations: readonly unknown[]) => { titles: ReadonlyMap<string, string>; gone: ReadonlySet<string> }
   prksSavePassageTitleDurably?: (
     passageId: string,
     title: string,

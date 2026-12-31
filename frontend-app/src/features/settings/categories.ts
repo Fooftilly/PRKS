@@ -9,6 +9,7 @@ export const SETTINGS_CATEGORIES = [
   { id: 'reading', group: 'you', needs: 'reader', icon: 'bookOpen', labelKey: 'settings.category.reading' },
   { id: 'export', group: 'you', needs: 'reader', icon: 'download', labelKey: 'settings.category.export' },
   { id: 'members', group: 'library', needs: 'owner', icon: 'users', labelKey: 'settings.category.members' },
+  { id: 'players', group: 'library', needs: 'reader', icon: 'play', labelKey: 'settings.category.players' },
   { id: 'backup', group: 'library', needs: 'owner', icon: 'archive', labelKey: 'settings.category.backup' },
   { id: 'storage', group: 'library', needs: 'owner', icon: 'hard-drive', labelKey: 'settings.category.storage' },
   { id: 'maintenance', group: 'technical', needs: 'editor', icon: 'wrench', labelKey: 'settings.category.maintenance' },

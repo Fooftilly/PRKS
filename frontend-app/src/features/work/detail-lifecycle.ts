@@ -9,13 +9,14 @@ import type { RelSummaryPart } from '../../components/relSummary'
 import { workCardCreditText } from '../../components/work-card'
 import { t } from '../../i18n'
 import { editIfAsked } from '../add-by-identifier/edit-next'
+import { playerSites } from '../player-sites/sites'
 import { describeWorkDetail } from './detail-model'
 import type { WorkMainSurfaceModel } from './main-surface'
 import { startNotesEditor, type NotesEditorOwner } from './notes-editor'
 import { paperCopyLine } from './paper-copy'
 import { safeHttpUrl } from './panel-read'
 import { presentWorkResearchNotes } from './research-note-session'
-import { workVideoSourceFromWork } from './video-embed'
+import { playerOfPage, workVideoSourceFromWork } from './video-embed'
 
 type Classic = (...args: unknown[]) => unknown
 
@@ -196,7 +197,7 @@ export async function mountWorkDetail(
     if (!isCurrent()) return
     presentWorkResearchNotes(ctx, current)
     const workspace = contentDiv.querySelector('.work-workspace')
-    if (workspace && classic('prksWorkNotesStartCollapsed')?.(String(current.id ?? ''), described.kind)) workspace.classList.add('work-workspace--notes-collapsed')
+    if (workspace && classic('prksWorkNotesStartCollapsed')?.(String(current.id ?? ''), playerOfPage(described.kind, fields.webPage, playerSites.value) ? 'video' : described.kind)) workspace.classList.add('work-workspace--notes-collapsed')
     classic('setupWorkNotesSplitResize')?.(ctx, current.id)
     classic('setupWorkNotesCollapseToggle')?.(ctx, current.id)
     contentDiv.querySelectorAll('.prks-person-chip').forEach((el) => {

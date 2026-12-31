@@ -14,6 +14,7 @@
  */
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { reactive } from 'vue'
+import { newRequestId } from '../../api/request-id'
 import type { Look } from '../looks/looks'
 import {
   deleteProcessingItem,
@@ -21,7 +22,6 @@ import {
   importProcessingItem,
   importProcessingItems,
   listProcessingItems,
-  newUploadKey,
   processingErrorMessage,
   processingRefusal,
   updateProcessingItem,
@@ -133,7 +133,7 @@ const UPLOAD_FAILURE = (): string => t('processing.queue.uploadFailed')
 const SAVE_FAILURE = (): string => t('processing.queue.saveFailed')
 const IMPORT_FAILURE = (): string => t('processing.queue.importFailed')
 const REMOVE_FAILURE = (): string => t('processing.queue.deleteFailed')
-/** The server's per-request import limit (`MAX_BATCH` in backend/api/processing.py). */
+/** The server's per-request import limit (`IMPORT_BATCH_MAX` in backend/api_contract/processing_items.py). */
 export const PROCESSING_IMPORT_BATCH_LIMIT = 500
 /** Reads a write overtook before the queue keeps its own painted state. */
 const READ_ATTEMPTS = 3
@@ -402,7 +402,7 @@ export class ProcessingQueue {
           Object.assign(note(), { state: 'failed', message: refused })
           continue
         }
-        const uploaded = await this.write(() => this.api.upload(file, newUploadKey(), (sent, total) => {
+        const uploaded = await this.write(() => this.api.upload(file, newRequestId(), (sent, total) => {
           note().percent = total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 0
         }, folderId))
         this.place(uploaded.item)

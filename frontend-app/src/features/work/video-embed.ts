@@ -5,7 +5,12 @@
  * `source_url`). A present `provider_id` short-circuits the URL: an identifier
  * that is not well-formed does not fall through to a different video.
  */
-import { isPlayerAddress, isVideoId, readVideo, videoPage, type Video, type VideoProvider } from '../../domain/video-sites'
+import {
+  isPlayerAddress, isVideoId, readVideo, videoKeepsDocType, videoPage, videoPlayer, videoSiteHost, videoSiteInText, videoSiteName, videoTakesStart,
+  type Video, type VideoProvider,
+} from '../../domain/video-sites'
+import { siteFrame, siteVideo } from '../../domain/player-sites'
+import type { PlayerSites } from '../../api/player-sites'
 import { t } from '../../i18n'
 
 export const VIDEO_IFRAME_ALLOW =
@@ -28,9 +33,29 @@ export interface WorkVideoSource {
   readonly picture?: string
 }
 
+/** A player and what is said about it. */
+export interface WorkPlayer {
+  /** What `allowPlayer` knows the site by. For an added site, another host of its player is another choice. */
+  readonly site: string
+  /** Inside a sentence. */
+  readonly name: string
+  readonly host: string
+  /** The page of the video, '' for an added site. */
+  readonly page: string
+  /** What the site shows can be a book, which a person opens. */
+  readonly opens: boolean
+  /** The player can start at a time. */
+  readonly takesStart: boolean
+  /** Names this video among all others. */
+  readonly key: string
+  /** `start`: the second to play from, where the site can. */
+  readonly src: (autoplay: boolean, start?: number) => string
+}
+
 export type WorkVideoPresentation =
-  | { readonly state: 'embed'; readonly video: Video }
-  | { readonly state: 'link'; readonly href: string }
+  | { readonly state: 'embed'; readonly player: WorkPlayer }
+  /** `off` is the name of a site that the Library switched off. */
+  | { readonly state: 'link'; readonly href: string; readonly off?: string }
   | { readonly state: 'unavailable' }
 
 function asText(value: unknown): string {
@@ -73,11 +98,34 @@ function safeLink(raw: string): string {
   return parsed.href
 }
 
+/** The player of a video on a site that the Library's Owner added, or null. It is named by the host that sees the visit. */
+export function addedPlayer(address: string, sites: PlayerSites | null): WorkPlayer | null {
+  const found = sites && siteVideo(address, sites.added)
+  if (!found) return null
+  const { site, video } = found
+  return { site: `${site.id} ${site.playerHost}`, name: site.playerHost, host: site.playerHost, page: '', opens: false, takesStart: false, key: `${site.id} ${site.playerHost} ${video}`, src: (autoplay) => siteFrame(found, autoplay) }
+}
+
+/** A file without a PDF plays when its address is a video of a site that the Owner added. */
+export const playerOfPage = (kind: string, webPage: string, sites: PlayerSites | null): WorkPlayer | null =>
+  kind === 'empty' && webPage ? addedPlayer(webPage, sites) : null
+
 /** The video to play; else an external http(s) link, or nothing. */
-export function resolveWorkVideoEmbed(source: WorkVideoSource): WorkVideoPresentation {
+export function resolveWorkVideoEmbed(source: WorkVideoSource, sites: PlayerSites | null = null): WorkVideoPresentation {
   const video = videoOf(source)
-  if (video) return { state: 'embed', video }
+  if (video && sites?.off.includes(video.provider)) {
+    return { state: 'link', href: originalPage(source)!.href, off: videoSiteName(video.provider) }
+  }
+  if (video) {
+    return { state: 'embed', player: {
+      site: video.provider, name: videoSiteInText(video.provider), host: videoSiteHost(video.provider), page: videoPage(video),
+      opens: videoKeepsDocType(video.provider), takesStart: videoTakesStart(video.provider),
+      key: `${video.provider} ${video.id}`, src: (autoplay, start) => videoPlayer(video, autoplay, start),
+    } }
+  }
   const href = safeLink(asText(source.sourceUrl))
+  const added = addedPlayer(href, sites)
+  if (added) return { state: 'embed', player: added }
   if (href) return { state: 'link', href }
   return { state: 'unavailable' }
 }
