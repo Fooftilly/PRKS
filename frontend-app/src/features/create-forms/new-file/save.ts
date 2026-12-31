@@ -343,13 +343,13 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
       if (draft.manifest && deps.offlineRefused(t('addSource.library.needsConnection'))) return
       const batch = await deps.createDurably(fields, tags, newPeople(credited))
       const newId = batch && batch.create && batch.create.entity_id
-      if (!stillOpening()) return
+      // The entry exists now: its pages come also when the form was closed.
       if (newId && draft.manifest) {
-        deps.setStatus(t('addSource.library.getting'))
+        if (stillOpening()) deps.setStatus(t('addSource.library.getting'))
         const added = await deps.addLibraryPages(newId, draft.manifest)
         if (!added) showMessage(t('addSource.library.notAdded'))
-        if (!stillOpening()) return
       }
+      if (!stillOpening()) return
       deps.closeAndOpen(newId || '')
     } catch (error) {
       // A failure for a form that is gone has no one to tell.

@@ -486,6 +486,17 @@ describe('saveNewFile', () => {
     const offline = recorder({ offlineRefused: () => true }, chosen)
     await saveNewFile(offline.deps)
     expect([offline.durable, offline.opened]).toEqual([[], []])
+
+    asked.length = 0
+    let open = true
+    const closed = recorder({
+      stillOpening: () => open,
+      createDurably: async () => { open = false; return { create: { entity_id: 'W-CLOSED' } } },
+      addLibraryPages: async (...sent) => { asked.push(sent); return true },
+    }, chosen)
+    await saveNewFile(closed.deps)
+    expect([asked, closed.opened]).toEqual([[['W-CLOSED', manifest]], []])
+    expect(closed.status.join()).not.toContain('Getting')
   })
 
   it('says how large the PDF of the Internet Archive is, and why it did not come', async () => {
