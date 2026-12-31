@@ -42,6 +42,7 @@ from backend.api.pdfs import PDF_RANGE_REPLIES, RANGE
 from backend.api_contract.boundary import parse_request
 from backend.api_contract.operation import ATTACHMENT, BINARY, PDF, Header, Operation, Param, Reply, body, error, ok
 from backend.api_contract.processing_items import (
+    IMPORT_BATCH_MAX,
     ProcessingImportRequest,
     ProcessingImportResults,
     ProcessingItem,
@@ -67,7 +68,6 @@ LOGGER = logging.getLogger("prks.api.processing")
 
 COLLECTION = "/api/processing-items"
 BATCH_IMPORT = COLLECTION + "/import"
-MAX_BATCH = 500
 FILENAME_HEADER = "PRKS-Filename"
 FOLDER_HEADER = "PRKS-Folder-Id"
 IDEMPOTENCY_HEADER = "Idempotency-Key"
@@ -347,8 +347,8 @@ def import_batch(req: Request) -> Response:
     ids = data.get("item_ids")
     if not isinstance(ids, list) or not ids or not all(isinstance(one, str) for one in ids):
         return _invalid(req, "item_ids must be a non-empty array of item ids.")
-    if len(ids) > MAX_BATCH:
-        return _invalid(req, f"At most {MAX_BATCH} items per import.")
+    if len(ids) > IMPORT_BATCH_MAX:
+        return _invalid(req, f"At most {IMPORT_BATCH_MAX} items per import.")
     library = _library(req)
     results = commands.import_many(library.database, req.ctx, _storage(library), ids)
     _drop_thumbnails(req, [one.item_id for one in results if one.ok])
