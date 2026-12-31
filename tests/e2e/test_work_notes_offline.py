@@ -809,7 +809,11 @@ class NoteTemplateTests(_WorkNotesPage, unittest.TestCase):
         self.assertEqual(menu.locator('li').all_inner_texts(), ['Old letters'])
         menu.locator('li button').click()
         self.assertEqual(self.editor_text(page).count(WORK_A_TITLE), 1)
+        offline_editor = page.locator('.CodeMirror').element_handle()
         self.reconnect(page, context)
+        # The page draws again, and an open menu goes with the old editor.
+        page.wait_for_function(
+            "(old) => !old.isConnected && !!document.querySelector('.CodeMirror')", arg=offline_editor)
 
         self.open_menu(page)
         menu.get_by_role('button', name='My templates').click()
