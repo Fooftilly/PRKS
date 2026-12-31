@@ -246,6 +246,8 @@ The *slow* water climbs [the wall](https://example.org/wall), see [Storm](#storm
 |------|--------|
 | Kotor | 31 cm |
 
+The height is $h^2$.
+
 <script>window.hurt = 1</script><img src="https://evil.example/x.png" onerror="window.hurt = 1">
 
 """ + "\n\n".join(f"Tides, paragraph {number}." for number in range(60)) + """
@@ -270,6 +272,7 @@ class TextFileTests(_Reader):
         expect(self.text.get_by_role("heading", name="Tides")).to_be_visible()
         expect(self.text.get_by_role("cell", name="Kotor")).to_be_visible()
         expect(self.text.get_by_role("listitem").first).to_have_text(re.compile("☑ *measured"))
+        expect(self.text.locator("math msup")).to_be_visible()
         self.assertEqual(self.text.locator("script, input, [onerror]").count(), 0)
         self.assertIsNone(page.evaluate("() => window.hurt ?? null"))
         wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
