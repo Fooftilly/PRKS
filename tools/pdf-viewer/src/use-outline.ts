@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useDocuments, type PageRef } from '@embedpdf/react/runtime';
+import { useDocuments } from '@embedpdf/react/runtime';
 import { useOutline } from '@embedpdf/react/outline';
-import { buildOutline, type OutlineNode } from './outline';
+import { readOutline, type OutlineNode } from './outline';
 
 export type OutlineLoad =
     | { status: 'idle' }
@@ -20,15 +20,9 @@ export function useOutlineNodes(wantedNow: boolean): OutlineLoad {
         if (!wanted) return;
         let alive = true;
         setLoad({ status: 'loading' });
-        outline.ensureLoaded().then(
-            () => {
-                if (!alive) return;
-                const nodes = buildOutline(
-                    outline.getChildren(null),
-                    (item) => outline.getChildren(item.ref),
-                    (page) => documents.getPageIndex(page as PageRef),
-                );
-                setLoad({ status: 'ready', nodes });
+        readOutline(outline, documents).then(
+            (nodes) => {
+                if (alive) setLoad({ status: 'ready', nodes });
             },
             () => {
                 if (alive) setLoad({ status: 'error' });

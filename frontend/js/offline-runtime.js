@@ -73,6 +73,8 @@
     const POSITIONS_LIST_KEY = 'positions:index';
     const DOMAIN_NOTES = 'notes';
     const NOTES_LIST_KEY = 'notes:index';
+    const DOMAIN_NOTE_TEMPLATES = 'note-templates';
+    const NOTE_TEMPLATES_LIST_KEY = 'note-templates:index';
     const DOMAIN_ARGUMENTS = 'arguments';
     const ARGUMENTS_LIST_KEY = 'arguments:index';
     const DOMAIN_PEOPLE = 'people';
@@ -5889,6 +5891,10 @@
                 return markDomainChanged(DOMAIN_NOTES, { entityKinds: ['note'], listKeys: [NOTES_LIST_KEY] });
             }
 
+            function markNoteTemplatesChanged() {
+                return markDomainChanged(DOMAIN_NOTE_TEMPLATES, { listKeys: [NOTE_TEMPLATES_LIST_KEY] });
+            }
+
             /** The cached "In Research Projects" answers: a link change names no record to drop one by. */
             function markProjectReferencesChanged() {
                 return markDomainChanged(DOMAIN_PROJECT_REFERENCES, { entityKinds: ['project-references'] });
@@ -6204,6 +6210,7 @@
                 markPlaylistsIndexChanged,
                 markPositionsChanged,
                 markNotesChanged,
+                markNoteTemplatesChanged,
                 markProjectGraphChanged,
                 markProjectReferencesChanged,
                 markProjectsChanged,
@@ -6492,6 +6499,7 @@
             markPlaylistsIndexChanged,
             markPositionsChanged,
             markNotesChanged,
+            markNoteTemplatesChanged,
             markProjectReferencesChanged,
             markProjectsChanged,
             markRecentChanged,
@@ -7306,6 +7314,7 @@
             discardOperation: discardOperation,
             markConceptsChanged,
             markNotesChanged,
+            markNoteTemplatesChanged,
             markPositionsChanged,
             markProjectReferencesChanged,
             markProjectsChanged,
@@ -7568,6 +7577,7 @@
         prksOfflineIsDomainBlocked: prksOfflineIsDomainBlocked,
         prksOfflineMarkConceptsChanged: production.markConceptsChanged,
         prksOfflineMarkNotesChanged: production.markNotesChanged,
+        prksOfflineMarkNoteTemplatesChanged: production.markNoteTemplatesChanged,
         prksOfflineMarkPositionsChanged: production.markPositionsChanged,
         prksOfflineMarkProjectReferencesChanged: production.markProjectReferencesChanged,
         prksOfflineMarkProjectsChanged: production.markProjectsChanged,

@@ -6,6 +6,7 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import NoteExport from '../note-export/NoteExport.vue'
 import type { NoteSource } from '../note-export/source'
+import NoteTemplates from '../note-templates/NoteTemplates.vue'
 import NotesLookMenu from './NotesLookMenu.vue'
 import NotesPlaceMenu from './NotesPlaceMenu.vue'
 import NotesOpening from './NotesOpening.vue'
@@ -13,7 +14,7 @@ import WorkPdfComments from './WorkPdfComments.vue'
 import { commentMargin, setWorkNotesView, workNotesView } from './comment-margin'
 import WorkNotesFind from './WorkNotesFind.vue'
 import type { NoteEditor } from './note-find'
-import type { NotesOpeningState } from './research-note-session'
+import type { NotesOpeningState, NoteTemplateSource } from './research-note-session'
 import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ShallowRef } from 'vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
@@ -27,6 +28,7 @@ const props = defineProps<{
   currentEditor: () => NoteEditor | null
   noteForDocument: () => NoteSource | null
   opening: NotesOpeningState
+  templates?: NoteTemplateSource
   editorRegionId: string
   tabId?: string
   /** A free Note: the pane is the page, so it does not close. */
@@ -535,6 +537,7 @@ onBeforeUnmount(() => {
     <NotesLookMenu v-show="!comments" />
     <NotesPlaceMenu ref="placeMenu" :current-editor="currentEditor" />
     <NoteExport v-show="!comments" :source="noteForDocument" />
+    <NoteTemplates v-if="templates" v-show="!comments" :source="templates" :editor="opening.editor ?? null" :free-note="freeNote" />
   </div>
 </template>
 

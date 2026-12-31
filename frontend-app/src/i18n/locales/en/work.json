@@ -453,7 +453,46 @@
     "expand": "Expand notes",
     "collapse": "Collapse notes",
     "restored": "Restored unsaved changes",
-    "unconfirmed": "Not saved: this note changed elsewhere. Edit to save it again."
+    "unconfirmed": "Not saved: this note changed elsewhere. Edit to save it again.",
+    "templates": {
+      "tool": "Insert a template",
+      "title": "Note templates",
+      "start": "Write here, or start with a template:",
+      "manage": "My templates",
+      "save": "Save this note as a template",
+      "name": "Name of the template",
+      "saved": "Saved as a template: {{name}}",
+      "none": "No templates are offered. Make one, or turn on the PRKS templates in Settings.",
+      "loadFailed": "Your own templates could not be read.",
+      "offline": "Your own templates can be changed only with a connection.",
+      "changedElsewhere": "This template changed elsewhere. Your text is still here. Save again to replace the other version.",
+      "reading": {
+        "name": "Close reading",
+        "description": "Claim, reasons, objections, my view",
+        "claim": "Claim",
+        "reasons": "Reasons",
+        "objections": "Objections",
+        "view": "My view"
+      },
+      "chapters": {
+        "name": "Chapter by chapter",
+        "description": "Headings from the contents of this PDF"
+      },
+      "summary": {
+        "name": "Short summary",
+        "description": "Three sentences, and why I keep this",
+        "heading": "In three sentences",
+        "keep": "Why I keep this"
+      },
+      "archive": {
+        "name": "Archive document",
+        "description": "Signature, hands, dates, doubts",
+        "signature": "Signature and place",
+        "hands": "Hands",
+        "dates": "Dates",
+        "doubts": "Doubts"
+      }
+    }
   },
   "noteMentions": {
     "title": "Mentioned in notes",

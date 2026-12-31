@@ -210,7 +210,26 @@
     "notesBeside": "File notes beside PDF when narrow",
     "notesBesideHint": "In narrow stacked views, switch from the default drawer to side-by-side notes (also applies with {{setting}}). Split-view tiles, and views too narrow for both, always use a drawer.",
     "rememberPage": "Remember PDF page and zoom per file",
-    "rememberPageHint": "Reopen each PDF where you left off. The page follows your account to other devices. The zoom stays on this device."
+    "rememberPageHint": "Reopen each PDF where you left off. The page follows your account to other devices. The zoom stays on this device.",
+    "templates": {
+      "title": "Note templates",
+      "hint": "An empty note offers them. The template tool of the editor inserts one at the cursor.",
+      "builtIn": "Offer the PRKS templates",
+      "builtInHint": "Close reading, Chapter by chapter, Short summary and Archive document. Stored on this device.",
+      "own": "My templates",
+      "ownHint": "They belong to your account. Other members do not see them in PRKS, but a backup of the Library holds them.",
+      "empty": "You have no templates yet.",
+      "loading": "Loading your templates…",
+      "add": "New template",
+      "edit": "Edit {{name}}",
+      "delete": "Delete {{name}}",
+      "name": "Name",
+      "text": "Text",
+      "fields": "PRKS fills in {{fields}} when you insert the template.",
+      "confirmTitle": "Delete template?",
+      "confirmMessage": "This deletes the template “{{name}}”. Notes that used it keep their text.",
+      "confirmLabel": "Delete template"
+    }
   },
   "category": {
     "general": "General",

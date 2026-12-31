@@ -165,7 +165,6 @@ describe('a [[name]] link in a document', () => {
     ['a highlight of a named file', 'pdf:AN-2@W-7|Far', { text: 'Far', annotation: 'AN-2', file: 'W-7' }],
     ['a highlight of this file by its name', 'pdf:AN-1@W-own|A quote', { text: 'A quote', annotation: 'AN-1', work: 'W-own', pageIndex: 3 }],
     ['the same id in another file', 'pdf:AN-1@W-7', { text: '', annotation: 'AN-1', file: 'W-7' }],
-    ['a page of this file', 'pdf:page=12', { text: '', work: 'W-own', pageIndex: 11 }],
     ['a page of a file, with the old label for a file that is gone', 'work:W-1#page=12|page 12', { text: '', oldTitle: 'page 12', work: 'W-1', pageIndex: 11 }],
     ['a moment of a file', 'work:W-1#t=754|12:34', { text: '', oldTitle: '12:34', work: 'W-1', time: '12:34' }],
     ['a name that nothing has', 'Nobody|this one', { text: 'this one' }],

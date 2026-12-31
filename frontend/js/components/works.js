@@ -1348,9 +1348,6 @@ function prksLinkInDocument(inner, workId, knownArguments, highlights, works, pe
     }
     if (target.startsWith('pdf:')) {
         const [, id, file] = /^(.*?)(?:@(W-[\w-]+))?$/.exec(target.slice('pdf:'.length).trim());
-        const page = /^page=(\d+)$/.exec(id);
-        if (page && !workId) return { text: label || target };
-        if (page) return { text: label, work: workId, pageIndex: Math.max(0, Number(page[1]) - 1) };
         const own = (!file || file === workId) && highlights.find((row) => row.id === id);
         // The citation names the page, so the page that the picker wrote into the label goes.
         const text = label.replace(/\s-\s*p\.\s*\S+$/, '');
@@ -1897,6 +1894,7 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     'side-by-side': 'columns-2',
     fullscreen: 'maximize-2',
     'prks-notes-look': 'a-large-small',
+    'prks-notes-template': 'layout-template',
     'prks-notes-export': 'file-down',
     'prks-notes-outline': 'list-tree',
     'prks-notes-help': 'circle-help',
@@ -1905,7 +1903,7 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
 
 /** The tools that leave a narrow toolbar for its More tools menu, the first one first. */
 const PRKS_NOTES_TOOLS_OVERFLOW = [
-    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-export', 'prks-notes-look', 'prks-notes-outline', 'prks-outdent', 'prks-indent', 'prks-task-list', 'ordered-list', 'quote', 'unordered-list',
+    'prks-notes-template', 'side-by-side', 'prks-notes-help', 'image', 'prks-notes-export', 'prks-notes-look', 'prks-notes-outline', 'prks-outdent', 'prks-indent', 'prks-task-list', 'ordered-list', 'quote', 'unordered-list',
     'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept', 'prks-notes-place',
     'prks-insert-highlight',
 ];
@@ -1937,7 +1935,8 @@ function prksBindNotesToolbar(toolbar, labelKey) {
     toolbar.setAttribute('role', 'toolbar');
     toolbar.setAttribute('aria-label', prksI18n.t(labelKey));
     toolbar.setAttribute('data-i18n-attr', 'aria-label:' + labelKey);
-    for (const [tool, menu] of [['.prks-notes-look', '[data-notes-look]'], ['.prks-notes-export', '[data-notes-export]']]) {
+    for (const [tool, menu] of [['.prks-notes-look', '[data-notes-look]'], ['.prks-notes-export', '[data-notes-export]'],
+        ['.prks-notes-template', '[data-notes-templates]']]) {
         const button = toolbar.querySelector(tool);
         if (button) button.popoverTargetElement = toolbar.closest('.work-notes-pane')?.querySelector(menu) || null;
     }
@@ -2257,6 +2256,12 @@ function initEasyMDE(ctx, work, ticket) {
                     const cm = editor && editor.codemirror;
                     if (cm) prksOpenArgumentPicker(cm, work);
                 },
+            },
+            {
+                // The menu is `NoteTemplateMenu.vue`.
+                name: "prks-notes-template",
+                className: "fa fa-file-text-o prks-notes-template",
+                title: prksI18n.t('work.notes.templates.tool'),
             },
             // A Note has no Highlights tab.
             ...(prksIsNoteId(work.id) ? [] : [{

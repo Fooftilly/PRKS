@@ -112,6 +112,7 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.argument_sources",
     # Notes (210_notes.sql).
     "prks.notes",
+    "prks.note_templates",
     "prks.research_project_links",
     # Processing queue (160_processing.sql, §11.5): ordinary content rows.
     "prks.processing_items",
