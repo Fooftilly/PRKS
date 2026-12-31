@@ -49,7 +49,9 @@ describe('drawn cover', () => {
   it('breaks the title into at most four lines that fit', () => {
     expect(titleLines('Critique and critique: a study of evidence')).toEqual(['Critique and', 'critique: a', 'study of', 'evidence'])
     expect(titleLines('One two three four five six seven eight nine ten eleven twelve thirteen').at(-1)).toMatch(/…$/)
-    expect(titleLines('Wissenschaftsgeschichte')).toEqual(['Wissenschaftsg-', 'eschichte'])
+    expect(titleLines('Wissenschaftsgeschichte')).toEqual(['Wissenschafts-', 'geschichte'])
+    expect(titleLines('World War Women')).toEqual(['World War', 'Women'])
+    expect(titleLines('COMMUNICATION')).toEqual(['COMMUNICAT-', 'ION'])
     expect(titleLines('言語接触と社会の歴史についての研究')).toEqual(['言語接触と社会の', '歴史についての研', '究'])
     expect(titleLines('x'.repeat(4000))).toHaveLength(4)
     expect(shorten('A name that is too long', 10)).toBe('A name th…')
