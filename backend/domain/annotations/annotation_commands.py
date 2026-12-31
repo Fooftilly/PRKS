@@ -102,16 +102,16 @@ def adopt(db: Database, ctx: RequestContext, work_id: str, viewer_items: Any, do
 
 
 def replace_all(db: Database, ctx: RequestContext, work_id: str, items: List[dict], *,
-                base_set_revision: Any = None) -> int:
-    """The legacy full-list replace at ``base_set_revision``; the new set revision."""
-    return _command(db, ctx, lambda scope: operations.replace_all(scope, work_id, items, base_set_revision))
+                base_set_revision: Any = None, asset_id: Optional[str] = None) -> int:
+    """The legacy full-list replace of the PDF ``asset_id`` at ``base_set_revision``; the new set revision."""
+    return _command(db, ctx, lambda scope: operations.replace_all(scope, work_id, items, base_set_revision, asset_id))
 
 
 def save(db: Database, ctx: RequestContext, work_id: str, raw_json: Any, *,
-         base_set_revision: Any = None) -> int:
+         base_set_revision: Any = None, asset_id: Optional[str] = None) -> int:
     """:func:`replace_all` with the list parsed from ``raw_json`` (``WorkAnnotationError`` if malformed)."""
     items = parse_annotations_json(raw_json)
-    return replace_all(db, ctx, work_id, items, base_set_revision=base_set_revision)
+    return replace_all(db, ctx, work_id, items, base_set_revision=base_set_revision, asset_id=asset_id)
 
 
 def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
