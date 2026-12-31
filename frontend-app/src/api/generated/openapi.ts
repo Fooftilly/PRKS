@@ -4402,6 +4402,11 @@ export interface components {
              */
             annotations_json: string;
             /**
+             * Asset Id
+             * @description The PDF the list belongs to.
+             */
+            asset_id: string;
+            /**
              * Canonical Annotation Set Revision
              * @description The set revision the list was edited at.
              */
@@ -25235,7 +25240,7 @@ export interface operations {
                     "application/json": components["schemas"]["AnnotationsReplaced"];
                 };
             };
-            /** @description No list or no set revision, or a malformed one (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description No list, set revision or asset_id, or a malformed one (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -25255,7 +25260,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The set revision is not the current one (ANNOTATION_SET_STALE), or an id a deleted annotation used (ANNOTATION_ID_REUSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The set revision is not the current one (ANNOTATION_SET_STALE), the Work has another PDF now (ANNOTATION_DOCUMENT_REPLACED), or an id a deleted annotation used (ANNOTATION_ID_REUSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
