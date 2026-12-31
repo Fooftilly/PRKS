@@ -53,7 +53,18 @@ UNION
 SELECT %(remote)s::text, locator FROM prks.remote_images
 """
 
-_LEFT_OUT: LiteralString = "SELECT name FROM prks.left_out_objects"
+# A Library speaks only for its own Assets: another one can name the same key and must have its bytes.
+_LEFT_OUT: LiteralString = """
+SELECT l.name FROM prks.left_out_objects l
+WHERE NOT EXISTS (
+  SELECT 1 FROM (
+    SELECT library_id, storage_locator AS name FROM prks.assets
+    UNION ALL SELECT library_id, source_locator FROM prks.assets
+    UNION ALL SELECT library_id, object_locator FROM prks.processing_items
+  ) named
+  WHERE named.name = l.name AND NOT EXISTS (
+    SELECT 1 FROM prks.left_out_objects own WHERE own.library_id = named.library_id AND own.name = named.name))
+"""
 
 _CLAIM_COUNTS: LiteralString = """
 SELECT
