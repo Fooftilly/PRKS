@@ -139,6 +139,22 @@ class TestStoragePaths(unittest.TestCase):
             StorageConfig.from_env(environ={"PRKS_TESTING": "1"}).mode, "testing"
         )
 
+    def test_the_testing_switch_selects_the_mode_and_the_root(self):
+        repo = paths.repo_root()
+        config = {"PRKS_CONFIG_FILE": os.path.join(repo, "data_testing", ".no-such-dir", "config.json")}
+        for word in ("1", "true", "yes", "on", " ON "):
+            with self.subTest(word=word):
+                found = StorageConfig.from_env(environ={**config, "PRKS_TESTING": word})
+                self.assertEqual((found.mode, found.root), ("testing", os.path.join(repo, "data_testing")))
+        for word in ("0", "false", "no", "off", "", "  ", None):
+            with self.subTest(word=word):
+                found = StorageConfig.from_env(environ=config if word is None else {**config, "PRKS_TESTING": word})
+                self.assertEqual((found.mode, found.root), ("production", os.path.join(repo, "data")))
+        with self.assertRaises(StorageRootError) as ctx:
+            StorageConfig.from_env(environ={**config, "PRKS_TESTING": "ture"})
+        self.assertEqual(ctx.exception.reason, "invalid_testing")
+        self.assertNotIn("ture", ctx.exception.message)
+
     def test_the_snapshot_has_no_processing_inbox(self):
         with _env(testing="1", storage=None):
             cfg = StorageConfig.from_env()
@@ -146,18 +162,6 @@ class TestStoragePaths(unittest.TestCase):
             self.assertFalse(hasattr(cfg, name), name)
         for name in ("derive_processing_dir", "processing_prod_fallback", "PROCESSING_PROD_PREFERRED"):
             self.assertFalse(hasattr(paths, name), name)
-
-    def test_prks_testing_normalization(self):
-        for value in ("1", "true", "TRUE", " yes "):
-            with self.subTest(testing=value):
-                with _env(testing=value, storage=None):
-                    self.assertEqual(StorageConfig.from_env().mode, "testing")
-        for value in ("on", ""):
-            with self.subTest(testing=value):
-                with _env(testing=value, storage=None):
-                    self.assertEqual(StorageConfig.from_env().mode, "production")
-        with _env(testing=None, storage=None):
-            self.assertEqual(StorageConfig.from_env().mode, "production")
 
 
 class TestStorageConfig(unittest.TestCase):
