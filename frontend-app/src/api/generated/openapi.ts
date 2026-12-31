@@ -4637,6 +4637,11 @@ export interface components {
             /** Format */
             format: ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | null;
             /**
+             * May Keep
+             * @description The page stays at a library, and its terms let anyone keep a copy, so PRKS can store it.
+             */
+            may_keep: boolean;
+            /**
              * Name
              * @description The name that the file had where it came from.
              */
@@ -6369,11 +6374,16 @@ export interface components {
              * @description The page about the original on the site of the library, or empty.
              */
             homepage: string;
+            /**
+             * Left Out
+             * @description Places of the list without a picture that PRKS can show. They are no pages.
+             */
+            left_out: number;
             /** Manifest Url */
             manifest_url: string;
             /**
              * May Keep
-             * @description The terms let anyone keep a copy.
+             * @description The terms of some page let anyone keep a copy.
              */
             may_keep: boolean;
             /**
@@ -7024,6 +7034,11 @@ export interface components {
              */
             asset_id: string;
             /**
+             * Changed
+             * @description The ``changed`` of the files that the client shows.
+             */
+            changed: number;
+            /**
              * Instead Of
              * @description The main file that the client shows, or null. It becomes a further file.
              */
@@ -7053,6 +7068,11 @@ export interface components {
         MapPlaces: {
             /** Places */
             places: components["schemas"]["MapPlace"][];
+            /**
+             * Total
+             * @description How many there are. More than ``places`` has when ``limit`` cut them.
+             */
+            total: number;
         };
         /** @description ``GET /api/works/{id}/pdf-materialization``: whether the PDF bytes hold the current set. */
         Materialization: {
@@ -9001,6 +9021,11 @@ export interface components {
             /** Format */
             format: ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | null;
             /**
+             * May Keep
+             * @description The page stays at a library, and its terms let anyone keep a copy, so PRKS can store it.
+             */
+            may_keep: boolean;
+            /**
              * Name
              * @description The name that the file had where it came from.
              */
@@ -9103,13 +9128,13 @@ export interface components {
             holder: string;
             /** Homepage */
             homepage: string;
+            /**
+             * Left Out
+             * @description Places of the list of the library without a picture that PRKS can show. They are no pages.
+             */
+            left_out: number;
             /** Manifest Url */
             manifest_url: string;
-            /**
-             * May Keep
-             * @description The terms let anyone keep a copy, so PRKS can store single pages.
-             */
-            may_keep: boolean;
             /**
              * May Search
              * @description ``GET /api/works/{id}/iiif-search`` asks the library.
@@ -12297,6 +12322,11 @@ export interface components {
              * @description Another request adds a part now, or makes the item of the complete file.
              */
             busy: boolean;
+            /**
+             * Crc32
+             * @description The CRC-32 of these bytes, when the request asks for it.
+             */
+            crc32: number | null;
             /**
              * Received
              * @description The first bytes that are safely stored: the next part starts there.
@@ -18289,7 +18319,10 @@ export interface operations {
     };
     getFileUpload: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description ``1`` also answers the CRC-32 of the stored bytes. */
+                check?: string;
+            };
             header?: never;
             path: {
                 upload_id: string;
@@ -18318,6 +18351,15 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
+            /** @description With ``check``: another request works on the upload now (UPLOAD_NOT_THERE). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };
@@ -19300,8 +19342,10 @@ export interface operations {
             query?: {
                 /** @description The record, with ``kind``. */
                 id?: string;
-                /** @description ``work``, ``person``, ``concept`` or ``project``. Without it: every place by name, at most 2000. */
+                /** @description ``work``, ``person``, ``concept`` or ``project``. Without it: every place by name. */
                 kind?: string;
+                /** @description The most places to answer; 2000 without it, and never more. */
+                limit?: string;
             };
             header?: never;
             path?: never;
@@ -19318,7 +19362,7 @@ export interface operations {
                     "application/json": components["schemas"]["MapPlaces"];
                 };
             };
-            /** @description An unknown kind, or no id. */
+            /** @description An unknown kind, no id, or a limit that is not possible. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -26038,6 +26082,10 @@ export interface operations {
             query: {
                 /** @description The ``changed`` of the files that the client shows. */
                 changed: string;
+                /** @description How many highlights the user was told go with the file. */
+                highlights: string;
+                /** @description How many Passages the user was told go with the file. */
+                passages: string;
             };
             header: {
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
@@ -26060,7 +26108,7 @@ export interface operations {
                     "application/json": components["schemas"]["MoreFiles"];
                 };
             };
-            /** @description ``changed`` is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description A parameter is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -26080,7 +26128,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The files changed after ``changed``. Nothing is deleted. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The files are not what the parameters say. Nothing is deleted. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -26293,7 +26341,7 @@ export interface operations {
                     "application/json": components["schemas"]["MoreFiles"];
                 };
             };
-            /** @description No ``asset_id``, or what the two show cannot change places (`NOT_A_MAIN_FILE`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description No ``asset_id`` or ``changed``, or what the two show cannot change places (`NOT_A_MAIN_FILE`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -26313,7 +26361,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The main file is not ``instead_of`` any more. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The main file is not ``instead_of`` any more, or the files changed after ``changed``. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

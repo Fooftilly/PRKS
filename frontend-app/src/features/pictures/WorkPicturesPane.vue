@@ -71,9 +71,9 @@ function remembers(): boolean {
 }
 
 /** The page of a link, from 1: that of its region, else the one with the number. 0 when the file does not have it. */
-function pageOf({ page: number, region }: PagePlace): number {
-  const marked = region ? pages.findIndex((one) => one.regions.some(({ id }) => id === region)) + 1 : 0
-  return marked || (number <= pages.length ? number : 0)
+function pageOf({ page: number, region }: PagePlace, of: readonly PicturePage[] = pages): number {
+  const marked = region ? of.findIndex((one) => one.regions.some(({ id }) => id === region)) + 1 : 0
+  return marked || (number <= of.length ? number : 0)
 }
 function firstPage(): number {
   if (props.place?.kind === 'page') return pageOf(props.place) || 1
@@ -119,8 +119,8 @@ function showPlace(place: PagePlace | TourPlace): void {
   else sayGone(place)
 }
 /** Tells what of a link the file does not have. */
-function sayGone(place: PagePlace): void {
-  if (!pageOf(place)) sayPlaceGone(place, t('pictures.short', { count: pages.length }))
+function sayGone(place: PagePlace, of: readonly PicturePage[] = pages): void {
+  if (!pageOf(place, of)) sayPlaceGone(place, t('pictures.short', { count: of.length }))
   else if (place.region) sayPlaceGone(place, t('pictures.region.goneFromFile'))
 }
 
@@ -140,7 +140,8 @@ let asked = new AbortController()
 /** Why the picture did not come: the library and PRKS can each be out of reach. */
 const noPicture = (): LiveText => (atLibrary(page.value) && connected.value ? () => t('pictures.library.noPicture') : () => t('pictures.offline'))
 
-async function showPicture(): Promise<void> {
+/** `again`: the same page opens once more, so a running tour keeps its part of it. */
+async function showPicture(again = false): Promise<void> {
   asked.abort()
   asked = new AbortController()
   const { signal } = asked
@@ -157,7 +158,8 @@ async function showPicture(): Promise<void> {
     size.value = found
     const held = view.value ?? await pictureView(stage.value!, {
       zoomed: (ratio) => { zoom.value = ratio },
-      failed: () => { problem.value = noPicture() },
+      // While a picture opens, the viewer still has the one before.
+      failed: () => { if (!opening.value) problem.value = noPicture() },
       placed,
       draws: () => marking.on.value,
       pressed: marking.pressed, dragged: marking.dragged, released: marking.released, pinched: marking.pinched,
@@ -168,6 +170,7 @@ async function showPicture(): Promise<void> {
       return
     }
     view.value = held
+    if (again) wanted ??= partOfStep()
     held.open(id, found, page.value.turn)
     opening.value = false
   } catch (error) {
@@ -178,15 +181,19 @@ async function showPicture(): Promise<void> {
   }
 }
 watch(() => [current.value, page.value.url] as const, ([id, url], [before, was]) => {
-  if (id === before && url !== was) void showPicture()
+  if (id === before && url !== was) void showPicture(true)
 })
 watch(current, () => {
   marking.cancel()
   matrix.value = null
   void showPicture()
 })
-watch(() => page.value.turn, (turn, before) => { if (turn !== before) view.value?.turn(turn) })
-watch(connected, (now) => { if (now && problem.value) void showPicture() })
+watch(() => page.value.turn, (turn, before) => {
+  if (turn === before) return
+  if (matrix.value) wanted ??= partOfStep()
+  view.value?.turn(turn)
+})
+watch(connected, (now) => { if (now && problem.value) void showPicture(true) })
 
 const percent = computed(() => zoom.value ? formatters().number(zoom.value, { style: 'percent', maximumFractionDigits: 0 }) : '')
 
@@ -341,8 +348,18 @@ function showStep({ steps }: PictureTour, at: number): void {
   if (matrix.value) view.value?.fill(part)
   else wanted = { on: current.value, box: part, fills: true }
 }
+function partOfStep(): typeof wanted {
+  const step = tours.now.value?.step
+  if (step?.asset_id !== current.value) return null
+  const [left, top, right, bottom] = step.box as [number, number, number, number]
+  return { on: step.asset_id, box: { left, top, right, bottom }, fills: true }
+}
+/** Each start gives a new card, which takes the focus. */
+const run = ref(0)
 function startTour(tour: PictureTour): void {
   if (!tour.steps.length) {
+    endTour()
+    wanted = null
     tours.opened.value = tour.id
     panel.value = true
     return
@@ -352,6 +369,7 @@ function startTour(tour: PictureTour): void {
     panel.value = false
     hidPanel = true
   }
+  run.value += 1
   tours.running.value = { tour: tour.id, at: 0 }
   // The picture has its new size then.
   void nextTick(() => showStep(tour, 0))
@@ -548,6 +566,13 @@ async function compare(): Promise<void> {
   marking.cancel()
   comparing.value = [own, other]
 }
+const comparison = ref<InstanceType<typeof ComparePictures> | null>(null)
+function showBeside({ pages: of }: ComparedFile, place: PagePlace): void {
+  const number = pageOf(place, of) || 1
+  const region = of[number - 1]!.regions.find(({ id }) => id === place.region)
+  comparison.value?.showInSecond(number, region ? boxAround([region]) : null)
+  if (!region) sayGone(place, of)
+}
 function endComparing(): void {
   comparing.value = null
   void nextTick(() => menuButton.value?.$el.focus())
@@ -571,7 +596,7 @@ const placeNote = computed(() => {
 const waits = (id: Action) => (id === 'download' ? holds.value === 'checking' : id !== 'compare' && id !== 'copy' && locked.value)
 const entries = computed(() => [
   { id: 'compare', icon: 'columns-2', label: t('pictures.compare.with') },
-  ...(canEdit.value && from?.may_keep && atLibrary(page.value) ? [{ id: 'keep', icon: 'download', label: t('pictures.library.keep') }] : []),
+  ...(canEdit.value && page.value.may_keep ? [{ id: 'keep', icon: 'download', label: t('pictures.library.keep') }] : []),
   ...(canEdit.value && at.value > 0 ? [{ id: 'earlier', icon: 'arrow-left', label: t('pictures.earlier') }] : []),
   ...(canEdit.value && at.value < pages.length - 1 ? [{ id: 'later', icon: 'arrow-right', label: t('pictures.later') }] : []),
   ...(size.value?.has_copy ? [{ id: 'copy', icon: 'map-pin-off', label: several.value ? t('pictures.downloadFirst') : t('pictures.downloadCopy') }] : []),
@@ -610,7 +635,7 @@ onMounted(() => {
     },
     beside: () => {
       const other = comparing.value?.[1]
-      return other ? { workId: other.workId, title: other.title, place: { kind: 'page', page: compared.value[1] } } : null
+      return other ? { workId: other.workId, title: other.title, place: { kind: 'page', page: compared.value[1] }, show: (place) => { showBeside(other, place) } } : null
     },
     show: showPlace,
   })
@@ -630,7 +655,7 @@ onBeforeUnmount(() => {
     ref="pane" class="work-pdf-pane work-pictures" :class="{ 'work-pictures--over': dropping }"
     @dragover="onDragOver" @dragleave="dropping = false" @drop="onDrop"
   >
-    <ComparePictures v-if="comparing" :first="comparing[0]" :second="comparing[1]" @pages="compared = $event" @close="endComparing" />
+    <ComparePictures v-if="comparing" ref="comparison" :first="comparing[0]" :second="comparing[1]" @pages="compared = $event" @close="endComparing" />
     <div class="work-pictures__all" :inert="!!comparing">
     <div class="work-pictures__bar" role="toolbar" :aria-label="t('pictures.toolbar')">
       <span class="work-pictures__group">
@@ -697,10 +722,10 @@ onBeforeUnmount(() => {
         <p :id="keysId" class="prks-sr-only">{{ t('pictures.keys') }}</p>
         <div v-if="problem" class="work-pictures__problem" role="alert">
           <p>{{ problem() }}</p>
-          <PrksButton size="sm" @click="showPicture">{{ t('common.action.retry') }}</PrksButton>
+          <PrksButton size="sm" @click="showPicture(true)">{{ t('common.action.retry') }}</PrksButton>
         </div>
       </div>
-      <TourCard v-if="tours.now.value" :tour="tours.now.value.tour" :at="tours.now.value.at" :gone="!pages.some((one) => one.asset_id === tours.now.value!.step.asset_id)" @step="stepTour" @end="endHere" />
+      <TourCard v-if="tours.now.value" :key="run" :tour="tours.now.value.tour" :at="tours.now.value.at" :gone="!pages.some((one) => one.asset_id === tours.now.value!.step.asset_id)" @step="stepTour" @end="endHere" />
       </div>
       <div v-show="panel" :id="panelId" class="work-pictures__panel" role="region" :aria-label="t('pictures.panel')" data-picture-panel>
         <LibrarySearch v-if="from?.may_search" :work-id="workId" :pages="pages" @show="showHit" />

@@ -423,7 +423,8 @@ class BackupMaintenance:
                                    library=library_id)
             raise
         security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, actor=originator, library=library_id)
-        run.heartbeat({"backup_run": str(result.run_id), "archive_bytes": result.size})
+        run.heartbeat({"backup_run": str(result.run_id), "archive_bytes": result.size,
+                       "left_out_files": len(result.manifest["left_out"])})
 
     def tick(self, db: Database) -> None:
         """The idle task: one recovery pass at most once per interval."""

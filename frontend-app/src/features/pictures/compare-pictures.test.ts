@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import type { PicturePage } from '../../api/pictures'
 import { inPicture, type Matrix, type Point } from './region-shape'
 import type { PictureViewEvents } from './viewer'
-import { openPlaces } from '../places/open'
+import { followPlaceLink, openPlaces } from '../places/open'
 import { picturesOfWork, putPages } from './pages'
 import ComparePictures from './ComparePictures.vue'
 import WorkPicturesPane from './WorkPicturesPane.vue'
@@ -11,7 +11,7 @@ import WorkPicturesPane from './WorkPicturesPane.vue'
 enableAutoUnmount(afterEach)
 
 /** A viewer whose picture is 100 by 200 pixels and stands where the test says. */
-interface FakeView { on: PictureViewEvents; follow: Mock<(matrix: Matrix) => void>; open: Mock; move: Mock }
+interface FakeView { on: PictureViewEvents; follow: Mock<(matrix: Matrix) => void>; open: Mock; move: Mock; show: Mock }
 let views: FakeView[] = []
 function fakeView(on: PictureViewEvents) {
   const view = {
@@ -24,7 +24,7 @@ function fakeView(on: PictureViewEvents) {
 vi.mock('./viewer', () => ({ MOST_ZOOM: 8, pictureView: async (_host: HTMLElement, on: PictureViewEvents) => fakeView(on) }))
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
-const page = (id: string): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, changed: 1, regions: [], transcription_revision: 0 })
+const page = (id: string): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, may_keep: false, changed: 1, regions: [], transcription_revision: 0 })
 let works: Record<string, unknown>
 let down = ''
 
@@ -32,6 +32,7 @@ beforeEach(() => {
   views = []
   works = {}
   down = ''
+  vi.stubGlobal('prksRecordPreview', async (_kind: string, id: string) => ({ record: works[id] ?? null, gone: false }))
   vi.stubGlobal('fetch', async (url: string) => {
     const [path = ''] = String(url).split('?')
     if (down && path.includes(down)) throw new TypeError('offline')
@@ -150,6 +151,38 @@ describe('two pictures that are compared', () => {
     expect([views[1]!.open.mock.lastCall![0], views.length, pane.get('.compare__page').text()]).toEqual(['Y', 2, '2 of 2'])
     views[1]!.on.placed(at(9))
     followed(views[1]!, at(1))
+  })
+
+  it('never show the picture of the page before under the name of the next one', async () => {
+    const answers: (() => void)[] = []
+    const pane = await open()
+    const waits = () => side(pane, 1).classes().includes('compare__view--waits')
+    expect(waits()).toBe(false)
+    const fetched = globalThis.fetch
+    vi.stubGlobal('fetch', (url: string) => new Promise((resolve) => { answers.push(() => { resolve(fetched(url)) }) }))
+    await press(pane, '[data-compare-next]')
+    expect(waits()).toBe(true)
+    views[1]!.on.failed()
+    views[1]!.on.placed(at(5))
+    await flushPromises()
+    expect([waits(), pane.find('[role="alert"]').exists()]).toEqual([true, false])
+    answers.forEach((run) => { run() })
+    await vi.waitFor(() => { expect(views[1]!.open.mock.lastCall![0]).toBe('Y') })
+    views[1]!.on.placed(at(1))
+    await flushPromises()
+    expect(waits()).toBe(false)
+  })
+
+  it('leave the first picture in view when the second one does not come', async () => {
+    const pane = await open()
+    views[1]!.on.failed()
+    await flushPromises()
+    const notice = () => (pane.get('[data-compare-side="1"] [role="alert"]').element as HTMLElement).style.left
+    expect(notice()).toBe('50%')
+    await pane.get('[data-compare-line]').trigger('keydown', { key: 'End' })
+    expect(notice()).toBe('100%')
+    await pane.get('input[value="beside"]').setValue(true)
+    expect(notice()).toBe('')
   })
 
   it('come when the connection returns, and stay aligned', async () => {
@@ -277,9 +310,20 @@ describe('the choice of the other picture', () => {
     expect([say.mock.calls, pick.mock.calls]).toEqual([[], []])
   })
 
+  it('says so when this device does not have the other file', async () => {
+    const say = vi.fn()
+    vi.stubGlobal('prksAlertMessage', say)
+    vi.stubGlobal('prksOfflineWorksBrowseFetch', async () => ({ value: [{ id: 'W-Z', title: 'Plan of 1841', source_kind: 'pictures' }] }))
+    vi.stubGlobal('prksOpenResearchPicker', (options: { items: () => { id: string }[]; onPick: (id: string, type: string) => void }) => { options.onPick('W-Z', 'work') })
+    const pane = await menu(['U'])
+    await vi.waitFor(() => { expect(say.mock.lastCall?.[0]).toContain('could not get the other file') })
+    expect(pane.find('[data-compare]').exists()).toBe(false)
+  })
+
   it('opens another file with pictures', async () => {
     vi.stubGlobal('prksOfflineWorksBrowseFetch', async () => ({ value: [{ id: 'W-S', title: 'Chart', source_kind: 'pictures' }, { id: 'W-Z', title: 'Plan of 1841', source_kind: 'pictures' }, { id: 'W-V', title: 'Film', source_kind: 'video' }] }))
-    works = { 'W-Z': { id: 'W-Z', pictures: [page('Y'), page('Z')] } }
+    const region = { id: `RG-${'A'.repeat(32)}`, number: 1, shape: 'rect', points: [0.1, 0.2, 0.3, 0.4], color: '#ffcd45', name: '', comment: '', revision: 1, links: [], same: [] } as unknown as PicturePage['regions'][number]
+    works = { 'W-Z': { id: 'W-Z', pictures: [{ ...page('Y'), regions: [region] }, page('Z')] } }
     let offered: { id: string }[] = []
     vi.stubGlobal('prksOpenResearchPicker', (options: { items: () => { id: string }[]; onPick: (id: string, type: string) => void }) => {
       offered = options.items()
@@ -294,5 +338,27 @@ describe('the choice of the other picture', () => {
       { workId: 'W-S', title: '', place: { kind: 'page', page: 1 }, label: 'page 1', icon: 'file' },
       { workId: 'W-Z', title: 'Plan of 1841', place: { kind: 'page', page: 2 }, label: 'page 2', icon: 'file' },
     ])
+
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => { run() })
+    const say = vi.fn()
+    vi.stubGlobal('prksAlertMessage', say)
+    const follow = async (id: string, place: string) => {
+      const link = document.createElement('a')
+      link.setAttribute('href', `#/works/${id}`)
+      link.dataset.prksPlace = place
+      const went = followPlaceLink(link, 't')
+      await flushPromises()
+      return went
+    }
+    const second = views.find(({ open: opened }) => opened.mock.lastCall?.[0] === 'Z')!
+    expect(await follow('W-Z', `page=1&region=${region.id}`)).toBe('shown')
+    expect(second.open.mock.lastCall![0]).toBe('Y')
+    second.on.placed(at(1))
+    expect(second.show.mock.calls).toEqual([[{ left: 0.1, top: 0.2, right: 0.3, bottom: 0.4 }]])
+    expect(say).not.toHaveBeenCalled()
+    expect(await follow('W-Z', 'page=9')).toBe('shown')
+    expect([say.mock.calls.length, pane.find('[data-compare]').exists()]).toEqual([1, true])
+    expect(await follow('W-Z', `tour=PT-${'A'.repeat(32)}`)).not.toBe('shown')
+    expect([await follow('W-S', 'page=1'), pane.find('[data-compare]').exists()]).toEqual(['shown', false])
   })
 })

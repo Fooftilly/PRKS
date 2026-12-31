@@ -12,7 +12,7 @@ import { useConnected } from '../../components/use-connected'
 import { formatters, t, type LiveText } from '../../i18n'
 import { after, back, byPoints, fromMatrix, inside, nearly, toMatrix, type Pair, type Similarity } from './compare'
 import type { ComparedFile } from './compare-with'
-import { inPicture, onScreen, type Matrix, type Point } from './region-shape'
+import { inPicture, onScreen, type Box, type Matrix, type Point } from './region-shape'
 import { pictureView, type PictureView } from './viewer'
 
 const props = defineProps<{ first: ComparedFile; second: ComparedFile }>()
@@ -40,10 +40,12 @@ interface Side {
   /** Where the picture stands in its half. Null until it does. */
   matrix: Matrix | null
   problem: LiveText | null
+  /** The part that the picture shows as soon as it stands in its half. */
+  wanted: Box | null
   asked: AbortController
 }
 const sides = files.map(({ page, pages }) => shallowReactive<Side>({
-  page, at: Math.max(0, pages.findIndex((one) => one.asset_id === page)), view: null, size: null, matrix: null, problem: null, asked: new AbortController(),
+  page, at: Math.max(0, pages.findIndex((one) => one.asset_id === page)), view: null, size: null, matrix: null, problem: null, wanted: null, asked: new AbortController(),
 })) as [Side, Side]
 /** A page that somebody deleted gives way to the one that stands in its place. */
 function pageOf(side: Which): PicturePage {
@@ -98,12 +100,18 @@ async function show(side: Which): Promise<void> {
     const size = await pictureSize(page.asset_id, signal, atLibrary(page))
     if (signal.aborted) return
     const view = own.view ?? await pictureView(hosts.value[side]!, {
-      zoomed: (ratio) => { if (side === 0) zoom.value = ratio },
-      failed: () => { own.problem = () => t('pictures.offline') },
+      // Without a size, the viewer still has the picture of the page before.
+      zoomed: (ratio) => { if (side === 0 && own.size) zoom.value = ratio },
+      failed: () => { if (own.size) own.problem = () => t('pictures.offline') },
       placed: (matrix) => {
         if (!own.size) return
         own.matrix = matrix
         follow()
+        const box = own.wanted
+        if (!box) return
+        own.wanted = null
+        // The viewer is still at work on the picture that it opened.
+        requestAnimationFrame(() => { if (own.page === page.asset_id) showPart(side, box) })
       },
       draws: () => false,
       pressed: () => {}, dragged: () => {}, released: () => {}, pinched: () => {},
@@ -134,10 +142,24 @@ useConnected(() => { for (const side of SIDES) if (sides[side].problem) retry(si
 function step(side: Which, by: number): void {
   const at = sides[side].at + by
   if (!files[side].pages[at]) return
-  Object.assign(sides[side], { page: files[side].pages[at]!.asset_id, at })
+  Object.assign(sides[side], { page: files[side].pages[at]!.asset_id, at, wanted: null })
   leader = side ? 0 : 1
   void show(side)
 }
+function showPart(side: Which, box: Box): void {
+  lead(side)
+  sides[side].view?.show(box)
+}
+defineExpose({
+  /** A link leads to a place of the second picture. `page` counts from 1. */
+  showInSecond(page: number, box: Box | null): void {
+    const own = sides[1]
+    const by = page - 1 - own.at
+    if (by) step(1, by)
+    if (box && own.matrix) showPart(1, box)
+    else own.wanted = box
+  },
+})
 // Another pane or member can move, turn, delete or save the pages meanwhile.
 for (const side of SIDES) {
   watch(() => files[side].pages.findIndex((one) => one.asset_id === sides[side].page), (at) => { if (at >= 0) sides[side].at = at })
@@ -305,9 +327,13 @@ onBeforeUnmount(() => {
         @pointerdown.capture="lead(side)" @wheel.capture.passive="lead(side)"
       >
         <div
-          ref="hosts" class="compare__view" :class="{ 'compare__view--points': aligning }" tabindex="0" role="group" :aria-label="labelOf(side)" :aria-describedby="aligning ? hintId : keysId"
+          ref="hosts" class="compare__view" :class="{ 'compare__view--points': aligning, 'compare__view--waits': !sides[side].matrix }" tabindex="0" role="group" :aria-label="labelOf(side)" :aria-describedby="aligning ? hintId : keysId"
           :style="side === 1 && mode === 'slider' ? { clipPath: `inset(0 0 0 ${split}%)` } : {}" @keydown="onKeydown($event, side)" @focus="lead(side)"
         ></div>
+        <div v-if="sides[side].problem" class="compare__problem" :style="mode === 'slider' ? { [side ? 'left' : 'right']: `${side ? split : 100 - split}%` } : {}" role="alert">
+          <p>{{ sides[side].problem!() }}</p>
+          <PrksButton size="sm" @click="retry(side)">{{ t('common.action.retry') }}</PrksButton>
+        </div>
         <template v-if="aligning">
           <span class="compare__cross" aria-hidden="true"></span>
           <span v-for="(pin, number) in pins(side)" :key="number" class="compare__pin" :style="{ left: `${pin.x}px`, top: `${pin.y}px` }" data-align-pin aria-hidden="true">{{ number + 1 }}</span>
@@ -319,10 +345,6 @@ onBeforeUnmount(() => {
             <span role="status" class="compare__page">{{ t('pictures.compare.pageOf', { page: sides[side].at + 1, count: files[side].pages.length }) }}</span>
             <PrksIconButton variant="ghost" :label="t('pictures.compare.nextOf', { name: nameOf(side) })" :title="t('pictures.next')" :disabled="sides[side].at === files[side].pages.length - 1" data-compare-next @click="step(side, 1)"><PrksIcon name="chevron-right" size="sm" /></PrksIconButton>
           </template>
-        </div>
-        <div v-if="sides[side].problem" class="compare__problem" role="alert">
-          <p>{{ sides[side].problem!() }}</p>
-          <PrksButton size="sm" @click="retry(side)">{{ t('common.action.retry') }}</PrksButton>
         </div>
       </div>
       <div
@@ -354,6 +376,7 @@ onBeforeUnmount(() => {
 .compare__stage--slider > .compare__side--second { background: none; pointer-events: none; }
 .compare__stage--slider > .compare__side--second > * { pointer-events: auto; }
 .compare__view { position: absolute; inset: 0; background: var(--surface-muted); }
+.compare__view--waits > :deep(*) { visibility: hidden; }
 .compare__view--points :deep(*) { cursor: crosshair; }
 .compare__view:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* The arrow keys move the picture under the cross, and Enter takes the point there. */
@@ -370,8 +393,8 @@ onBeforeUnmount(() => {
 .compare__grip { position: relative; display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--surface); color: var(--accent-text); }
 .compare__line:focus-visible { outline: none; }
 .compare__line:focus-visible > .compare__grip { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.compare__problem { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: var(--space-sm); padding: var(--space-md); background: var(--surface-muted); text-align: center; }
-.compare__problem > p { margin: 0; }
+.compare__problem { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: var(--space-sm); padding-block: var(--space-md); overflow: hidden; background: var(--surface-muted); text-align: center; }
+.compare__problem > p { margin: 0; padding-inline: var(--space-md); }
 @container prks-pdf-pane (max-width: 640px) {
   .compare__stage--beside { grid-template-columns: none; grid-template-rows: 1fr 1fr; }
 }

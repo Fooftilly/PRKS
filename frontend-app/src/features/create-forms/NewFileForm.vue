@@ -31,7 +31,7 @@ import { namesIn } from '../add-by-identifier/add'
 import LargeUploadRow from '../add-source/LargeUploadRow.vue'
 import { largeUploadsOf } from '../add-source/large-uploads'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { giveNewFilePages } from '../pictures/tried-manifests'
+import { giveNewFilePages } from '../pictures/library-pages'
 import { sendToProcessing } from '../add-source/to-processing'
 import { takeStart, type NewFileStart } from '../add-by-identifier/start'
 import type { Identifier } from '../../domain/identifiers'
@@ -478,7 +478,7 @@ function onFound(result: LookupResult): void {
 }
 
 async function onSave(): Promise<void> {
-  if (state.busy.value || state.archive.value === 'asking' || state.library.value === 'asking') return
+  if (state.busy.value || state.archive.value === 'asking' || state.library.value === 'asking' || state.triesFilm.value) return
   details.hold()
   const opening = state.currentOpening()
   const w = runtime()
@@ -891,7 +891,7 @@ useDialogLifecycle({
       class="prks-btn prks-btn--primary"
       :title="t('createForms.newFile.saveTitle')"
       aria-keyshortcuts="Control+Enter Meta+Enter"
-      :disabled="state.busy.value || state.archive.value === 'asking'"
+      :disabled="state.busy.value || state.archive.value === 'asking' || state.triesFilm.value"
       :aria-busy="state.busy.value ? 'true' : 'false'"
       @click="onSave"
       @keydown="onKeydown"
