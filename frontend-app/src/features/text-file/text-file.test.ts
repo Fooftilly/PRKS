@@ -100,6 +100,15 @@ describe('Markdown', () => {
     expect(long.sections).toHaveLength(2)
     expect((await openSection(long, 0)).shown.querySelector('a')?.getAttribute('href')).toBe('https://example.org/port')
   })
+
+  it('shows links and footnotes whose definition in another part has several lines', async () => {
+    const defined = '[p]:\n  https://example.org\n\n[^1]: The keeper\n  wrote it.\n\n  Twice.\n\n```\n[q]: https://example.org/code\n```\n'
+    const long = await openText(blob(`[port][p] and[^1] and [none][q]\n\n${'word '.repeat(70_000)}\n\n# B\n\n${defined}`), 'md')
+    const { shown: part, text } = await openSection(long, 0)
+    expect([...part.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual(['https://example.org'])
+    expect(text).toMatch(/The keeper\s*wrote it\.\s+Twice\./)
+    expect(text).toContain('[none][q]')
+  })
 })
 
 describe('plain text', () => {
