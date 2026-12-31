@@ -282,7 +282,8 @@ class HighlightsPanelTests(unittest.TestCase):
             page.locator(".prks-tile--secondary .document-view--work").nth(at).wait_for()
         page.evaluate("(id) => prksWorkspaceFocusTab(id)", concept)
         page.locator("#prks-concept-edit-def").click()
-        page.get_by_role("button", name="Insert a highlight").click()
+        # The notes of the other panes have a tool with the same name.
+        page.locator("[data-prks-role='insert-highlight']").click()
         page.get_by_role("heading", name="Highlights for “Definition”").wait_for()
         page.locator(".prks-tile--secondary").last.focus()
         page.evaluate("() => prksShowHighlightsTab(prksGetFocusedTabContext())")
