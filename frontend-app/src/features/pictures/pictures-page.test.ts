@@ -9,7 +9,7 @@ import { readOnly } from '../library-role/role'
 import { followPlaceLink, openPlaces } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { picturesOf } from './add'
-import { foundRegion } from './map-places'
+import { foundRegion, registerMapPlaces } from './map-places'
 import OnMapsSection from './OnMapsSection.vue'
 import { picturesOfWork, putPages } from './pages'
 import type { PictureViewEvents } from './viewer'
@@ -423,6 +423,19 @@ describe('marked regions', () => {
     expect(reads()).toBe(1)
     await press(pane, '[data-turn-left]')
     expect(reads()).toBe(2)
+    again.mockRestore()
+  })
+
+  it('reads the lists of map places again when a map is deleted, in this tab or another one', () => {
+    const again = vi.spyOn(prksQueryClient(), 'invalidateQueries')
+    let tell = (_event: unknown) => {}
+    registerMapPlaces({ prksSync: { subscribe: (listener: typeof tell) => { tell = listener; return () => {} } } } as unknown as Window)
+    tell({ operation: 'DELETE_WORK' })
+    tell({ acknowledged: {}, operation: 'SET_WORK_TAGS' })
+    expect(again).not.toHaveBeenCalled()
+    tell({ acknowledged: {}, operation: 'DELETE_WORK' })
+    tell({ relayed: { acknowledged: {}, operation: 'DELETE_WORK' } })
+    expect(again.mock.calls).toEqual(Array(2).fill([{ queryKey: prksQueryKeys.mapPlaces.all() }]))
     again.mockRestore()
   })
 
