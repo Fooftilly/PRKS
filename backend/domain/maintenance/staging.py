@@ -43,7 +43,8 @@ data root does not have yet), so nothing it does is visible to the Library:
    restore (a live object is never overwritten). A file that the archive
    left out gets the same lock, checks and row, and its present key is reused
    too; a missing one stays missing, and the commit records it in
-   ``prks.left_out_objects``.
+   ``prks.left_out_objects``. An object that is present loses its row there
+   at once.
 
 :func:`drop_staging` removes the schema; it is idempotent and is what every
 abort, and the startup and maintenance cleanup, call. PRKS runs as a role
@@ -68,7 +69,7 @@ from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Member
 from backend.domain.maintenance.format import IO_CHUNK_SIZE, object_references, objects_to_hold
 from backend.domain.maintenance.connection import pin_interchange_settings
-from backend.domain.objects import media_files, portraits, remote_images
+from backend.domain.objects import left_out, media_files, portraits, remote_images
 from backend.domain.objects.ingest import PDF_MAGIC
 from backend.domain.objects.left_out import LeftOut
 from backend.domain.objects.lifecycle import OBJECT_LOCK_SQL, held_by_another_library
@@ -487,6 +488,10 @@ def stage_objects(conn: psycopg.Connection[Any], archive: Archive, run_id: uuid.
             written += 1
         else:
             reused += 1
+        if obj_key not in absent:
+            # Now, not when the run commits: the live records can name the object, and it stays when the run fails.
+            with conn.transaction(), enter_instance_scope(conn, InstanceScope.RESTORE):
+                left_out.forget(conn.execute, target_library_id, [obj_key])
         renew()
     return StagedObjects(written, reused, frozenset(absent))
 

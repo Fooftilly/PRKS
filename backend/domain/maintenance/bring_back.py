@@ -551,7 +551,6 @@ def bring_back(db: Database, ctx: RequestContext, storage: StorageBackend, path:
                     raise RestoreFailed(*_CHANGED)
                 rows = _Rows(scope, schema, columns)
                 rows.add(plan)
-                left_out.forget(scope.execute_unscoped, library_id, objects - placed.absent)
                 left_out.add(scope.execute_unscoped, library_id, absent)
                 rows.derive(plan)
                 scope.execute_unscoped(_FORGET_STAGED, {"run": run_id})
