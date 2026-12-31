@@ -1,5 +1,6 @@
 import { readReferences } from './references'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { noteMarkup, type Highlight } from '../highlights/model'
 import citeprocSource from '../../../../frontend/vendor/citeproc/citeproc.js?raw'
 import apaStyle from '../../../../frontend/vendor/csl/apa.csl?raw'
 import chicagoNotes from '../../../../frontend/vendor/csl/chicago-notes-bibliography.csl?raw'
@@ -153,6 +154,22 @@ describe('citations', () => {
     LINKS['pdf:AN-8@W-0|Low water'] = { text: 'Low water', annotation: 'AN-8', file: 'W-0' }
     const text = paragraphs(part(await save('[[pdf:AN-8@W-0|Low water]]', 'docx'), 'word/document.xml'))
     expect(text[1]).toContain('(Čolić, 1999, p. iii)')
+  })
+
+  it('replaces the citation of an inserted highlight with that of the style', async () => {
+    window.prksLocatePdfAnnotation = async (id) => (id === 'AN-gone' ? { missing: true } : { workId: 'W-1', pageIndex: 2 })
+    const row = (id: string): Highlight => ({
+      id, work_id: 'W-1', type: '9', page_index: 2, page_label: 'iii', color: '', meaning: '', comment: '', text: 'Low water', text_state: 'read', revision: 0,
+    })
+    const lines = async (id: string, style: string) => {
+      const markup = noteMarkup(row(id), undefined, false)
+      LINKS[`pdf:${id}@W-1`] = { text: '', annotation: id, file: 'W-1' }
+      return paragraphs(part(await save(`${markup}\n\nMine ([[pdf:AN-1|The sea rises]])`, 'docx', style), 'word/document.xml')).slice(1, 4)
+    }
+    expect(await lines('AN-q', 'apa')).toEqual(['Low water', '(Čolić, 1999, p. iii)', 'Mine (The sea rises (Čolić, 1999, p. iii))'])
+    expect(await lines('AN-q', 'ieee')).toEqual(['Low water', '[1, p. iii]', 'Mine (The sea rises [1, p. iii])'])
+    expect((await lines('AN-gone', 'apa'))[1]).toBe('p. iii')
+    delete window.prksLocatePdfAnnotation
   })
 
   it('names a file that is gone as the note does', async () => {
