@@ -4617,7 +4617,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PicturePages"
+                  "$ref": "#/components/schemas/PageAnswer"
                 }
               }
             }
@@ -4715,7 +4715,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PicturePages"
+                  "$ref": "#/components/schemas/PageAnswer"
                 }
               }
             }
@@ -4847,7 +4847,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PicturePages"
+                  "$ref": "#/components/schemas/PageAnswer"
                 }
               }
             }
@@ -4934,7 +4934,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PicturePages"
+                  "$ref": "#/components/schemas/PageAnswer"
                 }
               }
             }
@@ -5052,7 +5052,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PicturePages"
+                  "$ref": "#/components/schemas/PageAnswer"
                 }
               }
             }
@@ -5170,7 +5170,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PicturePages"
+                  "$ref": "#/components/schemas/PageAnswer"
                 }
               }
             }
@@ -27039,6 +27039,113 @@
         ],
         "type": "object"
       },
+      "AnsweredPage": {
+        "additionalProperties": false,
+        "description": "A page in the answer of a write. Only the pages that the write concerns have their regions.",
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the original bytes are, with `Range` support. Null for a page that stays at a library: ``/api/assets/{id}/iiif-picture`` shows it.",
+            "title": "Url"
+          },
+          "name": {
+            "description": "The name that the file had where it came from.",
+            "title": "Name",
+            "type": "string"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "jpg",
+                  "png",
+                  "webp",
+                  "gif",
+                  "bmp",
+                  "tif",
+                  "avif",
+                  "heic"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "byte_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Byte Size"
+          },
+          "turn": {
+            "description": "Degrees to the right, after what the file itself says.",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "title": "Turn",
+            "type": "integer"
+          },
+          "changed": {
+            "description": "When the page got its place, or something on it changed, in microseconds. Of two answers for one Work, the one with the newest page is the newer one.",
+            "title": "Changed",
+            "type": "integer"
+          },
+          "transcription_revision": {
+            "description": "The revision of the text that a user typed from the page; 0 before the first.",
+            "title": "Transcription Revision",
+            "type": "integer"
+          },
+          "regions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PictureRegion"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a page that the write does not concern. The client has its regions, unless ``changed`` is another one.",
+            "title": "Regions"
+          }
+        },
+        "required": [
+          "asset_id",
+          "url",
+          "name",
+          "format",
+          "byte_size",
+          "turn",
+          "changed",
+          "transcription_revision",
+          "regions"
+        ],
+        "type": "object"
+      },
       "ApiErrorEnvelope": {
         "additionalProperties": false,
         "description": "Standard JSON error body at the HTTP adapter boundary.",
@@ -34483,6 +34590,22 @@
         ],
         "type": "object"
       },
+      "PageAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/AnsweredPage"
+            },
+            "title": "Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "type": "object"
+      },
       "PageArrangement": {
         "properties": {
           "asset_id": {
@@ -38139,17 +38262,17 @@
             "title": "Changed",
             "type": "integer"
           },
+          "transcription_revision": {
+            "description": "The revision of the text that a user typed from the page; 0 before the first.",
+            "title": "Transcription Revision",
+            "type": "integer"
+          },
           "regions": {
             "items": {
               "$ref": "#/components/schemas/PictureRegion"
             },
             "title": "Regions",
             "type": "array"
-          },
-          "transcription_revision": {
-            "description": "The revision of the text that a user typed from the page; 0 before the first.",
-            "title": "Transcription Revision",
-            "type": "integer"
           }
         },
         "required": [
@@ -38160,8 +38283,8 @@
           "byte_size",
           "turn",
           "changed",
-          "regions",
-          "transcription_revision"
+          "transcription_revision",
+          "regions"
         ],
         "type": "object"
       },
@@ -43443,7 +43566,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/PicturePage"
+                  "$ref": "#/components/schemas/AnsweredPage"
                 },
                 "type": "array"
               },
@@ -46765,7 +46888,7 @@
           },
           "pages": {
             "items": {
-              "$ref": "#/components/schemas/PicturePage"
+              "$ref": "#/components/schemas/AnsweredPage"
             },
             "title": "Pages",
             "type": "array"
