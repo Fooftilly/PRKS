@@ -13,8 +13,10 @@ const props = defineProps<{
   book: Book
   /** The entry of the contents that the reader stands in, or -1. */
   chapter: number
-  /** The text itself names its printed pages. */
+  /** The book has the numbers of printed pages. */
   paged: boolean
+  /** Goes to a printed page. False when the book has none with this name. */
+  toPage: (name: string) => Promise<boolean>
   hits: readonly Hit[]
   searching: boolean
   /** What the hits are for. */
@@ -31,6 +33,7 @@ const pageId = newDomId()
 const words = ref(props.found)
 const page = ref('')
 const noPage = ref(false)
+const seeking = ref(false)
 watch(page, () => { noPage.value = false })
 
 /** The contents of some books start below the first level. */
@@ -57,11 +60,12 @@ function next(): void {
   const hit = props.hits[(props.hits.indexOf(props.chosen!) + 1) % props.hits.length]
   if (hit) emit('hit', hit)
 }
-function toPage(): void {
-  const wanted = page.value.trim().toLowerCase()
-  const there = props.book.pages.find(({ label }) => label.toLowerCase() === wanted)
-  if (there) emit('go', there)
-  else noPage.value = !!wanted
+async function goToPage(): Promise<void> {
+  const wanted = page.value
+  if (!wanted.trim() || seeking.value) return
+  seeking.value = true
+  const there = await props.toPage(wanted).finally(() => { seeking.value = false })
+  if (page.value === wanted) noPage.value = !there
 }
 
 async function focus(): Promise<void> {
@@ -92,13 +96,14 @@ defineExpose({ focus })
       </ul>
     </template>
     <template v-else>
-      <form v-if="book.pages.length" class="book-panel__page" @submit.prevent="toPage">
+      <form v-if="paged" class="book-panel__page" @submit.prevent="goToPage">
         <label :for="pageId">{{ t('book.goToPage') }}</label>
         <input :id="pageId" v-model="page" class="prks-input" autocomplete="off" maxlength="40" :aria-invalid="noPage ? 'true' : undefined" :aria-describedby="noPage ? `${pageId}-no` : undefined">
         <PrksButton size="sm" type="submit">{{ t('book.go') }}</PrksButton>
         <p v-if="noPage" :id="`${pageId}-no`" class="book-panel__wrong" role="alert">{{ t('book.noPage') }}</p>
+        <p class="book-panel__status" role="status">{{ seeking ? t('book.searching') : '' }}</p>
       </form>
-      <p v-else-if="!paged && !isText" class="book-panel__status" data-no-pages>{{ t('book.noPages') }}</p>
+      <p v-else-if="!isText" class="book-panel__status" data-no-pages>{{ t('book.noPages') }}</p>
       <ul v-if="book.contents.length" class="book-panel__list">
         <li v-for="(entry, index) in book.contents" :key="index">
           <button
