@@ -110,6 +110,18 @@ describe('the permission of a site', () => {
     expect(JSON.parse(localStorage.getItem('prks.ui.allowedPlayers')!)).toEqual(['vimeo', 'ted'])
   })
 
+  it('lasts for the page when the browser stores nothing', async () => {
+    stored(['vimeo'])
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+    allowPlayer('vimeo', false)
+    allowPlayer('ted', true)
+    window.dispatchEvent(new StorageEvent('storage', { key: 'prks.ui.allowedPlayers' }))
+    expect([pane('vimeo', '12'), pane('ted', 'clocks')].map((one) => one.find('iframe').exists())).toEqual([false, true])
+    full.mockRestore()
+    allowPlayer('youtube', true)
+    expect(JSON.parse(localStorage.getItem('prks.ui.allowedPlayers')!)).toEqual(['ted', 'youtube'])
+  })
+
   it('is still asked for after Try again without a connection', async () => {
     stored([])
     state = 'offline'
