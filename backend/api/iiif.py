@@ -81,7 +81,8 @@ def describe(req: Request) -> Response:
     return json_response(req, 200, {
         "manifest_url": url, "fields": source.fields, "holder": source.holder, "shelfmark": source.shelfmark,
         "rights_url": source.rights_url, "rights_note": source.rights_note, "homepage": source.homepage,
-        "page_count": len(source.pages), "may_keep": iiif_manifest.free(source.rights_url),
+        "page_count": len(source.pages), "left_out": source.left_out,
+        "may_keep": any(iiif_manifest.may_keep(source.rights_url, page.rights) for page in source.pages),
         "may_search": bool(source.search), "picture": _preview(source.pages[0]),
     })
 

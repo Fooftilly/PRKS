@@ -1,8 +1,10 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { readOnly } from '../library-role/role'
-import { stop } from '../sound/player'
+import type { SourcePlace } from '../places/place'
+import { play, player, stop } from '../sound/player'
 import { soundOfWork } from '../sound/recordings'
+import { frameOf } from './frame'
 import { browserPlays } from './plays'
 import { subtitlesOf } from './subtitles'
 import WorkVideoFilePane from './WorkVideoFilePane.vue'
@@ -51,13 +53,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function show(over: Record<string, unknown> = {}) {
+function show(over: Record<string, unknown> = {}, place: SourcePlace | null = null) {
   const id = `AS-V${++number}`
   const sound = soundOfWork({ id: 'W-1', recording: {
     url: `/api/assets/${id}/content?v=1`, format: 'mp4', content_type: 'video/mp4', byte_size: 612 * 1024 ** 2,
     duration_ms: 120_000, bars: null, marks: [], transcripts: [], changed: 0, left_out: false, cover: '', ...over,
   } })!
-  return mount(WorkVideoFilePane, { attachTo: document.body, props: { workId: 'W-1', title: 'Lecture', sound, dated: '', permission: '', place: null } })
+  return mount(WorkVideoFilePane, { attachTo: document.body, props: { workId: 'W-1', title: 'Lecture', sound, dated: '', permission: '', place } })
 }
 const known = (wrapper: ReturnType<typeof show>) => wrapper.get('video').trigger('loadedmetadata')
 
@@ -104,6 +106,31 @@ it('puts the time of the picture in the notes, also when the video goes on meanw
   await flushPromises()
   const [, , picture, at] = insert.mock.calls[0]!
   expect([(picture as File).name, at]).toEqual(['0:10.jpg', 10])
+})
+
+it('draws a large picture in a canvas that every browser has', async () => {
+  vi.spyOn(proto, 'readyState', 'get').mockReturnValue(4)
+  width = 7680
+  const drawImage = vi.fn()
+  const pen = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as never)
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((run) => run(new Blob(['x'], { type: 'image/jpeg' })))
+  const video = Object.defineProperty(document.createElement('video'), 'videoHeight', { value: 4320 })
+  await expect(frameOf(video)).resolves.toMatchObject({ at: 0 })
+  const [, , , wide, high] = drawImage.mock.calls[0]!
+  expect(wide * high).toBeLessThanOrEqual(16_777_216)
+  expect(wide / high).toBeCloseTo(16 / 9, 2)
+  pen.mockReturnValue(null)
+  await expect(frameOf(video)).resolves.toBeNull()
+})
+
+it('leaves another recording where it plays when a link names a time after the end of a video that is not here', async () => {
+  play({ workId: 'W-2', assetId: 'AS-other', title: 'Talk', url: '/talk.mp3' }, 30)
+  await flushPromises()
+  const at = player.time
+  show({ left_out: true }, { kind: 'time', from: 500 })
+  await flushPromises()
+  expect(at).toBe(30)
+  expect([player.sound?.assetId, player.time]).toEqual(['AS-other', at])
 })
 
 it('names a way out when the browser cannot play the file', async () => {
@@ -165,4 +192,15 @@ it.each([
   })
   await expect(browserPlays(new File(['x'], 'a', { type }))).resolves.toBe(answer)
   expect(URL.revokeObjectURL).toHaveBeenCalled()
+})
+
+it('does not wait for ever for a browser that says nothing', async () => {
+  vi.useFakeTimers()
+  URL.createObjectURL = () => 'blob:x'
+  URL.revokeObjectURL = vi.fn()
+  vi.spyOn(proto, 'src', 'set').mockImplementation(() => {})
+  const answer = browserPlays(new File(['x'], 'a', { type: 'video/mp4' }))
+  await vi.advanceTimersByTimeAsync(10_000)
+  vi.useRealTimers()
+  await expect(answer).resolves.toBe('unknown')
 })

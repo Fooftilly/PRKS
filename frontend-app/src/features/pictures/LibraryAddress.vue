@@ -9,7 +9,8 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { newDomId } from '../../components/dom-id'
 import { useConnected } from '../../components/use-connected'
 import { t, type LiveText } from '../../i18n'
-import { giveLibraryPages, PagesNotKnown, pagesArrived, triedManifests } from './tried-manifests'
+import { giveLibraryPages, PagesNotKnown } from './library-pages'
+import { triedManifests } from './tried-manifests'
 
 const props = defineProps<{
   workId: string
@@ -29,16 +30,10 @@ const PROBLEMS: Record<string, LiveText> = {
   WORK_HAS_FILE: () => t('work.pdfFile.hasFile'),
 }
 
-let notKnown = false
+/** The address that no request got an answer to. */
+let notKnown = ''
 useConnected(() => {
-  if (!notKnown || busy.value) return
-  const { workId, added } = props
-  void pagesArrived(workId).then((arrived) => {
-    notKnown = false
-    if (!arrived) return
-    triedManifests.delete(workId)
-    added(workId)
-  }, () => {})
+  if (notKnown && notKnown === address.value.trim()) void add()
 })
 
 async function add(): Promise<void> {
@@ -48,14 +43,15 @@ async function add(): Promise<void> {
   const { workId, added } = props
   busy.value = true
   problem.value = null
-  notKnown = false
+  notKnown = ''
   try {
     await giveLibraryPages(workId, url)
     added(workId)
   } catch (error) {
-    notKnown = error instanceof PagesNotKnown
+    const lost = error instanceof PagesNotKnown
+    if (lost) notKnown = url
     const code = error instanceof PrksApiError ? error.code ?? '' : ''
-    problem.value = PROBLEMS[code] ?? (code.startsWith('IIIF_') ? () => t('pictures.library.noManifest') : requestFailureText(notKnown ? (error as Error).cause : error, () => t('work.pdfFile.noAnswer')))
+    problem.value = PROBLEMS[code] ?? (code.startsWith('IIIF_') ? () => t('pictures.library.noManifest') : requestFailureText(lost ? error.cause : error, () => t('work.pdfFile.noAnswer')))
   } finally {
     busy.value = false
   }

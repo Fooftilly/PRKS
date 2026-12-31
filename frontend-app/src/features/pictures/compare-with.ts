@@ -1,5 +1,3 @@
-import { requestFailureText } from '../../api/failure-text'
-import { prksApiRequest } from '../../api/http'
 import type { PicturePage } from '../../api/pictures'
 import { t } from '../../i18n'
 import { loadPickerCatalogs, pickRecord } from '../projects/picker'
@@ -41,14 +39,13 @@ export async function pickComparison(workId: string, own: ComparedFile, gone: ()
   if (!picked || gone()) return null
   if (picked.id === workId) return near
   try {
-    const work = await prksApiRequest(`/api/works/${encodeURIComponent(picked.id)}`) as Record<string, unknown>
+    const { record } = await window.prksRecordPreview!('work', picked.id, new AbortController().signal)
     if (gone()) return null
-    const pictures = picturesOfWork(work)
+    const pictures = record && picturesOfWork(record)
     if (pictures) return { workId: picked.id, title: picked.label, pages: pictures.pages, page: pictures.pages[0]!.asset_id }
-    await window.prksAlertMessage?.(t('places.noPictures'), t('pictures.compare.with'))
-  } catch (error) {
-    if (gone()) return null
-    await window.prksAlertMessage?.(requestFailureText(error, () => t('pictures.compare.notRead'))(), t('pictures.compare.with'))
+    await window.prksAlertMessage?.(record ? t('places.noPictures') : t('pictures.compare.notRead'), t('pictures.compare.with'))
+  } catch {
+    if (!gone()) await window.prksAlertMessage?.(t('pictures.compare.notRead'), t('pictures.compare.with'))
   }
   return null
 }

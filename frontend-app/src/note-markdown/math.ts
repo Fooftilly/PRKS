@@ -72,19 +72,33 @@ export function drawNoteMath(root: ParentNode): void {
   for (const el of root.querySelectorAll<HTMLElement>(`.${PENDING}`)) draw(el, katex)
 }
 
-/** Turns the formulas of `root` into MathML, which needs no styles or fonts of its own. One that cannot be read or drawn keeps its text. */
-export async function mathToMarkup(root: ParentNode): Promise<void> {
+export const TEX = 'note-math__tex'
+
+/**
+ * Puts MathML, which needs no styles or fonts of its own, after the text of each formula of `root`, and answers it. A
+ * formula that cannot be read or drawn has its text alone. The text stands in the same element each time, so that places
+ * in the text do not depend on KaTeX.
+ */
+export async function mathToMarkup(root: ParentNode): Promise<Element[]> {
   const waiting = root.querySelectorAll<HTMLElement>(`.${PENDING}`)
   const katex = waiting.length ? await loadKatex().catch(() => null) : null
-  if (!katex) return
+  const drawn: Element[] = []
   for (const el of waiting) {
-    const tex = el.textContent
+    const text = document.createElement('span')
+    text.textContent = el.textContent
+    let formula: Element | null = null
     try {
-      renderInto(el, katex, 'mathml')
-    } catch {
-      el.textContent = tex
-    }
+      if (katex) {
+        renderInto(el, katex, 'mathml')
+        formula = el.querySelector('math')
+      }
+    } catch { /* The text says what was written. */ }
+    el.replaceChildren(text, ...(formula ? [formula] : []))
+    if (!formula) continue
+    text.className = TEX
+    drawn.push(formula)
   }
+  return drawn
 }
 
 /** From the first formula on, every formula that comes into the page is drawn. */
