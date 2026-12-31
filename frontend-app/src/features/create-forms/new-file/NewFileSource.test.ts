@@ -264,7 +264,7 @@ describe('a source at a library', () => {
   const source = {
     manifest_url: url, fields: { title: 'Book of Hours', author_text: 'Hugo', year: '1420' }, holder: 'Example Library', shelfmark: 'MS 7',
     rights_url: 'http://creativecommons.org/licenses/by-nc/4.0/', rights_note: '', homepage: 'https://library.example/ms-7', page_count: 500,
-    may_keep: true, may_search: false, picture: null,
+    may_keep: true, may_search: false, left_out: 2, picture: null,
   }
   const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status })
 
@@ -272,7 +272,7 @@ describe('a source at a library', () => {
     const { state, wrapper, onArchive } = await chooseArchive(url, json(source))
     expect(state.kind.value).toBe('library')
     expect(wrapper.get('[data-prks-library-details]').text()).toContain('Hugo · 1420 · MS 7 · 500 pages · CC BY-NC 4.0')
-    expect(wrapper.get('[data-library-stored]').text()).toContain('save single pages')
+    expect(wrapper.get('[data-library-stored]').text()).toContain('save single pages in PRKS later. 2 pages of the list have no picture')
     expect(onArchive).toHaveBeenLastCalledWith(source.fields)
     await wrapper.get('#upload-pdf-change-btn').trigger('click')
     expect([state.library.value, onArchive.mock.lastCall]).toEqual([null, [null]])

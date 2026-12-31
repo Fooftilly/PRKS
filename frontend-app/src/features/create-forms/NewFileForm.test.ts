@@ -278,7 +278,7 @@ describe('New File form', () => {
     byId('save-work-btn').click()
     await vi.waitFor(() => expect(saveNewFile).toHaveBeenCalledOnce())
     const { addLibraryPages: add } = vi.mocked(saveNewFile).mock.calls[0]![0]
-    vi.mocked(addLibraryPages).mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce()
+    vi.mocked(addLibraryPages).mockRejectedValueOnce(new TypeError('offline')).mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce()
     expect([await add('W-1', 'https://library.example/m'), changed.mock.calls.length]).toEqual([false, 0])
     expect([await add('W-1', 'https://library.example/m'), changed.mock.calls.length]).toEqual([true, 1])
   })

@@ -26932,6 +26932,11 @@
             "title": "Turn",
             "type": "integer"
           },
+          "may_keep": {
+            "description": "The page stays at a library, and its terms let anyone keep a copy, so PRKS can store it.",
+            "title": "May Keep",
+            "type": "boolean"
+          },
           "changed": {
             "description": "When the page got its place, or something on it changed, in microseconds. Of two answers for one Work, the one with the newest page is the newer one.",
             "title": "Changed",
@@ -26965,6 +26970,7 @@
           "format",
           "byte_size",
           "turn",
+          "may_keep",
           "changed",
           "transcription_revision",
           "regions"
@@ -31197,8 +31203,13 @@
             "title": "Page Count",
             "type": "integer"
           },
+          "left_out": {
+            "description": "Places of the list without a picture that PRKS can show. They are no pages.",
+            "title": "Left Out",
+            "type": "integer"
+          },
           "may_keep": {
-            "description": "The terms let anyone keep a copy.",
+            "description": "The terms of some page let anyone keep a copy.",
             "title": "May Keep",
             "type": "boolean"
           },
@@ -31229,6 +31240,7 @@
           "rights_note",
           "homepage",
           "page_count",
+          "left_out",
           "may_keep",
           "may_search",
           "picture"
@@ -38094,6 +38106,11 @@
             "title": "Turn",
             "type": "integer"
           },
+          "may_keep": {
+            "description": "The page stays at a library, and its terms let anyone keep a copy, so PRKS can store it.",
+            "title": "May Keep",
+            "type": "boolean"
+          },
           "changed": {
             "description": "When the page got its place, or something on it changed, in microseconds. Of two answers for one Work, the one with the newest page is the newer one.",
             "title": "Changed",
@@ -38119,6 +38136,7 @@
           "format",
           "byte_size",
           "turn",
+          "may_keep",
           "changed",
           "transcription_revision",
           "regions"
@@ -38370,15 +38388,15 @@
             "title": "Homepage",
             "type": "string"
           },
-          "may_keep": {
-            "description": "The terms let anyone keep a copy, so PRKS can store single pages.",
-            "title": "May Keep",
-            "type": "boolean"
-          },
           "may_search": {
             "description": "``GET /api/works/{id}/iiif-search`` asks the library.",
             "title": "May Search",
             "type": "boolean"
+          },
+          "left_out": {
+            "description": "Places of the list of the library without a picture that PRKS can show. They are no pages.",
+            "title": "Left Out",
+            "type": "integer"
           }
         },
         "required": [
@@ -38387,8 +38405,8 @@
           "rights_url",
           "rights_note",
           "homepage",
-          "may_keep",
-          "may_search"
+          "may_search",
+          "left_out"
         ],
         "type": "object"
       },

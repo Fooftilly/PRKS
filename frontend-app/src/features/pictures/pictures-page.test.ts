@@ -22,7 +22,7 @@ let tell: PictureViewEvents
 vi.mock('./viewer', () => ({ MOST_ZOOM: 8, pictureView: async (_host: HTMLElement, on: PictureViewEvents) => { tell = on; return view } }))
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
-const page = (id: string, over: Partial<PicturePage> = {}): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, changed: ++time, regions: [], transcription_revision: 0, ...over })
+const page = (id: string, over: Partial<PicturePage> = {}): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, may_keep: over.url === null, changed: ++time, regions: [], transcription_revision: 0, ...over })
 interface Asked { method: string; path: string; query: string; body: Record<string, unknown> }
 let asked: Asked[]
 let answer: (one: Asked) => Response | null
@@ -51,11 +51,11 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
-const library: PicturesFrom = { manifest_url: 'https://library.example/m', holder: 'Example Library', rights_url: 'http://creativecommons.org/publicdomain/mark/1.0/', rights_note: '', homepage: 'https://library.example/ms-7', may_keep: true, may_search: true }
+const library: PicturesFrom = { manifest_url: 'https://library.example/m', holder: 'Example Library', rights_url: 'http://creativecommons.org/publicdomain/mark/1.0/', rights_note: '', homepage: 'https://library.example/ms-7', may_search: true, left_out: 0 }
 
-async function show(ids = ['A', 'B', 'C'], place: { kind: 'page'; page: number } | null = null, from: PicturesFrom | null = null) {
+async function show(ids = ['A', 'B', 'C'], place: { kind: 'page'; page: number } | null = null, from: PicturesFrom | null = null, mayKeep = true) {
   const workId = `W-${++number}`
-  const pictures = picturesOfWork({ id: workId, pictures: ids.map((id) => page(id, from ? { url: null, format: null, byte_size: null, name: `${id}r` } : {})), pictures_from: from })!
+  const pictures = picturesOfWork({ id: workId, pictures: ids.map((id) => page(id, from ? { url: null, format: null, byte_size: null, name: `${id}r`, may_keep: mayKeep } : {})), pictures_from: from })!
   const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures, place } })
   await flushPromises()
   return pane
@@ -1228,6 +1228,7 @@ describe('pages that stay at a library', () => {
     expect(view.open).toHaveBeenLastCalledWith('A', expect.objectContaining({ width: 2600, atLibrary: true }), 0)
     expect(pane.get('[data-page="B"] img').attributes('src')).toBe('/api/assets/B/iiif-picture/small?turn=0')
     expect(pane.get('[data-page-now]').text()).toBe('Page 1 of 2 · Ar')
+    expect((await show(['A'], null, { ...library, left_out: 3 })).get('[data-left-out]').text()).toBe('3 pages have no picture that PRKS can show')
     const line = pane.get('[data-library-line]')
     expect(line.text()).toContain('Pictures from Example Library')
     expect(line.text()).toContain('Public domain')
@@ -1292,7 +1293,7 @@ describe('pages that stay at a library', () => {
   })
 
   it('offers no copy when the terms or the role do not allow one', async () => {
-    const closed = await show(['A', 'B'], null, { ...library, may_keep: false })
+    const closed = await show(['A', 'B'], null, library, false)
     closed.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await flushPromises()
     expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.getAttribute('data-page-action'))).toEqual(['later', 'delete'])

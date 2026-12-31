@@ -82,6 +82,8 @@ CREATE TABLE prks.iiif_sources (
   -- The search in the text of the pages, when the library has one.
   search_url       text        NOT NULL DEFAULT '' CHECK (search_url ~ '^(https://.*)?$' AND octet_length(search_url) <= 2048),
   search_version   smallint    NOT NULL DEFAULT 0 CHECK (search_version BETWEEN 0 AND 2),
+  -- Places of the list without a picture that PRKS can show.
+  left_out         integer     NOT NULL DEFAULT 0 CHECK (left_out >= 0),
   added_at         timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT iiif_sources_manifestation_fkey FOREIGN KEY (library_id, manifestation_id)
     REFERENCES prks.manifestations (library_id, id) ON DELETE CASCADE,
@@ -105,6 +107,8 @@ CREATE TABLE prks.iiif_pages (
   -- The size that places on the canvas are counted in.
   canvas_width  integer  NOT NULL CHECK (canvas_width >= 0),
   canvas_height integer  NOT NULL CHECK (canvas_height >= 0),
+  -- The terms of this page alone, as the library writes them.
+  rights        text     NOT NULL DEFAULT '' CHECK (char_length(rights) <= 600),
   CONSTRAINT iiif_pages_size_check CHECK (version > 0 OR (width > 0 AND height > 0)),
   CONSTRAINT iiif_pages_asset_fkey FOREIGN KEY (library_id, asset_id)
     REFERENCES prks.assets (library_id, id) ON DELETE CASCADE

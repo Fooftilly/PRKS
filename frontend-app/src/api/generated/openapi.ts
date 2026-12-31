@@ -4613,6 +4613,11 @@ export interface components {
             /** Format */
             format: ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | null;
             /**
+             * May Keep
+             * @description The page stays at a library, and its terms let anyone keep a copy, so PRKS can store it.
+             */
+            may_keep: boolean;
+            /**
              * Name
              * @description The name that the file had where it came from.
              */
@@ -6345,11 +6350,16 @@ export interface components {
              * @description The page about the original on the site of the library, or empty.
              */
             homepage: string;
+            /**
+             * Left Out
+             * @description Places of the list without a picture that PRKS can show. They are no pages.
+             */
+            left_out: number;
             /** Manifest Url */
             manifest_url: string;
             /**
              * May Keep
-             * @description The terms let anyone keep a copy.
+             * @description The terms of some page let anyone keep a copy.
              */
             may_keep: boolean;
             /**
@@ -8987,6 +8997,11 @@ export interface components {
             /** Format */
             format: ("jpg" | "png" | "webp" | "gif" | "bmp" | "tif" | "avif" | "heic") | null;
             /**
+             * May Keep
+             * @description The page stays at a library, and its terms let anyone keep a copy, so PRKS can store it.
+             */
+            may_keep: boolean;
+            /**
              * Name
              * @description The name that the file had where it came from.
              */
@@ -9089,13 +9104,13 @@ export interface components {
             holder: string;
             /** Homepage */
             homepage: string;
+            /**
+             * Left Out
+             * @description Places of the list of the library without a picture that PRKS can show. They are no pages.
+             */
+            left_out: number;
             /** Manifest Url */
             manifest_url: string;
-            /**
-             * May Keep
-             * @description The terms let anyone keep a copy, so PRKS can store single pages.
-             */
-            may_keep: boolean;
             /**
              * May Search
              * @description ``GET /api/works/{id}/iiif-search`` asks the library.

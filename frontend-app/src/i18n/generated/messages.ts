@@ -130,6 +130,7 @@ export interface MessageParams {
   'addSource.library.from': never
   'addSource.library.fromHolder': { holder: string | number }
   'addSource.library.getting': never
+  'addSource.library.leftOut': { count: number }
   'addSource.library.mayKeep': never
   'addSource.library.missing': never
   'addSource.library.needsConnection': never
@@ -2365,6 +2366,7 @@ export interface MessageParams {
   'pictures.library.keep': never
   'pictures.library.keeping': never
   'pictures.library.kept': never
+  'pictures.library.leftOut': { count: number }
   'pictures.library.more': { count: string | number }
   'pictures.library.noCopyright': never
   'pictures.library.noManifest': never
