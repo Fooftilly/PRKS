@@ -113,8 +113,15 @@ describe('the line', () => {
   })
 
   it('goes from the first to the last year with some room', () => {
-    expect(yearsOf([one('1900', '2000')])).toEqual({ from: 1896, to: 2004 })
-    expect(yearsOf([one('', '')])).toBeNull()
+    expect(yearsOf([one('1900', '2000')], 2026)).toMatchObject({ from: 1896, to: 2004 })
+    expect(yearsOf([one('', '')], 2026)).toBeNull()
+  })
+
+  it('holds the whole bar of a person without a date of death', () => {
+    for (const row of [one('1900', ''), one('1937', '', '1974')]) {
+      const { to, tail } = yearsOf([row], 2026)!
+      expect(to).toBeGreaterThan(lifetimeOf(row, 2026, tail)!.to)
+    }
   })
 
   it('puts marks that would cover each other below each other', () => {

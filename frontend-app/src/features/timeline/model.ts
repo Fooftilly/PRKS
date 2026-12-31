@@ -149,16 +149,18 @@ export function lifetimeOf(row: TimelineRow, thisYear: number, tail: number): Li
   return { from, to: Math.max(last, Math.min(last + tail, thisYear)), softStart, softEnd: true }
 }
 
-/** The first and last year that something is at, with a little room, in full steps of the axis. */
-export function yearsOf(rows: readonly TimelineRow[]): { from: number; to: number } | null {
+/** The first and last year that something is at, with a little room, and how long an open lifetime goes on after the last file. */
+export function yearsOf(rows: readonly TimelineRow[], thisYear: number): { from: number; to: number; tail: number } | null {
   const years = rows.flatMap((row) => [row.birth, row.death, ...row.marks.map((mark) => mark.date)])
     .flatMap((date) => (date ? [date.year] : []))
   if (!years.length) return null
   // A library can hold more years than the arguments of one call allow.
   const from = years.reduce((a, b) => Math.min(a, b))
-  const to = years.reduce((a, b) => Math.max(a, b))
+  const last = years.reduce((a, b) => Math.max(a, b))
+  const tail = Math.max(4, Math.round((last - from) * 0.06))
+  const to = rows.reduce((end, row) => Math.max(end, lifetimeOf(row, thisYear, tail)?.to ?? end), last)
   const room = Math.max(1, Math.ceil((to - from) * 0.04))
-  return { from: from - room, to: to + room }
+  return { from: from - room, to: to + room, tail }
 }
 
 export type Age = { readonly kind: 'age'; readonly years: number; readonly exact: boolean } | { readonly kind: 'after-death' }

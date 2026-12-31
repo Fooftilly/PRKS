@@ -72,7 +72,7 @@ const all = computed(() => (records.value
   ? sortTimeline(buildTimeline({ people: props.people, works: props.works }, records.value.people, records.value.works), sort.value)
   : []))
 const rows = computed(() => all.value.filter(hasPlace))
-const years = computed(() => yearsOf(rows.value))
+const years = computed(() => yearsOf(rows.value, thisYear))
 const fileCount = computed(() => new Set(all.value.flatMap((row) => row.marks.map((mark) => mark.workId))).size)
 const personCount = computed(() => all.value.filter((row) => row.personId).length)
 
@@ -142,7 +142,7 @@ const ticks = computed(() => {
 const drawn = computed(() => rows.value.map((row) => {
   const placed = row.marks.filter((mark) => mark.date)
   const lanes = lanesOf(placed.map((mark) => mark.date!.year * yearWidth.value), MARK + 2)
-  const life = lifetimeOf(row, thisYear, Math.max(4, Math.round(span.value * 0.06)))
+  const life = lifetimeOf(row, thisYear, years.value!.tail)
   return {
     row,
     lanes: Math.max(1, ...lanes.map((lane) => lane + 1)),
