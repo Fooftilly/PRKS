@@ -982,6 +982,41 @@ class PassageViewerTests(unittest.TestCase):
             return !!row && row.text.startsWith(start);
         }""", arg=[server.ids["work_b"], READING_SECOND[98:140]], message="another sentence was marked")
 
+    def test_a_digit_right_after_the_start_marks_the_first_sentence(self):
+        server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        page.evaluate("""() => {
+            for (const [key, code] of [['s', 'KeyS'], ['2', 'Digit2']]) {
+                document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }));
+            }
+        }""")
+        self.said(page, READING_FIRST)
+        wait_for_async(page, """async ([id, text]) => {
+            const read = await fetch('/api/highlights?work_id=' + encodeURIComponent(id), { credentials: 'same-origin' });
+            const rows = (await read.json()).highlights;
+            return rows.length === 1 && rows[0].text.startsWith(text);
+        }""", arg=[server.ids["work_b"], READING_FIRST[:30]], message="the first sentence was not marked")
+
+    def test_the_start_of_a_wide_sentence_stays_in_sight(self):
+        _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.setZoom(5)")
+        for key, sentence in (("ArrowDown", READING_SECOND[:97]), ("ArrowDown", READING_SECOND[98:158]), ("ArrowUp", READING_SECOND[:97])):
+            page.keyboard.press(key)
+            self.said(page, sentence)
+            # The frame ends its path at the left end of the first line.
+            page.wait_for_function("""() => {
+                const path = document.querySelector('.prks-pdf-sentence path');
+                const [x, y] = path.getAttribute('d').split('L').at(-1).replace('Z', '').split(' ').map(Number);
+                const start = new DOMPoint(x, y).matrixTransform(path.getScreenCTM());
+                const pages = document.querySelector('.prks-pdf-viewport').getBoundingClientRect();
+                const still = window.lastStart === start.x + ':' + start.y;
+                window.lastStart = start.x + ':' + start.y;
+                return still && start.x >= pages.left - 3 && start.x < pages.right && start.y >= pages.top - 3 && start.y < pages.bottom;
+            }""", polling=250, timeout=8000)
+
     def test_copy_right_after_an_arrow_copies_the_next_sentence(self):
         server, page, context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
         context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
@@ -1136,6 +1171,13 @@ class PassageViewerTests(unittest.TestCase):
         self.said(page, READING_FIRST)
         self.focus_is(page, ".prks-pdf-viewport")
         self.assertIn("Esc End", keys.inner_text().replace("\n", " "))
+        page.keyboard.press("ArrowDown")
+        self.said(page, READING_SECOND[:97])
+        page.locator(".prks-pdf-toolbar").get_by_role("button", name="More tools").click()
+        page.locator("[data-prks-role='pdf-select-sentences']").click()
+        self.focus_is(page, ".prks-pdf-viewport")
+        page.keyboard.press("ArrowDown")
+        self.said(page, READING_SECOND[98:158])
         self.show_point(page, 0, 0.8, 0.8)
         at = page.evaluate(_POINT, [0, 0.8, 0.8])
         page.mouse.click(at["x"], at["y"])

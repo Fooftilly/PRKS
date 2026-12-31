@@ -860,7 +860,7 @@ function Reader({
         // Space presses a focused control, such as an action of the selection menu.
         if (event.key === ' ' && target !== event.currentTarget) return;
         const meaning = meanings.list()[meaningKey(event)];
-        if (meaning && bySentence) {
+        if (meaning && sentences.started()) {
             event.preventDefault();
             sentences.after(() => {
                 const range = sentences.selected();
