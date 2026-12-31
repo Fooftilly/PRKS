@@ -175,8 +175,9 @@ def asset_content(req: Request) -> Response:
     return file_response(req, file_size, stream, media_format, name)
 
 
-def _download(stream: BinaryIO, file_size: int, name: str) -> Response:
-    headers = [("Content-Type", PDF), attachment(name), ("Content-Length", str(file_size))]
+def file_answer(stream: BinaryIO, file_size: int, mime: str, name: str) -> Response:
+    """The next ``file_size`` bytes of ``stream`` as a download. The response owns ``stream`` and closes it once sent."""
+    headers = [("Content-Type", mime), attachment(name), ("Content-Length", str(file_size))]
     return Response(200, headers, stream=lambda write: _send(stream, file_size, write), cleanup=stream.close)
 
 
@@ -209,7 +210,7 @@ def pdf_copy(req: Request) -> Response:
             return json_response(req, 409, {
                 "error": _COPY_REFUSALS[refused.reason], "code": f"PDF_COPY_{refused.reason.upper()}"})
         stream = open(path, "rb")
-    return _download(stream, os.fstat(stream.fileno()).st_size, name)
+    return file_answer(stream, os.fstat(stream.fileno()).st_size, PDF, name)
 
 
 def pdf_details(req: Request) -> Response:
@@ -236,7 +237,7 @@ def pdf_original(req: Request) -> Response:
         stream, file_size = _open_object(objects(req), key)
     except (copies.NotFound, StorageObjectError, OSError):
         return _no_pdf(req)
-    return _download(stream, file_size, name)
+    return file_answer(stream, file_size, PDF, name)
 
 
 _LENGTH = Header("The bytes in this answer.", {"type": "integer", "minimum": 0}, required=True)
