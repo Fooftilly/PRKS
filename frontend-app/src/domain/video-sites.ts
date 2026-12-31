@@ -170,6 +170,12 @@ export const videoTakesStart = (provider: VideoProvider): boolean => {
 /** Whether what the site plays can be a book, which keeps its document type. */
 export const videoKeepsDocType = (provider: VideoProvider): boolean => !!playable(provider)?.keepsDocType
 
+export const VIDEO_PROVIDERS: readonly VideoProvider[] = [...Object.keys(SITES), ...SOURCES.filter(({ player }) => player).map(({ id }) => id)]
+
+/** The only host the players of a site load from. */
+export const videoPlayerHost = (provider: VideoProvider): string =>
+  new URL(playable(provider)?.player!.address.replace('{id}', '') ?? siteOf(provider)!.origin).host.replace(/^www\./, '')
+
 /** The host people know a site by. */
 export const videoSiteHost = (provider: VideoProvider): string => {
   const source = playable(provider)

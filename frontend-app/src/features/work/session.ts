@@ -90,7 +90,8 @@ export function presentWorkDetail(input: WorkDetailPresentInput): boolean {
   }
   const surface = input.surface
   const availability = input.availability
-  const file = surface?.kind === 'video' ? 'video' : surface?.hasFile ? 'pdf' : 'other'
+  // A web page can be a video of a site that the Owner added: the surface decides when it knows the sites.
+  const file = surface?.kind === 'video' || (surface?.kind === 'empty' && surface.webPage) ? 'video' : surface?.hasFile ? 'pdf' : 'other'
   const place = availability === 'ready' && surface ? takePlaceOnOpen(workId, String(owner.tabId ?? ''), file) : null
   const painted = presentRouteSurface({
     owner,

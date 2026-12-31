@@ -76,6 +76,11 @@ def video_details(url: str) -> Optional[VideoDetails]:
         if certificate_refused(exc):
             security_events.record(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="oembed_tls")
         return None
+    return from_oembed(data)
+
+
+def from_oembed(data: object) -> Optional[VideoDetails]:
+    """The text, the length and the picture of an oEmbed answer; its HTML is dropped."""
     if not isinstance(data, dict):
         return None
     seconds = data.get("duration")

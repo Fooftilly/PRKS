@@ -317,7 +317,7 @@ class TestNormalizePersonImageUrl(unittest.TestCase):
         ]
         for host in hosts:
             ip = ipaddress.ip_address(host)
-            self.assertFalse(person_image._is_public_unicast_address(ip), host)
+            self.assertFalse(outbound.is_public_address(ip), host)
             url = f"https://{host}/x.jpg" if ":" not in host else f"https://[{host}]/x.jpg"
             with self.subTest(host=host):
                 with self.assertRaises(PersonImageUrlError):

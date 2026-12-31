@@ -100,5 +100,6 @@
       "noPdf": "There is no PDF of this item at {{site}}.",
       "notByProgram": "No program may download this PDF from {{site}}. You can download it yourself and give it to PRKS."
     }
-  }
+  },
+  "playsHere": "Videos of {{site}} play in PRKS."
 }

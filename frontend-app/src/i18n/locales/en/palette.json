@@ -24,6 +24,7 @@
     "export": "citations, citation style, bibtex, references, lookup, doi, isbn",
     "members": "people, invite, roles, users, share",
     "backup": "export, save, copy, restore, download",
+    "players": "video, sites, peertube, play, embed",
     "storage": "disk, space, files, folder, database",
     "maintenance": "repair, search index, linearize, pdf",
     "diagnostics": "offline copy, sync, performance, recovered text, errors, about, license",

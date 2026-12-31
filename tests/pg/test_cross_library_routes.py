@@ -51,6 +51,7 @@ from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.maintenance.format import BACKUP_EXTENSION
 from backend.domain.projects import rules as project_rules
 from backend.domain.research import argument_rules
+from backend.domain.works import player_sites
 from backend.web.routing import Route, compile_pattern
 from tests.pg.http_fixtures import HttpAuthTestCase, Response
 from tests.pg.test_http_processing import ProcessingHttpTestCase
@@ -484,6 +485,9 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "DELETE /api/passages/{passage_id}": Case(path={"passage_id": "@passage"}),
     **_state("citation-styles", "style_id", "style", ""),
     "DELETE /api/citation-styles/{style_id}": Case(path={"style_id": "@style"}),
+    "PATCH /api/player-sites/{site_id}": Case(path={"site_id": "@playersite"}, body={"enabled": False}),
+    "DELETE /api/player-sites/{site_id}": Case(path={"site_id": "@playersite"}),
+    "GET /api/player-sites/{site_id}/frame": Case(path={"site_id": "@playersite"}, query={"video": "abc"}),
     "POST /api/processing-items/import": Case(body={"item_ids": ["@item"]}),
     **_state("processing-items", "item_id", "item", "", "/pdf", "/thumbnail"),
     "HEAD /api/processing-items/{item_id}/pdf": Case(path={"item_id": "@item"}),
@@ -621,6 +625,8 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "POST /api/backups/bring-back": {
         "body.entries[].id": "an entry of the uploaded archive, which must be the caller's Library's: "
                              "tests/pg/test_bring_back.py"},
+    "GET /api/player-sites/{site_id}/frame": {"query.video": "the site's own name of a video", "query.autoplay": "a flag"},
+    "GET /api/player-sites/test-frame": {"query.player": "an address on another site"},
     "PATCH /api/settings": {
         "body.highlight_meanings[].id": "a key in the Library's own list, which the request replaces"},
     "POST /api/client-errors": {"body.request_id": "the browser's own request id, stored nowhere"},
@@ -661,6 +667,8 @@ _FILED_WITHOUT_PLAYLIST = Writes(200, None, frozenset({
 EXPECTED: dict[str, dict[str, Outcome]] = {
     "DELETE /api/arguments/{argument_id}": {"path.argument_id": (404, "not_found")},
     "DELETE /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},
+    "PATCH /api/player-sites/{site_id}": {"path.site_id": (404, "Player site not found.")},
+    "DELETE /api/player-sites/{site_id}": {"path.site_id": (404, "Player site not found.")},
     "DELETE /api/concepts/{concept_id}": {"path.concept_id": (404, "not_found")},
     "DELETE /api/folders/{folder_id}": {"path.folder_id": (409, "Folder not found.")},
     "DELETE /api/folders/{owner_id}/tags/{tag_id}": {
@@ -770,6 +778,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/backups/download": {"query.token": (404, "Backup is not available.")},
     "GET /api/bibtex/{work_id}": {"path.work_id": (200, None)},
     "GET /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},
+    "GET /api/player-sites/{site_id}/frame": {"path.site_id": (404, "Player site not found.")},
     "GET /api/concepts/{concept_id}": {"path.concept_id": (404, "Concept not found.")},
     "GET /api/concepts/{concept_id}/sync-state": {"path.concept_id": (404, "Concept not found")},
     "GET /api/folders/{folder_id}": {"path.folder_id": (404, "Folder not found")},
@@ -975,6 +984,7 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/notes": ("", "?q=Xlib"), "/api/note-templates": ("",),
     "/api/research-graph": ("", "?people=1"), "/api/pins": ("",),
     "/api/saved-views": ("",), "/api/activity": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
+    "/api/player-sites": ("",), "/api/player-sites/test-frame": ("?player=https://media.example.org/embed/1",),
     "/api/dictionaries": ("",), "/api/dictionaries/word": ("?text=Xlib",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
     "/api/highlights": ("", "?q=Xlib"), "/api/members": ("",), "/api/works/copy-places": ("",), "/api/backups": ("",),
@@ -982,7 +992,8 @@ LISTS: dict[str, tuple[str, ...]] = {
 # This test's servers run no job worker and no readiness probe: those routes answer so.
 _UNSERVED = {"/api/diagnostics/jobs": 404, "/readyz": 503}
 # Collection routes that need an identifier to answer at all; the sweep sends them B's.
-NOT_LISTS = {"/api/remote-images": "query.url", "/api/backups/download": "query.token",
+NOT_LISTS = {"/api/remote-images": "query.url",
+             "/api/backups/download": "query.token",
              "/api/projects/references": "query.id"}
 
 # The other Library's world for the list check: one of each kind, linked as a user links them.
@@ -1011,7 +1022,7 @@ _ACCOUNTS_SQL = (
     "   FROM prks.sessions s WHERE s.user_id = u.id AND s.library_id = %(library)s)) AS v"
     " FROM prks.users u JOIN prks.library_memberships m ON m.user_id = u.id AND m.library_id = %(library)s) a"
 )
-_WORLD_KINDS = ("video", "portrait", "view", "template", "style", "item", "backup", "work", "link", "passage", "note", "member")
+_WORLD_KINDS = ("playersite", "video", "portrait", "view", "template", "style", "item", "backup", "work", "link", "passage", "note", "member")
 
 
 # Kinds one POST makes: the route and the body for a name.
@@ -1181,6 +1192,13 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         made["id"] = self.ok(side, "POST", "/api/works", {
             "title": made["name"], "source_kind": "video", "source_url": _VIDEO, "provider": "youtube",
             "provider_id": "dQw4w9WgXcQ", "thumb_url": made["thumb"]})["id"]
+
+    def _make_playersite(self, side: str, made: dict[str, Any]) -> None:
+        host = made["name"] = f"xlib{uuid.uuid4().hex[:12]}.invalid"
+        learned = player_sites.Learned(host, "/w/{id}", f"https://{host}/e/{{id}}", f"https://{host}/e/1")
+        with mock.patch.object(player_sites, "learn", return_value=learned):
+            sites = self.ok(side, "POST", "/api/player-sites", {"url": f"https://{host}/w/1", "player_host": host})
+        made["id"] = next(site["id"] for site in sites["added"] if site["host"] == host)
 
     def _make_item(self, side: str, made: dict[str, Any]) -> None:
         with self.on(side):
