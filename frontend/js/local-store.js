@@ -280,15 +280,25 @@
         });
     }
 
-    /** A capture made from the annotation: its id names it only within its Work.
+    /** Two files of a Work can hold the same annotation id. A payload without a file means the main one, whichever that is.
+     * @param {unknown} one
+     * @param {unknown} other
+     * @returns {boolean}
+     */
+    function sameAnnotationFile(one, other) {
+        return !one || !other || one === other;
+    }
+
+    /** A capture made from the annotation: its id names it only within its file.
      * @param {PrksStoredOperation} row
      * @param {unknown} workId
      * @param {unknown} annotationId
+     * @param {unknown} assetId
      * @returns {boolean}
      */
-    function capturesAnnotation(row, workId, annotationId) {
+    function capturesAnnotation(row, workId, annotationId, assetId) {
         return row.operation === 'CREATE_PASSAGE' && isPlainObject(row.payload) &&
-            row.payload.annotation_id === annotationId && isPlainObject(row.local_context) &&
+            row.payload.annotation_id === annotationId && sameAnnotationFile(row.payload.asset_id, assetId) && isPlainObject(row.local_context) &&
             row.local_context.work_id === workId;
     }
 
@@ -3711,6 +3721,7 @@
             const matches = (/** @type {PrksStoredOperation} */ row) => row.entity_type === 'work' && row.entity_id === workId &&
                 PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 &&
                 row.payload && row.payload.annotation_id === annotationId &&
+                sameAnnotationFile(row.payload.asset_id, current.asset_id) &&
                 row.status !== STATUS_ACKNOWLEDGED;
             const desiredPresent = !deleting;
             /**
@@ -3827,7 +3838,7 @@
                     const unsentCreation = existingNeverSent.operation === 'CREATE_PDF_ANNOTATION' &&
                         !desiredPresent && !existingAttempted;
                     if (unsentCreation && allRows.some(r => r.status !== STATUS_ACKNOWLEDGED &&
-                        r.status !== STATUS_CONFLICT && capturesAnnotation(r, workId, annotationId))) {
+                        r.status !== STATUS_CONFLICT && capturesAnnotation(r, workId, annotationId, current.asset_id))) {
                         setResult(await insertEnvelopeIn(request, {
                             operation: 'DELETE_PDF_ANNOTATION', entity_type: 'work', entity_id: workId,
                             payload: { annotation_id: annotationId, ...file() },
@@ -4513,7 +4524,7 @@
                     const namedByWaitingCapture = (/** @type {PrksStoredOperation} */ row) =>
                         PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 && neverSent(row) &&
                         rows.some(r => r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT &&
-                            capturesAnnotation(r, workId, row.payload.annotation_id));
+                            capturesAnnotation(r, workId, row.payload.annotation_id, row.payload.asset_id));
                     for (const row of mine) {
                         if (row.operation === 'CREATE_ARGUMENT' ||
                             row.operation === 'SET_ARGUMENT_SOURCES') {
@@ -5216,12 +5227,14 @@
          * @param {readonly PrksStoredOperation[]} rows
          * @param {string} workId
          * @param {string} annotationId
+         * @param {unknown} assetId
          * @returns {void}
          */
-        function assertAnnotationCanBeQuoted(rows, workId, annotationId) {
+        function assertAnnotationCanBeQuoted(rows, workId, annotationId, assetId) {
             const mine = rows.filter(row => !!row && row.entity_type === 'work' && row.entity_id === workId &&
                 PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 &&
-                row.payload.annotation_id === annotationId && !dependencySucceeded(row));
+                row.payload.annotation_id === annotationId && sameAnnotationFile(row.payload.asset_id, assetId) &&
+                !dependencySucceeded(row));
             if (mine.some(row => row.operation === 'DELETE_PDF_ANNOTATION')) {
                 throw localStoreError('entity_deleted',
                     'This annotation is being deleted, so no Passage can be made from it.');
@@ -5317,7 +5330,7 @@
                 if (made) waitFor.push(made.op_id);
             }
             const annotation = /** @type {string | null} */ (payload.annotation_id);
-            if (annotation) assertAnnotationCanBeQuoted(rows, shown.work_id, annotation);
+            if (annotation) assertAnnotationCanBeQuoted(rows, shown.work_id, annotation, payload.asset_id);
             return insertEnvelopeIn(request, {
                 operation: 'CREATE_PASSAGE', entity_type: 'passage', entity_id: passageId, payload: payload,
                 base_revision: null, depends_on: waitFor,
@@ -5414,10 +5427,11 @@
             const waiting = (/** @type {PrksStoredOperation} */ row) =>
                 row.status !== STATUS_ACKNOWLEDGED && row.status !== STATUS_CONFLICT;
             if (rows.some(row => row.op_id !== capture.op_id && waiting(row) &&
-                capturesAnnotation(row, workId, annotation))) return [];
+                capturesAnnotation(row, workId, annotation, capture.payload.asset_id))) return [];
             const writes = rows.filter(row => row.entity_type === 'work' && row.entity_id === workId &&
                 PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 && row.status !== STATUS_ACKNOWLEDGED &&
-                isPlainObject(row.payload) && row.payload.annotation_id === annotation)
+                isPlainObject(row.payload) && row.payload.annotation_id === annotation &&
+                sameAnnotationFile(row.payload.asset_id, capture.payload.asset_id))
                 .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
             const [made, removed] = writes;
             const unsent = (/** @type {PrksStoredOperation} */ row) => row.status === STATUS_PENDING && !row.attempt_count;

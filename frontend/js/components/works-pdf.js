@@ -1894,7 +1894,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 let choice = apply ? 'apply' : 'discard';
                 let reread = false;
                 try {
-                    if (!apply &&
+                    const elsewhere = window.prksAnnotationOfOtherFile(op, runtime);
+                    if (!apply && !elsewhere &&
                         (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
                         let serverAnn = null;
                         if (typeof result.current_value === 'string' && result.current_value) {
@@ -1919,7 +1920,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                                 code: 'ACKNOWLEDGED',
                                 changed: true,
                             };
-                            if (!await window.prksOfflineReconcilePdfAnnotation(ack)) {
+                            if (result.main_file !== false && !await window.prksOfflineReconcilePdfAnnotation(ack)) {
                                 throw new Error('reconcile failed');
                             }
                             window.prksAdoptServerPdfAnnotation(runtime, ack);
