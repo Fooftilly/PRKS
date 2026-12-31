@@ -41,11 +41,14 @@ CREATE TABLE prks.recent_searches (
   tag         text        NOT NULL,
   author      text        NOT NULL,
   publisher   text        NOT NULL,
+  copy_kind   text        NOT NULL,
+  copy_place  text        NOT NULL,
   results     integer     NOT NULL CHECK (results >= 0),
   searched_at timestamptz NOT NULL,
   -- The fields can be longer than a B-tree entry holds. None holds a line break.
   search_md5  text        GENERATED ALWAYS AS
-    (md5(mode || E'\n' || q || E'\n' || tag || E'\n' || author || E'\n' || publisher)) STORED NOT NULL,
+    (md5(mode || E'\n' || q || E'\n' || tag || E'\n' || author || E'\n' || publisher || E'\n' || copy_kind || E'\n'
+         || copy_place)) STORED NOT NULL,
   PRIMARY KEY (library_id, user_id, search_md5),
   CONSTRAINT recent_searches_member_fkey FOREIGN KEY (library_id, user_id)
     REFERENCES prks.library_memberships ON DELETE CASCADE

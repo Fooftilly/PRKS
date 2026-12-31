@@ -1,5 +1,8 @@
 {
   "field": "DOI or ISBN",
+  "isbnField": "ISBN",
+  "isbnPlaceholder": "978-0-19-511789-9",
+  "isbnHint": "The number under the barcode on the back of the book. A book without one can be filled in by hand.",
   "placeholder": "10.2307/2183914 or 978-0-19-511789-9",
   "hint": "The address of an article with a DOI works too. The file starts without a PDF.",
   "unreadable": "This is not a DOI or an ISBN. Check the number.",

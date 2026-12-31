@@ -27,8 +27,9 @@ export function isHighlightList(value: unknown): value is HighlightList {
     && value.works.every((work) => isObject(work) && typeof work.id === 'string')
 }
 
-/** What this device still sends about one highlight. */
-export type Unsent = { gone: true } | { gone: false; comment: string; color: string; meaning: string; moved: boolean }
+/** What this device still sends about one highlight. `samePlaceAs` is the revision that marks the same place,
+ * or null when it moved: a row of another revision can have the text of another place. */
+export type Unsent = { gone: true } | { gone: false; comment: string; color: string; meaning: string; samePlaceAs: number | null }
 
 /** What this device still sends about the saved Passages: their titles, and which are deleted. */
 export interface UnsentPassages {
@@ -57,7 +58,8 @@ export function withUnsent(rows: readonly Highlight[], unsent: ReadonlyMap<strin
     const now = unsent.get(`${row.work_id}\n${row.id}`)
     if (!now) return [row]
     if (now.gone) return []
-    const { comment, meaning, color, moved } = now
+    const { comment, meaning, color, samePlaceAs } = now
+    const moved = samePlaceAs === null || samePlaceAs !== row.revision
     return [{ ...row, comment, meaning, color: color || row.color, ...(moved ? { text: '', text_state: 'unread' as const } : {}) }]
   })
 }

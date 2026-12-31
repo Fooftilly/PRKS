@@ -29,8 +29,8 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
         and a Work's stored URL and stored id could name different videos."""
         import json
         from backend.domain.works import source_rules
-        from backend.domain.works.source_rules import (
-            MAX_PROVIDER_ID_CHARS, MAX_SOURCE_URL_UTF8_BYTES)
+        from backend.domain.works.source_rules import MAX_SOURCE_URL_UTF8_BYTES
+        from backend.domain.works.video_sites import MAX_PROVIDER_ID_CHARS
         urls = [
             'https://www.youtube.com/watch?v=ABC', 'https://youtu.be/ABC',
             'https://www.youtube.com/embed/ABC', 'https://m.youtube.com/watch?v=ABC',
@@ -118,41 +118,36 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
         the other cannot name.
         """
         import json
-        from backend.domain.works.source_rules import (
-            MAX_PROVIDER_ID_CHARS, MAX_SOURCE_URL_UTF8_BYTES)
+        from backend.domain.works.source_rules import MAX_SOURCE_URL_UTF8_BYTES
+        from backend.domain.works.video_sites import is_video_id
 
         js = """
+        const sites = require(process.argv[1] + '/frontend/js/video-sites.js');
         require(process.argv[1] + '/frontend/js/work-source-state.js');
         process.stdout.write(JSON.stringify({
-            max: globalThis.PRKS_MAX_PROVIDER_ID_CHARS,
             maxUrl: globalThis.PRKS_MAX_SOURCE_URL_UTF8_BYTES,
             accepts: ['dQw4w9WgXcQ', 'a-b_C9', 'B'.repeat(512), '', 'a b', 'a"b',
                       'a.b', 'a/b', 'a%01b', 'B'.repeat(513)]
-                .map(v => globalThis.prksIsProviderId(v)),
+                .map(v => sites.isVideoId('youtube', v)),
         }));
         """
         proc = subprocess.run(['node', '-e', js, str(ROOT)],
                               cwd=ROOT, capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         client = json.loads(proc.stdout)
-        self.assertEqual(client['max'], MAX_PROVIDER_ID_CHARS)
         self.assertEqual(client['maxUrl'], MAX_SOURCE_URL_UTF8_BYTES)
         self.assertEqual(
             client['accepts'],
-            [source_rules.is_provider_id(v) for v in
+            [is_video_id('youtube', v) for v in
              ['dQw4w9WgXcQ', 'a-b_C9', 'B' * 512, '', 'a b', 'a"b',
               'a.b', 'a/b', 'a%01b', 'B' * 513]])
         self.assertEqual(client['accepts'][:3], [True, True, True])
         self.assertEqual(client['accepts'][3:], [False] * 7)
 
     def test_creation_and_the_runtime_classify_a_work_the_same_way(self):
-        """Two inference rules that drift are two answers about one row.
+        """Creation stores the kind it decides, and the browser reads the stored kind.
 
-        Creation has to decide what a Work IS by the rule the product later
-        reads it with -- `prksInferWorkSourceKind()`. When they differed, a
-        Work with no kind, no file and a YouTube URL was created as "no kind"
-        and then displayed as a Video, offered the Video source editor, and
-        refused by the aggregate.
+        A row without a kind is an entry: its URL is a link, not a video.
         """
         import json
         from backend.domain.works.rules import effective_source_kind
@@ -172,6 +167,9 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
             {'source_kind': '  VIDEO  ', 'file_path': '', 'source_url': ''},
             {'source_kind': '', 'file_path': '   ', 'source_url': 'https://youtu.be/ABC'},
         ]
+        stored = [{**row, 'source_kind': effective_source_kind(
+            row['source_kind'], row['source_url'], row['file_path']) or None} for row in rows]
+        stored.append({'source_kind': None, 'file_path': '', 'source_url': 'https://example.com/x'})
         # `api.js` is a browser script that touches `window` at load time, so
         # the real function's source is lifted out and evaluated rather than
         # the module being required. It is still the shipped text, not a copy.
@@ -185,10 +183,11 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
         const rows = JSON.parse(process.argv[2]);
         process.stdout.write(JSON.stringify(rows.map(r => infer(r))));
         """
-        proc = subprocess.run(['node', '-e', js, str(ROOT), json.dumps(rows)],
+        proc = subprocess.run(['node', '-e', js, str(ROOT), json.dumps(stored)],
                               cwd=ROOT, capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         runtime = json.loads(proc.stdout)
+        self.assertEqual(runtime.pop(), '')
         for row, seen in zip(rows, runtime):
             with self.subTest(row=row):
                 self.assertEqual(

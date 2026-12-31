@@ -8,7 +8,12 @@ import { saveNewFile } from './new-file/save'
 import { deleteProcessingItem, getProcessingItem, uploadProcessingItem, type ProcessingItemPdf } from '../../api/processing-items'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import { PrksApiError } from '../../api/http'
-import { startNewFileWith } from '../add-by-identifier/start'
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { createPrksQueryClient } from '../../query/client'
+import { readCopyPlaces } from '../../api/copy-places'
+import { openCamera, readIsbn, ScanError } from '../scan/reader'
+import { receiveForProcessing } from '../add-source/to-processing'
+import { startNewFileOnPaper, startNewFileWith, startNewFileWithFiles } from '../add-by-identifier/start'
 import { lookupMetadata } from '../../api/metadata-lookup'
 import { findAlikeWorks } from '../../api/works-alike'
 import { alikeOfAdded } from '../alike/added'
@@ -17,6 +22,8 @@ vi.mock('./new-file/save', { spy: true })
 vi.mock('../../api/processing-items', { spy: true })
 vi.mock('../../api/metadata-lookup', { spy: true })
 vi.mock('../../api/works-alike', { spy: true })
+vi.mock('../../api/copy-places', { spy: true })
+vi.mock('../scan/reader', { spy: true })
 
 const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T
 
@@ -34,7 +41,9 @@ beforeEach(() => {
   vi.mocked(findAlikeWorks).mockReset().mockResolvedValue([])
   vi.stubGlobal('fetchPersons', async () => [])
   vi.stubGlobal('fetchFolders', async () => [{ id: 'coast', title: 'Coast' }])
-  const wrapper = mount(CreateFormsHost, { attachTo: document.body })
+  const wrapper = mount(CreateFormsHost, {
+    attachTo: document.body, global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
+  })
   unmount = () => wrapper.unmount()
 })
 
@@ -46,6 +55,19 @@ afterEach(() => {
   vi.mocked(saveNewFile).mockClear()
   vi.unstubAllGlobals()
 })
+
+/** Enter an address, a DOI or an ISBN as the source. */
+async function enter(source: string): Promise<void> {
+  byId('work-source-address').value = source
+  byId('work-source-address').dispatchEvent(new Event('input', { bubbles: true }))
+  document.querySelector<HTMLElement>('[data-look-up-source]')!.click()
+  await flushPromises()
+}
+
+const press = async (selector: string) => {
+  document.querySelector<HTMLElement>(selector)!.click()
+  await flushPromises()
+}
 
 describe('New File form', () => {
   it.each([
@@ -66,12 +88,14 @@ describe('New File form', () => {
     expect(input.hasAttribute('aria-invalid')).toBe(false)
   })
 
-  it('submits on Enter in Title and points at the missing PDF', async () => {
+  it('asks for a source first, and sends nothing without one', async () => {
     open()
     await flushPromises()
+    expect(byId('work-title').closest<HTMLElement>('section')!.style.display).toBe('none')
+    expect(byId('save-work-btn').style.display).toBe('none')
     byId('work-title').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
     await flushPromises()
-    expect(byId('work-file-error').textContent).toBe('Choose a PDF file.')
+    expect(byId('work-file-error').textContent).toBe('Choose a file, or enter an address, a DOI or an ISBN.')
     expect(document.activeElement?.id).toBe('upload-drop-zone')
     expect(document.querySelector('#work-modal .modal-body--scroll')?.hasAttribute('inert')).toBe(false)
   })
@@ -94,9 +118,26 @@ describe('New File form', () => {
     expect(document.activeElement?.id).toBe('work-date')
   })
 
+  it('keeps a choice without a file when a slow file is read after it', async () => {
+    open()
+    await flushPromises()
+    const file = new File(['%PDF-1.4'], 'slow.pdf', { type: 'application/pdf' })
+    let read = (_head: ArrayBuffer): void => {}
+    vi.spyOn(file, 'slice').mockReturnValue({
+      arrayBuffer: () => new Promise<ArrayBuffer>(resolve => { read = resolve }),
+    } as unknown as Blob)
+    Object.defineProperty(byId('work-file'), 'files', { value: [file], configurable: true })
+    byId('work-file').dispatchEvent(new Event('change'))
+    await press('[data-new-entry]')
+    read(new TextEncoder().encode('%PDF-1.4').buffer)
+    await flushPromises()
+    expect(byId<HTMLInputElement>('work-source-kind').value).toBe('reference')
+  })
+
   it('closes an open list before the dialog', async () => {
     open()
     await flushPromises()
+    await press('[data-new-entry]')
     byId('work-folder-search').focus()
     await nextTick()
     expect(byId('folder-results').classList).toContain('is-open')
@@ -116,6 +157,7 @@ describe('New File form', () => {
     await flushPromises()
     answers[0]([{ id: 'old', title: 'Old' }])
     await flushPromises()
+    await press('[data-new-entry]')
     byId('work-folder-search').focus()
     await nextTick()
     const rows = Array.from(document.querySelectorAll('#folder-results .result-item strong'), el => el.textContent)
@@ -128,14 +170,12 @@ describe('New File form', () => {
     const navigate = vi.fn()
     vi.stubGlobal('prksCreateWorkDurably', create)
     vi.stubGlobal('prksNavigate', navigate)
-    vi.stubGlobal('prksExtractYoutubeVideoId', () => 'id')
     vi.stubGlobal('prksTagMatchesQuery', () => true)
     vi.stubGlobal('fetchTags', async () => [{ id: 'T-1', name: 'Marsh' }])
-    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ title: 'Lecture' })))
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ title: 'Lecture', author: '', seconds: null, picture_url: '', picture: null })))
     open()
     await flushPromises()
-    document.querySelector<HTMLElement>('[data-kind="video"]')?.click()
-    byId('work-video-url').value = 'https://youtu.be/id'
+    await enter('https://youtu.be/id')
     byId('upload-tag-search').focus()
     await flushPromises()
     document.querySelector('#upload-tag-results .result-item')
@@ -156,17 +196,15 @@ describe('New File form', () => {
     const create = vi.fn(async (_fields: unknown, _options: unknown) => ({ create: { entity_id: 'W-1' } }))
     vi.stubGlobal('prksCreateWorkDurably', create)
     vi.stubGlobal('prksNavigate', vi.fn())
-    vi.stubGlobal('prksExtractYoutubeVideoId', () => 'id')
     vi.stubGlobal('prksTagMatchesQuery', () => false)
     vi.stubGlobal('fetchTags', async () => [])
     vi.stubGlobal('fetchPlaylists', async () => [])
     vi.stubGlobal('prksCreateTagDurably', () => new Promise(resolve => { finishTag = resolve }))
     vi.stubGlobal('createPlaylist', () => new Promise(resolve => { finishPlaylist = resolve }))
-    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ title: 'Lecture' })))
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ title: 'Lecture', author: '', seconds: null, picture_url: '', picture: null })))
     open()
     await flushPromises()
-    document.querySelector<HTMLElement>('[data-kind="video"]')?.click()
-    byId('work-video-url').value = 'https://youtu.be/id'
+    await enter('https://youtu.be/id')
     for (const [id, name] of [['upload-tag-search', 'Fen'], ['work-video-playlist-search', 'Coast']]) {
       const input = byId(id)
       input.focus()
@@ -299,11 +337,11 @@ describe('New File reads the chosen PDF', () => {
     open()
     await flushPromises()
     await pick()
-    const said = () => document.querySelector('#upload-source-pdf [role="status"]')?.textContent?.trim()
+    const said = () => document.querySelector('.prks-create-section--source > [role="status"]')?.textContent?.trim()
     await vi.waitFor(() => expect(said()).toBe('This PDF asks for a password, so PRKS cannot read its title. You can still create the file.'), { timeout: 3000 })
     byId('upload-pdf-change-btn').click()
     await nextTick()
-    expect(said()).toBe('')
+    expect(said()).toBeUndefined()
   })
 
   it('still fills the fields after Create was refused', async () => {
@@ -431,8 +469,7 @@ describe('New File by DOI or ISBN', () => {
     vi.mocked(lookupMetadata).mockReset().mockResolvedValue(FOUND as never)
     open()
     await flushPromises()
-    document.querySelector<HTMLElement>('[data-kind="reference"]')!.click()
-    await nextTick()
+    await press('[data-new-entry]')
   })
 
   afterEach(async () => {
@@ -512,7 +549,7 @@ describe('New File by DOI or ISBN', () => {
     field('work-identifier', '10.1000/tide')
     await lookUp()
     expect(lookupMetadata).not.toHaveBeenCalled()
-    expect(document.querySelector('#upload-source-pdf ~ div [data-prks-alike] a')?.getAttribute('href')).toBe('#/works/W-9')
+    expect(document.querySelector('.prks-create-section--source [data-prks-alike] a')?.getAttribute('href')).toBe('#/works/W-9')
   })
 
   it.each([
@@ -556,6 +593,235 @@ describe('New File by DOI or ISBN', () => {
     expect([byId('work-identifier').value, byId('work-source-kind').value, byId('work-doi').value]).toEqual(['10.1000/tide', 'reference', '10.1000/tide'])
     open()
     await flushPromises()
-    expect([byId('work-identifier').value, byId('work-source-kind').value]).toEqual(['', 'pdf'])
+    expect([byId('work-identifier').value, byId('work-source-kind').value]).toEqual(['', ''])
+  })
+})
+
+describe('New File on paper', () => {
+  const FOUND = {
+    kind: 'isbn', value: '9780195117899', service: { name: 'Open Library', host: 'openlibrary.org' },
+    fields: { title: 'Harbour atlas', author_text: 'Marin, Ana', year: '1998', publisher: 'Coast', isbn: '9780195117899' },
+  }
+  const type = (id: string, value: string) => {
+    byId(id).value = value
+    byId(id).dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const create = vi.fn(async (_fields: unknown, _options: unknown) => ({ create: { entity_id: 'W-1' } }))
+  const scanButton = () => document.querySelector<HTMLElement>('[data-scan-barcode]')
+
+  beforeEach(async () => {
+    vi.stubGlobal('prksGenerateEntityId', () => 'P-NEW')
+    vi.stubGlobal('prksParsePublishedDateInput', (raw: string) => (raw === '12/01/2027' ? '2027-01-12' : ''))
+    vi.stubGlobal('prksCreateWorkDurably', create)
+    vi.stubGlobal('prksNavigate', vi.fn())
+    vi.mocked(lookupMetadata).mockReset().mockResolvedValue(FOUND as never)
+    vi.mocked(readCopyPlaces).mockReset().mockResolvedValue(['Home, shelf 3', 'City library'])
+    vi.mocked(openCamera).mockReset().mockResolvedValue({ getTracks: () => [] } as never)
+    vi.mocked(readIsbn).mockReset().mockResolvedValue('9780195117899')
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+    create.mockClear()
+    startNewFileOnPaper()
+    open()
+    await flushPromises()
+  })
+
+  afterEach(async () => {
+    hideDialogs()
+    dialogsClosed()
+    await flushPromises()
+  })
+
+  it('looks the scanned book up, and saves it with its place and the day it goes back', async () => {
+    scanButton()!.click()
+    await flushPromises()
+    expect(lookupMetadata).toHaveBeenCalledExactlyOnceWith('isbn', '9780195117899', expect.anything())
+    expect(document.querySelector('[data-isbn-scanner]')).toBeNull()
+    document.querySelector<HTMLElement>('[data-place-suggestion]')!.click()
+    type('work-borrowed-until', '12/01/2027')
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(create.mock.calls[0][0]).toMatchObject({
+      title: 'Harbour atlas', doc_type: 'book', isbn: '9780195117899', source: null,
+      copy_kind: 'paper', copy_place: 'Home, shelf 3', borrowed_until: '2027-01-12',
+    })
+  })
+
+  it('turns the camera off when the dialog closes', async () => {
+    const stop = vi.fn()
+    vi.mocked(openCamera).mockResolvedValue({ getTracks: () => [{ stop }] } as never)
+    let scanned = (_isbn: string | null) => {}
+    vi.mocked(readIsbn).mockReturnValue(new Promise(resolve => { scanned = resolve }))
+    scanButton()!.click()
+    await flushPromises()
+    expect(stop).not.toHaveBeenCalled()
+    hideDialogs()
+    dialogsClosed()
+    await flushPromises()
+    expect(stop).toHaveBeenCalled()
+    scanned('9780195117899')
+    await flushPromises()
+    expect(lookupMetadata).not.toHaveBeenCalled()
+  })
+
+  it('starts the camera again only by its button after "I have it on paper" went off', async () => {
+    vi.mocked(readIsbn).mockReturnValue(new Promise(() => {}))
+    scanButton()!.click()
+    await flushPromises()
+    const onPaper = document.querySelector<HTMLInputElement>('[data-on-paper]')!
+    onPaper.click()
+    await flushPromises()
+    onPaper.click()
+    await flushPromises()
+    expect(openCamera).toHaveBeenCalledOnce()
+    expect(document.querySelector('[data-isbn-scanner]')).toBeNull()
+    expect(scanButton()).not.toBeNull()
+  })
+
+  it('takes a typed book when the camera is refused', async () => {
+    vi.mocked(openCamera).mockRejectedValue(new ScanError('denied'))
+    scanButton()!.click()
+    await flushPromises()
+    expect(document.querySelector('[data-scan-problem="denied"]')?.textContent).toContain('Type the number')
+    type('work-title', 'Harbour atlas')
+    type('work-borrowed-until', 'soon')
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(byId('work-borrowed-until-error').textContent).toBe('Use dd/mm/yyyy.')
+    expect(create).not.toHaveBeenCalled()
+    type('work-borrowed-until', '')
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(create.mock.calls[0][0]).toMatchObject({ title: 'Harbour atlas', doc_type: 'book', copy_kind: 'paper', copy_place: '', borrowed_until: '' })
+  })
+
+  it('saves no paper copy after the source changed', async () => {
+    type('work-copy-place', 'Home')
+    await press('[data-on-paper]')
+    type('work-title', 'Harbour atlas')
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(create.mock.calls[0][0]).toMatchObject({ doc_type: 'article' })
+    expect(create.mock.calls[0][0]).not.toHaveProperty('copy_kind')
+  })
+})
+
+describe('New File sources', () => {
+  const pick = async (...files: File[]) => {
+    Object.defineProperty(byId('work-file'), 'files', { value: files, configurable: true })
+    byId('work-file').dispatchEvent(new Event('change'))
+    await vi.waitFor(() => expect(byId('work-file-error').textContent! + byId('work-source-kind').value).not.toBe(''))
+  }
+  const create = vi.fn(async (_fields: unknown, _options: unknown) => ({ create: { entity_id: 'W-1' } }))
+
+  beforeEach(async () => {
+    create.mockClear()
+    vi.stubGlobal('prksCreateWorkDurably', create)
+    vi.stubGlobal('prksNavigate', vi.fn())
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ title: 'Lecture', author: 'Channel', seconds: null, picture_url: '', picture: null })))
+    open()
+    await flushPromises()
+  })
+
+  it('names what a file is and keeps the first step', async () => {
+    await pick(new File(['\0\0\0\x18ftypmp42'], 'talk.mp4'))
+    expect(byId('work-file-error').textContent).toContain('This is a video (MP4).')
+    expect(byId('work-source-kind').value).toBe('')
+    expect(document.activeElement?.id).toBe('upload-drop-zone')
+    await enter('nothing')
+    expect(byId('work-file-error').textContent).toBe('')
+    expect(byId('work-source-address-error').textContent).toContain('This is not an address')
+  })
+
+  it('keeps an entry with the link of a page that it cannot show', async () => {
+    await enter('www.example.org/essay')
+    expect(document.querySelector('[data-unknown-address]')?.textContent).toContain('pages from example.org')
+    expect(create).not.toHaveBeenCalled()
+    await press('[data-entry-with-link]')
+    expect(document.activeElement?.id).toBe('work-title')
+    byId('work-title').value = 'An essay'
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(create.mock.calls[0]![0]).toMatchObject({ title: 'An essay', source: null, source_url: 'https://www.example.org/essay' })
+  })
+
+  it('takes away what the source filled in, and keeps what somebody typed', async () => {
+    await enter('https://youtu.be/one')
+    expect([byId('work-source-kind').value, byId('work-title').value, byId('work-doc-type').value]).toEqual(['video', 'Lecture', 'online'])
+    byId('work-year').value = '1998'
+    await press('#upload-pdf-change-btn')
+    expect(['work-source-kind', 'work-title', 'work-year', 'work-video-url', 'work-video-channel', 'work-source-address'].map(id => byId(id).value))
+      .toEqual(['', '', '1998', '', '', ''])
+    expect(document.activeElement?.id).toBe('upload-drop-zone')
+    await enter('https://youtu.be/two')
+    byId('work-title').value = 'Mine'
+    await press('#upload-pdf-change-btn')
+    expect(byId('work-title').value).toBe('Mine')
+  })
+
+  it('looks a DOI up once it is entered, and not when it is pasted', async () => {
+    vi.mocked(lookupMetadata).mockReset().mockResolvedValue({
+      kind: 'doi', value: '10.1000/tide', service: { name: 'Crossref', host: 'api.crossref.org' }, fields: { title: 'Harbour records' },
+    } as never)
+    const paste = (text: string) => {
+      const event = new Event('paste', { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'clipboardData', { value: { files: [], getData: () => text } })
+      byId('upload-drop-zone').dispatchEvent(event)
+      return flushPromises()
+    }
+    await paste('10.1000/tide')
+    expect([byId('work-source-address').value, byId('work-source-kind').value]).toEqual(['10.1000/tide', ''])
+    expect(lookupMetadata).not.toHaveBeenCalled()
+    await press('[data-look-up-source]')
+    expect(lookupMetadata).toHaveBeenCalledOnce()
+    expect([byId('work-source-kind').value, byId('work-title').value]).toEqual(['reference', 'Harbour records'])
+    await press('[data-on-paper]')
+    expect([byId('work-source-kind').value, byId('work-title').value, byId('work-doi').value]).toEqual(['paper', 'Harbour records', '10.1000/tide'])
+    await press('#upload-pdf-change-btn')
+    expect(byId('work-title').value).toBe('')
+    await paste('https://youtu.be/one')
+    expect(byId('work-source-kind').value).toBe('video')
+  })
+
+  it('sends several files to Files for Processing, and asks before it drops typed details', async () => {
+    const close = vi.fn()
+    const take = vi.fn()
+    const confirm = vi.fn(async () => false)
+    vi.stubGlobal('closeModals', close)
+    vi.stubGlobal('prksModalHasUnsavedChanges', () => true)
+    vi.stubGlobal('prksConfirmDestructive', confirm)
+    const stop = receiveForProcessing(take)
+    const files = [new File(['%PDF-1'], 'a.pdf'), new File(['%PDF-1'], 'b.pdf')]
+    const drop = async () => {
+      Object.defineProperty(byId('work-file'), 'files', { value: files, configurable: true })
+      byId('work-file').dispatchEvent(new Event('change'))
+      await flushPromises()
+    }
+    await drop()
+    expect(confirm).toHaveBeenCalledOnce()
+    expect([take.mock.calls.length, close.mock.calls.length]).toEqual([0, 0])
+    confirm.mockResolvedValue(true)
+    await drop()
+    expect(take).toHaveBeenCalledExactlyOnceWith({ files, folderId: '' })
+    expect(close).toHaveBeenCalledOnce()
+    stop()
+  })
+
+  it('starts with the file and the Folder it was dropped on', async () => {
+    startNewFileWithFiles([new File(['%PDF-1'], 'tide_log.pdf')], 'coast')
+    open()
+    await vi.waitFor(() => expect(byId('work-source-kind').value).toBe('pdf'))
+    expect([byId('work-title').value, byId('work-folder-id').value]).toEqual(['tide log', 'coast'])
+  })
+
+  it('does not take the Folder of another pane for a file dropped on a page without one', async () => {
+    window.location.hash = '#/folders/coast'
+    try {
+      startNewFileWithFiles([new File(['%PDF-1'], 'tide_log.pdf')], '')
+      open()
+      await vi.waitFor(() => expect(byId('work-source-kind').value).toBe('pdf'))
+      expect(byId('work-folder-id').value).toBe('')
+    } finally {
+      window.location.hash = ''
+    }
   })
 })

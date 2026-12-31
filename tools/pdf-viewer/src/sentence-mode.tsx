@@ -90,6 +90,9 @@ export class SentenceMode {
     /** A key before this one still waits for its page, or an action has another range selected for a moment. */
     readonly busy = () => this.waiting > 0;
 
+    /** The mode is on, or finds its first sentence. */
+    readonly started = () => this.walk !== null;
+
     /** The sentence that is selected now. */
     selected(): SelectedRange | null {
         const { documents } = this.tools!;
@@ -153,6 +156,8 @@ export class SentenceMode {
 
     start() {
         const tools = this.tools;
+        // From the toolbar, also while the mode is on, the keys go to the pages.
+        if (this.walk) tools?.pages()?.focus({ preventScroll: true });
         if (this.walk || !tools?.selection.canSelect()) return;
         const count = tools.documents.listPages().length;
         this.read = new Map();
@@ -257,7 +262,7 @@ export class SentenceMode {
         const rects = boxes.flatMap((rect) => (rect ? [rect] : []));
         if (rects.length && !stage.pageRectToViewport(page, rects[0])) stage.reveal(page, { rect: rects[0], zoom: 'keep', behavior: 'instant' });
         const places = rects.flatMap((rect) => stage.pageRectToViewport(page, rect) ?? []);
-        const at = places.find((place) => place.height <= room) ?? places[places.length - 1];
+        const at = places.find((place) => place.height <= room && place.width <= width) ?? places[places.length - 1];
         if (!at) return;
         const inHeight = at.y >= EDGE_PX && at.y + at.height <= floor;
         const inWidth = at.x >= 0 && at.x + at.width <= width;

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Iterator, Optional
 from unittest import mock
 
-from backend.api import works as works_api
+from backend.domain.works import video_details
 from backend.media import person_image
 from backend.runtime import outbound
 
@@ -213,6 +213,24 @@ class FetchTests(unittest.TestCase):
             outbound.fetch(_service(timeout_seconds=0.5), "https://provider.example/slow")
         self.assertLess(time.monotonic() - started, 2)
 
+    def test_an_answer_that_goes_silent_ends_long_before_the_deadline(self) -> None:
+        done = threading.Event()
+        self.addCleanup(done.set)
+
+        class Silent(LocalServer):
+            def _serve(self) -> None:
+                conn, _ = self._listener.accept()
+                with conn:
+                    conn.recv(65536)
+                    conn.sendall(_answer("200 OK", b"x" * 900)[:-300])
+                    done.wait(10)
+
+        started = time.monotonic()
+        with _reaching(Silent(self)), mock.patch.object(outbound, "SILENCE_SECONDS", 0.2), \
+                self.assertRaises(OSError):
+            outbound.fetch(_service(timeout_seconds=60), "https://provider.example/silent")
+        self.assertLess(time.monotonic() - started, 5)
+
     def test_a_broken_answer_is_an_os_error(self) -> None:
         opener = mock.Mock()
         broken = io.BytesIO(b"")
@@ -246,7 +264,8 @@ class FetchTests(unittest.TestCase):
         thread.start()
         server_hostnames: list[str] = []
 
-        def start_tls(_watchdog: object, _context: object, sock: socket.socket, server_hostname: str) -> None:
+        def start_tls(_watchdog: object, _context: object, sock: socket.socket, server_hostname: str,
+                      _silence: float) -> None:
             server_hostnames.append(server_hostname)
             sock.close()
             raise OSError("no TLS in this test")
@@ -527,7 +546,7 @@ class OembedTests(unittest.TestCase):
     def test_the_answer_is_read_from_the_provider(self) -> None:
         server = LocalServer(self, _answer("200 OK", b'{"title": "T"}'))
         with _reaching(server) as hosts:
-            self.assertEqual(works_api.fetch_youtube_oembed(self.URL), {"title": "T"})
+            self.assertEqual(video_details.video_details(self.URL), video_details.VideoDetails(title="T"))
         self.assertEqual(hosts, ["www.youtube.com"])
         self.assertTrue(server.requests[0].startswith(b"GET /oembed?format=json&url=https%3A%2F%2Fwww.youtube.com"))
 
@@ -535,14 +554,14 @@ class OembedTests(unittest.TestCase):
         server = LocalServer(self, _answer("301 Moved", b"", "Location: https://www.youtube.com/elsewhere"),
                              _answer("200 OK", b'{"title": "T"}'))
         with _reaching(server):
-            self.assertIsNone(works_api.fetch_youtube_oembed(self.URL))
+            self.assertIsNone(video_details.video_details(self.URL))
         self.assertEqual(len(server.requests), 1)
 
     def test_an_endless_answer_is_bounded(self) -> None:
-        body = b'{"title": "' + b"x" * works_api.YOUTUBE_OEMBED.max_answer_bytes + b'"}'
+        body = b'{"title": "' + b"x" * video_details.SERVICES["youtube"].max_answer_bytes + b'"}'
         server = LocalServer(self, b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + body)
         with _reaching(server):
-            self.assertIsNone(works_api.fetch_youtube_oembed(self.URL))
+            self.assertIsNone(video_details.video_details(self.URL))
 
 
 
@@ -571,6 +590,7 @@ class OutboundOwnerTests(unittest.TestCase):
             ("GET", "/api/remote-images"),
             ("GET", "/api/persons/{person_id}/profile-image"),
             ("POST", "/api/works/lookup"),
+            ("POST", "/api/works/video-details"),
         })
 
     def test_only_the_two_outbound_clients_open_http_connections(self) -> None:

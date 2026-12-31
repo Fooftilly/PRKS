@@ -93,8 +93,11 @@ class SocketDeadlineWatchdog:
             interrupt_socket(sock)
         return not fired
 
-    def start_tls(self, context: ssl.SSLContext, sock: socket.socket, server_hostname: str) -> ssl.SSLSocket:
+    def start_tls(self, context: ssl.SSLContext, sock: socket.socket, server_hostname: str,
+                  silence: float | None = None) -> ssl.SSLSocket:
         """``sock`` in TLS, the handshake inside the deadline; raises ``TimeoutError`` past it.
+
+        The handshake and each later read wait at most ``silence`` seconds, when it is given.
 
         Wrapping detaches ``sock``, so the watchdog must watch the TLS socket
         before the handshake starts.
@@ -111,7 +114,7 @@ class SocketDeadlineWatchdog:
             interrupt_socket(wrapped)
             raise TimeoutError("deadline passed before the TLS handshake")
         try:
-            wrapped.settimeout(left)
+            wrapped.settimeout(left if silence is None else min(left, silence))
             wrapped.do_handshake()
         except BaseException:
             close_socket(wrapped)

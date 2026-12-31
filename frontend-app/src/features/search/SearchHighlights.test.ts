@@ -11,7 +11,7 @@ import { keepSearchTab, keptSearchTab } from './search-tabs'
 
 const row = (id: string, more: Partial<Highlight> = {}): Highlight => ({
   id, passage_id: '', passage: null, work_id: 'W-1', type: '9', page_index: 4, page_label: '', color: '#ffcd45', meaning: '', comment: '',
-  text: `Sand ${id}`, text_state: 'read', ...more,
+  text: `Sand ${id}`, text_state: 'read', revision: 0, ...more,
 })
 const answer = (...highlights: Highlight[]): HighlightList => ({
   total: highlights.length, highlights,

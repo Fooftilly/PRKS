@@ -1,0 +1,103 @@
+/** What a file is, read from its first bytes. Its name only tells apart what the bytes cannot. */
+export type FileKind = 'pdf' | 'video' | 'audio' | 'picture' | 'ebook' | 'document' | 'text' | 'webPage' | 'archive' | 'empty' | 'unreadable' | 'unknown'
+
+export interface KnownFile {
+  readonly kind: FileKind
+  /** As people call it: MP4, EPUB, Word. Empty when the kind says it all. */
+  readonly format: string
+}
+
+const HEAD = 4096
+
+const known = (kind: FileKind, format = ''): KnownFile => ({ kind, format })
+
+const STARTS: ReadonlyArray<readonly [string, KnownFile]> = [
+  ['%PDF-', known('pdf', 'PDF')],
+  ['\x89PNG', known('picture', 'PNG')],
+  ['\xff\xd8\xff', known('picture', 'JPEG')],
+  ['GIF8', known('picture', 'GIF')],
+  ['II*\0', known('picture', 'TIFF')],
+  ['MM\0*', known('picture', 'TIFF')],
+  ['ID3', known('audio', 'MP3')],
+  ['\xff\xfb', known('audio', 'MP3')],
+  ['\xff\xf3', known('audio', 'MP3')],
+  ['\xff\xf2', known('audio', 'MP3')],
+  ['\xff\xf1', known('audio', 'AAC')],
+  ['\xff\xf9', known('audio', 'AAC')],
+  ['fLaC', known('audio', 'FLAC')],
+  ['FLV\x01', known('video', 'FLV')],
+  ['\0\0\x01\xba', known('video', 'MPEG')],
+  ['AT&TFORM', known('document', 'DjVu')],
+  ['{\\rtf', known('document', 'RTF')],
+  ['Rar!', known('archive', 'RAR')],
+  ['7z\xbc\xaf', known('archive', '7z')],
+  ['\x1f\x8b', known('archive', 'GZIP')],
+]
+
+const RIFF: Readonly<Record<string, KnownFile>> = {
+  WEBP: known('picture', 'WebP'), WAVE: known('audio', 'WAV'), 'AVI ': known('video', 'AVI'),
+}
+
+const OFFICE: Readonly<Record<string, KnownFile>> = {
+  epub: known('ebook', 'EPUB'),
+  docx: known('document', 'Word'), doc: known('document', 'Word'),
+  xlsx: known('document', 'Excel'), xls: known('document', 'Excel'),
+  pptx: known('document', 'PowerPoint'), ppt: known('document', 'PowerPoint'),
+  odt: known('document', 'OpenDocument'), ods: known('document', 'OpenDocument'), odp: known('document', 'OpenDocument'),
+  pages: known('document', 'Pages'),
+}
+
+function ending(name: string): string {
+  return /\.([a-z\d]+)$/i.exec(name)?.[1].toLowerCase() ?? ''
+}
+
+/** ISO media files name their brand after `ftyp`. */
+function mediaBrand(brand: string): KnownFile {
+  if (/^(heic|heix|hevc|mif1|msf1)$/.test(brand)) return known('picture', 'HEIC')
+  if (/^avi[fs]$/.test(brand)) return known('picture', 'AVIF')
+  if (/^M4[AB] $/.test(brand)) return known('audio', 'M4A')
+  if (brand === 'qt  ') return known('video', 'MOV')
+  return known('video', brand.startsWith('3g') ? '3GP' : 'MP4')
+}
+
+function textKind(bytes: Uint8Array, name: string): KnownFile | null {
+  let text: string
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true })
+  } catch {
+    return null
+  }
+  if (/[\0-\x08\x0e-\x1a]/.test(text)) return null
+  if (/^\s*(<\?xml[^>]*>\s*)?(<!--[^]*?-->\s*)?<!doctype html|^\s*<html/i.test(text)) return known('webPage', 'HTML')
+  if (/<svg[\s>]/i.test(text)) return known('picture', 'SVG')
+  return known('text', /^(md|markdown)$/.test(ending(name)) ? 'Markdown' : '')
+}
+
+function ofBytes(bytes: Uint8Array, name: string): KnownFile {
+  const head = String.fromCharCode(...bytes)
+  const start = STARTS.find(([text]) => head.startsWith(text))
+  if (start) return start[1]
+  if (head.startsWith('RIFF')) return RIFF[head.slice(8, 12)] ?? known('unknown')
+  if (head.slice(4, 8) === 'ftyp') return mediaBrand(head.slice(8, 12))
+  if (head.startsWith('\x1a\x45\xdf\xa3')) return known('video', head.includes('webm') ? 'WebM' : 'MKV')
+  if (head.startsWith('OggS')) return head.includes('theora') ? known('video', 'Ogg') : known('audio', 'Ogg')
+  if (head.startsWith('\x30\x26\xb2\x75')) return ending(name) === 'wma' ? known('audio', 'WMA') : known('video', 'WMV')
+  if (head.slice(60, 68) === 'BOOKMOBI') return known('ebook', 'Kindle')
+  if (head.startsWith('PK\x03\x04')) {
+    if (head.includes('mimetypeapplication/epub+zip')) return OFFICE.epub
+    if (head.includes('mimetypeapplication/vnd.oasis.opendocument')) return OFFICE.odt
+    return OFFICE[ending(name)] ?? known('archive', 'ZIP')
+  }
+  if (head.startsWith('\xd0\xcf\x11\xe0')) return OFFICE[ending(name)] ?? known('document')
+  return textKind(bytes, name) ?? known('unknown')
+}
+
+export async function fileKind(file: File): Promise<KnownFile> {
+  if (!file.size) return known('empty')
+  try {
+    return ofBytes(new Uint8Array(await file.slice(0, HEAD).arrayBuffer()), file.name)
+  } catch {
+    // A dropped folder comes as a file that cannot be read.
+    return known('unreadable')
+  }
+}

@@ -852,8 +852,8 @@ async function run() {
 
     /* ---- CREATE_WORK + selected Tags: one local decision ---- */
     {
-        globalThis.prksIsValidYoutubeUrl = function (u) {
-            return typeof u === 'string' && u.indexOf('youtube.com/watch') !== -1;
+        globalThis.prksCanonicalWorkSource = function (u) {
+            return { source_url: u };
         };
 
         function videoFields() {
@@ -1028,8 +1028,8 @@ async function run() {
 
     /* ---- Work CREATE/DELETE lifecycle markers (targeted tombstone) ---- */
     {
-        globalThis.prksIsValidYoutubeUrl = function (u) {
-            return typeof u === 'string' && u.indexOf('youtube.com/watch') !== -1;
+        globalThis.prksCanonicalWorkSource = function (u) {
+            return { source_url: u };
         };
         const idb = createFakeIndexedDBFactory();
         const store = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: idb, uuid: seqUuid });
@@ -1058,6 +1058,12 @@ async function run() {
         assert('never-sent create folds away with no DELETE row', folded === null);
         assertEq('fold-away clears lifecycle marker',
             await store.getWorkLifecycle(createdId), null);
+
+        /* The server has the Work from here on, so a page that opens before the retirement must ask for it. */
+        const sent = (await store.createWork(fields)).create;
+        await store.updateOperationSyncState(sent.op_id, { status: 'acknowledged' });
+        assertEq('an acknowledged CREATE is not waiting to be sent',
+            await store.getWorkLifecycle(sent.entity_id), null);
 
         /* DELETE_WORK on a Work that already exists on the server (no local
          * CREATE_WORK) writes the delete marker atomically with the op. */
@@ -1095,8 +1101,8 @@ async function run() {
 
     /* ---- CREATE ACK must not clear a later DELETE lifecycle marker ---- */
     {
-        globalThis.prksIsValidYoutubeUrl = function (u) {
-            return typeof u === 'string' && u.indexOf('youtube.com/watch') !== -1;
+        globalThis.prksCanonicalWorkSource = function (u) {
+            return { source_url: u };
         };
         const idb = createFakeIndexedDBFactory();
         const store = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: idb, uuid: seqUuid });

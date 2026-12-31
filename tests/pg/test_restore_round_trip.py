@@ -29,6 +29,7 @@ from tests.pg.test_restore_commit import RestoreTestCase
 from backend.domain.organization import folder_commands
 from backend.domain.organization import playlist_commands
 from backend.domain.organization import tag_commands
+from backend.domain.notes import templates as note_templates
 from backend.domain.saved_views import commands as saved_view_commands
 from backend.domain.settings import commands as settings_commands
 from tests.acting_context import current_context
@@ -113,7 +114,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
         playlist = playlist_commands.create(lib.database, current_context(), "Queue")
         playlist_commands.add_item(lib.database, current_context(), playlist, first)
         saved_view_commands.create(lib.database, current_context(), "Culture", {"mode": "all", "q": "culture", "tag": "", "author": "",
-                                          "publisher": ""}, test_key("POST /api/saved-views"))
+                                          "publisher": "", "copy_kind": "", "copy_place": ""}, test_key("POST /api/saved-views"))
+        work_commands.update_metadata(lib.database, current_context(), first,
+                                      {"copy_kind": "paper", "copy_place": "Home, shelf 3", "borrowed_until": "2027-01-20"})
         settings_commands.patch(lib.database, current_context(), {"annotation_author": "Ada"})
         self.sql("INSERT INTO prks.citation_styles (library_id, id, title, csl) VALUES (%s, %s, 'House', '<style/>')",
                  (self.actor.library_id, "custom-" + "a" * 32))
@@ -146,6 +149,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
         # Notes: one that names a Concept and an Argument, in the Project.
         note = notes_fixtures.add_note(self.db, self.ctx, "Compare", f"[[concept:Engines]] [[argument:{base}]]")
         project_commands.add_link(lib.database, current_context(), project, {"target": {"type": "note", "id": note}})
+        note_templates.create(self.db, self.ctx, "Reading", "## Claim", test_key("POST /api/note-templates"))
         self.sql("INSERT INTO prks.asset_page_labels (library_id, asset_id, native_sha256, page_count, "
                  "native_ranges, custom_ranges, revision) "
                  "SELECT library_id, id, ingest_sha256, 12, %s::jsonb, %s::jsonb, 3 FROM prks.assets "
@@ -155,6 +159,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("INSERT INTO prks.reading_places (library_id, asset_id, user_id, page, read_at) "
                  "SELECT library_id, id, %s, 12, '2026-05-01 10:00:00.123456+00' FROM prks.assets WHERE work_id = %s",
                  (self.actor.user_id, first))
+        self.sql("INSERT INTO prks.pin_lists (library_id, user_id, pins, changed_at) "
+                 "VALUES (%s, %s, jsonb_build_array(jsonb_build_object('type', 'work', 'id', %s::text)), "
+                 "'2026-05-01 10:00:00.123456+00')", (self.actor.library_id, self.actor.user_id, first))
         # Passages: one made from the annotation, and its correction.
         for passage_id, corrects, annotation in (("PS-" + "1" * 32, None, HIGHLIGHT["id"]),
                                                  ("PS-" + "2" * 32, "PS-" + "1" * 32, None)):
@@ -211,6 +218,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
         people_fixtures.add_person(self.db, self.ctx, "Later", "Person")
         self.sql("DELETE FROM prks.library_settings")
         self.sql("DELETE FROM prks.citation_styles")
+        self.sql("DELETE FROM prks.note_templates")
         self.sql("DELETE FROM prks.sync_operations")
         project_commands.delete(self.db, self.ctx, ids["project"])
         self.sql("DELETE FROM prks.argument_sources")

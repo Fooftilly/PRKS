@@ -71,7 +71,7 @@ flowchart LR
     ROOT[("data root:\nmanaged PDFs, derived caches,\nbackups, logs")]
   end
   PG[("PostgreSQL 18\nforced RLS")]
-  NET["Internet: Crossref, Open Library,\nYouTube oEmbed, kaikki.org, user image URLs"]
+  NET["Internet: Crossref, Open Library,\noEmbed of video sites, kaikki.org, user image URLs"]
   COLL["Log collector (optional,\nthe operator's)"]
   UI -- "HTTPS or loopback HTTP,\ncookie session (TB1)" --> WEB
   SW --> WEB
@@ -189,17 +189,17 @@ fails when an `/api/` route family has no row.
 | Destination | Caller | Trigger | Policy |
 | --- | --- | --- | --- |
 | `api.crossref.org`, `openlibrary.org` (HTTPS) | `backend/domain/works/lookup.py` through `backend/runtime/outbound.py` `fetch` | Editor asks for DOI or ISBN metadata | Fixed hosts, HTTPS only, no redirects, 8 s total deadline, 2 MiB body |
-| `www.youtube.com/oembed` (HTTPS) | `backend/api/works.py` `fetch_youtube_oembed` through `backend/runtime/outbound.py` `fetch` | `POST /api/works` for a YouTube video Work | Fixed host; sends only the canonical `watch?v=<id>` URL. HTTPS only, no redirects, `application/json` only, 6 s total deadline, 64 KiB body |
-| `kaikki.org` (HTTPS) | `backend/domain/dictionaries/load.py` through `backend/runtime/outbound.py` `opened`, in the worker | An owner downloads a dictionary (`PUT /api/dictionaries/{language}`) | Two fixed files of one fixed host. HTTPS only, no redirects, `application/octet-stream` only, 2 h total deadline, 1.5 GiB body. The file is untrusted: it is unpacked in pieces, with a bound on each line, on the unpacked sum and on the entries, read as JSON, and stored and shown as plain text. The words that a member looks up go to no other host |
-| `www.youtube.com/oembed` (HTTPS) | Browser: `NewFileSource.vue` preview | User enters a YouTube URL in New File | CSP `connect-src` allows this host only. Sends the URL as entered. The browser's own limits apply, not the server's: no PRKS deadline, redirect rule or body bound. The answer only fills empty form fields; the Work saves through `CREATE_WORK` |
+| `www.youtube.com`, `vimeo.com`, `www.dailymotion.com`, `www.ted.com` oEmbed (HTTPS) | `backend/domain/works/video_details.py` through `backend/runtime/outbound.py` `fetch` | An editor enters the address of a video in New File (`POST /api/works/video-details`), or `POST /api/works` for a video without a title or author | Fixed hosts, one per site (`backend/domain/works/video_sites.py`). Sends only the canonical page address, built from the video id that PRKS read. HTTPS only, no redirects, 6 s total deadline, 64 KiB body. Only title, author, length and picture address are read; `html` from the site is never used |
+| Picture address from an oEmbed answer (HTTPS) | `backend/api/works.py` `describe_video` through `backend/media/person_image.py` | The same request | The rules of a user-named image URL, in the next row. The browser gets the re-encoded picture as a `data:` URL and never the address's own bytes |
+| `kaikki.org` (HTTPS) | `backend/domain/dictionaries/load.py` through `backend/runtime/outbound.py` `opened`, in the worker | An owner downloads a dictionary (`PUT /api/dictionaries/{language}`) | Two fixed files of one fixed host. HTTPS only, no redirects, `application/octet-stream` only, 2 h total deadline, 30 s without a byte, 1.5 GiB body. The file is untrusted: it is unpacked in pieces, with a bound on each line, on the unpacked sum and on the entries, read as JSON, and stored and shown as plain text. The words that a member looks up go to no other host |
 | User-named public image URL (HTTPS only) | `backend/media/person_image.py` | Person portrait miss, saved remote image miss (`/api/remote-images`, only URLs that Library content names) | Any public host (E8, accepted). HTTPS only, certificate and host name verified. Public unicast only, address pinned, no redirects, 6 s total deadline, 8 MiB body, content type and format allowlist, pixel limits, re-encode. A copy saved from an `http` URL before this rule is still served and never fetched again |
 | clamd (`unix:`, loopback `tcp://` or `tls://`) | `backend/domain/objects/malware_scan.py` | Upload or PDF save with `PRKS_MALWARE_SCAN` on | `PRKS_CLAMD_ADDRESS`; `tcp://` only to loopback; `tls://` verifies against `PRKS_CLAMD_CA_FILE`; `PRKS_CLAMD_TIMEOUT_SECONDS` bounds the whole scan (`docs/malware-scanning.md`) |
-| `www.youtube.com` player frame | Browser | User opens a video Work | CSP `frame-src` |
+| Player frame: `www.youtube.com`, `player.vimeo.com`, `geo.dailymotion.com`, `embed.ted.com` | Browser | User presses Play on a video Work, or opens one of a site that this browser may always play | CSP `frame-src` names these hosts only. The address is built from the stored site and video id, never from the stored URL. Before Play, the page asks the site for nothing; the picture is the saved copy. After Play, the site sees the address of the browser and what is watched |
 | Operator's log collector (syslog over TLS, RFC 5425) | Docker syslog driver of `migrate`, `web`, `worker` and `admin-events` | The stack runs with `compose.log-forwarding.yml` (TB11) | `PRKS_LOG_FORWARD_ADDRESS`; the server certificate and host name are verified against `PRKS_LOG_FORWARD_CA_FILE`; an untrusted server gets no lines and the service does not start. The connection belongs to Docker; PRKS processes open none (`docs/security-events.md`, Forwarding) |
 | PostgreSQL | All process roles | Always | `PRKS_DATABASE_URL`. Default `sslmode=prefer`: TLS if the server offers it, else plain. Guaranteed encryption from `require`; certificate chain from `verify-ca`; chain and host name verification only from `verify-full`. Every role refuses a host other than `db`, loopback or a Unix socket without `verify-full` (`backend/db/config.py`) (T-DB-3, E6) |
 
 No other outbound request exists. CSP `connect-src` and `img-src` keep the
-browser to the same origin (and YouTube for oEmbed and the player). Only
+browser to the same origin; `frame-src` adds the players of the video sites. Only
 `backend/runtime/outbound.py` and `backend/media/person_image.py` import an
 HTTP client (`tests/test_outbound.py` `OutboundOwnerTests`). A new outbound
 feature uses one of the two clients.
@@ -219,7 +219,7 @@ to fetch (`Route.fetches`: the image routes and the DOI and ISBN lookup)
 waits for a place of the share in the server's queue before it takes a
 thread. So a burst, such as a page with many figures, waits without holding
 a thread, and the queue bound (`QUEUE_PER_THREAD`) limits it. Any other
-request that sends (Work creation with YouTube oEmbed) takes a place at once
+request that sends (the details of a video) takes a place at once
 or is refused. The other threads stay free for the rest of PRKS.
 Name lookup (at most `outbound.RESOLVING` at once) and every connection
 attempt count against the same total deadline. No outbound HTTP request is retried: the person
@@ -233,7 +233,7 @@ accept. No request carries a cookie, a credential or a PRKS header.
 | Service | Slots per process | Total deadline | Answer bound | At the limit or on failure | Retries |
 | --- | --- | --- | --- | --- | --- |
 | Crossref, Open Library | 4 each (`lookup.CONCURRENCY`) | 8 s | 2 MiB | `502 LOOKUP_UNAVAILABLE`; nothing is written | None |
-| YouTube oEmbed | 4 | 6 s | 64 KiB | The Work is created without the autofilled fields | None |
+| oEmbed of each video site | 4 | 6 s | 64 KiB | New File says that the site gave no details, and the Work is created without them | None |
 | Dictionaries | 1, in the worker; it takes no place of the HTTP share | 2 h | 1.5 GiB | The dictionary shows why it failed, and nothing of it stays | The job's own, after a lost worker only |
 | Remote images (portraits, thumbnails, figures) | 8 | 6 s, then the transcode child's own limits (TB10) | 8 MiB, 25 megapixels | A burst waits in the server's queue for a place of the share; past the queue bound the server answers `503` with `Retry-After`. A failed fetch answers `404` and saves nothing; the page shows no image until it builds the view again | None |
 | clamd | One connection per running scan: the HTTP threads (`PRKS_HTTP_THREADS`) and one thread per job worker bound it; clamd queues past its own `MaxThreads` | `PRKS_CLAMD_TIMEOUT_SECONDS` (120 s) for lookup, connection, TLS and answer | 4 KiB reply | `unavailable` or `failed`; `PRKS_MALWARE_SCAN` decides (`docs/malware-scanning.md`) | An upload: none. A page-label job: the job's backoff |
@@ -472,7 +472,7 @@ exception on a recorded date), **Planned** (feature not built).
 | --- | --- | --- | --- | --- | --- | --- |
 | T-OUT-1 | E, I | SSRF to internal addresses through a user URL | Public unicast check, pinned address, no redirects, HTTPS only. Any public host is allowed (E8) | `tests/test_person_image_fetch.py` | Mitigated | |
 | T-OUT-2 | I | Library URL set by an editor is fetched for every reader | Only URLs that Library content names; readers never write | Review | Mitigated | |
-| T-OUT-3 | D | Fixed provider answers with redirects or an endless body | One client for lookup, oEmbed and dictionaries (`outbound.fetch`, `outbound.opened`): no redirects, body bound, total deadline. A dictionary also has bounds on its unpacked size, lines and entries | `tests/test_outbound.py`, `tests/test_dictionaries.py` | Mitigated | |
+| T-OUT-3 | D | Fixed provider answers with redirects or an endless body | One client for lookup, oEmbed and dictionaries (`outbound.fetch`, `outbound.opened`): no redirects, body bound, total deadline, 30 s for each wait. A dictionary also has bounds on its unpacked size, lines and entries | `tests/test_outbound.py`, `tests/test_dictionaries.py` | Mitigated | |
 | T-OUT-5 | D | Many slow outbound requests hold every request thread | A slot limit per service, a bounded wait for a slot (`SLOT_WAIT_SECONDS`), and a total deadline that starts once the slot is held; requests that send or wait hold at most three in four of the HTTP threads, and a fetching route's request waits for its place before it takes a thread; name lookup and connection attempts inside the same deadline (§5.2) | `tests/test_outbound.py` `SlotTests`, `ShareTests`, `DeadlineTests`; `tests/test_web_asgi.py` `test_fetching_requests_wait_for_the_outbound_share_without_holding_a_thread`; `tests/pg/test_server_api_remote_images.py` `test_a_burst_of_figures_past_the_outbound_share_loads_every_one`, `test_a_figure_after_more_dead_hosts_than_slots_still_loads` | Mitigated | |
 | T-OUT-4 | E, I | Web ingestion fetches arbitrary pages and runs extraction code | Must reuse the `person_image.py` boundary (user URLs) and its slot and URL rules, and an isolated extractor | Planned | #1705, #1706 |
 

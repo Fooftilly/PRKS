@@ -375,9 +375,9 @@ class ShellTests(FreshnessTestCase):
         directives = {name: value for name, _, value in (part.partition(" ") for part in policy.split("; "))}
         # No inline style (ZAP 10055) and no inline or evaluated script.
         self.assertEqual(directives["style-src"], "'self'")
-        # The YouTube player and its oEmbed lookup are the only other site.
-        self.assertEqual(directives["frame-src"], "https://www.youtube.com")
-        self.assertIn("https://www.youtube.com", directives["connect-src"].split())
+        self.assertEqual(directives["frame-src"], "https://www.youtube.com https://player.vimeo.com "
+                                                  "https://geo.dailymotion.com https://embed.ted.com")
+        self.assertEqual(directives["connect-src"], "'self' data: blob:")
         # Remote figures and video thumbnails are saved copies (/api/remote-images):
         # no wildcard (ZAP 10055) and no other site.
         self.assertEqual(directives["img-src"], "'self' data: blob:")

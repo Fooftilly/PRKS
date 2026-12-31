@@ -18,6 +18,7 @@ import { lengthText } from './labels'
 type Lineage = DiagnosticsDraft['lineage']
 
 export function kindText(kind: string | null, entityType: string | null): string {
+  if (entityType === 'note') return t('editorRecovery.diagnostics.kind.note')
   if (kind === 'work-research-note') return t('editorRecovery.diagnostics.kind.researchNotes')
   if (kind === 'work-private-note') return t('editorRecovery.diagnostics.kind.workReminders')
   if (kind === 'folder-private-note') return t('editorRecovery.diagnostics.kind.folderReminders')
@@ -33,6 +34,9 @@ export function entityText(entityType: string | null, entityId: string | null): 
   if (entityType === 'project') {
     return entityId ? t('editorRecovery.diagnostics.entity.project', { id: entityId }) : t('editorRecovery.diagnostics.entity.projectUnknown')
   }
+  if (entityType === 'note') {
+    return entityId ? t('editorRecovery.diagnostics.entity.note', { id: entityId }) : t('editorRecovery.diagnostics.entity.noteUnknown')
+  }
   if (entityType === 'work') {
     return entityId ? t('editorRecovery.diagnostics.entity.work', { id: entityId }) : t('editorRecovery.diagnostics.entity.workUnknown')
   }
@@ -43,6 +47,7 @@ export function entityText(entityType: string | null, entityId: string | null): 
 export function entityHref(entityType: string | null, entityId: string | null): string | null {
   if (!entityId) return null
   if (entityType === 'work') return '#/works/' + encodeURIComponent(entityId)
+  if (entityType === 'note') return '#/notes/' + encodeURIComponent(entityId)
   if (entityType === 'folder') return '#/folders/' + encodeURIComponent(entityId)
   if (entityType === 'project') return '#/projects/' + encodeURIComponent(entityId)
   return null
@@ -157,15 +162,15 @@ export function discardFailureText(result: Exclude<DiscardResult, 'deleted'>, re
 }
 
 const FILE_NAME_KIND: Record<string, string> = {
-  'work-research-note': 'research-notes',
+  'work-research-note': 'file-notes',
   'work-private-note': 'work-reminders',
   'folder-private-note': 'folder-reminders',
   'project-record': 'research-project',
 }
 
 /** A plain file name for a downloaded copy: no path separators or odd characters from ids. */
-export function downloadName(kind: string | null, entityId: string | null, at: number): string {
-  const what = (kind && FILE_NAME_KIND[kind]) || 'editor-draft'
+export function downloadName(kind: string | null, entityType: string | null, entityId: string | null, at: number): string {
+  const what = entityType === 'note' ? 'note' : (kind && FILE_NAME_KIND[kind]) || 'editor-draft'
   const id = (entityId || 'unknown').replace(/[^A-Za-z0-9_-]+/g, '').slice(0, 64) || 'unknown'
   const date = new Date(at)
   const stamp = Number.isNaN(date.getTime()) ? 'undated' : date.toISOString().slice(0, 16).replace(/[-:T]/g, '')

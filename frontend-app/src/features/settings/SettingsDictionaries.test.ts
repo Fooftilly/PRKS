@@ -3,7 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Dictionary } from '../../api/dictionaries'
 import { createPrksQueryClient } from '../../query/client'
-import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { settingsActiveCategory, settingsOpen } from './navigation'
 import SettingsDictionaries from './SettingsDictionaries.vue'
 
 enableAutoUnmount(afterEach)
@@ -35,7 +35,7 @@ beforeEach(() => {
     return new Response(JSON.stringify({ dictionaries: rows }))
   }))
   settingsActiveCategory.value = 'reading'
-  settingsOpenCount.value = 1
+  settingsOpen.value = true
 })
 
 afterEach(() => {
@@ -43,7 +43,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   delete window.prksConfirmDestructive
   settingsActiveCategory.value = 'general'
-  settingsOpenCount.value = 0
+  settingsOpen.value = false
   document.body.innerHTML = ''
 })
 
@@ -63,7 +63,7 @@ describe('SettingsDictionaries', () => {
     expect(sh().text()).toContain('Download 32 MB, takes 51 MB in PRKS')
     await sh().get('button').trigger('click')
     await flushPromises()
-    expect(calls.at(-1)).toBe('PUT /api/dictionaries/sh')
+    expect(calls.slice(-2)).toEqual(['PUT /api/dictionaries/sh', 'GET /api/dictionaries'])
     expect(sh().text()).toContain('Waiting to start…')
     expect(document.activeElement).toBe(sh().get('button').element)
 
@@ -89,7 +89,7 @@ describe('SettingsDictionaries', () => {
     confirm.mockResolvedValue(true)
     await sh().get('button').trigger('click')
     await flushPromises()
-    expect(calls.at(-1)).toBe('DELETE /api/dictionaries/sh')
+    expect(calls.slice(-2)).toEqual(['DELETE /api/dictionaries/sh', 'GET /api/dictionaries'])
     expect(sh().attributes('data-prks-dictionary-state')).toBe('available')
   })
 
@@ -112,6 +112,21 @@ describe('SettingsDictionaries', () => {
     await vi.advanceTimersByTimeAsync(20)
     await flushPromises()
     expect(wrapper.get('[data-prks-dictionary="en"]').attributes('data-prks-dictionary-state')).toBe('loading')
+  })
+
+  it('asks nothing while Settings is closed, and reads the list again when it opens on the same page', async () => {
+    rows[1] = row('sh', { state: 'loading', read_bytes: 17_000_000 })
+    const wrapper = await show()
+    settingsOpen.value = false
+    await flushPromises()
+    const reads = calls.length
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(calls).toHaveLength(reads)
+    rows[1] = row('sh', { state: 'ready', entries: 60_000 })
+    settingsOpen.value = true
+    await vi.advanceTimersByTimeAsync(20)
+    await flushPromises()
+    expect(wrapper.get('[data-prks-dictionary="sh"]').attributes('data-prks-dictionary-state')).toBe('ready')
   })
 
   it('has no buttons for another member', async () => {

@@ -1,8 +1,9 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import type { WorkMainSurfaceModel } from './main-surface'
+import { allowPlayer } from './allowed-players'
 import { VIDEO_IFRAME_ALLOW, VIDEO_IFRAME_TITLE, type WorkVideoSource } from './video-embed'
 import { presentWorkDetail, resetWorkDetailSessionForTests } from './session'
 import {
@@ -54,6 +55,8 @@ function surface(ctx: WorkCtx, over: Partial<WorkMainSurfaceModel> = {}): WorkMa
     generation: ctx.generation,
     kind: 'empty',
     hasFile: false,
+    paper: '',
+    webPage: '',
     showHeader: true,
     title: 'Lecture',
     docType: 'online',
@@ -89,6 +92,7 @@ afterEach(() => {
 })
 
 describe('work main surface', () => {
+  beforeEach(() => { allowPlayer('youtube', true) })
   it('paints a YouTube embed from the typed source and keeps the header', () => {
     const ctx = mount('main')
     ctx.setEntity('work', { id: 'work-a' })
@@ -309,7 +313,7 @@ describe('work main surface', () => {
     const editorStatus = () => ctx.root.querySelector('[data-prks-role="editor-status"]')
     expect(presentWorkResearchNotes(ctx, { id: 'work-a' })).toBe(true)
     expect(await readyWorkResearchNotes(ctx, 'Kept buffer', () => {})).toBe(true)
-    expect(ctx.root.querySelector(`label[for="${notesEditorId}"]`)?.textContent).toBe('Research Notes')
+    expect(ctx.root.querySelector(`label[for="${notesEditorId}"]`)?.textContent).toBe('File notes')
     const field = ctx.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement
     expect(editorStatus()?.getAttribute('role')).toBe('status')
     expect(field.value).toBe('Kept buffer')

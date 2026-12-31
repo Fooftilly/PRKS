@@ -37,7 +37,7 @@ SELECT r.type, r.record_id AS id, COALESCE(w.title, p.title) AS title, place.pag
  ORDER BY r.opened_at DESC, r.type, r.record_id
 """
 _SEARCHES_SQL: LiteralString = """
-SELECT mode, q, tag, author, publisher, results,
+SELECT mode, q, tag, author, publisher, copy_kind, copy_place, results,
        to_char(searched_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
   FROM prks.recent_searches
  WHERE library_id = %(library_id)s AND user_id = %(user_id)s
@@ -70,8 +70,10 @@ ON CONFLICT (library_id, user_id, type, record_id) DO UPDATE
    SET opened_at = GREATEST(EXCLUDED.opened_at, held.opened_at)
 """
 _SEARCHED_SQL: LiteralString = """
-INSERT INTO prks.recent_searches AS held (library_id, user_id, mode, q, tag, author, publisher, results, searched_at)
-SELECT %(library_id)s, %(user_id)s, %(mode)s, %(q)s, %(tag)s, %(author)s, %(publisher)s, %(results)s,
+INSERT INTO prks.recent_searches AS held (library_id, user_id, mode, q, tag, author, publisher, copy_kind, copy_place,
+  results, searched_at)
+SELECT %(library_id)s, %(user_id)s, %(mode)s, %(q)s, %(tag)s, %(author)s, %(publisher)s, %(copy_kind)s, %(copy_place)s,
+       %(results)s,
        now() - %(age_ms)s * interval '1 millisecond'
   FROM prks.recent_activity m
  WHERE m.library_id = %(library_id)s AND m.user_id = %(user_id)s AND m.keeps_searches
@@ -149,7 +151,8 @@ def _listed(scope: LibraryScope) -> dict[str, Any]:
         "user_id": scope.actor,
         "records": [dict(row) for row in scope.execute(_RECORDS_SQL, mine).fetchall()],
         "searches": [
-            {"search": {name: row[name] for name in ("mode", "q", "tag", "author", "publisher")},
+            {"search": {name: row[name] for name in (
+                "mode", "q", "tag", "author", "publisher", "copy_kind", "copy_place")},
              "results": row["results"], "at": row["at"]}
             for row in scope.execute(_SEARCHES_SQL, mine).fetchall()],
         "keep_searches": bool(keeps is None or keeps["keeps_searches"]),

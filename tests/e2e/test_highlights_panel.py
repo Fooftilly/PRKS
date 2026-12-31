@@ -253,6 +253,47 @@ class HighlightsPanelTests(unittest.TestCase):
         self.assertFalse(page.locator("#panel-highlights").is_visible())
         page.wait_for_function("() => document.activeElement?.id === 'prks-concept-edit-def'")
 
+    def test_the_list_borrows_a_closed_panel_and_gives_it_back(self):
+        page = self.start()
+        kept = "() => ['prks.ui.detailsPanel', 'prks.ui.fileDetailsPanel'].map((key) => localStorage.getItem(key))"
+        page.evaluate("""() => {
+            localStorage.setItem('prks.ui.detailsPanel', 'closed');
+            localStorage.setItem('prks.ui.fileDetailsPanel', 'open');
+        }""")
+        page.evaluate("(id) => { prksNavigate('#/concepts/' + id); }", self.server.ids["concept"])
+        page.locator("#prks-concept-edit-def").click()
+        panel = page.locator("#right-panel")
+        panel.wait_for(state="hidden")
+        for end in (lambda: page.keyboard.press("Escape"), lambda: page.locator("#prks-mobile-details-btn").click()):
+            page.get_by_role("button", name="Insert a highlight").click()
+            self.cards(page).nth(1).wait_for()
+            end()
+            panel.wait_for(state="hidden")
+            self.assertIsNone(page.evaluate("() => prksTopLayer()?.className ?? null"))
+            self.assertEqual(page.evaluate(kept), ["closed", "open"])
+
+    def test_a_closed_page_keeps_the_drawer_that_shows_another_pane(self):
+        page = self.start()
+        page.evaluate("(id) => { prksNavigate('#/concepts/' + id); }", self.server.ids["concept"])
+        page.locator("#prks-concept-edit-def").wait_for()
+        concept = page.evaluate("() => prksGetFocusedTabContext().tabId")
+        for at, work in enumerate(("work_a", "work_b")):
+            page.evaluate("(id) => { void prksNavigate('#/works/' + id, { target: 'tile' }); }", self.server.ids[work])
+            page.locator(".prks-tile--secondary .document-view--work").nth(at).wait_for()
+        page.evaluate("(id) => prksWorkspaceFocusTab(id)", concept)
+        page.locator("#prks-concept-edit-def").click()
+        # The notes of the other panes have a tool with the same name.
+        page.locator("[data-prks-role='insert-highlight']").click()
+        page.get_by_role("heading", name="Highlights for “Definition”").wait_for()
+        page.locator(".prks-tile--secondary").last.focus()
+        page.evaluate("() => prksShowHighlightsTab(prksGetFocusedTabContext())")
+        self.cards(page).first.wait_for()
+        self.assertTrue(page.evaluate("() => document.body.classList.contains('prks-right-panel-open')"))
+        self.assertTrue(page.evaluate("(id) => window.prksWorkspaceCloseTab(id)", concept))
+        page.locator("#prks-concept-edit-def").wait_for(state="detached")
+        self.assertTrue(page.evaluate("() => document.body.classList.contains('prks-right-panel-open')"))
+        self.assertTrue(page.locator("#panel-highlights").is_visible())
+
     def test_a_project_text_takes_a_highlight_from_a_drawer(self):
         page = self.start(size=(390, 844))
         page.evaluate("(id) => { prksNavigate('#/projects/' + id); }", self.server.ids["project"])

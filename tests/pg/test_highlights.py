@@ -291,7 +291,13 @@ class HighlightListTests(HighlightTestCase):
         found = self.list()
         self.assertEqual(found["highlights"], [{
             "id": item["id"], "passage_id": "", "passage": None, "work_id": work_id, "type": "9", "page_index": 3, "page_label": "", "color": "#FFCD45",
-            "meaning": "important", "comment": "Check this", "text": "page 3", "text_state": "read"}])
+            "meaning": "important", "comment": "Check this", "text": "page 3", "text_state": "read",
+            "revision": 0}])
+        self.save(work_id, {**item, "contents": "Check that"})
+        changed = self.list()["highlights"][0]
+        state = self.ok("GET", f"/api/works/{work_id}/annotations-state")
+        self.assertEqual((changed["comment"], changed["revision"]), ("Check that", state["annotations"][0]["revision"]))
+        self.assertGreater(changed["revision"], 0)
         [work] = found["works"]
         self.assertEqual((work["id"], work["title"]), (work_id, "Facing up"))
         self.assertEqual(work["linked_people"], [{"person_id": person, "role_type": "Author", "credit_name": "",
@@ -469,6 +475,21 @@ class HighlightListTests(HighlightTestCase):
                     self.assertEqual(highlights.highlights(self.db, other, where=where, q=q),
                                      {"total": 0, "highlights": [], "works": []})
         self.assertEqual(self.ids(), [item["id"]])
+
+    def test_each_library_has_its_own_revisions(self) -> None:
+        item = mark(contents="first")
+        mine = self.work("Mine", item)
+        other = self.other_actor().context
+        theirs = works_fixtures.add_work_with_pdf(
+            self.db, other, self.storage, "book.pdf", lambda sink: sink.write(pdf(7, text="page")), title="Theirs")
+        for contents in ("first", "second", "third"):
+            annotation_commands.save(self.db, other, theirs, json.dumps([{**item, "contents": contents}]))
+
+        def rows(ctx: Any) -> list[tuple[str, str, int]]:
+            return [(row["work_id"], row["comment"], row["revision"])
+                    for row in highlights.highlights(self.db, ctx)["highlights"]]
+
+        self.assertEqual((rows(self.ctx), rows(other)), ([(mine, "first", 0)], [(theirs, "third", 2)]))
 
     def test_another_library_neither_queues_nor_writes_a_read(self) -> None:
         work_id = self.work("Mine", mark())

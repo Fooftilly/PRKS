@@ -21,6 +21,11 @@
   "publisher": "Publisher",
   "publisherPlaceholder": "Publisher field; alternate names from Publishers page…",
   "publisherLabel": "Search by publisher",
+  "copy": "Copy",
+  "onPaper": "On paper",
+  "place": "Place",
+  "placePlaceholder": "Shelf, room, library…",
+  "placeLabel": "Search by the place of the book",
   "search": "Search",
   "result_one": "result",
   "result_other": "results",
@@ -39,6 +44,10 @@
     "publisher": "Files with publisher matching “{{publisher}}”",
     "queryAuthor": "Search: “{{q}}” · author “{{author}}”",
     "author": "Files with author matching “{{author}}”",
+    "onPaper": "Files on paper",
+    "onPaperAt": "Files on paper at “{{place}}”",
+    "andOnPaper": "{{title}} · on paper",
+    "andOnPaperAt": "{{title}} · on paper at “{{place}}”",
     "query": "Search results for “{{q}}”"
   },
   "summary": {
@@ -47,6 +56,8 @@
     "author": "Author: {{author}}",
     "publisher": "Publisher: {{publisher}}",
     "keywords": "Keywords: {{q}}",
+    "onPaper": "On paper",
+    "onPaperAt": "On paper: {{place}}",
     "separator": " · "
   },
   "match": {
@@ -58,10 +69,11 @@
     "year": "Year:",
     "doi": "DOI:",
     "isbn": "ISBN:",
+    "copyPlace": "On paper:",
     "alias": "{{name}} (also {{alias}})",
     "abstract": "In the abstract",
     "summary": "In My summary",
-    "notes": "In the Research Notes",
+    "notes": "In the file notes",
     "pdf": "In the text of the PDF"
   },
   "unsavable": "This search combination cannot be saved as a view.",
@@ -89,7 +101,7 @@
       "year": "Year",
       "journal": "Journal",
       "tag": "Tag",
-      "notes": "Research Notes",
+      "notes": "File notes",
       "pdf": "Text of the PDF",
       "status": "Status",
       "type": "Document type"
@@ -99,7 +111,7 @@
       "year": "Year or span, for example !y 1970-1980",
       "journal": "Journal or book title, for example !j mind",
       "tag": "Tag, for example !t qualia",
-      "notes": "Only the Research Notes",
+      "notes": "Only the file notes",
       "pdf": "Only the text of PDFs",
       "status": "Progress, for example !s planned",
       "type": "Document type, for example !type book"

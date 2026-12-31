@@ -51,13 +51,13 @@ def new_work(work_id: str, fields: dict[str, Any], identity: Optional[dict[str, 
 
     created = creation.new_work_fields(**{name: fields[name] for name in (
         "title", "status", "abstract", "author_text", "doc_type", "year", "published_date", "urldate",
-        "private_notes", *rules.REFERENCE_FIELDS) if name in fields})
+        "private_notes", *rules.REFERENCE_FIELDS) if name in fields and name != "source_url"})
     asset = identity and commands.NewAsset(
         source=commands.Stream(url=identity["source_url"], provider=identity["provider"],
                                provider_id=identity["provider_id"]),
         thumb_url=(fields["thumb_url"] or "").strip() or None,
     )
-    return creation.record(created, asset=asset, work_id=work_id)
+    return creation.record(created, asset=asset, url=fields.get("source_url"), work_id=work_id)
 
 
 def apply_create(scope: LibraryScope, op: dict[str, Any], received_at: datetime,

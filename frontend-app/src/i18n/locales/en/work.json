@@ -1,4 +1,15 @@
 {
+  "paper": {
+    "onPaper": "On paper",
+    "yes": "Yes",
+    "until": "borrowed until {{date}}",
+    "place": "Where is it?",
+    "placePlaceholder": "Home, shelf 3",
+    "places": "Places you used before",
+    "borrowedUntil": "Borrowed until",
+    "borrowedHelp": "Leave it empty when the book is yours.",
+    "badDate": "Use dd/mm/yyyy."
+  },
   "meta": {
     "publication": "Publication details",
     "unsaved": "Unsaved changes",
@@ -13,8 +24,8 @@
     "progress": "Progress",
     "status": "Status",
     "videoSource": "Video source",
-    "youtubeUrl": "YouTube URL",
-    "youtubeHelp": "Replaces which video this file is. Different links to the same video are the same source.",
+    "videoUrl": "Address of the video",
+    "videoHelp": "Replaces which video this file is. Different links to the same video are the same source.",
     "saveSource": "Save video source",
     "channel": "Channel",
     "bibliographic": "Bibliographic details",
@@ -42,8 +53,7 @@
     "thumbPage": "Thumbnail page",
     "thumbPageHelp": "Which page of the PDF to use as the card image. Leave empty for page 1.",
     "language": "Language",
-    "languageUnset": "Not set",
-    "languageHelp": "A word you look up is searched in this language first, then in the language of the app.",
+    "languageUnset": "Not set: Look up follows the app",
     "citationStyle": "Citation style",
     "citationStyleHelp": "Choose a style for this file or follow the library default in Settings.",
     "libraryDefault": "Library default · {{style}}",
@@ -143,6 +153,7 @@
   },
   "pdfFile": {
     "none": "No PDF yet",
+    "openWebPage": "Open the web page",
     "noneHint": "Drop one here, or pick one from Files for Processing.",
     "add": "Add a PDF",
     "adding": "Adding…",
@@ -185,9 +196,9 @@
   },
   "surface": {
     "notFound": "File not found.",
-    "resize": "Resize between document and research notes",
-    "researchNotes": "Research Notes",
-    "collapse": "Collapse research notes editor",
+    "resize": "Resize between document and file notes",
+    "researchNotes": "File notes",
+    "collapse": "Collapse file notes editor",
     "hideKeyboard": "Hide keyboard",
     "notesOnly": "Show notes only",
     "restorePdf": "Show PDF with notes",
@@ -199,7 +210,10 @@
     "videoPlayer": "Video player",
     "noEmbed": "No embeddable video URL.",
     "openLink": "Open link",
-    "openOnYoutube": "Open on YouTube",
+    "openOnSite": "Open on {{site}}",
+    "playFrom": "Play from {{host}}",
+    "playNotice": "Nothing is loaded from {{site}} until you press Play. {{site}} can then see your address and that you watch.",
+    "alwaysPlay": "Always play {{site}} here",
     "newTab": "(new tab)",
     "videoOffline": "The video needs a connection",
     "videoOfflineText": "Your notes still work. The player comes back when PRKS is online.",
@@ -280,7 +294,7 @@
     }
   },
   "notes": {
-    "find": "Find in Research Notes",
+    "find": "Find in notes",
     "findPlaceholder": "Find in notes…",
     "headings": "Jump to heading",
     "line": "Line {{number}}",
@@ -327,6 +341,7 @@
     "sameTitleLink_one": "{{count}} file has this title. The link searches for it.",
     "sameTitleLink_other": "{{count}} files have this title. The link shows them, so you can choose one.",
     "hintPerson": "Person",
+    "hintNote": "Note",
     "hintAlias": "Also “{{name}}”",
     "pickerSearch": "Search…",
     "insertConcept": "Insert Concept",
@@ -347,6 +362,7 @@
       "openWork": "{{markup}} opens the file",
       "openWorkLabel": "{{markup}} opens the file and shows the label",
       "recordLink": "{{markup}} is what the list after [[ writes. The link stays when the title changes.",
+      "noteLink": "{{markup}} opens a Note. The list after [[ offers Notes too.",
       "placeLink": "{{page}} and {{time}} open the file at the page or the time. The pin in the toolbar writes them.",
       "peopleLinks": "People links",
       "openPerson": "{{markup}} opens the person. A file with the same title comes first.",
@@ -433,16 +449,55 @@
     "unknownBase": "Notes cannot be saved yet — open this file while connected once",
     "tooLong": "This note is too large to save",
     "unavailable": "Local changes could not be read from browser storage",
-    "resizeWidth": "Drag to resize research notes panel width",
-    "resizeHeight": "Drag to resize research notes panel height",
-    "expandPanel": "Expand research notes panel",
-    "collapsePanel": "Collapse research notes panel",
-    "expandEditor": "Expand research notes editor",
-    "collapseEditor": "Collapse research notes editor",
+    "resizeWidth": "Drag to resize file notes panel width",
+    "resizeHeight": "Drag to resize file notes panel height",
+    "expandPanel": "Expand file notes panel",
+    "collapsePanel": "Collapse file notes panel",
+    "expandEditor": "Expand file notes editor",
+    "collapseEditor": "Collapse file notes editor",
     "expand": "Expand notes",
     "collapse": "Collapse notes",
     "restored": "Restored unsaved changes",
-    "unconfirmed": "Not saved: this note changed elsewhere. Edit to save it again."
+    "unconfirmed": "Not saved: this note changed elsewhere. Edit to save it again.",
+    "templates": {
+      "tool": "Insert a template",
+      "title": "Note templates",
+      "start": "Write here, or start with a template:",
+      "manage": "My templates",
+      "save": "Save this note as a template",
+      "name": "Name of the template",
+      "saved": "Saved as a template: {{name}}",
+      "none": "No templates are offered. Make one, or turn on the PRKS templates in Settings.",
+      "loadFailed": "Your own templates could not be read.",
+      "offline": "Your own templates can be changed only with a connection.",
+      "changedElsewhere": "This template changed elsewhere. Your text is still here. Save again to replace the other version.",
+      "reading": {
+        "name": "Close reading",
+        "description": "Claim, reasons, objections, my view",
+        "claim": "Claim",
+        "reasons": "Reasons",
+        "objections": "Objections",
+        "view": "My view"
+      },
+      "chapters": {
+        "name": "Chapter by chapter",
+        "description": "Headings from the contents of this PDF"
+      },
+      "summary": {
+        "name": "Short summary",
+        "description": "Three sentences, and why I keep this",
+        "heading": "In three sentences",
+        "keep": "Why I keep this"
+      },
+      "archive": {
+        "name": "Archive document",
+        "description": "Signature, hands, dates, doubts",
+        "signature": "Signature and place",
+        "hands": "Hands",
+        "dates": "Dates",
+        "doubts": "Doubts"
+      }
+    }
   },
   "noteMentions": {
     "title": "Mentioned in notes",

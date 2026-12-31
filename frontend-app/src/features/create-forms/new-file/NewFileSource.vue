@@ -1,11 +1,20 @@
 <script setup lang="ts">
 import { fileSizeText } from '../../../domain/labels'
-import { t } from '../../../i18n'
-import I18nText from '../../../i18n/I18nText'
+import { formatters, t } from '../../../i18n'
+import { joinFacts } from '../../../i18n/bidi'
+import { readVideoDetails, type VideoDetailsResult } from '../../../api/video-details'
+import { readVideo, videoSiteName } from '../../../domain/video-sites'
 import { computed, nextTick, ref } from 'vue'
+import PrksButton from '../../../components/PrksButton.vue'
+import PrksIcon from '../../../components/PrksIcon.vue'
+import type { Identifier } from '../../../domain/identifiers'
+import { fileKind } from '../../add-source/file-kind'
+import { refusal } from '../../add-source/refusal'
 import { fieldValue, setFieldValue } from '../dom'
-import { CHOOSE_PDF, BAD_YOUTUBE_URL, pdfFileProblem, type SourceKind } from './save'
-import { alertMessage, runtime, type VideoMeta } from './runtime'
+import { captureDialogBaseline, isDialogDirty, isDialogOpen } from '../../../modal/dialogs'
+import NewFileChoose from './NewFileChoose.vue'
+import { BAD_VIDEO_URL, type SourceKind } from './save'
+import { alertMessage } from './runtime'
 import { useNewFileState } from './state'
 import PrksPdfNotice from '../../../components/PrksPdfNotice.vue'
 
@@ -13,20 +22,24 @@ const props = defineProps<{
   /** Focus a control (opening its disclosure first). */
   focusControl: (el: HTMLElement | null) => void
   /** Kind switch: the doc type, counts and errors follow the new source. */
-  onKindChanged: (kind: SourceKind, switched: boolean) => void
+  onKindChanged: (kind: SourceKind | null) => void
   /** Title or Channel was filled programmatically: the section counts follow. */
   onAutofilled: () => void
   /** The DOI or ISBN is no longer this file's source. */
   onIdentifierGone: () => void
+  /** A DOI or ISBN was entered as the source. */
+  onIdentifier: (identifier: Identifier) => void
   /** A PDF was chosen, or the chosen one was given up. */
   onPdf: (file: File | null) => void
+  /** Several files were given. */
+  onFiles: (files: File[]) => void
 }>()
 
 const state = useNewFileState()
-const dragActive = ref(false)
-
-const fileInput = ref<HTMLInputElement | null>(null)
-const dropZone = ref<HTMLElement | null>(null)
+/** The site of the video in the address field. */
+const siteName = ref('')
+const choose = ref<InstanceType<typeof NewFileChoose> | null>(null)
+const withoutFile = computed(() => state.kind.value === 'reference' || state.kind.value === 'paper')
 
 function formatByteSize(n: number): string {
   const bytes = Number(n)
@@ -41,130 +54,140 @@ function formatByteSize(n: number): string {
 const fileName = computed(() => (state.pdf.value ? String(state.pdf.value.name || 'PDF') : ''))
 const fileSize = computed(() => (state.pdf.value ? formatByteSize(state.pdf.value.size) : ''))
 
-/** The title the file name gave: nobody typed it, so the PDF's own title may replace it. */
-let titleFromName = ''
+/** The title the source gave: nobody typed it, so it goes with the source. */
+let ownTitle = ''
+
+function fillTitle(text: string): void {
+  if (fieldValue('work-title').trim() || !text) return
+  setFieldValue('work-title', text)
+  ownTitle = text
+}
+
+function dropTitle(): void {
+  if (ownTitle && fieldValue('work-title') === ownTitle) setFieldValue('work-title', '')
+  ownTitle = ''
+}
 
 function clearPdf(): void {
-  if (state.pdf.value) props.onPdf(null)
+  if (!state.pdf.value) return
+  props.onPdf(null)
   state.pdf.value = null
-  if (fileInput.value) fileInput.value.value = ''
+  dropTitle()
+}
+
+let ownChannel = ''
+/** The address an entry was made for. */
+let ownAddress = ''
+
+function clearAddress(): void {
+  if (ownAddress && fieldValue('work-pdf-source-url') === ownAddress) setFieldValue('work-pdf-source-url', '')
+  ownAddress = ''
 }
 
 function clearVideo(): void {
+  // Details still on their way are for a video that is gone.
+  state.nextPreviewSeq()
+  dropTitle()
   setFieldValue('work-video-url', '')
   setFieldValue('work-video-channel', '')
   setFieldValue('work-video-published-date', '')
   setFieldValue('work-video-playlist-search', '')
+  ownChannel = ''
   state.playlistId.value = ''
   state.setLastPreviewUrl('')
-  state.setVideoMeta(null)
-  state.videoEmbedUrl.value = ''
+  state.videoMeta.value = null
+  siteName.value = ''
 }
 
-/** Switches the source; the other source's entry is dropped, not hidden. */
-function setKind(next: SourceKind, switched = true): void {
+/** Counts the choices of a source, so that a slow read of an older file is dropped. */
+let sourceChanges = 0
+
+/** The source changes; what belongs to the old one goes, and the other fields stay. */
+function setKind(next: SourceKind | null): void {
+  sourceChanges += 1
   const prev = state.kind.value
+  const untouched = next !== 'pdf' && next !== 'video' && isDialogOpen('work-modal') && !isDialogDirty('work-modal')
   state.kind.value = next
-  if (switched && next !== prev) {
+  if (next !== prev) {
     if (prev === 'pdf') clearPdf()
     else if (prev === 'video') clearVideo()
-    else props.onIdentifierGone()
+    else if (prev && next !== 'reference' && next !== 'paper') {
+      props.onIdentifierGone()
+      clearAddress()
+    }
     state.clearErrors()
   }
-  props.onKindChanged(next, switched && next !== prev)
+  props.onKindChanged(next)
+  // The kind alone is nothing to lose: closing asks only for what was typed or chosen after it.
+  if (untouched) captureAfterRender()
 }
 
-const KINDS = [
-  { kind: 'pdf', icon: 'file-text', label: 'createForms.source.pdf' },
-  { kind: 'video', icon: 'play', label: 'createForms.source.youtube' },
-  { kind: 'reference', icon: 'book-open', label: 'createForms.source.reference' },
-] as const satisfies ReadonlyArray<{ kind: SourceKind; icon: string; label: string }>
-
-/** Radio-group keys: arrows (and Home/End) move the choice and its focus. */
-function onKindKeydown(event: KeyboardEvent): void {
-  const step: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
-  const at = KINDS.findIndex(({ kind }) => kind === state.kind.value)
-  let next: SourceKind | undefined
-  if (event.key in step) next = KINDS[(at + step[event.key] + KINDS.length) % KINDS.length].kind
-  else if (event.key === 'Home') next = KINDS[0].kind
-  else if (event.key === 'End') next = KINDS[KINDS.length - 1].kind
-  if (!next) return
-  event.preventDefault()
-  const group = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
-  if (next !== state.kind.value) setKind(next)
+function captureAfterRender(): void {
+  const opening = state.currentOpening()
   void nextTick(() => {
-    group?.querySelector<HTMLElement>(`.prks-kind-toggle__btn[data-kind="${next}"]`)?.focus()
+    if (state.isOpening(opening) && isDialogOpen('work-modal')) captureDialogBaseline('work-modal')
   })
 }
 
-/** Each pick's number: a slow check of an earlier pick never overrides a later one. */
-let pickSeq = 0
-
-function refuseFile(message: string): void {
-  state.clearErrors()
-  state.errors.file = message
-  // A refused replacement leaves no file chosen, not the earlier one under the refusal.
-  clearPdf()
-  props.focusControl(dropZone.value)
+/** Back to the first step. */
+function giveUp(): void {
+  setKind(null)
+  choose.value?.reset()
+  void nextTick(() => choose.value?.focus())
 }
 
-async function handleFile(file: File | null | undefined): Promise<void> {
-  if (state.kind.value === 'video') {
-    void alertMessage(t('createForms.source.videoModeNotice'), t('common.dialogTitle.notice'))
-    return
-  }
-  if (!file) return
-  const pick = ++pickSeq
-  const name = String(file.name || '').toLowerCase()
-  const isPdf = name.endsWith('.pdf') || file.type === 'application/pdf'
-  if (!isPdf) {
-    refuseFile(CHOOSE_PDF())
-    return
-  }
-  // An empty file, or one without a PDF header, is refused here, as the server would (#772).
-  const problem = await pdfFileProblem(file)
-  if (pick !== pickSeq || state.kind.value !== 'pdf') return
-  if (problem) {
-    refuseFile(problem)
-    return
-  }
-  if (state.pdf.value) props.onPdf(null)
+function goOn(kind: SourceKind): void {
+  setKind(kind)
+  void nextTick(() => props.focusControl(initialControl()))
+}
+
+function takePdf(file: File): void {
+  clearPdf()
+  goOn('pdf')
   state.pdf.value = file
-  state.errors.file = ''
-  const title = document.getElementById('work-title')
-  if (title instanceof HTMLInputElement && !title.value) {
-    title.value = file.name.replace(/\.pdf$/i, '').replace(/_/g, ' ')
-    titleFromName = title.value
-  }
+  fillTitle(file.name.replace(/\.pdf$/i, '').replace(/_/g, ' '))
   props.onPdf(file)
+}
+
+function takeVideo(url: string): void {
+  goOn('video')
+  setFieldValue('work-video-url', url)
+  void previewVideo(url)
+}
+
+function takeIdentifier(identifier: Identifier): void {
+  goOn('reference')
+  props.onIdentifier(identifier)
+}
+
+function takeEntry(url: string): void {
+  goOn('reference')
+  if (!url) return
+  ownAddress = url
+  setFieldValue('work-pdf-source-url', url)
+  void nextTick(props.onAutofilled)
+}
+
+function takeFiles(files: readonly File[]): void {
+  void choose.value?.take(files)
 }
 
 /** Title is free for the PDF's own: empty, or as the file name gave it. */
 function titleIsOpen(): boolean {
   const title = fieldValue('work-title')
-  return !title.trim() || title === titleFromName
+  return !title.trim() || title === ownTitle
 }
 
-function browse(): void {
-  if (!state.pdf.value) fileInput.value?.click()
-}
-
-function onZoneKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Enter' && event.key !== ' ') return
-  if (state.pdf.value) return
-  event.preventDefault()
-  fileInput.value?.click()
-}
-
-function onDrop(event: DragEvent): void {
-  dragActive.value = false
-  const files = event.dataTransfer?.files
-  if (files && files.length) void handleFile(files[0])
-}
-
-function onFileChange(event: Event): void {
-  const input = event.target
-  if (input instanceof HTMLInputElement && input.files && input.files.length) void handleFile(input.files[0])
+/** A PDF dropped on the chosen source takes its place; a file PRKS cannot take leaves it. */
+async function onDrop(event: DragEvent): Promise<void> {
+  const files = [...event.dataTransfer?.files ?? []]
+  if (!files.length) return
+  const drop = ++sourceChanges
+  const why = files.length === 1 ? refusal(await fileKind(files[0]!), files[0]!.name) : null
+  if (drop !== sourceChanges) return
+  if (files.length > 1) props.onFiles(files)
+  else if (why) void alertMessage(why(), t('common.dialogTitle.notice'))
+  else takePdf(files[0]!)
 }
 
 /** Editing the URL voids the last preview; it is fetched again on blur. */
@@ -172,192 +195,163 @@ function onVideoInput(): void {
   state.errors.videoUrl = ''
   // A preview still in flight is for the old URL: it must not fill this draft.
   state.nextPreviewSeq()
-  if (fieldValue('work-video-url').trim() === state.getLastPreviewUrl().trim()) return
-  state.setVideoMeta(null)
-  state.videoEmbedUrl.value = ''
+  if (fieldValue('work-video-url').trim() === state.getLastPreviewUrl() && details.value) return
+  state.setLastPreviewUrl('')
+  state.videoMeta.value = null
+  // What the old video gave is not for the next one.
+  dropTitle()
+  if (ownChannel && fieldValue('work-video-channel') === ownChannel) setFieldValue('work-video-channel', '')
+  ownChannel = ''
 }
 
+const details = computed(() => (typeof state.videoMeta.value === 'object' ? state.videoMeta.value : null))
+
 /**
- * Shows the YouTube preview and fills Title and Channel from oEmbed. The
- * fetch can outlast the dialog (Cancel stays usable) and URL A then B can
- * resolve out of order: a result lands only in this opening, for the latest
- * request. Resolves to the details, or null.
+ * Asks PRKS what the site says about the video, and fills Title and Channel.
+ * The question can outlast the dialog (Cancel stays usable) and URL A then B
+ * can resolve out of order: a result lands only in this opening, for the
+ * latest request. Resolves to the details, or null.
  */
-async function previewVideo(rawUrl: string): Promise<VideoMeta | null> {
+async function previewVideo(rawUrl: string): Promise<VideoDetailsResult | null> {
   const url = String(rawUrl || '').trim()
+  if (url && url === state.getLastPreviewUrl() && details.value) return details.value
   const opening = state.currentOpening()
   const seq = state.nextPreviewSeq()
   const still = () => state.isOpening(opening) && state.isPreviewSeq(seq)
-  const known = state.getVideoMeta()
-  if (url && url === state.getLastPreviewUrl().trim() && known) return known
-
-  state.setVideoMeta(null)
-  state.videoEmbedUrl.value = ''
-  if (!url) {
-    state.setLastPreviewUrl('')
-    return null
-  }
-  const w = runtime()
-  const videoId = typeof w.prksExtractYoutubeVideoId === 'function' ? w.prksExtractYoutubeVideoId(url) : ''
-  if (videoId) state.videoEmbedUrl.value = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}`
-
-  try {
-    if (!videoId) throw new Error('not a recognized YouTube URL')
-    const res = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`, {
-      method: 'GET',
-    })
-    if (!still()) return null
-    if (res.ok) {
-      const meta = (await res.json().catch(() => null)) as VideoMeta | null
-      if (!still()) return null
-      if (meta && typeof meta === 'object') {
-        state.setVideoMeta(meta)
-        if (!fieldValue('work-title').trim() && meta.title) setFieldValue('work-title', String(meta.title).trim())
-        if (!fieldValue('work-video-channel').trim() && meta.author_name) {
-          setFieldValue('work-video-channel', String(meta.author_name).trim())
-        }
-        props.onAutofilled()
-      }
-    }
-  } catch {
-    /* the preview is optional */
-  }
-  if (!still()) return state.getVideoMeta()
   state.setLastPreviewUrl(url)
-  return state.getVideoMeta()
-}
-
-function isValidYoutubeUrl(url: string): boolean {
-  const extract = runtime().prksExtractYoutubeVideoId
-  return typeof extract === 'function' && !!extract(url)
+  state.videoMeta.value = null
+  const video = readVideo(url)
+  siteName.value = video ? videoSiteName(video.provider) : ''
+  if (!video) return null
+  state.videoMeta.value = 'asking'
+  let found: VideoDetailsResult | null = null
+  try {
+    found = await readVideoDetails(url)
+  } catch {
+    /* The file can be created without them. */
+  }
+  if (!still()) return null
+  state.videoMeta.value = found ?? 'silent'
+  if (!found) return null
+  if (titleIsOpen()) dropTitle()
+  fillTitle(found.title)
+  const channel = fieldValue('work-video-channel').trim()
+  if ((!channel || channel === ownChannel) && found.author) {
+    ownChannel = found.author
+    setFieldValue('work-video-channel', ownChannel)
+  }
+  props.onAutofilled()
+  return found
 }
 
 function onVideoBlur(): void {
   const url = fieldValue('work-video-url').trim()
-  if (url && !isValidYoutubeUrl(url)) state.errors.videoUrl = BAD_YOUTUBE_URL()
+  if (url && !readVideo(url)) state.errors.videoUrl = BAD_VIDEO_URL()
   void previewVideo(url)
 }
 
-/** Focus target when the dialog opens: the source, unless a PDF is chosen. */
+const videoFacts = computed(() => {
+  const seconds = details.value?.seconds
+  return joinFacts([
+    details.value?.author ?? '',
+    seconds ? formatters().number(Math.max(1, Math.round(seconds / 60)), { style: 'unit', unit: 'minute' }) : '',
+  ])
+})
+
+/** Where the person goes on: the first field the source leaves open. */
 function initialControl(): HTMLElement | null {
-  if (state.kind.value === 'video') return document.getElementById('work-video-url')
-  if (state.kind.value === 'reference') return document.getElementById('work-identifier')
-  if (state.pdf.value) return document.getElementById('work-title')
-  return dropZone.value || document.getElementById('work-title')
+  if (!state.kind.value) return choose.value?.zone ?? null
+  // On a touch screen the keyboard would cover what the source filled in.
+  if (window.matchMedia?.('(pointer: coarse)').matches) return document.querySelector<HTMLElement>(state.kind.value === 'paper' ? '[data-scan-barcode]' : '#upload-pdf-change-btn')
+  if (state.kind.value === 'paper') return document.getElementById('work-identifier')
+  return document.getElementById('work-title')
+}
+
+/** The dialog closed: a file still being read is not taken into the next one. */
+function stop(): void {
+  sourceChanges += 1
+  choose.value?.stop()
 }
 
 function reset(): void {
   clearPdf()
   clearVideo()
-  titleFromName = ''
-  dragActive.value = false
-  setKind('pdf', false)
+  ownTitle = ''
+  choose.value?.reset()
+  setKind(null)
 }
 
-defineExpose({ setKind, titleIsOpen, previewVideo, isValidYoutubeUrl, initialControl, reset })
+const chosen = computed(() => {
+  switch (state.kind.value) {
+    case 'pdf': return { icon: 'file-text', kind: t('createForms.source.pdf') }
+    case 'video': return { icon: 'play', kind: siteName.value ? t('addSource.chosen.video', { site: siteName.value }) : t('addSource.kind.video') }
+    case 'paper': return { icon: 'book', kind: t('addSource.chosen.paper') }
+    case 'reference': return { icon: 'file-plus', kind: t('addSource.chosen.reference') }
+    default: return null
+  }
+})
+
+defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, reset, stop })
 </script>
 
 <template>
   <section class="prks-create-section prks-create-section--source" aria-labelledby="work-create-source-heading">
-    <div class="prks-create-section__head">
-      <h4 id="work-create-source-heading" class="prks-create-section__title">{{ t('createForms.source.heading') }}</h4>
-      <span class="prks-field__required">{{ t('common.required') }}</span>
-      <p id="work-file-kind-label" class="prks-sr-only">{{ t('createForms.source.type') }}</p>
-      <input id="work-source-kind" type="hidden" :value="state.kind.value">
-      <div class="prks-kind-toggle prks-kind-toggle--compact" role="radiogroup" aria-labelledby="work-file-kind-label" @keydown="onKindKeydown">
-        <button
-          v-for="choice in KINDS"
-          :key="choice.kind"
-          type="button"
-          class="prks-kind-toggle__btn"
-          :class="{ 'is-active': state.kind.value === choice.kind }"
-          :data-kind="choice.kind"
-          role="radio"
-          :aria-checked="state.kind.value === choice.kind ? 'true' : 'false'"
-          :tabindex="state.kind.value === choice.kind ? 0 : -1"
-          @click="setKind(choice.kind)"
-        >
-          <span class="prks-kind-toggle__icon"><i :data-lucide="choice.icon" class="prks-icon" aria-hidden="true"></i></span>
-          <span class="prks-kind-toggle__label">{{ t(choice.label) }}</span>
-        </button>
-      </div>
-    </div>
+    <h4 id="work-create-source-heading" class="prks-sr-only">{{ t('createForms.source.heading') }}</h4>
+    <input id="work-source-kind" type="hidden" :value="state.kind.value ?? ''">
 
-    <div id="upload-source-pdf" :class="{ hidden: state.kind.value !== 'pdf' }">
-      <div
-        id="upload-drop-zone"
-        ref="dropZone"
-        class="preview-pane"
-        :class="{ 'preview-pane--compact': !!state.pdf.value, active: dragActive }"
-        tabindex="0"
-        role="button"
-        aria-labelledby="drop-zone-label"
-        aria-describedby="work-file-error"
-        :aria-invalid="state.errors.file ? 'true' : undefined"
-        @click="browse"
-        @keydown="onZoneKeydown"
-        @dragover.prevent="dragActive = true"
-        @dragleave="dragActive = false"
-        @drop.prevent="onDrop"
-      >
-        <div id="drop-zone-prompt" class="drop-zone drop-zone--inline" :class="{ hidden: !!state.pdf.value }">
-          <span class="drop-zone__icon"><i data-lucide="file-text" class="prks-icon" aria-hidden="true"></i></span>
-          <I18nText id="drop-zone-label" tag="p" keypath="createForms.source.drop"><template #sub><span class="drop-zone__label-sub">{{ t('createForms.source.dropSub') }}</span></template></I18nText>
+    <NewFileChoose
+      v-show="!state.kind.value" ref="choose"
+      @pdf="takePdf" @files="props.onFiles" @video="takeVideo" @identifier="takeIdentifier" @entry="takeEntry" @paper="goOn('paper')"
+    />
+
+    <div v-if="chosen" id="upload-selected-file" class="upload-selected-file" @dragover.prevent @drop.prevent="onDrop">
+      <img v-if="details?.picture" class="new-file-video-picture" :src="details.picture" alt="">
+      <span v-else class="upload-selected-file__icon" aria-hidden="true"><PrksIcon :name="chosen.icon" /></span>
+      <div class="upload-selected-file__meta">
+        <p v-if="!details" class="upload-selected-file__kind">{{ chosen.kind }}</p>
+        <template v-if="state.kind.value === 'pdf'">
+          <p id="upload-selected-file-name" class="upload-selected-file__name">{{ fileName }}</p>
+          <p id="upload-selected-file-size" class="upload-selected-file__size">{{ fileSize }}</p>
+        </template>
+        <div v-else-if="state.kind.value === 'video'" data-prks-video-details role="status">
+          <template v-if="details">
+            <p class="upload-selected-file__name new-file-video-title">{{ details.title }}</p>
+            <p v-if="videoFacts" class="upload-selected-file__size">{{ videoFacts }}</p>
+            <p class="upload-selected-file__size">{{ chosen.kind }}</p>
+          </template>
+          <p v-else-if="state.videoMeta.value" class="upload-selected-file__size">
+            {{ t(state.videoMeta.value === 'asking' ? 'createForms.source.videoLooking' : 'createForms.source.videoSilent', { site: siteName }) }}
+          </p>
         </div>
-        <div id="upload-selected-file" class="upload-selected-file" :class="{ hidden: !state.pdf.value }">
-          <span class="upload-selected-file__icon" aria-hidden="true"><i data-lucide="file-text" class="prks-icon"></i></span>
-          <div class="upload-selected-file__meta">
-            <p class="upload-selected-file__kind">{{ t('createForms.source.pdf') }}</p>
-            <p id="upload-selected-file-name" class="upload-selected-file__name">{{ fileName }}</p>
-            <p id="upload-selected-file-size" class="upload-selected-file__size">{{ fileSize }}</p>
-          </div>
-          <button
-            id="upload-pdf-change-btn"
-            type="button"
-            class="prks-btn prks-btn--secondary prks-btn--sm"
-            :title="t('createForms.source.changeTitle')"
-            @click.stop="clearPdf"
-          >{{ t('createForms.source.change') }}</button>
-        </div>
-        <input
-          id="work-file"
-          ref="fileInput"
-          type="file"
-          accept=".pdf,application/pdf"
-          class="file-input-hidden"
-          :aria-label="t('createForms.source.file')"
-          aria-required="true"
-          :disabled="state.kind.value !== 'pdf'"
-          @click.stop
-          @change="onFileChange"
-        >
       </div>
+      <PrksButton id="upload-pdf-change-btn" size="sm" :title="t('addSource.changeTitle')" :disabled="state.busy.value" @click="giveUp">{{ t('addSource.change') }}</PrksButton>
+    </div>
+    <template v-if="state.kind.value === 'pdf'">
       <PrksPdfNotice :source="state.pdf.value" />
-      <p
-        id="work-file-error"
-        class="folder-field-error"
-        :class="{ hidden: !state.errors.file }"
-        data-prks-field-error="work-file"
-        role="alert"
-      >{{ state.errors.file }}</p>
-      <p class="prks-field__help" role="status">
-        <template v-if="state.pdfProblem.value">{{ t(state.pdfProblem.value === 'protected' ? 'createForms.source.protected' : 'createForms.source.unreadable') }}</template>
+      <p v-if="state.pdfProblem.value" class="prks-field__help" role="status">
+        {{ t(state.pdfProblem.value === 'protected' ? 'createForms.source.protected' : 'createForms.source.unreadable') }}
       </p>
       <slot name="file-note" />
+    </template>
+
+    <div v-show="withoutFile" class="new-file-without">
+      <label class="new-file-without__paper">
+        <input type="checkbox" data-on-paper :checked="state.kind.value === 'paper'" :disabled="state.busy.value" @change="setKind(($event.target as HTMLInputElement).checked ? 'paper' : 'reference')">
+        {{ t('addSource.onPaper') }}
+      </label>
+      <slot name="identifier" />
     </div>
 
-    <div v-show="state.kind.value === 'reference'"><slot name="identifier" /></div>
-
     <div id="work-video-url-row" class="prks-field" :class="{ hidden: state.kind.value !== 'video' }">
-      <label for="work-video-url">{{ t('createForms.source.youtubeUrl') }}</label>
+      <label for="work-video-url">{{ t('createForms.source.videoUrl') }}</label>
       <input
         id="work-video-url"
         type="url"
-        placeholder="https://www.youtube.com/watch?v=…"
+        placeholder="https://vimeo.com/…"
         translate="no"
         autocomplete="off"
         aria-required="true"
-        aria-describedby="work-video-url-hint work-video-url-error"
+        aria-describedby="work-video-url-error"
         :aria-invalid="state.errors.videoUrl ? 'true' : undefined"
         @input="onVideoInput"
         @blur="onVideoBlur"
@@ -369,20 +363,31 @@ defineExpose({ setKind, titleIsOpen, previewVideo, isValidYoutubeUrl, initialCon
         data-prks-field-error="work-video-url"
         role="alert"
       >{{ state.errors.videoUrl }}</p>
-      <p id="work-video-url-hint" class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.source.youtubeHint') }}</p>
-      <div id="upload-viewer" class="upload-video-preview" :class="{ hidden: !state.videoEmbedUrl.value }">
-        <div v-if="state.videoEmbedUrl.value" class="prks-video-preview">
-          <div class="prks-video-preview__frame">
-            <iframe
-              :title="t('createForms.source.preview')"
-              :src="state.videoEmbedUrl.value"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-              referrerpolicy="strict-origin-when-cross-origin"
-              allowfullscreen
-            ></iframe>
-          </div>
-        </div>
-      </div>
     </div>
   </section>
 </template>
+
+<style scoped>
+.new-file-without { display: grid; gap: var(--space-sm); }
+.new-file-without__paper {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--space-xs);
+  cursor: pointer;
+}
+.new-file-without__paper > input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); }
+@media (max-width: 900px), (any-pointer: coarse) {
+  .new-file-without__paper { min-height: 44px; }
+}
+.new-file-video-title { white-space: normal; overflow-wrap: anywhere; }
+.new-file-video-picture {
+  flex: none;
+  width: 7rem;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+@media (max-width: 600px) {
+  .new-file-video-picture { width: 5rem; }
+}
+</style>

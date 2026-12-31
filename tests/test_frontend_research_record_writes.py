@@ -28,7 +28,6 @@ NETWORK_OWNERS = {
     "frontend-app/src/features/setup/setup-service.ts": "first-run setup server, before the application runs",
     "frontend/sw.source.js": "the service worker answers page requests; it sends none of its own writes",
     "frontend-app/src/features/citations/engine.ts": "CSL asset reads",
-    "frontend-app/src/features/create-forms/new-file/NewFileSource.vue": "YouTube oEmbed read",
 }
 _OWNER = re.compile(r"\{\s*file:\s*'([^']+)',\s*allow:\s*\[([^\]]*)\]")
 

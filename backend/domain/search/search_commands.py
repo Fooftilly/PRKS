@@ -2,8 +2,8 @@
 
 ``GET /api/search`` in one :func:`~backend.domain.identity.library_scope.library_query`
 snapshot, authorized for ``READ_LIBRARY``: the Tag filter, the keyword
-search with its author and publisher filters (AND), the any-mode search (one
-term OR-ed across the keyword, author and publisher matches) and any mode's
+search with its filters (AND), the any-mode search (one
+term OR-ed across the keyword, author, publisher and place matches) and any mode's
 PDF text hits. The matching itself is :mod:`backend.domain.search.queries`
 and :mod:`backend.domain.search.text`. Before PG-C3 the route made one facade
 call per step, each its own snapshot; it now reads them all from one.
@@ -15,11 +15,13 @@ filter selected.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, List, Optional
 
 from backend.db.database import Database
 from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
+from backend.domain.works.paper import PAPER
 
 if TYPE_CHECKING:
     from backend.domain.search.bangs import Clause
@@ -35,27 +37,44 @@ def summaries(scope: LibraryScope, work_ids: List[str], *, with_folder: bool = T
     return [projection.work_summary(by_id[i], with_folder=with_folder) for i in work_ids if i in by_id]
 
 
-def keyword_rows(scope: LibraryScope, search_term: str, author: str = "", publisher: str = "") -> List[dict]:
-    """Keyword search, optionally restricted by author and publisher (AND when both).
+@dataclass(frozen=True)
+class Filters:
+    """What narrows a search. ``copy_place`` counts only with ``copy_kind``."""
 
-    With no keyword the author and publisher matches alone are the result,
-    most recently updated first. Nothing to match is no rows.
+    author: str = ""
+    publisher: str = ""
+    copy_kind: str = ""
+    copy_place: str = ""
+
+
+def _allowed(scope: LibraryScope, filters: Filters) -> Optional[set[str]]:
+    """The Works every filter matches; ``None`` when none is set."""
+    from backend.domain.search import queries
+
+    allowed: Optional[set[str]] = None
+    for asked, matching, needle in (
+        (filters.author.strip(), queries.author_work_ids, filters.author),
+        (filters.publisher.strip(), queries.publisher_work_ids, filters.publisher),
+        (filters.copy_kind == PAPER, queries.on_paper, filters.copy_place),
+    ):
+        if asked and (allowed is None or allowed):
+            found = set(matching(scope, needle))
+            allowed = found if allowed is None else allowed & found
+    return allowed
+
+
+def keyword_rows(scope: LibraryScope, search_term: str, filters: Filters = Filters()) -> List[dict]:
+    """Keyword search, narrowed by ``filters``.
+
+    With no keyword the filter matches alone are the result, most recently
+    updated first. Nothing to match is no rows.
     """
     from backend.domain.search import queries
 
     q = (search_term or "").strip()
-    author = (author or "").strip()
-    publisher = (publisher or "").strip()
-    if not q and not author and not publisher:
+    allowed = _allowed(scope, filters)
+    if allowed is not None and not allowed:
         return []
-    allowed: Optional[set[str]] = None
-    for matching, needle in ((queries.author_work_ids, author), (queries.publisher_work_ids, publisher)):
-        if not needle:
-            continue
-        found = set(matching(scope, needle))
-        allowed = found if allowed is None else allowed & found
-        if not allowed:
-            return []
     if q:
         ids = queries.keyword_work_ids(scope, q)
         if allowed is not None:
@@ -65,35 +84,41 @@ def keyword_rows(scope: LibraryScope, search_term: str, author: str = "", publis
     return summaries(scope, ids)
 
 
-def _any_ids(scope: LibraryScope, term: str) -> tuple[List[str], set[str]]:
-    """One term, OR-ed across the keyword search, the author filter and the publisher filter.
+def _any_ids(scope: LibraryScope, term: str) -> tuple[List[str], set[str], dict[str, str]]:
+    """One term, OR-ed across the keyword search and the author, publisher and place filters.
 
-    Keyword hits come first in their order, then the Works only an author or
-    publisher match adds, most recently updated first. A phrase in quotation
-    marks is a rule for the text as a whole, so those filters add nothing. The
-    second answer names the Works that only their publisher adds.
+    Keyword hits come first in their order, then the Works only a filter
+    match adds, most recently updated first. A phrase in quotation marks is
+    a rule for the text as a whole, so those filters add nothing. The second
+    answer names the Works that only their publisher adds, the third the place
+    of those that only their place adds.
     """
     from backend.domain.search import queries
 
     t = (term or "").strip()
     if not t:
-        return [], set()
+        return [], set(), {}
     ids = queries.keyword_work_ids(scope, t)
     if queries.parse_query(t).phrases:
-        return ids, set()
+        return ids, set(), {}
     seen = set(ids)
-    by_author = set(queries.author_work_ids(scope, t))
+    by_author = set(queries.author_work_ids(scope, t)) - seen
     by_publisher = set(queries.publisher_work_ids(scope, t)) - by_author - seen
-    return ids + queries.by_recency(scope, sorted((by_author | by_publisher) - seen)), by_publisher
+    places = queries.on_paper(scope, t)
+    by_place = set(places) - by_author - by_publisher - seen
+    return (ids + queries.by_recency(scope, sorted(by_author | by_publisher | by_place)), by_publisher,
+            {work: places[work] for work in by_place})
 
 
 def any_rows(scope: LibraryScope, term: str) -> List[dict]:
     """The Works that :func:`_any_ids` finds."""
-    ids, by_publisher = _any_ids(scope, term)
+    ids, by_publisher, by_place = _any_ids(scope, term)
     rows = summaries(scope, ids)
     for row in rows:
         if row["id"] in by_publisher:
             row["matches"] = [{"field": "publisher", "text": row["publisher"], "alias": None}]
+        elif row["id"] in by_place:
+            row["matches"] = [{"field": "copy_place", "text": by_place[row["id"]], "alias": None}]
     return rows
 
 
@@ -118,17 +143,7 @@ def tagged_rows(scope: LibraryScope, tag_name: str) -> List[dict]:
     return summaries(scope, queries.tagged_work_ids(scope, name), with_folder=False)
 
 
-def _allowed(scope: LibraryScope, author: str, publisher: str) -> tuple[Optional[set[str]], Optional[set[str]]]:
-    """The author and publisher matches as id sets, ``None`` for a blank filter."""
-    from backend.domain.search import queries
-
-    author_ids = set(queries.author_work_ids(scope, author.strip())) if author and author.strip() else None
-    publisher_ids = (set(queries.publisher_work_ids(scope, publisher.strip()))
-                     if publisher and publisher.strip() else None)
-    return author_ids, publisher_ids
-
-
-def _search(scope: LibraryScope, q: str, tag: str, author: str, publisher: str, any_mode: bool) -> List[dict]:
+def _search(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bool) -> List[dict]:
     """The rows of one search, each with ``matches``: where the words of ``q`` are, besides title and credits."""
     from backend.domain.search import bangs, queries
 
@@ -138,9 +153,9 @@ def _search(scope: LibraryScope, q: str, tag: str, author: str, publisher: str, 
     else:
         q, limits = (parsed := bangs.parse(q)).text, parsed.clauses
     if limits:
-        rows = _limited(scope, q, limits, author, publisher, any_mode)
+        rows = _limited(scope, q, limits, filters, any_mode)
     else:
-        rows = _found(scope, q, tag, author, publisher, any_mode)
+        rows = _found(scope, q, tag, filters, any_mode)
     places = queries.matches(scope, q, [str(row["id"]) for row in rows])
     # Every Work found has the words of such a clause there.
     searched = [clause.kind for clause in limits if clause.kind in ("notes", "pdf")]
@@ -152,67 +167,54 @@ def _search(scope: LibraryScope, q: str, tag: str, author: str, publisher: str, 
     return rows
 
 
-def _limited(scope: LibraryScope, q: str, limits: list[Clause], author: str, publisher: str,
-             any_mode: bool) -> List[dict]:
+def _limited(scope: LibraryScope, q: str, limits: list[Clause], filters: Filters, any_mode: bool) -> List[dict]:
     """The Works that every bang allows and, with a text, that the text finds."""
     from backend.domain.search import bangs, queries
 
     allowed = bangs.work_ids(scope, limits)
     if q:
-        return [row for row in _found(scope, q, "", author, publisher, any_mode, allowed) if row["id"] in allowed]
-    for ids in _allowed(scope, author, publisher):
-        if ids is not None:
-            allowed &= ids
+        return [row for row in _found(scope, q, "", filters, any_mode, allowed) if row["id"] in allowed]
+    filtered = _allowed(scope, filters)
+    if filtered is not None:
+        allowed &= filtered
     return summaries(scope, queries.by_recency(scope, sorted(allowed)))
 
 
-def _found(scope: LibraryScope, q: str, tag: str, author: str, publisher: str, any_mode: bool,
-           allowed: Optional[set[str]] = None) -> List[dict]:
-    """The Works of a search. The PDF matches are cut to a number after ``allowed`` and the filters, not before."""
+def _found(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bool,
+           among: Optional[set[str]] = None) -> List[dict]:
+    """The Works of a search. The PDF matches are cut to a number after ``among`` and the filters, not before."""
     from backend.domain.search import text
 
+    if not (tag or any_mode):
+        return keyword_rows(scope, q, filters)
+    allowed = _allowed(scope, filters)
     if tag:
-        rows = tagged_rows(scope, tag)
-        author_ids, publisher_ids = _allowed(scope, author, publisher)
-        if author_ids is not None:
-            rows = [w for w in rows if w.get("id") in author_ids]
-        if publisher_ids is not None:
-            rows = [w for w in rows if w.get("id") in publisher_ids]
+        return [row for row in tagged_rows(scope, tag) if allowed is None or row.get("id") in allowed]
+    rows = any_rows(scope, (q or filters.author or filters.publisher or "").strip())
+    paper = _allowed(scope, Filters(copy_kind=filters.copy_kind, copy_place=filters.copy_place))
+    if paper is not None:
+        rows = [row for row in rows if row["id"] in paper]
+    if not q.strip():
         return rows
-    if any_mode:
-        rows = any_rows(scope, (q or author or publisher or "").strip())
-    else:
-        rows = keyword_rows(scope, q, author.strip() if author else "", publisher.strip() if publisher else "")
-    if not (any_mode and q and str(q).strip()):
-        return rows
-    filtered = allowed is not None or bool((author or "").strip() or (publisher or "").strip())
-    text_ids = text.pdf_text_work_ids(scope, q, None if filtered else PDF_TEXT_LIMIT)
-    if not text_ids:
-        return rows
-    existing = {str(w.get("id")) for w in rows if w.get("id")}
-    author_ids, publisher_ids = _allowed(scope, author, publisher)
-    extra_ids = [
-        wid for wid in text_ids
-        if wid not in existing
-        and (author_ids is None or wid in author_ids)
-        and (publisher_ids is None or wid in publisher_ids)
-        and (allowed is None or wid in allowed)
-    ][:PDF_TEXT_LIMIT]
-    if extra_ids:
-        in_text = summaries(scope, [str(wid).strip() for wid in extra_ids if str(wid).strip()])
-        rows.extend({**row, "matches": [{"field": "pdf", "text": None, "alias": None}]} for row in in_text)
-    return rows
+    if among is not None:
+        allowed = among if allowed is None else allowed & among
+    existing = {str(row["id"]) for row in rows}
+    extra = [wid for wid in text.pdf_text_work_ids(scope, q, None if allowed is not None else PDF_TEXT_LIMIT)
+             if wid not in existing and (allowed is None or wid in allowed)][:PDF_TEXT_LIMIT]
+    in_text = summaries(scope, extra)
+    return rows + [{**row, "matches": [{"field": "pdf", "text": None, "alias": None}]} for row in in_text]
 
 
-def search(db: Database, ctx: RequestContext, *, q: str = "", tag: str = "", author: str = "",
-           publisher: str = "", any_mode: bool = False) -> List[Any]:
+def search(db: Database, ctx: RequestContext, *, q: str = "", tag: str = "", filters: Filters = Filters(),
+           any_mode: bool = False) -> List[Any]:
     """``GET /api/search``'s answer: Work summaries in result order.
 
-    ``tag`` selects the Tag filter, narrowed by ``author`` and ``publisher``.
-    Otherwise ``any_mode`` ORs one term (``q``, else ``author``, else
-    ``publisher``) across the keyword, author and publisher matches, and adds
-    the Works whose PDF text matches ``q`` (after the author and publisher
-    filters); without it, ``q`` is the keyword search ANDed with the filters.
+    ``tag`` selects the Tag filter, narrowed by ``filters``. Otherwise
+    ``any_mode`` ORs one term (``q``, else the author, else the publisher)
+    across the keyword, author, publisher and place matches, only on paper
+    where the filters say so, and adds the
+    Works whose PDF text matches ``q`` (after the filters); without it, ``q``
+    is the keyword search ANDed with the filters.
     Each row's ``matches`` names the fields that hold a word of ``q``, besides
     the title and the credits.
     ``q`` can hold bangs (:mod:`backend.domain.search.bangs`), which limit the
@@ -223,7 +225,14 @@ def search(db: Database, ctx: RequestContext, *, q: str = "", tag: str = "", aut
     from backend.domain.search import queries
 
     queries.split_query(q)  # refused even when a filter leaves nothing to search
-    return library_query(db, ctx, lambda scope: _search(scope, q, tag, author, publisher, any_mode))
+    return library_query(db, ctx, lambda scope: _search(scope, q, tag, filters, any_mode))
+
+
+def copy_places(db: Database, ctx: RequestContext) -> List[str]:
+    """``GET /api/works/copy-places``: where the Library's paper copies are, the last used first."""
+    from backend.domain.search import queries
+
+    return library_query(db, ctx, queries.copy_places)
 
 
 def queue_text_rebuild(db: Database, ctx: RequestContext) -> dict[str, Any]:

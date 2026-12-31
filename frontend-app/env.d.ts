@@ -231,6 +231,7 @@ interface PrksClassicGlobals {
   prksStartBackupProgress?: (signal: AbortSignal) => Promise<ReadableStreamDefaultReader<Uint8Array>>
   prksRefreshOpenPages?: () => void
   prksOfflineMarkRecordsAdded?: () => void
+  prksOfflineMarkNoteTemplatesChanged?: () => void
   prksStageBackup?: (file: File) => Promise<{
     token?: string
     summary?: Record<string, unknown>
@@ -319,6 +320,7 @@ interface PrksClassicGlobals {
   prksReleaseResearchGraph?: (owner: object) => void
   prksMarkProcessingImportChanged?: () => void
   prksParsePublishedDateInput?: (raw: string) => string
+  prksFormatPublishedForDisplay?: (stored: unknown) => string
   prksShowInlineComboboxResults?: (input: HTMLElement, results: HTMLElement) => void
   prksShortcutLetter?: (event: KeyboardEvent) => string
   prksBindComboboxKeys?: (
@@ -378,6 +380,7 @@ interface PrksClassicGlobals {
   prksToggleSidebarDrawer?: (forceOpen?: boolean) => void
   prksOpenSidebarDrawer?: () => void
   prksToggleRightPanelOverlay?: (forceOpen?: boolean) => void
+  prksCloseDetailsOverlay?: () => void
   prksWaitForWorkOnServer?: (workId: string) => Promise<boolean>
   prksSetWorkDetailsMode?: (mode: string, focusTarget?: string) => Promise<void>
   prksWorkNotesStartCollapsed?: (workId: string) => boolean
@@ -654,6 +657,8 @@ interface PrksClassicGlobals {
   prksWorkspaceNavigationIntent?: (event: MouseEvent) => 'current' | 'background' | 'tile' | 'ignore'
   /** Opens the highlights for a text field of the page of this tab; `null` ends them. */
   prksShowHighlightsForField?: (tabId: string | null) => void
+  /** The words for a link to a highlight that has none. */
+  prksDefaultLabelForPdfAnnId?: (id: string) => string
   prksJumpToPdfAnnotationFromNotes?: (id: string, pane: unknown, intent: 'current' | 'background' | 'tile') => Promise<void>
   prksOpenPassageFromNotes?: (id: string, pane: unknown, intent: 'current' | 'background' | 'tile') => Promise<void>
   prksInsertNoteParagraphs?: (pane: unknown, text: string) => 'caret' | 'end' | ''
@@ -712,6 +717,38 @@ interface PrksClassicGlobals {
     path: string,
     options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => unknown; domain?: string; requestPolicy?: { dedupe?: boolean } },
   ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
+  prksOfflineReadList?: (
+    listKey: string,
+    path: string,
+    options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => boolean; domain?: string },
+  ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
+  /** Published by `note-state.js`: free Notes, with the changes this device has not sent. */
+  prksIsNoteId?: (id: unknown) => boolean
+  prksBuildWikiAutocompleteNoteList?: (notes: readonly { id: string; title: string }[]) => unknown
+  prksIsNoteList?: (value: unknown) => boolean
+  prksIsNoteShape?: (value: unknown, noteId: string) => boolean
+  prksEffectiveNotes?: (
+    rows: readonly import('./src/features/notes/records').NoteRow[], operations: readonly unknown[],
+  ) => import('./src/features/notes/records').NoteRow[]
+  prksAcknowledgedNote?: (
+    note: import('./src/features/notes/records').NoteRecord | null, operations: readonly unknown[], noteId: string,
+  ) => import('./src/features/notes/records').NoteRecord | null
+  prksEffectiveNoteFields?: (note: { id: string; title: string; text: string }, operations: readonly unknown[]) => { title: string; text: string }
+  prksNoteIsGone?: (operations: readonly unknown[], noteId: string) => boolean
+  prksNoteName?: (note: { title?: string; text?: string; excerpt?: string }) => string
+  /** Null when the queue cannot be read. */
+  prksNoteOperations?: () => Promise<import('./src/features/notes/records').NoteOperation[] | null>
+  prksPlainNoteText?: (text: string) => string
+  prksNoteAsWork?: (note: import('./src/features/notes/records').NoteRecord) => Record<string, unknown>
+  prksCreateNoteDurably?: (fields: { title: string; text: string }) => Promise<{ entity_id: string }>
+  prksSaveNoteTitleDurably?: (
+    noteId: string, title: string, observed: { value: string | null; revision: number },
+  ) => Promise<{ op_id: string } | null>
+  prksDeleteNoteDurably?: (noteId: string, label: string) => Promise<unknown>
+  PRKS_OFFLINE_DOMAIN_NOTES?: string
+  PRKS_OFFLINE_NOTES_LIST_KEY?: string
+  prksRetitleRecordRoute?: (hash: string, title: string, gone?: boolean) => void
+  prksLinksOfNoteText?: (ctx: object, text: string) => import('./src/features/notes/links').NoteLink[]
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
   /** The text a kept change carries, for copying out. */
   prksChangeText?: (op: unknown) => string
@@ -972,7 +1009,6 @@ interface PrksClassicGlobals {
   prksEffectiveWorkTags?: (work: Record<string, unknown>, operations: unknown[]) => object[]
   prksEnsureAllGroupsCache?: unknown
   prksEnsureWorkNotesBase?: unknown
-  prksExtractYoutubeVideoId?: (url: string) => string
   prksFindPersonInCache?: (personId: string) => import('./src/features/create-forms/new-file/runtime').PersonRow | null
   prksFlushPendingPrivateNotes?: (ctx: unknown) => void
   prksFlushPendingWorkResearchNotes?: (ctx: unknown) => void
@@ -994,6 +1030,7 @@ interface PrksClassicGlobals {
   prksGetFocusedTabContext?: () => unknown
   prksGetMainTabContext?: unknown
   prksGetTabContext?: unknown
+  prksOwnerTabContext?: (element: Element) => unknown
   prksHasPendingWorkAnnotationSync?: (ctx?: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksIsAbortError?: unknown
   prksIsSmallScreen?: () => boolean
@@ -1071,7 +1108,10 @@ interface PrksClassicGlobals {
     stillOwns?: () => boolean,
   ) => Promise<string | undefined>
   prksDestroyWorkNotesEditor?: unknown
+  prksWorkNotesMutationAllowed?: unknown
+  prksWorkPdfChapters?: unknown
   prksRepaintPdfAnnotationSyncStatus?: unknown
+  prksRepaintNoteNames?: unknown
   prksResolveRoleCreditNameForLink?: (prefix: string, personId: string, searchInputId: string) => string
   prksRestoreAnnotationDrawerWidth?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksRestoreResearchNotesRecovery?: unknown
@@ -1159,6 +1199,12 @@ interface PrksClassicGlobals {
 interface PrksVueGlobals {
   /** Whether a key without Ctrl or Alt may be a shortcut (`features/shortcuts/shortcuts.ts`). */
   prksSingleKeyShortcuts?: () => boolean
+  prksReadNoteForPage?: (
+    noteId: string, signal?: AbortSignal,
+  ) => Promise<import('./src/features/notes/records').NotePageRead | null>
+  prksNoteRecords?: import('./src/features/notes/records').NoteRecords
+  /** Makes an empty Note from the application frame and opens it. */
+  prksCreateNoteFlow?: () => Promise<void>
   prksSavedPassageNotice?: (
     pane: import('./src/features/passages/saved').Pane,
     passage: { id: string; work_id: string; quote: string; page_index_start: number; page_index_end: number; page_label_start?: string; page_label_end?: string },
@@ -1178,6 +1224,9 @@ interface PrksVueGlobals {
   prksPaletteActions?: () => import('./src/palette/actions').PaletteAction[]
   prksRunPaletteAction?: (id: string) => void
   prksActivityStoredNames?: (key: string) => { prefixes: string[] }
+  prksPins?: import('./src/features/pins/pins').OwnPins
+  prksPinsStoredNames?: (key: string) => { prefixes: string[] }
+  prksPinChangesStoredNames?: (key: string) => { prefixes: string[] }
   prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
   prksPlaceOutsideCode?: typeof import('./src/note-markdown/code-blocks').placeOutsideCode
   prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask
@@ -1185,7 +1234,7 @@ interface PrksVueGlobals {
   prksMoveNoteLevel?: typeof import('./src/note-markdown/levels').moveNoteLevel
   prksCanMoveNoteLevel?: typeof import('./src/note-markdown/levels').canMoveNoteLevel
   /** How many notes link to a record; null when this device does not know (`features/note-mentions`). */
-  prksCountNoteMentions?: (type: 'work' | 'person', id: string) => Promise<number | null>
+  prksCountNoteMentions?: (type: 'work' | 'person' | 'note', id: string) => Promise<number | null>
   /** The links of the notes, or what they open, changed: what was read before is out of date. */
   prksNoteMentionsChanged?: () => void
   prksExpectPlaceOfLink?: (link: HTMLElement, tabId?: string | null, waits?: boolean) => void
@@ -1332,6 +1381,10 @@ interface PrksVendorGlobals {
   CSL?: unknown
   /** `frontend/vendor/idb/idb.min.js`, loaded before `editor-recovery.js`. */
   idb?: import('./src/lifecycle/editor-recovery/store').IdbApi
+  /** `frontend/vendor/barcode-detector/`, loaded by `features/scan/reader.ts` where the browser has no reader of its own. */
+  BarcodeDetectionAPI?: import('./src/features/scan/reader').VendoredReader
+  /** Built into some browsers, missing from the DOM types. */
+  BarcodeDetector?: import('./src/features/scan/reader').DetectorClass
 }
 
 interface Window extends PrksClassicGlobals, PrksVueGlobals, PrksVendorGlobals {}

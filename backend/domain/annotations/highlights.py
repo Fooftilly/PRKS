@@ -14,11 +14,11 @@ from __future__ import annotations
 from typing import Any, LiteralString, Optional
 
 from backend.db.database import Database
-from backend.domain.annotations import marked_text, search_words
+from backend.domain.annotations import marked_text, search_words, store
 from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.page_labels import rules as page_labels
-from backend.domain.works import projection
+from backend.domain.works import projection, revisions
 from backend.domain.works import queries as work_queries
 
 DEFAULT_LIMIT = 50
@@ -85,7 +85,7 @@ WHERE p.library_id = %(library_id)s
   AND NOT EXISTS (SELECT 1 FROM marked h WHERE h.asset_id = p.asset_id AND h.id = p.annotation_id)
 """
 _PAGE_END: LiteralString = """
-SELECT f.id, f.work_id, f.type, f.page_index, f.color, f.comment, f.text, f.text_state, f.meaning,
+SELECT f.id, f.work_id, f.asset_id, f.type, f.page_index, f.color, f.comment, f.text, f.text_state, f.meaning,
        f.passage_id, f.passage, f.own_label, CASE WHEN l.native_sha256 = f.document_sha256 AND f.page_index < l.page_count
             THEN COALESCE(l.custom_ranges, l.native_ranges) END AS labels, t.total
 FROM (SELECT count(*) AS total FROM found) t
@@ -131,6 +131,8 @@ def _read(scope: LibraryScope, where: Optional[tuple[str, str]], tokens: list[st
     rows = scope.execute(query + _PAGE_END, params).fetchall()
     found = [row for row in rows if row["id"] is not None]
     cores = work_queries.works_by_ids(scope, sorted({str(row["work_id"]) for row in found}))
+    keys = {(row["asset_id"], row["id"]): store.scope_id(row["asset_id"], row["id"]) for row in found}
+    held = revisions.read(scope, store.SCOPE_TYPE, list(keys.values()))
     works = {work_id: projection.work_summary(core) for work_id, core in cores.items()}
     return {
         "total": int(rows[0]["total"]),
@@ -138,6 +140,7 @@ def _read(scope: LibraryScope, where: Optional[tuple[str, str]], tokens: list[st
             "id": row["id"], "passage_id": row["passage_id"] or "", "passage": row["passage"], "work_id": row["work_id"], "type": row["type"], "page_index": row["page_index"],
             "page_label": _page_label(row), "color": row["color"], "meaning": row["meaning"],
             "comment": row["comment"], "text": row["text"], "text_state": row["text_state"],
+            "revision": held[keys[row["asset_id"], row["id"]]],
         } for row in found],
         "works": [{name: work[name] for name in _WORK_FIELDS} for work in works.values()],
     }

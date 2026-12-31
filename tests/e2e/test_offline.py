@@ -5652,6 +5652,8 @@ class OfflineArgumentCoherenceTests(unittest.TestCase):
         _wait_list_cached(page, "arguments:index")
         _open_argument(page, server.ids["argument_a"])
         _wait_entity_cached(page, "argument", server.ids["argument_a"])
+        self._index_cached_at = page.evaluate(
+            "key => createPrksOfflineStore().getList(key).then(row => row.cachedAt)", "arguments:index")
 
     def _assert_arguments_invalidated(self, page, server, generation_before):
         # Canonical mutations driven through the UI resolve asynchronously, so
@@ -5663,7 +5665,11 @@ class OfflineArgumentCoherenceTests(unittest.TestCase):
             timeout=20000,
         )
         _wait_entity_uncached(page, "argument", server.ids["argument_a"])
-        _wait_list_uncached(page, "arguments:index")
+        # A page that shows the list can have read it again already.
+        wait_for_async(
+            page,
+            "([key, old]) => createPrksOfflineStore().getList(key).then(row => row === null || row.cachedAt !== old)",
+            arg=["arguments:index", self._index_cached_at], timeout=15000)
         page.wait_for_function(
             "() => !prksOfflineIsDomainBlocked('arguments')", timeout=20000)
 
@@ -7015,9 +7021,9 @@ class OfflinePeopleCoherenceTests(unittest.TestCase):
         test itself."""
         page.locator("#prks-ribbon-new-file").click()
         page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
-        page.fill("#work-title", title)
         page.set_input_files("#work-file", str(MINIMAL_PDF))
         page.locator("#upload-selected-file-name").wait_for(state="visible")
+        page.fill("#work-title", title)
         if role is not None:
             # Picked through the People combobox like a user: choosing a
             # Person adds them with the first free role, then the row's own

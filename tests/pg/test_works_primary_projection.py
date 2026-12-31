@@ -195,11 +195,11 @@ class PrimaryProjectionTests(SearchTestCase):
         self.assertIn(work_id, self.ids(ada_page["works"]))
 
         self.assertNotIn(work_id, library_query(self.db, self.ctx, lambda scope: queries.author_work_ids(scope, "Babbage")))
-        self.assertNotIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "", "Babbage", ''))))
-        self.assertNotIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "Babbage", '', ''))))
+        self.assertNotIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "", search_commands.Filters(author="Babbage")))))
+        self.assertNotIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "Babbage"))))
         self.assertIn(work_id, library_query(self.db, self.ctx, lambda scope: queries.author_work_ids(scope, "Lovelace")))
-        self.assertIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "", "Lovelace", ''))))
-        self.assertIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "Lovelace", '', ''))))
+        self.assertIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "", search_commands.Filters(author="Lovelace")))))
+        self.assertIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "Lovelace"))))
 
         # A credit on the primary Manifestation itself is shown everywhere.
         self.credit(work_id, charles, "Translator", mf, 3)
@@ -216,7 +216,7 @@ class PrimaryProjectionTests(SearchTestCase):
         self.manifestation(work_id, title="Null Publisher Edition", publisher=None)
         self.assertIsNone(require(work_commands.detail(self.db, self.ctx, work_id))["publisher"])
         self.assertNotIn(work_id, library_query(self.db, self.ctx, lambda scope: queries.publisher_work_ids(scope, "Legacy Press")))
-        self.assertNotIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "", '', "Legacy Press"))))
+        self.assertNotIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "", search_commands.Filters(publisher="Legacy Press")))))
 
     def test_search_finds_the_displayed_metadata_and_not_the_hidden(self) -> None:
         work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Legacy Hidden Title", abstract="Legacy hidden abstract", publisher="Legacy Press")
@@ -224,8 +224,8 @@ class PrimaryProjectionTests(SearchTestCase):
                            abstract="Displayed search abstract")
         for query in ("Displayed Search Title", "Displayed", "displayed search abstract"):
             with self.subTest(query=query):
-                self.assertIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope, query=query: search_commands.keyword_rows(scope, query, '', ''))))
-        self.assertNotIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "Hidden", '', ''))))
-        self.assertIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "", '', "Displayed Press"))))
-        row = next(row for row in works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "Displayed Search Title", '', '')) if row["id"] == work_id)
+                self.assertIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope, query=query: search_commands.keyword_rows(scope, query))))
+        self.assertNotIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "Hidden"))))
+        self.assertIn(work_id, self.ids(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "", search_commands.Filters(publisher="Displayed Press")))))
+        row = next(row for row in works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "Displayed Search Title")) if row["id"] == work_id)
         self.assertEqual((row["title"], row["publisher"]), ("Displayed Search Title", "Displayed Press"))

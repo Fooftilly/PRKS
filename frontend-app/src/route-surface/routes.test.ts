@@ -18,6 +18,8 @@ function routeName(route: PrksRouteInstance): PrksRouteInstance['name'] {
     case 'saved-view-detail':
     case 'projects':
     case 'project-detail':
+    case 'notes':
+    case 'note-detail':
     case 'types':
     case 'type-detail':
     case 'playlists':
@@ -53,7 +55,7 @@ describe('PrksRouteInstance', () => {
     const search: PrksRouteInstance = {
       name: 'search',
       canonicalHash: '#/search?q=adorno',
-      params: { q: 'adorno', tag: '', author: '', publisher: '', any: false },
+      params: { q: 'adorno', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '', any: false },
       ownsMainShell: true,
       generation: 1,
     }

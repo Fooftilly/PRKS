@@ -132,6 +132,21 @@ class LookUpTests(DictionaryTestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.words(text), words)
 
+    def test_a_form_of_the_verb_finds_the_verb_although_the_noun_lists_it(self) -> None:
+        self.serve("en", [*ENGLISH, form_of("causes", "cause", "verb")])
+        library.removed(self.db, self.ctx, "en")
+        self.install("en")
+        self.assertEqual(self.words("causes"), [("cause", "verb"), ("cause", "noun")])
+
+    def test_a_form_finds_its_word_only_as_the_same_part_of_speech(self) -> None:
+        self.serve("en", [
+            entry("go", "noun", "A board game."), entry("go", "verb", "To move."), form_of("went", "go", "verb"),
+            entry("fast", "adj", "Quick."), form_of("fasts", "fast", "noun")])
+        library.removed(self.db, self.ctx, "en")
+        self.install("en")
+        self.assertEqual(self.words("went"), [("go", "verb")])
+        self.assertEqual(self.words("fasts"), [("fast", "adjective")])
+
     def test_the_word_as_it_is_written_comes_first(self) -> None:
         self.assertEqual(self.words("kuća")[0], ("kuća", "noun"))
         self.assertEqual(self.words("kuca")[0], ("kuca", "noun"))
@@ -197,6 +212,14 @@ class DownloadTests(DictionaryTestCase):
         self.install("en")
         rows = self.sql("SELECT word FROM prks.dictionary_entries WHERE cardinality(senses) = 0")
         self.assertEqual([row["word"] for row in rows], ["existeth"])
+
+    def test_a_form_of_two_words_finds_the_word_that_does_not_list_it(self) -> None:
+        axes = form_of("axes", "axe", "noun")
+        axes["senses"][0]["form_of"].append({"word": "axis"})
+        self.serve("en", [axes, entry("axe", "noun", "A tool that cuts wood.", forms=("axes",)),
+                          entry("axis", "noun", "A line to measure from.")])
+        self.install("en")
+        self.assertEqual(sorted(self.words("axes")), [("axe", "noun"), ("axis", "noun")])
 
     def test_a_failure_says_why_and_a_second_try_starts_again(self) -> None:
         for failure, error in ((OSError("no route"), "unreachable"), (None, "broken")):

@@ -89,3 +89,11 @@ export function youtubePlayer(frame: HTMLIFrameElement, onLength?: (length: numb
     },
   }
 }
+
+/** The address of a YouTube player that answers {@link youtubePlayer}. */
+export function listening(src: string): string {
+  const url = new URL(src)
+  url.searchParams.set('enablejsapi', '1')
+  url.searchParams.set('origin', window.location.origin)
+  return url.href
+}

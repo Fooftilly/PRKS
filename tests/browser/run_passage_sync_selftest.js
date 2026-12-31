@@ -279,7 +279,7 @@ async function aPassageGoesAfterTheListsThatCiteOrDropIt() {
 
 async function aWorkDeletionTakesItsCaptureOutOfTheArguments() {
     const store = newStore();
-    globalThis.prksIsValidYoutubeUrl = url => url.includes("youtube.com/watch");
+    globalThis.prksCanonicalWorkSource = url => ({ source_kind: "video", source_url: url });
     const work = (await store.createWork({
         title: "New", source: { kind: "video", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
     })).create;
@@ -602,7 +602,7 @@ async function aWorkDeletionIsSentAfterThePassageWritesOfTheWork() {
 }
 
 async function aWorkThatNeverReachedTheServerDropsItsPassageWrites() {
-    globalThis.prksIsValidYoutubeUrl = url => url.includes("youtube.com/watch");
+    globalThis.prksCanonicalWorkSource = url => ({ source_url: url });
     const store = newStore();
     const work = (await store.createWork({
         title: "Never sent", source: { kind: "video", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
@@ -1447,11 +1447,14 @@ async function aDeletedPassageLeavesTheList() {
     await cache.putEntity("work-passages", WORK, [stored(OLD), stored(NEW, { corrects_passage_id: OLD }),
         stored("PS-" + "7".repeat(32), { corrected_by: [NEW] })]);
     await cache.putEntity("argument", "A-1", { id: "A-1", sources: [{ passage_id: NEW }] });
+    const highlights = offline.currentDomainGeneration("highlights");
     const op = readOrder.operation({ entity_id: NEW, ...context });
     assert.equal(await offline.reconcileDeletedPassage(
         { passage_id: NEW, code: "ACKNOWLEDGED", changed: false }, op), true);
     await later();
     assert.equal(await cache.getEntity("argument", "A-1"), null, "a cached Argument still quotes it");
+    assert.notEqual(offline.currentDomainGeneration("highlights"), highlights,
+        "a Project can hold the file through this Passage alone");
     const rows = await listOf(cache);
     assert.deepEqual(rows.map(row => row.id), [OLD, "PS-" + "7".repeat(32)]);
     assert.deepEqual(rows[1].corrected_by, [], "and no Passage names it as its correction");

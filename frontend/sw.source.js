@@ -167,6 +167,7 @@
         '/js/argument-state.js',
         '/js/work-open-state.js',
         '/js/work-metadata-state.js',
+        '/js/video-sites.js',
         '/js/work-source-state.js',
         '/js/work-notes-state.js',
         '/js/work-note-recovery.js',

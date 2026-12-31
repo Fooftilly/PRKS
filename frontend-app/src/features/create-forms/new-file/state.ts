@@ -1,7 +1,8 @@
 import { inject, reactive, ref, shallowRef, type InjectionKey } from 'vue'
 import type { NewPerson } from '../person-options'
 import type { NewFileField, SourceKind } from './save'
-import type { FolderRow, PersonRow, RoleLink, VideoMeta } from './runtime'
+import type { VideoDetailsResult } from '../../../api/video-details'
+import type { FolderRow, PersonRow, RoleLink } from './runtime'
 
 export interface UploadRole extends RoleLink {
   /** The name shown on this file: the credit, else the profile name. */
@@ -27,6 +28,7 @@ export const FIELD_CONTROL_IDS: Record<NewFileField, string> = {
   date: 'work-date',
   videoDate: 'work-video-published-date',
   playlist: 'work-video-playlist-search',
+  borrowed: 'work-borrowed-until',
 }
 
 /** A quick-create started from one opening of the dialog. */
@@ -41,7 +43,8 @@ interface QuickCreate {
  * what the classic module kept in globals.
  */
 export function createNewFileState() {
-  const kind = ref<SourceKind>('pdf')
+  /** Null until a source is given. */
+  const kind = ref<SourceKind | null>(null)
   /** Catalogues loaded when the dialog opens. */
   const folders = shallowRef<FolderRow[]>([])
   const persons = shallowRef<PersonRow[]>([])
@@ -57,13 +60,15 @@ export function createNewFileState() {
     date: '',
     videoDate: '',
     playlist: '',
+    borrowed: '',
   })
   const peopleError = ref('')
   const status = ref('')
   const busy = ref(false)
   const folderDefault = ref(false)
   const playlistId = ref('')
-  const videoEmbedUrl = ref('')
+  /** What the site says about the video, `asking` while it is asked, `silent` when it says nothing. */
+  const videoMeta = shallowRef<VideoDetailsResult | 'asking' | 'silent' | null>(null)
   const counts = reactive({ biblio: 0, more: 0 })
   /** The People row whose "Name on file" editor is open, or -1. */
   const creditIdx = ref(-1)
@@ -77,7 +82,6 @@ export function createNewFileState() {
   /** Why the chosen PDF says nothing. */
   const pdfProblem = ref<'protected' | 'unreadable' | ''>('')
 
-  let videoMeta: VideoMeta | null = null
   let lastPreviewUrl = ''
   let previewSeq = 0
   let personPending: { opening: string; done: Promise<boolean> } | null = null
@@ -146,7 +150,7 @@ export function createNewFileState() {
   /** A new opening: nothing from the last one survives. */
   function reset(): void {
     clearFromPdf()
-    kind.value = 'pdf'
+    kind.value = null
     pdf.value = null
     roles.value = []
     tags.value = []
@@ -155,12 +159,11 @@ export function createNewFileState() {
     busy.value = false
     folderDefault.value = false
     playlistId.value = ''
-    videoEmbedUrl.value = ''
     creditIdx.value = -1
     counts.biblio = 0
     counts.more = 0
     personLocked.value = false
-    videoMeta = null
+    videoMeta.value = null
     lastPreviewUrl = ''
     // A quick-create still running for the previous form no longer concerns
     // this one: Create must not wait on it.
@@ -181,7 +184,7 @@ export function createNewFileState() {
     busy,
     folderDefault,
     playlistId,
-    videoEmbedUrl,
+    videoMeta,
     counts,
     creditIdx,
     personLocked,
@@ -200,10 +203,6 @@ export function createNewFileState() {
     getInFlight: () => inFlight.value,
     setInFlight: (opening: string | null) => {
       inFlight.value = opening
-    },
-    getVideoMeta: () => videoMeta,
-    setVideoMeta: (meta: VideoMeta | null) => {
-      videoMeta = meta
     },
     getLastPreviewUrl: () => lastPreviewUrl,
     setLastPreviewUrl: (url: string) => {

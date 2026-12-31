@@ -1,8 +1,8 @@
 """Outbound requests from the PRKS server: each service's limits and the fixed-provider client.
 
 Two clients send every outbound HTTP request. :func:`fetch` reaches a fixed
-provider (DOI and ISBN lookup, YouTube oEmbed) at a host that PRKS names, and
-:func:`opened` reads the large answer of one (a dictionary) piece by piece.
+provider (DOI and ISBN lookup, the oEmbed answers of video sites) at a host that PRKS
+names, and :func:`opened` reads the large answer of one (a dictionary) piece by piece.
 ``backend/media/person_image.py`` reaches a user-named public image URL at a
 checked and pinned address. Both refuse redirects, bound the answer in size
 and in total time, send no credential and no cookie, and take a slot of their
@@ -40,6 +40,10 @@ SLOT_WAIT_SECONDS = 30
 RESOLVING = 8
 
 _resolving = threading.BoundedSemaphore(RESOLVING)
+
+
+#: The longest wait for the other side, also when the deadline is far away.
+SILENCE_SECONDS = 30
 
 
 class Busy(OSError):
@@ -215,7 +219,7 @@ def _open_socket(address: tuple[str, int], deadline: float) -> socket.socket:
             error = failed
             continue
         try:
-            sock.settimeout(left)
+            sock.settimeout(min(left, SILENCE_SECONDS))
             sock.connect(sockaddr)
             return sock
         except OSError as failed:
@@ -276,7 +280,7 @@ class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
 
             def connect(self) -> None:
                 http.client.HTTPConnection.connect(self)
-                self.sock = watchdog.start_tls(self._tls, self.sock, self._tls_host or self.host)
+                self.sock = watchdog.start_tls(self._tls, self.sock, self._tls_host or self.host, SILENCE_SECONDS)
 
         return self.do_open(Connection, req)
 
@@ -325,7 +329,8 @@ def opened(service: Service, url: str) -> Iterator[Optional[Answer]]:
     when no slot frees in time, and ``OSError`` for anything else (no
     connection, a redirect or another status, another content type than
     ``service.accept``, a broken, late or too large answer). Name lookup,
-    every connection attempt and the reading share the one deadline. HTTPS
+    every connection attempt and the reading share the one deadline, and each
+    wait for the other side ends after ``SILENCE_SECONDS``. HTTPS
     only; an ``HTTPS_PROXY`` from the environment is used as a
     tunnel, and TLS still checks the service's host name.
     """

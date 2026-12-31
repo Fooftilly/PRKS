@@ -49,7 +49,7 @@ from tests.e2e.postgres_identity import (
 )
 from tests.e2e.pdf_readiness import _wait_pdf_viewer
 from tests.e2e.recovery_codes import assert_recovery_codes_can_be_saved
-from tests.e2e.test_app import _pdf_selection_geometry, _wait_pdf_annotation_durable
+from tests.e2e.test_app import _pdf_selection_geometry, _pdf_text_band_fractions, _wait_pdf_annotation_durable
 
 READER = "reader"
 
@@ -1170,19 +1170,20 @@ class BrowserScopeTests(_AccountPages):
         self.expire_session()
         # The stale tab's session read is refused, but the refusal reaches the
         # page only after another account has signed in and been confirmed.
-        # Only that first read is held; the page's next read goes through.
+        # Every refused read is held: one that got through would open the
+        # sign-in, and the page would reload once the reader is signed in.
         # A read the page began before the session ended still carries the
-        # old cookie (a 200); only the refused read is held.
+        # old cookie (a 200).
         held = []
 
-        def hold_first(route):
+        def hold_refused(route):
             response = route.fetch()
-            if held or response.status != 401:
+            if response.status != 401:
                 route.fulfill(response=response)
                 return
             held.append((route, response))
 
-        stale.route("**/api/session", hold_first)
+        stale.route("**/api/session", hold_refused)
         stale.evaluate("() => { window.__verdict = prksBrowserScope.verify(); }")
         deadline = time.time() + 10
         while time.time() < deadline and not held:
@@ -1195,8 +1196,8 @@ class BrowserScopeTests(_AccountPages):
         reader = self.open_page()
         self.assertEqual(self.scope_user(reader), reader_id)
 
-        route, response = held[0]
-        route.fulfill(response=response)
+        for route, response in held:
+            route.fulfill(response=response)
         # The older refusal is not acted on: the page reads again and finds
         # the reader's session.
         self.assertEqual(stale.evaluate("() => window.__verdict"), "changed")
@@ -1960,15 +1961,31 @@ class ReaderRoleTests(_AccountPages):
         geo = _pdf_selection_geometry(page)
         page.mouse.dblclick(geo["sx"] + 4, geo["sy"])
         menu = page.locator(".prks-pdf-selection-popup")
-        menu.wait_for()
-        self.assertEqual(menu.get_by_role("button").count(), 2)
+        menu.get_by_role("button", name="Look up").wait_for()
         self.assertTrue(menu.get_by_role("button", name="Copy", exact=True).is_visible())
+        self.assertEqual(menu.get_by_role("button").count(), 2)
         menu.get_by_role("button", name="Look up").click()
         card = page.locator(".prks-pdf-floating-card")
         card.get_by_text("PRKS has no dictionary yet. The owner of the Library can download one in Settings.").wait_for()
         self.assertEqual(page.evaluate(_EDITING), [])
         self.assertEqual(card.get_by_role("button").count(), 1, "only Close")
         page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+
+        # Two lines are no word of a dictionary, and can be copied.
+        upper, lower = _pdf_text_band_fractions(3, 6), _pdf_text_band_fractions()
+        geo = _pdf_selection_geometry(page, upper)
+        # The file holds the lower line first. A press near the word above would be a third click.
+        page.mouse.move(geo["ex"] - 0.045 * geo["host"]["w"], geo["sy"])
+        page.mouse.down()
+        page.mouse.move(geo["sx"], geo["sy"] + (lower["fy"] - upper["fy"]) * geo["host"]["h"], steps=8)
+        page.mouse.up()
+        copy = menu.get_by_role("button", name="Copy", exact=True)
+        copy.wait_for()
+        page.wait_for_function("() => document.querySelectorAll('.prks-pdf-selection-popup button').length === 1")
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.server.origin)
+        copy.click()
+        wait_for_async(page, "async () => (await navigator.clipboard.readText()).includes('Selectable PRKS')")
         page.keyboard.press("Escape")
         page.locator(".prks-pdf-viewport").focus()
         page.keyboard.press("s")

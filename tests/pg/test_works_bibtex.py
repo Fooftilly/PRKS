@@ -744,7 +744,7 @@ class AnswerTests(BibtexTestCase):
         work = self.work("Everything", doc_type="misc", year="2000", publisher="P", location="L1; L2",
                               edition="3", journal="J", volume="V", issue="N", pages="1-2", isbn="I",
                               doi="10.1000/d", abstract="A", source_kind="pdf",
-                              source_url="https://example.org/everything")
+                              source_url="https://example.org/everything", copy_kind="paper", copy_place="Shelf 3")
         for role in ("Author", "Editor", "Translator", "Introduction", "Foreword", "Afterword"):
             self.credit(work, self.person(role, first_name="F", last_name=role), role)
         self.accessed_on(work, "2001-02-03")

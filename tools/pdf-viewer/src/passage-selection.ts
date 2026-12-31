@@ -155,8 +155,9 @@ export type CaptureAnswer = boolean | CaptureNotice | Promise<boolean | CaptureN
  */
 export type CaptureStart = () => ((selection: PrksPassageSelection | null) => CaptureAnswer) | null | void;
 
+/** Each line counts: more words of the last line can leave the outer box as it is. */
 export function placeKey(selection: readonly PageSelection[]): string {
-    return JSON.stringify(selection.map((item) => [item.pageIndex, item.rect.origin, item.rect.size]));
+    return JSON.stringify(selection.map((item) => [item.pageIndex, item.segmentRects]));
 }
 
 /** Whether the document still holds the selection that was captured. */

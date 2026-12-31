@@ -10,7 +10,12 @@ import QueuedPdfPicker from './QueuedPdfPicker.vue'
 import { pickedFile, usePdfFile } from './use-pdf-file'
 
 /** The reading area of a Work without a file: add its PDF here. */
-const props = defineProps<{ workId: string }>()
+const props = defineProps<{
+  workId: string
+  /** Says that the file is on paper, and where. */
+  paper: string
+  webPage?: string
+}>()
 
 const root = ref<HTMLElement | null>(null)
 const picker = ref<HTMLInputElement | null>(null)
@@ -66,7 +71,7 @@ function dropped(event: DragEvent): void {
     @dragleave="dragLeave"
     @drop.prevent="dropped"
   >
-    <PrksPictureState picture="page-place" :heading="t('work.pdfFile.none')" :message="blocked || t('work.pdfFile.noneHint')">
+    <PrksPictureState picture="page-place" :heading="paper || t('work.pdfFile.none')" :message="blocked || t('work.pdfFile.noneHint')">
       <template v-if="!blocked">
         <PrksButton
           variant="primary" :busy="working === 'add'" :busy-label="t('common.status.uploading')" :disabled="!!working"
@@ -77,6 +82,7 @@ function dropped(event: DragEvent): void {
           :aria-expanded="choosing" data-prks-queued-pdf @click="choosing = !choosing"
         >{{ navLinkLabel(PROCESSING_LINK) }}</PrksButton>
       </template>
+      <a v-if="webPage" class="prks-btn prks-btn--secondary" :href="webPage" target="_blank" rel="noopener noreferrer" data-prks-web-page>{{ t('work.pdfFile.openWebPage') }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
     </PrksPictureState>
     <PrksInlineMessage v-if="failure()" class="work-pdf-state__below" tone="error" status data-prks-pdf-file-error>{{ failure() }}</PrksInlineMessage>
     <QueuedPdfPicker

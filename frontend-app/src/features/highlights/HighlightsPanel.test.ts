@@ -17,7 +17,7 @@ import HighlightsPanel from './HighlightsPanel.vue'
 
 const row = (id: string, more: Partial<Highlight> = {}): Highlight => ({
   id, passage_id: '', passage: null, work_id: 'W-2', type: '9', page_index: 0, page_label: '', color: '#ffcd45', meaning: '', comment: '',
-  text: `Text ${id}`, text_state: 'read', ...more,
+  text: `Text ${id}`, text_state: 'read', revision: 0, ...more,
 })
 const answer = (highlights: Highlight[], total = highlights.length): HighlightList => ({ total, highlights, works: [] })
 
@@ -152,6 +152,19 @@ describe('HighlightsPanel', () => {
     expect(wrapper.findAll('.highlight-card')).toHaveLength(1)
   })
 
+  it.each([[1, ['Text a']], [0, []]])('shows the text of a changed highlight only when its place is known (revision %s)', async (revision, shown) => {
+    lists['folder:F-1'] = answer([row('a', { revision })])
+    const fields = { id: 'a', comment: 'fresh', color: '', meaning: '', place: 'here' }
+    window.prksHighlightFields = () => fields
+    const peek = window.prksOfflinePeekEntity
+    window.prksOfflinePeekEntity = async () => ({ items: [{}], annotations: [{ annotation_id: 'a', revision: 1 }] })
+    queue = [{ operation: 'SET_PDF_ANNOTATION', entity_id: 'W-2', status: 'pending', payload: { annotation_id: 'a' } }]
+    const wrapper = panel()
+    await flushPromises()
+    window.prksOfflinePeekEntity = peek
+    expect(texts(wrapper).filter((text) => text.startsWith('Text'))).toEqual(shown)
+  })
+
   it('keeps a highlight away that is deleted while the list is read', async () => {
     window.prksHighlightFields = () => null
     const wrapper = panel()
@@ -203,7 +216,25 @@ describe('HighlightsPanel', () => {
     delete window.prksWatchPassageSources
   })
 
-  it.each(['SET_WORK_FOLDER', 'DELETE_PROJECT_LINK', 'DELETE_WORK', 'MERGE_WORKS', 'DELETE_FOLDER'])('reads again when %s changes the files of the scope', async (operation) => {
+  it('reads again when this device hears of a merge of files or people', async () => {
+    let merged: () => void = () => undefined
+    window.prksOfflineOnMergeLearned = vi.fn((listener: () => void) => { merged = listener })
+    const wrapper = panel()
+    await flushPromises()
+    lists['folder:F-1'] = answer([row('a')])
+    merged()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(texts(wrapper)).toEqual(['Text a'])
+
+    wrapper.unmount()
+    mounted = null
+    merged()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(reads).toHaveLength(2)
+    delete window.prksOfflineOnMergeLearned
+  })
+
+  it.each(['SET_WORK_FOLDER', 'DELETE_PROJECT_LINK', 'DELETE_WORK', 'MERGE_WORKS', 'DELETE_FOLDER', 'DELETE_PASSAGE'])('reads again when %s changes the files of the scope', async (operation) => {
     const wrapper = panel()
     await flushPromises()
     tell({ op: { operation } })

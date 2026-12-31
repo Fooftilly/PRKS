@@ -97,6 +97,7 @@ interface AnnotationOperation {
 
 interface HeldAnnotations {
   items?: readonly unknown[]
+  annotations?: readonly { annotation_id?: unknown; revision?: unknown }[]
 }
 
 export interface UnsentHighlights {
@@ -134,7 +135,7 @@ export async function readUnsent(): Promise<UnsentHighlights | null> {
   }
   const changes = new Map<string, Unsent>()
   const created = new Map<string, number>()
-  const before = new Map<string, readonly unknown[]>()
+  const before = new Map<string, HeldAnnotations>()
   for (const [key, op] of latest) {
     const workId = String(op.entity_id)
     if (op.operation === 'DELETE_PDF_ANNOTATION') {
@@ -149,10 +150,15 @@ export async function readUnsent(): Promise<UnsentHighlights | null> {
     }
     if (!before.has(workId)) {
       const held = await window.prksOfflinePeekEntity?.('work-annotations-snapshot', workId)
-      before.set(workId, (held as HeldAnnotations | null | undefined)?.items ?? [])
+      before.set(workId, (held as HeldAnnotations | null | undefined) ?? {})
     }
-    const was = before.get(workId)!.map(fields).find((item) => item?.id === op.payload?.annotation_id)
-    changes.set(key, { gone: false, comment: now.comment, color: now.color, meaning: now.meaning, moved: !was || was.place !== now.place })
+    const { items = [], annotations = [] } = before.get(workId)!
+    const was = items.map(fields).find((item) => item?.id === op.payload?.annotation_id)
+    const revision = annotations.find((each) => each.annotation_id === op.payload?.annotation_id)?.revision
+    changes.set(key, {
+      gone: false, comment: now.comment, color: now.color, meaning: now.meaning,
+      samePlaceAs: was?.place === now.place && typeof revision === 'number' ? revision : null,
+    })
   }
   return { changes, created, passages }
 }
@@ -160,7 +166,7 @@ export async function readUnsent(): Promise<UnsentHighlights | null> {
 /** Changes of the files that a folder or a project has, and of the Passages. */
 const MOVES_ROWS = /^(SET_WORK_FOLDER|(CREATE|MOVE|DELETE)_PROJECT_LINK|DELETE_PROJECT_QUESTION|(CREATE|DELETE)_PASSAGE|SET_PASSAGE_FIELDS)$/
 /** Records that are gone: the highlights of a file, or the files of a scope. */
-const GONE = /^(DELETE_(WORK|FOLDER|PROJECT)|MERGE_WORKS)$/
+const GONE = /^(DELETE_(WORK|FOLDER|PROJECT|PASSAGE)|MERGE_WORKS)$/
 /** Changes of what a citation says. */
 const NAMES_SOURCE = /^((ADD|REMOVE)_WORK_PERSON_ROLE|SET_WORK_PERSON_ROLE_CREDIT|SET_PERSON_METADATA_FIELD)$/
 const CITED_FIELDS = ['title', 'author_text', 'year', 'published_date']
@@ -171,6 +177,20 @@ function changesList(op: SentOperation): boolean {
   const operation = String(op.operation)
   return MOVES_ROWS.test(operation) || GONE.test(operation) || NAMES_SOURCE.test(operation)
     || (operation === 'SET_WORK_METADATA_FIELD' && CITED_FIELDS.includes(String(op.payload?.field)))
+}
+
+const mergeListeners = new Set<() => void>()
+let heardMerges: Window['prksOfflineOnMergeLearned']
+
+/** A merge is no queued operation, and the runtime keeps its listeners for ever. */
+function watchMerges(listener: () => void): () => void {
+  const onMerged = window.prksOfflineOnMergeLearned
+  if (onMerged && heardMerges !== onMerged) {
+    heardMerges = onMerged
+    onMerged(() => mergeListeners.forEach((each) => each()))
+  }
+  mergeListeners.add(listener)
+  return () => mergeListeners.delete(listener)
 }
 
 /** Runs when a highlight, its page number, its source or the files of a scope changed on this device, with `true`
@@ -186,8 +206,10 @@ export function watchHighlights(listener: (sent: boolean) => void): () => void {
     else if (answer?.acknowledged && answer.op && changesList(answer.op)) listener(true)
   })
   const stopSources = window.prksWatchPassageSources?.(() => listener(true))
+  const stopMerges = watchMerges(() => listener(true))
   return () => {
     stop?.()
+    stopMerges()
     stopSources?.()
   }
 }

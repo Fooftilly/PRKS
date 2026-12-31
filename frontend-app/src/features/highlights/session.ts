@@ -62,7 +62,7 @@ function shownField(): HighlightsField | null {
 /* A drawer closes over the text that it covers. Beside the page the list stays. */
 function closeDrawer(): void {
   const covers = document.body.classList.contains('prks-right-panel-open')
-  window.prksToggleRightPanelOverlay?.(false)
+  window.prksCloseDetailsOverlay?.()
   if (covers) hideHighlightsFor(shownField())
 }
 
@@ -80,7 +80,7 @@ function insert(markup: string): string {
   const at = owner ? (window.prksInsertNoteParagraphs?.(owner, markup) ?? '') : ''
   if (!at || !owner) return t('highlights.panel.notReady')
   if (at === 'end') owner.query?.('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-notes-at-end'))
-  window.prksToggleRightPanelOverlay?.(false)
+  window.prksCloseDetailsOverlay?.()
   return ''
 }
 

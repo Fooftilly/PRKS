@@ -1,7 +1,7 @@
 /**
  * Work lifecycle: CREATE_WORK (a video or no file) and DELETE_WORK.
  *
- * Construction is a YouTube video or a file without a PDF. PDF binary stays on POST /api/works.
+ * Construction is a video or a file without a PDF. PDF binary stays on POST /api/works.
  * Pending creations overlay Work detail; ACK fences the same coherence domains
  * the online create path published.
  *
@@ -10,7 +10,8 @@
  *   2. a persisted per-Work metadata marker written atomically with the
  *      CREATE_WORK / DELETE_WORK row as `{ kind, op_id }` (survives reload;
  *      one-key read — never a full listOperations scan on every cached open;
- *      retirement/conflict clears only when that op owns the current marker)
+ *      a conflict, the acknowledgement of a CREATE and the retirement of a
+ *      DELETE clear it, only when that op owns the current marker)
  *
  * Empty-ops Promise.race against the durable queue is forbidden: DELETE_WORK
  * intentionally retains the disposable cache until ACK.
@@ -126,7 +127,8 @@
             root.prksSync.subscribe(function (event) {
                 /* Only the acknowledgement confirms the deletion; the tab
                  * that sends it hears it, whichever tab asked. */
-                if (event && event.acknowledged && event.operation === 'DELETE_WORK' &&
+                if (event && event.acknowledged &&
+                    (event.operation === 'DELETE_WORK' || event.operation === 'DELETE_NOTE') &&
                     event.op && event.op.entity_id) {
                     markDeletedWork(event.op.entity_id);
                     void cleanupDeletedWorkRecovery(event.op.entity_id);
@@ -156,13 +158,8 @@
         if (!op || op.operation !== 'CREATE_WORK' || !op.payload) return null;
         const p = op.payload;
         const url = p.source && p.source.url ? String(p.source.url) : '';
-        let provider = 'youtube';
-        let providerId = '';
-        if (typeof root.prksYoutubeVideoId === 'function') {
-            providerId = root.prksYoutubeVideoId(url) || '';
-        } else if (typeof root.prksExtractYoutubeVideoId === 'function') {
-            providerId = root.prksExtractYoutubeVideoId(url) || '';
-        }
+        const video = url && typeof root.prksCanonicalWorkSource === 'function'
+            ? root.prksCanonicalWorkSource(url) : null;
         const folderId = (p.folder_id || '').trim() || null;
         const playlistId = (p.playlist_id || '').trim() || null;
         return {
@@ -182,9 +179,9 @@
             thumb_url: p.thumb_url || '',
             thumb_page: null,
             source_kind: p.source ? 'video' : '',
-            source_url: url,
-            provider: p.source ? provider : '',
-            provider_id: providerId,
+            source_url: url || p.source_url || '',
+            provider: video ? video.provider : '',
+            provider_id: video ? video.provider_id : '',
             folder_id: folderId,
             folder_title: null,
             playlist_id: playlistId,
@@ -206,6 +203,9 @@
             pages: p.pages || '',
             isbn: p.isbn || '',
             doi: p.doi || '',
+            copy_kind: p.copy_kind || '',
+            copy_place: p.copy_place || '',
+            borrowed_until: p.borrowed_until || '',
             linked_authors: [],
             primary_author: null,
             primary_editor: null,
@@ -213,6 +213,10 @@
     }
 
     const RECOVERY_KINDS = ['work-research-note', 'work-private-note'];
+    /* The text of a free Note is a draft of the first kind, so its deletion is
+     * marked and cleaned up like that of a Work. */
+    const isFreeNote = id => typeof root.prksIsNoteId === 'function' && root.prksIsNoteId(id);
+    const entityTypeOf = id => isFreeNote(id) ? 'note' : 'work';
     /* A Work this device saw confirmed deleted (its own DELETE_WORK
      * acknowledged, or its own creation folded away) whose drafts are not
      * all gone yet, as one key per Work holding { marked, tried }. Only this
@@ -340,7 +344,7 @@
             return api.readEmergencyKeys(root.localStorage, names).some(function (stored) {
                 if (!stored.payload) return api.mayHoldUnreadable(stored);
                 return stored.payload.entries.some(function (entry) {
-                    return entry.entityType === 'work' && entry.entityId === workId;
+                    return entry.entityType === entityTypeOf(workId) && entry.entityId === workId;
                 });
             });
         } catch (_e) {
@@ -378,7 +382,7 @@
      */
     async function cleanupDeletedWorkRecovery(workId, options) {
         if (!workId) return null;
-        const entity = { entityType: 'work', entityId: workId };
+        const entity = { entityType: entityTypeOf(workId), entityId: workId };
         try {
             /* Before anything else: a released writer may still commit its last
              * generation, which the check below must then see. */
@@ -427,19 +431,21 @@
     }
 
     /**
-     * 'gone' only on the server's own "Work not found"; 'present' when it
-     * answers for the Work; 'unknown' on anything else (offline, another 404).
+     * 'gone' only on the server's own "not found" for this kind; 'present'
+     * when it answers for the record; 'unknown' on anything else (offline, another 404).
      */
     async function workOnServer(workId) {
         if (typeof root.prksRequest !== 'function') return 'unknown';
+        const free = isFreeNote(workId);
+        const id = encodeURIComponent(workId);
         try {
             const response = await root.prksRequest(
-                '/api/works/' + encodeURIComponent(workId) + '/notes-state', {},
+                free ? '/api/notes/' + id : '/api/works/' + id + '/notes-state', {},
                 { priority: 'background' });
             if (response && response.status >= 200 && response.status < 300) return 'present';
             if (!response || response.status !== 404) return 'unknown';
             const body = await response.json();
-            return !!body && body.error === 'Work not found' ? 'gone' : 'unknown';
+            return !!body && body.error === (free ? 'Note not found' : 'Work not found') ? 'gone' : 'unknown';
         } catch (_e) {
             return 'unknown';
         }
@@ -536,6 +542,16 @@
         return batch;
     }
 
+    /**
+     * A creation that never left this device folded away: nothing can refuse
+     * this deletion, and no pane can ever save that record, including the one
+     * that is deleting it and still shows it.
+     */
+    function forgetFoldedAway(id) {
+        markDeletedWork(id);
+        void cleanupDeletedWorkRecovery(id, { evenShown: true });
+    }
+
     async function deleteWorkDurably(workId) {
         const sync = root.prksSync;
         if (!sync || !sync.store || typeof sync.store.deleteWork !== 'function') {
@@ -545,11 +561,7 @@
         if (op && op.entity_id) noteLiveDelete(op.entity_id);
         else {
             clearLiveLifecycle(workId);
-            /* A creation that never left this device folded away: nothing
-             * can refuse this deletion, and no pane can ever save that Work,
-             * including the one that is deleting it and still shows it. */
-            markDeletedWork(workId);
-            void cleanupDeletedWorkRecovery(workId, { evenShown: true });
+            forgetFoldedAway(workId);
         }
         if (typeof sync.changed === 'function') sync.changed();
         return op;
@@ -625,6 +637,7 @@
         prksResolveWorkLifecycle: resolveWorkLifecycle,
         prksApplyLiveWorkLifecycleFromOperations: applyLiveFromOperations,
         prksArmLiveWorkLifecycleHydration: armLiveHydration,
+        prksForgetFoldedAwayNotes: forgetFoldedAway,
         prksWorkHasNoteDrafts: workHasNoteDrafts,
         prksCleanupDeletedWorkRecovery: cleanupDeletedWorkRecovery,
         prksRetryDeletedWorkRecovery: retryDeletedWorkRecovery,

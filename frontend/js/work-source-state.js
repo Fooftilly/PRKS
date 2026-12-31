@@ -8,7 +8,7 @@
  * two ordinary edits reach "the stored URL names video B while the viewer
  * plays video A", and would ask the user to resolve one decision three times.
  *
- * So this module owns the canonical identity parser (mirroring
+ * So this module owns the canonical source (mirroring
  * backend/domain/works/source_rules.py), the pending source map rebuilt from the
  * durable queue, the effective source overlay -- which produces ALL FOUR
  * columns together -- and the family's sync handler.
@@ -16,62 +16,13 @@
 (function (root) {
     'use strict';
 
-    /* Explicit recognized hosts, never substring-matched: that would accept
-     * "notyoutube.com" and "youtube.com.example.org". Shared contract with
-     * `backend/domain/works/source_rules.YOUTUBE_HOSTS` and video-embed.ts. */
-    const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be']);
-
-    /* The canonical provider-id contract. Mirrors
-     * `backend/domain/works/source_rules.MAX_PROVIDER_ID_CHARS` and its alphabet.
-     *
-     * `provider_id` is an IDENTIFIER, and this is what makes it one. Two
-     * promises depend on it being bounded, and they are only simultaneously
-     * keepable if it is: a conflict reports the server's identity EXACTLY
-     * (a truncated video id names a different video, or none), and a terminal
-     * result always fits the durable 2 KiB bound so it can always be stored
-     * and therefore always be resolved. Unbounded, those contradict.
-     *
-     * The alphabet also settles percent-encoding: `searchParams` decodes and
-     * `pathname` does not, so a spelling the two sides might read differently
-     * contains `%`, which is not a legal identifier character on either. */
-    const MAX_PROVIDER_ID_CHARS = 512;
-    const PROVIDER_ID_RE = new RegExp('^[A-Za-z0-9_-]{1,' + MAX_PROVIDER_ID_CHARS + '}$');
-
-    /** True for a value this system is willing to call a video identity. */
-    function isProviderId(value) {
-        return typeof value === 'string' && PROVIDER_ID_RE.test(value);
-    }
-
-    /**
-     * The video id in any URL spelling PRKS accepts, or ''.
-     *
-     * Mirrors the server parser exactly. Two parsers that disagree would show
-     * up as a Work whose stored URL and stored id name different videos --
-     * which is the whole reason this is an aggregate. A URL whose id is not a
-     * well-formed identifier has no video id here: it is refused rather than
-     * carried, so nothing can hold an identity the protocol cannot report back
-     * intact.
-     */
-    function youtubeVideoId(url) {
-        let parsed;
-        try {
-            parsed = new URL(String(url || '').trim());
-        } catch (_e) {
-            return '';
-        }
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
-        const host = String(parsed.hostname || '').toLowerCase();
-        if (!YOUTUBE_HOSTS.has(host)) return '';
-        const bounded = id => (isProviderId(id) ? id : '');
-        if (host === 'youtu.be') {
-            return bounded(parsed.pathname.replace(/^\//, '').split('/')[0].trim());
-        }
-        const v = String(parsed.searchParams.get('v') || '').trim();
-        if (v) return bounded(v);
-        const parts = parsed.pathname.replace(/^\//, '').split('/');
-        if (parts[0] === 'embed' && parts[1]) return bounded(parts[1].trim());
-        return '';
-    }
+    // The one parser of video addresses is frontend-app/src/domain/video-sites.ts,
+    // built as frontend/js/video-sites.js and loaded before this file.
+    const videoSites = root.prksVideoSites ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./video-sites.js')
+            : null);
+    if (!videoSites) throw new Error('work-source-state.js requires video-sites.js');
 
     /* Mirrors `backend/domain/works/source_rules.MAX_SOURCE_URL_UTF8_BYTES`. A URL is one
      * line of text; the bound exists so the value has a contract rather than
@@ -103,12 +54,12 @@
          * long. A parser parity claim that holds for identity but not for size
          * is not parity. */
         if (utf8Bytes(text) > MAX_SOURCE_URL_UTF8_BYTES) return null;
-        const videoId = youtubeVideoId(text);
-        if (!videoId) return null;
+        const video = videoSites.readVideo(text);
+        if (!video) return null;
         return {
             source_kind: 'video',
-            provider: 'youtube',
-            provider_id: videoId,
+            provider: video.provider,
+            provider_id: video.id,
             source_url: text,
         };
     }
@@ -247,8 +198,7 @@
                  * produce -- every later edit would read as a change and
                  * nothing would ever cancel. */
                 return Number.isSafeInteger(data.current_revision) &&
-                    data.current_provider === 'youtube' &&
-                    isProviderId(data.current_provider_id) &&
+                    videoSites.isVideoId(data.current_provider, data.current_provider_id) &&
                     typeof data.current_preview === 'string' &&
                     Number.isSafeInteger(data.current_bytes) &&
                     Number.isSafeInteger(data.requested_bytes) && !has('source_url');
@@ -297,11 +247,7 @@
     };
 
     Object.assign(root, {
-        PRKS_YOUTUBE_HOSTS: YOUTUBE_HOSTS,
-        PRKS_MAX_PROVIDER_ID_CHARS: MAX_PROVIDER_ID_CHARS,
         PRKS_MAX_SOURCE_URL_UTF8_BYTES: MAX_SOURCE_URL_UTF8_BYTES,
-        prksIsProviderId: isProviderId,
-        prksYoutubeVideoId: youtubeVideoId,
         prksCanonicalWorkSource: canonicalSource,
         prksWorkSourceIdentity: identityOf,
         prksWorkSourceConflictIdentity: conflictIdentity,

@@ -119,8 +119,9 @@ export function MenuBar({
             role={dialog ? 'dialog' : 'toolbar'}
             aria-label={dialog}
             data-no-interaction=""
-            // The arrow keys scroll a card, and Ctrl/Cmd+C copies its text.
+            // The arrow keys scroll a card, and a copy takes its text, not the selection of the page.
             onKeyDown={dialog ? (event) => event.stopPropagation() : undefined}
+            onCopy={dialog ? (event) => event.stopPropagation() : undefined}
             onPointerDown={stopPointer}
             onPointerUp={stopPointer}
             onMouseDown={stopPointer}

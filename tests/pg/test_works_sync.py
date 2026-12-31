@@ -23,7 +23,7 @@ from backend.sync import envelope
 from backend.domain.works import metadata_rules
 from backend.domain.works import note_rules
 from backend.domain.works import open_rules
-from backend.domain.works import source_rules
+from backend.domain.works.video_sites import MAX_PROVIDER_ID_CHARS
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.identity.request_context import RequestContext
@@ -275,7 +275,9 @@ class CreateWorkTests(SyncTestCase):
     def test_a_work_without_a_file_keeps_its_bibliographic_fields(self) -> None:
         work_id = "W-" + uuid.uuid4().hex.upper()
         given = {"publisher": " Harbour Press ", "location": "Split", "edition": "2", "journal": "Coast", "volume": "7",
-                 "issue": "3", "pages": "1-9", "isbn": "9780199279463", "doi": "10.1000/tide"}
+                 "issue": "3", "pages": "1-9", "isbn": "9780199279463", "doi": "10.1000/tide",
+                 "copy_kind": "paper", "copy_place": "Home, shelf 3", "borrowed_until": "2027-01-20",
+                 "source_url": " https://example.org/coast "}
         payload = create_payload(source=None, doc_type="book", thumb_url="", **given)
         self.assertEqual(self.send(self.envelope("CREATE_WORK", work_id, payload))[1]["changed"], True)
         work = require(work_commands.detail(self.db, self.ctx, work_id))
@@ -313,6 +315,9 @@ class CreateWorkTests(SyncTestCase):
             self.envelope("CREATE_WORK", work_id, create_payload(isbn="9780199279463")),
             self.envelope("CREATE_WORK", work_id, create_payload(source=None, thumb_page="1")),
             self.envelope("CREATE_WORK", work_id, create_payload(source=None, doi="1" * 501)),
+            self.envelope("CREATE_WORK", work_id, create_payload(source=None, source_url="u" * (64 * 1024 + 1))),
+            self.envelope("CREATE_WORK", work_id, create_payload(source=None, copy_kind="stone")),
+            self.envelope("CREATE_WORK", work_id, create_payload(source=None, borrowed_until="tomorrow")),
             self.envelope("CREATE_WORK", work_id, create_payload(), 0),
             self.envelope("CREATE_WORK", "W-not-distributed", create_payload()),
         ):
@@ -339,19 +344,22 @@ class CreateWorkTests(SyncTestCase):
 
     def test_another_librarys_id_is_not_free_for_a_work_without_a_file(self) -> None:
         work_id = "W-" + uuid.uuid4().hex.upper()
-        mine = create_payload(source=None, title="Tides", publisher="Harbour Press", doi="10.1000/tide")
+        mine = create_payload(source=None, title="Tides", publisher="Harbour Press", doi="10.1000/tide",
+                              source_url="https://example.org/tides")
         self.send(self.envelope("CREATE_WORK", work_id, mine))
         other = self.other_actor()
         with facade_context.acting_as(other.context):
             self.assertIsNone(work_commands.detail(self.db, self.ctx, work_id))
-        theirs = create_payload(source=None, title="Winds", publisher="Hill Press", doi="10.1000/wind")
+        theirs = create_payload(source=None, title="Winds", publisher="Hill Press", doi="10.1000/wind",
+                                source_url="https://example.org/winds")
         with self.assertRaises(AccessRefused) as caught:
             self.send(dict(self.envelope("CREATE_WORK", work_id, theirs),
                            device_id=str(other.context.device_id)), other.context)
         self.assertIs(caught.exception.refusal, Refusal.FORBIDDEN)
         self.assertEqual((len(self.ledger()), self.count("works"), self.count("manifestations")), (1, 1, 1))
         work = require(work_commands.detail(self.db, self.ctx, work_id))
-        self.assertEqual((work["title"], work["publisher"], work["doi"]), ("Tides", "Harbour Press", "10.1000/tide"))
+        self.assertEqual((work["title"], work["publisher"], work["doi"], work["source_url"]),
+                         ("Tides", "Harbour Press", "10.1000/tide", "https://example.org/tides"))
 
 
 def every_edit(case: SyncTestCase, work_id: str, base: int) -> list[dict[str, Any]]:
@@ -416,6 +424,7 @@ class DeleteAgainstPendingTests(SyncTestCase):
 _STALE_VALUES = {
     "status": "Paused", "doc_type": "book", "thumb_page": "7", "year": "1999",
     "published_date": "1999-01", "source_url": "https://example.org/stale",
+    "copy_kind": "paper", "borrowed_until": "2027-01-20",
 }
 
 
@@ -892,7 +901,7 @@ class SourceSyncTests(SyncTestCase):
         extra["payload"]["extra"] = 1
         self.assertEqual(self.send(extra), (400, {"code": "INVALID_ENVELOPE"}))
         self.assertEqual(self.send(self.source_op(_WATCH % "BBB", None)), (400, {"code": "INVALID_BASE_REVISION"}))
-        for bad in ("B" * (source_rules.MAX_PROVIDER_ID_CHARS + 1), "ab%22cd", "a%20b", "a.b"):
+        for bad in ("B" * (MAX_PROVIDER_ID_CHARS + 1), "ab%22cd", "a%20b", "a.b"):
             with self.subTest(bad=bad[:20]):
                 self.assertEqual(self.send(self.source_op(_WATCH % bad))[1]["code"], "INVALID_ENVELOPE")
         self.assertEqual((self.ledger(), self.columns()["provider_id"], self.revision()), ([], "AAA", 0))
@@ -920,7 +929,7 @@ class SourceSyncTests(SyncTestCase):
         fields = require(work_commands.metadata_state(self.db, self.ctx, self.work))["fields"]
         self.assertEqual({entry["revision"] for entry in fields.values()}, {0})
         self.assertEqual(set(require(work_commands.detail(self.db, self.ctx, self.work))["field_revisions"].values()), {0})
-        self.assertEqual(self.send(self.source_op(_WATCH % ("B" * source_rules.MAX_PROVIDER_ID_CHARS), 1))[0],
+        self.assertEqual(self.send(self.source_op(_WATCH % ("B" * MAX_PROVIDER_ID_CHARS), 1))[0],
                          200)
 
     def test_a_conflict_reports_the_identity_exactly_within_the_durable_bound(self) -> None:
@@ -961,7 +970,7 @@ class SourceSyncTests(SyncTestCase):
                         "provider_id": "AAA"},
                        {"source_kind": "video", "source_url": _WATCH % "BBB", "provider": "vimeo"},
                        {"source_kind": "video", "source_url": _WATCH % "CCC",
-                        "provider_id": "B" * (source_rules.MAX_PROVIDER_ID_CHARS + 1)},
+                        "provider_id": "B" * (MAX_PROVIDER_ID_CHARS + 1)},
                        {"source_kind": "video", "source_url": _WATCH % "a.b"},
                        {"source_kind": "video", "source_url": _WATCH % "CCC", "provider_id": "a b"},
                        {"source_kind": "video"},

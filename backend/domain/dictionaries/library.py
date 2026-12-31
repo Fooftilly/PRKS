@@ -84,7 +84,7 @@ _LEMMAS: LiteralString = "SELECT " + _COLUMNS + """
   FROM prks.dictionary_entries e """ + _READABLE + """
  WHERE e.language = %(language)s AND e.word = ANY (%(words)s) AND cardinality(e.senses) > 0
    AND e.head IN (SELECT prks.search_norm(w) FROM unnest(%(words)s::text[]) w)
- ORDER BY e.position
+ ORDER BY (e.kind = %(kind)s) DESC, e.position
  LIMIT 12
 """
 _TRANSLATED: LiteralString = """
@@ -210,7 +210,10 @@ def _look_up(scope: LibraryScope, word: str, work_id: str, app: Optional[str]) -
         if row["senses"]:
             found.setdefault((row["language"], row["position"]), row)
             continue
-        for lemma in scope.execute(_LEMMAS, {"language": row["language"], "words": row["lemmas"]}).fetchall():
+        lemmas = scope.execute(_LEMMAS, {
+            "language": row["language"], "words": row["lemmas"], "kind": row["kind"]}).fetchall()
+        # "went" is a form of the verb "go", not of the noun.
+        for lemma in [one for one in lemmas if one["kind"] == row["kind"]] or lemmas:
             found.setdefault((lemma["language"], lemma["position"]), lemma)
     entries = [_entry(scope, row, app) for row in list(found.values())[:MAX_ENTRIES]]
     return {

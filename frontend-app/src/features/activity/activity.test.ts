@@ -5,7 +5,7 @@ import { registerActivity } from './activity'
 const NOW = Date.parse('2026-05-01T10:00:00.000Z')
 const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString()
 const work = (id: string, minutes = 0, page: number | null = null) => ({ type: 'work', id, title: `Title ${id}`, page, at: at(minutes) })
-const search = (q: string) => ({ mode: 'all' as const, q, tag: '', author: '', publisher: '' })
+const search = (q: string) => ({ mode: 'all' as const, q, tag: '', author: '', publisher: '', copy_kind: '' as const, copy_place: '' })
 const found = (q: string, results = 1, minutes = 0) => ({ search: search(q), results, at: at(minutes) })
 
 interface Answer { user_id: string, records: unknown[], searches: unknown[], keep_searches: boolean, changed_at: string }
