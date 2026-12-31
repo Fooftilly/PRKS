@@ -185,6 +185,36 @@ async function coalesceSetCancelAndSentSuccessor() {
     assert.equal(effective.find(a => a.id === 'ann-y').contents, 'again');
 }
 
+/* Another client can make a different PDF the main file of the Work before a highlight is sent. */
+async function anEditStaysWithTheFileOnWhichItWasMade() {
+    const [OLD, NEW] = ['AS-' + 'A'.repeat(32), 'AS-' + 'B'.repeat(32)];
+    const shows = (asset) => Object.assign(liveRuntime('ann-f', highlight('ann-f', 'old'), 0), { filePath: '/api/assets/' + asset + '/content?v=1' });
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:file', indexedDB: createFakeIndexedDBFactory(), uuid: uuid, now: () => Date.now() });
+    await store.getOrCreateDeviceId();
+    const observed = { present: true, revision: 0, annotation: highlight('ann-f', 'old'), annotation_id: 'ann-f', asset_id: globalThis.prksPdfAssetOf(shows(OLD)) };
+    const edited = highlight('ann-f', 'mine');
+    const op = await store.savePdfAnnotation('W-1', { annotation_id: 'ann-f', annotation: edited }, observed);
+    assert.equal(op.payload.asset_id, OLD);
+    globalThis.prksSetPendingPdfAnnotations([op]);
+    assert.deepEqual(globalThis.prksEffectiveWorkAnnotations([], 'W-1', NEW), []);
+    assert.equal(globalThis.prksEffectiveWorkAnnotations([], 'W-1', OLD).length, 1);
+    globalThis.prksSetPendingPdfAnnotations([]);
+
+    const cached = [];
+    globalThis.prksOfflineReconcilePdfAnnotation = async (data) => { cached.push(data); return true; };
+    const answer = Object.assign(ack('ann-f', edited, 1, 2), { main_file: false });
+    try {
+        for (const [asset, revision] of [[NEW, 0], [OLD, 1]]) {
+            const runtime = shows(asset);
+            await withLiveRuntime(runtime, () => globalThis.prksPdfAnnotationSyncHandler.reconcile(answer, op));
+            assert.equal(runtimeBase(runtime, 'ann-f').revision, revision);
+        }
+    } finally {
+        delete globalThis.prksOfflineReconcilePdfAnnotation;
+    }
+    assert.deepEqual(cached, []);
+}
+
 function liveRuntime(id, body, revision) {
     return {
         workId: 'W-1',
@@ -644,6 +674,7 @@ async function main() {
     await coalesceSetCancelAndSentSuccessor();
     await ownAckDuringTheWriteMovesTheBase();
     await catchUpDuringTheWriteKeepsTheBase();
+    await anEditStaysWithTheFileOnWhichItWasMade();
     await successorAfterTheRebaseUsesTheAckRevision();
     await observedBaseForms();
     handlerShapes();
