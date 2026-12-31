@@ -25705,6 +25705,229 @@
         ]
       }
     },
+    "/api/works/{work_id}/tours/{tour_id}": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "tour_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "deletePictureTour",
+        "summary": "Delete a tour; deleting it again changes nothing",
+        "tags": [
+          "works"
+        ],
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The revision that the client shows."
+          },
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tours as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureTours"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The revision is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such source of pictures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The tour was changed since that revision. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TourConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "putPictureTour",
+        "summary": "Make a tour through a source of pictures, or change one",
+        "tags": [
+          "works"
+        ],
+        "description": "The client makes the id of a tour: `PT-` and 32 hexadecimal digits.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TourDraft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The tours as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureTours"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id or a field is not valid, or a step shows a page of another source. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The Library has no such source of pictures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another write came first (`TOUR_CHANGED`), or the source has too many tours (`TOO_MANY_TOURS`). Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TourConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/works/{work_id}/transcriptions": {
       "parameters": [
         {
@@ -38122,6 +38345,60 @@
         ],
         "type": "object"
       },
+      "PictureTour": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TourStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "steps",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "PictureTours": {
+        "additionalProperties": false,
+        "properties": {
+          "tours": {
+            "description": "The oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/PictureTour"
+            },
+            "title": "Tours",
+            "type": "array"
+          },
+          "changes": {
+            "description": "How many times the tours of this source changed.",
+            "title": "Changes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tours",
+          "changes"
+        ],
+        "type": "object"
+      },
       "PicturesFrom": {
         "additionalProperties": false,
         "description": "The library whose list of pages a source of pictures came from.",
@@ -46124,6 +46401,132 @@
         ],
         "type": "object"
       },
+      "TourConflict": {
+        "additionalProperties": false,
+        "description": "The tour is not at that revision, or the source has no room for it. ``tours`` is what the source has now.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "TOUR_CHANGED",
+              "TOO_MANY_TOURS"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "tours": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PictureTour"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Left out for `TOO_MANY_TOURS`.",
+            "title": "Tours"
+          },
+          "changes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "As in ``PictureTours``.",
+            "title": "Changes"
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ],
+        "type": "object"
+      },
+      "TourDraft": {
+        "description": "PUT /api/works/{id}/tours/{tour_id}.",
+        "properties": {
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TourStep"
+            },
+            "maxItems": 200,
+            "title": "Steps",
+            "type": "array"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision of the tour that this one replaces, or null for a new tour.",
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "title",
+          "steps",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "TourStep": {
+        "description": "One view of a tour.",
+        "properties": {
+          "asset_id": {
+            "description": "The page. It can be deleted: the step then has only its text.",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "box": {
+            "description": "Left, top, right and bottom of the view, as parts of the upright picture.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id",
+          "box",
+          "title",
+          "note"
+        ],
+        "type": "object"
+      },
       "Transcript": {
         "additionalProperties": false,
         "properties": {
@@ -47625,6 +48028,17 @@
             ],
             "description": "The library that the pictures came from, or null."
           },
+          "picture_tours": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PictureTours"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tours through a source of pictures, or null."
+          },
           "folder_id": {
             "anyOf": [
               {
@@ -47777,6 +48191,7 @@
           "book",
           "pictures",
           "pictures_from",
+          "picture_tours",
           "folder_id",
           "folder_title",
           "playlist_id",

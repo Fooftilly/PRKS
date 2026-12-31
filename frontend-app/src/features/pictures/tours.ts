@@ -1,0 +1,181 @@
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { requestFailureText } from '../../api/failure-text'
+import { deleteTour, newTourId, saveTour, ToursChanged, type PictureTour, type PictureTours, type TourStep } from '../../api/pictures'
+import { t, type LiveText } from '../../i18n'
+import { useDetailEditLeave } from '../detail-edit-leave'
+import { moved } from './pages'
+
+/** One list for each file, so that two panes with the same file show the same tours. */
+const held = new Map<string, PictureTours>()
+
+/** Takes what the server answered, unless a newer answer is shown. */
+export function takeTours(workId: string, next: PictureTours): PictureTours {
+  const now = held.get(workId)
+  if (!now) {
+    const tours = reactive({ ...next })
+    held.set(workId, tours)
+    return tours
+  }
+  if (next.changes >= now.changes) Object.assign(now, next)
+  return now
+}
+
+/** What a step shows: a page and a part of it. */
+export type TourView = Pick<TourStep, 'asset_id' | 'box'>
+
+const same = (one: TourStep, other: TourStep) =>
+  one.asset_id === other.asset_id && one.title === other.title && one.note === other.note && one.box.join() === other.box.join()
+
+/** The tours of a file, and one form for the title of a tour or for a step. */
+export function useTours(workId: string, tours: PictureTours) {
+  const busy = ref(false)
+  const problem = shallowRef<LiveText | null>(null)
+  /** The tour whose steps the list shows. */
+  const opened = ref('')
+  const edit = reactive({
+    kind: '' as '' | 'tour' | 'step', tour: '', title: '', note: '', wasTitle: '', wasNote: '',
+    view: null as TourView | null, wasView: null as TourView | null,
+    /** The step as it was when the form opened, or null for a new one; and what was sent: the server may have it. */
+    step: null as TourStep | null, sent: [] as TourStep[], at: -1,
+  })
+  const find = (id: string) => tours.tours.find((one) => one.id === id)
+
+  const typed = () => edit.title.trim() !== edit.wasTitle || edit.note.trim() !== edit.wasNote || edit.view !== edit.wasView
+  const leave = useDetailEditLeave(null, () => !!edit.kind && typed(), () => t('pictures.tour.discard'))
+  watch(edit, leave.sync)
+  /** The tour of the form was deleted meanwhile. What the user typed stays to be copied. */
+  const lost = computed(() => edit.kind === 'step' && !find(edit.tour))
+
+  function take(next: PictureTours): void {
+    takeTours(workId, next)
+    window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
+  }
+  async function write(run: () => Promise<PictureTours>): Promise<boolean> {
+    if (busy.value) return false
+    busy.value = true
+    problem.value = null
+    try {
+      take(await run())
+      return true
+    } catch (error) {
+      if (error instanceof ToursChanged) {
+        take(error.now)
+        problem.value = () => t('pictures.tour.changed')
+      } else problem.value = requestFailureText(error, () => t('pictures.tour.notSaved'))
+      return false
+    } finally {
+      busy.value = false
+    }
+  }
+  const put = (tour: Omit<PictureTour, 'revision'> & { revision: number | null }, next: Partial<PictureTour>) => write(() => saveTour(workId, { ...tour, ...next }))
+
+  function openForm(next: Partial<typeof edit>): void {
+    problem.value = null
+    const { title = '', note = '', view = null } = next
+    Object.assign(edit, { note, wasTitle: title, wasNote: note, wasView: view, step: null, sent: [], at: -1, view, title }, next)
+  }
+  /** False: the user goes on with the form that is open. */
+  const leaves = async () => !edit.kind || !typed() || await window.prksConfirmUnsavedRouteLeave?.({ message: t('pictures.tour.discard') }) === true
+  async function changeTour(tour: PictureTour | null): Promise<boolean> {
+    if (!(await leaves())) return false
+    openForm({ kind: 'tour', tour: tour?.id ?? newTourId(), title: tour?.title ?? '' })
+    return true
+  }
+  async function changeStep(tour: PictureTour, at: number): Promise<boolean> {
+    const step = tour.steps[at]!
+    if (!(await leaves())) return false
+    const { title, note } = step
+    openForm({ kind: 'step', tour: tour.id, title, note, view: step, step: { ...step }, at })
+    return true
+  }
+  async function addStep(tour: PictureTour, view: TourView): Promise<boolean> {
+    if (!(await leaves())) return false
+    openForm({ kind: 'step', tour: tour.id, view })
+    // The view alone is worth asking before it is lost.
+    edit.wasView = null
+    return true
+  }
+  function close(): void {
+    edit.kind = ''
+    problem.value = null
+  }
+  async function cancel(): Promise<boolean> {
+    if (!(await leaves())) return false
+    close()
+    return true
+  }
+
+  async function saveTitle(): Promise<boolean> {
+    const title = edit.title.trim()
+    const now = find(edit.tour)
+    if (!title) {
+      problem.value = () => t('pictures.tour.noTitle')
+      return false
+    }
+    if (!(await put(now ?? { id: edit.tour, title, steps: [], revision: null }, { title }))) return false
+    opened.value = edit.tour
+    return true
+  }
+  /** Where the step of the form stands now: another pane or member can have moved it. */
+  function placeOfStep(steps: readonly TourStep[]): number {
+    const known = [...edit.sent, ...(edit.step ? [edit.step] : [])]
+    const there = steps[edit.at]
+    if (there && known.some((one) => same(one, there))) return edit.at
+    return known.map((one) => steps.findIndex((step) => same(one, step))).find((at) => at >= 0) ?? -1
+  }
+  /** The step whose place the form takes in the list, or -1 for a new one. */
+  const formAt = computed(() => (edit.kind === 'step' ? placeOfStep(find(edit.tour)?.steps ?? []) : -1))
+  async function saveStep(): Promise<boolean> {
+    const tour = find(edit.tour)
+    if (!tour || !edit.view) return false
+    const at = formAt.value
+    if (at < 0 && edit.step) {
+      edit.step = null
+      problem.value = () => t('pictures.tour.stepGone')
+      return false
+    }
+    const step = { asset_id: edit.view.asset_id, box: edit.view.box, title: edit.title.trim().replace(/\s+/g, ' '), note: edit.note.trim() }
+    edit.sent.unshift(step)
+    return put(tour, { steps: at < 0 ? [...tour.steps, step] : tour.steps.map((one, place) => (place === at ? step : one)) })
+  }
+  async function submit(): Promise<boolean> {
+    if (!(await (edit.kind === 'tour' ? saveTitle() : saveStep()))) return false
+    close()
+    return true
+  }
+
+  const move = (tour: PictureTour, from: number, to: number) => put(tour, { steps: moved(tour.steps, from, to) })
+  async function removeStep(tour: PictureTour, at: number): Promise<boolean> {
+    const step = tour.steps[at]!
+    const confirmed = await window.prksConfirmDestructive?.({
+      title: t('pictures.tour.deleteStepTitle', { number: at + 1 }), message: t('pictures.tour.deleteStepMessage'), confirmLabel: t('pictures.tour.deleteStep'),
+    })
+    if (!confirmed) return false
+    const now = find(tour.id)
+    const there = now ? (now.steps[at] && same(now.steps[at], step) ? at : now.steps.findIndex((one) => same(one, step))) : -1
+    return there < 0 || put(now!, { steps: now!.steps.filter((_, place) => place !== there) })
+  }
+  async function remove(tour: PictureTour): Promise<boolean> {
+    const confirmed = await window.prksConfirmDestructive?.({
+      title: t('pictures.tour.deleteTitle', { title: tour.title }), message: t('pictures.tour.deleteMessage'), confirmLabel: t('pictures.tour.delete'),
+    })
+    if (!confirmed || !(await write(() => deleteTour(workId, tour)))) return false
+    if (edit.tour === tour.id) close()
+    return true
+  }
+
+  // A tour that runs
+
+  const running = shallowRef<{ readonly tour: string; readonly at: number } | null>(null)
+  /** The step on the screen. Somebody can change the tour while it runs. */
+  const now = computed(() => {
+    const tour = running.value && find(running.value.tour)
+    if (!tour?.steps.length) return null
+    const at = Math.min(running.value!.at, tour.steps.length - 1)
+    return { tour, at, step: tour.steps[at]! }
+  })
+
+  return { tours, busy, problem, opened, edit, lost, formAt, find, changeTour, changeStep, addStep, submit, cancel, close, move, removeStep, remove, running, now }
+}
+
+export type Tours = ReturnType<typeof useTours>

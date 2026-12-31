@@ -14,6 +14,7 @@ export interface PlaceInFile {
 type Kind = SourcePlace['kind']
 export type PagePlace = Extract<SourcePlace, { kind: 'page' }>
 export type TextPlace = Extract<SourcePlace, { kind: 'text' }>
+export type TourPlace = Extract<SourcePlace, { kind: 'tour' }>
 export type TimePlace = Extract<SourcePlace, { kind: 'time' }>
 type PlaceOwner = NoteOwner & { tabId?: unknown }
 
@@ -25,9 +26,9 @@ export interface ShownVideo {
 
 /** The same for the pages of a source of pictures. */
 export interface ShownPages {
-  /** The open page, with the region that is selected on it and its number, or its name when it is a place on a map. */
-  place(): { readonly place: PagePlace; readonly region: number | string }
-  show(place: PagePlace): void
+  /** The open page, with the region that is selected on it and its number, or its name when it is a place on a map; or a tour and its title. */
+  place(): { readonly place: PagePlace | TourPlace; readonly region: number | string }
+  show(place: PagePlace | TourPlace): void
 }
 
 /** The same for the text of an e-book. */
@@ -40,7 +41,7 @@ export interface ShownText {
 const texts = new WeakMap<Element, ShownText>()
 const videos = new WeakMap<Element, ShownVideo>()
 const pictures = new WeakMap<Element, ShownPages>()
-const waiting: Record<Kind, ExpectedPlaces<PlaceInFile>> = { page: new ExpectedPlaces(), time: new ExpectedPlaces(), file: new ExpectedPlaces(), text: new ExpectedPlaces() }
+const waiting: Record<Kind, ExpectedPlaces<PlaceInFile>> = { page: new ExpectedPlaces(), time: new ExpectedPlaces(), file: new ExpectedPlaces(), text: new ExpectedPlaces(), tour: new ExpectedPlaces() }
 
 export function shownVideo(pane: Element, video: ShownVideo): void {
   videos.set(pane, video)
@@ -63,7 +64,7 @@ export function placeOfLink(link: HTMLElement): PlaceInFile | null {
 /** The workspace follows a link, in this tab. `waits`: a tab in the background. */
 export function expectPlaceInFile(link: HTMLElement, tabId?: string | null, waits = false): void {
   const target = placeOfLink(link)
-  for (const kind of ['page', 'time', 'file', 'text'] as const) {
+  for (const kind of ['page', 'time', 'file', 'text', 'tour'] as const) {
     waiting[kind].followed(target?.place.kind === kind ? target : null, tabId, waits)
   }
 }
@@ -86,7 +87,7 @@ export function showFurtherFile(tabId: string, workId: string, place: Extract<So
 }
 
 function notInThisFile(place: SourcePlace): void {
-  sayPlaceGone(place, place.kind === 'page' ? t('places.noPdf') : place.kind === 'text' ? t('places.noBook') : t('places.noVideo'))
+  sayPlaceGone(place, place.kind === 'page' ? t('places.noPdf') : place.kind === 'text' ? t('places.noBook') : place.kind === 'tour' ? t('places.noPictures') : t('places.noVideo'))
 }
 
 export function sayTimeTooLate(place: SourcePlace, length: number): void {
@@ -107,7 +108,9 @@ export function takePlaceOnOpen(workId: string, tabId: string, file: 'pdf' | 'vi
   const page = file === 'pdf' ? undefined : waiting.page.take(workId, tabId)?.place
   const text = waiting.text.take(workId, tabId)?.place
   if (text && file === 'book') return text
-  const lost = text ?? (file === 'pictures' ? undefined : page) ?? (file === 'video' ? undefined : time)
+  const tour = waiting.tour.take(workId, tabId)?.place
+  if (tour && file === 'pictures') return tour
+  const lost = text ?? tour ?? (file === 'pictures' ? undefined : page) ?? (file === 'video' ? undefined : time)
   if (lost) {
     // Not the page that the reader left.
     if (file === 'pdf') waiting.page.followed({ workId, place: { kind: 'page', page: 1 } }, tabId)
@@ -154,7 +157,7 @@ function show(owner: PlaceOwner, workId: string, place: SourcePlace): void {
   const text = texts.get(pane(owner)!)
   if (place.kind === 'text' && text) return text.show(place)
   if (place.kind === 'time' && video) return video.show(place)
-  if (place.kind === 'page' && pages) return pages.show(place)
+  if ((place.kind === 'page' || place.kind === 'tour') && pages) return pages.show(place)
   if (place.kind === 'page' && showPage(owner, workId, place.page)) return
   if (text) return notInThisFile(place)
   if (video) video.show({ kind: 'time', from: 0 })
@@ -202,7 +205,7 @@ export function openPlaces(tabId: string): OpenPlace[] {
     const shown = pictures.get(pane(owner)!)
     if (shown) {
       const { place, region } = shown.place()
-      return [{ workId, title, place, label: placeLabel(place, '', region), icon: !place.region ? 'file' : typeof region === 'string' ? 'map-pin' : 'square-dashed' }]
+      return [{ workId, title, place, label: placeLabel(place, '', region), icon: place.kind === 'tour' ? 'route' : !place.region ? 'file' : typeof region === 'string' ? 'map-pin' : 'square-dashed' }]
     }
     const page = window.prksPdfPageNow?.(owner)
     if (page === undefined || page === null) return []

@@ -284,6 +284,72 @@ class PictureTests(unittest.TestCase):
         link.click()
         page.get_by_text("Somebody deleted the mark").wait_for()
 
+    def add_step(self, title: str, note: str = "") -> None:
+        page = self.page
+        page.locator("[data-tour-add]").click()
+        page.keyboard.type(title)
+        page.keyboard.press("Tab")
+        page.keyboard.type(note)
+        page.locator("[data-tour-form]").get_by_role("button", name="Save").click()
+        page.locator("[data-step]", has_text=title).wait_for()
+
+    def test_a_tour_is_made_shown_with_the_keyboard_and_opened_from_a_note(self) -> None:
+        from playwright.sync_api import expect
+
+        page = self.page
+        self.choose(_files(a="red", b="green"))
+        self.create()
+        self.shows("red")
+        page.locator("[data-panel]").click()
+        page.locator("[data-tour-new]").click()
+        page.keyboard.type("Two lists")
+        page.keyboard.press("Enter")
+        page.locator("[data-tour-add]").wait_for()
+        self.add_step("The whole page")
+        page.locator("[data-zoom-in]").click()
+        page.locator("[data-zoom-in]").click()
+        zoom = page.locator("[data-zoom]")
+        page.wait_for_timeout(600)
+        close = zoom.inner_text()
+        self.add_step("The seal", "It is broken.")
+        page.get_by_role("button", name="Next page").click()
+        self.shows("green")
+        self.add_step("The second list")
+        [row] = library_for(self.server).query("SELECT id, steps FROM prks.picture_tours")
+        whole, part, _ = (step["box"] for step in row["steps"])
+        self.assertEqual(whole, [0, 0, 1, 1])
+        self.assertLess(part[3] - part[1], .9)
+
+        page.locator("[data-tour-start]").focus()
+        page.keyboard.press("Enter")
+        now = page.locator("[data-tour-now]")
+        expect(now).to_have_text("Step 1 of 3")
+        self.shows("red")
+        page.keyboard.press("ArrowRight")
+        expect(page.locator("[data-tour-card]")).to_contain_text("It is broken.")
+        # The card takes some of the height, so the same part is a little smaller.
+        page.wait_for_function("(before) => { const now = parseFloat(document.querySelector('[data-zoom]').innerText); return now > before * .5 && now <= before }", arg=float(close.rstrip("%")))
+        page.keyboard.press("ArrowRight")
+        self.shows("green")
+        page.keyboard.press("Escape")
+        expect(page.locator("[data-tour-start]")).to_be_focused()
+
+        page.locator("[data-tour-insert]").click()
+        page.locator(".editor-toolbar .preview").click()
+        link = page.locator(".work-notes-pane .prks-place--tour", has_text="Two lists")
+        self.assertEqual(link.get_attribute("data-prks-place"), f"tour={row['id']}")
+        link.click()
+        self.shows("red")
+        expect(now).to_have_text("Step 1 of 3")
+        page.get_by_role("button", name="Next page").click()
+        self.shows("green")
+        page.reload()
+        self.shows("green")
+        page.locator(".editor-toolbar .preview").click()
+        link.click()
+        self.shows("red")
+        expect(now).to_have_text("Step 1 of 3")
+
     def test_search_finds_the_transcription_and_opens_its_page(self) -> None:
         page = self.page
         self.choose(_files(a="red", b="green"))

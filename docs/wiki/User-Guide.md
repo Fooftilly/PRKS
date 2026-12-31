@@ -204,6 +204,8 @@ Zoom with the wheel, with two fingers, or with plus and minus. **0** shows the w
 
 **Open a manuscript, a map or an old book from a library.** Many libraries show their scans with IIIF: look for the IIIF sign beside the pages, or for "IIIF manifest". Copy that address and paste it in **New File**. PRKS fills in the title, the date, the library and the shelfmark, and opens all pages with the same zoom, regions, places and transcription as your own pictures. The pictures stay at the library, so looking at them needs a connection; your notes, regions and transcriptions are in PRKS and can always be read. The line above the picture names the library and its terms. When the terms allow it, **Save this page in PRKS** in the "…" menu stores one page, and it then also comes with the backup. **Search in the text of the library** beside the picture finds words when the library has read the pages; the library sees the words that you type. An entry that has no file yet can get the pages with **Pages from a library** on its page.
 
+**Lead somebody through the pages.** Open the panel beside the picture and choose **New tour**. Move and zoom the picture to what you want to show, then choose **Add this view as a step** and write a title and a note. **Start** shows the steps one after another; the arrow keys left and right go from step to step, and Escape ends the tour. **Insert in notes** puts a link into your notes that starts the tour. A Reader can start a tour, too. Search does not look in tours.
+
 PRKS shows the first picture of a TIFF with several. Pictures need a connection to the server.
 
 ## Recordings

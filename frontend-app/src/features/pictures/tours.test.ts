@@ -1,0 +1,228 @@
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PicturePage, PictureTour, PictureTours, TourStep } from '../../api/pictures'
+import { readOnly } from '../library-role/role'
+import { followPlaceLink, openPlaces } from '../places/open'
+import type { SourcePlace } from '../places/place'
+import { picturesOfWork } from './pages'
+import { takeTours } from './tours'
+import type { PictureViewEvents } from './viewer'
+import WorkPicturesPane from './WorkPicturesPane.vue'
+
+enableAutoUnmount(afterEach)
+
+const view = { open: vi.fn(), turn: vi.fn(), zoomBy: vi.fn(), fullSize: vi.fn(), fit: vi.fn(), move: vi.fn(), show: vi.fn(), fill: vi.fn(), destroy: vi.fn() }
+let tell: PictureViewEvents
+vi.mock('./viewer', () => ({ MOST_ZOOM: 8, pictureView: async (_host: HTMLElement, on: PictureViewEvents) => { tell = on; return view } }))
+
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
+const page = (id: string): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, changed: 1, regions: [], transcription_revision: 0 })
+const ID = `PT-${'A'.repeat(32)}`
+const step = (asset_id: string, title: string, over: Partial<TourStep> = {}): TourStep => ({ asset_id, box: [0.1, 0.2, 0.5, 0.4], title, note: '', ...over })
+const tour = (steps: TourStep[], over: Partial<PictureTour> = {}): PictureTour => ({ id: ID, title: 'Two lists', steps, revision: 1, ...over })
+
+interface Asked { method: string; path: string; query: string; body: { title: string; steps: TourStep[]; revision: number | null } }
+let asked: Asked[]
+let kept: PictureTours
+let answer: (one: Asked) => Response | null
+let number = 0
+
+beforeEach(() => {
+  asked = []
+  answer = () => null
+  readOnly.value = false
+  Object.values(view).forEach((one) => one.mockClear())
+  vi.stubGlobal('prksConfirmUnsavedRouteLeave', vi.fn(async () => true))
+  vi.stubGlobal('prksConfirmDestructive', vi.fn(async () => true))
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    const [path = '', query = ''] = String(url).split('?')
+    if (path.endsWith('/picture')) return json({ width: 1800, height: 2400, tile: 512, levels: 4, frames: 1, has_place: false })
+    const one = { method: init.method ?? 'GET', path, query, body: typeof init.body === 'string' ? JSON.parse(init.body) as Asked['body'] : {} as Asked['body'] }
+    if (!path.includes('/tours/')) return json({ transcriptions: [] })
+    asked.push(one)
+    const own = answer(one)
+    if (own) return own
+    const id = path.split('/').at(-1)!
+    const others = kept.tours.filter((other) => other.id !== id)
+    kept = { changes: kept.changes + 1, tours: one.method === 'DELETE' ? others : [...others, { id, title: one.body.title, steps: one.body.steps, revision: (one.body.revision ?? 0) + 1 }] }
+    return json(kept)
+  })
+})
+afterEach(() => { vi.unstubAllGlobals() })
+
+/** The picture is 100 pixels wide and 200 high, and the pane shows a quarter of it. */
+const placed = async () => {
+  tell.placed({ a: 100, b: 0, c: 0, d: 200, e: -10, f: -40 })
+  await flushPromises()
+}
+async function open(tours: PictureTour[] = [], place: SourcePlace | null = null) {
+  const workId = `W-T${++number}`
+  kept = { tours, changes: 1 }
+  const pictures = picturesOfWork({ id: workId, pictures: ['A', 'B'].map(page), picture_tours: kept })!
+  const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures, place } })
+  Object.defineProperties(pane.get('[data-picture-view]').element, { clientWidth: { value: 50 }, clientHeight: { value: 100 } })
+  await flushPromises()
+  await placed()
+  return pane
+}
+type Pane = Awaited<ReturnType<typeof open>>
+const press = async (pane: Pane, selector: string) => {
+  await pane.get(selector).trigger('click')
+  await flushPromises()
+}
+const fill = async (pane: Pane, title: string, note?: string) => {
+  await pane.get('[data-tour-title]').setValue(title)
+  if (note !== undefined) await pane.get('[data-tour-note]').setValue(note)
+  await pane.get('[data-tour-form]').trigger('submit')
+  await flushPromises()
+}
+const steps = (pane: Pane) => pane.findAll('[data-step]').map((one) => one.text())
+const now = (pane: Pane) => pane.get('[data-tour-now]').text()
+const current = (pane: Pane) => pane.get('[data-page][aria-current="page"]').attributes('data-page')
+const alert = (pane: Pane) => pane.get('[data-tours] [role="alert"]').text()
+
+describe('a tour through pictures', () => {
+  it('is made from the views of the user', async () => {
+    const pane = await open()
+    await press(pane, '[data-panel]')
+    await press(pane, '[data-tour-new]')
+    expect(document.activeElement).toBe(pane.get('[data-tour-title]').element)
+    await fill(pane, 'Two lists')
+    expect(asked[0]!.body).toEqual({ title: 'Two lists', steps: [], revision: null })
+    expect([asked[0]!.path.split('/').at(-1), pane.find('[data-tour-start]').exists()]).toEqual([expect.stringMatching(/^PT-[0-9A-F]{32}$/), false])
+    await press(pane, '[data-tour-add]')
+    // The view of the moment when the user asked for it.
+    tell.placed({ a: 100, b: 0, c: 0, d: 200, e: 0, f: 0 })
+    await fill(pane, ' Left  column ', 'Names\nand sums')
+    expect(asked[1]!.body).toEqual({ title: 'Two lists', revision: 1, steps: [{ asset_id: 'A', box: [0.1, 0.2, 0.6, 0.7], title: 'Left column', note: 'Names\nand sums' }] })
+    expect(steps(pane)).toEqual(['1Left columnNames\nand sumsPage 1'])
+    expect(document.activeElement).toBe(pane.get('[data-tour-add]').element)
+  })
+
+  it('runs with the arrow keys, over the pages, and Escape ends it', async () => {
+    const pane = await open([tour([step('A', 'One'), step('B', 'Two', { note: 'Sums' }), step('X', 'Gone')])])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-start]')
+    const card = pane.get('[data-tour-card]')
+    expect([document.activeElement, now(pane)]).toEqual([card.element, 'Step 1 of 3'])
+    expect(view.fill).toHaveBeenLastCalledWith({ left: 0.1, top: 0.2, right: 0.5, bottom: 0.4 })
+    await card.trigger('keydown', { key: 'ArrowLeft' })
+    expect(now(pane)).toBe('Step 1 of 3')
+    await card.trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    await placed()
+    await new Promise(requestAnimationFrame)
+    expect([now(pane), current(pane), view.fill.mock.lastCall]).toEqual(['Step 2 of 3', 'B', [{ left: 0.1, top: 0.2, right: 0.5, bottom: 0.4 }, true]])
+    expect(pane.get('[data-step][aria-current="step"]').text()).toContain('Two')
+    await press(pane, '[data-tour-next]')
+    expect([now(pane), current(pane), pane.find('[data-tour-gone]').exists(), pane.get('[data-tour-next]').text()]).toEqual(['Step 3 of 3', 'B', true, 'Finish'])
+    await pane.get('[data-picture-view]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect([pane.find('[data-tour-card]').exists(), document.activeElement]).toEqual([false, pane.get('[data-tour-start]').element])
+    expect(view.move).not.toHaveBeenCalled()
+  })
+
+  it('changes, moves and deletes steps', async () => {
+    const pane = await open([tour([step('A', 'One'), step('B', 'Two')])])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-step-at="1"] [data-step-earlier]')
+    expect(asked[0]!.body.steps.map((one) => one.title)).toEqual(['Two', 'One'])
+    await press(pane, '[data-step-at="0"] [data-step-edit]')
+    await press(pane, '[data-tour-view]')
+    await fill(pane, 'Two again')
+    expect(asked[1]!.body.steps).toEqual([{ asset_id: 'A', box: [0.1, 0.2, 0.6, 0.7], title: 'Two again', note: '' }, step('A', 'One')])
+    await press(pane, '[data-step-at="1"] [data-step-delete]')
+    expect(steps(pane)).toEqual(['1Two againPage 1'])
+    await press(pane, '[data-tour-delete]')
+    expect([asked.at(-1)!.method, asked.at(-1)!.query, pane.find('[data-tour]').exists()]).toEqual(['DELETE', 'revision=4', false])
+  })
+
+  it('keeps what the user typed when somebody changed the tour first', async () => {
+    const pane = await open([tour([step('A', 'One'), step('B', 'Two')])])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-step-at="1"] [data-step-edit]')
+    const theirs = tour([step('B', 'Two'), step('A', 'Theirs')], { revision: 2 })
+    answer = () => json({ error: 'The tour changed.', code: 'TOUR_CHANGED', tours: [theirs], changes: 2 }, 409)
+    await fill(pane, 'Mine')
+    expect(alert(pane)).toBe('Somebody changed this tour meanwhile. Check it and save again.')
+    kept = { tours: [theirs], changes: 2 }
+    answer = () => null
+    await fill(pane, 'Mine')
+    // It is the same step, which has another place now.
+    expect([asked.at(-1)!.body.revision, asked.at(-1)!.body.steps.map((one) => one.title)]).toEqual([2, ['Mine', 'Theirs']])
+  })
+
+  it('does not add a step twice when the answer to the first request was lost', async () => {
+    const pane = await open([tour([])])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-add]')
+    let taken: TourStep[] = []
+    answer = ({ body }) => { taken = body.steps; throw new TypeError('offline') }
+    await fill(pane, 'One')
+    expect(alert(pane)).toBe('PRKS could not save the tour. Check the connection and try again.')
+    answer = () => json({ error: 'The tour changed.', code: 'TOUR_CHANGED', tours: [tour(taken, { revision: 2 })], changes: 2 }, 409)
+    await fill(pane, 'One more')
+    answer = () => null
+    await fill(pane, 'One more')
+    expect(asked.at(-1)!.body.steps.map((one) => one.title)).toEqual(['One more'])
+  })
+
+  it('leaves the text of a step to be copied when the tour is deleted, and asks before it goes', async () => {
+    const pane = await open([tour([step('A', 'One')])])
+    const workId = `W-T${number}`
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-step-edit]')
+    await pane.get('[data-tour-note]').setValue('Long text')
+    takeTours(workId, { tours: [], changes: 5 })
+    await flushPromises()
+    expect([alert(pane), pane.get<HTMLTextAreaElement>('[data-tour-note]').element.value]).toEqual(['Somebody deleted this tour meanwhile. Copy your text if you need it.', 'Long text'])
+    // An answer that is older than the shown state changes nothing.
+    takeTours(workId, { tours: [tour([])], changes: 4 })
+    await flushPromises()
+    expect(pane.find('[data-tour]').exists()).toBe(false)
+    vi.mocked(window.prksConfirmUnsavedRouteLeave!).mockResolvedValueOnce(false)
+    await pane.get('[data-tour-form]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(pane.find('[data-tour-form]').exists()).toBe(true)
+    await pane.get('[data-tour-form]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(pane.find('[data-tour-form]').exists()).toBe(false)
+  })
+
+  it('opens from a link in a note, puts its link into the notes, and tells when it is gone', async () => {
+    const say = vi.fn()
+    vi.stubGlobal('prksAlertMessage', say)
+    const pane = await open([tour([step('B', 'One')])], { kind: 'tour', tour: ID })
+    expect([now(pane), current(pane), say.mock.calls.length]).toEqual(['Step 1 of 1', 'B', 0])
+    pane.element.getClientRects = () => [{}] as unknown as DOMRectList
+    const root = document.createElement('div')
+    root.getClientRects = pane.element.getClientRects
+    pane.element.before(root)
+    root.append(pane.element)
+    vi.stubGlobal('prksForEachLiveTabContext', (run: (owner: unknown) => void) => { run({ root, tabId: 't', getEntity: () => ({ id: pane.props('workId') }), getResource: () => null }) })
+    await press(pane, '[data-tour-end]')
+    if (!pane.find('[data-tour-insert]').exists()) await press(pane, `[data-tour="${ID}"]`)
+    let places: unknown = null
+    vi.stubGlobal('prksInsertPlaceInNotes', () => { places = openPlaces('t') })
+    await press(pane, '[data-tour-insert]')
+    expect(places).toEqual([{ workId: pane.props('workId'), title: '', place: { kind: 'tour', tour: ID }, label: 'Two lists', icon: 'route' }])
+    const link = document.createElement('a')
+    link.setAttribute('href', `#/works/${pane.props('workId')}`)
+    link.dataset.prksPlace = `tour=${ID}`
+    expect(followPlaceLink(link, 't')).toBe('shown')
+    await flushPromises()
+    expect(now(pane)).toBe('Step 1 of 1')
+    link.dataset.prksPlace = `tour=PT-${'B'.repeat(32)}`
+    followPlaceLink(link, 't')
+    expect(say).toHaveBeenCalledWith('Somebody deleted the tour. PRKS opened the file.', 'a tour is not in this file')
+  })
+
+  it('shows a Reader the tours without a change', async () => {
+    readOnly.value = true
+    const pane = await open([tour([step('A', 'One')])])
+    await press(pane, `[data-tour="${ID}"]`)
+    expect(pane.findAll('[data-tours] [data-prks-edit]')).toHaveLength(0)
+    await press(pane, '[data-tour-start]')
+    expect(now(pane)).toBe('Step 1 of 1')
+  })
+})

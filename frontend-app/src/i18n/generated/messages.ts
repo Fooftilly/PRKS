@@ -2473,6 +2473,52 @@ export interface MessageParams {
   'pictures.text.title': { page: string | number }
   'pictures.text.write': never
   'pictures.toolbar': never
+  'pictures.tour.add': never
+  'pictures.tour.changed': never
+  'pictures.tour.delete': never
+  'pictures.tour.deleteMessage': never
+  'pictures.tour.deleteOf': { title: string | number }
+  'pictures.tour.deleteStep': never
+  'pictures.tour.deleteStepMessage': never
+  'pictures.tour.deleteStepOf': { number: string | number }
+  'pictures.tour.deleteStepTitle': { number: string | number }
+  'pictures.tour.deleteTitle': { title: string | number }
+  'pictures.tour.discard': never
+  'pictures.tour.earlier': { number: string | number }
+  'pictures.tour.earlierTitle': never
+  'pictures.tour.editStep': { number: string | number }
+  'pictures.tour.end': never
+  'pictures.tour.finish': never
+  'pictures.tour.gone': never
+  'pictures.tour.goneFromFile': never
+  'pictures.tour.insert': { title: string | number }
+  'pictures.tour.later': { number: string | number }
+  'pictures.tour.laterTitle': never
+  'pictures.tour.name': never
+  'pictures.tour.new': never
+  'pictures.tour.next': never
+  'pictures.tour.noPage': never
+  'pictures.tour.noSteps': never
+  'pictures.tour.noTitle': never
+  'pictures.tour.none': never
+  'pictures.tour.noneYet': never
+  'pictures.tour.notSaved': never
+  'pictures.tour.note': never
+  'pictures.tour.page': { page: string | number }
+  'pictures.tour.pageGone': never
+  'pictures.tour.previous': never
+  'pictures.tour.rename': { title: string | number }
+  'pictures.tour.renameTitle': never
+  'pictures.tour.runs': { title: string | number }
+  'pictures.tour.shows': { page: string | number }
+  'pictures.tour.showsNow': { page: string | number }
+  'pictures.tour.start': never
+  'pictures.tour.stepGone': never
+  'pictures.tour.stepOf': { count: string | number; step: string | number }
+  'pictures.tour.stepTitle': never
+  'pictures.tour.steps': { count: number }
+  'pictures.tour.takeView': never
+  'pictures.tour.title': never
   'pictures.transcribe': never
   'pictures.turnLeft': never
   'pictures.turnRight': never
@@ -2485,6 +2531,7 @@ export interface MessageParams {
   'places.noBook': never
   'places.noFile': never
   'places.noPdf': never
+  'places.noPictures': never
   'places.noTime': never
   'places.noVideo': never
   'places.none': never
@@ -2499,6 +2546,8 @@ export interface MessageParams {
   'places.titleRegion': { title: string | number }
   'places.titleText': { title: string | number }
   'places.titleTime': { title: string | number }
+  'places.titleTour': { title: string | number }
+  'places.tour': never
   'playlists.attach.current': { title: string | number }
   'playlists.attach.hint': never
   'playlists.attach.new': never

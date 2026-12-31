@@ -403,6 +403,11 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "PUT /api/assets/{asset_id}/iiif-picture/file": Case(path={"asset_id": "@iiif"}, body={}),
     "GET /api/works/{work_id}/iiif-search": Case(path={"work_id": "@iiif.work"}, query={"q": "arca"}),
     "PUT /api/works/{work_id}/iiif-source": Case(path={"work_id": "@work"}, body={"url": IIIF_MANIFEST}),
+    "PUT /api/works/{work_id}/tours/{tour_id}": Case(
+        path={"work_id": "@picture.work", "tour_id": "@picture.tour"}, body={"title": "Other", "revision": 1, "steps": [
+            {"asset_id": "@picture", "box": [0, 0, 1, 1], "title": "", "note": ""}]}),
+    "DELETE /api/works/{work_id}/tours/{tour_id}": Case(
+        path={"work_id": "@picture.work", "tour_id": "@picture.tour"}, query={"revision": "1"}),
     "PUT /api/assets/{asset_id}/regions/{region_id}": Case(
         path={"asset_id": "@picture", "region_id": "@picture.region"},
         body={"shape": "rect", "points": [0, 0, 1, 1], "color": "#5eead4", "comment": "", "revision": 1}),
@@ -832,6 +837,11 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/assets/{asset_id}/picture/small": {"path.asset_id": (404, "Picture not found")},
     "GET /api/assets/{asset_id}/picture/copy": {"path.asset_id": (404, "Picture not found")},
     "GET /api/assets/{asset_id}/picture/{level}/{column}/{row}": {"path.asset_id": (404, "Picture not found")},
+    "PUT /api/works/{work_id}/tours/{tour_id}": {
+        "path.work_id": (404, "The Library has no such source of pictures."), "path.tour_id": (409, "TOUR_CHANGED"),
+        "body.steps[].asset_id": (400, "A step shows a page that the source does not have.")},
+    "DELETE /api/works/{work_id}/tours/{tour_id}": {
+        "path.work_id": (404, "The Library has no such source of pictures."), "path.tour_id": (200, None)},
     "PUT /api/assets/{asset_id}/regions/{region_id}": {
         "path.asset_id": (404, "Picture not found"), "path.region_id": (409, "REGION_CHANGED")},
     "DELETE /api/assets/{asset_id}/regions/{region_id}": {
@@ -1302,6 +1312,10 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         made["region"] = generate("RG")
         self.ok(side, "PUT", f"/api/assets/{made['id']}/regions/{made['region']}",
                 {"shape": "rect", "points": [0, 0, 0.5, 0.5], "color": "#ffcd45", "comment": made["name"], "revision": None})
+        made["tour"] = generate("PT")
+        self.ok(side, "PUT", f"/api/works/{made['work']}/tours/{made['tour']}", {
+            "title": made["name"], "revision": None,
+            "steps": [{"asset_id": made["id"], "box": [0, 0, 1, 1], "title": made["name"], "note": ""}]})
         made["person"] = self.make(side, "person")["id"]
         for key, at in (("place", 0.6), ("twin", 0.8)):
             made[key] = generate("RG")

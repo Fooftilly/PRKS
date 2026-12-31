@@ -77,6 +77,8 @@ export interface PictureView {
   move(across: number, down: number): void
   /** Moves and zooms so that a part of the picture stands in the middle. `box` has parts of its width and height. */
   show(box: Box): void
+  /** Fills the pane with a part of the picture, and does so again when the pane gets another size. `still`: at once. */
+  fill(box: Box, still?: boolean): void
   destroy(): void
 }
 
@@ -118,8 +120,9 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
     gestureSettingsPen: { clickToZoom: false, dblClickToZoom: true },
   })
   let turned: PageTurn = 0
-  /** The whole picture is shown, and stays so when the pane gets another size. */
-  let whole = true
+  const WHOLE: Box = { left: 0, top: 0, right: 1, bottom: 1 }
+  /** What stays in the pane when that gets another size. Null after the user moved the picture. */
+  let kept: Box | null = WHOLE
   let shown = { width: 1, height: 1 }
   const at = (viewport: Viewport, x: number, y: number) =>
     viewport.pixelFromPoint(viewport.imageToViewportCoordinates(new osd.Point(x * shown.width, y * shown.height)), true)
@@ -135,6 +138,20 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
     matrix = next
     on.placed(next)
   }
+  /** Moves and zooms, where `zoom` tells the factor from how wide and high the part is on the screen now. */
+  const go = ({ left, top, right, bottom }: Box, zoom: (wide: number, high: number) => number, still = false) => {
+    const viewport = viewer.viewport
+    if (!viewport) return
+    const [from, to] = [at(viewport, left, top), at(viewport, right, bottom)]
+    const factor = zoom(Math.abs(from.x - to.x), Math.abs(from.y - to.y))
+    viewport.panTo(viewport.imageToViewportCoordinates(new osd.Point((left + right) / 2 * shown.width, (top + bottom) / 2 * shown.height)), still)
+    viewport.zoomTo(viewport.getZoom(true) * factor, undefined, still)
+    viewport.applyConstraints(still)
+  }
+  const fill = (box: Box, still = false) => {
+    if (box === WHOLE) viewer.viewport?.goHome(still)
+    else go(box, (wide, high) => Math.min(host.clientWidth / wide, host.clientHeight / high), still)
+  }
   const tell = () => {
     const port = viewer.viewport
     if (port) on.zoomed(port.viewportToImageZoom(port.getZoom(true)))
@@ -145,7 +162,7 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
   viewer.addHandler('open', () => {
     opened = true
     viewer.viewport?.setRotation(turned, true)
-    whole = true
+    kept = WHOLE
     viewer.viewport?.goHome(true)
     tell()
   })
@@ -163,11 +180,11 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
   viewer.addHandler('canvas-release', () => { if (on.draws()) on.released() })
   viewer.addHandler('canvas-pinch', () => on.pinched())
   viewer.addHandler('canvas-click', ({ position, quick }) => { if (quick && !on.draws()) on.clicked(position!) })
-  for (const own of ['canvas-drag', 'canvas-scroll', 'canvas-pinch', 'canvas-double-click']) viewer.addHandler(own, (event) => { if (!event.preventDefaultAction) whole = false })
+  for (const own of ['canvas-drag', 'canvas-scroll', 'canvas-pinch', 'canvas-double-click']) viewer.addHandler(own, (event) => { if (!event.preventDefaultAction) kept = null })
   // The viewport takes the new size after this event.
   viewer.addHandler('resize', () => {
     requestAnimationFrame(() => {
-      if (whole) viewer.viewport?.goHome(true)
+      if (kept) fill(kept, true)
       tell()
     })
   })
@@ -188,7 +205,7 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
     },
     turn(to) {
       turned = to
-      whole = true
+      kept = WHOLE
       port((viewport) => {
         viewport.setRotation(to, true)
         viewport.goHome(true)
@@ -196,39 +213,38 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
       })
     },
     zoomBy(factor) {
-      whole = false
+      kept = null
       port((viewport) => {
         viewport.zoomTo(viewport.getZoom() * factor)
         viewport.applyConstraints()
       })
     },
     fullSize() {
-      whole = false
+      kept = null
       port((viewport) => { viewport.zoomTo(viewport.imageToViewportZoom(1)) })
     },
     fit() {
-      whole = true
+      kept = WHOLE
       port((viewport) => { viewport.goHome() })
     },
     move(across, down) {
-      whole = false
+      kept = null
       port((viewport) => {
         viewport.panBy(viewport.deltaPointsFromPixels(new osd.Point(across * host.clientWidth, down * host.clientHeight)))
         viewport.applyConstraints()
       })
     },
-    show({ left, top, right, bottom }) {
-      port((viewport) => {
-        whole = false
-        const corners = [at(viewport, left, top), at(viewport, right, bottom)] as const
-        const [wide, high] = [Math.abs(corners[0].x - corners[1].x), Math.abs(corners[0].y - corners[1].y)]
+    show(box) {
+      kept = null
+      go(box, (wide, high) => {
         // As large as it is when it can be read so: between a quarter and four fifths of the pane.
         const most = Math.min(0.8 * host.clientWidth / wide, 0.8 * host.clientHeight / high)
-        const factor = most < 1 ? most : Math.max(1, most * 0.3)
-        viewport.panTo(viewport.imageToViewportCoordinates(new osd.Point((left + right) / 2 * shown.width, (top + bottom) / 2 * shown.height)))
-        viewport.zoomTo(viewport.getZoom(true) * factor)
-        viewport.applyConstraints()
+        return most < 1 ? most : Math.max(1, most * 0.3)
       })
+    },
+    fill(box, still) {
+      kept = box.left <= 0 && box.top <= 0 && box.right >= 1 && box.bottom >= 1 ? WHOLE : box
+      fill(kept, still)
     },
     destroy() { viewer.destroy() },
   }
