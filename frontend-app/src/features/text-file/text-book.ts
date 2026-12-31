@@ -4,7 +4,7 @@
  * Markdown becomes HTML by the rules of the notes, sanitizer included, and
  * `openSection` then makes each allowed element of it again, as for a book.
  */
-import { Lexer } from 'marked'
+import { Lexer, type Token } from 'marked'
 import { renderNoteMarkdown } from '../../note-markdown/render'
 import type { Book, ContentsEntry } from '../book/package'
 import { BookProblem } from '../book/zip'
@@ -46,8 +46,16 @@ export function plainParts(text: string, size = PART): Part[] {
 
 interface Heading { readonly level: number; readonly label: string; readonly part: number }
 
-const bare = (text: string) => text
-  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]*>/g, '').replace(/[*`~]|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '').replace(/\\(.)/g, '$1').trim()
+const decoded = (text: string) => (text.includes('&')
+  ? new DOMParser().parseFromString(`<p>${text.replace(/</g, '&lt;')}</p>`, 'text/html').body.textContent : text)
+
+/** What a heading shows, without its signs of Markdown. */
+const wordsOf = (tokens: readonly Token[]): string => tokens.map((token) => {
+  if (token.type === 'html') return ''
+  if (token.type === 'br') return ' '
+  if (token.type === 'codespan' || token.type === 'escape') return token.text
+  return 'tokens' in token && token.tokens ? wordsOf(token.tokens) : decoded(String('text' in token ? token.text : token.raw))
+}).join('')
 
 /** The parts of a Markdown text and its headings. A part never starts inside of a block of code. */
 export function markdownParts(text: string, size = PART): { parts: string[]; headings: Heading[] } {
@@ -70,8 +78,11 @@ export function markdownParts(text: string, size = PART): { parts: string[]; hea
   }
   cut()
   // The parser of the notes, so that these are the headings that the part shows.
-  const headings = parts.flatMap((own, part) => new Lexer({ gfm: true, breaks: true }).blockTokens(own).flatMap((token) =>
-    token.type === 'heading' ? [{ level: Number(token.depth), label: bare(String(token.text)), part }] : []))
+  const headings = parts.flatMap((own, part) => {
+    const lexer = new Lexer({ gfm: true, breaks: true })
+    return lexer.blockTokens(own).flatMap((token) => (token.type === 'heading'
+      ? [{ level: Number(token.depth), label: wordsOf(lexer.inlineTokens(String(token.text))).trim(), part }] : []))
+  })
   return { parts: parts.length ? parts : [''], headings }
 }
 
