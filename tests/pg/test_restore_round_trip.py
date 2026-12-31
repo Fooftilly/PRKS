@@ -186,6 +186,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("INSERT INTO prks.transcripts (library_id, id, asset_id, name, cues, revision) "
                  "SELECT library_id, %s, id, 'talk.sr.vtt', '[{\"at_ms\": 5, \"end_ms\": null, \"text\": \"Đorđe\"}]', 3 "
                  "FROM prks.assets WHERE work_id = %s", ("TR-" + "1" * 32, recorded))
+        # The name of a further file. Only its row matters here.
+        self.sql("INSERT INTO prks.more_files (library_id, asset_id, name) SELECT library_id, id, 'Đorđe.csv' FROM prks.assets"
+                 " WHERE work_id = %s", (recorded,))
         # A page of a source of pictures. Only its row matters here.
         self.sql("INSERT INTO prks.picture_pages (library_id, asset_id, position, turn, name) "
                  "SELECT library_id, id, 0, 90, 'Đorđe 1.jpg' FROM prks.assets WHERE work_id = %s", (recorded,))

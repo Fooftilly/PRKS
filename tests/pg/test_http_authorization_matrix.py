@@ -94,6 +94,9 @@ ROWS: tuple[Row, ...] = (
         verify="note_saved"),
     Row("annotations", READ, "GET", "/api/works/{work}/annotations"),
     Row("annotations", EDIT, "POST", "/api/works/{work}/annotations", {"annotations_json": "[]", "canonical_annotation_set_revision": 0}),
+    Row("more_files", EDIT, "PUT", "/api/works/{work}/files/{asset}", {"name": "a"}, allowed=(404,)),  # the matrix file is the main one
+    Row("more_files", EDIT, "DELETE", "/api/works/{work}/files/{asset}?changed=x", allowed=(400,)),
+    Row("more_files", EDIT, "PUT", "/api/works/{work}/main-file", {"asset_id": 5, "instead_of": None}, allowed=(400,)),
     Row("page_labels", READ, "GET", "/api/works/{work}/page-labels"),
     # One caller's save moves the revision, so the next caller's base is stale.
     Row("page_labels", EDIT, "PUT", "/api/works/{work}/page-labels",
