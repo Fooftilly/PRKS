@@ -19,11 +19,7 @@ from backend.domain.activity import pins
 from backend.domain.identity import password_policy
 from backend.domain.page_labels import rules as page_label_rules
 from backend.domain.passages import rules as passage_rules
-from backend.domain.people.role_rules import (
-    PEOPLE_ROLE_TYPE_SET,
-    PEOPLE_ROLE_TYPES,
-    ROLE_TYPES,
-)
+from backend.domain.people.role_rules import PEOPLE_ROLE_TYPES, PEOPLE_ROLE_TYPE_SET, ROLE_TYPES
 from backend.domain.research import argument_rules, concept_rules
 from backend.domain.settings import highlight_meanings
 from backend.domain.settings.rules import PRKS_BIBTEX_EXPORT_FIELD_IDS

@@ -43,18 +43,7 @@ from urllib.parse import parse_qs, unquote
 from backend.api.pdfs import PDF_RANGE_REPLIES, RANGE
 from backend.api.sources import retry_header
 from backend.api_contract.boundary import parse_request
-from backend.api_contract.operation import (
-    ATTACHMENT,
-    BINARY,
-    PDF,
-    Header,
-    Operation,
-    Param,
-    Reply,
-    body,
-    error,
-    ok,
-)
+from backend.api_contract.operation import ATTACHMENT, BINARY, PDF, Header, Operation, Param, Reply, body, error, ok
 from backend.api_contract.processing_items import (
     IMPORT_BATCH_MAX,
     ProcessingImportRequest,
@@ -72,13 +61,7 @@ from backend.runtime.log_safety import safe_log_label
 from backend.web.http import Request, Response, json_response
 from backend.web.routing import Body, Cost, Outcome, route
 from backend.web.upload_body import (
-    MAX_PDF_BYTES,
-    PdfHeadRefused,
-    TimedBody,
-    UploadTimedOut,
-    body_refused,
-    pdf_content_length,
-    single_header,
+    MAX_PDF_BYTES, PdfHeadRefused, TimedBody, UploadTimedOut, body_refused, pdf_content_length, single_header,
 )
 
 if TYPE_CHECKING:
