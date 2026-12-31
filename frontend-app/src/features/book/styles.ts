@@ -23,19 +23,20 @@ function relative(value: string): string {
   return value.replace(/(-?[\d.]+)(px|pt)\b/g, (_whole, size: string, unit: string) => `${Number((Number(size) / (unit === 'pt' ? 12 : 16)).toFixed(4))}em`)
 }
 
-function declarations(style: CSSStyleDeclaration): [string, string][] {
-  const kept: [string, string][] = []
+function declarations(style: CSSStyleDeclaration): [string, string, string][] {
+  const kept: [string, string, string][] = []
   for (const name of style) {
     const value = style.getPropertyValue(name).trim()
+    const priority = style.getPropertyPriority(name)
     if (!value || HARMFUL.test(value)) continue
     if (name === 'font-size') {
       const size = relative(value)
       // Letters of the book stay readable at the size that the reader chose.
-      if (/^[\d.]+(em|rem|%)$/.test(size)) kept.push([name, `max(0.7em, ${size.replace('rem', 'em')})`])
+      if (/^[\d.]+(em|rem|%)$/.test(size)) kept.push([name, `max(0.7em, ${size.replace('rem', 'em')})`, priority])
     } else if (name === 'font-family') {
-      if (/monospace/i.test(value)) kept.push([name, 'var(--font-family-mono)'])
+      if (/monospace/i.test(value)) kept.push([name, 'var(--font-family-mono)', priority])
     } else if (KEPT.has(name) && (name !== 'display' || DISPLAYS.has(value)) && !(name.startsWith('margin') && value.startsWith('-'))) {
-      kept.push([name, relative(value)])
+      kept.push([name, relative(value), priority])
     }
   }
   return kept
@@ -47,7 +48,7 @@ function rulesOf(rules: CSSRuleList): string {
     if (rule instanceof CSSStyleRule) {
       if (OWN_SELECTOR.test(rule.selectorText)) continue
       const kept = declarations(rule.style)
-      if (kept.length) text += `${rule.selectorText}{${kept.map(([name, value]) => `${name}:${value}`).join(';')}}\n`
+      if (kept.length) text += `${rule.selectorText}{${kept.map(([name, value, priority]) => `${name}:${value}${priority && ' !important'}`).join(';')}}\n`
     } else if (rule instanceof CSSMediaRule && /^(all|screen)$/.test(rule.media.mediaText)) text += rulesOf(rule.cssRules)
   }
   return text
@@ -83,7 +84,10 @@ export function applyInlineStyles(root: HTMLElement): void {
   for (const element of root.querySelectorAll<HTMLElement>('*')) {
     const written = INLINE.get(element)
     const rule = written ? sheet(`x{${written}}`).cssRules[0] : null
-    if (rule instanceof CSSStyleRule) for (const [name, value] of declarations(rule.style)) element.style.setProperty(name, value)
+    if (rule instanceof CSSStyleRule) {
+      // On the body, the important words of the reader stay above those of the book.
+      for (const [name, value, priority] of declarations(rule.style)) element.style.setProperty(name, value, element.localName === 'body' ? '' : priority)
+    }
   }
 }
 
@@ -99,8 +103,9 @@ export function readerSheet(): CSSStyleSheet {
 :host([data-pages]) > .scroller { width: var(--page-width); height: calc(100% - 48px); margin: 24px auto; overflow: hidden; }
 :host([data-pages]) > .scroller > .book { height: 100%; max-width: none; margin: 0; padding: 0; column-width: var(--page-width); column-gap: var(--page-gap); column-fill: auto; }
 :host([data-pages]) slot { display: none; }
-body { display: block !important; float: none !important; width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important;
-  font-family: inherit !important; font-size: inherit !important; border: 0 !important; }
+/* In a layer, important words stand above those of the book, whatever its selector. */
+@layer reader { body { display: block !important; float: none !important; width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important;
+  font-family: inherit !important; font-size: inherit !important; border: 0 !important; } }
 .book > .section { min-height: 1px; }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; break-after: avoid; hyphens: none; }
 p { margin: 0 0 .8em; orphans: 2; widows: 2; }
