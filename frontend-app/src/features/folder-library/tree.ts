@@ -2,6 +2,7 @@ import { t } from '../../i18n'
 import { hierarchyAround, placeInHierarchy, type Hierarchy } from '../hierarchy'
 import { lookOf } from '../looks/looks'
 import { nameMatches, similarNames } from '../name-filter'
+import { addCounts, shelfOf, type Shelf, type StatusCounts } from './shelf'
 import type { FolderRow } from './types'
 
 /** One visible folder-tree row. Children are indexed once per build. */
@@ -18,7 +19,13 @@ export interface FolderTreeNode {
   readonly collapsed: boolean
   readonly childCount: number
   readonly workCount: number
+  readonly shelf?: FolderShelf | null
   readonly children: readonly FolderTreeNode[]
+}
+
+export interface FolderShelf extends Shelf {
+  /** The folder has only subfolders: these are the files below it. */
+  readonly below: boolean
 }
 
 export interface FolderTreeView {
@@ -35,6 +42,7 @@ export interface FolderTreeView {
 }
 
 export interface FolderTreeBuildOptions {
+  readonly shelves?: boolean
   readonly selectedId?: string | null
 }
 
@@ -90,6 +98,14 @@ export function buildFolderTree(
   }
   const matchIds = new Set((matches ?? []).map((folder) => folder.id))
 
+  const countsBelow = (id: string): StatusCounts =>
+    addCounts((placed.childrenOf.get(id) ?? []).flatMap((child) => [child.status_counts ?? {}, countsBelow(child.id)]))
+  const shelfFor = (folder: FolderRow): FolderShelf | null => {
+    const below = !(Number(folder.work_count) > 0)
+    const shelf = shelfOf(folder.id, below ? countsBelow(folder.id) : folder.status_counts ?? {})
+    return shelf && { ...shelf, below }
+  }
+
   const renderNode = (node: FolderRow, depth: number): FolderTreeNode => {
     const childCount = Number(node.child_count) || 0
     const workCount = Number(node.work_count) || 0
@@ -108,6 +124,7 @@ export function buildFolderTree(
       collapsed,
       childCount,
       workCount,
+      shelf: options.shelves ? shelfFor(node) : null,
       children: hasChildren ? childRows.map((child) => renderNode(child, depth + 1)) : [],
     }
   }

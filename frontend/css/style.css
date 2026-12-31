@@ -8206,6 +8206,28 @@ body.prks-bulk-selection-active :is(.work-card__preview-btn, .work-card__menu-bt
     font-variant-numeric: tabular-nums;
 }
 
+.prks-folder-shelf { display: grid; width: 196px; }
+.prks-folder-shelf__books {
+    --book: var(--text-tertiary);
+    fill: none;
+    stroke: var(--book);
+    stroke-width: 1.5;
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+}
+.prks-folder-shelf__books[data-status="Completed"] { --book: color-mix(in srgb, var(--status-completed-border) 80%, var(--text-primary)); fill: var(--book); }
+.prks-folder-shelf__books[data-status="In Progress"] { --book: color-mix(in srgb, var(--status-progress-border) 80%, var(--text-primary)); fill: var(--book); }
+.prks-folder-shelf__books[data-status="Paused"] { --book: color-mix(in srgb, var(--status-paused-border) 80%, var(--text-primary)); }
+.prks-folder-shelf__books[data-status="Planned"] { --book: color-mix(in srgb, var(--status-planned-border) 80%, var(--text-primary)); }
+.prks-folder-shelf__board { stroke: var(--text-secondary); stroke-width: 1.5; }
+@container folder-tree (min-width: 40.01rem) {
+    .prks-folder-tree__link:has(.prks-folder-shelf) { grid-template-columns: auto minmax(0, 1fr) auto minmax(10rem, auto); }
+    .prks-folder-shelf + .prks-folder-tree__meta { text-align: end; }
+}
+@container folder-tree (max-width: 40rem) {
+    .prks-folder-shelf { display: none; }
+}
+
 @container folder-tree (max-width: 36rem) {
     .prks-folder-tree__link {
         align-content: center;

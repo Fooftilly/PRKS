@@ -31,6 +31,7 @@ export function acceptFolderRow(value: unknown): FolderRow | null {
     parent_id: asNullableId(row.parent_id),
     work_count: Number(row.work_count) || 0,
     child_count: Number(row.child_count) || 0,
+    status_counts: (row.status_counts ?? {}) as Record<string, number>,
     ...lookOf(row),
   }
 }

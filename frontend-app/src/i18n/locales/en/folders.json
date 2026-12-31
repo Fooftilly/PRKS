@@ -29,6 +29,20 @@
     "subfolders_one": "{{count}} subfolder",
     "subfolders_other": "{{count}} subfolders"
   },
+  "shelf": {
+    "own": "{{files}}: {{statuses}}",
+    "below": "{{files}} in subfolders: {{statuses}}",
+    "completed_one": "{{count}} completed",
+    "completed_other": "{{count}} completed",
+    "inProgress_one": "{{count}} in progress",
+    "inProgress_other": "{{count}} in progress",
+    "paused_one": "{{count}} paused",
+    "paused_other": "{{count}} paused",
+    "planned_one": "{{count}} planned",
+    "planned_other": "{{count}} planned",
+    "notStarted_one": "{{count}} not started",
+    "notStarted_other": "{{count}} not started"
+  },
   "recent": {
     "unavailable": "Recently added is not available offline.",
     "noMatch": "No files match your search.",

@@ -92,8 +92,15 @@ LEFT JOIN (SELECT parent_id, count(*) AS n FROM prks.folders
 # Every Folder, an empty root "Uncategorized" included: its title is taken, so a
 # filing picker must be able to choose it. The Library hides it while empty.
 _CATALOG_SQL: LiteralString = (
-    "SELECT " + _COLUMNS + ", COALESCE(wc.n, 0) AS work_count, COALESCE(cc.n, 0) AS child_count"
-    + _FROM_WITH_COUNTS
+    """
+WITH by_status AS (
+  SELECT ff.folder_id, w.status, count(*) AS n
+  FROM prks.folder_files ff JOIN prks.works w ON w.library_id = ff.library_id AND w.id = ff.work_id
+  WHERE ff.library_id = %(library_id)s GROUP BY ff.folder_id, w.status
+), statuses AS (SELECT folder_id, jsonb_object_agg(status, n) AS counts FROM by_status GROUP BY folder_id)
+SELECT """ + _COLUMNS + ", COALESCE(wc.n, 0) AS work_count, COALESCE(cc.n, 0) AS child_count,"
+    " COALESCE(statuses.counts, '{}') AS status_counts"
+    + _FROM_WITH_COUNTS + "LEFT JOIN statuses ON statuses.folder_id = f.id"
     + " WHERE f.library_id = %(library_id)s"
     " ORDER BY " + TITLE_ORDER + ", f.id COLLATE \"C\""
 )

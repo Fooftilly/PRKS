@@ -12,6 +12,8 @@ export interface FolderRow {
   readonly parent_id: string | null
   readonly work_count: number
   readonly child_count: number
+  /** The files of the folder itself, by reading status. */
+  readonly status_counts?: Readonly<Record<string, number>>
   readonly color?: string
   readonly symbol?: string
 }

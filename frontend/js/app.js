@@ -2565,7 +2565,9 @@ function prksIsFolderSummaryShape(row) {
     return prksHasUsableRowId(row) &&
         prksIsOptionalString(row.title) && prksIsOptionalString(row.description) &&
         prksIsFolderParentId(row) &&
-        prksIsFolderCount(row.work_count) && prksIsFolderCount(row.child_count);
+        prksIsFolderCount(row.work_count) && prksIsFolderCount(row.child_count) &&
+        (row.status_counts === undefined ||
+            (!!row.status_counts && typeof row.status_counts === 'object' && Object.values(row.status_counts).every(prksIsFolderCount)));
 }
 
 function prksIsFoldersIndexShape(value) {
