@@ -19,11 +19,14 @@ import PrksIconButton from '../components/PrksIconButton.vue'
 import { CREATE_ACTIONS, paletteShortcutHint, processingName, syncQueueLabel, useAppChrome } from './chrome'
 import { t } from '../i18n'
 import { promptProject } from '../features/projects/intents'
+import { pinHash, pinIcon, pinKey, pinned } from '../features/pins/pins'
 import { PROJECTS_LINK, PROCESSING_LINK, RAIL_LINKS, navLinkLabel } from './catalog'
 import type { CreateAction, MissingBrowserFeature } from './chrome'
 import ShellIcon from '../components/PrksIcon.vue'
+import { startNewFileOnPaper } from '../features/add-by-identifier/start'
 import { createNamedRecord, recordOpener } from './create-record'
 
+const RAIL_PINS = 4
 const chrome = useAppChrome()
 const hasShell = !!document.getElementById('app-container')
 
@@ -120,6 +123,7 @@ function onCloseAutoFocus(event: Event): void {
   if (!action && !trigger) return
   event.preventDefault()
   ;(trigger ?? chevron.value)?.focus({ preventScroll: true })
+  if (action?.id === 'new-book') startNewFileOnPaper()
   if (action?.modalId) window.openModal?.(action.modalId)
   else if (action?.id === 'new-project') createProject()
   else if (action?.id === 'new-note') void window.prksCreateNoteFlow?.()
@@ -356,6 +360,10 @@ function toggleDetails(): void {
         <ShellIcon :name="PROJECTS_LINK.icon" size="nav" />{{ navLinkLabel(PROJECTS_LINK) }}
       </a>
       <template v-if="!phone">
+        <a v-for="pin in pinned.slice(0, RAIL_PINS)" :key="pinKey(pin)" class="rail-pin" :href="pinHash(pin)" :title="pin.title || t('pins.untitled')">
+          <ShellIcon :name="pinIcon(pin)" size="nav" />
+          <span class="rail-pin__label">{{ pin.title || t('pins.untitled') }}</span>
+        </a>
         <a v-for="link in RAIL_LINKS" :key="link.href" :href="link.href"
           :aria-current="chrome.activeHref === link.href ? 'page' : undefined"
           :aria-label="link === PROCESSING_LINK ? processingName(chrome.processingCount) : undefined">

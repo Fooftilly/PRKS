@@ -73,6 +73,7 @@ _STATIC_API_PATHS = frozenset(
         "/api/works/import",
         "/api/works/lookup",
         "/api/works/alike",
+        "/api/works/copy-places",
         "/api/works/facts",
         "/api/citations",
         "/api/citation-styles",
@@ -114,10 +115,12 @@ _STATIC_API_PATHS = frozenset(
         "/api/projects",
         "/api/projects/references",
         "/api/passages",
+        "/api/highlights",
         "/api/openapi.json",
         "/api/research-graph",
         "/api/remote-images",
         "/api/activity",
+        "/api/pins",
     }
 )
 

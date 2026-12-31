@@ -23,17 +23,19 @@ const field = fc.array(
 const nonempty = fc.tuple(fc.constantFrom('x', 'λ', '中', '🔥'), field)
   .map(([head, rest]) => head + rest)
 
+const copy = fc.constantFrom('', 'paper')
+
 const validSearch = fc.oneof(
   nonempty.map((q) => ({ mode: 'all' as const, params: { any: '1', q } })),
-  fc.record({ tag: nonempty, author: field, publisher: field })
-    .map(({ tag, author, publisher }) => ({
+  fc.record({ tag: nonempty, author: field, publisher: field, copy_kind: copy, copy_place: field })
+    .map(({ tag, ...filters }) => ({
       mode: 'tag' as const,
-      params: { tag, author, publisher },
+      params: { tag, ...filters },
     })),
-  fc.record({ q: nonempty, author: field, publisher: field })
-    .map(({ q, author, publisher }) => ({
+  fc.record({ q: nonempty, author: field, publisher: field, copy_kind: copy, copy_place: field })
+    .map(({ q, ...filters }) => ({
       mode: 'advanced' as const,
-      params: { q, author, publisher },
+      params: { q, ...filters },
     })),
 )
 
@@ -42,6 +44,7 @@ const invalidSearch = fc.oneof(
   fc.record({ any: fc.constant('1'), q: nonempty, tag: nonempty }),
   fc.record({ any: fc.constant('yes'), q: nonempty, author: nonempty }),
   fc.record({ any: fc.constant('true'), q: nonempty, publisher: nonempty }),
+  fc.record({ any: fc.constant('1'), q: nonempty, copy_kind: fc.constant('paper') }),
 )
 
 describe('fast-check Saved View query codec', () => {
@@ -70,11 +73,11 @@ describe('fast-check Saved View query codec', () => {
         expect(fetched).toEqual({ q: d.q, tag: null, options: { any: '1' } })
       } else if (mode === 'tag') {
         expect(fetched).toEqual({
-          q: '', tag: d.tag, options: { author: d.author, publisher: d.publisher },
+          q: '', tag: d.tag, options: { author: d.author, publisher: d.publisher, copy_kind: d.copy_kind, copy_place: d.copy_place },
         })
       } else {
         expect(fetched).toEqual({
-          q: d.q, tag: null, options: { author: d.author, publisher: d.publisher },
+          q: d.q, tag: null, options: { author: d.author, publisher: d.publisher, copy_kind: d.copy_kind, copy_place: d.copy_place },
         })
       }
     }), RUNS)

@@ -12,6 +12,7 @@ import { editIfAsked } from '../add-by-identifier/edit-next'
 import { describeWorkDetail } from './detail-model'
 import type { WorkMainSurfaceModel } from './main-surface'
 import { startNotesEditor, type NotesEditorOwner } from './notes-editor'
+import { paperCopyLine } from './paper-copy'
 import { presentWorkResearchNotes } from './research-note-session'
 import { workVideoSourceFromWork } from './video-embed'
 
@@ -77,6 +78,7 @@ function headerOf(work: Record<string, unknown>, inferredKind: string) {
       title: described.title,
       docType: String(work.doc_type ?? ''),
       relSummaryParts: relSummaryParts(work, described),
+      paper: paperCopyLine(work),
     },
   }
 }

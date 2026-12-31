@@ -19,10 +19,31 @@
 -- revision scope is `asset-annotation/[asset, id]` in `entity_revisions`, so
 -- a deleted annotation leaves its scope behind.
 --
+-- `marked_text` is the text a highlight or another text markup covers, read
+-- from the PDF by a job (`backend/domain/annotations/marked_text.py`), and
+-- `marked_sha256` the document it was read from: the Asset's `ingest_sha256`
+-- then, NULL while nothing was read for this place. `marked_failed` tells a
+-- PDF that could not be read from one without text there. A replaced PDF keeps
+-- the text, which then belongs to an earlier file.
+--
 -- An annotation owns a revision scope, so it never cascades away (§5.2): the
 -- Asset key is NO ACTION, and a Work delete removes the Work's annotations
 -- and tombstones their scopes before it deletes the Assets
 -- (`backend/domain/annotations/store.py` `release_work`).
+
+-- The rectangles a text markup covers, NULL for any other annotation. A markup
+-- without lines covers its `rect`, as the viewer draws it.
+CREATE FUNCTION prks.marked_rects(type text, geometry jsonb) RETURNS jsonb
+  LANGUAGE sql IMMUTABLE PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT CASE
+    WHEN jsonb_typeof(geometry->'segmentRects') = 'array' AND geometry->'segmentRects' <> '[]'::jsonb
+      THEN geometry->'segmentRects'
+    WHEN lower(type) IN ('9', '10', '11', '12', 'highlight', 'underline', 'squiggly', 'strike', 'strikeout')
+         AND jsonb_typeof(geometry->'rect') = 'object'
+      THEN jsonb_build_array(geometry->'rect')
+  END;
+END;
 
 CREATE TABLE prks.annotations (
   library_id text NOT NULL,
@@ -34,6 +55,9 @@ CREATE TABLE prks.annotations (
   page_index integer CHECK (page_index >= 0),
   color      text NOT NULL DEFAULT '',
   geometry   jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(geometry) = 'object'),
+  marked_text   text NOT NULL DEFAULT '' CHECK (char_length(marked_text) <= 10000),
+  marked_sha256 text CHECK (marked_sha256 ~ '^[0-9a-f]{64}$'),
+  marked_failed boolean NOT NULL DEFAULT false CHECK (NOT marked_failed OR (marked_text = '' AND marked_sha256 IS NOT NULL)),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (asset_id, id),

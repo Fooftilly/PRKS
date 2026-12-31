@@ -1166,6 +1166,133 @@ class AddByIdentifierTests(unittest.TestCase):
         self.assertEqual(page.locator("#prks-command-palette").get_by_text("Look up this DOI").count(), 0)
 
 
+class BookOnPaperTests(unittest.TestCase):
+    """A file that has only a paper copy (#2345)."""
+
+    ISBN = "9780195117899"
+    TITLE = "The harbour on paper"
+    # A camera that shows the barcode of a book.
+    CAMERA = """(isbn) => {
+        const L = ['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'];
+        const flip = bits => bits.replace(/./g, bit => bit === '1' ? '0' : '1');
+        const PARITY = ['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'];
+        const right = digit => flip(L[digit]);
+        const even = digit => [...right(digit)].reverse().join('');
+        const sides = PARITY[isbn[0]];
+        const bits = '101' + [...isbn.slice(1, 7)].map((d, i) => sides[i] === 'L' ? L[d] : even(d)).join('')
+            + '01010' + [...isbn.slice(7)].map(right).join('') + '101';
+        navigator.mediaDevices.getUserMedia = async (wanted) => {
+            window.__camera = { wanted, stopped: false };
+            const canvas = document.createElement('canvas');
+            canvas.width = 1280; canvas.height = 720;
+            const draw = canvas.getContext('2d');
+            const paint = () => {
+                draw.fillStyle = '#fff'; draw.fillRect(0, 0, 1280, 720); draw.fillStyle = '#000';
+                [...bits].forEach((bit, i) => { if (bit === '1') draw.fillRect(355 + i * 6, 210, 6, 300); });
+            };
+            paint();
+            const timer = setInterval(paint, 100);
+            const stream = canvas.captureStream(10);
+            const track = stream.getVideoTracks()[0];
+            const stop = track.stop.bind(track);
+            track.stop = () => { clearInterval(timer); window.__camera.stopped = true; stop(); };
+            return stream;
+        };
+    }"""
+
+    def _new_book(self, page):
+        page.locator("#prks-ribbon-create [aria-haspopup='menu']").click()
+        page.locator("#prks-create-menu [data-create-id='new-book']").click()
+        page.locator("#work-modal:not(.hidden) #work-copy-place").wait_for()
+
+    def _stored(self, page, **fields):
+        wait_for_async(
+            page,
+            """async ([title, fields]) => {
+                await prksSync.wake();
+                const works = await (await fetch('/api/works')).json();
+                const row = works.find(work => work.title === title);
+                if (!row) return false;
+                const work = await (await fetch('/api/works/' + row.id)).json();
+                return Object.entries(fields).every(([name, value]) => work[name] === value);
+            }""",
+            arg=[self.TITLE, fields], timeout=30000, message="the paper copy was not stored")
+
+    def test_a_scanned_book_is_added_found_by_its_place_and_changed(self):
+        import pymupdf
+        from playwright.sync_api import expect
+
+        server, page, _context = _start(self, seed_library)
+        page.evaluate(self.CAMERA, self.ISBN)
+        asked, outside, vendored = [], [], []
+
+        def answer(route):
+            body = json.loads(route.request.post_data or "{}")
+            asked.append(body)
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                **body, "service": {"name": "Open Library", "host": "openlibrary.org"},
+                "fields": {"title": self.TITLE, "doc_type": "book", "author_text": "Marin, Ana", "year": "1974"}}))
+
+        def note(request):
+            if request.url.startswith("http") and not request.url.startswith(server.origin):
+                outside.append(request.url)
+            if "/vendor/barcode-detector/" in request.url:
+                vendored.append(request.url.rsplit("/", 1)[1].split("?")[0])
+
+        page.on("request", note)
+        page.route("**/api/works/lookup", answer)
+        self._new_book(page)
+        self.assertEqual(vendored, [])
+        page.get_by_role("button", name="Scan the barcode").click()
+        expect(page.locator("#work-title")).to_have_value(self.TITLE)
+        self.assertEqual(asked, [{"kind": "isbn", "value": self.ISBN}])
+        expect(page.locator("[data-isbn-scanner]")).to_have_count(0)
+        self.assertEqual(page.evaluate("() => [window.__camera.stopped, !!window.__camera.wanted.audio]"), [True, False])
+        self.assertEqual((outside, sorted(vendored)), ([], ["barcode-detector.js", "zxing_reader.wasm"]))
+
+        page.locator("#work-copy-place").fill("Office, top shelf")
+        page.locator("#work-borrowed-until").fill("31.02.2030")
+        page.locator("#save-work-btn").click()
+        expect(page.locator("#work-borrowed-until-error")).to_be_visible()
+        page.locator("#work-borrowed-until").fill("28.02.2030")
+        page.locator("#save-work-btn").click()
+        expect(page.locator("[data-prks-work-pdf-empty]")).to_contain_text("On paper · Office, top shelf")
+        self._stored(page, copy_kind="paper", copy_place="Office, top shelf", borrowed_until="2030-02-28", doc_type="book")
+        expect(page.locator("#panel-content")).to_contain_text("Ana Marin")
+        expect(page.locator("#panel-content .prks-work-folder-card")).to_contain_text("Uncategorized")
+
+        page.evaluate("h => { prksNavigate(h); }", "#/search?copy_kind=paper&copy_place=OFFICE")
+        page.locator(".prks-main-surface, main").get_by_text(self.TITLE).first.click()
+        empty = page.locator("[data-prks-work-pdf-empty]")
+        expect(empty).to_contain_text("Office, top shelf")
+        with pymupdf.open() as doc:
+            doc.new_page()
+            scan = doc.tobytes()
+        empty.locator("input[type='file']").set_input_files(
+            {"name": "scan.pdf", "mimeType": "application/pdf", "buffer": scan})
+        a._wait_pdf_viewer(page)
+        self._stored(page, copy_kind="paper", copy_place="Office, top shelf")
+        a._open_details_drawer_if_tiled(page)
+        page.locator("#panel-content button", has_text="Edit metadata").click()
+        page.locator("#meta-copy-kind").uncheck()
+        expect(page.locator("#meta-copy-place")).to_have_count(0)
+        page.locator("#save-work-metadata-btn").click()
+        self._stored(page, copy_kind="", copy_place="", borrowed_until="")
+
+    def test_without_a_camera_the_number_is_typed(self):
+        from playwright.sync_api import expect
+
+        _server, page, _context = _start(self, seed_library)
+        page.evaluate("() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', 'NotAllowedError'); }; }")
+        self._new_book(page)
+        page.get_by_role("button", name="Scan the barcode").click()
+        expect(page.locator("[data-scan-problem='denied']")).to_contain_text("Type the number")
+        page.locator("[data-isbn-scanner] button").press("Escape")
+        expect(page.locator("[data-isbn-scanner]")).to_have_count(0)
+        expect(page.locator("#work-modal")).to_be_visible()
+        expect(page.locator("#work-identifier")).to_be_visible()
+
+
 class MetadataImportTests(unittest.TestCase):
     DOI = "10.1000/e2e-owned"
     BIB = (

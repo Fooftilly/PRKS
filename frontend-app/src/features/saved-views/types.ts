@@ -13,6 +13,8 @@ export interface SavedViewDefinition {
   readonly tag: string
   readonly author: string
   readonly publisher: string
+  readonly copy_kind: '' | 'paper'
+  readonly copy_place: string
 }
 
 export interface SavedViewRecord {

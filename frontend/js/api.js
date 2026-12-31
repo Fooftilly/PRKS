@@ -489,6 +489,8 @@ async function fetchSearch(query, tagName, options = {}) {
     const author = options.author != null ? String(options.author).trim() : '';
     const publisher =
         options.publisher != null ? String(options.publisher).trim() : '';
+    const onPaper = options.copy_kind === 'paper';
+    const place = onPaper && options.copy_place != null ? String(options.copy_place).trim() : '';
     const any = options.any != null ? String(options.any).trim() : '';
     const signal = prksApiSignal(options);
     const errorOwner = prksApiErrorOwner(options);
@@ -498,6 +500,8 @@ async function fetchSearch(query, tagName, options = {}) {
             params.set('tag', tagName);
             if (author) params.set('author', author);
             if (publisher) params.set('publisher', publisher);
+            if (onPaper) params.set('copy_kind', 'paper');
+            if (place) params.set('copy_place', place);
             if (any && (any === '1' || any.toLowerCase() === 'true' || any.toLowerCase() === 'yes')) {
                 params.set('any', '1');
             }
@@ -512,12 +516,14 @@ async function fetchSearch(query, tagName, options = {}) {
         }
     }
     const q = (query || '').trim();
-    if (!q && !author && !publisher) return [];
+    if (!q && !author && !publisher && !onPaper) return [];
     try {
         const params = new URLSearchParams();
         if (q) params.set('q', q);
         if (author) params.set('author', author);
         if (publisher) params.set('publisher', publisher);
+        if (onPaper) params.set('copy_kind', 'paper');
+        if (place) params.set('copy_place', place);
         if (any && (any === '1' || any.toLowerCase() === 'true' || any.toLowerCase() === 'yes')) {
             params.set('any', '1');
         }
@@ -1711,6 +1717,9 @@ function prksArgumentSaveMessage(error, action) {
         case 'invalid_envelope':
         case 'invalid_base':
             return String(error.message || prksI18n.t('localSave.argument.invalid'));
+        case 'sources_unknown': return prksI18n.t('localSave.argument.sourcesUnknown');
+        case 'source_deleted': return prksI18n.t('localSave.argument.passageDeleted');
+        case 'duplicate_source': return prksI18n.t('localSave.argument.duplicateSource');
         case 'WORK_NOT_FOUND': return prksI18n.t('localSave.argument.workNotFound');
         case 'POSITION_NOT_FOUND': return prksI18n.t('localSave.argument.positionNotFound');
         case 'TARGET_NOT_FOUND': return prksI18n.t('localSave.argument.targetNotFound');
@@ -1796,6 +1805,11 @@ async function putArgumentSources(id, sources, options) {
     try { await prksSetArgumentSourcesDurably(id, sources || [], base.sources); }
     catch (error) { throw new Error(prksArgumentSaveMessage(error, 'localSave.argument.failed.sources')); }
     return { id: id };
+}
+
+async function addArgumentSource(id, source) {
+    try { return await prksAddArgumentSource(id, source); }
+    catch (error) { throw new Error(prksArgumentSaveMessage(error, 'localSave.argument.failed.sources')); }
 }
 
 async function putArgumentTargets(id, targets, options) {
@@ -1891,6 +1905,7 @@ window.createArgument = createArgument;
 window.updateArgument = updateArgument;
 window.deleteArgument = deleteArgument;
 window.putArgumentSources = putArgumentSources;
+window.addArgumentSource = addArgumentSource;
 window.putArgumentTargets = putArgumentTargets;
 window.fetchResearchGraph = fetchResearchGraph;
 

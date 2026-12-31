@@ -62,6 +62,8 @@ class SavedViewsContractTests(unittest.TestCase):
                 "search_tag": "",
                 "search_author": "Adorno",
                 "search_publisher": "",
+                "search_copy_kind": "paper",
+                "search_copy_place": "Home",
                 "revision": 3,
                 "created_at": "2026-10-03 10:00:00",
                 "updated_at": None,
@@ -70,7 +72,7 @@ class SavedViewsContractTests(unittest.TestCase):
         self.assertEqual(dump_response(SavedView, [row]), [row])
 
     def test_response_models_refuse_unknown_keys_and_bad_modes(self):
-        search = {"mode": "all", "q": "x", "tag": "", "author": "", "publisher": ""}
+        search = {"mode": "all", "q": "x", "tag": "", "author": "", "publisher": "", "copy_kind": "", "copy_place": ""}
         row = {"id": "SV-1", "name": "x", "search": search, "revision": 0, "created_at": None, "updated_at": None}
         with self.assertRaises(ValidationError):
             SavedView.model_validate({**row, "mode": "all"})

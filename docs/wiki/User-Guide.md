@@ -27,6 +27,8 @@ In a wide window, **Edit metadata** opens as a wide form beside the PDF, so you 
 
 **Add a file by its DOI or ISBN.** Type or paste a DOI, an ISBN, or a web address with a DOI into **Search or jump** and choose **Look up this DOI**. PRKS shows the title, the people, the year and the journal. **Add** creates the file in the open Folder, or in Uncategorized, without a PDF. The next row adds it and opens Edit metadata. People you already have are linked. When a name fits several people, PRKS keeps the authors as text. A file you already have is offered to open instead. New File has the same under **DOI or ISBN**, where you can change the fields before you create the file. If the number is unknown or there is no connection, fill in the fields by hand.
 
+**A book on paper.** Choose **Book on paper** under **New** (or **On paper** in New File). **Scan the barcode** reads the ISBN with the camera and looks the book up; without a camera, type the number. A book without a number can be filled in by hand. **Where is it?** and **Borrowed until** are optional. The camera picture stays on the device, and the browser gives the camera only to a PRKS address that starts with `https` (or to `localhost`). **Edit metadata** has the same fields for every file, so a PDF can have a paper copy too. In Search, choose **Advanced** and **On paper** to list these files, or type a place to list one shelf. A Saved View keeps this search. The BibTeX export writes the place as `library`.
+
 To merge a duplicate file, open it and choose **More → Merge into…**. Pick the file to keep. The preview shows what moves: Versions and PDFs, tags, people and citations. Answer each difference, such as which Folder or which notes to keep, then choose **Merge**. Links to the merged file open the file you kept. **Swap** keeps the other file instead. A merge needs a connection to PRKS. When an upload on the Processing page has the same bytes as files already in the Library, it names them. Once you import it, **Merge into…** next to each named file opens the same dialog with that file picked as the one to keep.
 
 New File and Files for Processing also tell you before you add a file: the same PDF is named under the chosen file, and the same or a similar title under Title. **Open it** shows the file in a new browser tab. You can always add the file anyway; its page then offers **Merge into…**.
@@ -99,6 +101,10 @@ The page shows the description and the original address of the playlist under it
 
 Video changes apply separately. Use the arrows to move a video, the pencil to rename the Work throughout your library, and the list with a minus sign to remove it from this playlist. Removing a video leaves the Work in your library. On phones the controls sit below each title.
 
+## Pinned places
+
+Choose the pin beside the title of a folder, Project, Saved View, person, playlist or file. The place then stands under **Pinned** at the top of the sidebar, and on a phone at the top of **More**. Drag a place to change the order, or use **Move up** and **Move down** in its “…” menu. Pins are yours: they are the same on all your devices, other members do not see them, and a backup holds them.
+
 ## Saved workspaces
 
 Open **Workspaces** from the tab strip. Enter a name and press **Enter** or use the save icon beside the field. Select a saved name to reopen its tabs and panes. The highlighted row shows the current workspace. Its changes are saved while it is open; **Back to the saved layout** undoes them, and **Lock** keeps a workspace as it is.
@@ -109,7 +115,7 @@ The icons beside each name update the saved layout, rename it, duplicate it, arc
 
 Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**.
 
-Before you type, **Continue** shows the files and Projects that you opened last, with the page where you stopped. Press Ctrl+K and Enter to go back to the last file. **Last searches** repeats a search; **Clear** removes them on all your devices. Other members see neither. To keep no searches, turn off **Settings > General > Keep my last searches**. A backup does not hold these two lists.
+Before you type, **Continue** shows the files and Projects that you opened last, with the page where you stopped. Press Ctrl+K and Enter to go back to the last file. **Last searches** repeats a search; **Clear** removes them on all your devices. Other members see neither. **Pinned** shows the places that you pinned. To keep no searches, turn off **Settings > General > Keep my last searches**. A backup does not hold these two lists.
 
 Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one. On the Search page, **All fields** also finds a journal or book title, place, year, DOI, ISBN and tag with its aliases, and each result names the field that matched. Put words in quotation marks to find only this phrase, for example “fundamental theory”. A file that was found by its PDF text or its file notes opens at the first match, with the words already in Find. **Next** and **Previous** go through the matches, and **Back to page** takes you to the page you had read to.
 

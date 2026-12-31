@@ -34,6 +34,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional
 
+from backend.domain.annotations import marked_text
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects.content_url import asset_content_url
 from backend.domain.works import revisions
@@ -95,9 +96,14 @@ INSERT INTO prks.annotations (library_id, asset_id, id, work_id, type, content, 
 VALUES (%(library_id)s, %(asset_id)s, %(annotation_id)s, %(work_id)s, %(type)s, %(content)s,
         %(page_index)s, %(color)s, %(geometry)s::jsonb)
 """
+_SAME_PLACE: LiteralString = """(page_index IS NOT DISTINCT FROM %(page_index)s
+          AND prks.marked_rects(type, geometry) IS NOT DISTINCT FROM prks.marked_rects(%(type)s, %(geometry)s::jsonb))"""
 _UPDATE: LiteralString = """
 UPDATE prks.annotations
 SET type = %(type)s, content = %(content)s, page_index = %(page_index)s, color = %(color)s,
+    marked_text = CASE WHEN """ + _SAME_PLACE + """ THEN marked_text ELSE '' END,
+    marked_sha256 = CASE WHEN """ + _SAME_PLACE + """ THEN marked_sha256 END,
+    marked_failed = marked_failed AND """ + _SAME_PLACE + """,
     geometry = %(geometry)s::jsonb, updated_at = now()
 WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND id = %(annotation_id)s
 """
@@ -310,10 +316,14 @@ def delete(scope: LibraryScope, target: Target, annotation_id: str) -> Optional[
 
 
 def bump_set(scope: LibraryScope, target: Target) -> int:
-    """Advance the Asset's canonical set revision after a change; returns it."""
+    """Advance the Asset's canonical set revision after a change; returns it.
+
+    Queues the read of the text under marks that have none yet.
+    """
     row = scope.execute(_BUMP_SET, target.params()).fetchone()
     if row is None:  # pragma: no cover - the Asset row is locked by this transaction
         raise RuntimeError("bump_set() needs the Asset locked first")
+    marked_text.queue_unread(scope, require_pdf(target))
     revisions.touch_works(scope, [target.work_id])
     return int(row["canonical"])
 

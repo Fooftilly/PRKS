@@ -73,7 +73,7 @@ const EMPTY: Held = {
 }
 
 const recordKey = (row: { type: string, id: string }) => `${row.type}:${row.id}`
-const searchKey = ({ search: s }: RecentSearch) => JSON.stringify([s.mode, s.q, s.tag, s.author, s.publisher])
+const searchKey = ({ search: s }: RecentSearch) => JSON.stringify([s.mode, s.q, s.tag, s.author, s.publisher, s.copy_kind, s.copy_place])
 
 /** `rows` with the first of each key only, and at most `most`. */
 function firstOfEach<T>(rows: readonly T[], keyOf: (row: T) => string, most: number): T[] {
