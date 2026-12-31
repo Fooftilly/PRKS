@@ -154,6 +154,7 @@ beforeAll(() => {
   notesWindow.eval(syncDiagnosticsSource)
   // A page without the durable queue, except for what every pane asks.
   notesWindow.eval("window.prksNoteOwner = (ctx) => ctx && ctx.getEntity ? ctx.getEntity('work') : null; window.prksIsNoteId = () => false")
+  notesWindow.eval(syncReconcileSource)
   notesWindow.eval(worksSource)
   registerWorkResearchNotesBridge(window)
 })
