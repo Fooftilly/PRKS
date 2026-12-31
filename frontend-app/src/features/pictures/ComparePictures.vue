@@ -16,7 +16,7 @@ import { inPicture, onScreen, type Matrix, type Point } from './region-shape'
 import { pictureView, type PictureView } from './viewer'
 
 const props = defineProps<{ first: ComparedFile; second: ComparedFile }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; /** The page of the first file that is on the screen. */ page: [id: string] }>()
 
 type Which = 0 | 1
 const SIDES = [0, 1] as const
@@ -53,6 +53,8 @@ function pageOf(side: Which): PicturePage {
 }
 const nameOf = (side: Which) => (files[0].title === files[1].title ? pageOf(side).name : files[side].title)
 const labelOf = (side: Which) => t(side ? 'pictures.compare.second' : 'pictures.compare.first', { name: nameOf(side) })
+
+watch(() => pageOf(0).asset_id, (id) => { emit('page', id) }, { immediate: true })
 
 /** How the second picture lies on the first one. */
 const fit = shallowRef<Similarity | null>(null)

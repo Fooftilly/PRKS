@@ -537,6 +537,8 @@ function onDrop(event: DragEvent): void {
 // Another picture beside this one
 
 const comparing = shallowRef<readonly [ComparedFile, ComparedFile] | null>(null)
+/** The page of this file that the comparison shows. */
+const compared = ref('')
 async function compare(): Promise<void> {
   const own = { title: props.title, pages, page: current.value }
   const other = await pickComparison(props.workId, own, () => closed)
@@ -599,6 +601,7 @@ function download(href: string, name: string): void {
 onMounted(() => {
   shownPages(pane.value!, {
     place: () => {
+      if (comparing.value) return { place: { kind: 'page', page: pages.findIndex((one) => one.asset_id === compared.value) + 1 || at.value + 1 }, region: 0 }
       const tour = linked ?? tours.now.value?.tour
       if (tour && tour !== 'region') return { place: { kind: 'tour', tour: tour.id }, region: tour.title }
       const region = regions.chosen.value
@@ -622,7 +625,7 @@ onBeforeUnmount(() => {
     ref="pane" class="work-pdf-pane work-pictures" :class="{ 'work-pictures--over': dropping }"
     @dragover="onDragOver" @dragleave="dropping = false" @drop="onDrop"
   >
-    <ComparePictures v-if="comparing" :first="comparing[0]" :second="comparing[1]" @close="endComparing" />
+    <ComparePictures v-if="comparing" :first="comparing[0]" :second="comparing[1]" @page="compared = $event" @close="endComparing" />
     <div class="work-pictures__all" :inert="!!comparing">
     <div class="work-pictures__bar" role="toolbar" :aria-label="t('pictures.toolbar')">
       <span class="work-pictures__group">
