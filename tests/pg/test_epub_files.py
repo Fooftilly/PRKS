@@ -83,8 +83,9 @@ class EpubFileTests(ServerApiTestCase):
 
     def test_the_text_is_found_and_no_pdf_route_takes_the_book(self) -> None:
         self.run_jobs()
-        (found,) = self.ok(self.get("/api/search?q=lighthouse&any=1"))
-        self.assertEqual((found["title"], [one["field"] for one in found["matches"]]), ("Letters", ["book"]))
+        for query in ("lighthouse&any=1", "!pdf%20lighthouse"):
+            (found,) = self.ok(self.get(f"/api/search?q={query}"))
+            self.assertEqual((found["title"], [one["field"] for one in found["matches"]]), ("Letters", ["book"]))
         self.assertEqual(self.get(f"/api/works/{self.work}/page-labels").status, 404)
 
     def test_a_queued_book_says_what_it_is(self) -> None:
