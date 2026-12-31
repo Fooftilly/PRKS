@@ -149,6 +149,19 @@ describe('a tour through pictures', () => {
     expect([current(pane), pane.find('[data-tour-card]').exists()]).toEqual(['B', false])
   })
 
+  it('shows the whole page that the user opens before the page of the step came', async () => {
+    const pane = await open([tour([step('A', 'One'), step('B', 'Two')])])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-start]')
+    await new Promise(requestAnimationFrame)
+    view.fill.mockClear()
+    await press(pane, '[data-tour-next]')
+    await press(pane, '[data-page="A"]')
+    await placed()
+    await new Promise(requestAnimationFrame)
+    expect([current(pane), pane.find('[data-tour-card]').exists(), view.fill.mock.calls]).toEqual(['A', false, []])
+  })
+
   it('changes, moves and deletes steps', async () => {
     const pane = await open([tour([step('A', 'One'), step('B', 'Two')])])
     await press(pane, `[data-tour="${ID}"]`)

@@ -92,6 +92,7 @@ function turnTo(id: string): void {
   if (closed || id === current.value) return
   current.value = id
   matrix.value = null
+  wanted = null
   stood = at.value
   if (remembers()) window.prksReadingPlaces?.save(pages[0]!.asset_id, { page: at.value + 1, picture: id }, Date.now())
 }
@@ -264,7 +265,8 @@ function placed(next: Matrix): void {
   const { box, fills } = wanted
   wanted = null
   // The viewer is still at work on the picture that it opened.
-  requestAnimationFrame(() => (fills ? view.value?.fill(box, true) : view.value?.show(box)))
+  const id = current.value
+  requestAnimationFrame(() => id === current.value && (fills ? view.value?.fill(box, true) : view.value?.show(box)))
 }
 function showBox(box: Box): void {
   if (matrix.value) view.value?.show(box)
