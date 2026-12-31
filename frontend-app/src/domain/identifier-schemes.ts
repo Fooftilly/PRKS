@@ -52,6 +52,7 @@ export const SERVICE_NAMES = {
 export const servicesFor = (kind: 'person' | 'file'): ServiceKey[] =>
   [...schemes.filter(scheme => scheme.for === kind).map(({ key }): ServiceKey => key), ...(kind === 'person' ? ['web' as const] : [])]
 
+/** Counted in whole signs, as the server counts. */
 const MAX_CHARS = 2048
 /** Controls, lone surrogates, and signs that are invisible or turn the direction of text. */
 const HIDDEN = /[\x00-\x1f\x7f-\x9f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]|\p{Surrogate}/u
@@ -66,7 +67,7 @@ const upper = (text: string) => text.replace(/[a-z]+/g, letters => letters.toUpp
 
 /** `text` without space at its ends; '' when it can be no identifier. */
 function clean(text: string): string {
-  if (text.length > MAX_CHARS) return ''
+  if (text.length > 2 * MAX_CHARS || [...text].length > MAX_CHARS) return ''
   let [start, end] = [0, text.length]
   while (start < end && SPACES.includes(text[start]!)) start += 1
   while (end > start && SPACES.includes(text[end - 1]!)) end -= 1
@@ -90,6 +91,11 @@ function field(query: string, name: string): string {
 }
 
 const digitsOf = (text: string) => upper(text.replace(SEPARATORS, ''))
+
+function isbn(text: string): string {
+  const digits = digitsOf(text)
+  return /^(?:[0-9]{9}[0-9X]|97[89][0-9]{10})$/.test(digits) ? isbn13(digits) : ''
+}
 
 function wikipedia(text: string): string {
   const plain = text.normalize('NFC')
@@ -120,7 +126,7 @@ const arxiv = (text: string) =>
 
 const SPELLINGS: Partial<Record<SchemeKey, (text: string) => string>> = {
   doi: text => text.toLowerCase(),
-  isbn: isbn13,
+  isbn,
   arxiv,
   wikipedia,
   loc,
