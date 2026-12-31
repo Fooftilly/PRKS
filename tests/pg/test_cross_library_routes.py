@@ -651,7 +651,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "PUT /api/note-images/{picture_id}": {
         "path.picture_id": "a client-made id: prks.remote_images is keyed by Library and URL"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
-    "GET /api/file-uploads/{upload_id}": {"path.upload_id": _UPLOAD_ID},
+    "GET /api/file-uploads/{upload_id}": {"path.upload_id": _UPLOAD_ID, "query.check": "whether the answer has a checksum"},
     "DELETE /api/file-uploads/{upload_id}": {"path.upload_id": _UPLOAD_ID},
     "POST /api/file-uploads/{upload_id}/finish": {"path.upload_id": _UPLOAD_ID},
     "PUT /api/file-uploads/{upload_id}": {
