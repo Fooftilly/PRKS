@@ -26,6 +26,7 @@ from backend.db.database import Database
 from backend.domain.annotations import materialize, operations
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.annotations.store import Document
 from backend.domain.objects import lifecycle
 from backend.domain.objects.ingest import IngestedPdf
 from backend.domain.objects.lifecycle import ObjectMissing, Settled, StoredObject
@@ -111,13 +112,13 @@ class MaterializeTestCase(AnnotationTestCase):
 
     # -- writes -----------------------------------------------------------------
 
-    def shown_document(self, work_id: str) -> str:
+    def shown_document(self, work_id: str) -> Document:
         """The document the viewer renders; a Work without one still gets an answer about the Work."""
-        rows = self.sql("SELECT ingest_sha256 FROM prks.assets WHERE work_id = %s", (work_id,))
-        return str(rows[0]["ingest_sha256"]) if rows else "0" * 64
+        rows = self.sql("SELECT id, ingest_sha256 FROM prks.assets WHERE work_id = %s", (work_id,))
+        return Document(str(rows[0]["id"]), str(rows[0]["ingest_sha256"])) if rows else Document("AS-none", "0" * 64)
 
     def materialize(self, work_id: str, claim: Any, data: bytes = RENDERED, before: Any = None,
-                    source: Optional[str] = None) -> dict[str, Any]:
+                    source: Optional[Document] = None) -> dict[str, Any]:
         return annotation_commands.materialize_pdf(self.db, self.ctx, works_fixtures.objects(self.storage), work_id,
                                                    writing(data, before), claim, source or self.shown_document(work_id))
 
