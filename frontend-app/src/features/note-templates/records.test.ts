@@ -73,6 +73,29 @@ it('puts changed text into the template that a create without an answer made', a
 })
 
 it.each([
+  ['the same text', NEW],
+  ['the text of the create', { name: HELD.name, body: HELD.body }],
+])('keeps to one template when the answer to its change is lost too, then saves %s', async (_case, last) => {
+  const { create } = noteTemplateCreator(client)
+  let stored: typeof HELD[] = []
+  let answers = false
+  request.mockImplementation(async (url: string, { method, body }: { method: string, body?: string }) => {
+    if (url.endsWith('/close')) return closed({ outcome: 'committed', response: HELD })(url)
+    if (method === 'GET') return answer(200, stored)
+    const { base_revision: base, ...sent } = JSON.parse(body!)
+    if (method === 'POST') stored = [...stored, { ...HELD, id: `NT-${stored.length + 1}` }]
+    else if (base !== stored[0]!.revision) return answer(409, { error: 'Changed.', code: 'revision_conflict' })
+    else stored = [{ ...stored[0]!, ...sent, name: sent.name.replace(/\s+/g, ' '), revision: base + 1 }]
+    return answers ? answer(200, stored.at(-1)) : lost()
+  })
+  await expect(create(HELD)).rejects.toThrow()
+  await expect(create({ ...NEW, name: 'My  diaries' })).rejects.toThrow()
+  answers = true
+  await create(last)
+  expect(stored).toEqual([{ ...HELD, ...last, revision: 5 }])
+})
+
+it.each([
   ['the first create never ran', false, { outcome: 'closed' }],
   ['the first create belongs to an earlier form', true, { outcome: 'committed', response: HELD }],
 ])('makes a template with a key of its own when %s', async (_case, again, outcome) => {

@@ -61,27 +61,42 @@ async function write<T>(
   }
 }
 
+/** PRKS stores a name with single spaces. */
+const textOf = ({ name, body }: NoteTemplateInput) => JSON.stringify([name.trim().split(/\s+/).join(' '), body])
+
 /**
  * Saves new templates. A create without an answer is settled before another text is sent: when it did
  * make a template, that template takes the new text. `startOver` begins a form for a further template,
  * and what an earlier form made then stays as it is.
  */
 export function noteTemplateCreator(client: QueryClient = prksQueryClient()) {
-  let open: { input: string, key: string, earlierForm: boolean } | null = null
+  let open: { input: string, key: string, earlierForm: boolean, changes: string[] } | null = null
+
+  /** The template as this form left it, also when the answer to one of its changes was lost. */
+  async function asLeft(made: NoteTemplate, changes: string[]): Promise<NoteTemplate> {
+    if (!changes.length) return made
+    const now = (await listNoteTemplates()).find(({ id }) => id === made.id)
+    return now && changes.includes(textOf(now)) ? now : made
+  }
 
   async function send(input: NoteTemplateInput, same: string): Promise<NoteTemplate> {
-    if (open && open.input !== same) {
-      const made = await closeNoteTemplateCreate(open.key)
-      if (made && !open.earlierForm) return updateNoteTemplate(made.id, input, made.revision)
+    if (open && (open.input !== same || open.changes.length)) {
+      const { key, earlierForm, changes } = open
+      const made = await closeNoteTemplateCreate(key)
+      if (made && !earlierForm) {
+        const { revision } = await asLeft(made, changes)
+        changes.push(same)
+        return updateNoteTemplate(made.id, input, revision)
+      }
       open = null
     }
-    open ??= { input: same, key: newRequestId(), earlierForm: false }
+    open ??= { input: same, key: newRequestId(), earlierForm: false, changes: [] }
     return createNoteTemplate(input, open.key)
   }
 
   async function create(input: NoteTemplateInput): Promise<NoteTemplate> {
     try {
-      const made = await write(() => send(input, JSON.stringify([input.name, input.body])),
+      const made = await write(() => send(input, textOf(input)),
         (list, one) => [...list.filter(({ id }) => id !== one.id), one], client)
       open = null
       return made
