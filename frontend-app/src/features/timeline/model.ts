@@ -50,11 +50,12 @@ function markOf(work: Row, roles: readonly string[]): TimelineMark {
   const yearOnly = readYear(year)
   const published = readYear(day)
   const format = workFormat(work)
+  const sameYear = yearOnly && published?.year === yearOnly.year
   return {
     workId: text(work.id),
     title: text(work.title),
     // The full date gives the exact age, but the Year field is what the citation shows.
-    date: yearOnly && published?.year !== yearOnly.year ? yearOnly : published ?? yearOnly,
+    date: sameYear ? { ...published, uncertain: published.uncertain || yearOnly.uncertain } : yearOnly ?? published,
     dateText: year || day,
     docType: text(work.doc_type),
     status: text(work.status),

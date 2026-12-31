@@ -341,6 +341,7 @@ class FirstRunSetupTests(unittest.TestCase):
         page.locator(".prks-reading-room").wait_for(state="hidden")
         page.set_viewport_size({"width": 1440, "height": 900})
 
+        self.assertEqual(page.get_by_role("main", name="Sign in to PRKS").get_attribute("id"), "prks-sign-in")
         page.locator("#prks-sign-in-use-code").focus()
         page.keyboard.press("Tab")
         stop = page.locator("#prks-sign-in-backdrop").get_by_role("button", name="Stop animations")

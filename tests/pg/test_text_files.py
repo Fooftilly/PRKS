@@ -70,4 +70,4 @@ class TextFileSourceTests(ServerApiTestCase):
             "POST", "/api/processing-items", body=b"# Notes\n", content_type="text/markdown", cookies=self.cookies, epoch=self.library_epoch(),
             headers=[("Idempotency-Key", uuid.uuid4().hex), ("PRKS-Filename", "notes.md"), ("PRKS-Work-Id", self.work)]), 201)
         (file,) = self.ok(self.get(f"/api/works/{self.work}"))["more_files"]["files"]
-        self.assertEqual((file["kind"], file["may_be_main"]), ("text", True))
+        self.assertEqual((file["kind"], file["format"], file["may_be_main"]), ("text", "md", True))

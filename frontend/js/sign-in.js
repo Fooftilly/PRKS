@@ -501,10 +501,11 @@
         const dialog = element(doc, 'div', {
             id: DIALOG_ID,
             class: 'modal',
-            role: 'dialog',
-            'aria-modal': 'true',
+            // The first sign-in is a page: its picture has a button that a modal dialog would hide.
+            role: resume ? 'dialog' : 'main',
             'aria-labelledby': DIALOG_ID + '-title',
         });
+        if (resume) dialog.setAttribute('aria-modal', 'true');
         const header = element(doc, 'div', { class: 'modal-header' });
         const title = element(doc, 'h3', { id: DIALOG_ID + '-title' }, T(resume ? 'signIn.resume.title' : 'signIn.title'));
         header.appendChild(title);

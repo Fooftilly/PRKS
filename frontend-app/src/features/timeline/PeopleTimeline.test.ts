@@ -59,13 +59,41 @@ describe('PeopleTimeline', () => {
     const press = new Event('pointerdown', { bubbles: true })
     Object.assign(press, { pointerType: 'touch' })
     mark.element.dispatchEvent(press)
-    const click = new MouseEvent('click', { bubbles: true, cancelable: true })
-    mark.element.dispatchEvent(click)
     await flushPromises()
-    expect(click.defaultPrevented).toBe(true)
+    // The handler of the workspace follows a link in the capture phase, before the component.
+    const followed = vi.fn()
+    const workspace = (event: Event): void => { if ((event.target as Element).closest('a[href]')) followed() }
+    document.addEventListener('click', workspace, true)
+    mark.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    document.removeEventListener('click', workspace, true)
+    await flushPromises()
+    expect(followed).not.toHaveBeenCalled()
     expect(wrapper.get('a[data-timeline-tip]').attributes('href')).toBe('#/works/W-1')
     expect(wrapper.get('[data-timeline-tip]').text()).toContain('Thomas Nagel, about 37 years old')
     wrapper.unmount()
+  })
+
+  it('follows a change of a person or a file in another pane', async () => {
+    vi.useFakeTimers()
+    let tell: (event?: unknown) => void = () => {}
+    const stop = vi.fn()
+    vi.stubGlobal('prksSync', { subscribe: (listener: typeof tell) => { tell = listener; return stop } })
+    const read = vi.fn(async () => records)
+    window.prksPeopleAndWorks = read
+    const wrapper = await open()
+    read.mockResolvedValue({ ...records, works: [{ ...records.works[0]!, title: 'What Is It Like to Be a Bat?' }] })
+    tell({ acknowledged: true, op: { entity_type: 'folder' } })
+    await vi.runAllTimersAsync()
+    expect(read).toHaveBeenCalledTimes(1)
+    tell()
+    tell({ acknowledged: true, op: { entity_type: 'work' } })
+    await vi.runAllTimersAsync()
+    expect(read).toHaveBeenCalledTimes(2)
+    await wrapper.get('[data-timeline-table]').trigger('click')
+    expect(wrapper.get('tbody').text()).toContain('What Is It Like to Be a Bat?')
+    wrapper.unmount()
+    expect(stop).toHaveBeenCalled()
+    vi.useRealTimers()
   })
 
   it('says when it cannot read the people, and reads again', async () => {

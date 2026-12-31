@@ -4,8 +4,8 @@
  * The drawing is for the eye and the pointer; the table has the same facts for
  * screen readers and the keyboard.
  */
-import { useResizeObserver } from '@vueuse/core'
-import { computed, nextTick, onMounted, ref, shallowRef, useId, watch } from 'vue'
+import { useResizeObserver, useTimeoutFn } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
@@ -45,11 +45,23 @@ async function read(): Promise<void> {
     // The message says it.
   }
   if (own !== reading) return
-  if (answer) records.value = answer
-  else failed.value = !records.value
+  if (answer) {
+    closeTip()
+    records.value = answer
+  } else failed.value = !records.value
 }
 onMounted(read)
 useConnected(() => void read())
+
+interface Heard { op?: { entity_type?: unknown }; refused?: { entity_type?: unknown }; relayed?: Heard }
+const { start: readSoon } = useTimeoutFn(() => void read(), 250, { immediate: false })
+/** Another pane, tab or a waiting change can change who and what the timeline shows. */
+const stopHearing = window.prksSync?.subscribe?.((event) => {
+  const heard = event as Heard | undefined
+  const op = heard?.op ?? heard?.refused ?? heard?.relayed?.op
+  if (!op || op.entity_type === 'person' || op.entity_type === 'work') readSoon()
+})
+onBeforeUnmount(() => stopHearing?.())
 watch(() => [...props.people, ...props.works ?? []].join(), (now, before) => { if (now.length > before.length) void read() })
 
 const sort = ref<TimelineSort>('birth')
@@ -163,7 +175,7 @@ function openTip(target: EventTarget | null, pressed: boolean): boolean {
   const line = drawn.value[row ?? -1]
   const place = line?.marks[index ?? -1]
   if (!line || !place) return false
-  if (tip.value?.mark === place.mark && tip.value.row === line.row) return true
+  if (tip.value?.mark === place.mark && tip.value.row === line.row && (tip.value.pressed || !pressed)) return true
   const spot = link.getBoundingClientRect()
   tip.value = {
     row: line.row,
@@ -180,22 +192,17 @@ function closeTip(): void {
   tip.value = null
 }
 
-let pointer = 'mouse'
+/** The workspace follows every link before the page hears the click, so a mark is no link for a finger. */
+const byFinger = ref(false)
 function onPointerDown(event: PointerEvent): void {
-  pointer = event.pointerType
+  byFinger.value = event.pointerType !== 'mouse'
 }
 function onPointerOver(event: PointerEvent): void {
   if (event.pointerType === 'mouse' && !openTip(event.target, false)) closeTip()
 }
 /** A finger has no hover: the first press shows the card, and the card opens the file. */
 function onClick(event: MouseEvent): void {
-  if (pointer === 'mouse') return
-  if (!openTip(event.target, true)) {
-    closeTip()
-    return
-  }
-  event.preventDefault()
-  event.stopPropagation()
+  if (byFinger.value && !openTip(event.target, true)) closeTip()
 }
 
 // --- texts ---
@@ -296,7 +303,7 @@ const dateCell = (date: YearOf | null, stored: string): string => (date ? dateYe
                 v-for="(place, order) in line.marks" :key="place.mark.workId" class="timeline__mark"
                 :class="{ 'timeline__mark--entry': !place.mark.stored, 'timeline__mark--around': place.mark.date?.uncertain }"
                 :style="{ '--at': place.at, '--lane': place.lane }" :data-timeline-mark="`${index}:${order}`"
-                tabindex="-1" :href="workHref(place.mark)"
+                tabindex="-1" :href="byFinger ? undefined : workHref(place.mark)"
               ></a>
             </span>
           </div>

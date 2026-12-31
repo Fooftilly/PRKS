@@ -93,6 +93,13 @@ describe('ageAt', () => {
     expect(ageAt(rowOf('1995-04-19'), rowOf('1995-04-19').marks[0]!)).toMatchObject({ years: 28, exact: true })
     expect(ageAt(rowOf('2001-01-01'), rowOf('2001-01-01').marks[0]!)).toMatchObject({ years: 29, exact: false })
   })
+
+  it('keeps the doubt of the Year field beside an exact day', () => {
+    const row = buildTimeline({ people: ['a'] }, [person('a', '1966-04-20')],
+      [work('w', '1995?', [['a', 'Author']], { published_date: '1995-04-19' })])[0]!
+    expect(row.marks[0]!.date).toMatchObject({ year: 1995, uncertain: true })
+    expect(ageAt(row, row.marks[0]!)).toMatchObject({ exact: false })
+  })
 })
 
 describe('the line', () => {

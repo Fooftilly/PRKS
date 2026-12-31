@@ -185,6 +185,17 @@ describe('the sign-in dialog over a page whose session ended', () => {
     expect(document.getElementById('prks-sign-in-notice')!.textContent).toBe('Your unsent text is copied.')
   })
 
+  it('is modal over a page of PRKS, and the first sign-in is a page of its own', async () => {
+    const { scope, emit } = account()
+    page.prksWatchSession(scope, document, vi.fn())
+    emit({ type: 'signed-out' })
+    await wait(0)
+    expect([dialog()!.getAttribute('role'), dialog()!.getAttribute('aria-modal')]).toEqual(['dialog', 'true'])
+    document.body.replaceChildren()
+    await page.prksStartSignIn(account().scope, document, vi.fn())
+    expect([dialog()!.getAttribute('role'), dialog()!.getAttribute('aria-modal')]).toEqual(['main', null])
+  })
+
   it('keeps a typed one-time code when another window signs in', async () => {
     const { scope, emit } = account()
     const reload = vi.fn()

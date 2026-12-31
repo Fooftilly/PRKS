@@ -300,7 +300,11 @@ def _rights_address(manifest: dict[str, Any]) -> str:
 
 
 _FREE = re.compile(
-    r"https?://(?:(?:www\.)?creativecommons\.org/(?:licenses|publicdomain)/[a-z0-9+./-]*|(?:www\.)?rightsstatements\.org/(?:vocab|page)/(?:NoC-US|NoC-NC|NKC)/[0-9.]+/?)", re.I)
+    r"https?://(?:(?:www\.)?creativecommons\.org/(?:"
+    # A ported licence of an older version names its country, and any of them its language.
+    r"licenses/(?:by(?:-nc)?(?:-nd|-sa)?|nc(?:-sa)?|sa)/(?:1\.0|2\.0|2\.5|3\.0|4\.0)(?:/[a-z]{2,8})?"
+    r"|publicdomain/(?:zero|mark)/1\.0)(?:/(?:deed|legalcode)(?:\.[a-z_-]{2,8})?)?/?"
+    r"|(?:www\.)?rightsstatements\.org/(?:vocab|page)/(?:NoC-US|NoC-NC|NKC)/[0-9.]+/?)", re.I)
 
 
 def free(rights_url: str) -> bool:

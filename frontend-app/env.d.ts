@@ -76,6 +76,8 @@ interface PrksWorkPersonLink {
 }
 
 interface PrksClassicGlobals {
+  prksWorksWithStatus?: () => Promise<{ id?: unknown; title?: unknown; status?: unknown }[]>
+  prksPeopleAndWorks?: () => Promise<{ people: Record<string, unknown>[]; works: Record<string, unknown>[] } | null>
   /** Where PRKS serves its copy of a web picture; '' for an address that it does not load. */
   prksRemoteImageSrc?: (url: string) => string
   prksReadWorkMetadataState?: (workId: string) => Promise<unknown>
@@ -253,8 +255,6 @@ interface PrksClassicGlobals {
   >
   /** The fixed message for a refused `prksCreateOwnerPasskey`. */
   prksSetupMessage?: (result: { ok: boolean; error?: string; reason?: string | null }) => string
-  /** Shows the moving picture of the sign-in page in `place` (`features/reading-room/`). */
-  prksMountReadingRoom?: (place: HTMLElement) => void
   /** Why a WebAuthn call failed: `passkey_unsupported` or `passkey_cancelled`. */
   prksPasskeyFailure?: (error: unknown) => 'passkey_unsupported' | 'passkey_cancelled'
   /** Copy, download and print a new set of recovery codes (`frontend/js/sign-in.js`). */
@@ -1171,6 +1171,8 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** Shows the moving picture of the sign-in page in `place` (`features/reading-room/`). */
+  prksMountReadingRoom?: (place: HTMLElement) => void
   prksSavedPassageNotice?: (
     pane: { getResource?: (name: string) => unknown },
     passage: { id: string; quote: string; page_index_start: number; page_index_end: number; page_label_start?: string; page_label_end?: string },
@@ -1207,11 +1209,9 @@ interface PrksVueGlobals {
   prksSayPdfShorter?: (page: number, count: number) => void
   prksTakeFoundInPdf?: (workId: string, tabId: string) => readonly string[] | null
   prksShowExpectedNotePlace?: (workId: string, tabId: string, editor: import('./src/features/work/note-find').NoteEditor, workspace: Element) => void
-  /** Says what the user just changed and offers Undo. */
   /** Saves the status of a file at once, with Undo (`features/work/work-status.ts`). */
   prksSetWorkStatus?: (workId: string, status: string, place: import('./src/features/work/work-status').StatusPlace) => Promise<boolean>
-  prksWorksWithStatus?: () => Promise<{ id?: unknown; title?: unknown; status?: unknown }[]>
-  prksPeopleAndWorks?: () => Promise<{ people: Record<string, unknown>[]; works: Record<string, unknown>[] } | null>
+  /** Says what the user just changed and offers Undo. */
   prksShowChange?: (change: import('./src/features/undo/undo').Change) => void
   /** The value the user saw before a change, a queued one included. */
   prksValueBeforeChange?: (scope: import('./src/features/undo/families').ChangeScope, held: import('./src/features/undo/families').ChangeValue) => Promise<Pick<import('./src/features/undo/families').ChangeStep, 'before' | 'waiting' | 'place'>>
