@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { MAX_PROVIDER_ID_CHARS, videoPlayer } from '../../domain/video-sites'
 import {
@@ -164,8 +164,8 @@ describe('resolveWorkVideoEmbed', () => {
     expect(workVideoSourceFromWork(null)).toEqual({ provider: '', providerId: '', sourceUrl: '' })
   })
 
-  it('never emits an embed or link outside the safe shapes', () => {
-    fc.assert(
+  it('never emits an embed or link outside the safe shapes', async () => {
+    await fc.assert(
       fc.property(fc.string(), fc.string(), fc.string(), (provider, providerId, sourceUrl) => {
         const result = resolveWorkVideoEmbed({ provider, providerId, sourceUrl })
         if (result.state === 'embed') {

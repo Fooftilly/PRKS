@@ -207,38 +207,45 @@ function coverage(check, counts) {
     return low.map(b => `${b} hit ${counts.get(b) || 0} < ${FLOOR}`).concat(unknown.map(k => `unlisted branch ${k}`));
 }
 
+/** The error of a failed property, or null. */
+const failure = property => fc.assert(property, PARAMS).then(() => null, error => error);
+
 if (RUNS < MIN_RUNS) {
     console.log(`FAIL ${RUNS} runs is below the minimum of ${MIN_RUNS}`);
     process.exit(1);
 }
 
-/* Controls: a known-wrong build MUST fail, and a generator without invalid
- * ACK revisions MUST miss the branch floor. */
-const strictOrder = 'read.sequence < op.sequence';
-if (classicSource.split(strictOrder).length !== 2) throw new Error('control mutation does not match exactly once');
-classic = load('mutant.cjs', classicSource.replace(strictOrder, 'read.sequence <= op.sequence'));
-if (!fc.check(counted(checks[0], new Map()), PARAMS).failed) {
-    console.log('FAIL control: a <= mutant of sync-reconcile.js passed the planAck check');
-    process.exit(1);
-}
-classic = loaded.reloadClassic();
-const narrow = new Map();
-fc.check(counted(checks[0], narrow, [ackWith(validRevision)]), PARAMS);
-if (!coverage(checks[0], narrow).some(gap => gap.startsWith('invalid-ack '))) {
-    console.log('FAIL control: a generator without invalid ACK revisions met the planAck branch floor');
-    process.exit(1);
+async function main() {
+    /* Controls: a known-wrong build MUST fail, and a generator without invalid
+     * ACK revisions MUST miss the branch floor. */
+    const strictOrder = 'read.sequence < op.sequence';
+    if (classicSource.split(strictOrder).length !== 2) throw new Error('control mutation does not match exactly once');
+    classic = load('mutant.cjs', classicSource.replace(strictOrder, 'read.sequence <= op.sequence'));
+    if (!await failure(counted(checks[0], new Map()))) {
+        console.log('FAIL control: a <= mutant of sync-reconcile.js passed the planAck check');
+        process.exit(1);
+    }
+    classic = loaded.reloadClassic();
+    const narrow = new Map();
+    await failure(counted(checks[0], narrow, [ackWith(validRevision)]));
+    if (!coverage(checks[0], narrow).some(gap => gap.startsWith('invalid-ack '))) {
+        console.log('FAIL control: a generator without invalid ACK revisions met the planAck branch floor');
+        process.exit(1);
+    }
+
+    let failed = 0;
+    for (const check of checks) {
+        const counts = new Map();
+        const error = await failure(counted(check, counts));
+        const gaps = error ? [] : coverage(check, counts);
+        const hits = check.branches.map(b => `${b}=${counts.get(b) || 0}`).join(' ');
+        if (error) console.log('FAIL ' + check.name + '\n' + error.message);
+        else if (gaps.length) console.log('FAIL ' + check.name + ' coverage: ' + gaps.join(', '));
+        else console.log('ok   ' + check.name + ': ' + hits);
+        if (error || gaps.length) failed += 1;
+    }
+    console.log(`${checks.length - failed} of ${checks.length} functions agree on ${RUNS} runs each with every branch hit at least ${FLOOR} times (seed ${PARAMS.seed})`);
+    process.exit(failed ? 1 : 0);
 }
 
-let failed = 0;
-for (const check of checks) {
-    const counts = new Map();
-    const result = fc.check(counted(check, counts), PARAMS);
-    const gaps = result.failed ? [] : coverage(check, counts);
-    const hits = check.branches.map(b => `${b}=${counts.get(b) || 0}`).join(' ');
-    if (result.failed) console.log('FAIL ' + check.name + '\n' + fc.defaultReportMessage(result));
-    else if (gaps.length) console.log('FAIL ' + check.name + ' coverage: ' + gaps.join(', '));
-    else console.log('ok   ' + check.name + ': ' + hits);
-    if (result.failed || gaps.length) failed += 1;
-}
-console.log(`${checks.length - failed} of ${checks.length} functions agree on ${RUNS} runs each with every branch hit at least ${FLOOR} times (seed ${PARAMS.seed})`);
-process.exit(failed ? 1 : 0);
+main();
