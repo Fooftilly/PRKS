@@ -209,6 +209,22 @@ describe('places', () => {
   })
 })
 
+it('keeps the numbers of printed pages out of the words', async () => {
+  const mark = '<span role="doc-pagebreak"><a id="p42">42</a></span>'
+  const { section } = await sectionOf(`<p>one ${mark}two</p><p>three</p>`)
+  expect([section.text, section.shown.textContent, readable(section, 0, 7)]).toEqual(['one twothree', 'one twothree', 'one two'])
+  expect([section.pages, section.places.get('p42')]).toEqual([[{ label: '42', at: 4 }], 4])
+  const { text, places } = sectionText(section.source)
+  expect([text, places.get('p42')]).toEqual([section.text, 4])
+  expect(placeOfCfi(section, cfiOf({ spineStep: 6, sections: [{ name: '', step: 2 }] } as never, section, 4, 7))).toEqual({ start: 4, end: 7 })
+})
+
+it('shows the text that old HTML puts into a page mark', async () => {
+  const words = 'The keeper wrote a long letter to the harbour of the north.'
+  const { section } = await sectionOf(`<p><span epub:type="pagebreak"/>${words}<br></p>`)
+  expect(section.text).toContain(words)
+})
+
 describe('the look of books', () => {
   afterEach(() => localStorage.clear())
   const look = async (stored: string) => {

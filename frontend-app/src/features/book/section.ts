@@ -30,8 +30,10 @@ const ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
 const BLOCKS = new Set(('address article aside blockquote dd div dl dt figcaption figure footer h1 h2 h3 h4 h5 h6 header hr li main '
   + 'nav ol p pre section table td th tr ul').split(' '))
 const ROLES: readonly (readonly [string, string])[] = [
-  ['noteref', 'doc-noteref'], ['footnote', 'doc-footnote'], ['endnote', 'doc-endnote'], ['pagebreak', 'doc-pagebreak'],
+  ['noteref', 'doc-noteref'], ['footnote', 'doc-footnote'], ['endnote', 'doc-endnote'],
 ]
+/** The server has the same number. A longer text is no page number: old HTML does not end `<span/>`. */
+const LONGEST_MARK = 40
 const PICTURES = /^image\/(jpeg|png|gif|webp|avif|svg\+xml)$/
 
 export interface TextPiece {
@@ -90,6 +92,10 @@ export function sectionText(source: Document): Pick<Section, 'text' | 'places'> 
       }
       else if (node instanceof Element && !HIDDEN.has(tagOf(node)) && node.namespaceURI !== SVG) {
         if (node.id && !places.has(node.id)) places.set(node.id, at)
+        if (isPageMark(node)) {
+          namesIn(node, places, at)
+          continue
+        }
         const breaking = tagOf(node) === 'br' || BLOCKS.has(tagOf(node))
         if (breaking) breaks.push(at)
         walk(node.namespaceURI === MATH && !MATH_TAGS.has(tagOf(node)) ? inMath(node) : node)
@@ -106,7 +112,14 @@ const bodyOf = (source: Document) => source.getElementsByTagNameNS(HTML, 'body')
 const inMath = (element: Element): Node => (tagOf(element) === 'semantics' && element.firstElementChild ? only(element.firstElementChild) : only())
 
 const tagOf = (element: Element) => element.localName.toLowerCase()
-const isBreak = (element: Element) => isType(element, 'pagebreak') || element.getAttribute('role') === 'doc-pagebreak'
+/** Where a printed page starts. Its number is no word of the text. */
+export const isPageMark = (element: Element) => (isType(element, 'pagebreak') || element.getAttribute('role') === 'doc-pagebreak')
+  && (element.textContent ?? '').trim().length <= LONGEST_MARK
+export const pageOfMark = (mark: Element) => (mark.getAttribute('title') ?? mark.getAttribute('aria-label') ?? mark.textContent ?? '').trim()
+
+function namesIn(mark: Element, places: Map<string, number>, at: number): void {
+  for (const { id } of mark.querySelectorAll('[id]')) if (!places.has(id)) places.set(id, at)
+}
 
 export async function openSection(book: Book, number: number): Promise<Section> {
   const source = await readSection(book, number)
@@ -181,9 +194,10 @@ export async function openSection(book: Book, number: number): Promise<Section> 
     if (HIDDEN.has(tag)) return
     const id = from.id || from.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'id')
     if (id && !places.has(id)) places.set(id, at)
-    if (isBreak(from)) {
-      const label = (from.getAttribute('title') ?? from.getAttribute('aria-label') ?? from.textContent ?? '').trim()
+    if (isPageMark(from)) {
+      const label = pageOfMark(from)
       if (label) pages.push({ label, at })
+      return namesIn(from, places, at)
     }
     if (from.namespaceURI === SVG) {
       if (tag === 'svg') to.append(drawing(from))

@@ -1,7 +1,6 @@
 /** Where the reader stands in a book, and what people call that place. */
 import type { Book } from './package'
-import { readSection, pageAt, type Section } from './section'
-import { isType } from './package'
+import { isPageMark, pageAt, pageOfMark, readSection, type Section } from './section'
 
 export interface BookPlace {
   readonly section: number
@@ -65,9 +64,9 @@ export class PrintedPages {
     let label = this.lastOf.get(section)
     if (label === undefined) {
       const read = await readSection(this.book, section).catch(() => null)
-      const marks = read ? [...read.querySelectorAll('*')].filter((one) => isType(one, 'pagebreak') || one.getAttribute('role') === 'doc-pagebreak') : []
+      const marks = read ? [...read.querySelectorAll('*')].filter(isPageMark) : []
       const last = marks.at(-1)
-      label = (last?.getAttribute('title') ?? last?.getAttribute('aria-label') ?? last?.textContent ?? '').trim()
+      label = last ? pageOfMark(last) : ''
       this.lastOf.set(section, label)
       this.lengthOf.set(section, read?.documentElement.textContent?.length ?? 0)
     }
