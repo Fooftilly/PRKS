@@ -35,6 +35,7 @@
   "playFrom": "Play from {{time}}, {{name}}",
   "badTime": "Write a time such as 12:34, not later than {{length}}.",
   "markNotSaved": "The mark was not saved. Try again when PRKS is online.",
+  "notSaved": "Not saved: {{time}}",
   "markNotDeleted": "The mark was not deleted. Try again when PRKS is online.",
   "markChanged": "This mark was changed in another window. Check it and try again.",
   "markGone": "This mark was deleted in another window.",

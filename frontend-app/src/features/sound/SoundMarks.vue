@@ -26,8 +26,9 @@ const headingId = newDomId()
 const problemId = newDomId()
 const busy = ref(false)
 const problem = ref<LiveText | null>(null)
-/** A new mark that the server did not get. */
-const unsaved = ref<{ id: string; at_ms: number } | null>(null)
+type NewMark = Pick<TimeMark, 'id' | 'at_ms'>
+/** New marks that the server did not get, as far as this browser knows. Each keeps its id and its moment. */
+const failed = ref<NewMark[]>([])
 /** `was`, `at` and `revision` are of the mark that the form shows: another pane can change the mark meanwhile. Without a revision the server has no such mark. */
 const edit = reactive({ id: '', name: '', time: '', was: '', at: 0, revision: null as number | null, conflict: false })
 /** The mark that Undo makes again, under a new id: an old request must not reach it. */
@@ -37,8 +38,9 @@ const deleted = ref<TimeMark | null>(null)
 let gone = ''
 
 const markNow = (id: string) => props.recording.marks.find((one) => one.id === id)
+const unsaved = computed(() => failed.value.filter(({ id }) => !markNow(id)))
 const edited = () => !!edit.id && (edit.revision === null || edit.name !== edit.was || edit.time !== clock(edit.at / 1000))
-const leave = useDetailEditLeave(null, () => edited() || !!unsaved.value, () => t('sound.discardMark'))
+const leave = useDetailEditLeave(null, () => edited() || unsaved.value.length > 0, () => t('sound.discardMark'))
 watch([edit, unsaved], leave.sync)
 
 /** The marks, and the open form of one that another pane deleted. */
@@ -157,14 +159,19 @@ function cancel(): void {
   void focus(`[data-mark-edit="${id}"]`)
 }
 
-async function add(mark = { id: newMarkId(), at_ms: Math.round(props.time * 1000) }): Promise<void> {
+async function add(mark: NewMark = { id: newMarkId(), at_ms: Math.round(props.time * 1000) }): Promise<void> {
   if (!(await keepOpenForm())) return
   edit.id = ''
   deleted.value = null
   const done = await change(mark.id, () => keep({ ...mark, name: '', revision: null }), () => t('sound.markNotSaved'))
-  unsaved.value = done || gone === mark.id ? null : mark
+  discard(mark.id)
+  if (!done && gone !== mark.id) failed.value.push(mark)
   const kept = done && markNow(mark.id)
   if (kept) open(kept)
+}
+
+function discard(id: string): void {
+  failed.value = failed.value.filter((one) => one.id !== id)
 }
 
 async function remove(mark: TimeMark): Promise<void> {
@@ -189,7 +196,7 @@ defineExpose({ add: () => add() })
 <template>
   <section ref="root" class="sound-marks" :aria-labelledby="headingId" data-prks-role="sound-marks">
     <h2 :id="headingId" class="sound-marks__heading">{{ t('sound.marks') }}</h2>
-    <p v-if="!rows.length && !deleted" class="meta-row">{{ t('sound.noMarks') }}</p>
+    <p v-if="!rows.length && !deleted && !unsaved.length" class="meta-row">{{ t('sound.noMarks') }}</p>
     <ul v-else class="sound-marks__list">
       <li v-for="mark in rows" :key="edit.id === mark.id ? 'edit' : mark.id" class="sound-marks__row">
         <form v-if="edit.id === mark.id" class="sound-marks__form" @submit.prevent="submit" @keydown.esc.stop.prevent="cancel">
@@ -222,11 +229,15 @@ defineExpose({ add: () => add() })
         <span class="sound-marks__name" role="status">{{ t('sound.markDeleted', { name: nameOf(deleted), time: clock(deleted.at_ms / 1000) }) }}</span>
         <PrksButton size="sm" variant="ghost" data-mark-undo :busy="busy" @click="undo">{{ t('undo.action') }}</PrksButton>
       </li>
+      <li v-for="mark in unsaved" :key="mark.id" class="sound-marks__row" data-prks-edit>
+        <span class="sound-marks__name">{{ t('sound.notSaved', { time: clock(mark.at_ms / 1000) }) }}</span>
+        <PrksButton size="sm" :disabled="busy" @click="add(mark)">{{ t('common.action.retry') }}</PrksButton>
+        <PrksIconButton variant="ghost" :disabled="busy" :label="t('sound.deleteMark', { name: t('sound.unnamed'), time: clock(mark.at_ms / 1000) })" :title="t('common.action.delete')" @click="discard(mark.id)">
+          <PrksIcon name="trash-2" size="sm" />
+        </PrksIconButton>
+      </li>
     </ul>
-    <p v-if="problem" :id="problemId" class="prks-status prks-status--danger sound-marks__problem" role="alert">
-      {{ problem() }}
-      <PrksButton v-if="unsaved" size="sm" @click="add(unsaved)">{{ t('common.action.retry') }}</PrksButton>
-    </p>
+    <p v-if="problem" :id="problemId" class="prks-status prks-status--danger sound-marks__problem" role="alert">{{ problem() }}</p>
   </section>
 </template>
 
@@ -260,7 +271,7 @@ defineExpose({ add: () => add() })
 .sound-marks__field { flex: 1 1 12rem; font-size: var(--text-sm); }
 .sound-marks__field--time { flex: 0 0 6.5rem; }
 .sound-marks__actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
-.sound-marks__problem { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin: var(--space-sm) 0 0; }
+.sound-marks__problem { margin: var(--space-sm) 0 0; }
 @media (any-pointer: coarse) {
   .sound-marks__row, .sound-marks__time { min-height: 44px; }
 }

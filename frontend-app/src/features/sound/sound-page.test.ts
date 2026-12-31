@@ -60,7 +60,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number } | null = null, owner?: { tabId: string }) {
+function show(over: Partial<Recording> = {}, place: { kind: 'time'; from: number; to?: number } | null = null, owner?: { tabId: string }) {
   const assetId = `AS-${++number}`
   const sound = soundOfWork({ id: 'W-1', recording: {
     url: `/api/assets/${assetId}/content?v=1`, format: 'mp3', content_type: 'audio/mpeg', byte_size: 48_234_496,
@@ -110,6 +110,22 @@ describe('the page of a recording', () => {
     show({}, { kind: 'time', from: 4000 })
     expect(player.time).toBe(0)
     expect(say).toHaveBeenCalledWith('The file is 50:12 long. It starts from the beginning.', '1:06:40 is not in this file')
+  })
+
+  it.each([
+    [{ duration_ms: 60_000 }, 'the length is known'],
+    [{ duration_ms: null }, 'the length comes later'],
+  ])('checks the end of a followed span when %s', async (over, _when) => {
+    const say = vi.fn()
+    vi.stubGlobal('prksAlertMessage', say)
+    for (const [to, told] of [[60, 0], [120, 1]] as const) {
+      const pane = show(over, { kind: 'time', from: 30, to })
+      if (over.duration_ms === null) FakeAudio.last.know(59.4)
+      await nextTick()
+      expect([player.time, say.mock.calls.length]).toEqual([told ? 0 : 30, told])
+      pane.unmount()
+      stop()
+    }
   })
 
   it('keeps a mark at once, then takes its name', async () => {
@@ -309,6 +325,27 @@ describe('the page of a recording', () => {
     expect(new Set(requests.map(({ path }) => path)).size).toBe(1)
     expect(requests.at(-1)!.body.at_ms).toBe(0)
     expect(pane.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('keeps each mark that was not saved until it is sent again or taken away', async () => {
+    const pane = show()
+    const usual = answer
+    answer = () => json({}, 500)
+    await press(pane, 'Add mark')
+    await position(pane).trigger('keydown', { key: 'PageUp' })
+    await press(pane, 'Add mark')
+    answer = usual
+    await press(pane, 'Edit mark Number of ships, 3:12')
+    await press(pane, 'Cancel')
+    await press(pane, 'Delete mark The Danica, 18:40')
+    const waiting = () => rows(pane).filter((row) => row.startsWith('Not saved'))
+    expect(waiting()).toEqual(['Not saved: 0:00Retry', 'Not saved: 1:00Retry'])
+    await press(pane, 'Delete mark No name, 0:00')
+    expect(waiting()).toEqual(['Not saved: 1:00Retry'])
+    await press(pane, 'Retry')
+    expect(requests.at(-1)).toMatchObject({ path: requests[1]!.path, body: { at_ms: 60_000, revision: null } })
+    expect(waiting()).toEqual([])
+    expect(held.map(({ at_ms }) => at_ms)).toEqual([60_000, 192_000])
   })
 
   it('does not offer to send a new mark again that was deleted meanwhile', async () => {

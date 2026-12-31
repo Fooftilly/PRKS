@@ -55,6 +55,9 @@ export function sayNotInFile(place: SourcePlace): void {
   sayPlaceGone(place, place.kind === 'page' ? t('places.noPdf') : t('places.noVideo'))
 }
 
+/** The end of a span is a whole second, so it can be after the last part of one. */
+export const hasTime = (length: number, place: TimePlace): boolean => place.from < length && (place.to ?? 0) <= Math.ceil(length)
+
 export function sayTimeTooLate(place: SourcePlace, length: number): void {
   sayPlaceGone(place, t('places.shortTime', { length: clock(length) }))
 }

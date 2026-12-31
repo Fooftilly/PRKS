@@ -4036,6 +4036,7 @@ export interface MessageParams {
   'sound.name': never
   'sound.noMarks': never
   'sound.noQuiet': never
+  'sound.notSaved': { time: string | number }
   'sound.nowPlaying': never
   'sound.offline': never
   'sound.offlineText': never
