@@ -363,11 +363,15 @@ function readOne(text: string, calendar: Calendar): Parts | null {
   return { kind: parts.kind, start: signed(parts.start), end: signed(parts.end) }
 }
 
-/** What the start of a range can mean: "3" in "3-5 May 1844" is "3 May 1844". */
+/**
+ * What the start of a range can mean: "3" in "3-5 May 1844" is "3 May 1844".
+ * The era alone comes last: "May 3 - May 5, 1844 AD" does not start in the year 3.
+ */
 function startsOf(left: string, right: string): string[] {
   if (ERA_END.test(left)) return [left]
   const words = right.replace(/ ?\?$/, '').split(' ')
   const shared = words.slice(1).map((_, at) => `${left} ${words.slice(words.length - 1 - at).join(' ')}`)
+  if (ERA_END.test(words.at(-1)!)) shared.push(...shared.splice(0, 1))
   return SMALL.test(left) ? shared : [...shared, left]
 }
 

@@ -429,11 +429,15 @@ def _read_one(text: str, calendar: Calendar) -> Optional[_Parts]:
 
 
 def _starts(left: str, right: str) -> Iterator[str]:
-    """What the start of a range can mean: "3" in "3-5 May 1844" is "3 May 1844"."""
-    words = right.removesuffix("?").rstrip(" ").split(" ")
+    """What the start of a range can mean: "3" in "3-5 May 1844" is "3 May 1844".
+
+    The era alone comes last: "May 3 - May 5, 1844 AD" does not start in the year 3.
+    """
+    right = right.removesuffix("?").rstrip(" ")
+    words = right.split(" ")
     if not _ERA_END.search(left):
-        for at in range(len(words) - 1, 0, -1):
-            yield f"{left} {' '.join(words[at:])}"
+        shared = [f"{left} {' '.join(words[at:])}" for at in range(len(words) - 1, 0, -1)]
+        yield from shared[1:] + shared[:1] if _ERA_END.search(right) else shared
     if not _SMALL.fullmatch(left):
         yield left
 
