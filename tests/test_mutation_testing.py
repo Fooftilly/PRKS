@@ -302,8 +302,11 @@ class StrykerTargetTests(unittest.TestCase):
         vitest = vitest_mutation_config(target)
         self.assertIn("import base from './vite.config'", vitest)
         self.assertIn("projects: undefined", vitest)
-        self.assertIn('include: ["src/sync/reconcile.test.ts", "src/sync/reconcile.order.test.ts", '
-                      '"src/sync/reconcile.property.test.ts"]', vitest)
+        self.assertIn('include: ["src/sync/reconcile.test.ts", "src/sync/reconcile.order.test.ts", ', vitest)
+
+    def test_the_sync_target_runs_every_test_file_of_its_module(self):
+        found = {path.relative_to(ROOT).as_posix() for path in (ROOT / "frontend-app/src/sync").glob("reconcile*.test.ts")}
+        self.assertEqual(set(TARGETS["ts-sync-reconcile"].tests), found)
 
     def test_report_statuses_fold_into_the_mutmut_counts(self):
         report = {"files": {
