@@ -81,8 +81,16 @@ describe('covers on cards', () => {
     expect(card({ id: 'W-4', title: 'Debate', source_kind: 'video' }).find('.drawn-cover circle').exists()).toBe(true)
   })
 
+  it('names the author without a label, or the credit that the page gives the card', () => {
+    const card = (options: object) => mount(PrksWorkCard, { props: { work: { id: 'W-1', title: 'One', author_text: 'Nagel', year: '1974' }, options } }).get('.drawn-cover__text').text()
+    expect(card({})).toContain('Nagel · 1974')
+    expect(card({ credit: 'Hume' })).toContain('Hume · 1974')
+    expect(card({ credit: '' })).not.toContain('Nagel')
+  })
+
   it('comes in once when the list opens, and never with reduced animations', async () => {
-    const animate = vi.fn()
+    const finish = vi.fn()
+    const animate = vi.fn(() => ({ finish }))
     vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
     Object.defineProperty(SVGElement.prototype, 'animate', { value: animate, configurable: true })
     const open = (rows: object[]) => mount({
@@ -95,7 +103,9 @@ describe('covers on cards', () => {
       expect(animate).toHaveBeenCalledTimes(2)
       await list.setProps({ rows: [{ id: 'W-3', title: 'Three' }] })
       expect(animate).toHaveBeenCalledTimes(2)
+      expect(finish).not.toHaveBeenCalled()
       chooseAnimations('reduced')
+      expect(finish).toHaveBeenCalledTimes(2)
       open([{ id: 'W-1', title: 'One' }])
       expect(animate).toHaveBeenCalledTimes(2)
     } finally {

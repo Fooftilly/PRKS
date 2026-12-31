@@ -66,7 +66,9 @@ async function move(tour: PictureTour, from: number, to: number): Promise<void> 
   void focus(`[data-step-at="${to}"] ${end ? '[data-step]' : `[data-step-${side}]`}`)
 }
 async function removeStep(tour: PictureTour, at: number): Promise<void> {
-  if (await props.tours.removeStep(tour, at)) void focus(tour.steps.length ? `[data-step-at="${Math.min(at, tour.steps.length - 1)}"] [data-step]` : '[data-tour-add]')
+  if (!(await props.tours.removeStep(tour, at))) return
+  const left = props.tours.find(tour.id)?.steps.length
+  void focus(left ? `[data-step-at="${Math.min(at, left - 1)}"] [data-step]` : '[data-tour-add]')
 }
 async function remove(tour: PictureTour): Promise<void> {
   if (await props.tours.remove(tour)) void focus('[data-tours-heading]')

@@ -147,7 +147,7 @@ SELECT
   mc.n AS manifestation_count,
   COALESCE(ac.n, 0) AS asset_count,
   COALESCE(ac.more, 0) AS more_file_count,
-  ac.pictures AS picture_count,
+  pc.n AS picture_count,
   rec.duration_ms,
   rn.body AS research_note,
   pn.body AS private_note,
@@ -164,10 +164,14 @@ LEFT JOIN prks.assets a
 JOIN (SELECT work_id, count(*) AS n FROM prks.manifestations
       WHERE library_id = %(library_id)s GROUP BY work_id) mc
   ON mc.work_id = w.id
-LEFT JOIN (SELECT work_id, count(*) AS n, count(*) FILTER (WHERE role = 'attachment') AS more,
-             count(*) FILTER (WHERE kind IN ('picture_file', 'iiif_picture') AND role <> 'attachment') AS pictures FROM prks.assets
+LEFT JOIN (SELECT work_id, count(*) AS n, count(*) FILTER (WHERE role = 'attachment') AS more
+           FROM prks.assets
            WHERE library_id = %(library_id)s AND state = 'active' GROUP BY work_id) ac
   ON ac.work_id = w.id
+LEFT JOIN (SELECT manifestation_id, count(*) AS n FROM prks.assets
+           WHERE library_id = %(library_id)s AND state = 'active' AND kind IN ('picture_file', 'iiif_picture') AND role <> 'attachment'
+           GROUP BY manifestation_id) pc
+  ON pc.manifestation_id = m.id
 LEFT JOIN prks.recordings rec
   ON rec.library_id = a.library_id AND rec.asset_id = a.id
 LEFT JOIN prks.work_notes rn

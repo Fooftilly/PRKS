@@ -39,8 +39,8 @@ export async function sendLarge(file: File, known: File, key: string, into: { fo
     return await uploadInParts(known, {
       key, folderId: into.folderId, workId: into.workId, signal: stop.signal, readError,
       watch: {
-        room({ free_bytes: free, total_bytes: total }) {
-          const left = free - file.size
+        room({ free_bytes: free, total_bytes: total }, missing) {
+          const left = free - missing
           if (left >= 0) own.after = { free: left, low: left < total * LOW_SHARE }
         },
         sent(bytes) {

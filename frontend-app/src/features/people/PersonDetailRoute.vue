@@ -415,6 +415,8 @@ function personWorkAsCard(work: PersonWorkItem): PrksWorkCardWork {
     year: work.year,
     published_date: work.publishedDate,
     file_size_bytes: work.sizeBytes,
+    duration_ms: work.durationMs,
+    picture_count: work.pictureCount,
     linked_authors: work.linkedAuthors,
     author_text: work.authorText,
     primary_author: work.primaryAuthor,

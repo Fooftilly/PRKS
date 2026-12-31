@@ -106,7 +106,10 @@ class Library:
         #: Address -> status, content type and body, before the usual answers.
         self.other: dict[str, tuple[int, str, bytes]] = {}
 
-    def _answer(self, url: str) -> tuple[int, str, bytes]:
+    def answer(self, url: str) -> tuple[int, str, bytes]:
+        self.asked.append(url)
+        if self.gone:
+            raise OSError("no route")
         if url in self.other:
             return self.other[url]
         if url == MANIFEST:
@@ -130,10 +133,7 @@ class Library:
 
     def visit(self, service: outbound.Service, url: str, *, types: Container[str], own_network: str = "") -> outbound.Visit:
         url = outbound.site_url(url)
-        self.asked.append(url)
-        if self.gone:
-            raise OSError("no route")
-        status, content_type, body = self._answer(url)
+        status, content_type, body = self.answer(url)
         headers = Message()
         headers["Content-Type"] = content_type
         headers["Content-Length"] = str(len(body))

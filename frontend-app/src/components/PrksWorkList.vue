@@ -59,15 +59,22 @@ async function drawMore(): Promise<void> {
   card?.querySelector<HTMLElement>('.work-card__checkbox, .work-card__link')?.focus()
 }
 
+/** The covers that rise into place. A choice to stop animations ends that at once. */
+let rising: Animation[] = []
+watch(animationsReduced, (reduced) => {
+  if (!reduced) return
+  for (const cover of rising) cover.finish()
+  rising = []
+}, { flush: 'sync' })
+
 let observer: IntersectionObserver | null = null
 let unregister = (): void => {}
 onMounted(() => {
   const el = end.value
   if (!el) return
   if (!animationsReduced.value) {
-    el.parentElement?.querySelectorAll('.work-card__thumb--empty .drawn-cover').forEach((cover, place) => {
-      cover.animate?.([{ transform: 'translateY(16px)', opacity: 0 }, {}], { duration: 500, delay: Math.min(place, 12) * 70, easing: 'ease-out', fill: 'backwards' })
-    })
+    rising = [...el.parentElement?.querySelectorAll('.work-card__thumb--empty .drawn-cover') ?? []].flatMap((cover, place) =>
+      cover.animate?.([{ transform: 'translateY(16px)', opacity: 0 }, {}], { duration: 500, delay: Math.min(place, 12) * 70, easing: 'ease-out', fill: 'backwards' }) ?? [])
   }
   const draw = (count: number): void => { limit.value = Math.max(limit.value, count) }
   unregister = registerWorkList({

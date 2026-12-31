@@ -18,6 +18,7 @@ class MoreFile(BaseModel):
     name: str
     kind: Literal["pdf", "sound", "video", "picture", "ebook", "text", "file"] = Field(
         description="`file`: any other one. The server never reads it, and sends it as `application/octet-stream`.")
+    format: Optional[str] = Field(description="Its format as PRKS stored it, such as `md`. The name can say another one.")
     byte_size: int
     url: str = Field(description="Where its bytes are, with `Range` support. It changes with the bytes.")
     highlights: int = Field(description="Highlights that were made while it was the main file. They go with it.")
