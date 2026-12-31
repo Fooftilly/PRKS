@@ -397,7 +397,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
   if (pdf instanceof ArchivePdf) deps.setStatus(t('addSource.archive.getting', { size: formatByteSize(pdf.size) }))
   const pictures = draft.kind === 'pictures' ? [pdf as File, ...draft.furtherPages] : []
   /** The form can be closed while a large file goes up, and a message tells the end. */
-  const takesLong = pdf.size > LARGE_FILE_BYTES
+  const takesLong = [pdf, ...draft.furtherPages].some(({ size }) => size > LARGE_FILE_BYTES)
   let sent = 0
   let workId: string
   try {

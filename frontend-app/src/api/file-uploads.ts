@@ -17,8 +17,8 @@ export type StorageSpace = Schemas['StorageSpace']
 export const LARGE_FILE_BYTES = 16 * 1024 * 1024
 
 export interface PartsWatch {
-  /** The server was asked: how much room it has for new files. */
-  room: (space: StorageSpace) => void
+  /** The server was asked: how much room it has for new files, and how many bytes of this one are still to come. */
+  room: (space: StorageSpace, missing: number) => void
   sent: (bytes: number) => void
   /** The connection is lost, and the upload waits for it. */
   waiting: (waits: boolean) => void
@@ -46,11 +46,15 @@ function refuse(message: string, status: number, code: string): never {
   throw new PrksApiError(message, status, code, { message, item: null })
 }
 
-/** Refuses a file that the server cannot take, before a byte of it goes up. */
-function checkRoom({ size, type }: File, space: StorageSpace): void {
+/** Refuses a file that is larger than the server takes. */
+function checkSize({ size, type }: File, space: StorageSpace): void {
   const kind = isSoundType(type) ? 'sound' : isPictureType(type) ? 'picture' : 'pdf'
   const limit = space.limits[kind]
   if (size > limit) refuse(t('addSource.large.tooLarge', { size: formatByteSize(size), limit: formatByteSize(limit) }), 413, 'PROCESSING_UPLOAD_TOO_LARGE')
+}
+
+/** Refuses a file whose bytes that are still to come do not fit. */
+function checkRoom(size: number, space: StorageSpace): void {
   if (size > space.free_bytes) refuse(t('addSource.large.noRoom', { size: formatByteSize(size), free: formatByteSize(space.free_bytes) }), 507, 'STORAGE_FULL')
 }
 
@@ -119,12 +123,12 @@ export async function uploadInParts(
 ): Promise<unknown> {
   const { signal, watch, readError } = options
   const space = await storageSpace(signal)
-  watch.room(space)
-  checkRoom(file, space)
+  checkSize(file, space)
   const path = `/api/file-uploads/${await uploadName(file)}`
   const calm = patience()
   /** The bytes that the server has, or null when it has to be asked. */
   let at: number | null = null
+  let roomChecked = false
   let startedAgain = false
   /** A finish was sent and its answer got lost. */
   let lost = false
@@ -142,6 +146,11 @@ export async function uploadInParts(
         // The key of the finish tells whether the item was made, which takes the parts away.
         if (lost && at < file.size) at = file.size
         lost = false
+        if (!roomChecked) {
+          roomChecked = true
+          watch.room(space, file.size - at)
+          checkRoom(file.size - at, space)
+        }
         watch.sent(at)
       }
       if (at < file.size) {
