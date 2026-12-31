@@ -1,6 +1,6 @@
 import { saveCover, saveMeasure } from '../../api/recordings'
 import { measuring } from '../sound/measure'
-import { takeState, type WorkSound } from '../sound/recordings'
+import { takeCardState, type WorkSound } from '../sound/recordings'
 import { savePicture } from '../work/pasted-picture'
 import { frameOf } from './frame'
 
@@ -28,7 +28,7 @@ export async function keepCover(sound: WorkSound, video: HTMLVideoElement, chose
   const frame = await frameOf(video)
   if (!frame) return false
   const { url } = await savePicture(frame.picture)
-  takeState(sound, await saveCover(sound.assetId, url.slice(url.lastIndexOf('/') + 1), chosen))
+  takeCardState(sound, await saveCover(sound.assetId, url.slice(url.lastIndexOf('/') + 1), chosen))
   return true
 }
 
@@ -44,7 +44,7 @@ export async function measureVideo(sound: WorkSound, signal: AbortSignal): Promi
     video.src = recording.url
     if (!(await comes(video, 'loadedmetadata', signal)) || !Number.isFinite(video.duration) || !video.duration) return
     if (recording.duration_ms === null) {
-      takeState(sound, await saveMeasure(assetId, Math.max(1, Math.round(video.duration * 1000)), null, signal))
+      takeCardState(sound, await saveMeasure(assetId, Math.max(1, Math.round(video.duration * 1000)), null, signal))
     }
     if (recording.cover !== null || !video.videoWidth) return
     const seeked = comes(video, 'seeked', signal)

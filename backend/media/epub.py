@@ -60,6 +60,8 @@ _BREAKS: Final = frozenset((
     "address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "figcaption", "figure", "footer",
     "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "table",
     "td", "th", "tr", "ul"))
+# The reader has the same number (`LONGEST_MARK` of `features/book/section.ts`).
+_LONGEST_MARK: Final = 40
 _NO_TEXT: Final = frozenset(("head", "script", "style", "template", "noscript", "iframe", "object"))
 
 
@@ -153,14 +155,22 @@ def read_package(book: zipfile.ZipFile) -> Package:
 # -- text ----------------------------------------------------------------------------
 
 
+def _is_page_mark(attrs: list[tuple[str, Optional[str]]]) -> bool:
+    return any((name == "epub:type" and "pagebreak" in (value or "").split()) or (name == "role" and value == "doc-pagebreak")
+               for name, value in attrs)
+
+
 class _Text(HTMLParser):
-    """The text of a page; a block ends a line."""
+    """The text of a page; a block ends a line, and the number of a printed page is no text."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.images: list[str] = []
         self._hidden = 0
+        self._mark = ""
+        self._mark_from = 0
+        self._mark_depth = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
         if tag in _NO_TEXT:
@@ -169,8 +179,18 @@ class _Text(HTMLParser):
             self.parts.append("\n")
         elif tag in ("img", "image"):
             self.images.extend(value for name, value in attrs if value and name in ("src", "href", "xlink:href"))
+        if self._mark:
+            self._mark_depth += tag == self._mark
+        elif tag not in ("hr", "br", "img") and _is_page_mark(attrs):
+            self._mark, self._mark_from, self._mark_depth = tag, len(self.parts), 1
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == self._mark:
+            self._mark_depth -= 1
+            if not self._mark_depth:
+                self._mark = ""
+                if len("".join(self.parts[self._mark_from:]).strip()) <= _LONGEST_MARK:
+                    del self.parts[self._mark_from:]
         if tag in _NO_TEXT:
             self._hidden = max(0, self._hidden - 1)
         elif tag in _BREAKS:

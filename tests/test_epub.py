@@ -49,6 +49,13 @@ class EpubTests(unittest.TestCase):
         self.assertIn("First\nMarmalade & tea\nHostile\nPlain words.", found.text)
         self.assertNotIn("window.hurt", found.text)
 
+    def test_the_number_of_a_printed_page_is_no_text(self) -> None:
+        words = "The keeper wrote a long letter to the harbour of the north."
+        found = epub.extract_text(self.stored(book(sections={
+            "one": '<p>one <span epub:type="pagebreak"><span>42</span></span>two <span role="doc-pagebreak" title="43"/>three</p>',
+            "two": f'<div role="doc-pagebreak">{words}</div><p>end</p>'})), 1000)
+        self.assertEqual(found.text, f"one two three\n{words}\nend")
+
     def test_a_long_text_is_cut_and_says_so(self) -> None:
         found = epub.extract_text(self.stored(book()), 50)
         self.assertEqual((len(found.text), found.truncated), (50, True))
