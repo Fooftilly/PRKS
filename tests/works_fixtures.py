@@ -132,8 +132,8 @@ def accept_materialization_claim(database: Database, ctx: RequestContext, work_i
 
     def check(scope: Any) -> Any:
         target = store.read_target(scope, work_id)
-        source = target.source_sha256 if target is not None else None
-        return materialize.check_claim(scope, work_id, claimed_revision, source or "")
+        document = target.document if target is not None else None
+        return materialize.check_claim(scope, work_id, claimed_revision, document or store.Document("", ""))
 
     return materialize_refused(library_query(database, ctx, check))
 
@@ -143,8 +143,8 @@ def adopt_markup(database: Database, ctx: RequestContext, work_id: str, items: A
     from backend.domain.annotations import annotation_commands, store
 
     target = library_query(database, ctx, lambda scope: store.read_target(scope, work_id))
-    source = target.source_sha256 if target is not None else None
-    return annotation_commands.adopt(database, ctx, work_id, items, source or "")
+    document = target.document if target is not None else None
+    return annotation_commands.adopt(database, ctx, work_id, items, document or store.Document("", ""))
 
 
 def mark_materialized_if_claim_current(database: Database, ctx: RequestContext,
