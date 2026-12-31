@@ -11,7 +11,7 @@ from typing import Any
 from unittest import mock
 
 from backend.api import maintenance as api
-from backend.domain.maintenance import bring_back, staged
+from backend.domain.maintenance import bring_back, restore, staged
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.maintenance.archive import ArchiveRefused, open_archive
 from backend.domain.maintenance.backup import BackupFailed, BackupResult
@@ -134,6 +134,21 @@ class WithoutRecordingsTests(RestoreTestCase):
             "SELECT name FROM prks.object_cleanup_claims")[0]["name"]))
         self.restore(small.path)
         self.assertEqual(self.restore(empty.path).objects_held, 0)
+
+    def test_a_recording_that_a_failed_restore_stored_is_held_when_it_is_replaced(self) -> None:
+        full, small = self.backup(), self.backup(without_recordings=True)
+        work_commands.delete(self.db, self.ctx, self.talk)
+        empty = self.backup()
+        self.moved(small)
+
+        def fail() -> None:
+            raise RuntimeError("stopped")
+
+        with self.assertRaises(restore.RestoreFailed):
+            self.restore(full.path, hooks={restore.HOOK_COMMITTING: fail})
+        self.assertEqual((self.recorded(), self.stored_size(self.key)), ([self.key.name], len(SOUND)))
+        self.assertEqual(self.restore(empty.path).objects_held, 1)
+        self.assertEqual(self.sql("SELECT name, hold FROM prks.object_cleanup_claims"), [{"name": self.key.name, "hold": True}])
 
     def test_an_entry_comes_back_without_its_recording_and_later_with_it(self) -> None:
         full, small = self.backup(), self.backup(without_recordings=True)
