@@ -7,6 +7,7 @@ import { picturesOfWork } from './pages'
 
 /** One side of a comparison: a file with pictures, and the page that opens. */
 export interface ComparedFile {
+  readonly workId: string
   readonly title: string
   readonly pages: readonly PicturePage[]
   /** The `asset_id` of the page that opens. */
@@ -43,7 +44,7 @@ export async function pickComparison(workId: string, own: ComparedFile, gone: ()
     const work = await prksApiRequest(`/api/works/${encodeURIComponent(picked.id)}`) as Record<string, unknown>
     if (gone()) return null
     const pictures = picturesOfWork(work)
-    if (pictures) return { title: picked.label, pages: pictures.pages, page: pictures.pages[0]!.asset_id }
+    if (pictures) return { workId: picked.id, title: picked.label, pages: pictures.pages, page: pictures.pages[0]!.asset_id }
     await window.prksAlertMessage?.(t('places.noPictures'), t('pictures.compare.with'))
   } catch (error) {
     if (gone()) return null
