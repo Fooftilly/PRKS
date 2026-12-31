@@ -501,8 +501,13 @@ def js_bibtex_field_ids(source: str) -> tuple[str, ...]:
 
 def js_number(source: str, name: str) -> int:
     """``const NAME = N`` or a product of whole numbers such as ``8 * 1024 * 1024``."""
-    # A second declaration in another scope counts too, also one with a type.
-    _require_exactly_one_span(source, r"\b(?:const|let|var)\s+" + re.escape(name) + r"\b", f"declaration of {name}")
+    # A second binding in another scope counts too: with a type, after a comma, or as a default.
+    word = re.escape(name)
+    _require_exactly_one_span(
+        source,
+        r"\b(?:const|let|var)\s+" + word + r"\b|(?<![.\w$])" + word + r"\s*(?::[^=;,\n]*)?=(?![=>])",
+        f"declaration of {name}",
+    )
     match = _require_exactly_one_span(
         source, r"\bconst\s+" + re.escape(name) + r"\s*=([^;\n]*)(;|\s*\S?)", f"number {name}",
     )
@@ -559,7 +564,8 @@ class ContractParityTests(unittest.TestCase):
                      "const MAX = 1, B = 2;", "const MAX = '15';", "const MAX = ;"):
             with self.subTest(text=text), self.assertRaisesRegex(AssertionError, "unsupported syntax"):
                 js_number(text, "MAX")
-        for shadow in ("const MAX: number = 8", "let MAX = 8", "const MAX = 8"):
+        for shadow in ("const MAX: number = 8", "let MAX = 8", "const MAX = 8", "const min = 1, MAX = 8",
+                       "let min, MAX: number = 8", "const { MAX = 8 } = options", "const used = MAX === 8, MAX = 8"):
             with self.subTest(shadow=shadow), self.assertRaisesRegex(AssertionError, "exactly one"):
                 js_number(f"export const MAX = 15\nfunction check() {{\n  {shadow}\n}}\n", "MAX")
         for text in ("let MAX = 15;", "const MAX_BYTES = 15;", "const text = 'const MAX = 15';"):
