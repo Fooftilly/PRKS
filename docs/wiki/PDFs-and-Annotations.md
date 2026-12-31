@@ -23,7 +23,8 @@ metadata) is adopted into `annotations` on mount via
 markup was read from, and a replaced document is refused. Links and other non-user artifacts
 are left alone. The older full-list
 `POST /api/works/{id}/annotations` replace path remains only as online-legacy
-compat when the durable store is unavailable.
+compat when the durable store is unavailable. It names the PDF of the list, and
+another PDF is refused.
 
 Schema v13 removed the former `work_annotations` JSON snapshot. Schema v15
 tracks `canonical_annotation_set_revision` vs

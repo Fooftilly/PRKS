@@ -185,10 +185,34 @@ function linkFootnotes(read: Document): void {
   for (const note of read.querySelectorAll('[data-prks-footnote-text]')) note.id = `prks-footnote-${note.getAttribute('data-prks-footnote-text')!}`
 }
 
+/** How many characters a part shows at most: its own, and those of the footnotes that it takes from other parts. */
+function sizeOf(own: string, notes: ReadonlyMap<string, string>, ownNotes: readonly string[]): number {
+  const seen = new Set(ownNotes.map(noteName))
+  let size = own.length
+  const read = [own]
+  // A footnote can cite the next one, so the list grows while it is read.
+  for (const text of read) {
+    for (const [, name] of text.matchAll(/\[\^([^\]\s]+)\]/g)) {
+      const note = seen.has(name) ? undefined : notes.get(name!)
+      seen.add(name)
+      if (note === undefined) continue
+      size += note.length + 1
+      read.push(note)
+    }
+  }
+  return size
+}
+const noteName = (definition: string) => /^\[\^([^\]\s]+)\]:/.exec(definition)?.[1]
+
 function markdownBook(text: string) {
   // Other programs put facts about a note above it. Markdown would read them as a heading.
   const whole = text.replace(/^---\n([^]*?)\n(?:---|\.\.\.)[ \t]*(?=\n|$)/, (_all, facts: string) => `~~~yaml\n${facts}\n~~~`)
   const { parts, headings, definitions } = markdownParts(whole)
+  const notes = new Map<string, string>()
+  for (const defined of definitions.flat()) {
+    const name = noteName(defined)
+    if (name !== undefined && !notes.has(name)) notes.set(name, defined)
+  }
   const taken = new Map<string, number>()
   const idFor = (name: string) => {
     let id = name
@@ -200,6 +224,7 @@ function markdownBook(text: string) {
     { label, level, part, section: part, id: idFor(slug(label)) }))
   return {
     parts, contents,
+    sizes: parts.map((own, number) => sizeOf(own, notes, definitions[number] ?? [])),
     async read(number: number): Promise<Document> {
       const own = parts[number]!
       const others = definitions.flatMap((defined, part) => (part === number ? [] : defined))
@@ -223,7 +248,7 @@ function markdownBook(text: string) {
 function plainBook(text: string) {
   const parts = plainParts(text)
   return {
-    parts: parts.map((part) => part.text), contents: [], lines: parts.map(({ line }) => line),
+    parts, sizes: parts.map((part) => part.text.length), contents: [], lines: parts.map(({ line }) => line),
     read(number: number): Document {
       const read = document.implementation.createHTMLDocument()
       read.body.dir = 'auto'
@@ -242,12 +267,12 @@ function plainBook(text: string) {
 export async function openText(file: Blob, format: 'md' | 'txt'): Promise<Book> {
   const { text } = decodeText(new Uint8Array(await file.arrayBuffer()))
   const clean = text.replace(/\r\n?/g, '\n').replace(/\0/g, ' ')
-  const { parts, ...book } = format === 'md' ? markdownBook(clean) : plainBook(clean)
+  const { parts, sizes, ...book } = format === 'md' ? markdownBook(clean) : plainBook(clean)
   const sections = parts.map((_part, number) => ({ name: partName(number), step: 0 }))
   return {
     ...book, sections, language: '', spineStep: 0, pages: [], fixed: false, mediaType: () => '', format, text: clean,
     zip: {
-      sizeOf: (name) => parts[Number(name) - 1]?.length ?? 0,
+      sizeOf: (name) => sizes[Number(name) - 1] ?? 0,
       // A picture beside the file is not in it.
       bytes: () => Promise.reject(new BookProblem('damaged')),
     },
