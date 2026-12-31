@@ -168,11 +168,11 @@ CREATE FUNCTION prks.work_details(subtitle text, journal text, publisher text, l
                                   isbn text, doi text, archive text, marks text, tags text) RETURNS text
   LANGUAGE sql IMMUTABLE PARALLEL SAFE
 BEGIN ATOMIC
-  SELECT left(concat_ws(E'\n', nullif(subtitle, ''), nullif(journal, ''), nullif(publisher, ''),
+  SELECT concat_ws(E'\n', nullif(subtitle, ''), nullif(journal, ''), nullif(publisher, ''),
                         nullif(location, ''), nullif(year, ''), nullif(isbn, ''),
                         nullif(nullif(replace(isbn, '-', ''), isbn), ''), nullif(name, ''),
                         nullif(nullif(translate(name, '-_', '  '), name), ''), nullif(archive, ''),
-                        nullif(tags, ''), nullif(marks, '')), 50000)
+                        nullif(tags, ''), nullif(marks, ''))
   FROM (SELECT regexp_replace(doi, '^\s*(https?://(dx\.)?doi\.org/|doi:\s*)', '', 'i') AS name) bare;
 END;
 
@@ -188,7 +188,7 @@ BEGIN ATOMIC
   SELECT setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(title, 50000))), 'A')
       || setweight(to_tsvector('prks.prks_search'::regconfig,
                                prks.search_words(left(people || ' ' || author_text, 50000))), 'B')
-      || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(details)), 'C')
+      || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(details, 50000))), 'C')
       || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(abstract, 50000))), 'C')
       || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(summary, 50000))), 'C')
       || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(notes, 50000))), 'D');

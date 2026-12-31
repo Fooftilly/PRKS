@@ -5,11 +5,16 @@ const SAID_FOR = 5
 
 const plain = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
-function endOf(cues: readonly TranscriptCue[], at: number): number {
-  const cue = cues[at]!
-  const next = cues.slice(at + 1).find((one) => one.at_ms != null)?.at_ms
-  const end = cue.end_ms ?? next ?? cue.at_ms! + SAID_FOR * 1000
-  return end / 1000
+/** The parts that have a time, each with its end, in milliseconds. */
+function timedParts(cues: readonly TranscriptCue[]): { at: number; end: number; text: string }[] {
+  const parts: { at: number; end: number; text: string }[] = []
+  let next: number | null = null
+  for (const { at_ms: at, end_ms: end, text } of [...cues].reverse()) {
+    if (at == null) continue
+    parts.push({ at, end: end ?? next ?? at + SAID_FOR * 1000, text })
+    next = at
+  }
+  return parts.reverse()
 }
 
 /** Puts the subtitles into the player of the browser, which then shows them on the full screen too. */
@@ -27,10 +32,8 @@ export function subtitlesOf(video: HTMLVideoElement): { put(transcript: Transcri
       if (!transcript) return
       track = video.addTextTrack('subtitles', transcript.name, lang)
       track.mode = shown ? 'showing' : 'hidden'
-      for (const [at, cue] of transcript.cues.entries()) {
-        if (cue.at_ms == null) continue
-        const end = endOf(transcript.cues, at)
-        if (end > cue.at_ms / 1000) track.addCue(new VTTCue(cue.at_ms / 1000, end, plain(cue.text)))
+      for (const { at, end, text } of timedParts(transcript.cues)) {
+        if (end > at) track.addCue(new VTTCue(at / 1000, end / 1000, plain(text)))
       }
     },
     show(on) {

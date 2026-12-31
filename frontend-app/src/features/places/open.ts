@@ -148,7 +148,10 @@ function showPage(owner: PlaceOwner, workId: string, page: number): boolean {
 
 function show(owner: PlaceOwner, workId: string, place: SourcePlace): void {
   if (place.kind === 'file') return showFurtherFile(String(owner.tabId), workId, place)
-  closeFile(String(owner.tabId))
+  closeFile(String(owner.tabId), () => showInMain(owner, workId, place))
+}
+
+function showInMain(owner: PlaceOwner, workId: string, place: SourcePlace): void {
   const video = videos.get(pane(owner)!)
   const pages = pictures.get(pane(owner)!)
   const text = texts.get(pane(owner)!)

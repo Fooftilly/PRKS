@@ -10,8 +10,12 @@ under one that a client sent.
 
 from __future__ import annotations
 
+import codecs
 import re
+from collections.abc import Iterable
 from typing import Final, Optional
+
+from backend.media.text_file import encoding_of
 
 SOUNDS: Final[dict[str, str]] = {
     "mp3": "audio/mpeg",
@@ -97,7 +101,11 @@ def _text(head: bytes) -> bool:
     if head.startswith((b"\xff\xfe", b"\xfe\xff")):
         return True
     zeros = {at % 2 for at, byte in enumerate(head) if not byte}
-    return len(zeros) < 2 and not any(0 < byte < 9 or 13 < byte < 27 for byte in head)
+    signs: Iterable[int] = head
+    if (encoding := encoding_of(head)).startswith("utf-16"):
+        # A byte of a letter can look like a control sign: Č is 0C 01.
+        signs = map(ord, codecs.getincrementaldecoder(encoding)("replace").decode(head))
+    return len(zeros) < 2 and not any(0 < sign < 9 or 13 < sign < 27 for sign in signs)
 
 
 def holds(media_format: str, head: bytes) -> bool:

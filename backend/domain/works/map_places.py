@@ -50,19 +50,24 @@ SELECT region_id, kind, id, title FROM (
 ) found
 ORDER BY title COLLATE prks.name_order, id COLLATE "C"
 """
-# The number of the page is that of its place in the order, as a reader counts.
 _WHERE_COLUMNS: LiteralString = """
-SELECT r.id AS region_id, r.name, r.comment, m.work_id, coalesce(m.title, w.title) AS title,
-       (SELECT count(*) FROM prks.picture_pages e
-        JOIN prks.assets ea ON ea.library_id = e.library_id AND ea.id = e.asset_id
-        JOIN prks.picture_pages own ON own.library_id = e.library_id AND own.asset_id = r.asset_id
-        WHERE ea.library_id = a.library_id AND ea.manifestation_id = a.manifestation_id
-          AND (e.position, e.asset_id COLLATE "C") <= (own.position, own.asset_id COLLATE "C"))::int AS page
+WITH found AS (
+SELECT r.id AS region_id, r.name, r.comment, r.asset_id, m.work_id, m.id AS manifestation_id, coalesce(m.title, w.title) AS title
 """
 _WHERE_JOINS: LiteralString = """
 JOIN prks.assets a ON a.library_id = r.library_id AND a.id = r.asset_id
 JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
 JOIN prks.works w ON w.library_id = m.library_id AND w.primary_manifestation_id = m.id
+"""
+# The number of the page is that of its place in the order, as a reader counts.
+_WHERE_PAGES: LiteralString = """
+), numbered AS (
+  SELECT e.asset_id, (row_number() OVER (PARTITION BY a.manifestation_id ORDER BY e.position, e.asset_id COLLATE "C"))::int AS page
+  FROM prks.picture_pages e
+  JOIN prks.assets a ON a.library_id = e.library_id AND a.id = e.asset_id
+  WHERE e.library_id = %(library_id)s AND a.manifestation_id IN (SELECT manifestation_id FROM found)
+)
+SELECT f.*, n.page FROM found f JOIN numbered n ON n.asset_id = f.asset_id
 """
 _SAME_SQL: LiteralString = _WHERE_COLUMNS + """, mine.id AS mine
 FROM prks.assets ma
@@ -70,7 +75,8 @@ JOIN prks.picture_regions mine ON mine.library_id = ma.library_id AND mine.asset
 JOIN prks.picture_regions r ON r.library_id = mine.library_id AND r.place_id = mine.place_id AND r.id <> mine.id
 """ + _WHERE_JOINS + """
 WHERE ma.library_id = %(library_id)s AND ma.manifestation_id = %(manifestation_id)s
-ORDER BY coalesce(m.title, w.title) COLLATE prks.name_order, r.id COLLATE "C"
+""" + _WHERE_PAGES + """
+ORDER BY f.title COLLATE prks.name_order, f.region_id COLLATE "C"
 """
 KINDS: Final[dict[str, LiteralString]] = {
     "work": "work_id", "person": "person_id", "concept": "concept_id", "project": "project_id"}
@@ -82,7 +88,8 @@ WHERE r.library_id = %(library_id)s AND r.place_id IN (
   SELECT g.place_id FROM prks.place_links l
   JOIN prks.picture_regions g ON g.library_id = l.library_id AND g.id = l.region_id
   WHERE l.library_id = %(library_id)s AND l.""" + column + """ = %(target_id)s)
-ORDER BY coalesce(m.title, w.title) COLLATE prks.name_order, r.name COLLATE prks.name_order, r.id COLLATE "C"
+""" + _WHERE_PAGES + """
+ORDER BY f.title COLLATE prks.name_order, f.name COLLATE prks.name_order, f.region_id COLLATE "C"
 """
     for kind, column in KINDS.items()
 }
@@ -90,7 +97,8 @@ _ALL_SQL: LiteralString = _WHERE_COLUMNS + """
 FROM prks.picture_regions r
 """ + _WHERE_JOINS + """
 WHERE r.library_id = %(library_id)s AND r.place_id IS NOT NULL
-ORDER BY r.name COLLATE prks.name_order, coalesce(m.title, w.title) COLLATE prks.name_order, r.id COLLATE "C"
+""" + _WHERE_PAGES + """
+ORDER BY f.name COLLATE prks.name_order, f.title COLLATE prks.name_order, f.region_id COLLATE "C"
 LIMIT %(most)s
 """
 
@@ -102,6 +110,19 @@ JOIN prks.assets a ON a.library_id = r.library_id AND a.id = r.asset_id
 JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
 WHERE r.library_id = %(library_id)s AND r.place_id IN (
   SELECT place_id FROM prks.picture_regions WHERE library_id = %(library_id)s AND id = ANY (%(region_ids)s))
+ORDER BY r.id COLLATE "C"
+"""
+# The regions of the places of which one region has a link that another one lacks.
+_UNEVEN_SQL: LiteralString = """
+SELECT r.id, r.place_id FROM prks.picture_regions r
+WHERE r.library_id = %(library_id)s AND r.place_id IN (
+  SELECT g.place_id FROM prks.place_links l
+  JOIN prks.picture_regions g ON g.library_id = l.library_id AND g.id = l.region_id
+  JOIN prks.picture_regions o ON o.library_id = g.library_id AND o.place_id = g.place_id AND o.id <> g.id
+  WHERE l.library_id = %(library_id)s AND NOT EXISTS (
+    SELECT 1 FROM prks.place_links t WHERE t.library_id = l.library_id AND t.region_id = o.id
+     AND (t.work_id, t.person_id, t.concept_id, t.project_id)
+         IS NOT DISTINCT FROM (l.work_id, l.person_id, l.concept_id, l.project_id)))
 ORDER BY r.id COLLATE "C"
 """
 _LOCK_SQL: LiteralString = """
@@ -207,13 +228,13 @@ def _changed(scope: LibraryScope, own: Any, regions: list[Any]) -> list[dict[str
     return pages_of(scope, own["manifestation_id"])
 
 
-def _give(scope: LibraryScope, regions: list[Any], more: Optional[_Target] = None) -> bool:
+def _give(scope: LibraryScope, regions: list[Any], more: Optional[_Target] = None, *, limited: bool = True) -> bool:
     """Every region gets the links of all of them, and ``more``. Whether one was added."""
     held: dict[str, set[_Target]] = {row["id"]: set() for row in regions}
     for row in scope.execute(_HELD_SQL, {"region_ids": list(held)}):
         held[row["region_id"]].add((row["work_id"], row["person_id"], row["concept_id"], row["project_id"]))
     wanted = set().union(*held.values(), [] if more is None else [more])
-    if len(wanted) > LINKS_MAX:
+    if limited and len(wanted) > LINKS_MAX:
         raise TooManyLinks
     missing = [(region_id, target) for region_id, targets in held.items() for target in wanted - targets]
     for region_id, target in missing:
@@ -265,6 +286,15 @@ def join(db: Database, ctx: RequestContext, asset_id: str, region_id: str, other
         return _changed(scope, own, regions)
 
     return library_command(db, ctx, Capability.EDIT_LIBRARY, run, isolation=Isolation.SERIALIZABLE)
+
+
+def level_links(scope: LibraryScope) -> None:
+    """Every region of a place on several maps gets the links of all of them. The caller is the bring-back run."""
+    places: dict[str, list[Any]] = {}
+    for row in scope.execute(_UNEVEN_SQL):
+        places.setdefault(row["place_id"], []).append(row)
+    for regions in places.values():
+        _give(scope, regions, limited=False)
 
 
 def move_links(scope: LibraryScope, kind: str, source: str, target: str) -> None:
