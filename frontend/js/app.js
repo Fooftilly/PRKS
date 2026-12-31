@@ -604,6 +604,20 @@ function initPrksWorkPlacementSettle() {
     });
 }
 
+/* A Folder Library that still loads may hold the counts from before the change, so it refreshes once it has painted. */
+function prksRefreshFolderShelf(ctx) {
+    const route = ctx.lastResolvedRoute || ctx.route;
+    if (!route || route.name !== 'folders') return;
+    if (!ctx.lastResolvedRoute) ctx.__prksShelfChangedDuring = ctx.generation;
+    else void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
+}
+
+function prksFlushFolderShelfRefresh(ctx, generation) {
+    const changedDuring = ctx.__prksShelfChangedDuring;
+    ctx.__prksShelfChangedDuring = null;
+    if (changedDuring === generation) prksRefreshFolderShelf(ctx);
+}
+
 /** An open Folder Library follows a status that another pane changed, or that PRKS took or refused. */
 function initPrksFolderShelfRefresh() {
     if (window.__prksFolderShelfRefreshBound) return;
@@ -619,11 +633,7 @@ function initPrksFolderShelfRefresh() {
         const before = known;
         known = unsent;
         if ((!taken && (before === null || before === unsent)) || typeof prksForEachLiveTabContext !== 'function') return;
-        prksForEachLiveTabContext(function (ctx) {
-            const route = ctx.lastResolvedRoute;
-            if (!route || route.name !== 'folders') return;
-            void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
-        });
+        prksForEachLiveTabContext(prksRefreshFolderShelf);
     }
     let last = Promise.resolve();
     const next = event => { last = last.then(() => check(event)).catch(function () {}); };
@@ -5607,6 +5617,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         }
         prksPlayPageEnterAnimation(contentDiv);
     }
+    prksFlushFolderShelfRefresh(ctx, generation);
     prksFlushDeferredRefusalRepaints(ctx, generation);
 }
 
