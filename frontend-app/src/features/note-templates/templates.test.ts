@@ -6,7 +6,7 @@ const CHAPTERS = [
   { title: 'Introduction', page: 12, pageName: 'p. 1' },
   { title: 'Part [[concept:Two]] <img src=x>', page: null, pageName: '' },
 ]
-const ids = (chapters: typeof CHAPTERS, type: string) => builtInTemplates(chapters, type).map(({ id }) => id)
+const ids = (chapters: typeof CHAPTERS, type: string) => builtInTemplates(chapters, type, 'W-1').map(({ id }) => id)
 
 it('puts the template that suits the document type first', () => {
   expect(ids(CHAPTERS, 'book')).toEqual(['chapters', 'reading', 'summary', 'archive'])
@@ -20,8 +20,8 @@ it('does not offer chapters for a PDF without an outline', () => {
 })
 
 it('links each chapter to its page, and lets no outline title make a link, a Concept or HTML', () => {
-  const { body } = builtInTemplates(CHAPTERS, 'book')[0]!
-  expect(body).toContain('## Introduction [[pdf:page=12|p. 1]]\n')
+  const { body } = builtInTemplates(CHAPTERS, 'book', 'W-1')[0]!
+  expect(body).toContain('## Introduction [[work:W-1#page=12|p. 1]]\n')
   expect(body).toContain('## Part \\[\\[concept:Two\\]\\] \\<img src=x>\n')
 })
 
@@ -45,7 +45,7 @@ it.each([
   const shown = (markdown: string) =>
     new DOMParser().parseFromString(renderNoteMarkdown(markdown), 'text/html').body.firstElementChild!
   const field = shown(fillTemplate('{{title}}', { title: text, author: '', year: '', date: '' }))
-  const chapter = shown(builtInTemplates([{ title: text, page: null, pageName: '' }], 'book')[0]!.body)
+  const chapter = shown(builtInTemplates([{ title: text, page: null, pageName: '' }], 'book', 'W-1')[0]!.body)
   delete window.prksSanitizeMarkdownPreviewHtml
   for (const [element, tag] of [[field, 'P'], [chapter, 'H2']] as const) {
     expect(element.tagName).toBe(tag)
@@ -55,7 +55,7 @@ it.each([
 })
 
 it('starts writing under the first heading, or in the first empty list item', () => {
-  const [reading, summary] = builtInTemplates([], 'article')
+  const [reading, summary] = builtInTemplates([], 'article', 'W-1')
   expect(reading!.body.slice(0, writingPlace(reading!.body))).toBe('## Claim\n\n')
   expect(summary!.body.slice(0, writingPlace(summary!.body))).toMatch(/\n\n1\. $/)
   expect(writingPlace('One line')).toBe(8)

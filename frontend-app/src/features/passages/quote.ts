@@ -106,11 +106,16 @@ export function plainMarkup(value: string): string {
     .join('\n\n')
 }
 
+/** The link to a place; `target` is for example `passage:PS-…`. */
+export function linkMarkup(target: string, label: string): string {
+  return `[[${target}|${label.replace(/[[\]|]/g, ' ').replace(/\s+/g, ' ').trim()}]]`
+}
+
 /**
  * The marked text as a Markdown quote, with the link as its last line. `target`
  * is what a `[[…]]` link names, for example `passage:PS-…`.
  */
 export function quoteMarkup(quote: string, target: string, label: string): string {
-  const link = `([[${target}|${label.replace(/[[\]|]/g, ' ').replace(/\s+/g, ' ').trim()}]])`
+  const link = `(${linkMarkup(target, label)})`
   return [plainMarkup(quote), link].filter(Boolean).join('\n\n').split('\n').map((line) => line ? `> ${line}` : '>').join('\n')
 }

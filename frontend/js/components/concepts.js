@@ -22,7 +22,10 @@
     function md(text) {
         const raw = String(text || '');
         if (!raw.trim()) return '<p class="meta-row">' + esc(T('concepts.detail.noDefinition')) + '</p>';
-        if (typeof root.prksRenderNoteMarkdown === 'function') return root.prksRenderNoteMarkdown(raw);
+        if (typeof root.prksRenderNoteMarkdown === 'function') {
+            const text = typeof root.prksLinkPdfPlaces === 'function' ? root.prksLinkPdfPlaces(raw) : raw;
+            return root.prksRenderNoteMarkdown(text);
+        }
         return '<p>' + esc(raw) + '</p>';
     }
 

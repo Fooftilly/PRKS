@@ -22,7 +22,7 @@ const { templates: own, failed, retry } = useNoteTemplates()
 const note = props.freeNote ? useNoteDetail(() => props.source.id) : null
 const chapters = shallowRef<PdfChapter[]>([])
 const choices = computed<NoteTemplateChoice[]>(() => [
-  ...(offersBuiltIn.value ? builtInTemplates(chapters.value, String(props.source.record().doc_type ?? '')) : []),
+  ...(offersBuiltIn.value ? builtInTemplates(chapters.value, String(props.source.record().doc_type ?? ''), props.source.id) : []),
   ...own.value.map(({ id, name, body }) => ({ id, name, body, icon: 'layout-template', description: '' })),
 ])
 

@@ -10,6 +10,7 @@ thin reconnect conflict park, and browser-local recovery of Research Notes
 (#466 slices 2-3) and Work Reminders (#474) text across a reload or a closed tab.
 """
 import os
+import re
 import time
 import unittest
 import zipfile
@@ -752,7 +753,8 @@ class NoteTemplateTests(_WorkNotesPage, unittest.TestCase):
         page.keyboard.press('Enter')
         start.wait_for(state='detached')
         text = self.editor_text(page)
-        self.assertRegex(text, r'^## .+ \[\[pdf:page=1\|[^\]]+\]\]\n\n\n\n## .+ \[\[pdf:page=5\|[^\]]+\]\]\n\n$')
+        self.assertRegex(text, r'^## .+ \[\[work:%s#page=1\|[^\]]+\]\]\n\n\n\n## .+ \[\[work:%s#page=5\|[^\]]+\]\]\n\n$'
+                         % ((re.escape(server.ids['work_b']),) * 2))
         page.keyboard.type('My words')
         self.assertIn(']]\n\nMy words\n', self.editor_text(page))
 

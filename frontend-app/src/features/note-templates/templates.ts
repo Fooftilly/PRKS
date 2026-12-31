@@ -1,6 +1,7 @@
 import { formatters, t } from '../../i18n'
 import { workCardYearPlain } from '../../components/work-card'
 import { plainInline, plainLine } from '../passages/quote'
+import { placeMarkup } from '../places/place'
 
 export const TEMPLATE_FIELDS = ['title', 'author', 'year', 'date'] as const
 export type TemplateField = (typeof TEMPLATE_FIELDS)[number]
@@ -28,9 +29,8 @@ const headingText = (text: string) => plainInline(oneLine(text)).replace(/(^| )(
 const section = (heading: string) => `## ${heading}\n\n\n\n`
 const sections = (...headings: string[]) => headings.map(section).join('').trimEnd() + '\n\n'
 
-function chapterText({ title, page, pageName }: PdfChapter): string {
-  const label = pageName.replace(/[[\]|]/g, ' ').trim()
-  return section(headingText(title) + (page === null ? '' : ` [[pdf:page=${page}|${label}]]`))
+function chapterText({ title, page, pageName }: PdfChapter, workId: string): string {
+  return section(headingText(title) + (page === null ? '' : ` ${placeMarkup(workId, { kind: 'page', page }, pageName)}`))
 }
 
 const FIRST_FOR: Readonly<Record<string, string>> = {
@@ -38,8 +38,8 @@ const FIRST_FOR: Readonly<Record<string, string>> = {
   manual: 'chapters', techreport: 'chapters', online: 'summary', unpublished: 'archive', misc: 'archive',
 }
 
-/** The templates of PRKS, the one that suits the document type first. */
-export function builtInTemplates(chapters: readonly PdfChapter[], docType: string): NoteTemplateChoice[] {
+/** The templates of PRKS for a note of `workId`, the one that suits the document type first. */
+export function builtInTemplates(chapters: readonly PdfChapter[], docType: string, workId: string): NoteTemplateChoice[] {
   const all: NoteTemplateChoice[] = [
     {
       id: 'reading', icon: 'book-open', name: t('work.notes.templates.reading.name'),
@@ -64,7 +64,7 @@ export function builtInTemplates(chapters: readonly PdfChapter[], docType: strin
     all.splice(1, 0, {
       id: 'chapters', icon: 'list-tree', name: t('work.notes.templates.chapters.name'),
       description: t('work.notes.templates.chapters.description'),
-      body: chapters.map(chapterText).join('').trimEnd() + '\n\n',
+      body: chapters.map((chapter) => chapterText(chapter, workId)).join('').trimEnd() + '\n\n',
     })
   }
   const first = FIRST_FOR[docType]

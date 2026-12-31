@@ -40,8 +40,6 @@ interface, not rows. The browser fills `{{title}}`, `{{author}}`, `{{year}}`
 and `{{date}}` when it inserts a template. It escapes these values and the
 titles of a PDF outline, so that they make no link, no Concept and no HTML.
 
-`[[pdf:page=12]]` links to page 12 of the PDF of the same Work.
-
 ## Projects
 
 A Project link of type `note` puts a Note into a Research Project

@@ -30,7 +30,10 @@ let mounted: VueWrapper | null = null
 function panel(more: object = {}) {
   const wrapper = mount(HighlightsPanel, {
     attachTo: document.body,
-    props: { workId: 'W-1', folderId: 'F-1', visible: true, note: '', insert: () => true, open: () => undefined, ...more },
+    props: {
+      record: { type: 'work' as const, id: 'W-1' }, folderId: 'F-1', visible: true, note: '', field: '', plain: false,
+      insert: () => '', open: () => undefined, close: () => undefined, ...more,
+    },
   })
   mounted = wrapper
   return wrapper
@@ -71,13 +74,26 @@ describe('HighlightsPanel', () => {
     expect(wrapper.findAll('[data-prks-role="highlights-scope"] option').map((each) => each.text()))
       .toEqual(['This file', 'Project: Mind', 'This folder', 'Whole library'])
     references.mockResolvedValue([])
-    await wrapper.setProps({ workId: 'W-3' })
+    await wrapper.setProps({ record: { type: 'work', id: 'W-3' } })
     await vi.runOnlyPendingTimersAsync()
     expect(texts(wrapper)).toEqual(['Text a', 'Text b'])
-    await wrapper.setProps({ workId: 'W-1', folderId: '' })
+    await wrapper.setProps({ record: { type: 'work', id: 'W-1' }, folderId: '' })
     await flushPromises()
     expect(wrapper.text()).toContain('This file has no highlights yet')
     expect(reads).toEqual(['project:PR-1', 'folder:F-1', 'work:W-1'])
+  })
+
+  it('offers a record without a file its projects and the Library, and a project itself', async () => {
+    lists['library'] = answer([row('l')])
+    const wrapper = panel({ record: { type: 'argument', id: 'A-1' }, folderId: '', field: 'Main text' })
+    await flushPromises()
+    expect(texts(wrapper)).toEqual(['Text l'])
+    expect(wrapper.find('h2').text()).toBe('Highlights for “Main text”')
+    await wrapper.setProps({ record: { type: 'project', id: 'PR-1', name: 'Mind' } })
+    await flushPromises()
+    expect(texts(wrapper)).toEqual(['Text p'])
+    expect(wrapper.findAll('[data-prks-role="highlights-scope"] option').map((each) => each.text()))
+      .toEqual(['Project: Mind', 'Whole library'])
   })
 
   it('reads nothing while nobody sees it, and catches up', async () => {
@@ -322,7 +338,7 @@ describe('HighlightsPanel', () => {
     tell({ acknowledged: true, op: { operation: 'SET_PDF_ANNOTATION' } })
     await vi.advanceTimersByTimeAsync(400)
     references.mockReturnValue(new Promise(() => undefined))
-    await wrapper.setProps({ workId: 'W-3' })
+    await wrapper.setProps({ record: { type: 'work', id: 'W-3' } })
     await flushPromises()
     expect(texts(wrapper)).toEqual([])
     late({ value: lists['folder:F-1'], source: 'server' })
@@ -372,7 +388,7 @@ describe('HighlightsPanel', () => {
   })
 
   it('marks what the note has, and says when the note takes nothing', async () => {
-    const wrapper = panel({ note: 'x [[pdf:b|B]]', insert: () => false })
+    const wrapper = panel({ note: 'x [[pdf:b|B]]', insert: () => 'This note cannot be changed now.' })
     await flushPromises()
     expect(wrapper.findAll('[data-used]').map((each) => each.attributes('data-highlight-id'))).toEqual(['b'])
     await wrapper.find('[data-prks-role="highlight-insert"]').trigger('click')

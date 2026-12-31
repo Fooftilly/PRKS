@@ -383,8 +383,7 @@
       "typeAnnotation": "Type {{markup}} for annotations",
       "preview": "Preview",
       "clickRecord": "Click a file, person, Concept or Argument link to open that record",
-      "clickAnnotation": "Click a PDF link to go to the annotation",
-      "page": "{{markup}} goes to page 12 of this PDF"
+      "clickAnnotation": "Click a PDF link to go to the annotation"
     },
     "task": "Task",
     "taskList": "Task list",
@@ -455,8 +454,6 @@
     "collapse": "Collapse notes",
     "restored": "Restored unsaved changes",
     "unconfirmed": "Not saved: this note changed elsewhere. Edit to save it again.",
-    "pageMissing": "This file shows no page {{page}}.",
-    "pageMissingTitle": "Page not found",
     "templates": {
       "tool": "Insert a template",
       "title": "Note templates",

@@ -1253,26 +1253,9 @@ window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx, target = '
     if (annId == null || annId === '') return;
     const place = prksPdfLinkPlace(String(annId));
     const owner = prksPdfOwnerOrFocused(ctx);
-    const page = /^page=(\d+)$/.exec(place.id);
-    if (page) {
-        prksShowNotePdfPage(owner, Number(page[1]));
-        return;
-    }
     if (target !== 'background' && await prksShowOwnPdfAnnotation(owner, place)) return;
     await prksFollowAnnotationLink(owner, place, target);
 };
-
-/** Follows a `[[pdf:page=N]]` link: page N of the file that the pane shows. */
-function prksShowNotePdfPage(owner, pageNumber) {
-    const viewer = prksPdfViewer(owner);
-    if (!viewer || pageNumber < 1 || pageNumber > viewer.getPageCount()) {
-        void prksAlertMessage(prksI18n.t('work.notes.pageMissing', { page: pageNumber }),
-            prksI18n.t('work.notes.pageMissingTitle'));
-        return;
-    }
-    void prksRevealWorkPdf(owner);
-    viewer.goToPage(pageNumber, { jump: true });
-}
 
 /** The chapters of the pane's PDF, with the name of each page. Empty while it shows none or has no outline. */
 window.prksWorkPdfChapters = async function (ctx) {

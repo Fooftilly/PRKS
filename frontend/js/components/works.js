@@ -1089,8 +1089,6 @@ function prksEscapeAttr(s) {
 function prksDefaultLabelForPdfAnnId(annId) {
     const rows = typeof window.prksGetPdfAnnotationHintList === 'function' ? window.prksGetPdfAnnotationHintList() : [];
     const sid = String(annId).replace(/@W-[\w-]+$/, '');
-    const page = /^page=(\d+)$/.exec(sid);
-    if (page) return prksI18n.t('pageLabels.refPage', { page: page[1] });
     for (const r of rows) {
         if (r.id === sid) return r.displayText;
     }
@@ -1125,6 +1123,10 @@ function prksReplacePdfAnnotationWikiMarkers(plainText) {
         );
     });
 }
+
+window.prksDefaultLabelForPdfAnnId = prksDefaultLabelForPdfAnnId;
+/** Both kinds of links to a place in a PDF, for texts outside the notes. */
+window.prksLinkPdfPlaces = plainText => prksReplacePassageWikiMarkers(prksReplacePdfAnnotationWikiMarkers(plainText));
 
 function prksGetPdfAnnLinkAutocompleteContext(cm) {
     const cur = cm.getCursor();
@@ -1346,9 +1348,6 @@ function prksLinkInDocument(inner, workId, knownArguments, highlights, works, pe
     }
     if (target.startsWith('pdf:')) {
         const [, id, file] = /^(.*?)(?:@(W-[\w-]+))?$/.exec(target.slice('pdf:'.length).trim());
-        const page = /^page=(\d+)$/.exec(id);
-        if (page && !workId) return { text: label || target };
-        if (page) return { text: label, work: workId, pageIndex: Math.max(0, Number(page[1]) - 1) };
         const own = (!file || file === workId) && highlights.find((row) => row.id === id);
         // The citation names the page, so the page that the picker wrote into the label goes.
         const text = label.replace(/\s-\s*p\.\s*\S+$/, '');
@@ -2155,7 +2154,6 @@ function prksNotesHelpHtml() {
         [prksTHtml('work.notes.help.pdf'), [
             prksTHtml('work.notes.help.annotation', sample('[[pdf:<annotationId>]]')),
             prksTHtml('work.notes.help.annotationLabel', sample('[[pdf:<annotationId>|Label]]')),
-            prksTHtml('work.notes.help.page', sample('[[pdf:page=12]]')),
             prksTHtml('work.notes.help.passage', sample('[[passage:<passageId>|Label]]')),
         ]],
         [prksTHtml('work.notes.help.formatting'), [

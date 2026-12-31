@@ -494,6 +494,7 @@ export interface MessageParams {
   'concepts.detail.aliasCount': { count: number }
   'concepts.detail.aliases': never
   'concepts.detail.definition': never
+  'concepts.detail.discardDefinition': { name: string | number }
   'concepts.detail.mentions': never
   'concepts.detail.noAliases': never
   'concepts.detail.noDefinition': never
@@ -1340,12 +1341,15 @@ export interface MessageParams {
   'highlights.none': never
   'highlights.panel.allMeanings': never
   'highlights.panel.atEnd': never
+  'highlights.panel.atEndOfText': never
+  'highlights.panel.close': never
   'highlights.panel.comment': { text: string | number }
   'highlights.panel.count': { count: number }
   'highlights.panel.earlier': never
   'highlights.panel.empty': never
   'highlights.panel.emptyFile': never
   'highlights.panel.failed': never
+  'highlights.panel.forField': { field: string | number }
   'highlights.panel.insert': never
   'highlights.panel.insertNamed': { source: string | number }
   'highlights.panel.insertTool': never
@@ -1359,6 +1363,7 @@ export interface MessageParams {
   'highlights.panel.noText': never
   'highlights.panel.notReady': never
   'highlights.panel.openNamed': { text: string | number }
+  'highlights.panel.plainQuote': { text: string | number }
   'highlights.panel.scope': never
   'highlights.panel.scopeFile': never
   'highlights.panel.scopeFolder': never
@@ -1368,10 +1373,13 @@ export interface MessageParams {
   'highlights.panel.searchLabel': never
   'highlights.panel.stored': never
   'highlights.panel.storedPart': never
+  'highlights.panel.textNotReady': never
   'highlights.panel.title': never
+  'highlights.panel.tooLong': never
   'highlights.panel.unavailable': never
   'highlights.panel.unread': never
   'highlights.panel.used': never
+  'highlights.panel.usedInText': never
   'highlights.panel.waiting': { count: number }
   'highlights.settings.add': never
   'highlights.settings.color': never
@@ -2301,6 +2309,7 @@ export interface MessageParams {
   'playlists.leaveMessage': never
   'positions.detail.arguments': never
   'positions.detail.description': never
+  'positions.detail.discardDescription': { name: string | number }
   'positions.detail.newArgument': never
   'positions.detail.newStance': never
   'positions.detail.noArguments': never
@@ -4447,7 +4456,6 @@ export interface MessageParams {
   'work.notes.help.openWork': { markup: string | number }
   'work.notes.help.openWorkLabel': { markup: string | number }
   'work.notes.help.outdent': { keys: string | number }
-  'work.notes.help.page': { markup: string | number }
   'work.notes.help.passage': { markup: string | number }
   'work.notes.help.pdf': never
   'work.notes.help.peopleLinks': never
@@ -4491,8 +4499,6 @@ export interface MessageParams {
   'work.notes.opening': never
   'work.notes.outdent': { keys: string | number }
   'work.notes.outline': never
-  'work.notes.pageMissing': { page: string | number }
-  'work.notes.pageMissingTitle': never
   'work.notes.pickerSearch': never
   'work.notes.picture.closed': never
   'work.notes.picture.code': never

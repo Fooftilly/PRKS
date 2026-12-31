@@ -100,8 +100,9 @@ export function noteHeadings(text: string, cm: NoteEditor['codemirror']) {
     if (!match) continue
     const token = cm.getTokenAt({ line, ch: match[1].length + 1 }, true)
     if (!token.type?.split(' ').includes('header')) continue
-    const raw = match[3].replace(/[ \t]*\[\[pdf:page=\d+(?:\|[^\]]*)?\]\]/g, '').trimEnd()
-    const title = raw.replace(/(?:^|[ \t])#+$/, '').trim()
+    // The template of the chapters ends each heading with a link to its page.
+    const named = match[3].replace(/(?<=\S)[ \t]+\[\[work:[^\]|#]+#page=\d+(?:\|[^\]]*)?\]\][ \t]*$/, '')
+    const title = named.replace(/(?:^|[ \t])#+$/, '').trim()
     if (title) rows.push({ line, level: match[2].length, title })
   }
   return rows
