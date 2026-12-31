@@ -211,12 +211,15 @@ def page(db: Database, ctx: RequestContext, asset_id: str,
                          capability=capability)
 
 
-_HOLD_SQL: LiteralString = """
-SELECT w.id AS work_id, a.manifestation_id, a.kind, m.primary_asset_id FROM prks.works w
-JOIN prks.assets a ON a.library_id = w.library_id AND a.work_id = w.id
-JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
+_LOCK_SQL: LiteralString = """
+SELECT w.id FROM prks.works w JOIN prks.assets a ON a.library_id = w.library_id AND a.work_id = w.id
 WHERE w.library_id = %(library_id)s AND a.id = %(asset_id)s
 FOR NO KEY UPDATE OF w
+"""
+_HELD_SQL: LiteralString = """
+SELECT a.work_id, m.primary_asset_id FROM prks.assets a
+JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
+WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s
 """
 _KEEP_SQL: LiteralString = """
 UPDATE prks.assets SET kind = 'picture_file', url = NULL, origin = 'web_capture', origin_url = url, captured_at = now(),
@@ -235,7 +238,9 @@ def keep(db: Database, ctx: RequestContext, storage: StorageBackend, asset_id: s
     """Make ``stored`` the file of the page; the Work. :class:`NoSuchPage`, and nothing changed, when the page went or has one."""
 
     def run(scope: LibraryScope) -> str:
-        held = scope.execute(_HOLD_SQL, {"asset_id": asset_id}).fetchone()
+        scope.execute(_LOCK_SQL, {"asset_id": asset_id})
+        # A statement of its own, so that it sees what the last holder of the lock changed.
+        held = scope.execute(_HELD_SQL, {"asset_id": asset_id}).fetchone()
         if held is None:
             raise NoSuchPage
         lifecycle.adopt(scope, storage, stored)
