@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import uuid
+import zlib
 from typing import Any, Optional
 from unittest import mock
 
@@ -61,6 +62,8 @@ class PartsTests(PartsTestCase):
         self.assertEqual(self.refused(self.part(PART), 409)["code"], "UPLOAD_NOT_THERE")
         at, key = self.received(), uuid.uuid4().hex
         self.assertEqual(at, 2 * PART)
+        self.assertEqual(self.ok(self.get("/api/file-uploads/one?check=1")),
+                         {"received": at, "busy": False, "crc32": zlib.crc32(self.data[:at])})
         self.assertEqual(self.refused(self.finish(key), 409)["code"], "UPLOAD_NOT_THERE")
         while at < len(self.data):
             at = self.ok(self.part(at))["received"]

@@ -90,6 +90,8 @@ export interface MessageParams {
   'addSource.entryWithLink': never
   'addSource.film.notEverywhere': never
   'addSource.film.onlySound': never
+  'addSource.film.tries': never
+  'addSource.film.unknown': never
   'addSource.film.unplayable': never
   'addSource.folderNotSet': never
   'addSource.kind.archive': never
@@ -104,6 +106,7 @@ export interface MessageParams {
   'addSource.large.left': { time: string | number }
   'addSource.large.low': { free: string | number }
   'addSource.large.noRoom': { free: string | number; size: string | number }
+  'addSource.large.notAdded': { file: string | number; reason: string | number }
   'addSource.large.notCreated': { file: string | number; reason: string | number }
   'addSource.large.open': never
   'addSource.large.sent': { sent: string | number; size: string | number }

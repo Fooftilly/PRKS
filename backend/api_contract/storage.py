@@ -85,6 +85,7 @@ class UploadProgress(BaseModel):
 
     received: int = Field(..., ge=0, description="The first bytes that are safely stored: the next part starts there.")
     busy: bool = Field(..., description="Another request adds a part now, or makes the item of the complete file.")
+    crc32: Optional[int] = Field(..., description="The CRC-32 of these bytes, when the request asks for it.")
 
 
 class UploadFinishRequest(BaseModel):

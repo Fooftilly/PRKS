@@ -81,6 +81,8 @@ export function createNewFileState() {
   const archivePdf = shallowRef<ArchivePdf | null>(null)
   /** The address of one recording of the item, or '' for all of it. */
   const recording = ref('')
+  /** Whether the browser still tries the chosen video. */
+  const triesFilm = ref(false)
   const counts = reactive({ biblio: 0, more: 0 })
   /** The People row whose "Name on file" editor is open, or -1. */
   const creditIdx = ref(-1)
@@ -177,6 +179,7 @@ export function createNewFileState() {
     personLocked.value = false
     videoMeta.value = null
     archive.value = null
+    triesFilm.value = false
     lastPreviewUrl = ''
     // A quick-create still running for the previous form no longer concerns
     // this one: Create must not wait on it.
@@ -200,6 +203,7 @@ export function createNewFileState() {
     playlistId,
     videoMeta,
     archive,
+    triesFilm,
     keep,
     archivePdf,
     recording,

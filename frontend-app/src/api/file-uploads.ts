@@ -78,6 +78,22 @@ export async function uploadName(file: File): Promise<string> {
   return `${file.size}-${(two >>> 0).toString(16).padStart(8, '0')}${(one >>> 0).toString(16).padStart(8, '0')}`
 }
 
+const CRC = Uint32Array.from({ length: 256 }, (_, start) => {
+  let value = start
+  for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? (value >>> 1) ^ 0xedb88320 : value >>> 1
+  return value
+})
+/** The CRC-32 of the first `size` bytes. Two files can have the same upload name, so the bytes that the server has may be of another one. */
+async function crc32(file: File, size: number, signal: AbortSignal): Promise<number> {
+  const step = 4 * 1024 * 1024
+  let value = 0xffffffff
+  for (let from = 0; from < size; from += step) {
+    signal.throwIfAborted()
+    for (const byte of new Uint8Array(await file.slice(from, Math.min(size, from + step)).arrayBuffer())) value = CRC[(value ^ byte) & 0xff]! ^ (value >>> 8)
+  }
+  return (value ^ 0xffffffff) >>> 0
+}
+
 /** Whether to ask again later: the connection or the server went away, or another request holds the upload. */
 function passes(error: unknown): boolean {
   if (error instanceof TypeError) return true
@@ -135,6 +151,8 @@ export async function uploadInParts(
   const calm = patience()
   /** The bytes that the server has, or null when it has to be asked. */
   let at: number | null = null
+  /** How many bytes on the server are of this file, and how many when the last part arrived without an answer. */
+  let own = [0, 0]
   let roomChecked = false
   let startedAgain = false
   /** A finish was sent, and nothing tells here whether it made the item. */
@@ -152,6 +170,11 @@ export async function uploadInParts(
         at = Math.min(received, file.size)
         // The key of the finish tells whether the item was made, which takes the parts away.
         if (lost && at < file.size) at = file.size
+        else if (at && !lost && !own.includes(at)) {
+          const held = numbers(await prksApiRequest(path, { query: { check: '1' }, signal }), 'received', 'crc32')
+          at = held.received <= file.size && held.crc32 === await crc32(file, held.received, signal) ? held.received : 0
+        }
+        own = [at, at]
         lost = false
         if (!roomChecked) {
           roomChecked = true
@@ -162,6 +185,7 @@ export async function uploadInParts(
       }
       if (at < file.size) {
         const from: number = at
+        own = [from, Math.min(file.size, from + space.part_bytes)]
         const answer = await prksApiRequest(path, {
           method: 'PUT',
           body: file.slice(from, from + space.part_bytes, 'application/octet-stream'),
@@ -171,6 +195,7 @@ export async function uploadInParts(
           onUploadProgress: (sent, total) => watch.sent(from + Math.min(sent, total)),
         })
         at = numbers(answer, 'received').received
+        own = [at, at]
         watch.sent(at)
         watch.waiting(false)
         calm.moved()

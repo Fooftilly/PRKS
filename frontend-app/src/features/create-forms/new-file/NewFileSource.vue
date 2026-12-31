@@ -229,12 +229,16 @@ function takeFile(file: File): void {
 const plays = ref<Plays | null>(null)
 watch(() => state.kind.value === 'film' && state.pdf.value instanceof File ? state.pdf.value : null, async (film) => {
   plays.value = null
+  state.triesFilm.value = Boolean(film)
   if (!film) return
   const found = await browserPlays(film)
-  if (state.pdf.value === film) plays.value = found
+  if (state.pdf.value !== film) return
+  plays.value = found
+  state.triesFilm.value = false
 })
 const filmProblem = computed(() => {
   if (plays.value === 'no') return t('addSource.film.unplayable')
+  if (plays.value === 'unknown') return t('addSource.film.unknown')
   if (plays.value === 'sound') return t('addSource.film.onlySound')
   return plays.value === 'here' ? t('addSource.film.notEverywhere') : ''
 })
@@ -460,6 +464,7 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
         <template v-if="state.pdf.value">
           <p id="upload-selected-file-name" class="upload-selected-file__name">{{ fileName }}</p>
           <p id="upload-selected-file-size" class="upload-selected-file__size">{{ fileSize }}</p>
+          <p v-if="state.triesFilm.value" class="upload-selected-file__size" role="status" data-prks-film-tries>{{ t('addSource.film.tries') }}</p>
         </template>
         <p v-else-if="state.kind.value === 'pictures'" class="upload-selected-file__size">{{ picturesSize }}</p>
         <div v-else-if="state.kind.value === 'video'" data-prks-video-details role="status">
