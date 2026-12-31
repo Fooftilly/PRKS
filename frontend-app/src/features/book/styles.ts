@@ -110,7 +110,6 @@ a { color: var(--book-link); }
 a:not([href]) { color: inherit; }
 a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 [role="doc-noteref"] { text-decoration: none; }
-[role="doc-pagebreak"] { display: none; }
 hr { border: 0; border-top: 1px solid var(--book-line); }
 `)
 }
