@@ -32,7 +32,7 @@ class TextFileSourceTests(ServerApiTestCase):
         answer = self.get(shown["book"]["url"])
         self.assertEqual((answer.raw, answer.header("Content-Type"), answer.header("X-Content-Type-Options")),
                          (TEXT, ["text/plain"], ["nosniff"]))
-        self.assertEqual([row["title"] for row in self.ok(self.get("/api/search?q=!type%20markdown"))], ["Razgovor"])
+        self.assertEqual([row["title"] for row in self.ok(self.get("/api/search?q=!format%20text"))], ["Razgovor"])
         used = {row["kind"]: row["files"] for row in self.ok(self.get("/api/storage-use"))["kinds"]}
         self.assertEqual((used["text"], used["ebook"]), (1, 0))
         self.assertEqual(self.get(f"/api/works/{self.work}/thumbnail").status, 404)
