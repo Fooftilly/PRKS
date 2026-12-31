@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import type { ReadingPlace } from '../../api/generated/openapi'
-import { readPages, type PicturePage, type PicturesFrom, type PictureTours } from '../../api/pictures'
+import { readPages, type AnsweredPage, type PicturePage, type PicturesFrom, type PictureTours } from '../../api/pictures'
 import { takeTours } from './tours'
 
 export interface WorkPictures {
@@ -15,18 +15,26 @@ export interface WorkPictures {
 /** One list for each file, so that two panes with the same file show the same pages. */
 const open = new Map<string, PicturePage[]>()
 
-const newest = (pages: readonly PicturePage[]) => pages.reduce((time, { changed }) => Math.max(time, changed), 0)
+const newest = (pages: readonly AnsweredPage[]) => pages.reduce((time, { changed }) => Math.max(time, changed), 0)
 
 /** Takes what the server answered, unless a newer answer is shown: the file can be read before a change and arrive after it. */
-export function putPages(workId: string, pages: readonly PicturePage[]): PicturePage[] {
-  const held = open.get(workId)
+export function putPages(workId: string, pages: readonly AnsweredPage[]): PicturePage[] {
+  let held = open.get(workId)
   if (!held) {
-    const list = reactive([...pages])
-    open.set(workId, list)
-    return list
-  }
-  if (newest(pages) < newest(held)) return held
-  held.splice(0, held.length, ...pages)
+    held = reactive([])
+    open.set(workId, held)
+  } else if (newest(pages) < newest(held)) return held
+  const shown = new Map(held.map((page) => [page.asset_id, page]))
+  let complete = true
+  const list = pages.map((page): PicturePage => {
+    if (page.regions) return { ...page, regions: page.regions }
+    const { regions, changed } = shown.get(page.asset_id) ?? { regions: [], changed: 0 }
+    if (changed !== page.changed) complete = false
+    // The time stays that of the regions: a page with regions that the user did not see cannot be deleted.
+    return { ...page, regions, changed }
+  })
+  held.splice(0, held.length, ...list)
+  if (!complete) void readPages(workId).then((all) => { if (all.length) putPages(workId, all) }, () => {})
   return held
 }
 

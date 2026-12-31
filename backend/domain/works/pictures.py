@@ -11,7 +11,7 @@ changes nothing.
 
 from __future__ import annotations
 
-from typing import Any, LiteralString, Mapping, Optional
+from typing import Any, Iterable, LiteralString, Mapping, Optional
 
 from backend.db.database import Database
 from backend.domain.identity.authorization import Capability
@@ -39,6 +39,7 @@ SELECT r.asset_id, r.id, r.number, r.shape, r.points, r.color, r.name, r.comment
 FROM prks.picture_regions r
 JOIN prks.assets a ON a.library_id = r.library_id AND a.id = r.asset_id
 WHERE r.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
+  AND (%(shown)s::text[] IS NULL OR r.asset_id = ANY (%(shown)s))
 ORDER BY r.asset_id COLLATE "C", r.number
 """
 _TEXTS_SQL: LiteralString = """
@@ -101,9 +102,12 @@ class PagesChanged(Exception):
         self.now = now
 
 
-def pages_of(scope: LibraryScope, manifestation_id: str) -> list[dict[str, Any]]:
-    """The pages in order, as a client reads them, with what is marked on each."""
-    values = {"manifestation_id": manifestation_id}
+def pages_of(scope: LibraryScope, manifestation_id: str, concerned: Optional[Iterable[str]] = None) -> list[dict[str, Any]]:
+    """The pages in order, as a client reads them, with what is marked on each: on all, or on the Assets
+    that ``concerned`` names. ``regions`` is None for the others, which can hold very many.
+    """
+    shown = None if concerned is None else sorted(concerned)
+    values = {"manifestation_id": manifestation_id, "shown": shown}
     # Before the regions: a change between the two reads then has a later time than these pages say.
     pages = scope.execute(_PAGES_SQL, values).fetchall()
     links, same = map_places.of_manifestation(scope, manifestation_id)
@@ -120,7 +124,7 @@ def pages_of(scope: LibraryScope, manifestation_id: str) -> list[dict[str, Any]]
         "byte_size": row["byte_size"],
         "turn": row["turn"],
         "changed": row["changed"],
-        "regions": regions.get(row["asset_id"], []),
+        "regions": regions.get(row["asset_id"], []) if shown is None or row["asset_id"] in shown else None,
         "transcription_revision": texts.get(row["asset_id"], 0),
     } for row in pages]
 
