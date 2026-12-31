@@ -60,6 +60,18 @@ class RegionsTestCase(PicturesTestCase):
 
 
 class RegionTests(RegionsTestCase):
+    def test_a_write_answers_only_the_regions_of_its_own_page(self) -> None:
+        other, own = self.mark(self.first), self.mark(self.second)
+        changed = [page["changed"] for page in self.pages(self.work)]
+        answers = [
+            self.ok(self.put(self.second, own["id"], 1, comment="Changed")), self.ok(self.write(self.second, "Dear")),
+            self.refused(self.put(self.second, own["id"], 1), 409), self.refused(self.write(self.second, "Late"), 409),
+            self.ok(self.delete(self.second, own["id"], 2))]
+        for answer, count in zip(answers, (1, 1, 1, 1, 0), strict=True):
+            self.assertEqual([None if page["regions"] is None else len(page["regions"]) for page in answer["pages"]], [None, count, None])
+            self.assertEqual([page["changed"] for page in answer["pages"]][::2], changed[::2])
+        self.assertEqual(self.regions(self.first), [other])
+
     def test_a_page_stays_when_somebody_worked_on_it_meanwhile(self) -> None:
         kept = [{"asset_id": self.first, "turn": 0}, {"asset_id": self.third, "turn": 0}]
         for work in (lambda: self.mark(self.second), lambda: self.ok(self.write(self.second, "Twenty ships"))):
@@ -85,7 +97,7 @@ class RegionTests(RegionsTestCase):
         before = max(page["changed"] for page in self.pages(self.work))
         pages = self.ok(self.put(self.second, one["id"], 1, comment="Changed"))["pages"]
         self.assertGreater(max(page["changed"] for page in pages), before)
-        self.assertEqual([len(page["regions"]) for page in pages], [0, 2, 0])
+        self.assertEqual([page["regions"] and len(page["regions"]) for page in pages], [None, 2, None])
         self.assertEqual([(r["number"], r["comment"], r["revision"]) for r in pages[1]["regions"]], [(1, "Changed", 2), (2, "", 1)])
         self.ok(self.delete(self.second, one["id"], 2))
         self.ok(self.delete(self.second, one["id"], 2))
@@ -100,9 +112,11 @@ class RegionTests(RegionsTestCase):
         self.ok(self.put(self.first, one["id"], 1, comment="Theirs"))
         self.assertEqual(self.regions(self.first)[0]["revision"], 2)
         for late in (self.put(self.first, one["id"], 1, comment="Mine again"), self.put(self.first, one["id"], None),
-                     self.delete(self.first, one["id"], 1), self.put(self.second, one["id"], None)):
+                     self.delete(self.first, one["id"], 1)):
             self.assertEqual((late.status, late.body["code"]), (409, "REGION_CHANGED"))
             self.assertEqual(late.body["pages"][0]["regions"][0]["comment"], "Theirs")
+        elsewhere = self.put(self.second, one["id"], None)
+        self.assertEqual((elsewhere.status, elsewhere.body["code"], elsewhere.body["pages"][1]["regions"]), (409, "REGION_CHANGED", []))
 
     def test_a_late_request_never_makes_a_deleted_region_again(self) -> None:
         one = self.mark(self.first)
@@ -112,7 +126,7 @@ class RegionTests(RegionsTestCase):
 
     def test_a_region_that_cannot_be_is_refused(self) -> None:
         for over in ({"shape": "circle"}, {"points": [0.1, 0.1, 0.1, 0.4]}, {"points": [0.5, 0.2, 0.1, 0.4]}, {"points": [0, 0, 1, 1.1]},
-                     {"points": [0, 0, 1]}, {"points": [0, 0, 1, float("nan")]}, {"points": [0, 0, 1, True]}, {"points": "0011"},
+                     {"points": [0, 0, 1]}, {"points": [0, 0, 1, float("nan")]}, {"points": [0, 0, 1, 10**400]}, {"points": [0, 0, 1, True]}, {"points": "0011"},
                      {"shape": "free", "points": [0, 0, 1, 1]}, {"shape": "free", "points": [0, 0, 1, 1, 0]},
                      {"shape": "free", "points": [0.5] * 1002}, {"color": "#123456"}, {"color": None}, {"comment": None},
                      {"comment": "a" * 5001}, {"comment": "a\x00"}, {"revision": 0}, {"revision": True}, {"revision": "1"}):
