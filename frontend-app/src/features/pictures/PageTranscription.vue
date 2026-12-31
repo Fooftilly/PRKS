@@ -2,7 +2,7 @@
 /** The text that a user typed from the page, beside its picture. A text that is not saved stays while the pane shows other pages. */
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
-import { PagesChanged, readTranscriptions, saveTranscription, TranscriptionChanged, type PicturePage } from '../../api/pictures'
+import { PagesChanged, readPages, readTranscriptions, saveTranscription, TranscriptionChanged, type PicturePage } from '../../api/pictures'
 import PrksButton from '../../components/PrksButton.vue'
 import { useConnected } from '../../components/use-connected'
 import { newDomId } from '../../components/dom-id'
@@ -26,7 +26,8 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [assetId: string] }>()
 
 interface Text { readonly text: string; readonly revision: number }
-interface Draft { text: string; was: string; revision: number }
+/** `sent` is the text of a save without an answer yet. `clash` means that another text came first, and the user has to choose. */
+interface Draft { text: string; was: string; revision: number; sent?: string; clash?: boolean }
 
 const root = ref<HTMLElement | null>(null)
 const headingId = newDomId()
@@ -39,17 +40,20 @@ const texts = reactive(new Map<string, Text>())
 const drafts = reactive(new Map<string, Draft>())
 const draft = computed(() => drafts.get(id.value))
 const missing = (page: PicturePage) => page.transcription_revision > (texts.get(page.asset_id)?.revision ?? 0)
+const typed = (one: Draft) => one.text.replace(/\r\n?/g, '\n').trim()
+/** The server does not have this text, or will not have it after the save that runs. */
+const changed = (one: Draft) => typed(one) !== one.was || (one.sent !== undefined && typed(one) !== one.sent)
 const text = computed(() => texts.get(id.value)?.text ?? '')
 
 /** Texts that were not saved, of pages that are gone now. */
 const orphans = ref<{ id: string; text: string }[]>([])
-const leave = useDetailEditLeave(null, () => orphans.value.length > 0 || [...drafts.values()].some((one) => one.text.trim() !== one.was), () => t('pictures.text.discard'))
+const leave = useDetailEditLeave(null, () => orphans.value.length > 0 || [...drafts.values()].some(changed), () => t('pictures.text.discard'))
 watch([drafts, orphans], leave.sync)
 watch(() => props.pages.map((page) => page.asset_id), (ids) => {
   for (const [assetId, one] of drafts) {
     if (ids.includes(assetId)) continue
     drafts.delete(assetId)
-    if (one.text.trim() !== one.was) orphans.value.push({ id: assetId, text: one.text })
+    if (changed(one)) orphans.value.push({ id: assetId, text: one.text })
   }
 })
 function forget(id: string): void {
@@ -60,7 +64,7 @@ function forget(id: string): void {
 
 const notRead = shallowRef<LiveText | null>(null)
 const query = ref('')
-let wanted = props.found ?? null
+const wanted = shallowRef(props.found ?? null)
 const end = new AbortController()
 let reading: Promise<void> | null = null
 const revisions = () => props.pages.map((page) => page.transcription_revision).join()
@@ -72,15 +76,24 @@ function read(): Promise<void> {
 async function readMissing(): Promise<void> {
   notRead.value = null
   try {
-    for (let before = ''; props.pages.some(missing) && before !== revisions();) {
-      before = revisions()
-      for (const { asset_id: assetId, text: own, revision } of await readTranscriptions(props.workId, end.signal)) {
-        if (revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: own, revision })
-      }
+    await readUntilSame()
+    if (props.pages.some(missing)) {
+      // A page of this list can be gone from the file.
+      putPages(props.workId, await readPages(props.workId))
+      await readUntilSame()
     }
     showFound()
+    if (props.pages.some(missing)) notRead.value = () => t('pictures.text.notRead')
   } catch (error) {
     if (!end.signal.aborted) notRead.value = requestFailureText(error, () => t('pictures.text.notRead'))
+  }
+}
+async function readUntilSame(): Promise<void> {
+  for (let before = ''; props.pages.some(missing) && before !== revisions();) {
+    before = revisions()
+    for (const { asset_id: assetId, text: own, revision } of await readTranscriptions(props.workId, end.signal)) {
+      if (revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: own, revision })
+    }
   }
 }
 watch([() => props.shown, revisions], ([shown]) => {
@@ -90,8 +103,8 @@ watch(connected, (now) => { if (now && notRead.value) void read() })
 onBeforeUnmount(() => end.abort())
 
 function showFound(): void {
-  const hit = wanted && foundOn(props.pages.map((page) => texts.get(page.asset_id)?.text ?? ''), wanted)
-  wanted = null
+  const hit = wanted.value && foundOn(props.pages.map((page) => texts.get(page.asset_id)?.text ?? ''), wanted.value)
+  if (hit || !props.pages.some(missing)) wanted.value = null
   if (!hit) return
   query.value = hit.text
   emit('open', props.pages[hit.at]!.asset_id)
@@ -103,9 +116,8 @@ const parts = computed(() => (query.value ? matchParts(text.value, query.value, 
 
 const busy = ref(false)
 const problem = shallowRef<LiveText | null>(null)
-/** The page where another text came first. It can be replaced again before the user chooses. */
-const clashAt = ref('')
-const clash = computed(() => (clashAt.value === id.value ? texts.get(id.value) ?? null : null))
+/** The text that came first. It can be replaced again before the user chooses. */
+const clash = computed(() => (draft.value?.clash ? texts.get(id.value) ?? null : null))
 watch(id, () => { problem.value = null })
 
 async function focus(selector: string): Promise<void> {
@@ -126,42 +138,38 @@ async function save(): Promise<void> {
   if (!one || busy.value) return
   busy.value = true
   problem.value = null
-  const typed = one.text.replace(/\r\n?/g, '\n').trim()
+  const sent = one.sent = typed(one)
   try {
-    const pages = await saveTranscription(assetId, typed, one.revision)
+    const pages = await saveTranscription(assetId, sent, one.revision)
     const revision = pages.find((page) => page.asset_id === assetId)?.transcription_revision ?? 0
     // Another revision, or a newer text here: somebody has replaced it already.
-    if (revision <= one.revision + 1 && revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: typed, revision })
-    clashAt.value = ''
+    if (revision <= one.revision + 1 && revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: sent, revision })
+    one.clash = false
     // What was typed during the request stays in the field.
-    if (one.text.replace(/\r\n?/g, '\n').trim() === typed) drafts.delete(assetId)
-    else Object.assign(one, { was: typed, revision })
+    if (typed(one) === sent) drafts.delete(assetId)
+    else Object.assign(one, { was: sent, revision })
     putPages(props.workId, pages)
     window.prksOfflineMarkEntityChanged?.('work', props.workId, { refill: true })
     if (assetId === id.value && !drafts.has(assetId)) void focus('[data-transcribe]')
   } catch (error) {
     if (error instanceof TranscriptionChanged) {
       if (error.revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: error.text, revision: error.revision })
-      clashAt.value = assetId
+      one.clash = true
     }
     if (error instanceof PagesChanged) putPages(props.workId, error.now)
     else if (assetId === id.value) problem.value = requestFailureText(error, () => t('pictures.text.notSaved'))
   } finally {
+    one.sent = undefined
     busy.value = false
   }
 }
 function keepMine(): void {
-  Object.assign(draft.value!, { was: clash.value!.text, revision: clash.value!.revision })
-  clashAt.value = ''
+  Object.assign(draft.value!, { was: clash.value!.text, revision: clash.value!.revision, clash: false })
   void save()
-}
-function takeTheirs(): void {
-  clashAt.value = ''
-  drop()
 }
 async function cancel(): Promise<void> {
   const one = draft.value
-  if (one && one.text.trim() !== one.was && !(await window.prksConfirmUnsavedRouteLeave?.({ message: t('pictures.text.discard') }))) return
+  if (one && changed(one) && !(await window.prksConfirmUnsavedRouteLeave?.({ message: t('pictures.text.discard') }))) return
   drop()
 }
 function drop(): void {
@@ -188,7 +196,7 @@ defineExpose({ write })
         <p class="prks-status prks-status--danger">{{ t('pictures.text.changed') }}</p>
         <blockquote class="page-text__other" dir="auto">{{ clash.text || t('pictures.text.empty') }}</blockquote>
         <PrksButton size="sm" :busy="busy" @click="keepMine">{{ t('pictures.text.keepMine') }}</PrksButton>
-        <PrksButton size="sm" variant="ghost" :disabled="busy" @click="takeTheirs">{{ t('pictures.text.takeTheirs') }}</PrksButton>
+        <PrksButton size="sm" variant="ghost" :disabled="busy" @click="drop">{{ t('pictures.text.takeTheirs') }}</PrksButton>
       </div>
       <p v-else-if="problem" :id="problemId" class="prks-status prks-status--danger" role="alert">{{ problem() }}</p>
       <div v-if="!clash" class="page-text__actions">
@@ -197,7 +205,7 @@ defineExpose({ write })
       </div>
     </form>
     <template v-else>
-      <p v-if="notRead && missing(page)" class="prks-status prks-status--danger page-text__actions" role="alert">
+      <p v-if="notRead && (missing(page) || wanted)" class="prks-status prks-status--danger page-text__actions" role="alert">
         {{ notRead() }}
         <PrksButton size="sm" @click="read">{{ t('common.action.retry') }}</PrksButton>
       </p>
