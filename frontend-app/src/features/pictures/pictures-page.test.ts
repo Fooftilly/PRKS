@@ -22,7 +22,7 @@ let tell: PictureViewEvents
 vi.mock('./viewer', () => ({ MOST_ZOOM: 8, pictureView: async (_host: HTMLElement, on: PictureViewEvents) => { tell = on; return view } }))
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
-const page = (id: string, over: Partial<PicturePage> = {}): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, changed: ++time, regions: [], transcription_revision: 0, ...over })
+const page = (id: string, over: Partial<PicturePage> = {}): PicturePage => ({ asset_id: id, url: `/api/assets/${id}/content?v=1`, name: `${id}.jpg`, format: 'jpg', byte_size: 9, turn: 0, may_keep: over.url === null, changed: ++time, regions: [], transcription_revision: 0, ...over })
 interface Asked { method: string; path: string; query: string; body: Record<string, unknown> }
 let asked: Asked[]
 let answer: (one: Asked) => Response | null
@@ -51,11 +51,11 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
-const library: PicturesFrom = { manifest_url: 'https://library.example/m', holder: 'Example Library', rights_url: 'http://creativecommons.org/publicdomain/mark/1.0/', rights_note: '', homepage: 'https://library.example/ms-7', may_keep: true, may_search: true }
+const library: PicturesFrom = { manifest_url: 'https://library.example/m', holder: 'Example Library', rights_url: 'http://creativecommons.org/publicdomain/mark/1.0/', rights_note: '', homepage: 'https://library.example/ms-7', may_search: true, left_out: 0 }
 
-async function show(ids = ['A', 'B', 'C'], place: { kind: 'page'; page: number } | null = null, from: PicturesFrom | null = null) {
+async function show(ids = ['A', 'B', 'C'], place: { kind: 'page'; page: number } | null = null, from: PicturesFrom | null = null, mayKeep = true) {
   const workId = `W-${++number}`
-  const pictures = picturesOfWork({ id: workId, pictures: ids.map((id) => page(id, from ? { url: null, format: null, byte_size: null, name: `${id}r` } : {})), pictures_from: from })!
+  const pictures = picturesOfWork({ id: workId, pictures: ids.map((id) => page(id, from ? { url: null, format: null, byte_size: null, name: `${id}r`, may_keep: mayKeep } : {})), pictures_from: from })!
   const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures, place } })
   await flushPromises()
   return pane
@@ -725,7 +725,7 @@ describe('places on a map', () => {
   it('says that two places are the same one, the equal name first', async () => {
     const other = { region_id: ID('B'), name: 'place a', comment: '', work_id: 'W-B', title: 'The Bay', page: 2 }
     const far = { ...other, region_id: ID('C'), name: 'Harbour', title: 'Old map' }
-    answer = ({ method, path }) => (path === '/api/map-places' ? json({ places: [far, { ...far, region_id: ID('A') }, other] })
+    answer = ({ method, path }) => (path === '/api/map-places' ? json({ places: [far, { ...far, region_id: ID('A') }, other], total: 3 })
       : method === 'PUT' ? json({ pages: [page('A', { regions: [point('A', 0.2, 0.2, { same: [other] })] })] }) : null)
     const picker = picks('place a')
     vi.stubGlobal('prksOpenResearchPicker', picker)
@@ -812,22 +812,42 @@ describe('places on a map', () => {
   })
 
   it('shows on the page of a record which maps have it', async () => {
-    answer = ({ path }) => (path === '/api/map-places' ? json({ places: [{ region_id: ID('B'), name: 'Customs Tower', comment: 'Lists', work_id: 'W-B', title: 'The Bay', page: 2 }] }) : null)
+    answer = ({ path }) => (path === '/api/map-places' ? json({ places: [{ region_id: ID('B'), name: 'Customs Tower', comment: 'Lists', work_id: 'W-B', title: 'The Bay', page: 2 }], total: 1 }) : null)
     let tellState = (_: string) => {}
     vi.stubGlobal('prksOfflineRuntimeSubscribe', (run: typeof tellState) => { tellState = run; return () => {} })
     const section = mount(OnMapsSection, { props: { kind: 'person', id: 'P-1' } })
     await vi.waitFor(() => { expect(section.find('a').exists()).toBe(true) })
-    expect(asked[0]!.query).toBe('kind=person&id=P-1')
+    expect(asked[0]!.query).toBe('kind=person&id=P-1&limit=100')
     expect([section.get('a').text(), section.get('a').attributes('data-prks-place')]).toEqual(['Customs TowerThe Bay, page 2Lists', `page=2&region=${ID('B')}`])
     tellState('offline')
     await flushPromises()
     expect(section.find('a').exists()).toBe(false)
   })
 
+  it('shows more places of a record when the user asks, and none of another record', async () => {
+    answer = ({ path, query }) => {
+      if (path !== '/api/map-places') return null
+      const { id, limit } = Object.fromEntries(new URLSearchParams(query)) as { id: string; limit: string }
+      return json({ total: 130, places: Array.from({ length: Math.min(Number(limit), 130) }, (_, at) => ({
+        region_id: `RG-${at}`, name: `${id} ${at}`, comment: '', work_id: 'W-B', title: 'The Bay', page: 1,
+      })) })
+    }
+    const section = mount(OnMapsSection, { props: { kind: 'person', id: 'P-1' } })
+    await vi.waitFor(() => { expect(section.findAll('a')).toHaveLength(100) })
+    expect(section.text()).toContain('130')
+    await section.get('button').trigger('click')
+    expect(section.findAll('a')).toHaveLength(100)
+    await vi.waitFor(() => { expect(section.findAll('a')).toHaveLength(130) })
+    expect(section.find('button').exists()).toBe(false)
+    await section.setProps({ id: 'P-2' })
+    expect(section.findAll('a')).toHaveLength(0)
+    await vi.waitFor(() => { expect(section.findAll('a')).toHaveLength(100) })
+  })
+
   it('names the new page of a place after its map was arranged', async () => {
     let number = 1
     answer = ({ path, method }) => {
-      if (path === '/api/map-places') return json({ places: [{ region_id: ID('A'), name: 'Tower', comment: '', work_id: 'W-B', title: 'The Bay', page: number }] })
+      if (path === '/api/map-places') return json({ places: [{ region_id: ID('A'), name: 'Tower', comment: '', work_id: 'W-B', title: 'The Bay', page: number }], total: 1 })
       if (method !== 'PUT') return null
       number = 2
       return json({ pages: [page('B'), page('A')] })
@@ -1208,6 +1228,7 @@ describe('pages that stay at a library', () => {
     expect(view.open).toHaveBeenLastCalledWith('A', expect.objectContaining({ width: 2600, atLibrary: true }), 0)
     expect(pane.get('[data-page="B"] img').attributes('src')).toBe('/api/assets/B/iiif-picture/small?turn=0')
     expect(pane.get('[data-page-now]').text()).toBe('Page 1 of 2 · Ar')
+    expect((await show(['A'], null, { ...library, left_out: 3 })).get('[data-left-out]').text()).toBe('3 pages have no picture that PRKS can show')
     const line = pane.get('[data-library-line]')
     expect(line.text()).toContain('Pictures from Example Library')
     expect(line.text()).toContain('Public domain')
@@ -1272,7 +1293,7 @@ describe('pages that stay at a library', () => {
   })
 
   it('offers no copy when the terms or the role do not allow one', async () => {
-    const closed = await show(['A', 'B'], null, { ...library, may_keep: false })
+    const closed = await show(['A', 'B'], null, library, false)
     closed.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await flushPromises()
     expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.getAttribute('data-page-action'))).toEqual(['later', 'delete'])

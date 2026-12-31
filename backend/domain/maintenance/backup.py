@@ -74,6 +74,7 @@ from backend.domain.maintenance.format import (
     USERS_MEMBER,
     is_library_id,
     object_references,
+    objects_to_hold,
     schema_fingerprint,
     table_member,
 )
@@ -301,16 +302,10 @@ def _object_refs(conn: psycopg.Connection[Any], library_id: str) -> list[ObjectR
     return sorted(refs, key=lambda ref: (ref.key.namespace, ref.key.name))
 
 
-# A file that waits in Files for Processing has no Work whose page could tell that it is missing.
-_WAITING_SQL: LiteralString = (
-    "SELECT object_locator FROM prks.processing_items WHERE library_id = %s AND object_locator IS NOT NULL"
-)
-
-
-def _may_leave_out(conn: psycopg.Connection[Any], library_id: str, refs: list[ObjectRef]) -> set[StorageKey]:
-    waiting = {row[0] for row in conn.execute(_WAITING_SQL, (library_id,)).fetchall()}
+def _may_leave_out(conn: psycopg.Connection[Any], refs: list[ObjectRef]) -> set[StorageKey]:
+    needed = {row[0] for row in conn.execute(objects_to_hold()).fetchall()}
     return {ref.key for ref in refs if ref.key.namespace == NAMESPACE_ASSET_OBJECTS and may_be_left_out(ref.key.name)
-            and ref.key.name not in waiting}
+            and ref.key.name not in needed}
 
 
 def _absent(storage: StorageBackend, key: StorageKey) -> bool:
@@ -618,7 +613,7 @@ def _write_archive(conn: psycopg.Connection[Any], storage: StorageBackend, libra
                                              lease.tick)
                 identity_entries[kind] = {"rows": int(count_row[0]), "size": size, "sha256": sha256}
             refs = _object_refs(conn, library_id)
-            may_leave = _may_leave_out(conn, library_id, refs) if without_recordings else set[StorageKey]()
+            may_leave = _may_leave_out(conn, refs) if without_recordings else set[StorageKey]()
             recorded = left_out.recorded(conn.execute, library_id)
         reach(PHASE_OBJECTS)
         object_entries: dict[str, dict[str, Any]] = {}

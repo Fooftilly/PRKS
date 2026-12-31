@@ -548,7 +548,7 @@ const placeNote = computed(() => {
 })
 const waits = (id: Action) => (id === 'download' ? holds.value === 'checking' : id !== 'copy' && locked.value)
 const entries = computed(() => [
-  ...(canEdit.value && from?.may_keep && atLibrary(page.value) ? [{ id: 'keep', icon: 'download', label: t('pictures.library.keep') }] : []),
+  ...(canEdit.value && page.value.may_keep ? [{ id: 'keep', icon: 'download', label: t('pictures.library.keep') }] : []),
   ...(canEdit.value && at.value > 0 ? [{ id: 'earlier', icon: 'arrow-left', label: t('pictures.earlier') }] : []),
   ...(canEdit.value && at.value < pages.length - 1 ? [{ id: 'later', icon: 'arrow-right', label: t('pictures.later') }] : []),
   ...(size.value?.has_copy ? [{ id: 'copy', icon: 'map-pin-off', label: several.value ? t('pictures.downloadFirst') : t('pictures.downloadCopy') }] : []),

@@ -1182,6 +1182,7 @@ interface PrksVueGlobals {
   /** Where this account stopped in each PDF (`src/features/work/reading-places.ts`). */
   prksReadingPlaces?: import('./src/features/work/reading-places').ReadingPlaces
   prksReadingPlaceStoredNames?: (key: string) => { prefixes: string[] }
+  prksTriedManifestStoredNames?: (key: string) => { prefixes: string[] }
   prksActivity?: import('./src/features/activity/activity').OwnActivity
   prksPaletteActions?: () => import('./src/palette/actions').PaletteAction[]
   prksRunPaletteAction?: (id: string) => void

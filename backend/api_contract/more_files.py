@@ -47,6 +47,7 @@ class MainFileRequest(BaseModel):
 
     asset_id: str = Field(..., description="The further file that becomes the main file.")
     instead_of: Optional[str] = Field(..., description="The main file that the client shows, or null. It becomes a further file.")
+    changed: int = Field(..., description="The ``changed`` of the files that the client shows.")
 
 
 class MoreFilesConflict(BaseModel):

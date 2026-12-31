@@ -59,6 +59,7 @@ class MapPlaces(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     places: list[MapPlace]
+    total: int = Field(description="How many there are. More than ``places`` has when ``limit`` cut them.")
 
 
 class SamePlace(BaseModel):
@@ -97,6 +98,7 @@ class _Page(BaseModel):
     format: Optional[PictureFormat]
     byte_size: Optional[int]
     turn: Turn = Field(description="Degrees to the right, after what the file itself says.")
+    may_keep: bool = Field(description="The page stays at a library, and its terms let anyone keep a copy, so PRKS can store it.")
     changed: int = Field(description="When the page got its place, or something on it changed, in microseconds. Of two "
                                      "answers for one Work, the one with the newest page is the newer one.")
     transcription_revision: int = Field(description="The revision of the text that a user typed from the page; 0 before the first.")
@@ -290,7 +292,8 @@ class IiifSource(BaseModel):
     rights_note: str = Field(description="The terms in the words of the library, or empty.")
     homepage: str = Field(description="The page about the original on the site of the library, or empty.")
     page_count: int
-    may_keep: bool = Field(description="The terms let anyone keep a copy.")
+    left_out: int = Field(description="Places of the list without a picture that PRKS can show. They are no pages.")
+    may_keep: bool = Field(description="The terms of some page let anyone keep a copy.")
     may_search: bool = Field(description="The library has a search in the text of the pages.")
     picture: Optional[str] = Field(description="A small copy of the first page as a ``data:`` URL.")
 
@@ -305,8 +308,8 @@ class PicturesFrom(BaseModel):
     rights_url: str
     rights_note: str
     homepage: str
-    may_keep: bool = Field(description="The terms let anyone keep a copy, so PRKS can store single pages.")
     may_search: bool = Field(description="``GET /api/works/{id}/iiif-search`` asks the library.")
+    left_out: int = Field(description="Places of the list of the library without a picture that PRKS can show. They are no pages.")
 
 
 class IiifHit(BaseModel):
