@@ -24,7 +24,7 @@ const appSource = fs.readFileSync(path.join(__dirname, "../../frontend/js/app.js
 }
 loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone", "prksReadDurableOperations",
     "prksChangesFolderProjection", "prksOperationOpen", "prksQueueSettledDuring", "prksQueueAfterRead",
-    "prksReadAcrossQueue", "prksEffectiveFolderRows", "prksWithoutChangedStatusCounts", "prksProjectFolderDetail", "prksEffectiveFolderCatalogue"]);
+    "prksReadAcrossQueue", "prksEffectiveFolderRows", "prksUnsentStatusChanges", "prksWithoutChangedStatusCounts", "initPrksFolderShelfRefresh", "prksProjectFolderDetail", "prksEffectiveFolderCatalogue"]);
 
 const FOLDER = "F-SOURCE";
 const DESTINATION = "F-DEST";
@@ -170,6 +170,32 @@ const move = status => ({
         assert.deepEqual(await shown(change(WORK_B, "status", "pending")), { [FOLDER]: undefined, [DESTINATION]: undefined });
         assert.deepEqual(await shown(change(WORK_A, "title", "pending"), change(WORK_A, "status", "acknowledged")), all);
         assert.deepEqual(counted[0].status_counts, { Planned: 1 }, "the held rows stay");
+    }
+    {
+        // An open Folder Library follows a status change of another pane, and its end.
+        let ops = [];
+        let changed;
+        const painted = [];
+        const page = (name) => ({ lastResolvedRoute: { name, canonicalHash: "#/" + name } });
+        globalThis.prksSync = { store: { listOperations: async () => ops }, subscribe: fn => { changed = fn; } };
+        globalThis.prksForEachLiveTabContext = run => [page("folders"), page("work")].forEach(run);
+        globalThis.prksRenderTabRoute = async (_ctx, hash) => { painted.push(hash); };
+        const event = async (...next) => {
+            ops = next;
+            changed();
+            await new Promise(resolve => setTimeout(resolve));
+            return painted.splice(0);
+        };
+        const change = (field, status) => ({ op_id: field, operation: "SET_WORK_METADATA_FIELD", entity_id: WORK_A, status, payload: { field } });
+        initPrksFolderShelfRefresh();
+        assert.deepEqual(await event(), []);
+        assert.deepEqual(await event(change("title", "pending")), []);
+        assert.deepEqual(await event(change("status", "pending")), ["#/folders"]);
+        assert.deepEqual(await event(change("status", "sending")), []);
+        assert.deepEqual(await event(), ["#/folders"]);
+        changed({ acknowledged: {}, op: change("status", "acknowledged") });
+        await new Promise(resolve => setTimeout(resolve));
+        assert.deepEqual(painted, ["#/folders"], "a change that PRKS took before the queue was read");
     }
     console.log(checks + " checks passed");
 })().catch(error => {

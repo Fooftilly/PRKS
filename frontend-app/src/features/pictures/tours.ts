@@ -29,6 +29,20 @@ const kept = (part: number) => Number(part.toFixed(5))
 const same = (one: TourStep, other: TourStep) =>
   one.asset_id === other.asset_id && one.title === other.title && one.note === other.note && one.box.join() === other.box.join()
 
+/** A step among the equal ones of its tour: how many there were besides it, and how many of them before it. */
+interface KnownStep { readonly step: TourStep; readonly others: number; readonly rank: number }
+
+function known(step: TourStep, steps: readonly TourStep[], at: number): KnownStep {
+  const equal = steps.flatMap((one, place) => (place !== at && same(one, step) ? [place] : []))
+  return { step: { ...step }, others: equal.length, rank: at < 0 ? equal.length : equal.filter((place) => place < at).length }
+}
+
+function placeOf({ step, others, rank }: KnownStep, steps: readonly TourStep[]): number {
+  const equal = steps.flatMap((one, at) => (same(step, one) ? [at] : []))
+  // With fewer than before, nobody can tell which of the equal steps is gone.
+  return equal.length > others ? equal[rank]! : -1
+}
+
 /** The tours of a file, and one form for the title of a tour or for a step. */
 export function useTours(workId: string, tours: PictureTours) {
   const busy = ref(false)
@@ -38,9 +52,8 @@ export function useTours(workId: string, tours: PictureTours) {
   const edit = reactive({
     kind: '' as '' | 'tour' | 'step', tour: '', title: '', note: '', wasTitle: '', wasNote: '',
     view: null as TourView | null, wasView: null as TourView | null,
-    /** The step as it was when the form opened, or null for a new one; and what was sent: the server may have it.
-     *  `others` counts the equal steps from before, which are not the one of the form. */
-    step: null as TourStep | null, sent: [] as { step: TourStep; others: number }[], at: -1,
+    /** The step as it was when the form opened, or null for a new one; and what was sent: the server may have it. */
+    step: null as KnownStep | null, sent: [] as KnownStep[],
     /** The names of the tour that the user knows of: the first one, those sent, and those that a message told. */
     names: [] as string[],
   })
@@ -78,7 +91,7 @@ export function useTours(workId: string, tours: PictureTours) {
   function openForm(next: Partial<typeof edit>): void {
     problem.value = null
     const { title = '', note = '', view = null } = next
-    Object.assign(edit, { note, wasTitle: title, wasNote: note, wasView: view, step: null, sent: [], at: -1, names: [title], view, title }, next)
+    Object.assign(edit, { note, wasTitle: title, wasNote: note, wasView: view, step: null, sent: [], names: [title], view, title }, next)
   }
   /** False: the user goes on with the form that is open. */
   const leaves = async () => !edit.kind || !typed() || await window.prksConfirmUnsavedRouteLeave?.({ message: t('pictures.tour.discard') }) === true
@@ -91,7 +104,7 @@ export function useTours(workId: string, tours: PictureTours) {
     const step = tour.steps[at]!
     if (!(await leaves())) return false
     const { title, note } = step
-    openForm({ kind: 'step', tour: tour.id, title, note, view: step, step: { ...step }, at })
+    openForm({ kind: 'step', tour: tour.id, title, note, view: step, step: known(step, tour.steps, at) })
     return true
   }
   async function addStep(tour: PictureTour, view: TourView): Promise<boolean> {
@@ -136,14 +149,7 @@ export function useTours(workId: string, tours: PictureTours) {
   }
   /** Where the step of the form stands now: another pane or member can have moved it. */
   function placeOfStep(steps: readonly TourStep[]): number {
-    const known = [...edit.sent, ...(edit.step ? [{ step: edit.step, others: 0 }] : [])]
-    const there = steps[edit.at]
-    if (there && known.some(({ step }) => same(step, there))) return edit.at
-    for (const { step, others } of known) {
-      const equal = steps.flatMap((one, at) => (same(step, one) ? [at] : []))
-      if (equal.length > others) return equal.at(-1)!
-    }
-    return -1
+    return [...edit.sent, ...(edit.step ? [edit.step] : [])].map((one) => placeOf(one, steps)).find((at) => at >= 0) ?? -1
   }
   /** The step whose place the form takes in the list, or -1 for a new one. */
   const formAt = computed(() => (edit.kind === 'step' ? placeOfStep(find(edit.tour)?.steps ?? []) : -1))
@@ -157,7 +163,7 @@ export function useTours(workId: string, tours: PictureTours) {
       return false
     }
     const step = { asset_id: edit.view.asset_id, box: edit.view.box.map(kept) as TourStep['box'], title: edit.title.trim().replace(/\s+/g, ' '), note: edit.note.trim() }
-    edit.sent.unshift({ step, others: tour.steps.filter((one, place) => place !== at && same(one, step)).length })
+    edit.sent.unshift(known(step, tour.steps, at))
     return put(tour, { steps: at < 0 ? [...tour.steps, step] : tour.steps.map((one, place) => (place === at ? step : one)) })
   }
   async function submit(): Promise<boolean> {
@@ -168,13 +174,13 @@ export function useTours(workId: string, tours: PictureTours) {
 
   const move = (tour: PictureTour, from: number, to: number) => put(tour, { steps: moved(tour.steps, from, to) })
   async function removeStep(tour: PictureTour, at: number): Promise<boolean> {
-    const step = tour.steps[at]!
+    const step = known(tour.steps[at]!, tour.steps, at)
     const confirmed = await window.prksConfirmDestructive?.({
       title: t('pictures.tour.deleteStepTitle', { number: at + 1 }), message: t('pictures.tour.deleteStepMessage'), confirmLabel: t('pictures.tour.deleteStep'),
     })
     if (!confirmed) return false
     const now = find(tour.id)
-    const there = now ? (now.steps[at] && same(now.steps[at], step) ? at : now.steps.findIndex((one) => same(one, step))) : -1
+    const there = now ? placeOf(step, now.steps) : -1
     return there < 0 || put(now!, { steps: now!.steps.filter((_, place) => place !== there) })
   }
   async function remove(tour: PictureTour): Promise<boolean> {

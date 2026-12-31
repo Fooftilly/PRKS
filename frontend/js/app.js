@@ -219,6 +219,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initPrksConceptDetailReturnRefresh();
     initPrksRefusedEditRepaint();
     initPrksWorkPlacementSettle();
+    initPrksFolderShelfRefresh();
     initMobileWorkNotesLayoutSync();
     if (typeof initPrksHintUi === 'function') initPrksHintUi();
     if (typeof initModalCloseUi === 'function') initModalCloseUi();
@@ -601,6 +602,33 @@ function initPrksWorkPlacementSettle() {
         if (!op || (op.operation !== 'SET_WORK_FOLDER' && op.operation !== 'SET_WORK_PLAYLIST')) return;
         void prksSettleWorkPlacement(op, !!refused).catch(function () {});
     });
+}
+
+/** An open Folder Library follows a status that another pane changed, or that PRKS took or refused. */
+function initPrksFolderShelfRefresh() {
+    if (window.__prksFolderShelfRefreshBound) return;
+    if (typeof prksSync === 'undefined' || !prksSync || typeof prksSync.subscribe !== 'function') return;
+    window.__prksFolderShelfRefreshBound = true;
+    let known = null;
+    async function check(event) {
+        const sent = (event && event.relayed) || event;
+        const taken = !!sent && !!sent.acknowledged && !!sent.op && prksUnsentStatusChanges([{ ...sent.op, status: 'pending' }]).length > 0;
+        const ops = await prksReadDurableOperations();
+        if (!ops) return;
+        const unsent = prksUnsentStatusChanges(ops).map(op => op.op_id).sort().join();
+        const before = known;
+        known = unsent;
+        if ((!taken && (before === null || before === unsent)) || typeof prksForEachLiveTabContext !== 'function') return;
+        prksForEachLiveTabContext(function (ctx) {
+            const route = ctx.lastResolvedRoute;
+            if (!route || route.name !== 'folders') return;
+            void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
+        });
+    }
+    let last = Promise.resolve();
+    const next = event => { last = last.then(() => check(event)).catch(function () {}); };
+    prksSync.subscribe(next);
+    next();
 }
 
 /* The pages that show a value Undo can restore. A loaded page loses its open
@@ -1612,10 +1640,14 @@ async function prksEffectiveFolderRows(rows, ops) {
     return prksWithoutChangedStatusCounts(prksEffectiveFolders(rows, pending), pending);
 }
 
+function prksUnsentStatusChanges(ops) {
+    return ops.filter(op => op && op.operation === 'SET_WORK_METADATA_FIELD' && op.payload &&
+        op.payload.field === 'status' && op.status !== 'acknowledged' && op.status !== 'discarded');
+}
+
 /** The status counts are the server's: a Folder whose Work has an unsent status has none. */
 async function prksWithoutChangedStatusCounts(rows, ops) {
-    const works = new Set(ops.filter(op => op && op.operation === 'SET_WORK_METADATA_FIELD' && op.payload &&
-        op.payload.field === 'status' && op.status !== 'acknowledged' && op.status !== 'discarded').map(op => op.entity_id));
+    const works = new Set(prksUnsentStatusChanges(ops).map(op => op.entity_id));
     if (!works.size || !rows.some(row => row && row.status_counts !== undefined)) return rows;
     const held = await Promise.all([...works].map(id => prksOfflinePeekEntity('work', id).catch(() => null)));
     const folders = new Set(held.map(work => work && work.folder_id));
