@@ -5,11 +5,20 @@ import { PrksApiError, prksApiRequest } from './http'
 vi.mock('./http', async (original) => ({ ...await original<typeof import('./http')>(), prksApiRequest: vi.fn() }))
 
 const PART = 4
+/** As the server counts it. */
+const crc32 = (text: string) => {
+  let value = -1
+  for (const byte of new TextEncoder().encode(text)) {
+    value ^= byte
+    for (let bit = 0; bit < 8; bit += 1) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0)
+  }
+  return ~value >>> 0
+}
 const DONE = { item: { id: 'PI-1' }, created: true }
 
 /** A server that keeps parts. `fail` answers a request in place of it, once each. */
-function server({ free = 1000, held = 0, limit = 1000 } = {}) {
-  const at = { received: held, finished: false, sent: [] as string[] }
+function server({ free = 1000, held = 0, limit = 1000, bytes = '0123456789' } = {}) {
+  const at = { received: held, finished: false, sent: [] as string[], checks: 0 }
   const fail: ((method: string, path: string) => Error | null)[] = []
   vi.mocked(prksApiRequest).mockImplementation(async (path, options = {}) => {
     const method = options.method ?? 'GET'
@@ -29,11 +38,12 @@ function server({ free = 1000, held = 0, limit = 1000 } = {}) {
     }
     if (method === 'DELETE') at.received = 0
     if (method === 'PUT') {
-      expect(options.query?.offset).toBe(String(at.received))
-      at.received += (options.body as Blob).size
+      expect([String(at.received), '0']).toContain(options.query?.offset)
+      at.received = Number(options.query?.offset) + (options.body as Blob).size
       at.sent.push(options.query!.offset!)
     }
-    return { received: at.received, busy: false }
+    if (options.query?.check) at.checks += 1
+    return { received: at.received, busy: false, crc32: options.query?.check ? crc32(bytes.slice(0, at.received)) : null }
   })
   return { at, fail }
 }
@@ -68,6 +78,12 @@ describe('Uploads in parts', () => {
     expect(at.sent).toEqual(['8', 'finish'])
   })
 
+  it.each([8, 10])('starts again when the %i bytes on the server are of another file with the same upload name', async (held) => {
+    const { at } = server({ held, bytes: '01xx456789' })
+    await start(FILE).done
+    expect(at.sent).toEqual(['0', '4', '8', 'finish'])
+  })
+
   it('needs room only for the bytes that are still to come', async () => {
     const { at } = server({ held: 8, free: 2 })
     const { watch, done } = start(FILE)
@@ -84,7 +100,7 @@ describe('Uploads in parts', () => {
     expect(vi.mocked(watch.waiting).mock.lastCall).toEqual([true])
     window.dispatchEvent(new Event('online'))
     await expect(done).resolves.toBe(DONE)
-    expect(at.sent).toEqual(['0', '4', '8', 'finish'])
+    expect([at.sent, at.checks]).toEqual([['0', '4', '8', 'finish'], 0])
     expect(vi.mocked(watch.waiting).mock.lastCall).toEqual([false])
   })
 

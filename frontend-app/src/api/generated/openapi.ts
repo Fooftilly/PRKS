@@ -6698,6 +6698,11 @@ export interface components {
         MapPlaces: {
             /** Places */
             places: components["schemas"]["MapPlace"][];
+            /**
+             * Total
+             * @description How many there are. More than ``places`` has when ``limit`` cut them.
+             */
+            total: number;
         };
         /** @description ``GET /api/works/{id}/pdf-materialization``: whether the PDF bytes hold the current set. */
         Materialization: {
@@ -11676,6 +11681,11 @@ export interface components {
              * @description Another request adds a part now, or makes the item of the complete file.
              */
             busy: boolean;
+            /**
+             * Crc32
+             * @description The CRC-32 of these bytes, when the request asks for it.
+             */
+            crc32: number | null;
             /**
              * Received
              * @description The first bytes that are safely stored: the next part starts there.
@@ -17304,7 +17314,10 @@ export interface operations {
     };
     getFileUpload: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description ``1`` also answers the CRC-32 of the stored bytes. */
+                check?: string;
+            };
             header?: never;
             path: {
                 upload_id: string;
@@ -17333,6 +17346,15 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
+            /** @description With ``check``: another request works on the upload now (UPLOAD_NOT_THERE). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };
@@ -18313,8 +18335,10 @@ export interface operations {
             query?: {
                 /** @description The record, with ``kind``. */
                 id?: string;
-                /** @description ``work``, ``person``, ``concept`` or ``project``. Without it: every place by name, at most 2000. */
+                /** @description ``work``, ``person``, ``concept`` or ``project``. Without it: every place by name. */
                 kind?: string;
+                /** @description The most places to answer; 2000 without it, and never more. */
+                limit?: string;
             };
             header?: never;
             path?: never;
@@ -18331,7 +18355,7 @@ export interface operations {
                     "application/json": components["schemas"]["MapPlaces"];
                 };
             };
-            /** @description An unknown kind, or no id. */
+            /** @description An unknown kind, no id, or a limit that is not possible. */
             400: {
                 headers: {
                     [name: string]: unknown;

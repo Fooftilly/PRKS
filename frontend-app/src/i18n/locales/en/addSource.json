@@ -109,6 +109,7 @@
     "created": "File {{target}} created",
     "open": "Open file",
     "notCreated": "{{file}} was not created: {{reason}}",
+    "notAdded": "{{file}} was not added to Files for Processing: {{reason}}",
     "unknown": "The server did not answer for {{file}}. Look in Files for Processing."
   }
 }
