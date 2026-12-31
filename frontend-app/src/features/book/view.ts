@@ -25,6 +25,8 @@ export class BookView {
   private pages = false
   /** The character that stays in view while the layout changes. */
   private anchor = 0
+  /** The last screen stays in view instead: a section can end with a picture or with spaces. */
+  private atEnd = false
   /** How far under the top of the screen it stands. */
   private under = 0
   private held = false
@@ -54,6 +56,7 @@ export class BookView {
     }
     this.anchor = this.placeNow()
     this.under = 0
+    this.atEnd = false
     this.moved()
   }
 
@@ -95,17 +98,42 @@ export class BookView {
   go(at: number): void {
     this.anchor = at
     this.under = STEP
+    this.atEnd = false
     this.put()
+  }
+
+  goToEnd(): void {
+    this.anchor = Math.max(0, (this.section?.text.trimEnd().length ?? 0) - 1)
+    this.under = STEP
+    this.atEnd = true
+    this.put()
+  }
+
+  /** The box of the letter at a place, or of the last one before it. The space between two blocks and what the book hides have no box. */
+  private boxAt(at: number): DOMRect | null {
+    const { pieces = [], text = '' } = this.section ?? {}
+    const box = (letter: number) => {
+      const seen = this.rangeOf(letter, letter + 1)?.getBoundingClientRect()
+      return seen && (seen.width || seen.height) ? seen : null
+    }
+    const letter = /\S/g
+    letter.lastIndex = at
+    const next = letter.exec(text)
+    const found = next && box(next.index)
+    if (found) return found
+    for (const { start, end } of [...pieces].reverse()) {
+      const last = start < at ? start + text.slice(start, Math.min(end, at)).trimEnd().length - 1 : -1
+      const before = last >= start ? box(last) : null
+      if (before) return before
+    }
+    return null
   }
 
   private put(): void {
     const { scroller, anchor: at } = this
-    // The space between two blocks has no box, so the next letter tells where the place is.
-    const letter = /\S/g
-    letter.lastIndex = at
-    const seen = letter.exec(this.section?.text ?? '')?.index ?? at
-    const box = at > 0 ? this.rangeOf(seen, seen + 1)?.getBoundingClientRect() : null
-    if (this.pages) this.scrollTo(box ? this.pageOf(box.left) * this.turn : 0, 0)
+    const box = at > 0 && !this.atEnd ? this.boxAt(at) : null
+    if (this.atEnd) this.scrollTo(this.pages ? (this.pageNow().count - 1) * this.turn : 0, this.pages ? 0 : scroller.scrollHeight)
+    else if (this.pages) this.scrollTo(box ? this.pageOf(box.left) * this.turn : 0, 0)
     else {
       const top = box ? scroller.scrollTop + box.top - scroller.getBoundingClientRect().top - this.under : 0
       this.scrollTo(0, Math.max(0, top))
