@@ -9627,7 +9627,90 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 
 /* Nobody is signed in, so the page behind the dialog could only show errors. */
 #prks-sign-in-backdrop:not(.prks-sign-in-backdrop--resume) {
+    top: var(--prks-dialog-top, 0);
+    bottom: auto;
+    height: var(--prks-dialog-height, 100dvh);
+    overflow-y: auto;
     background: var(--surface-muted);
+}
+
+/* The pages before a Library is open: a form with the reading room beside it. The form
+   comes first in the page, and the place of the picture is kept before the picture is there. */
+.prks-front-page {
+    --front-page-picture: min(31rem, 46vw);
+
+    box-sizing: border-box;
+    display: flex;
+    align-items: safe center;
+    justify-content: center;
+    gap: clamp(var(--space-xl), 4vw, 4rem);
+    padding: var(--space-xl) var(--space-lg);
+}
+
+.prks-front-page > #prks-sign-in {
+    position: static;
+    flex: 0 1 26rem;
+    max-width: none;
+    max-height: none;
+    margin-block: auto;
+    overflow: visible;
+    transform: none;
+    animation: none;
+}
+
+.prks-front-page__picture {
+    position: sticky;
+    top: max(var(--space-md), calc(50dvh - var(--front-page-picture) / 3));
+    flex: none;
+    order: -1;
+    align-self: flex-start;
+    width: var(--front-page-picture);
+    aspect-ratio: 502 / 350;
+}
+
+@media (max-width: 860px) {
+    .prks-front-page {
+        flex-direction: column;
+        align-items: center;
+        justify-content: safe center;
+        gap: 0;
+        padding: var(--space-md);
+    }
+
+    .prks-front-page > #prks-sign-in {
+        flex: none;
+        width: 100%;
+        max-width: 30rem;
+        margin-block: 0;
+    }
+
+    /* It takes only the height that the form leaves. */
+    .prks-front-page__picture {
+        position: static;
+        flex: 1 1 0;
+        max-height: min(17rem, 38vw + 5rem);
+        align-self: auto;
+        width: 100%;
+        min-height: 0;
+        aspect-ratio: auto;
+        container-type: size;
+    }
+}
+
+@container (max-height: 7.5rem) {
+    .prks-front-page > .prks-front-page__picture > .prks-reading-room {
+        display: none;
+    }
+}
+
+@media (max-height: 420px) {
+    .prks-front-page__picture {
+        display: none;
+    }
+}
+
+.prks-front-page__picture:has(> .is-covered) {
+    display: none;
 }
 
 /* An open dialog of the page stays open under the sign-in dialog. */
@@ -16787,13 +16870,11 @@ a.prks-project-link__title:focus-visible {
 }
 
 .prks-setup {
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding: var(--space-3xl) var(--space-lg);
+    min-height: 100dvh;
 }
 
 .prks-setup__panel {
+    box-sizing: border-box;
     width: 100%;
     max-width: 30rem;
     padding: var(--space-xl);
@@ -16892,10 +16973,6 @@ a.prks-project-link__title:focus-visible {
 }
 
 @media (max-width: 480px) {
-    .prks-setup {
-        padding: var(--space-lg) var(--space-md);
-    }
-
     .prks-setup__panel {
         padding: var(--space-lg);
     }

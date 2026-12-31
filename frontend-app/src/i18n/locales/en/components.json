@@ -14,7 +14,8 @@
     "placeholder": "Search or jump…"
   },
   "pictureState": {
-    "stop": "Stop animations"
+    "stop": "Stop animations",
+    "stopped": "Animations are stopped."
   },
   "emptyLibrary": {
     "heading": "Your library is empty",

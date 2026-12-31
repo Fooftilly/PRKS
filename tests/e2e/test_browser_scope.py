@@ -1453,7 +1453,7 @@ class BrowserScopeTests(_AccountPages):
             for (let x = 5; x < innerWidth; x += 50) {
                 for (let y = 5; y < innerHeight; y += 50) {
                     const top = document.elementFromPoint(x, y);
-                    seen.add(top.closest('#prks-sign-in') ? 'dialog' : top.id);
+                    seen.add(top.closest('#prks-sign-in') ? 'dialog' : (top.closest('#prks-sign-in-backdrop') || top).id);
                 }
             }
             return { on: [...seen].sort(), color: getComputedStyle(cover).backgroundColor };

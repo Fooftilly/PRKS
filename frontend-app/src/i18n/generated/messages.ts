@@ -595,6 +595,7 @@ export interface MessageParams {
   'components.palette.placeholder': never
   'components.palette.title': never
   'components.pictureState.stop': never
+  'components.pictureState.stopped': never
   'components.refusedChanges.more': { count: number }
   'components.refusedChanges.notSaved': never
   'components.refusedChanges.review': never

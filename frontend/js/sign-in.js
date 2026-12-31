@@ -496,7 +496,7 @@
         if (observer) observer.observe(doc.body, { childList: true });
 
         const backdrop = element(doc, 'div', {
-            id: BACKDROP_ID, class: 'modal-backdrop' + (resume ? ' prks-sign-in-backdrop--resume' : ''),
+            id: BACKDROP_ID, class: 'modal-backdrop' + (resume ? ' prks-sign-in-backdrop--resume' : ' prks-front-page'),
         });
         const dialog = element(doc, 'div', {
             id: DIALOG_ID,
@@ -694,7 +694,15 @@
         dialog.appendChild(body);
 
         doc.body.appendChild(backdrop);
-        doc.body.appendChild(dialog);
+        if (resume) {
+            doc.body.appendChild(dialog);
+        } else {
+            // Nothing of the page is behind it, so the sign-in is a page of its own, with a picture.
+            const picture = element(doc, 'div', { class: 'prks-front-page__picture' });
+            backdrop.appendChild(dialog);
+            backdrop.appendChild(picture);
+            if (typeof root.prksMountReadingRoom === 'function') root.prksMountReadingRoom(picture);
+        }
         // The application's own keys (Escape closing modals, shortcuts) never
         // reach it while this dialog is open: stopped at the window, before the
         // document listeners. Default actions (typing, Enter) still happen.

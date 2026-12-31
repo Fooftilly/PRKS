@@ -57,6 +57,7 @@ import { registerSoundPlayer } from './features/sound/player'
 import { registerPaletteActions } from './palette/actions'
 import { registerActivity } from './features/activity/activity'
 import { registerReadingPlaces } from './features/work/reading-places'
+import { registerReadingRoom } from './features/reading-room/mount'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
 setSourceMessages(englishMessages())
@@ -129,3 +130,4 @@ registerSoundPlayer(window)
 registerReadingPlaces(window)
 registerPaletteActions(window)
 registerPageStatePresenter(window)
+registerReadingRoom(window)

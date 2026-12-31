@@ -26,6 +26,7 @@ import { newPasswordProblem, passwordRefusalMessage } from '../account/password-
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, nextTick, onMounted, ref } from 'vue'
+import ReadingRoom from '../reading-room/ReadingRoom.vue'
 import RecoveryCodes from '../account/RecoveryCodes.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -728,4 +729,5 @@ defineExpose({ step })
       </form>
     </template>
   </section>
+  <div v-if="step !== 'unreachable' && step !== 'stuck'" class="prks-front-page__picture"><ReadingRoom /></div>
 </template>
