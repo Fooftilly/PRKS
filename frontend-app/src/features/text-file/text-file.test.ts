@@ -64,6 +64,12 @@ describe('Markdown', () => {
     expect(section.text.slice(section.places.get('first-line-second-line'))).toMatch(/^First line/)
   })
 
+  it('names a heading as the page shows it, also beside HTML', async () => {
+    const { book, section } = await shown('<h1>Logo</h1>\n\n# A &amp; B\n\n# `a &lt; b` and snake_case \\*\n\n# See [the *port*][p] <b>now</b>\n\n[p]: https://example.org/port\n')
+    expect(book.contents.map(({ label }) => label)).toEqual(['A & B', 'a &lt; b and snake_case *', 'See the port now'])
+    for (const { id, label } of book.contents) expect(section.text.slice(section.places.get(id)).startsWith(label), label).toBe(true)
+  })
+
   it('leads a link to a heading in another part', async () => {
     const { book, section } = await shown(`# Start\n\n[Š](#%C5%A1uma) [here](#start) [none](#gone)\n\n${'word '.repeat(70_000)}\n\n# Šuma\n`)
     expect(book.sections).toHaveLength(2)
