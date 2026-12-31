@@ -409,6 +409,16 @@ class SearchHighlightsTests(unittest.TestCase):
         page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').viewer.getCurrentPage() === 2")
         self.collector.assert_clean()
 
+    def test_the_highlights_are_found_when_the_files_have_no_answer(self):
+        page = self.start()
+        page.route(self.server.origin + "/api/search?**", lambda call: call.fulfill(status=500, body="{}"))
+        page.evaluate("() => { prksNavigate('#/search?any=1&q=page'); }")
+        page.locator("[data-prks-search-failed]").wait_for()
+        self.assertEqual(page.get_by_role("tab", name="Files").inner_text().strip(), "Files")
+        page.get_by_role("tab", name="Highlights").click()
+        page.locator(".search-highlight").nth(2).wait_for()
+        self.assertFalse(page.locator("[data-prks-search-failed]").is_visible())
+
     def test_a_search_with_an_author_has_no_highlights(self):
         page = self.start()
         page.evaluate("() => { prksNavigate('#/search?q=page&author=Author'); }")

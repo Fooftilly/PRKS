@@ -45,15 +45,17 @@ const fileTotal = computed(() => props.projection.results.rows.length)
 const scopeTotal = computed(() => searchResultCount(props.projection.results))
 const scopeLabel = computed(() => t('search.result', { count: scopeTotal.value }))
 
-/* The highlights have words, and no author, publisher or tag of their own. */
-const hasTabs = computed(() => submitted.value && !failed.value && !!request.value.q && !filtered.value)
+/* The highlights have words, and no author, publisher or tag of their own. They have an answer of their own when the
+   files have none; words that the search refuses are refused for both. */
+const refused = computed(() => props.projection.results.failure?.canRetry === false)
+const hasTabs = computed(() => submitted.value && !refused.value && !!request.value.q && !filtered.value)
 const tab = ref<SearchTab>('files')
 watch(() => props.projection.canonicalHash, () => { tab.value = props.intents.tab }, { immediate: true })
 const files = computed(() => !hasTabs.value || tab.value === 'files')
 const highlightCount = ref<number | null>(null)
 const domId = newDomId()
 const tabs = computed(() => [
-  { id: 'files' as const, label: t('search.tabs.files'), count: busy.value ? null : scopeTotal.value },
+  { id: 'files' as const, label: t('search.tabs.files'), count: busy.value || failed.value ? null : scopeTotal.value },
   { id: 'highlights' as const, label: t('search.tabs.highlights'), count: highlightCount.value },
 ])
 
