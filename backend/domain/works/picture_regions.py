@@ -23,7 +23,7 @@ from backend.domain.identity.library_scope import LibraryScope, library_command,
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.search import text as search_text
 from backend.domain.settings.highlight_meanings import COLORS
-from backend.domain.works import revisions
+from backend.domain.works import metadata, revisions
 from backend.domain.works.pictures import Invalid, NoSuchPictures, pages_of
 
 REGION_PREFIX = "RG"
@@ -37,13 +37,10 @@ _DIGITS = 5
 _CONTROL_IN_COMMENT = re.compile("[\x00-\x09\x0b-\x1f\x7f\ud800-\udfff]")
 _CONTROL_IN_TEXT = re.compile("[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]")
 
-# The Work first, as every Works command locks. Two new regions wait for each other here, so their numbers differ.
-_LOCK_WORK_SQL: LiteralString = """
-SELECT w.id AS work_id, m.id AS manifestation_id, m.primary_asset_id FROM prks.assets a
+_PICTURE_SQL: LiteralString = """
+SELECT m.work_id, m.id AS manifestation_id, m.primary_asset_id FROM prks.assets a
 JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
-JOIN prks.works w ON w.library_id = m.library_id AND w.id = m.work_id
 WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'picture_file'
-FOR NO KEY UPDATE OF w
 """
 _REGION_SQL: LiteralString = """
 SELECT shape, points, color, comment, revision FROM prks.picture_regions
@@ -113,8 +110,13 @@ class TextChanged(Exception):
 
 
 def _hold(scope: LibraryScope, asset_id: str) -> dict[str, Any]:
-    row = scope.execute(_LOCK_WORK_SQL, {"asset_id": asset_id}).fetchone()
-    if row is None:
+    """The picture with its Work, which is locked: two new regions wait for each other, so their numbers differ."""
+    found = scope.execute(_PICTURE_SQL, {"asset_id": asset_id}).fetchone()
+    if found is None or not metadata.lock_work(scope, found["work_id"]):
+        raise NoSuchPictures
+    # Again, because the holder before could delete the picture or put another one first.
+    row = scope.execute(_PICTURE_SQL, {"asset_id": asset_id}).fetchone()
+    if row is None or row["work_id"] != found["work_id"]:
         raise NoSuchPictures
     return dict(row)
 
