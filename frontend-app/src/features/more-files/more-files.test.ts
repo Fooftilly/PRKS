@@ -164,7 +164,7 @@ it('stops the video that a further file covers', async () => {
   putFiles(work, { changed: 1, files: [file(2, { name: 'a.xyz', kind: 'file' })] }, id(99))
   const pane = mount(WorkMainSurface, {
     attachTo: document.body, global: { provide: { [detailEditOwnerKey as symbol]: { tabId: 'T1' } } },
-    props: { workId: work, kind: 'video_file', sound, showHeader: false, title: 'Lecture', docType: 'video', relSummaryParts: [], hasFile: false, video: null, pictures: null, dated: '', permission: '', paper: '', webPage: '' },
+    props: { workId: work, kind: 'video_file', sound, showHeader: false, title: 'Lecture', docType: 'video', relSummaryParts: [], hasFile: false, video: null, book: null, pictures: null, dated: '', permission: '', paper: '', webPage: '' },
   })
   await pane.get('[data-sound-play]').trigger('click')
   await flushPromises()

@@ -153,6 +153,8 @@ export function useMarking(props: { readonly workId: string; readonly assetId: s
     open: false, annId: '', epoch: 0, comment: '', meta: '', pageIndex: null, generation, deletable: false, quotable: false, highlight: null,
   })
   let draft = ''
+  /** What the open box was filled from: another device can change the highlight while the user types. */
+  let base: ReturnType<typeof highlights.baseOf> = null
   const leave = useDetailEditLeave(null, () => popup.open && draft.trim() !== popup.comment.trim(), () => t('work.annotations.discardBody'))
   function onDraft(text: string): void {
     draft = text
@@ -169,7 +171,11 @@ export function useMarking(props: { readonly workId: string; readonly assetId: s
     popup.deletable = !readOnly.value
     popup.quotable = !readOnly.value
     popup.open = true
+    start(one)
+  }
+  function start(one: BookHighlight): void {
     fill(one)
+    base = highlights.baseOf(one.id)
     draft = one.comment
     leave.sync()
   }
@@ -186,14 +192,18 @@ export function useMarking(props: { readonly workId: string; readonly assetId: s
   }
   watch(highlights.list, () => {
     const one = popup.open ? highlights.byId(popup.annId) : null
-    if (one) fill(one)
+    if (one && draft.trim() === popup.comment.trim() && one.comment !== popup.comment) {
+      // The box shows the text of a new epoch.
+      popup.epoch += 1
+      start(one)
+    } else if (one) fill(one)
     else if (popup.open && !leave.dirty()) closeComment()
   })
-  async function change(id: string, make: (stored: BookHighlight['stored']) => BookHighlight['stored']): Promise<boolean> {
+  async function change(id: string, make: (stored: BookHighlight['stored']) => BookHighlight['stored'], seen?: typeof base): Promise<boolean> {
     const one = highlights.byId(id)
     if (!one) return false
     try {
-      await highlights.write(id, make(one.stored))
+      await highlights.write(id, make(one.stored), seen ?? undefined)
       return true
     } catch {
       notKept()
@@ -202,7 +212,7 @@ export function useMarking(props: { readonly workId: string; readonly assetId: s
   }
   async function saveComment(text: string): Promise<void> {
     const { annId, epoch } = popup
-    if (await change(annId, (stored) => ({ ...stored, contents: text.trim() })) && popup.epoch === epoch) closeComment()
+    if (await change(annId, (stored) => ({ ...stored, contents: text.trim() }), base) && popup.epoch === epoch) closeComment()
   }
   function setMeaning(meaning: NamedMeaning | null): void {
     void change(popup.annId, (stored) => {

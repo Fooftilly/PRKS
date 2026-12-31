@@ -67,7 +67,7 @@ export function storedHighlight(id: string, { section, start, end, cfi, quote, p
 
 /** Of a book that is no main file: its highlights stay out of sight. */
 export function noHighlights(): ReturnType<typeof useHighlights> {
-  return { list: shallowRef([]), known: shallowRef(false), read: () => Promise.resolve(), write: () => Promise.reject(new Error('no highlights here')), byId: () => null, stop: () => {} }
+  return { list: shallowRef([]), known: shallowRef(false), read: () => Promise.resolve(), write: () => Promise.reject(new Error('no highlights here')), baseOf: () => null, byId: () => null, stop: () => {} }
 }
 
 export function useHighlights(workId: string) {
@@ -112,15 +112,16 @@ export function useHighlights(workId: string) {
     await show()
   }
 
-  /** Rejects when this device could not record the change. */
-  async function write(id: string, annotation: StoredAnnotation | null): Promise<void> {
-    if (!known.value || !window.prksSavePdfAnnotationDurably || !window.prksAcknowledgedPdfAnnotationBase || !window.prksPdfAnnotationBaseForWrite) {
+  /** What the server last said of a highlight. An edit that starts now stands on it. */
+  const baseOf = (id: string) => window.prksAcknowledgedPdfAnnotationBase?.(items(), runtime.annotationState, id) ?? null
+
+  /** Rejects when this device could not record the change. `seen` is what the user saw when the edit began. */
+  async function write(id: string, annotation: StoredAnnotation | null, seen = baseOf(id)): Promise<void> {
+    if (!known.value || !seen || !window.prksSavePdfAnnotationDurably || !window.prksPdfAnnotationBaseForWrite) {
       throw new Error('the highlights are not read')
     }
-    const base = () => window.prksAcknowledgedPdfAnnotationBase!(items(), runtime.annotationState, id)
-    const seen = base()
     await window.prksSavePdfAnnotationDurably(workId, annotation && { annotation_id: id, annotation },
-      () => window.prksPdfAnnotationBaseForWrite!(runtime, id, seen, base()))
+      () => window.prksPdfAnnotationBaseForWrite!(runtime, id, seen, baseOf(id)!))
     await show()
   }
 
@@ -131,7 +132,7 @@ export function useHighlights(workId: string) {
   void read()
 
   return {
-    list, known, read, write,
+    list, known, read, write, baseOf,
     byId: (id: string) => list.value.find((one) => one.id === id) ?? null,
     stop(): void {
       stopped = true

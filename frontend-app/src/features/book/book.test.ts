@@ -5,6 +5,11 @@ import { highlightOf, storedHighlight } from './highlights'
 import { findMarked, findWords, plainLetters } from './marks'
 import { openBook } from './package'
 import { chapterAt, pageNumberOf, placeOfPageNumber, PrintedPages } from './place'
+import { defineComponent, h, shallowRef } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { detailEditOwnerKey } from '../detail-edit-leave'
+import { useMarking } from './marking'
+import type { Reading } from './reading'
 import { useBookSearch } from './search'
 import { openSection, readable, readSection, sectionText, trimmed } from './section'
 import { bookOf } from './test-files'
@@ -228,4 +233,72 @@ it('shows the words around a hit, with a space between two paragraphs', async ()
   expect(hits.value.map(({ before, words, after }) => `${before}[${words}]${after}`)).toEqual([
     'The [Harbour] The tide Harbour lights burn.', 'The Harbour The tide [Harbour] lights burn.',
   ])
+})
+
+it('finds words over the end of a paragraph, and no word made of two', async () => {
+  const book = await openBook(bookOf({ one: '<p>The one</p><p>two ships<br/>sank</p>' }))
+  const { find, hits } = useBookSearch()
+  await find(book, ['one two'])
+  expect(hits.value.map(({ start, end, words }) => [start, end, words])).toEqual([[4, 10, 'one two']])
+  await find(book, ['ships sank'])
+  expect(hits.value.map(({ start, end, words }) => [start, end, words])).toEqual([[11, 20, 'ships sank']])
+  await find(book, ['onetwo'])
+  expect(hits.value).toEqual([])
+})
+
+describe('the comment of a highlight', () => {
+  const stored = (contents: string) => ({ id: 'H-1', pageIndex: 0, contents, color: '#ffcd45', custom: { place: { start: 0, end: 3, cfi: '' }, quote: 'The' } })
+  let items = [stored('old')]
+  let revision = 1
+  let changed = () => {}
+  const save = vi.fn(async (_work: string, _desired: unknown, observed: () => { revision: number }) => observed())
+
+  async function shown() {
+    items = [stored('old')]
+    revision = 1
+    save.mockClear()
+    vi.stubGlobal('fetch', async () => new Response('{}', { headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('prksAdoptPdfAnnotationSnapshot', (runtime: { annotationCache?: unknown }) => { runtime.annotationCache = { items }; return true })
+    vi.stubGlobal('prksEffectiveWorkAnnotations', () => items)
+    vi.stubGlobal('prksAcknowledgedPdfAnnotationBase', (_list: unknown, _state: unknown, id: string) => ({ annotation_id: id, present: true, revision }))
+    vi.stubGlobal('prksPdfAnnotationBaseForWrite', (_runtime: unknown, _id: string, captured: unknown) => captured)
+    vi.stubGlobal('prksSavePdfAnnotationDurably', save)
+    vi.stubGlobal('prksSync', { subscribe: (run: () => void) => { changed = run; return () => {} } })
+    let marking!: ReturnType<typeof useMarking>
+    const reading = { section: shallowRef(null), view: shallowRef(null), jump: async () => false } as unknown as Reading
+    const box = mount(defineComponent({ setup() {
+      marking = useMarking({ workId: 'W-1', assetId: 'AS-1', title: 'Tides' }, reading, () => [], () => null)
+      return () => h('div')
+    } }), { global: { provide: { [detailEditOwnerKey as symbol]: { tabId: 'T1' } } } })
+    await vi.waitFor(() => { expect(marking.drawer.value.items).toHaveLength(1) })
+    await marking.openComment('H-1')
+    return { box, marking }
+  }
+  const elsewhere = async (contents: string) => {
+    items = [stored(contents)]
+    revision += 1
+    changed()
+    await flushPromises()
+  }
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('is saved on what the user saw, so that a newer one of another device is not lost', async () => {
+    const { box, marking } = await shown()
+    marking.onDraft('mine')
+    await elsewhere('theirs')
+    await marking.saveComment('mine')
+    expect(await save.mock.results[0]!.value).toMatchObject({ revision: 1 })
+    box.unmount()
+  })
+
+  it('shows a newer one while the user typed nothing', async () => {
+    const { box, marking } = await shown()
+    const { epoch } = marking.popup
+    await elsewhere('theirs')
+    expect(marking.popup).toMatchObject({ comment: 'theirs', epoch: epoch + 1 })
+    marking.onDraft('theirs and mine')
+    await marking.saveComment('theirs and mine')
+    expect(await save.mock.results[0]!.value).toMatchObject({ revision: 2 })
+    box.unmount()
+  })
 })
