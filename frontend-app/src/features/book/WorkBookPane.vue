@@ -51,10 +51,10 @@ const { tabId } = useBookOwner()
 
 const remembers = () => !props.further && window.prksGetPdfRememberLastPageEnabled?.() !== false
 const placeOf = (place: TextPlace): BookPlace => ({ section: place.section - 1, at: place.at })
-function first(): BookPlace | null {
+function first(starts: readonly number[]): BookPlace | null {
   if (props.place?.kind === 'text') return placeOf(props.place)
   const left = remembers() ? window.prksReadingPlaces?.open(assetId, props.file.left) : null
-  return left ? placeOfPageNumber(left.page) : null
+  return left ? placeOfPageNumber(starts, left.page) : null
 }
 const reading = useReading({ url: props.file.url, format: props.file.format, assetId }, host, first)
 const { book, problem, opening, now, steps, chapterName } = reading
@@ -87,7 +87,7 @@ watch(() => [reading.section.value?.number, now.at], () => {
   }
   if (!remembers()) return
   window.clearTimeout(turned)
-  unsaved = { page: pageNumberOf(place), at: Date.now() }
+  unsaved = { page: pageNumberOf(reading.starts(), place), at: Date.now() }
   turned = window.setTimeout(saveNow, 600)
 })
 const isText = props.file.format !== 'epub'
