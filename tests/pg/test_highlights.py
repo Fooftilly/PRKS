@@ -289,7 +289,13 @@ class HighlightListTests(HighlightTestCase):
         found = self.list()
         self.assertEqual(found["highlights"], [{
             "id": item["id"], "work_id": work_id, "type": "9", "page_index": 3, "page_label": "", "color": "#FFCD45",
-            "meaning": "important", "comment": "Check this", "text": "page 3", "text_state": "read"}])
+            "meaning": "important", "comment": "Check this", "text": "page 3", "text_state": "read",
+            "revision": 0}])
+        self.save(work_id, {**item, "contents": "Check that"})
+        changed = self.list()["highlights"][0]
+        state = self.ok("GET", f"/api/works/{work_id}/annotations-state")
+        self.assertEqual((changed["comment"], changed["revision"]), ("Check that", state["annotations"][0]["revision"]))
+        self.assertGreater(changed["revision"], 0)
         [work] = found["works"]
         self.assertEqual((work["id"], work["title"]), (work_id, "Facing up"))
         self.assertEqual(work["linked_people"], [{"person_id": person, "role_type": "Author", "credit_name": "",

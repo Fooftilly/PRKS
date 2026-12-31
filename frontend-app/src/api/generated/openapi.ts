@@ -5379,6 +5379,11 @@ export interface components {
              */
             page_label: string;
             /**
+             * Revision
+             * @description The revision of the annotation that this row shows.
+             */
+            revision: number;
+            /**
              * Text
              * @description The marked text; empty when the PDF has no text there, as in a scan.
              */

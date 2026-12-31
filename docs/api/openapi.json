@@ -25459,6 +25459,11 @@
             ],
             "title": "Text State",
             "type": "string"
+          },
+          "revision": {
+            "description": "The revision of the annotation that this row shows.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
@@ -25471,7 +25476,8 @@
           "meaning",
           "comment",
           "text",
-          "text_state"
+          "text_state",
+          "revision"
         ],
         "type": "object"
       },

@@ -94,6 +94,7 @@ interface AnnotationOperation {
 
 interface HeldAnnotations {
   items?: readonly unknown[]
+  annotations?: readonly { annotation_id?: unknown; revision?: unknown }[]
 }
 
 export interface UnsentHighlights {
@@ -126,7 +127,7 @@ export async function readUnsent(): Promise<UnsentHighlights | null> {
   }
   const changes = new Map<string, Unsent>()
   const created = new Map<string, number>()
-  const before = new Map<string, readonly unknown[]>()
+  const before = new Map<string, HeldAnnotations>()
   for (const [key, op] of latest) {
     const workId = String(op.entity_id)
     if (op.operation === 'DELETE_PDF_ANNOTATION') {
@@ -141,10 +142,15 @@ export async function readUnsent(): Promise<UnsentHighlights | null> {
     }
     if (!before.has(workId)) {
       const held = await window.prksOfflinePeekEntity?.('work-annotations-snapshot', workId)
-      before.set(workId, (held as HeldAnnotations | null | undefined)?.items ?? [])
+      before.set(workId, (held as HeldAnnotations | null | undefined) ?? {})
     }
-    const was = before.get(workId)!.map(fields).find((item) => item?.id === op.payload?.annotation_id)
-    changes.set(key, { gone: false, comment: now.comment, color: now.color, meaning: now.meaning, moved: !was || was.place !== now.place })
+    const { items = [], annotations = [] } = before.get(workId)!
+    const was = items.map(fields).find((item) => item?.id === op.payload?.annotation_id)
+    const revision = annotations.find((each) => each.annotation_id === op.payload?.annotation_id)?.revision
+    changes.set(key, {
+      gone: false, comment: now.comment, color: now.color, meaning: now.meaning,
+      samePlaceAs: was?.place === now.place && typeof revision === 'number' ? revision : null,
+    })
   }
   return { changes, created }
 }

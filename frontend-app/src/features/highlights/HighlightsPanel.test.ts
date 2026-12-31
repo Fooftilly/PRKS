@@ -17,7 +17,7 @@ import HighlightsPanel from './HighlightsPanel.vue'
 
 const row = (id: string, more: Partial<Highlight> = {}): Highlight => ({
   id, work_id: 'W-2', type: '9', page_index: 0, page_label: '', color: '#ffcd45', meaning: '', comment: '',
-  text: `Text ${id}`, text_state: 'read', ...more,
+  text: `Text ${id}`, text_state: 'read', revision: 0, ...more,
 })
 const answer = (highlights: Highlight[], total = highlights.length): HighlightList => ({ total, highlights, works: [] })
 
@@ -134,6 +134,19 @@ describe('HighlightsPanel', () => {
     await wrapper.find('input').setValue('fresh')
     await vi.advanceTimersByTimeAsync(300)
     expect(wrapper.findAll('.highlight-card')).toHaveLength(1)
+  })
+
+  it.each([[1, ['Text a']], [0, []]])('shows the text of a changed highlight only when its place is known (revision %s)', async (revision, shown) => {
+    lists['folder:F-1'] = answer([row('a', { revision })])
+    const fields = { id: 'a', comment: 'fresh', color: '', meaning: '', place: 'here' }
+    window.prksHighlightFields = () => fields
+    const peek = window.prksOfflinePeekEntity
+    window.prksOfflinePeekEntity = async () => ({ items: [{}], annotations: [{ annotation_id: 'a', revision: 1 }] })
+    queue = [{ operation: 'SET_PDF_ANNOTATION', entity_id: 'W-2', status: 'pending', payload: { annotation_id: 'a' } }]
+    const wrapper = panel()
+    await flushPromises()
+    window.prksOfflinePeekEntity = peek
+    expect(texts(wrapper).filter((text) => text.startsWith('Text'))).toEqual(shown)
   })
 
   it('keeps a highlight away that is deleted while the list is read', async () => {

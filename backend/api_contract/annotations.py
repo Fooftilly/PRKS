@@ -74,6 +74,7 @@ class Highlight(BaseModel):
     text_state: Literal["read", "unread", "failed", "earlier"] = Field(description=(
         "``unread``: the text at this place is not read yet. ``failed``: PRKS could not read the PDF there. ``earlier``: the text is that of a file that was "
         "replaced since."))
+    revision: int = Field(description="The revision of the annotation that this row shows.")
 
 
 class HighlightList(BaseModel):
