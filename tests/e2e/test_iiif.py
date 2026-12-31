@@ -5,8 +5,8 @@ import os
 import unittest
 
 from tests.e2e.fixtures import seed_playlists_library
-from tests.e2e.harness import AppServer, open_app_page, require_chromium
-from tests.e2e.iiif_pages import LibraryRoutes
+from tests.e2e.harness import open_app_page, require_chromium
+from tests.e2e.iiif_pages import server_with_library
 from tests.iiif_library import MANIFEST, Library, manifest3
 
 
@@ -26,7 +26,8 @@ def tearDownModule():
 
 class LibraryPagesTests(unittest.TestCase):
     def setUp(self):
-        self.server = AppServer(seed_fn=seed_playlists_library)
+        self.library = Library()
+        self.server = server_with_library(self, self.library, seed_fn=seed_playlists_library)
         self.addCleanup(self.server.stop_later)
         self.server.start()
         self.page, self.context, collector = open_app_page(_BROWSER, self.server.origin)
@@ -53,7 +54,6 @@ class LibraryPagesTests(unittest.TestCase):
 
     def test_a_manuscript_opens_from_its_address_and_can_be_read_without_the_library(self) -> None:
         page = self.page
-        routes = LibraryRoutes(page, self.server)
         self.create()
         self.now.get_by_text("Page 1 of 3 · 1r").wait_for()
         self.drawn()
@@ -71,24 +71,24 @@ class LibraryPagesTests(unittest.TestCase):
         page.locator("[data-picture-panel] textarea").fill("In principio")
         page.locator("[data-picture-panel]").get_by_role("button", name="Save").click()
         page.locator("[data-transcription]").wait_for()
-        routes.found.gone = True
+        self.library.gone = True
         page.reload()
         page.locator(".work-pictures__problem").get_by_text("can still be read").wait_for()
         page.locator("[data-transcription]", has_text="In principio").wait_for()
-        routes.found.gone = False
+        self.library.gone = False
         page.locator(".work-pictures__problem button").click()
         self.drawn()
 
     def test_five_hundred_pages_open_and_ask_only_for_what_is_seen(self) -> None:
         page = self.page
-        routes = LibraryRoutes(page, self.server, Library(manifest3(500)))
+        self.library.manifest = manifest3(500)
         self.create()
         self.now.get_by_text("Page 1 of 500").wait_for()
         self.drawn()
-        routes.found.asked.clear()
+        self.library.asked.clear()
         page.reload()
         self.drawn()
-        self.assertLess(len(routes.found.asked), 80)
+        self.assertLess(len(self.library.asked), 80)
         page.locator("[data-page]").first.focus()
         page.keyboard.press("End")
         self.now.get_by_text("Page 500 of 500 · 250v").wait_for()

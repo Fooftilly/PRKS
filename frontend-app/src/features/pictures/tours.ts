@@ -23,6 +23,9 @@ export function takeTours(workId: string, next: PictureTours): PictureTours {
 /** What a step shows: a page and a part of it. */
 export type TourView = Pick<TourStep, 'asset_id' | 'box'>
 
+/** As many digits as the server keeps, so that a step it already has is found again. */
+const kept = (part: number) => Number(part.toFixed(5))
+
 const same = (one: TourStep, other: TourStep) =>
   one.asset_id === other.asset_id && one.title === other.title && one.note === other.note && one.box.join() === other.box.join()
 
@@ -37,6 +40,8 @@ export function useTours(workId: string, tours: PictureTours) {
     view: null as TourView | null, wasView: null as TourView | null,
     /** The step as it was when the form opened, or null for a new one; and what was sent: the server may have it. */
     step: null as TourStep | null, sent: [] as TourStep[], at: -1,
+    /** The names of the tour that the user knows of: the first one, those sent, and those that a message told. */
+    names: [] as string[],
   })
   const find = (id: string) => tours.tours.find((one) => one.id === id)
 
@@ -72,7 +77,7 @@ export function useTours(workId: string, tours: PictureTours) {
   function openForm(next: Partial<typeof edit>): void {
     problem.value = null
     const { title = '', note = '', view = null } = next
-    Object.assign(edit, { note, wasTitle: title, wasNote: note, wasView: view, step: null, sent: [], at: -1, view, title }, next)
+    Object.assign(edit, { note, wasTitle: title, wasNote: note, wasView: view, step: null, sent: [], at: -1, names: [title], view, title }, next)
   }
   /** False: the user goes on with the form that is open. */
   const leaves = async () => !edit.kind || !typed() || await window.prksConfirmUnsavedRouteLeave?.({ message: t('pictures.tour.discard') }) === true
@@ -105,14 +110,26 @@ export function useTours(workId: string, tours: PictureTours) {
     return true
   }
 
+  /** Tells a name that another pane or member gave the tour while the form was open. */
+  function renamed(): boolean {
+    const name = find(edit.tour)?.title
+    if (name === undefined || edit.names.includes(name)) return false
+    edit.names.push(name)
+    problem.value = () => t('pictures.tour.renamed', { title: name })
+    return true
+  }
   async function saveTitle(): Promise<boolean> {
     const title = edit.title.trim()
-    const now = find(edit.tour)
     if (!title) {
       problem.value = () => t('pictures.tour.noTitle')
       return false
     }
-    if (!(await put(now ?? { id: edit.tour, title, steps: [], revision: null }, { title }))) return false
+    if (renamed()) return false
+    edit.names.push(title)
+    if (!(await put(find(edit.tour) ?? { id: edit.tour, title, steps: [], revision: null }, { title }))) {
+      renamed()
+      return false
+    }
     opened.value = edit.tour
     return true
   }
@@ -134,7 +151,7 @@ export function useTours(workId: string, tours: PictureTours) {
       problem.value = () => t('pictures.tour.stepGone')
       return false
     }
-    const step = { asset_id: edit.view.asset_id, box: edit.view.box, title: edit.title.trim().replace(/\s+/g, ' '), note: edit.note.trim() }
+    const step = { asset_id: edit.view.asset_id, box: edit.view.box.map(kept) as TourStep['box'], title: edit.title.trim().replace(/\s+/g, ' '), note: edit.note.trim() }
     edit.sent.unshift(step)
     return put(tour, { steps: at < 0 ? [...tour.steps, step] : tour.steps.map((one, place) => (place === at ? step : one)) })
   }

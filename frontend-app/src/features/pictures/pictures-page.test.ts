@@ -579,6 +579,33 @@ describe('places on a map', () => {
     expect(written('/same')[1]!.body).toEqual({ region_id: null })
   })
 
+  it('links the place that was chosen, also after the pane went to another page', async () => {
+    let choose = (_: unknown) => {}
+    vi.stubGlobal('prksOfflineWorksBrowseFetch', () => new Promise((resolve) => { choose = resolve }))
+    vi.stubGlobal('prksOpenResearchPicker', picks('Letter'))
+    const pane = await open([page('A', { regions: [point('A', 0.2, 0.2)] }), page('B')])
+    await press(pane, '[data-region]')
+    await press(pane, '[data-place-link]')
+    await press(pane, '[data-page="B"]')
+    choose({ value: [{ id: 'W-L', title: 'Letter' }] })
+    await vi.waitFor(() => { expect(written('/links/').map(({ path }) => path)).toEqual([`/api/assets/A/regions/${ID('A')}/links/work/W-L`]) })
+  })
+
+  it('shows a change of a place on the other maps that are open too', async () => {
+    const marked = vi.fn()
+    vi.stubGlobal('prksOfflineMarkEntityChanged', marked)
+    const bay = await open([page('B', { regions: [point('B', 0.2, 0.2)] })])
+    const there = { region_id: ID('B'), name: 'place b', comment: '', work_id: bay.props().workId, title: 'The Bay', page: 1 }
+    const ana = { kind: 'person', id: 'P-1', title: 'Ana' } as const
+    answer = ({ method, path }) => (method === 'DELETE' ? json({ pages: [page('A', { regions: [point('A', 0.2, 0.2, { same: [there] })] })] })
+      : path === `/api/works/${there.work_id}` ? json({ pictures: [page('B', { regions: [point('B', 0.2, 0.2, { name: 'Renamed' })] })] }) : null)
+    const sea = await open([page('A', { regions: [point('A', 0.2, 0.2, { same: [there], links: [ana] })] })])
+    await press(sea, '[data-region]')
+    await press(sea, '[data-place-unlink]')
+    await vi.waitFor(() => { expect(bay.text()).toContain('Renamed') })
+    expect(marked).toHaveBeenCalledWith('work', there.work_id, { refill: true })
+  })
+
   it('gives a Reader the places and their links without a change', async () => {
     readOnly.value = true
     const pane = await open([page('A', { regions: [point('A', 0.2, 0.2, { links: [{ kind: 'person', id: 'P-1', title: 'Ana' }] })] })])
@@ -589,10 +616,15 @@ describe('places on a map', () => {
 
   it('shows on the page of a record which maps have it', async () => {
     answer = ({ path }) => (path === '/api/map-places' ? json({ places: [{ region_id: ID('B'), name: 'Customs Tower', comment: 'Lists', work_id: 'W-B', title: 'The Bay', page: 2 }] }) : null)
+    let tellState = (_: string) => {}
+    vi.stubGlobal('prksOfflineRuntimeSubscribe', (run: typeof tellState) => { tellState = run; return () => {} })
     const section = mount(OnMapsSection, { props: { kind: 'person', id: 'P-1' } })
     await vi.waitFor(() => { expect(section.find('a').exists()).toBe(true) })
     expect(asked[0]!.query).toBe('kind=person&id=P-1')
     expect([section.get('a').text(), section.get('a').attributes('data-prks-place')]).toEqual(['Customs TowerThe Bay, page 2Lists', `page=2&region=${ID('B')}`])
+    tellState('offline')
+    await flushPromises()
+    expect(section.find('a').exists()).toBe(false)
   })
 
   it('opens a map at the place that the search found', () => {
@@ -874,6 +906,18 @@ describe('pages that stay at a library', () => {
     await flushPromises()
     expect(document.querySelector('[data-page-action="keep"]')).toBeNull()
     expect(document.querySelector('[data-page-action="download"]')).not.toBeNull()
+  })
+
+  it('shows a page from PRKS that another pane saved meanwhile', async () => {
+    answer = ({ path }) => (path.endsWith('/iiif-picture') ? json(size) : null)
+    const pane = await show(['A', 'B'], null, library)
+    await pane.get('[data-page="B"]').trigger('click')
+    await flushPromises()
+    putPages(`W-${number}`, [page('A'), page('B', { url: null })])
+    await flushPromises()
+    await pane.get('[data-page="A"]').trigger('click')
+    await flushPromises()
+    expect(view.open).toHaveBeenLastCalledWith('A', expect.objectContaining({ width: 1800 }), 0)
   })
 
   it('offers no copy when the terms or the role do not allow one', async () => {

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /** A further file of a source, beside the notes, in the place of the main file. */
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { MoreFile } from '../../api/more-files'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { t } from '../../i18n'
 import WorkBookPane from '../book/WorkBookPane.vue'
+import { detailEditOwnerKey, useEditsBelow } from '../detail-edit-leave'
 import { soundOfFile } from '../sound/recordings'
 import WorkSoundPane from '../sound/WorkSoundPane.vue'
 import WorkVideoFilePane from '../video-file/WorkVideoFilePane.vue'
@@ -12,10 +13,14 @@ import FilePdf from './FilePdf.vue'
 import FilePicture from './FilePicture.vue'
 import FileProblem from './FileProblem.vue'
 import FileTable from './FileTable.vue'
+import { askBeforeLeaving } from './files'
 import { iconOf, madeOn, viewOf } from './kinds'
 
 const props = defineProps<{ workId: string; file: MoreFile; title: string }>()
 const emit = defineEmits<{ close: [] }>()
+
+const edits = useEditsBelow()
+onBeforeUnmount(askBeforeLeaving(String(inject(detailEditOwnerKey, null)?.tabId ?? ''), edits))
 
 const view = computed(() => viewOf(props.file))
 const sound = computed(() => soundOfFile(props.workId, props.file))
@@ -26,6 +31,7 @@ onMounted(async () => {
   back.value?.focus({ preventScroll: true })
 })
 async function close(): Promise<void> {
+  if (!(await edits.confirmDiscard())) return
   const row = document.querySelector<HTMLElement>(`[data-more-files] [data-file="${props.file.asset_id}"]`)
   emit('close')
   await nextTick()
@@ -51,7 +57,7 @@ async function close(): Promise<void> {
     <WorkSoundPane v-else-if="view === 'sound'" further :work-id="workId" :title="file.name" :sound="sound" dated="" permission="" />
     <WorkVideoFilePane v-else-if="view === 'video'" further :work-id="workId" :title="file.name" :sound="sound" dated="" permission="" />
     <FilePicture v-else-if="view === 'picture'" :file="file" />
-    <WorkBookPane v-else-if="view === 'ebook' || view === 'text'" further :work-id="workId" :title="file.name" :file="{ assetId: file.asset_id, url: file.url, format: view === 'ebook' ? 'epub' : /\.(md|markdown)$/i.test(file.name) ? 'md' : 'txt', left: null }" />
+    <WorkBookPane v-else-if="view === 'ebook' || view === 'text'" further :work-id="workId" :title="file.name" :file="{ assetId: file.asset_id, url: file.url, format: view === 'ebook' ? 'epub' : file.format === 'md' ? 'md' : 'txt', left: null }" />
     <FileTable v-else-if="view === 'table'" :file="file" />
     <FileProblem v-else :message="t('moreFiles.onlyDownload')" />
   </section>

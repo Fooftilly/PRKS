@@ -379,8 +379,7 @@ SELECT 'remote-images', locator FROM {s}.remote_images WHERE library_id = {lib}
 """
 # A file that the Library named and the data root did not have holds nothing that a claim could keep.
 _FORGET_ABSENT_SQL: LiteralString = """
-DELETE FROM _restore_old_keys o USING prks.left_out_objects l
- WHERE l.library_id = %(library_id)s AND o.namespace = 'asset-objects' AND o.name = l.name
+DELETE FROM _restore_old_keys WHERE namespace = 'asset-objects' AND name = ANY (%(names)s)
 """
 _CLEAR_LEFT_OUT_SQL: LiteralString = "DELETE FROM prks.left_out_objects WHERE library_id = %(library_id)s"
 _CLAIMS_TABLE = "prks.object_cleanup_claims"
@@ -467,16 +466,16 @@ def _hold_replaced(conn: psycopg.Connection[Any], library_id: str) -> int:
     return cursor.rowcount
 
 
-def _commit(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id: uuid.UUID,
+def _commit(conn: psycopg.Connection[Any], storage: StorageBackend, schema: str, library_id: str, run_id: uuid.UUID,
             hook: Callable[[], None], actor: Optional[str], absent: dict[StorageKey, LeftOut]) -> tuple[int, int]:
     params = {"library_id": library_id, "run": run_id}
     with conn.transaction():
         conn.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
         with enter_instance_scope(conn, InstanceScope.RESTORE):
-            return _replace(conn, schema, library_id, run_id, hook, params, actor, absent)
+            return _replace(conn, storage, schema, library_id, run_id, hook, params, actor, absent)
 
 
-def _replace(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id: uuid.UUID,
+def _replace(conn: psycopg.Connection[Any], storage: StorageBackend, schema: str, library_id: str, run_id: uuid.UUID,
              hook: Callable[[], None], params: dict[str, Any], actor: Optional[str],
              absent: dict[StorageKey, LeftOut]) -> tuple[int, int]:
     row = conn.execute(_LOCK_FOR_COMMIT_SQL, params).fetchone()
@@ -487,7 +486,9 @@ def _replace(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id
                             "Another library here holds a stored object of this backup.")
     old_keys = sql.SQL(_KEYS_SQL).format(s=sql.Identifier("prks"), lib=sql.Literal(library_id))
     conn.execute(sql.SQL("CREATE TEMP TABLE _restore_old_keys ON COMMIT DROP AS {}").format(old_keys))
-    conn.execute(_FORGET_ABSENT_SQL, params)
+    # A restore that failed after R1 can have stored a file whose row still says that it is absent.
+    conn.execute(_FORGET_ABSENT_SQL, {"names": [
+        key.name for key in left_out.recorded(conn.execute, library_id) if storage.stat(key) is None]})
     _replace_rows(conn, schema, library_id)
     conn.execute(_CLEAR_LEFT_OUT_SQL, params)
     left_out.add(conn.execute, library_id, absent)
@@ -513,12 +514,12 @@ def _replace(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id
     return epoch, held
 
 
-def _commit_with_retry(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id: uuid.UUID,
+def _commit_with_retry(conn: psycopg.Connection[Any], storage: StorageBackend, schema: str, library_id: str, run_id: uuid.UUID,
                        hook: Callable[[], None], renew: Callable[[], None],
                        actor: Optional[str], absent: dict[StorageKey, LeftOut]) -> tuple[int, int]:
     for attempt in range(1, SERIALIZATION_RETRIES + 1):
         try:
-            return _commit(conn, schema, library_id, run_id, hook, actor, absent)
+            return _commit(conn, storage, schema, library_id, run_id, hook, actor, absent)
         except _RETRYABLE:
             if attempt == SERIALIZATION_RETRIES:
                 raise
@@ -637,7 +638,7 @@ def restore_library(
             absent = _recheck_objects(conn, archive, storage, run_id, lease.tick)
             reach(HOOK_DRAINED)
             lease.enter(PHASE_COMMIT)
-            epoch, held = _commit_with_retry(conn, staged.schema, library_id, run_id,
+            epoch, held = _commit_with_retry(conn, storage, staged.schema, library_id, run_id,
                                              lambda: reach(HOOK_COMMITTING), lease.tick, actor, absent)
         except BaseException as exc:
             reason, message = failure(exc)

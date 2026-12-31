@@ -167,6 +167,57 @@ describe('a tour through pictures', () => {
     expect(asked.at(-1)!.body.steps.map((one) => one.title)).toEqual(['One more'])
   })
 
+  it('tells a name that another pane gave the tour, before it is replaced', async () => {
+    const pane = await open([tour([])])
+    const workId = pane.props('workId')
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-edit]')
+    kept = { tours: [tour([], { title: 'Theirs', revision: 2 })], changes: 2 }
+    takeTours(workId, kept)
+    await fill(pane, 'Mine')
+    expect([asked, alert(pane)]).toEqual([[], 'Somebody named this tour “Theirs” meanwhile. Save again to use your name.'])
+    await fill(pane, 'Mine')
+    expect([asked.at(-1)!.body, pane.get(`[data-tour="${ID}"]`).text()]).toEqual([expect.objectContaining({ title: 'Mine', revision: 2 }), expect.stringContaining('Mine')])
+  })
+
+  it('finds a step again that the server kept with fewer digits', async () => {
+    const pane = await open([tour([])])
+    await press(pane, `[data-tour="${ID}"]`)
+    tell.placed({ a: 90, b: 0, c: 0, d: 110, e: -7, f: -13 })
+    await press(pane, '[data-tour-add]')
+    let taken: TourStep[] = []
+    answer = ({ body }) => { taken = body.steps; return json({ error: 'No answer' }, 500) }
+    await fill(pane, 'Seal')
+    expect(taken[0]!.box.every((part) => String(part).length <= 7)).toBe(true)
+    kept = { tours: [tour(taken, { revision: 2 })], changes: 2 }
+    answer = () => json({ error: 'The tour changed.', code: 'TOUR_CHANGED', ...kept }, 409)
+    await fill(pane, 'Broken seal')
+    answer = () => null
+    await fill(pane, 'Broken seal')
+    expect(asked.at(-1)!.body.steps.map(({ title }: TourStep) => title)).toEqual(['Broken seal'])
+  })
+
+  it('shows the picture of the step when somebody moves the steps of a tour that runs', async () => {
+    const steps = [step('A', 'One'), step('B', 'Two')]
+    const pane = await open([tour(steps)])
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-tour-start]')
+    expect(current(pane)).toBe('A')
+    takeTours(pane.props('workId'), { tours: [tour([...steps].reverse(), { revision: 2 })], changes: 2 })
+    await flushPromises()
+    expect([now(pane), current(pane)]).toEqual(['Step 1 of 2', 'B'])
+  })
+
+  it('keeps the focus in the list when the last step is deleted', async () => {
+    const pane = await open([tour([step('A', 'One'), step('B', 'Two')])])
+    vi.stubGlobal('prksConfirmDestructive', async () => true)
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-step-at="1"] [data-step-delete]')
+    expect(document.activeElement).toBe(pane.get('[data-step-at="0"] [data-step]').element)
+    await press(pane, '[data-step-at="0"] [data-step-delete]')
+    expect(document.activeElement).toBe(pane.get('[data-tour-add]').element)
+  })
+
   it('leaves the text of a step to be copied when the tour is deleted, and asks before it goes', async () => {
     const pane = await open([tour([step('A', 'One')])])
     const workId = `W-T${number}`

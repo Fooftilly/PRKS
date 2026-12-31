@@ -123,6 +123,7 @@ const zoom = ref(0)
 const opening = ref(true)
 const problem = shallowRef<LiveText | null>(null)
 const size = shallowRef<ShownPicture | null>(null)
+/** By page and source: a page that somebody saves in PRKS has other tiles from then on. */
 const sizes = new Map<string, ShownPicture>()
 let asked = new AbortController()
 
@@ -134,14 +135,15 @@ async function showPicture(): Promise<void> {
   asked = new AbortController()
   const { signal } = asked
   const id = current.value
+  const source = `${id} ${page.value.url}`
   opening.value = true
   matrix.value = null
   problem.value = null
   try {
-    size.value = sizes.get(id) ?? null
+    size.value = sizes.get(source) ?? null
     const found = size.value ?? await pictureSize(id, signal, atLibrary(page.value))
     if (signal.aborted) return
-    sizes.set(id, found)
+    sizes.set(source, found)
     const held = view.value ?? await pictureView(stage.value!, {
       zoomed: (ratio) => { zoom.value = ratio },
       failed: () => { problem.value = noPicture() },
@@ -165,11 +167,8 @@ async function showPicture(): Promise<void> {
       : error instanceof PrksApiError && error.status === 503 ? () => t('pictures.cannotShow') : requestFailureText(error, () => t('pictures.offline'))
   }
 }
-// A page that was saved in PRKS has other tiles now.
 watch(() => [current.value, page.value.url] as const, ([id, url], [before, was]) => {
-  if (id !== before || url === was) return
-  sizes.delete(id)
-  void showPicture()
+  if (id === before && url !== was) void showPicture()
 })
 watch(current, () => {
   marking.cancel()
@@ -314,6 +313,7 @@ const list = ref<InstanceType<typeof PageTours> | null>(null)
 const body = ref<HTMLElement | null>(null)
 /** The panel stood over a part of a narrow pane before the tour began. */
 let hidPanel = false
+let drawnRun: typeof tours.running.value = null
 const viewNow = (): TourView | null => (matrix.value && stage.value
   ? { asset_id: current.value, box: viewBox(matrix.value, { width: stage.value.clientWidth, height: stage.value.clientHeight }) } : null)
 function showStep({ steps }: PictureTour, at: number): void {
@@ -361,7 +361,13 @@ function endHere(): void {
   if (id && panel.value) void list.value?.focusStart(id)
   else stage.value?.focus()
 }
-watch(tours.now, (now) => { if (!now) endTour() })
+watch(tours.now, (now, before) => {
+  if (!now) return endTour()
+  // Another pane or member changed what the card describes.
+  const moves = before?.tour.id !== now.tour.id || drawnRun !== tours.running.value
+  drawnRun = tours.running.value
+  if (!moves && (before!.step.asset_id !== now.step.asset_id || before!.step.box.join() !== now.step.box.join())) showStep(now.tour, now.at)
+})
 function tourKey({ key }: KeyboardEvent): boolean {
   if (!tours.now.value) return false
   if (key === 'Escape') endHere()
