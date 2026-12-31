@@ -1602,6 +1602,55 @@ async function unsettledRowPinsTheEditBaseNotTheAckGuard() {
     }
 }
 
+/* #2926: the answer to B comes when revision 3 is known. A pane that shows B
+ * takes revision 3, also when another tab sent B or revision 3 says B again:
+ * its next edit must not start at the base of B. */
+async function aLateAnswerOffersTheNewerNote() {
+    const cases = [
+        ['own save', 'acknowledged', RESEARCH, 'C', true],
+        ['own Reminders', 'acknowledged', PRIVATE, 'C', true],
+        ["another tab's Reminders", 'relayed', PRIVATE, 'C', true],
+        ['the newer note says the same', 'acknowledged', RESEARCH, 'B', true],
+        ['the newer Reminders say the same', 'relayed', PRIVATE, 'B', true],
+        ['the same text and no base held', 'acknowledged', RESEARCH, 'B', false],
+    ];
+    for (const [label, sent, operation, newer, taken] of cases) {
+        const listeners = [];
+        const op = { op_id: 'late', operation, entity_type: 'work', entity_id: 'W-L',
+            status: 'syncing', base_revision: 1, payload: { text: 'B' }, created_at: new Date(0).toISOString() };
+        globalThis.prksSync = {
+            subscribe(fn) { listeners.push(fn); return () => {}; },
+            changed() {},
+            store: { listOperations: async () => (taken ? [op] : []) },
+        };
+        const offered = [];
+        globalThis.prksTakeNewerResearchNote = (_ctx, _id, base) => { offered.push([RESEARCH, base.value]); };
+        globalThis.prksTakeNewerReminders = (_ctx, _id, base) => { offered.push([PRIVATE, base.value]); };
+        const resources = {};
+        const work = { id: 'W-L', text_content: newer, private_notes: newer, research_note_revision: 3, private_note_revision: 3 };
+        const ctx = {
+            destroyed: false, tabId: 'late-' + label, generation: 1,
+            registerCleanup() {},
+            getEntity: () => work,
+            getResource: key => resources[key],
+            setResource: (key, value) => { resources[key] = value; },
+        };
+        try {
+            await globalThis.prksEnsureWorkNotesBase(ctx, work);
+            globalThis.prksBindWorkNotesSync(ctx);
+            const answer = { op, operation, acknowledged: { code: 'ACKNOWLEDGED', work_id: 'W-L', server_revision: 2 } };
+            listeners.forEach(fn => fn(sent === 'relayed' ? { relayed: answer } : answer));
+            await settle();
+            assert.deepEqual(offered, taken ? [[operation, 'B']] : [], label);
+            assert.deepEqual([work.text_content, work.private_notes], [newer, newer], label + ': the newer note stays');
+        } finally {
+            delete globalThis.prksSync;
+            delete globalThis.prksTakeNewerResearchNote;
+            delete globalThis.prksTakeNewerReminders;
+        }
+    }
+}
+
 /* Another device wrote revision 4 of both notes. This device's cached Work
  * holds the bodies of revision 3, read with their revisions; the cached
  * notes-state holds revision 4 from a later read. The edit base is each
@@ -1858,6 +1907,7 @@ async function main() {
      * private-ACK subscription. */
     await correctiveAckReplacesTheMountedNote();
     await unsettledRowPinsTheEditBaseNotTheAckGuard();
+    await aLateAnswerOffersTheNewerNote();
     await relayedAckMovesOnlyItsOwnersBase();
     await relayedAckDuringSettlementIsKept();
     await aCachedBodyKeepsItsRevision();

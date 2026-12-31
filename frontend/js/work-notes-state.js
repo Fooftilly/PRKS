@@ -278,7 +278,8 @@
         return kind === PRIVATE_KIND ? base.private : base.research;
     }
 
-    function acceptAck(ctx, event) {
+    /** `own` is false for the answer to another tab's save, which never moves this pane's edit base. */
+    function acceptAck(ctx, event, own = true) {
         if (!ctx || !event || !event.acknowledged || !event.op) return;
         const op = event.op;
         const research = isBodyOperation(op);
@@ -317,9 +318,10 @@
             operationOrder: operationOrder(op),
         });
         if (plan === 'superseded') {
-            /* The pane may still show this save's text, over a note that is
-             * newer than it. The row must have left the pending rows first. */
-            if (work[field] !== text) {
+            /* The pane may still show this save's text over a newer note, or
+             * hold its row's edit base. The row must have left the pending
+             * rows first. */
+            if (work[field] !== text || (held && held.editRevision !== undefined)) {
                 void refreshPending().then(() => {
                     const takeNewer = research ? root.prksTakeNewerResearchNote : root.prksTakeNewerReminders;
                     if (takeNewer && !ctx.destroyed) takeNewer(ctx, op.entity_id, { value: text });
@@ -327,6 +329,7 @@
             }
             return;
         }
+        if (!own) return;
         const fence = advanceNoteFence(ctx, work.id, field);
         if (plan === 'unproven') rereadNoteBody(ctx, work.id, field, fence);
         if (research) {
@@ -571,7 +574,7 @@
         }
         const stop = root.prksSync.subscribe(function (event) {
             if (event && event.acknowledged) acceptAck(ctx, event);
-            else if (event && event.relayed && ownsRelayedAck(ctx, event.relayed)) acceptAck(ctx, event.relayed);
+            else if (event && event.relayed) acceptAck(ctx, event.relayed, ownsRelayedAck(ctx, event.relayed));
             void refreshPending();
         });
         syncBoundOwners.add(ctx);
