@@ -129,6 +129,7 @@ def state(scope: LibraryScope, work_id: str) -> dict[str, Any]:
         "asset_id": row["id"],
         "name": row["name"],
         "kind": _KIND_NAMES[row["kind"]],
+        "format": row["media_format"],
         "byte_size": int(row["byte_size"]),
         "url": asset_content_url(row["id"], row["content_sha256"]),
         "highlights": int(row["highlights"]),

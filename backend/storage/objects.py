@@ -29,8 +29,6 @@ import shutil
 import stat
 import sys
 import tempfile
-import time
-import uuid
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from collections.abc import Generator
@@ -39,7 +37,7 @@ from typing import BinaryIO, Callable, Iterator, Mapping, Optional, Protocol, ru
 from backend.storage.fs_durability import fsync_directory, fsync_open_file
 from backend.storage import paths
 from backend.storage.config import StorageConfig
-from backend.storage.file_lock import is_link_or_reparse_point
+from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable, is_link_or_reparse_point
 
 LOGGER = logging.getLogger("prks.storage")
 
@@ -63,11 +61,11 @@ RESERVED_NAME_PREFIXES = (".prks-", ".linearized_")
 # A write's temporary, beside the object it publishes (``fs_durability`` uses the same form).
 _WRITE_TEMPORARY_PREFIX = ".prks-write-"
 _WRITE_TEMPORARY_SUFFIX = ".tmp"
-# A partial write is ``.prks-write-part-<id>-<durable bytes>.tmp``, or ``-held-<uuid>`` while a request holds it.
+# A partial write is ``.prks-write-part-<id>-<durable bytes>.tmp``; the lock of ``-lock.tmp`` is held by the request that works on it.
 _PARTIAL_PREFIX = _WRITE_TEMPORARY_PREFIX + "part-"
 _PARTIAL_ID_RE = re.compile(r"^[0-9a-f]{64}$")
-# A request that still holds a partial after this time was killed.
-PARTIAL_HOLD_SECONDS = 3600
+# How long a drop waits for a request that adds a part.
+_PARTIAL_DROP_SECONDS = 5.0
 SPACE_RESERVE_BYTES = 1024 * 1024 * 1024
 IO_CHUNK_SIZE = 64 * 1024
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -324,7 +322,8 @@ class PartialWrites(Protocol):
 
     A partial is a write temporary, so the stale sweep removes one that nobody
     continues. Its name holds the number of its bytes that are durable, and a
-    request that works on it takes that name away, so two never write at once.
+    request that works on it holds its lock, so two never write at once. The
+    kernel frees the lock of a killed process, and the durable bytes stay.
     """
 
     def space(self) -> Space: ...
@@ -585,26 +584,20 @@ class LocalFilesystemStorage:
         usage = shutil.disk_usage(self._root_real)
         return Space(usage.free, usage.total)
 
-    def _partials(self, partial: str) -> tuple[str, dict[int, str], dict[str, float]]:
-        """The namespace directory, the path of a partial by its bytes, and the paths that requests hold with their times."""
+    def _partials(self, partial: str) -> tuple[str, dict[int, str]]:
+        """The namespace directory, and the path of a partial by its durable bytes."""
         if not _PARTIAL_ID_RE.fullmatch(partial):
             raise ValueError("not the id of a partial write")
         directory = self._namespace_dir(NAMESPACE_ASSET_OBJECTS, create=True)
         assert directory is not None
         prefix = f"{_PARTIAL_PREFIX}{partial}-"
         sizes: dict[int, str] = {}
-        held: dict[str, float] = {}
         with os.scandir(directory) as entries:
             for entry in entries:
-                if not entry.name.startswith(prefix) or not entry.is_file(follow_symlinks=False):
-                    continue
                 state = entry.name[len(prefix):-len(_WRITE_TEMPORARY_SUFFIX)]
-                if state.isdigit():
+                if entry.name.startswith(prefix) and state.isdigit() and entry.is_file(follow_symlinks=False):
                     sizes[int(state)] = entry.path
-                else:
-                    with suppress(FileNotFoundError):
-                        held[entry.path] = entry.stat(follow_symlinks=False).st_mtime
-        return directory, sizes, held
+        return directory, sizes
 
     @staticmethod
     def _partial_path(directory: str, partial: str, state: object) -> str:
@@ -616,45 +609,60 @@ class LocalFilesystemStorage:
 
     def partial_busy(self, partial: str) -> bool:
         """Whether another request adds to ``partial`` or publishes it now."""
-        return max(self._partials(partial)[2].values(), default=0) > time.time() - PARTIAL_HOLD_SECONDS
+        directory, _ = self._partials(partial)
+        try:
+            ExclusiveFileLock.acquire(self._partial_path(directory, partial, "lock"), create=False).release()
+        except LockBusy:
+            return True
+        except LockUnavailable:
+            pass
+        return False
 
-    def _hold(self, partial: str, size: int) -> tuple[str, str]:
-        """Take the partial of ``size`` bytes away from every other request: ``(directory, path)``."""
-        directory = self._namespace_dir(NAMESPACE_ASSET_OBJECTS, create=True)
-        assert directory is not None
-        held = self._partial_path(directory, partial, f"held-{uuid.uuid4().hex}")
-        if size:
-            try:
-                os.rename(self._partial_path(directory, partial, size), held)
-            except FileNotFoundError:
-                raise PartialGone("it holds another number of bytes") from None
-            os.utime(held)
-        else:
-            self.drop_partial(partial)
+    @contextmanager
+    def _alone(self, partial: str, *, timeout: float = 0.0) -> Generator[tuple[str, dict[int, str]]]:
+        """:meth:`_partials`, while no other request works on ``partial``; ``PartialGone`` when one does."""
+        directory, _ = self._partials(partial)
+        path = self._partial_path(directory, partial, "lock")
+        try:
+            lock = ExclusiveFileLock.acquire(path, timeout=timeout)
+        except LockBusy:
+            raise PartialGone("another request works on it") from None
+        except LockUnavailable as exc:
             with _room():
-                os.close(os.open(held, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-        return directory, held
+                raise exc.__cause__ if isinstance(exc.__cause__, OSError) else PartialGone("its lock changes") from exc
+        try:
+            yield self._partials(partial)
+        finally:
+            _remove_quietly(path)
+            lock.release()
 
     def append_partial(self, partial: str, offset: int, data: bytes) -> int:
         """Add ``data`` after the first ``offset`` bytes; how many are durable now. ``offset`` 0 starts again."""
-        directory, held = self._hold(partial, offset)
-        end = offset
-        try:
-            with _room(), open(held, "r+b") as handle:
-                handle.seek(offset)
-                handle.write(data)
-                handle.flush()
-                fsync_open_file(handle.fileno())
+        with self._alone(partial) as (directory, sizes):
+            path = self._partial_path(directory, partial, offset)
+            if not offset:
+                for old in sizes.values():
+                    _remove_quietly(old)
+            elif max(sizes, default=0) != offset:
+                raise PartialGone("it holds another number of bytes")
+            try:
+                with _room(), open(path, "r+b" if offset else "wb") as handle:
+                    # A killed request can leave bytes that its name does not count.
+                    handle.truncate(offset)
+                    handle.seek(offset)
+                    handle.write(data)
+                    handle.flush()
+                    fsync_open_file(handle.fileno())
+            except BaseException:
+                if offset:
+                    with suppress(OSError):
+                        os.truncate(path, offset)
+                else:
+                    _remove_quietly(path)
+                raise
             end = offset + len(data)
-        except BaseException:
-            with suppress(OSError):
-                os.truncate(held, offset)
-            raise
-        finally:
-            if end:
-                os.replace(held, self._partial_path(directory, partial, end))
-            else:
-                _remove_quietly(held)
+            with _room():
+                os.replace(path, self._partial_path(directory, partial, end))
         if not fsync_directory(directory):
             LOGGER.warning("storage_dir_sync_failed op=append_partial")
         return end
@@ -665,28 +673,34 @@ class LocalFilesystemStorage:
         ``check`` reads the first bytes and raises to refuse the file; a refused partial is gone.
         """
         key = _check_key(key)
-        directory, held = self._hold(partial, size)
-        final = self._object_path(directory, key)
-        digest = hashlib.sha256()
-        try:
-            with open(held, "rb") as handle:
-                check(handle)
-                handle.seek(0)
-                while chunk := handle.read(IO_CHUNK_SIZE):
-                    digest.update(chunk)
-                if handle.tell() != size:
-                    raise ObjectIntegrityError("the partial write lost bytes")
-            self._publish_exclusive(held, final)
-        finally:
-            _remove_quietly(held)
+        with self._alone(partial) as (directory, sizes):
+            if max(sizes, default=0) != size:
+                raise PartialGone("it holds another number of bytes")
+            path = sizes[size]
+            final = self._object_path(directory, key)
+            digest = hashlib.sha256()
+            try:
+                with open(path, "rb") as handle:
+                    check(handle)
+                    handle.seek(0)
+                    while chunk := handle.read(IO_CHUNK_SIZE):
+                        digest.update(chunk)
+                    if handle.tell() != size:
+                        raise ObjectIntegrityError("the partial write lost bytes")
+                with _room():
+                    self._publish_exclusive(path, final)
+            finally:
+                _remove_quietly(path)
         if not fsync_directory(directory):
             LOGGER.warning("storage_dir_sync_failed op=put_partial")
         st = os.lstat(final)
         return ObjectInfo(key=key, size=size, version=_version_token(st), sha256=digest.hexdigest())
 
     def drop_partial(self, partial: str) -> None:
-        for path in self._partials(partial)[1].values():
-            _remove_quietly(path)
+        """Forget ``partial``; one that is published now stays."""
+        with suppress(PartialGone), self._alone(partial, timeout=_PARTIAL_DROP_SECONDS) as (_directory, sizes):
+            for path in sizes.values():
+                _remove_quietly(path)
 
     def replace(self, key: StorageKey, write: Writer, *, hash: bool = True) -> ObjectInfo:
         key = _check_key(key)

@@ -133,6 +133,12 @@ class MapPlaceTests(RegionsTestCase):
         for region in (tower, bay):
             self.assertEqual(self.links(self.work, region["id"]), [("work", "Letter, copy"), ("person", "Luka Horvat II")])
 
+    def test_a_place_after_many_long_comments_is_found(self) -> None:
+        for number in range(11):
+            self.place(self.first, f"Berth {number}", comment="a" * 5000)
+        self.place(self.second, "Quarantine Quay")
+        self.assertEqual([work for work, _ in self.found("quarantine")], [self.work])
+
     def test_places_and_comments_are_found(self) -> None:
         tower = self.place(self.first, comment="Where the lists were kept.")
         mark = self.mark(self.second, comment="A cross in the margin")

@@ -7,7 +7,7 @@ import {
 import { t, type LiveText } from '../../i18n'
 import { useDetailEditLeave } from '../detail-edit-leave'
 import { mapPlacesChanged } from './map-places'
-import { putPages } from './pages'
+import { putPages, refreshOpenPages } from './pages'
 import type { RegionShape } from './region-shape'
 
 export type RegionColor = PictureRegion['color']
@@ -46,6 +46,11 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     edit.id = ''
   }
 
+  const pageOf = (id: string) => pages.find(({ regions }) => regions.some((one) => one.id === id))
+  /** The other maps that show the same place, and so what is said of it here. */
+  const onOtherMaps = (id: string) =>
+    (pageOf(id)?.regions.find((one) => one.id === id)?.same ?? []).map((one) => one.work_id).filter((other) => other !== workId)
+
   /** The server answered the last change with another state. */
   let refused = false
   /** One change at a time. False when it was not kept, and `problem` tells why. */
@@ -54,9 +59,11 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     busy.value = true
     problem.value = null
     refused = false
+    const before = onOtherMaps(id)
     try {
       putPages(workId, await run())
       mapPlacesChanged()
+      for (const other of new Set([...before, ...onOtherMaps(id)])) refreshOpenPages(other)
       window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
       return true
     } catch (error) {
@@ -208,7 +215,8 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   }
 
   function changePlace({ id }: PictureRegion, run: (assetId: string, id: string) => Promise<PicturePage[]>): Promise<boolean> {
-    const { asset_id: assetId } = page.value
+    // The pane can show another page since the user began to choose.
+    const { asset_id: assetId } = pageOf(id) ?? page.value
     return write(assetId, id, () => run(assetId, id), () => t('pictures.place.notLinked'))
   }
   const link = (region: PictureRegion, target: Pick<PlaceLink, 'kind' | 'id'>) => changePlace(region, (assetId, id) => addPlaceLink(assetId, id, target))

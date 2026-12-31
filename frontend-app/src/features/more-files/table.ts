@@ -3,6 +3,7 @@ import { decodeText } from '../text-file/decode'
 
 export interface Table {
   readonly header: string[]
+  /** A row can end before the last column. */
   readonly rows: string[][]
   readonly separator: Separator
   readonly encoding: string
@@ -75,8 +76,7 @@ export function readTable(bytes: Uint8Array): Table | null {
   const [first, ...rows] = parseRows(text, separator)
   if (!first) return null
   const width = rows.reduce((most, row) => Math.max(most, row.length), first.length)
-  const filled = (row: string[]) => (row.length < width ? [...row, ...Array<string>(width - row.length).fill('')] : row)
-  return { header: filled(first).map((name) => name.trim()), rows: rows.map(filled), separator, encoding }
+  return { header: Array.from({ length: width }, (_, column) => first[column]?.trim() ?? ''), rows, separator, encoding }
 }
 
 /** What a column is sorted by. */
@@ -90,7 +90,7 @@ export function columnKind(rows: readonly string[][], column: number): ColumnKin
   let numbers = 0
   let dates = 0
   for (const row of rows) {
-    const value = row[column]!.trim()
+    const value = row[column]?.trim()
     if (!value) continue
     seen += 1
     if (DATE.test(value)) dates += 1
@@ -104,7 +104,7 @@ export function columnKind(rows: readonly string[][], column: number): ColumnKin
 /** Whether a comma stands before the decimals. It can also stand between thousands: 1,234. */
 function commaIsDecimal(rows: readonly string[][], column: number): boolean {
   for (const row of rows) {
-    const value = row[column]!
+    const value = row[column] ?? ''
     if (/,\d*\./.test(value) || /,.*,/.test(value)) return false
     if (/\.\d*,/.test(value) || /,(?!\d{3}(?!\d))/.test(value) || /\..*\./.test(value)) return true
   }
@@ -125,8 +125,8 @@ export function sortRows(rows: readonly string[][], column: number, down: boolea
     const [, day, month, year] = DATE.exec(value.trim())!
     return Number(year) * 10_000 + Number(month) * 100 + Number(day)
   }
-  const filled = rows.filter((row) => row[column]!.trim()).map((row) => ({ row, key: keyOf(row[column]!) }))
+  const filled = rows.filter((row) => row[column]?.trim()).map((row) => ({ row, key: keyOf(row[column]!) }))
   const sign = down ? -1 : 1
   filled.sort((one, other) => sign * (typeof one.key === 'number' ? one.key - (other.key as number) : compare(one.key, other.key as string)))
-  return [...filled.map(({ row }) => row), ...rows.filter((row) => !row[column]!.trim())]
+  return [...filled.map(({ row }) => row), ...rows.filter((row) => !row[column]?.trim())]
 }
