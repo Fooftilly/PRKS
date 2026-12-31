@@ -163,12 +163,45 @@ describe('an address of a site that the Owner added', () => {
   async function choose(address: string, added: unknown[]) {
     const fetched = answers(added)
     vi.stubGlobal('fetch', fetched)
-    const { wrapper } = setup()
+    const { wrapper, state } = setup()
     await wrapper.get('#work-source-address').setValue(address)
     await wrapper.get('[data-look-up-source]').trigger('click')
     await flushPromises()
-    return { wrapper, asked: fetched.mock.calls.map(([url]) => String(url)), onItem: wrapper.props('onItem') as unknown as ReturnType<typeof vi.fn> }
+    return { wrapper, state, asked: fetched.mock.calls.map(([url]) => String(url)), onItem: wrapper.props('onItem') as unknown as ReturnType<typeof vi.fn> }
   }
+
+  it('takes nothing from an older question when the same address is chosen again', async () => {
+    const asked: Array<(response: Response) => void> = []
+    const known = answers([site])
+    vi.stubGlobal('fetch', (url: string) => String(url).includes('player-sites') ? known(url) : new Promise<Response>((resolve) => { asked.push(resolve) }))
+    const { wrapper } = setup()
+    const chooseIt = async () => {
+      await wrapper.get('#work-source-address').setValue('https://tube.example.org/w/abc')
+      await wrapper.get('[data-look-up-source]').trigger('click')
+      await flushPromises()
+    }
+    await chooseIt()
+    await wrapper.get('#upload-pdf-change-btn').trigger('click')
+    await chooseIt()
+    const onItem = wrapper.props('onItem') as unknown as ReturnType<typeof vi.fn>
+    const before = onItem.mock.calls.length
+    asked[0]!(await known('details'))
+    await flushPromises()
+    expect(onItem).toHaveBeenCalledTimes(before)
+    asked[1]!(await known('details'))
+    await flushPromises()
+    expect(onItem).toHaveBeenCalledTimes(before + 1)
+  })
+
+  it('is forgotten when New File opens again', async () => {
+    const { wrapper, state } = await choose('https://tube.example.org/w/abc', [site])
+    // As NewFileForm does: the shared state goes first.
+    state.reset()
+    ;(wrapper.vm as unknown as { reset: () => void }).reset()
+    state.kind.value = 'reference'
+    await nextTick()
+    expect(wrapper.find('[data-prks-plays-here]').exists()).toBe(false)
+  })
 
   it('says that it plays here and fills in what the site says', async () => {
     const { wrapper, onItem } = await choose('https://tube.example.org/w/abc', [site])

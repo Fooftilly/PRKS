@@ -501,8 +501,11 @@ def site_url(url: str) -> str:
     host = site_host(url)
     parts = urllib.parse.urlsplit(url)
     visible = "".join(set(map(chr, range(0x21, 0x7F))) - set('"<>\\^`{|}'))
-    return urllib.parse.urlunsplit(("https", host, urllib.parse.quote(parts.path or "/", safe=visible),
-                                    urllib.parse.quote(parts.query, safe=visible), ""))
+    address = urllib.parse.urlunsplit(("https", host, urllib.parse.quote(parts.path or "/", safe=visible),
+                                       urllib.parse.quote(parts.query, safe=visible), ""))
+    if not url_fits(address):
+        raise ValueError("not an address of a site")
+    return address
 
 
 @dataclass(frozen=True)

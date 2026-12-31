@@ -216,7 +216,8 @@ def _forms(at: SplitResult, options: list[tuple[str, str]], frame: SplitResult) 
         page_form = "/" + "/".join("{id}" if index == where else part if index == 0 else "*"
                                    for index, part in enumerate(segments))
     whole = re.compile(r"(?<=[/=])" + re.escape(video) + r"(?=[/?&]|\Z)")
-    player_form = whole.sub("{id}", player)
+    origin = f"{frame.scheme}://{frame.netloc}"
+    player_form = origin + whole.sub("{id}", player.removeprefix(origin))
     return (page_form, player_form) if "{id}" in player_form else None
 
 
@@ -244,7 +245,7 @@ def video_at(url: str, page_form: str) -> str:
 
 
 def _page_forms(page_form: str, player_form: str) -> tuple[str, ...]:
-    return _PEERTUBE_FORMS if _is_peertube(player_form) else (page_form,)
+    return _PEERTUBE_FORMS if page_form in _PEERTUBE_FORMS and _is_peertube(player_form) else (page_form,)
 
 
 def _is_peertube(player_form: str) -> bool:

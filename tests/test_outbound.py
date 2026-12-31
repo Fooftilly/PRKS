@@ -14,7 +14,7 @@ import socket
 import threading
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Iterator, Optional
 from unittest import mock
@@ -73,6 +73,9 @@ class LocalServer:
                     pass
 
     def close(self) -> None:
+        # Wakes an accept() that no request came to.
+        with suppress(OSError):
+            self._listener.shutdown(socket.SHUT_RDWR)
         self._listener.close()
         self._thread.join(5)
 
@@ -343,7 +346,8 @@ class VisitTests(unittest.TestCase):
     def test_only_a_site_on_the_web_is_an_address(self) -> None:
         for url in ("http://site.example/", "https://site.example:8443/", "https://me@site.example/", "https://localhost/",
                     "https://127.0.0.1/", "https://[::1]/", "https://2130706433/", "https://a..example/", "file:///etc/passwd",
-                    "https://site.example;frame-src/", "javascript:alert(1)", "https://site.example/" + "a" * 2048):
+                    "https://site.example;frame-src/", "javascript:alert(1)", "https://site.example/" + "a" * 2048,
+                    "https://site.example/" + "é" * 400):
             with self.subTest(url=url[:50]), self.assertRaises(ValueError):
                 outbound.site_url(url)
         self.assertEqual(outbound.site_url('https://Bücher.example/a "{id}"?q=é#part'),

@@ -271,7 +271,8 @@ function takeEntry(url: string): void {
 async function askAddedSite(url: string): Promise<void> {
   const opening = state.currentOpening()
   const lookUps = props.lookUps()
-  const still = () => state.isOpening(opening) && props.lookUps() === lookUps && state.kind.value === 'reference'
+  const choice = sourceChanges
+  const still = () => state.isOpening(opening) && props.lookUps() === lookUps && sourceChanges === choice
     && fieldValue('work-pdf-source-url').trim() === url
   try {
     await readPlayerSites()
@@ -405,6 +406,7 @@ function reset(): void {
   clearPdf()
   clearVideo()
   clearItem()
+  clearAddress()
   ownTitle = ''
   choose.value?.reset()
   setKind(null)
