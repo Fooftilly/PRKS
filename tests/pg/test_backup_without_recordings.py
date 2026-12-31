@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -178,9 +179,7 @@ class WithoutRecordingsTests(RestoreTestCase):
                 new.writestr(info, data)
         return path
 
-    def test_an_archive_that_leaves_out_a_file_that_waits_is_refused(self) -> None:
-        self.waiting("waits.mp3", SOUND + b"1")
-        name = self.sql("SELECT object_locator FROM prks.processing_items WHERE object_locator IS NOT NULL")[0]["object_locator"]
+    def refused_without(self, name: str) -> None:
         key = f"asset-objects/{name}"
 
         def leaves_it_out(manifest: dict[str, Any]) -> None:
@@ -188,6 +187,31 @@ class WithoutRecordingsTests(RestoreTestCase):
             manifest["left_out"][key] = {"size": entry["size"], "sha256": entry["sha256"]}
 
         self.refused(self.rewritten(leaves_it_out, without=name), "object_missing")
+
+    def test_an_archive_that_leaves_out_a_file_that_waits_is_refused(self) -> None:
+        self.waiting("waits.mp3", SOUND + b"1")
+        self.refused_without(self.sql(
+            "SELECT object_locator FROM prks.processing_items WHERE object_locator IS NOT NULL")[0]["object_locator"])
+
+    def test_an_archive_that_leaves_out_the_pdf_of_a_work_under_the_name_of_a_recording_is_refused(self) -> None:
+        odd = "1700000000_abcd1234_book.mp3"
+        self.objects.put_new(StorageKey("asset-objects", odd), lambda stream: stream.write(SOUND + b"3"))
+        self.sql("UPDATE prks.assets SET storage_locator = %s, byte_size = %s, content_sha256 = %s WHERE work_id = %s RETURNING id",
+                 (odd, len(SOUND) + 1, hashlib.sha256(SOUND + b"3").hexdigest(), self.book))
+        self.refused_without(odd)
+
+    def test_a_download_tells_which_recordings_it_cannot_hold(self) -> None:
+        self.moved(self.backup(without_recordings=True))
+        library = mock.Mock(database=self.db)
+        for without, warnings in ((False, [f"{api.INCOMPLETE_BACKUP} Files: 1."]), (True, [])):
+            with self.subTest(without=without):
+                lines: list[dict[str, Any]] = []
+                run = self.backup()
+                status = ("succeeded", {"backup_run": str(run.run_id), "left_out_files": len(run.manifest["left_out"])})
+                with mock.patch.object(backup_jobs, "request_backup", return_value=uuid.uuid4()), \
+                        mock.patch.object(backup_jobs, "backup_job_status", return_value=status):
+                    api.stream_backup(library, self.ctx, lines.append, without_recordings=without)
+                self.assertEqual((lines[-1]["phase"], lines[-1]["warnings"]), ("ready", warnings))
 
     def test_an_archive_that_leaves_out_what_it_must_hold_is_refused(self) -> None:
         def names_a_pdf(manifest: dict[str, Any]) -> None:

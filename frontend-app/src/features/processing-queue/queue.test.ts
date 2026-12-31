@@ -9,6 +9,7 @@ vi.mock('../../api/http', async (importOriginal) => ({
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import type { ProcessingItem } from '../../api/processing-items'
 import { alikeOfAdded, forgetAlike } from '../alike/added'
+import { message } from '../undo/undo'
 import { arrived, PROCESSING_IMPORT_BATCH_LIMIT, ProcessingQueue, repaintDraft, titleFromFilename, type ProcessingQueueApi } from './queue'
 
 const NO_DUPLICATES = { items: [], works: [], more_items: false, more_works: false }
@@ -115,6 +116,18 @@ describe('Processing queue', () => {
     finish()
     await sent
     expect(arrived.value).toBe(before + 1)
+  })
+
+  it('tells why a file was not added after its page was closed', async () => {
+    let refuse!: () => void
+    const upload = vi.fn(() => new Promise<never>((_resolve, reject) => { refuse = () => reject(new PrksApiError('The disk is full.', 507, 'STORAGE_FULL', { message: 'The disk is full.', item: null })) }))
+    const queue = new ProcessingQueue(fakeApi({ upload }))
+    const sent = queue.upload([new File(['%PDF-'], 'atlas.pdf', { type: 'application/pdf' })])
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled())
+    queue.close()
+    refuse()
+    await sent
+    expect(message.text).toBe('atlas.pdf was not added to Files for Processing: The disk is full.')
   })
 
   it.each([false, true])('shows an upload that arrived while the queue was being read (next page: %s)', async (more) => {

@@ -54,14 +54,23 @@ export function decodeText(bytes: Uint8Array): { text: string; encoding: string 
   return { text: new TextDecoder(encoding).decode(bytes), encoding }
 }
 
-/** The fields of each line. A field in quotes can hold the separator, line breaks and doubled quotes. */
+/** What fits in the memory of a browser that shows it. A file with short lines has many more fields than bytes suggest. */
+export const MOST = { rows: 200_000, columns: 1000, cells: 2_000_000 }
+
+/** Has more rows, columns or cells than PRKS shows. */
+export class TableTooLarge extends Error {}
+
+/** The fields of each line. Throws `TableTooLarge` as soon as there are too many. A field in quotes can hold the separator, line breaks and doubled quotes. */
 export function parseRows(text: string, separator: Separator, most = Infinity): string[][] {
   const rows: string[][] = []
   let row: string[] = []
+  let cells = 0
   let at = 0
   const endRow = () => {
     if (row.length > 1 || row[0] !== '') rows.push(row)
     row = []
+    // The first row has the names.
+    if (rows.length > MOST.rows + 1) throw new TableTooLarge()
   }
   while (at <= text.length && rows.length < most) {
     let field = ''
@@ -85,6 +94,8 @@ export function parseRows(text: string, separator: Separator, most = Infinity): 
     while (end < text.length && text[end] !== separator && text[end] !== '\n' && text[end] !== '\r') end += 1
     field += text.slice(at, end)
     row.push(field)
+    cells += 1
+    if (row.length > MOST.columns || cells > MOST.cells) throw new TableTooLarge()
     at = end + 1
     if (text[end] === separator) continue
     if (text[end] === '\r' && text[at] === '\n') at += 1

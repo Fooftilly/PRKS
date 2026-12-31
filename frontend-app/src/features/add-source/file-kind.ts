@@ -119,8 +119,15 @@ export async function fileKind(file: File): Promise<KnownFile> {
   }
 }
 
+/** The type under which PRKS reads such a file, or null for a kind or format that it cannot show. */
+export function typeOfKind({ kind, format }: KnownFile): string | null {
+  if (kind === 'pdf') return 'application/pdf'
+  if (kind === 'ebook') return bookType(format)
+  return kind === 'audio' ? soundType(format) : kind === 'video' ? videoType(format) : kind === 'picture' ? pictureType(format) : null
+}
+
 /** The file for the upload: PRKS says what it is, whatever the system calls it. A PDF stays as it is. */
-export function asKnown(file: File, { kind, format }: KnownFile): File {
-  const type = kind === 'audio' ? soundType(format) : kind === 'video' ? videoType(format) : kind === 'picture' ? pictureType(format) : kind === 'ebook' ? bookType(format) : null
+export function asKnown(file: File, known: KnownFile): File {
+  const type = known.kind === 'pdf' ? null : typeOfKind(known)
   return type && file.type !== type ? new File([file], file.name, { type, lastModified: file.lastModified }) : file
 }

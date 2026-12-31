@@ -29,6 +29,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import zlib
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from collections.abc import Generator
@@ -330,6 +331,8 @@ class PartialWrites(Protocol):
 
     def partial_size(self, partial: str) -> int: ...
 
+    def partial_sum(self, partial: str) -> tuple[int, int]: ...
+
     def partial_busy(self, partial: str) -> bool: ...
 
     def append_partial(self, partial: str, offset: int, data: bytes) -> int: ...
@@ -561,14 +564,16 @@ class LocalFilesystemStorage:
 
     def put_new(self, key: StorageKey, write: Writer, *, hash: bool = True) -> ObjectInfo:
         key = _check_key(key)
-        directory = self._namespace_dir(key.namespace, create=True)
+        with _room():
+            directory = self._namespace_dir(key.namespace, create=True)
         assert directory is not None
         final = self._object_path(directory, key)
         if os.path.lexists(final):
             raise ObjectExists("key already exists")
         tmp, size, digest = self._write_temporary(directory, write, hash=hash)
         try:
-            self._publish_exclusive(tmp, final)
+            with _room():
+                self._publish_exclusive(tmp, final)
         finally:
             _remove_quietly(tmp)
         if not fsync_directory(directory):
@@ -606,6 +611,20 @@ class LocalFilesystemStorage:
     def partial_size(self, partial: str) -> int:
         """How many bytes of ``partial`` are durable."""
         return max(self._partials(partial)[1], default=0)
+
+    def partial_sum(self, partial: str) -> tuple[int, int]:
+        """How many bytes of ``partial`` are durable, and their CRC-32."""
+        sizes = self._partials(partial)[1]
+        size, total = max(sizes, default=0), 0
+        if size:
+            try:
+                with open(sizes[size], "rb") as handle:
+                    left = size
+                    while left and (chunk := handle.read(min(IO_CHUNK_SIZE, left))):
+                        left, total = left - len(chunk), zlib.crc32(chunk, total)
+            except FileNotFoundError:
+                raise PartialGone("another request works on it") from None
+        return size, total
 
     def partial_busy(self, partial: str) -> bool:
         """Whether another request adds to ``partial`` or publishes it now."""
