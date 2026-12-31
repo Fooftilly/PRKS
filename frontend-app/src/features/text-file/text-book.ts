@@ -46,8 +46,10 @@ export function plainParts(text: string, size = PART): Part[] {
 
 interface Heading { readonly level: number; readonly label: string; readonly part: number }
 
-const decoded = (text: string) => (text.includes('&')
-  ? new DOMParser().parseFromString(`<p>${text.replace(/</g, '&lt;')}</p>`, 'text/html').body.textContent : text)
+function decoded(text: string): string {
+  if (!text.includes('&')) return text
+  return new DOMParser().parseFromString(`<p>${text.replace(/</g, '&lt;')}</p>`, 'text/html').body.textContent
+}
 
 /** What a heading shows, without its signs of Markdown. */
 const wordsOf = (tokens: readonly Token[]): string => tokens.map((token) => {

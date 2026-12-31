@@ -250,6 +250,8 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     # As for a book, from the sanitized HTML.
     "frontend-app/src/features/text-file/text-book.ts": (
         ("const read = new DOMParser().parseFromString(renderNoteMarkdown([own, ...others].join('\\n\\n')), 'text/html')", INERT),
+        # Only the characters behind `&…;`: no tag of the file is left, and the text alone is read.
+        ("return new DOMParser().parseFromString(`<p>${text.replace(/</g, '&lt;')}</p>`, 'text/html').body.textContent", INERT),
     ),
     "frontend-app/src/features/work/WorkMetadataEditor.vue": (
         ('v-html="statusIcon(label)"', ICON),
