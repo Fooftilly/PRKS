@@ -31,7 +31,7 @@ export async function pickSamePlace(region: PictureRegion, onPage: readonly Pict
   const held = new Set([...onPage.map(({ id }) => id), ...region.same.map((one) => one.region_id)])
   let places
   try {
-    places = (await readMapPlaces(null)).filter((one) => !held.has(one.region_id))
+    places = (await readMapPlaces()).filter((one) => !held.has(one.region_id))
   } catch (error) {
     if (!isOpen()) return null
     await window.prksAlertMessage?.(requestFailureText(error, () => t('pictures.place.notRead'))(), t('pictures.place.same'))

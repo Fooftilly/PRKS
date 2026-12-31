@@ -3,6 +3,7 @@ import { shallowRef } from 'vue'
 import { findWords, plainLetters } from './marks'
 import type { Book } from './package'
 import { chapterAt } from './place'
+import { hiddenParts, type TextRange } from './hidden'
 import { readSection, sectionText } from './section'
 
 export interface Hit {
@@ -19,41 +20,59 @@ export interface Hit {
 export const MOST_HITS = 500
 const AROUND = 60
 
-/** One line of the text. Two paragraphs can touch without a space in the file. */
-function line(text: string, breaks: readonly number[], start: number, end: number): string {
-  const cuts = [start, ...breaks.filter((at) => at > start && at < end), end]
-  return cuts.slice(1).map((cut, index) => text.slice(cuts[index], cut)).join(' ').replace(/\s+/g, ' ')
-}
+const line = (text: string) => text.replace(/\s+/g, ' ')
 
-function around({ text, breaks }: Pick<ReturnType<typeof sectionText>, 'text' | 'breaks'>, start: number, end: number): Pick<Hit, 'before' | 'words' | 'after'> {
-  const before = `${line(text, breaks, Math.max(0, start - AROUND), start)}${breaks.includes(start) ? ' ' : ''}`
-  const after = `${breaks.includes(end) ? ' ' : ''}${line(text, breaks, end, Math.min(text.length, end + AROUND))}`
+function around(text: string, start: number, end: number): Pick<Hit, 'before' | 'words' | 'after'> {
+  const before = line(text.slice(Math.max(0, start - AROUND), start))
+  const after = line(text.slice(end, end + AROUND))
   return {
     before: start > AROUND ? `…${before.replace(/^\S*\s/, '')}` : before.trimStart(),
-    words: line(text, breaks, start, end),
+    words: line(text.slice(start, end)),
     after: end + AROUND < text.length ? `${after.replace(/\s\S*$/, '')}…` : after.trimEnd(),
   }
 }
 
-/** The text with a space at each break, where the words of two blocks touch, and the way back to the places of the text. */
-function parted(text: string, breaks: readonly number[]): { text: string; back: (at: number) => number } {
-  const cuts = [...new Set(breaks)].sort((one, other) => one - other)
-  const spaces = cuts.map((at, index) => at + index)
+/** The text that a person sees, with a space at each break, where the words of two blocks touch, and the way back to the places of the whole text. */
+function seen(text: string, breaks: readonly number[], hidden: readonly TextRange[]) {
   let out = ''
-  let from = 0
-  for (const at of cuts) {
-    out += `${text.slice(from, at)} `
-    from = at
+  /** Where each kept part starts, here and in the whole text. */
+  const parts: { at: number; from: number; to: number }[] = []
+  const keep = (from: number, to: number) => {
+    if (from >= to) return
+    parts.push({ at: out.length, from, to })
+    out += text.slice(from, to)
   }
-  return { text: out + text.slice(from), back: (at) => {
-    let [low, high] = [0, spaces.length]
-    while (low < high) {
-      const middle = (low + high) >> 1
-      if (spaces[middle]! < at) low = middle + 1
-      else high = middle
+  let from = 0
+  let next = 0
+  for (const cut of [...new Set(breaks), text.length].sort((one, other) => one - other)) {
+    for (; next < hidden.length && hidden[next]!.start < cut; next += 1) {
+      keep(from, hidden[next]!.start)
+      from = hidden[next]!.end
     }
-    return at - low
-  } }
+    keep(from, cut)
+    from = Math.max(from, cut)
+    out += ' '
+  }
+  /** The place of a letter in the whole text; of a space at a break, the end of the words before it. */
+  const back = (at: number) => {
+    let [low, high] = [0, parts.length - 1]
+    while (low < high) {
+      const middle = (low + high + 1) >> 1
+      if (parts[middle]!.at <= at) low = middle
+      else high = middle - 1
+    }
+    const part = parts[low]!
+    return Math.min(part.to, part.from + at - part.at)
+  }
+  return { text: out, back }
+}
+
+/** So many letters stay for the next search. A long book is read again. */
+export const MOST_HELD = 8_000_000
+
+interface SectionWords extends ReturnType<typeof seen> {
+  readonly letters: string
+  readonly places: ReadonlyMap<string, number>
 }
 
 export function useBookSearch() {
@@ -61,16 +80,21 @@ export function useBookSearch() {
   const running = shallowRef(false)
   /** What the hits are for. */
   const words = shallowRef('')
-  const texts = new Map<number, ReturnType<typeof sectionText> & { letters: string; back: (at: number) => number }>()
+  const texts = new Map<number, SectionWords>()
+  let held = 0
   let turn = 0
 
-  async function textOf(book: Book, section: number) {
-    const held = texts.get(section)
-    if (held) return held
-    const whole = sectionText(await readSection(book, section))
-    const { text, back } = parted(whole.text, whole.breaks)
-    const read = { ...whole, letters: plainLetters(text), back }
-    texts.set(section, read)
+  async function textOf(book: Book, section: number): Promise<SectionWords> {
+    const known = texts.get(section)
+    if (known) return known
+    const source = await readSection(book, section)
+    const { text, breaks, places } = sectionText(source)
+    const words = seen(text, breaks, await hiddenParts(book, section, source))
+    const read = { ...words, letters: plainLetters(words.text), places }
+    if (held + words.text.length <= MOST_HELD && !texts.has(section)) {
+      held += words.text.length
+      texts.set(section, read)
+    }
     return read
   }
 
@@ -86,12 +110,15 @@ export function useBookSearch() {
         // A section that cannot be read has no hits; the reader tells of it when it is opened.
         const read = await textOf(book, section).catch(() => null)
         if (mine !== turn) return
-        const here = read ? findWords(read.letters, text, MOST_HITS - found.length).map(({ start, end }) => ({ start: read.back(start), end: read.back(end) })) : []
+        const here = read ? findWords(read.letters, text, MOST_HITS - found.length) : []
         if (!here.length) continue
-        found = [...found, ...here.map(({ start, end }) => ({
-          section, start, end, ...around(read!, start, end),
-          chapter: book.contents[chapterAt(book, { number: section, places: read!.places }, start)]?.label ?? '',
-        }))]
+        found = [...found, ...here.map(({ start, end }) => {
+          const from = read!.back(start)
+          return {
+            section, start: from, end: read!.back(end - 1) + 1, ...around(read!.text, start, end),
+            chapter: book.contents[chapterAt(book, { number: section, places: read!.places }, from)]?.label ?? '',
+          }
+        })]
         hits.value = found
       }
       if (found.length) {

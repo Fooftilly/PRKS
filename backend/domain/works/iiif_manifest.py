@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Optional, cast
 
 from backend.domain.works import lookup
@@ -50,6 +50,8 @@ class Page:
     #: What a place on the canvas is counted in.
     canvas_width: int = 0
     canvas_height: int = 0
+    #: What the page or its picture says of its own terms: of several statements one that is not :func:`free`; or "".
+    rights: str = ""
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,8 @@ class Source:
     search: str
     search_version: int
     pages: tuple[Page, ...] = field(default=())
+    #: Places of the list without a picture that PRKS can show. The other pages keep their names and numbers.
+    left_out: int = 0
 
 
 # -- reading JSON of either version -----------------------------------------------------
@@ -236,16 +240,17 @@ def _picture(value: object) -> dict[str, Any]:
     return body
 
 
-def _bodies(canvas: dict[str, Any]) -> Iterator[dict[str, Any]]:
+def _bodies(canvas: dict[str, Any]) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
+    """The pictures of the page, each with the annotation that puts it there."""
     for image in map(_dict, _list(canvas.get("images"))):
-        yield _picture(image.get("resource"))
+        yield _picture(image.get("resource")), image
     for page in map(_dict, _list(canvas.get("items"))):
         for annotation in map(_dict, _list(page.get("items"))):
-            yield _picture(annotation.get("body"))
+            yield _picture(annotation.get("body")), annotation
 
 
 def _page(canvas: dict[str, Any], number: int) -> Optional[Page]:
-    for body in _bodies(canvas):
+    for body, annotation in _bodies(canvas):
         kind = str(body.get("type") or body.get("@type") or "Image")
         if not kind.endswith("Image"):
             continue
@@ -258,17 +263,20 @@ def _page(canvas: dict[str, Any], number: int) -> Optional[Page]:
                         width=_whole(body.get("width")) or _whole(canvas.get("width")),
                         height=_whole(body.get("height")) or _whole(canvas.get("height")),
                         small=_address(next(iter(_list(canvas.get("thumbnail"))), None)), canvas=canvas_id if outbound.url_fits(canvas_id) else "",
-                        canvas_width=_whole(canvas.get("width")), canvas_height=_whole(canvas.get("height")))
+                        canvas_width=_whole(canvas.get("width")), canvas_height=_whole(canvas.get("height")),
+                        rights=_strictest([*_statements(canvas), *_statements(annotation), *_statements(body)]))
     return None
 
 
-def _pages(manifest: dict[str, Any]) -> tuple[Page, ...]:
+def _pages(manifest: dict[str, Any]) -> tuple[tuple[Page, ...], int]:
+    """The pages, and how many places of the list have none."""
     first = _dict(next(iter(_list(manifest.get("sequences"))), None))
     canvases = _list(first.get("canvases")) or _list(manifest.get("items"))
     if len(canvases) > PAGES_MAX:
         raise NotAManifest("IIIF_TOO_MANY_PAGES")
     found = [_page(_dict(canvas), number) for number, canvas in enumerate(canvases, 1)]
-    return tuple(page for page in found if page is not None and (page.version or (page.width and page.height)))
+    pages = tuple(page for page in found if page is not None and (page.version or (page.width and page.height)))
+    return pages, len(canvases) - len(pages)
 
 
 def read(raw: object) -> Source:
@@ -279,7 +287,11 @@ def read(raw: object) -> Source:
         raise NotAManifest("IIIF_COLLECTION")
     if kind != "Manifest":
         raise NotAManifest("IIIF_NOT_A_MANIFEST")
-    pages = _pages(manifest)
+    pages, left_out = _pages(manifest)
+    rights_url = _rights_address(manifest)
+    if not rights_url and (unread := _strictest(_statements(manifest))):
+        # Terms without an address that PRKS can show still hold for each page.
+        pages = tuple(replace(page, rights=_strictest([unread, page.rights])) for page in pages)
     if not pages:
         raise NotAManifest("IIIF_NO_PAGES")
     said = _said(manifest)
@@ -289,14 +301,23 @@ def read(raw: object) -> Source:
             "title": said.get("title") or _text(manifest.get("label")), "author_text": _authors(said.get("author", "")),
             "year": _year(said.get("date", "")), "location": said.get("place", ""), "doc_type": "archival"}),
         holder=_holder(manifest, said)[:NAME_MAX], shelfmark=said.get("shelfmark", "")[:NAME_MAX],
-        rights_url=_rights_address(manifest), rights_note=_rights_note(manifest), homepage=_homepage(manifest),
-        search=search, search_version=search_version, pages=pages)
+        rights_url=rights_url, rights_note=_rights_note(manifest), homepage=_homepage(manifest),
+        search=search, search_version=search_version, pages=pages, left_out=left_out)
 
 
 def _rights_address(manifest: dict[str, Any]) -> str:
     """The address as the library writes it: the ones of Creative Commons and RightsStatements.org begin with ``http:``."""
-    found = next((_id(one).strip() for name in ("rights", "license") for one in _list(manifest.get(name))), "")
+    found = _strictest(_statements(manifest))
     return found if re.fullmatch(r"https?://[^\s\"'<>]{1,500}", found) else ""
+
+
+def _statements(of: dict[str, Any]) -> list[str]:
+    """What a manifest, a page or a picture names as its terms. One without an address is a statement too."""
+    return [re.sub(r"[^!-~]", "?", _id(one).strip())[:500] or "?" for name in ("rights", "license") for one in _list(of.get(name))]
+
+
+def _strictest(statements: list[str]) -> str:
+    return next((one for one in statements if not free(one)), statements[0] if statements else "")
 
 
 _FREE = re.compile(
@@ -310,6 +331,12 @@ _FREE = re.compile(
 def free(rights_url: str) -> bool:
     """Whether the terms let anyone keep a copy: Creative Commons, the public domain, or no known copyright."""
     return _FREE.fullmatch(rights_url) is not None
+
+
+def may_keep(source: str, page: str) -> bool:
+    """Whether anyone may keep a copy of a page, by the terms of its source and its own; each can be empty, not both."""
+    said = [one for one in (source, page) if one]
+    return bool(said) and all(map(free, said))
 
 
 # -- a search in the text ---------------------------------------------------------------

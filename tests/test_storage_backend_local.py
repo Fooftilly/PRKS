@@ -9,6 +9,7 @@ import tempfile
 import time
 import tracemalloc
 import unittest
+import zlib
 from unittest.mock import patch
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -148,11 +149,22 @@ class TestLocalSpecifics(LocalStorageTestCase):
         self.assertIn("storage_dir_sync_failed op=put_new", "\n".join(logs.output))
         self.assertNotIn(self.key.name, "\n".join(logs.output))
 
+    def test_a_full_disk_is_told_at_each_step_of_a_new_object(self):
+        full = OSError(errno.ENOSPC, "full")
+        with patch("backend.storage.objects.os.mkdir", side_effect=full), self.assertRaises(StorageFull):
+            self.make_backend().put_new(self.key, _writer(b"x"))
+        backend = self.make_backend()
+        backend.put_new(StorageKey(NAMESPACE_ASSET_OBJECTS, "other.pdf"), _writer(b"x"))
+        with patch("backend.storage.objects.os.link", side_effect=full), self.assertRaises(StorageFull):
+            backend.put_new(self.key, _writer(b"x"))
+        self.assertIsNone(backend.stat(self.key))
+
     def test_a_partial_write_goes_on_after_its_durable_bytes_and_becomes_an_object(self):
         backend, part = self.make_backend(), "a" * 64
         key = StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
         self.assertEqual((backend.partial_size(part), backend.append_partial(part, 0, b"one ")), (0, 4))
         self.assertEqual(backend.append_partial(part, 4, b"two "), 8)
+        self.assertEqual((backend.partial_sum(part), backend.partial_sum("d" * 64)), ((8, zlib.crc32(b"one two ")), (0, 0)))
         for wrong in (4, 9):
             with self.assertRaises(PartialGone):
                 backend.append_partial(part, wrong, b"x")

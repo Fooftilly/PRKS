@@ -204,11 +204,14 @@ def find_places(req: Request) -> Response:
     from backend.domain.works import map_places
 
     kind, target_id = req.query_value("kind"), req.query_value("id")
+    most = _number(req.query_value("limit") or str(map_places.LISTED_MAX))
+    if not 0 < most <= map_places.LISTED_MAX:
+        return json_response(req, 400, {"error": f"limit must be a number from 1 to {map_places.LISTED_MAX}."})
     if not kind:
-        return json_response(req, 200, {"places": map_places.every(*req.actor)})
+        return json_response(req, 200, map_places.listed(*req.actor, None, most))
     if kind not in map_places.KINDS or not target_id:
         return json_response(req, 400, {"error": "kind must be work, person, concept or project, with the id of one."})
-    return json_response(req, 200, {"places": map_places.of_record(*req.actor, kind, target_id)})
+    return json_response(req, 200, map_places.listed(*req.actor, (kind, target_id), most))
 
 
 _PICTURE = "/api/assets/{asset_id}/picture"
@@ -263,9 +266,10 @@ ROUTES = (
         request=body(SamePlace), description="Places that are the same have the links of all of them.")),
     route("GET", "/api/map-places", find_places, contract=Operation(
         "listMapPlaces", "The places on maps, or those that lead to one record", "works",
-        {200: ok(MapPlaces, "The places."), 400: error("An unknown kind, or no id.")},
-        params=(Param("kind", description="``work``, ``person``, ``concept`` or ``project``. Without it: every place by name, at most 2000."),
-                Param("id", description="The record, with ``kind``.")))),
+        {200: ok(MapPlaces, "The places."), 400: error("An unknown kind, no id, or a limit that is not possible.")},
+        params=(Param("kind", description="``work``, ``person``, ``concept`` or ``project``. Without it: every place by name."),
+                Param("id", description="The record, with ``kind``."),
+                Param("limit", description="The most places to answer; 2000 without it, and never more.")))),
     route("PUT", "/api/assets/{asset_id}/transcription", write_transcription, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "putPictureTranscription", "Keep the text that a user typed from a picture", "works",
         {200: ok(PageAnswer, "The pages as they are now."), 400: error("The text or the revision is not valid."), 404: _NOT_FOUND,

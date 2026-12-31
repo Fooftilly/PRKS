@@ -98,11 +98,10 @@ describe('covers on cards', () => {
     expect(card({ id: 'W-4', title: 'Debate', source_kind: 'video' }).find('.drawn-cover circle').exists()).toBe(true)
   })
 
-  it('names the author without a label, or the credit that the page gives the card', () => {
+  it('names the author without a label, also where the card leaves the name out', () => {
     const card = (options: object) => mount(PrksWorkCard, { props: { work: { id: 'W-1', title: 'One', author_text: 'Nagel', year: '1974' }, options } }).get('.drawn-cover__text').text()
     expect(card({})).toContain('Nagel · 1974')
-    expect(card({ credit: 'Hume' })).toContain('Hume · 1974')
-    expect(card({ credit: '' })).not.toContain('Nagel')
+    for (const credit of ['', 'Hume']) expect(card({ credit })).toBe(card({}))
   })
 
   it('comes in once when the list opens, and never with reduced animations', async () => {

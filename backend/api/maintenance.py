@@ -43,7 +43,7 @@ import os
 import re
 import time
 import uuid
-from typing import TYPE_CHECKING, Any, Callable, Optional, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Final, Optional, TypeVar
 
 from backend.api.common import typed_body
 from backend.api_contract.maintenance import (
@@ -105,6 +105,9 @@ def _lookup_reason(exc: BaseException) -> str:
 # -- backup -----------------------------------------------------------------------------
 
 
+INCOMPLETE_BACKUP: Final = "This backup is not complete: the server does not have the files of some recordings."
+
+
 def stream_backup(library: Any, ctx: Any, write_line: Callable[[dict[str, Any]], None], *,
                   poll: float = POLL_SECONDS, without_recordings: bool = False) -> None:
     """Queue (or follow) the Library's backup job and write its progress until it ends.
@@ -141,7 +144,9 @@ def stream_backup(library: Any, ctx: Any, write_line: Callable[[dict[str, Any]],
             if not run:
                 break
             token = uuid.UUID(run).hex
-            write_line({"phase": "ready", "percent": 100, "token": token, "warnings": []})
+            absent = 0 if without_recordings else int(progress.get("left_out_files") or 0)
+            write_line({"phase": "ready", "percent": 100, "token": token,
+                        "warnings": [f"{INCOMPLETE_BACKUP} Files: {absent}."] if absent else []})
             return
         if state not in ("queued", "running"):
             break
