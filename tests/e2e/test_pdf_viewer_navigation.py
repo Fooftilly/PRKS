@@ -748,6 +748,22 @@ class PdfViewerNavigationTests(unittest.TestCase):
         page.keyboard.press("Alt+ArrowLeft")
         self._wait_page(viewer, 1)
 
+    def test_a_text_selection_that_ends_on_the_map_stays_a_selection(self):
+        server, page = self._start(seed_fn=seed_mapped_book_library)
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        viewer.locator(".prks-pdf-map__mark").nth(1).wait_for()
+        viewer.locator('.prks-pdf-toolbar [aria-label="Pointer"]').click()
+        sheet = viewer.locator(".prks-pdf-page").first.bounding_box()
+        strip = viewer.locator(".prks-pdf-map__strip").bounding_box()
+        y = sheet["y"] + sheet["height"] * (392 / 842)
+        page.mouse.move(sheet["x"] + sheet["width"] * (74 / 595), y)
+        page.mouse.down()
+        page.mouse.move(strip["x"] + strip["width"] / 2, y, steps=12)
+        page.mouse.up()
+        viewer.locator(".prks-pdf-selection-popup").wait_for()
+        self.assertEqual(self._current_page(viewer), 1)
+
     def test_a_mark_of_the_map_shows_its_text_on_an_enlarged_page(self):
         server, page = self._start(seed_fn=seed_mapped_book_library)
         self._open_work(page, server.ids["work_b"], WORK_B_TITLE)

@@ -14,7 +14,7 @@ export type Chapter = { title: string; from: number; to: number };
 export type Joined<Item> = { at: number; items: readonly Item[] };
 
 /**
- * The blocks of the first outline level, by the place in the file and not by
+ * The blocks of one outline level, by the place in the file and not by
  * their order in the outline. `placeOf` gives a place from 0 to 1.
  */
 export function chaptersOf(nodes: readonly OutlineNode[], placeOf: (pageIndex: number, top: number) => number | null): Chapter[] {

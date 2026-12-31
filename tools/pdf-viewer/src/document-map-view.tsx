@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useCapability, useDocuments, type PageRef } from '@embedpdf/react/runtime';
 import { useAnnotation, useAnnotationState } from '@embedpdf/react/annotation';
 import { useSearch, useSearchState } from '@embedpdf/react/search';
@@ -6,6 +6,7 @@ import { useStage, useStageState } from '@embedpdf/react/stage';
 import { subtypeCode, type EngineRecord } from './annotation-model';
 import { firstLine, takesComment } from './comment-places';
 import { chapterAt, chaptersOf, joinMarks, MAP_MIN_PAGES, MARK_PX, markAt, markColors, pageAt, RESULT_PX, VIEW_PX, type Joined } from './document-map';
+import { chapterLevel } from './outline';
 import { pageText } from './page-labels';
 import { usePageLabels } from './page-labels-context';
 import { useReadingPlaces } from './reading-places';
@@ -155,7 +156,7 @@ export function DocumentMap({ labels }: { labels: ToolbarLabels['map'] }) {
     const { results, active } = useResults(places);
 
     const chapters = useMemo(
-        () => (outline.status === 'ready' && places.ready ? chaptersOf(outline.nodes, (page, top) => places.of(page, 0, top)) : []),
+        () => (outline.status === 'ready' && places.ready ? chaptersOf(chapterLevel(outline.nodes), (page, top) => places.of(page, 0, top)) : []),
         [outline, places],
     );
     const shownMarks = useMemo(() => joinMarks(marks, height, MARK_PX), [marks, height]);
@@ -182,7 +183,7 @@ export function DocumentMap({ labels }: { labels: ToolbarLabels['map'] }) {
         return () => stops.forEach((stop) => stop());
     }, [stage, places, height]);
 
-    const aimAt = (event: ReactPointerEvent): Aim | null => {
+    const aimAt = (event: ReactMouseEvent): Aim | null => {
         if (!strip.current || !height || !places.ready) return null;
         const y = Math.min(height, Math.max(0, event.clientY - strip.current.getBoundingClientRect().top));
         const result = markAt(shownResults, y, RESULT_PX);
@@ -211,8 +212,7 @@ export function DocumentMap({ labels }: { labels: ToolbarLabels['map'] }) {
         );
     };
 
-    const go = (event: ReactPointerEvent) => {
-        if (event.button !== 0) return;
+    const go = (event: ReactMouseEvent) => {
         const to = aimAt(event);
         if (!to) return;
         setAim(null);
@@ -250,7 +250,8 @@ export function DocumentMap({ labels }: { labels: ToolbarLabels['map'] }) {
                 onPointerLeave={() => setAim(null)}
                 // The pages have the focus after a click, and with it their keys.
                 onMouseDown={(event) => event.preventDefault()}
-                onPointerUp={go}
+                // Not on pointerup: a text selection can end over the strip.
+                onClick={go}
             >
                 {chapters.map(({ from, to }, index) => (
                     <div key={index} className="prks-pdf-map__chapter" style={{ top: `${from * 100}%`, height: `${(to - from) * 100}%` }} />
