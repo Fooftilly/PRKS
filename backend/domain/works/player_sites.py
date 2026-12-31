@@ -268,15 +268,24 @@ def learn(url: str, *, own_network: bool, origin: str) -> Learned:
     names = _names(page.body.decode("utf-8", errors="replace"))
     player = _player_address(page, names, _oembed(page, names, private))
     ours = urlsplit(origin).hostname
-    if ours in (host, urlsplit(player).hostname):
-        raise SiteRefused("PLAYER_SITE_ADDRESS")
-    forms = learn_forms(address, player)
-    if forms is None and outbound.site_host(page.url) == host:
-        forms = learn_forms(page.url, player)
-    if forms is None:
-        raise SiteRefused("PLAYER_SITE_NO_PLAYER")
+    pages = [address, page.url] if outbound.site_host(page.url) == host else [address]
+
+    def forms_of(player: str) -> tuple[str, str]:
+        if ours in (host, urlsplit(player).hostname):
+            raise SiteRefused("PLAYER_SITE_ADDRESS")
+        forms = next(filter(None, (learn_forms(one, player) for one in pages)), None)
+        if forms is None:
+            raise SiteRefused("PLAYER_SITE_NO_PLAYER")
+        return forms
+
+    forms = forms_of(player)
     try:
-        if not frame_allowed(_visit(player, private, ()), origin):
+        shown = _visit(player, private, ())
+        # The frame may load one host, so a player that moves to another one is learned there.
+        if outbound.site_host(shown.url) != outbound.site_host(player):
+            player = shown.url
+            forms = forms_of(player)
+        if not frame_allowed(shown, origin):
             raise SiteRefused("PLAYER_SITE_FORBIDS")
     except SiteRefused as refused:
         # A player that does not answer PRKS can still answer a browser: the test shows it.

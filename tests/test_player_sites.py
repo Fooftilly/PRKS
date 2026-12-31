@@ -110,6 +110,22 @@ class LearnTests(unittest.TestCase):
         self.refused(nothing, "https://media.example.org/v/1", "PLAYER_SITE_UNREACHABLE")
         self.assertEqual([url for url, _own in nothing.asked], ["https://media.example.org/v/1"])
 
+    def test_a_player_that_moves_to_another_host_is_learned_there(self) -> None:
+        page, named = "https://media.example.org/v/clock", "https://media.example.org/embed/clock"
+
+        def moved(to: str) -> Web:
+            web = Web(answer(page, f'<meta name="twitter:player" content="{named}">'))
+            web.answers[named] = answer(to)
+            return web
+
+        site = self.ask(moved("https://play.example.net/e/clock"), page)
+        self.assertEqual((site.player, site.player_form, site.player_host),
+                         ("https://play.example.net/e/clock", "https://play.example.net/e/{id}", "play.example.net"))
+        self.assertIn("frame-src https://play.example.net;", frame_page(site.player).policy)
+        self.assertEqual(self.ask(moved("https://media.example.org/embed/clock/"), page).player, named)
+        self.refused(moved("https://play.example.net/start"), page, "PLAYER_SITE_NO_PLAYER")
+        self.refused(moved(PRKS + "/e/clock"), page, "PLAYER_SITE_ADDRESS")
+
     def test_prks_itself_is_never_a_player(self) -> None:
         page = "https://media.example.org/v/clock"
         web = Web(answer(page, f'<meta name="twitter:player" content="{PRKS}/api/works/clock">'))
