@@ -628,8 +628,8 @@ function initPrksFolderShelfRefresh() {
         const sent = (event && event.relayed) || event;
         const taken = !!sent && !!sent.acknowledged && !!sent.op && prksUnsentStatusChanges([{ ...sent.op, status: 'pending' }]).length > 0;
         const ops = await prksReadDurableOperations();
-        if (!ops) return;
-        const unsent = prksUnsentStatusChanges(ops).map(op => op.op_id).sort().join();
+        // A page painted while the queue cannot be read has no shelves: the next read paints them.
+        const unsent = ops ? prksUnsentStatusChanges(ops).map(op => op.op_id).sort().join() : 'unread';
         const before = known;
         known = unsent;
         if ((!taken && (before === null || before === unsent)) || typeof prksForEachLiveTabContext !== 'function') return;
@@ -1642,11 +1642,11 @@ function prksApplyReadWorkOperations(ops) {
     return true;
 }
 
-/** The Folder hierarchy this device holds, with pending intent applied. */
+/** The Folder hierarchy this device holds, with pending intent applied. `ops` is null when the queue could not be read. */
 async function prksEffectiveFolderRows(rows, ops) {
     if (!Array.isArray(rows) || typeof prksEffectiveFolders !== 'function') return rows;
-    const pending = ops || await prksDurableOperationsOrNone();
-    return prksWithoutChangedStatusCounts(prksEffectiveFolders(rows, pending), pending);
+    const pending = ops === undefined ? await prksReadDurableOperations() : ops;
+    return prksWithoutChangedStatusCounts(prksEffectiveFolders(rows, pending || []), pending);
 }
 
 function prksUnsentStatusChanges(ops) {
@@ -1654,8 +1654,9 @@ function prksUnsentStatusChanges(ops) {
         op.payload.field === 'status' && op.status !== 'acknowledged' && op.status !== 'discarded');
 }
 
-/** The status counts are the server's: a Folder whose Work has an unsent status has none. */
+/** The status counts are the server's: a Folder whose Work has an unsent status has none, and no Folder has them while the queue cannot tell. */
 async function prksWithoutChangedStatusCounts(rows, ops) {
+    if (!ops) return rows.map(row => row && row.status_counts !== undefined ? { ...row, status_counts: undefined } : row);
     const works = new Set(prksUnsentStatusChanges(ops).map(op => op.entity_id));
     if (!works.size || !rows.some(row => row && row.status_counts !== undefined)) return rows;
     const held = await Promise.all([...works].map(id => prksOfflinePeekEntity('work', id).catch(() => null)));
@@ -3789,12 +3790,12 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 );
                 if (stale()) return;
                 const cachedFolders = prksResolveOfflineFoldersIndex(offlineFolders);
-                const folderOps = await prksDurableOperationsOrNone();
+                const folderOps = await prksReadDurableOperations();
                 if (stale()) return;
                 /* A device that created a folder here and holds no hierarchy at
                  * all still has folders: its own. */
                 const effective = cachedFolders === null &&
-                    prksPendingFolderCreates(folderOps).length
+                    prksPendingFolderCreates(folderOps || []).length
                     ? await prksEffectiveFolderRows([], folderOps)
                     : await prksEffectiveFolderRows(cachedFolders, folderOps);
                 if (stale()) return;

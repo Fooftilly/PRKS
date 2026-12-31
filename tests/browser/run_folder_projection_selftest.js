@@ -170,6 +170,13 @@ const move = status => ({
         assert.deepEqual(await shown(change(WORK_B, "status", "pending")), { [FOLDER]: undefined, [DESTINATION]: undefined });
         assert.deepEqual(await shown(change(WORK_A, "title", "pending"), change(WORK_A, "status", "acknowledged")), all);
         assert.deepEqual(counted[0].status_counts, { Planned: 1 }, "the held rows stay");
+
+        // A queue that cannot be read is not an empty one: the hierarchy stays, without counts.
+        globalThis.prksSync = { store: { listOperations: async () => { throw new Error("closed"); } } };
+        for (const unread of [null, undefined]) {
+            const rows = await prksEffectiveFolderRows(counted, unread);
+            assert.deepEqual(rows.map(row => [row.title, row.status_counts]), [["Destination", undefined], ["Source", undefined]]);
+        }
     }
     {
         // An open Folder Library follows a status change of another pane, and its end.
@@ -196,6 +203,18 @@ const move = status => ({
         changed({ acknowledged: {}, op: change("status", "acknowledged") });
         await new Promise(resolve => setTimeout(resolve));
         assert.deepEqual(painted, ["#/folders"], "a change that PRKS took before the queue was read");
+
+        // The page painted without a queue has no shelves until the queue is read again.
+        const listed = globalThis.prksSync.store.listOperations;
+        painted.length = 0;
+        globalThis.prksSync.store.listOperations = async () => { throw new Error("closed"); };
+        assert.deepEqual(await event(), ["#/folders"]);
+        assert.deepEqual(await event(), []);
+        changed({ acknowledged: {}, op: change("status", "acknowledged") });
+        await new Promise(resolve => setTimeout(resolve));
+        assert.deepEqual(painted.splice(0), ["#/folders"], "a change that PRKS took while the queue cannot be read");
+        globalThis.prksSync.store.listOperations = listed;
+        assert.deepEqual(await event(), ["#/folders"]);
 
         // A Folder Library that still reads its folders repaints after it has painted, and only then.
         painted.length = 0;
