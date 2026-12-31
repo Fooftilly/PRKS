@@ -700,11 +700,16 @@
         return el;
     }
 
+    /* A new reading of the list draws the rows again, also while a text is being copied. */
+    const copiedOperations = new Set();
+    const copyButtons = new Map();
+
     function copyButton(op, row) {
         const copy = document.createElement('button');
         copy.type = 'button';
         copy.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-        copy.textContent = root.prksI18n.t('sync.copyText');
+        copy.textContent = root.prksI18n.t(copiedOperations.has(op.op_id) ? 'common.status.copied' : 'sync.copyText');
+        copyButtons.set(op.op_id, copy);
         copy.onclick = async () => {
             if (scopeRetired()) {
                 row.remove();
@@ -712,9 +717,10 @@
             }
             try {
                 await root.prksCopyTextToClipboard(copyableText(op));
-                copy.textContent = root.prksI18n.t('common.status.copied');
+                copiedOperations.add(op.op_id);
+                copyButtons.get(op.op_id).textContent = root.prksI18n.t('common.status.copied');
             } catch (_) {
-                copy.textContent = root.prksI18n.t('sync.copyRetry');
+                copyButtons.get(op.op_id).textContent = root.prksI18n.t('sync.copyRetry');
             }
         };
         return copy;
