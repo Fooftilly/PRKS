@@ -544,7 +544,7 @@ async function onSave(): Promise<void> {
       },
     })
   } finally {
-    creatingFrom.value = ''
+    if (creatingFrom.value === opening) creatingFrom.value = ''
     details.release()
   }
 }
