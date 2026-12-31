@@ -3,7 +3,7 @@ import { requestFailureText } from '../../api/failure-text'
 import { PrksApiError } from '../../api/http'
 import {
   addPlaceLink, deleteRegion, newRegionId, PagesChanged, putSamePlace, removePlaceLink, saveRegion,
-  type PicturePage, type PictureRegion, type PlaceLink, type RegionDraft,
+  type AnsweredPage, type PicturePage, type PictureRegion, type PlaceLink, type RegionDraft,
 } from '../../api/pictures'
 import { t, type LiveText } from '../../i18n'
 import { useDetailEditLeave } from '../detail-edit-leave'
@@ -55,16 +55,16 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   const pageOf = (id: string) => pages.find(({ regions }) => regions.some((one) => one.id === id))
   /** The other maps that show the same place, and so what is said of it here. */
   const onOtherMaps = (id: string) =>
-    (pageOf(id)?.regions.find((one) => one.id === id)?.same ?? []).map((one) => one.work_id).filter((other) => other !== workId)
+    (pageOf(id)?.regions.find((one) => one.id === id)?.same ?? []).map((one) => one.work_id)
 
   /** The server answered the last change with another state. */
   let refused = false
   /** The server answered that it did not keep the last change. */
   let declined = false
   /** What the server answered the last change that it kept. The shared pages can be newer already. */
-  let answered: PicturePage[] = []
+  let answered: AnsweredPage[] = []
   /** One change at a time. False when it was not kept, and `problem` tells why. */
-  async function write(assetId: string, id: string, run: () => Promise<PicturePage[]>, failed: LiveText): Promise<boolean> {
+  async function write(assetId: string, id: string, run: () => Promise<AnsweredPage[]>, failed: LiveText): Promise<boolean> {
     if (busy.value) return false
     busy.value = true
     problem.value = null
@@ -160,8 +160,13 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
   }
 
   async function change(region: PictureRegion): Promise<boolean> {
-    if (!(await keepForm())) return false
     const { asset_id: assetId } = page.value
+    if (!(await keepForm())) return false
+    if (page.value.asset_id !== assetId) {
+      // The user went to another page during the save.
+      edit.id = ''
+      return false
+    }
     problem.value = null
     selected.value = region.id
     openForm(assetId, find(assetId, region.id) ?? region)
@@ -204,7 +209,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     const now = find(one.assetId, one.id)
     if (kept) {
       // The form is of the same region, and only its shape is new. A revision of another pane would hide that pane's comment.
-      const mine = answered.find((page) => page.asset_id === one.assetId)?.regions.find(({ id }) => id === one.id)
+      const mine = answered.find((page) => page.asset_id === one.assetId)?.regions?.find(({ id }) => id === one.id)
       if (mine && edit.id === one.id && edit.revision === one.revision) edit.revision = mine.revision
     } else if (!refused) return false
     else if (now && !(now.shape === one.shape && now.points.join() === one.points.join())) {
@@ -235,7 +240,7 @@ export function useRegions(workId: string, pages: readonly PicturePage[], page: 
     return gone
   }
 
-  function changePlace({ id }: PictureRegion, run: (assetId: string, id: string) => Promise<PicturePage[]>): Promise<boolean> {
+  function changePlace({ id }: PictureRegion, run: (assetId: string, id: string) => Promise<AnsweredPage[]>): Promise<boolean> {
     // The pane can show another page since the user began to choose.
     const { asset_id: assetId } = pageOf(id) ?? page.value
     return write(assetId, id, () => run(assetId, id), () => t('pictures.place.notLinked'))
