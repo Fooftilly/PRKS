@@ -132,6 +132,12 @@ class LookUpTests(DictionaryTestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.words(text), words)
 
+    def test_a_form_of_the_verb_finds_the_verb_although_the_noun_lists_it(self) -> None:
+        self.serve("en", [*ENGLISH, form_of("causes", "cause", "verb")])
+        library.removed(self.db, self.ctx, "en")
+        self.install("en")
+        self.assertEqual(self.words("causes"), [("cause", "noun"), ("cause", "verb")])
+
     def test_the_word_as_it_is_written_comes_first(self) -> None:
         self.assertEqual(self.words("kuća")[0], ("kuća", "noun"))
         self.assertEqual(self.words("kuca")[0], ("kuca", "noun"))
