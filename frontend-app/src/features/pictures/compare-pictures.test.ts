@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import type { PicturePage } from '../../api/pictures'
 import { inPicture, type Matrix, type Point } from './region-shape'
 import type { PictureViewEvents } from './viewer'
+import { openPlaces } from '../places/open'
 import { picturesOfWork, putPages } from './pages'
 import ComparePictures from './ComparePictures.vue'
 import WorkPicturesPane from './WorkPicturesPane.vue'
@@ -221,6 +222,23 @@ describe('the choice of the other picture', () => {
     await flushPromises()
     return pane
   }
+
+  it('puts the page of the comparison into the notes, not the page under it', async () => {
+    const pane = await menu(['P', 'Q', 'R'])
+    await vi.waitFor(() => { expect(pane.find('[data-compare]').exists()).toBe(true) })
+    const root = document.createElement('div')
+    root.getClientRects = () => [{}] as unknown as DOMRectList
+    pane.element.before(root)
+    root.append(pane.element)
+    vi.stubGlobal('prksForEachLiveTabContext', (run: (owner: unknown) => void) => { run({ root, tabId: 't', getEntity: () => ({ id: 'W-PQR' }), getResource: () => null }) })
+    const pageNow = () => openPlaces('t').map(({ place }) => place)
+    expect(pageNow()).toEqual([{ kind: 'page', page: 1 }])
+    await press(pane, '[data-compare-side="0"] [data-compare-next]')
+    await press(pane, '[data-compare-side="0"] [data-compare-next]')
+    expect(pageNow()).toEqual([{ kind: 'page', page: 3 }])
+    await press(pane, '[data-compare-end]')
+    expect(pageNow()).toEqual([{ kind: 'page', page: 1 }])
+  })
 
   it('takes the next page when there is no other file, and gives the page back at the end', async () => {
     const pane = await menu(['P', 'Q'])
