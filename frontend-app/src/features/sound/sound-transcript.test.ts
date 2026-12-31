@@ -267,6 +267,19 @@ describe('the transcript of a recording', () => {
     delete window.prksConfirmUnsavedRouteLeave
   })
 
+  it('takes another file after one that the device could not read', async () => {
+    const page = await show()
+    const picker = page.get('input[type="file"]').element
+    const broken = new File([], 'gone.srt')
+    broken.arrayBuffer = () => Promise.reject(new DOMException('gone', 'NotReadableError'))
+    Object.defineProperty(picker, 'files', { configurable: true, value: [broken] })
+    picker.dispatchEvent(new Event('change'))
+    await flushPromises()
+    expect(page.get('[role="alert"]').text()).toContain('could not be opened')
+    await pick(page, 'new.srt', '00:00:01,000 --> 00:00:02,000\nNew')
+    expect(texts(page)).toEqual(['New'])
+  })
+
   it('says that it could not be opened, and tries again', async () => {
     refuse = () => { throw new TypeError('Failed to fetch') }
     const page = await show()

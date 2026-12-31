@@ -211,12 +211,12 @@ async function picked(): Promise<void> {
   problem.value = null
   opening.value = file
   picker.value!.value = ''
-  const added = await readTranscriptFile(file)
+  const added = await readTranscriptFile(file).catch(() => null)
   // The pane was closed, and the user agreed to lose the file.
   if (opening.value !== file) return
   opening.value = null
-  if (typeof added === 'string') {
-    problem.value = PROBLEMS[added]
+  if (!added || typeof added === 'string') {
+    problem.value = added ? PROBLEMS[added] : () => t('sound.transcript.notRead')
     return
   }
   deleted.value = null
