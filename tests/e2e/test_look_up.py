@@ -86,6 +86,9 @@ class LookUpTests(unittest.TestCase):
         self.assertEqual(card.get_by_text("Of a harbour.").count(), 0)
         card.get_by_text("To give shelter to.").click(click_count=3)
         self.assertEqual(page.evaluate("getSelection().toString().trim()"), "To give shelter to.")
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.server.origin)
+        page.keyboard.press("ControlOrMeta+c")
+        self.assertEqual(page.evaluate("navigator.clipboard.readText()").strip(), "To give shelter to.")
         card.get_by_role("button", name="1 more entry").click()
         card.get_by_text("Of a harbour.").wait_for()
 

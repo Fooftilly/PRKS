@@ -28,7 +28,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Callable, Optional
 
-from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context, remaining
+from backend.runtime.socket_deadline import SILENCE_SECONDS, SocketDeadlineWatchdog, client_tls_context, remaining
 
 #: The longest URL PRKS sends, in UTF-8 bytes. Common servers and proxies
 #: accept a request line of 8 KiB; this stays well under it.
@@ -215,7 +215,7 @@ def _open_socket(address: tuple[str, int], deadline: float) -> socket.socket:
             error = failed
             continue
         try:
-            sock.settimeout(left)
+            sock.settimeout(min(left, SILENCE_SECONDS))
             sock.connect(sockaddr)
             return sock
         except OSError as failed:
@@ -325,7 +325,8 @@ def opened(service: Service, url: str) -> Iterator[Optional[Answer]]:
     when no slot frees in time, and ``OSError`` for anything else (no
     connection, a redirect or another status, another content type than
     ``service.accept``, a broken, late or too large answer). Name lookup,
-    every connection attempt and the reading share the one deadline. HTTPS
+    every connection attempt and the reading share the one deadline, and each
+    wait for the other side ends after ``SILENCE_SECONDS``. HTTPS
     only; an ``HTTPS_PROXY`` from the environment is used as a
     tunnel, and TLS still checks the service's host name.
     """

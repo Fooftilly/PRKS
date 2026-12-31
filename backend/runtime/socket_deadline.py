@@ -25,6 +25,10 @@ def client_tls_context(cafile: str | None = None) -> ssl.SSLContext:
     return context
 
 
+#: The longest wait for the other side, also when the deadline is far away.
+SILENCE_SECONDS = 30
+
+
 def certificate_refused(exc: BaseException) -> bool:
     """Whether ``exc`` is a peer certificate that failed verification, also inside a urllib error."""
     return isinstance(exc, ssl.SSLCertVerificationError) or isinstance(
@@ -96,6 +100,8 @@ class SocketDeadlineWatchdog:
     def start_tls(self, context: ssl.SSLContext, sock: socket.socket, server_hostname: str) -> ssl.SSLSocket:
         """``sock`` in TLS, the handshake inside the deadline; raises ``TimeoutError`` past it.
 
+        Each later read waits at most :data:`SILENCE_SECONDS`.
+
         Wrapping detaches ``sock``, so the watchdog must watch the TLS socket
         before the handshake starts.
         """
@@ -111,7 +117,7 @@ class SocketDeadlineWatchdog:
             interrupt_socket(wrapped)
             raise TimeoutError("deadline passed before the TLS handshake")
         try:
-            wrapped.settimeout(left)
+            wrapped.settimeout(min(left, SILENCE_SECONDS))
             wrapped.do_handshake()
         except BaseException:
             close_socket(wrapped)

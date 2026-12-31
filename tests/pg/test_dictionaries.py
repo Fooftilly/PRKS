@@ -136,7 +136,16 @@ class LookUpTests(DictionaryTestCase):
         self.serve("en", [*ENGLISH, form_of("causes", "cause", "verb")])
         library.removed(self.db, self.ctx, "en")
         self.install("en")
-        self.assertEqual(self.words("causes"), [("cause", "noun"), ("cause", "verb")])
+        self.assertEqual(self.words("causes"), [("cause", "verb"), ("cause", "noun")])
+
+    def test_a_form_finds_its_word_only_as_the_same_part_of_speech(self) -> None:
+        self.serve("en", [
+            entry("go", "noun", "A board game."), entry("go", "verb", "To move."), form_of("went", "go", "verb"),
+            entry("fast", "adj", "Quick."), form_of("fasts", "fast", "noun")])
+        library.removed(self.db, self.ctx, "en")
+        self.install("en")
+        self.assertEqual(self.words("went"), [("go", "verb")])
+        self.assertEqual(self.words("fasts"), [("fast", "adjective")])
 
     def test_the_word_as_it_is_written_comes_first(self) -> None:
         self.assertEqual(self.words("kuća")[0], ("kuća", "noun"))

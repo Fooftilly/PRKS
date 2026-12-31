@@ -21,7 +21,7 @@ from unittest import mock
 
 from backend.domain.works import video_details
 from backend.media import person_image
-from backend.runtime import outbound
+from backend.runtime import outbound, socket_deadline
 
 PROVIDER = "provider.example"
 _ROOT = Path(__file__).resolve().parents[1]
@@ -212,6 +212,24 @@ class FetchTests(unittest.TestCase):
         with _reaching(server), self.assertRaises(OSError):
             outbound.fetch(_service(timeout_seconds=0.5), "https://provider.example/slow")
         self.assertLess(time.monotonic() - started, 2)
+
+    def test_an_answer_that_goes_silent_ends_long_before_the_deadline(self) -> None:
+        done = threading.Event()
+        self.addCleanup(done.set)
+
+        class Silent(LocalServer):
+            def _serve(self) -> None:
+                conn, _ = self._listener.accept()
+                with conn:
+                    conn.recv(65536)
+                    conn.sendall(_answer("200 OK", b"x" * 900)[:-300])
+                    done.wait(10)
+
+        started = time.monotonic()
+        with _reaching(Silent(self)), mock.patch.object(socket_deadline, "SILENCE_SECONDS", 0.2), \
+                self.assertRaises(OSError):
+            outbound.fetch(_service(timeout_seconds=60), "https://provider.example/silent")
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_a_broken_answer_is_an_os_error(self) -> None:
         opener = mock.Mock()
