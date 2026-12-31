@@ -362,7 +362,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "POST /api/works/{work_id}/merge": Case(path={"work_id": "@work"}, body={
         "target_work_id": "@work2", "plan_token": "0" * 64, "choices": {}}, ok=(409,)),
     "POST /api/works/{work_id}/annotations": Case(path={"work_id": "@pdfwork"}, body={
-        "annotations_json": "[]", "canonical_annotation_set_revision": 1}),
+        "annotations_json": "[]", "canonical_annotation_set_revision": 1, "asset_id": "@pdfwork.asset"}),
     "POST /api/works/{work_id}/annotations/adopt": Case(path={"work_id": "@paper"},
                                                        body={"viewer_annotations": [],
                                                              "asset_id": "@paper.asset",
@@ -1016,7 +1016,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "body.tag_id": (404, "tag not found"),
         "path.owner_id": (404, "work not found"),
     },
-    "POST /api/works/{work_id}/annotations": {"path.work_id": (404, "work_not_found")},
+    "POST /api/works/{work_id}/annotations": {"path.work_id": (404, "work_not_found"),
+                                              "body.asset_id": (409, "ANNOTATION_DOCUMENT_REPLACED")},
     "POST /api/works/{work_id}/annotations/adopt": {"path.work_id": (404, "work_not_found"),
                                                     "body.asset_id": (409, "ANNOTATION_DOCUMENT_REPLACED")},
     "POST /api/works/{work_id}/pdf": {"path.work_id": (404, "Work not found")},
@@ -1226,7 +1227,8 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
             annotation = {**_HIGHLIGHT, "id": made["annotation"], "contents": f"{name} comment",
                           "custom": {"prksComment": f"{name} comment"}}
             self.ok(side, "POST", f"/api/works/{made['id']}/annotations", {
-                "annotations_json": json.dumps([annotation]), "canonical_annotation_set_revision": 0})
+                "annotations_json": json.dumps([annotation]), "canonical_annotation_set_revision": 0,
+                "asset_id": made["asset"]})
             made["document"] = self.ok(side, "GET", f"/api/works/{made['id']}/page-labels")["document_version"]
 
     def _make_account(self, side: str, made: dict[str, Any]) -> None:
