@@ -12,6 +12,7 @@ import { detailEditOwnerKey } from '../detail-edit-leave'
 import { useMarking } from './marking'
 import type { Reading } from './reading'
 import { useBookSearch } from './search'
+import { applyInlineStyles } from './styles'
 import { openSection, readable, readSection, sectionText, trimmed } from './section'
 import { bookOf } from './test-files'
 
@@ -155,6 +156,18 @@ describe('a marked text', () => {
     const found = findMarked(later, mark)!
     expect(later.text.slice(found.start - 4, found.end)).toBe('The wind rose')
     expect(findMarked(later, { ...mark, quote: 'no such words' })).toBeNull()
+  })
+
+  it('leaves out of a quotation what the styles of the book hide, and finds it again', async () => {
+    const { section } = await sectionOf('<p>one <span style="display: none">omitted <i>words</i> </span>two three</p>')
+    applyInlineStyles(section.shown)
+    document.body.append(section.shown)
+    const place = { start: section.text.indexOf('one'), end: section.text.indexOf('two') + 3 }
+    expect(readable(section, place.start, place.end)).toBe('one two')
+    const mark = { ...place, cfi: '', quote: 'one two' }
+    expect(findMarked(section, mark)).toEqual(place)
+    expect(findMarked(section, { ...mark, start: 0, end: 1 })).toEqual(place)
+    section.shown.remove()
   })
 
   it('goes to the annotation store and comes back', () => {
