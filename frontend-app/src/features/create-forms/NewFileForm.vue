@@ -404,6 +404,14 @@ function onArchive(fields: Record<string, string> | null): void {
   refreshCounts()
 }
 
+function onArchiveTitle(title: string): void {
+  const now = fieldValue('work-title').trim()
+  if (title === now || (now && now !== filled.title)) return
+  filled.title = title
+  setFieldValue('work-title', title)
+  state.errors.title = ''
+}
+
 /** The DOI and ISBN that came from the source field or its look-up. */
 let ownIdentifiers: Partial<Record<Identifier['kind'], string>> = {}
 
@@ -636,7 +644,7 @@ useDialogLifecycle({
     @change="scheduleCounts"
     @click="scheduleCounts"
   >
-    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')" :on-identifier="onSourceIdentifier" :on-archive="onArchive" :on-files="onFiles">
+    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')" :on-identifier="onSourceIdentifier" :on-archive="onArchive" :on-archive-title="onArchiveTitle" :on-files="onFiles">
       <template #file-note><AlikeNotice :works="sameFile" /></template>
       <template #identifier>
         <NewFileIdentifier ref="identifier" :book="state.kind.value === 'paper'" :disabled="state.busy.value" @changed="onIdentifier" @found="onFound" @known="alike.show" />

@@ -33,8 +33,6 @@ METADATA = outbound.Service("Internet Archive", hosts=("archive.org",), timeout_
 #: The answer's own length is the bound that `ingest` checks, so none is set here.
 DOWNLOAD = outbound.Service("Internet Archive download", hosts=("archive.org",), timeout_seconds=30 * 60,
                             max_answer_bytes=0, concurrency=2, accept="application/pdf", user_agent=_USER_AGENT)
-#: The most PDFs, and the most recordings, a person chooses from.
-MAX_CHOICES = 200
 
 Medium = Literal["book", "video", "audio", "other"]
 _MEDIA: dict[str, Medium] = {"texts": "book", "movies": "video", "audio": "audio", "etree": "audio"}
@@ -183,7 +181,7 @@ def _pdfs(files: list[dict[str, Any]]) -> tuple[File, ...]:
     for row in open_ones:
         best[_scan(row)] = min(_rank(row), best.get(_scan(row), _rank(row)))
     kept = [row for row in open_ones if _rank(row) == best[_scan(row)]]
-    return tuple(File(row["name"], _first(row.get("title")), _whole(row.get("size"))) for row in kept[:MAX_CHOICES])
+    return tuple(File(row["name"], _first(row.get("title")), _whole(row.get("size"))) for row in kept)
 
 
 def _recordings(files: list[dict[str, Any]], medium: Medium, identifier: str) -> tuple[File, ...]:
@@ -205,10 +203,9 @@ def _recordings(files: list[dict[str, Any]], medium: Medium, identifier: str) ->
             alone[row["name"]] = row
         elif _first(row.get("original")) in uploads:
             copied.setdefault(_first(row.get("original")), row)
-    found = [File(name, _first(uploads[name].get("title")) or _first(row.get("title")), _whole(row.get("size")),
-                  _seconds(row.get("length")))
-             for name, row in sorted((copied or alone).items()) if recording_id(identifier, name)]
-    return tuple(found[:MAX_CHOICES])
+    return tuple(File(name, _first(uploads[name].get("title")) or _first(row.get("title")), _whole(row.get("size")),
+                      _seconds(row.get("length")))
+                 for name, row in sorted((copied or alone).items()) if recording_id(identifier, name))
 
 
 def item(identifier: str) -> Optional[Item]:

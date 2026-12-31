@@ -92,6 +92,13 @@ class ItemTests(unittest.TestCase):
                          [("a1.mp3", "First", 507), ("b 2.shn", "Second", 4334)])
         self.assertEqual(internet_archive.recording_id("talks", "b 2.shn"), "talks/b%202.shn")
 
+    def test_every_recording_and_pdf_of_a_long_item_is_offered(self) -> None:
+        names = [f"{number:03}.mp3" for number in range(1, 302)]
+        long = item({"metadata": TALKS["metadata"], "files": [
+            _file(name, kind) for one in names for name, kind in ((one, "VBR MP3"), (one + ".pdf", "Text PDF"))]}, "talks")
+        self.assertEqual([one.name for one in long.recordings], names)
+        self.assertEqual(len(long.pdfs), len(names))
+
     def test_an_item_without_a_record_is_none_and_a_broken_answer_is_no_answer(self) -> None:
         for missing in ({}, {**BOOK, "is_dark": True}):
             with answers(missing):

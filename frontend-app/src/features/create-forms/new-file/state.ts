@@ -175,6 +175,9 @@ export function createNewFileState() {
     personLocked.value = false
     videoMeta.value = null
     archive.value = null
+    keep.value = 'entry'
+    archivePdf.value = null
+    recording.value = ''
     lastPreviewUrl = ''
     // A quick-create still running for the previous form no longer concerns
     // this one: Create must not wait on it.

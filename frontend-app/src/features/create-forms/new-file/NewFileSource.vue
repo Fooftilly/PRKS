@@ -36,6 +36,8 @@ const props = defineProps<{
   onPdf: (file: File | null) => void
   /** What the Internet Archive says about its item, or null when it is no longer the source. */
   onArchive: (fields: Record<string, string> | null) => void
+  /** The title of what is kept of the item now: one recording, or the whole. */
+  onArchiveTitle: (title: string) => void
   /** Several files were given. */
   onFiles: (files: File[]) => void
 }>()
@@ -109,13 +111,18 @@ function clearArchive(): void {
 
 const archive = computed(() => (typeof state.archive.value === 'object' ? state.archive.value : null))
 
-function fillFromArchive(item: ArchiveItem): void {
+function archiveTitle(item: ArchiveItem): string {
   const one = state.keep.value === 'player' ? keptRecording(item, state.recording.value) : undefined
-  props.onArchive({ ...item.fields, ...(one?.title ? { title: one.title } : {}) })
+  return one?.title || item.fields.title || ''
+}
+
+/** The people and the other details are of the whole item, and somebody can have changed them. */
+function retitle(): void {
+  if (archive.value) props.onArchiveTitle(archiveTitle(archive.value))
 }
 
 // Only the player keeps one recording; a PDF and an entry are of the whole item.
-watch(state.keep, () => { if (archive.value && keptRecording(archive.value, state.recording.value)) fillFromArchive(archive.value) })
+watch(state.keep, retitle)
 
 /** The recording an address names, as the item lists it. */
 function recordingAt(item: ArchiveItem, url: string): string {
@@ -146,7 +153,7 @@ async function askArchive(): Promise<void> {
     ownAddress = found.url
     setFieldValue('work-pdf-source-url', found.url)
   }
-  fillFromArchive(found)
+  props.onArchive({ ...found.fields, title: archiveTitle(found) })
 }
 
 /** Counts the choices of a source, so that a slow read of an older file is dropped. */
@@ -403,7 +410,7 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
       </div>
       <PrksButton id="upload-pdf-change-btn" size="sm" :title="t('addSource.changeTitle')" :disabled="state.busy.value" @click="giveUp">{{ t('addSource.change') }}</PrksButton>
     </div>
-    <NewFileArchive v-if="state.kind.value === 'archive'" @again="askArchive" @recording="archive && fillFromArchive(archive)" />
+    <NewFileArchive v-if="state.kind.value === 'archive'" @again="askArchive" @recording="retitle" />
     <template v-if="state.kind.value === 'pdf'">
       <PrksPdfNotice :source="state.pdf.value" />
       <p v-if="state.pdfProblem.value" class="prks-field__help" role="status">

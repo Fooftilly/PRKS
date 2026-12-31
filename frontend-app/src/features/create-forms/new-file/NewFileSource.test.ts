@@ -12,7 +12,7 @@ function setup() {
   document.body.innerHTML = '<div id="work-modal"></div>'
   const wrapper = mount(NewFileSource, {
     attachTo: '#work-modal',
-    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onArchive: vi.fn(), onIdentifierGone: vi.fn(), onIdentifier: vi.fn(), onFiles: vi.fn() },
+    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onArchive: vi.fn(), onArchiveTitle: vi.fn(), onIdentifierGone: vi.fn(), onIdentifier: vi.fn(), onFiles: vi.fn() },
     global: { provide: { [NEW_FILE_STATE]: state } },
   })
   unmount = () => wrapper.unmount()
@@ -42,26 +42,28 @@ async function chooseArchive(address: string, answer: () => Response) {
   await wrapper.get('[data-look-up-source]').trigger('click')
   await flushPromises()
   const onArchive = wrapper.props('onArchive') as unknown as ReturnType<typeof vi.fn>
-  return { state, wrapper, onArchive, choices: () => wrapper.findAll<HTMLInputElement>('[name="new-file-archive-keep"]').map(({ element }) => [element.value, element.checked]) }
+  const onArchiveTitle = wrapper.props('onArchiveTitle') as unknown as ReturnType<typeof vi.fn>
+  return { state, wrapper, onArchive, onArchiveTitle, choices: () => wrapper.findAll<HTMLInputElement>('[name="new-file-archive-keep"]').map(({ element }) => [element.value, element.checked]) }
 }
 
 describe('an item of the Internet Archive', () => {
   const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status })
 
   it('says what it is, and offers the PDF, the player or only the entry', async () => {
-    const { state, wrapper, onArchive, choices } = await chooseArchive('https://archive.org/details/talks', json(talks))
+    const { state, wrapper, onArchive, onArchiveTitle, choices } = await chooseArchive('https://archive.org/details/talks', json(talks))
     expect(wrapper.get('[data-prks-archive-details]').text()).toContain('Sun Tzu · 2006 · Public domain')
     expect(choices()).toEqual([['pdf', false], ['player', true], ['entry', false]])
     expect(onArchive).toHaveBeenLastCalledWith(talks.fields)
     const recordings = wrapper.get('#new-file-archive-recording')
     expect(recordings.findAll('option').map((one) => one.text())).toEqual(['All 2 recordings', 'First · 8 min', 'b 2.shn'])
     await recordings.setValue(talks.recordings[0]!.url)
-    expect(onArchive).toHaveBeenLastCalledWith({ ...talks.fields, title: 'First' })
+    expect(onArchiveTitle).toHaveBeenLastCalledWith('First')
     await wrapper.get('[value="pdf"]').setValue(true)
     expect(wrapper.find('#new-file-archive-recording').exists()).toBe(false)
-    expect(onArchive).toHaveBeenLastCalledWith(talks.fields)
+    expect(onArchiveTitle).toHaveBeenLastCalledWith('Talks')
     await wrapper.get('[value="player"]').setValue(true)
-    expect(onArchive).toHaveBeenLastCalledWith({ ...talks.fields, title: 'First' })
+    expect(onArchiveTitle).toHaveBeenLastCalledWith('First')
+    expect(onArchive).toHaveBeenCalledOnce()
     await wrapper.get('[value="pdf"]').setValue(true)
     await wrapper.get('#new-file-archive-pdf').setValue('1')
     expect(state.archivePdf.value).toMatchObject({ identifier: 'talks', name: 'b.pdf' })
@@ -78,10 +80,10 @@ describe('an item of the Internet Archive', () => {
   })
 
   it('takes the title of the only recording while the player is kept', async () => {
-    const { wrapper, onArchive } = await chooseArchive('https://archive.org/details/talks', json({ ...talks, recordings: talks.recordings.slice(0, 1) }))
+    const { wrapper, onArchive, onArchiveTitle } = await chooseArchive('https://archive.org/details/talks', json({ ...talks, recordings: talks.recordings.slice(0, 1) }))
     expect(onArchive).toHaveBeenLastCalledWith({ ...talks.fields, title: 'First' })
     await wrapper.get('[name="new-file-archive-keep"][value="entry"]').setValue()
-    expect(onArchive).toHaveBeenLastCalledWith(talks.fields)
+    expect(onArchiveTitle).toHaveBeenLastCalledWith('Talks')
   })
 
   it('never offers to save a book that is only lent', async () => {

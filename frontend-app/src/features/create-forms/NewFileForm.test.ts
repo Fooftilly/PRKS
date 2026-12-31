@@ -759,6 +759,37 @@ describe('New File sources', () => {
     expect(byId('work-pdf-source-url').value).toBe(url)
   })
 
+  it('changes only the title with the recording of an item, and forgets the choice at the next opening', async () => {
+    const url = 'https://archive.org/details/talks'
+    const recordings = ['First', 'Second'].map((title) => ({ url: `${url}/${title}.mp3`, name: `${title}.mp3`, title, seconds: null }))
+    vi.stubGlobal('prksGenerateEntityId', () => 'P-NEW')
+    vi.stubGlobal('fetchPersons', async () => [{ id: 'P-1', first_name: 'Edda', last_name: 'Berg' }])
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
+      identifier: 'talks', url, medium: 'audio', fields: { title: 'Talks', author_text: 'Ana Marín' }, rights: '', lend_only: false,
+      pages: null, picture_url: '', picture: null, pdfs: [], recordings,
+    })))
+    open()
+    await flushPromises()
+    await enter(url)
+    const people = () => [...document.querySelectorAll('#upload-roles-list .prks-upload-person-row__profile')].map((one) => one.textContent?.trim())
+    byId('upload-person-search').value = 'Edda'
+    byId('upload-person-search').dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    document.querySelector('#person-results .result-item--person-pick')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    await nextTick()
+    byId<HTMLSelectElement>('new-file-archive-recording').value = recordings[1]!.url
+    byId('new-file-archive-recording').dispatchEvent(new Event('change', { bubbles: true }))
+    await flushPromises()
+    expect(byId('work-title').value).toBe('Second')
+    expect(people()).toEqual(['Ana Marín', 'Edda Berg'])
+
+    vi.stubGlobal('fetch', async () => new Response('{}', { status: 502 }))
+    open()
+    await flushPromises()
+    await enter(url)
+    expect(byId('work-pdf-source-url-row').classList).not.toContain('hidden')
+  })
+
   it('takes away what the source filled in, and keeps what somebody typed', async () => {
     await enter('https://youtu.be/one')
     expect([byId('work-source-kind').value, byId('work-title').value, byId('work-doc-type').value]).toEqual(['video', 'Lecture', 'online'])
