@@ -9,6 +9,8 @@ import os
 import unittest
 from urllib.parse import quote, urlparse
 
+from playwright.sync_api import expect
+
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import (
     FOLDER_CHILD_TITLE,
@@ -746,12 +748,14 @@ class FoldersOfflineTests(unittest.TestCase):
         ids = server.ids
         self.cache(page, ids, all_domains=True)
         before = self.generations(page)
+        index = o._cached_list(page, 'folders:index')['value']
         # Canonical creation always files the Work, defaulting to Uncategorized.
         describe_videos(page, 'Folderless Creation', 'E2E')
         page.locator('#prks-ribbon-new-file').click()
         page.wait_for_selector('#work-modal:not(.hidden):not([inert])')
         choose_video(page, 'https://www.youtube.com/watch?v=e2e0000042')
-        page.locator('#work-title').fill('Folderless Creation')
+        # The look-up writes the title of the video.
+        expect(page.locator('#work-title')).to_have_value('Folderless Creation')
         page.locator('#save-work-btn').click()
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0", timeout=20000)
         # Navigation follows local CREATE_WORK enqueue; folders coherence
@@ -763,7 +767,13 @@ class FoldersOfflineTests(unittest.TestCase):
             message='CREATE_WORK must acknowledge before folders coherence',
         )
         self.assertGreater(o._domain_generation(page, 'folders'), before['folders'])
-        o._wait_list_uncached(page, 'folders:index')
+        # The folder card of the new Work reads the index again, so it is gone or new.
+        wait_for_async(
+            page,
+            """([key, index]) => window.createPrksOfflineStore().getList(key).then(row =>
+                row === null || JSON.stringify(row.value) !== JSON.stringify(index))""",
+            arg=['folders:index', index],
+        )
 
     def test_work_deletion_invalidates_folders(self):
         """DELETE_WORK through the real Work-deletion UI must fence Folders.

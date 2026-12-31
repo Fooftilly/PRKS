@@ -4,6 +4,8 @@ import os
 import unittest
 from urllib.parse import urlparse
 
+from playwright.sync_api import expect
+
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import (
     PLAYLIST_A_DESCRIPTION,
@@ -151,7 +153,8 @@ class PlaylistsOfflineTests(unittest.TestCase):
         page.locator('#prks-ribbon-new-file').click()
         page.wait_for_selector('#work-modal:not(.hidden):not([inert])')
         choose_video(page, 'https://www.youtube.com/watch?v=e2e0000009')
-        page.locator('#work-title').fill(title)
+        # The look-up writes the title of the video.
+        expect(page.locator('#work-title')).to_have_value(title)
         if playlist_title:
             # Picked through the Playlist combobox like a user.
             page.locator('#work-upload-more-details > summary').click()
