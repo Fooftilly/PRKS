@@ -147,6 +147,30 @@ function idOf(address: string): string {
   }
 }
 
+/** The numbers of the footnotes and the ways back: buttons in a note, links of the reader here. */
+function linkFootnotes(read: Document): void {
+  const placed = new Set<string>()
+  const link = (button: Element, id: string, to: string) => {
+    const made = read.createElement('a')
+    made.href = `#${to}`
+    if (!placed.has(id)) made.id = id
+    placed.add(id)
+    made.title = button.getAttribute('aria-label') ?? ''
+    made.textContent = button.textContent
+    button.replaceWith(made)
+    return made
+  }
+  for (const button of read.querySelectorAll('[data-prks-footnote]')) {
+    const number = button.getAttribute('data-prks-footnote')!
+    link(button, `prks-footnote-ref-${number}`, `prks-footnote-${number}`).setAttribute('epub:type', 'noteref')
+  }
+  for (const button of read.querySelectorAll('[data-prks-footnote-back]')) {
+    const number = button.getAttribute('data-prks-footnote-back')!
+    link(button, `prks-footnote-back-${number}`, `prks-footnote-ref-${number}`)
+  }
+  for (const note of read.querySelectorAll('[data-prks-footnote-text]')) note.id = `prks-footnote-${note.getAttribute('data-prks-footnote-text')!}`
+}
+
 function markdownBook(text: string) {
   // Other programs put facts about a note above it. Markdown would read them as a heading.
   const whole = text.replace(/^---\n([^]*?)\n(?:---|\.\.\.)[ \t]*(?=\n|$)/, (_all, facts: string) => `~~~yaml\n${facts}\n~~~`)
@@ -175,6 +199,7 @@ function markdownBook(text: string) {
         if (there) link.setAttribute('href', partName(there.part) + address)
       }
       for (const box of read.querySelectorAll('input[type="checkbox"]')) box.replaceWith(box.hasAttribute('checked') ? '☑ ' : '☐ ')
+      linkFootnotes(read)
       await mathToMarkup(read)
       return read
     },
