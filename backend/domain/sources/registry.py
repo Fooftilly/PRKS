@@ -14,15 +14,16 @@ from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from backend.domain.sources import internet_archive
+from backend.domain.sources import arxiv, internet_archive
 from backend.domain.sources.interface import Item, NotOffered, Source, Unavailable, Wait
+from backend.domain.works.identifiers import doi_key
 from backend.runtime import outbound, security_events
 from backend.runtime.security_events import Event, Outcome
 from backend.runtime.socket_deadline import certificate_refused
 
 LOGGER = logging.getLogger("prks.sources")
 
-SOURCES: dict[str, Source] = {source.id: source for source in (internet_archive.SOURCE,)}
+SOURCES: dict[str, Source] = {source.id: source for source in (internet_archive.SOURCE, arxiv.SOURCE)}
 
 
 def _part(text: str) -> str:
@@ -67,10 +68,30 @@ def read_address(address: object) -> Optional[tuple[str, str]]:
     return None
 
 
+def read_doi(value: object) -> Optional[tuple[str, str]]:
+    """The ``(source, identifier)`` of a DOI that a source gives to its own items, in any spelling, or None."""
+    doi = doi_key(value)
+    if doi is None:
+        return None
+    for source in SOURCES.values():
+        for rule in source.written:
+            match = re.fullmatch(rule.path, doi)
+            if match is not None:
+                identifier = re.sub(r"\{(\w+)\}", lambda named, match=match: match[int(named[1])] or "", rule.id)
+                return (source.id, identifier) if source.is_id(identifier) else None
+    return None
+
+
+_BUSY_SECONDS = 30.0
+
+
 def _ask_failed(exc: Exception) -> Unavailable:
     if certificate_refused(exc):
         security_events.record(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="source_tls")
-    return Wait(exc.seconds) if isinstance(exc, outbound.Paused) else Unavailable()
+    if isinstance(exc, outbound.Paused):
+        return Wait(exc.seconds)
+    # Every place of the limit was in use for the whole wait, such as by a long download.
+    return Wait(_BUSY_SECONDS) if isinstance(exc, outbound.Busy) else Unavailable()
 
 
 def describe(source: Source, identifier: str) -> Optional[Item]:

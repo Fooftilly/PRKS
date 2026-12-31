@@ -292,6 +292,15 @@ class FetchTests(unittest.TestCase):
                     pass
                 self.fail("ended")
 
+    def test_the_size_of_a_file_is_asked_for_without_the_file(self) -> None:
+        found = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n%s\r\n"
+        for reply, size in (((found % "Content-Length: 2201700\r\n").encode(), 2201700), ((found % "").encode(), 0),
+                            (_answer("404 Not Found"), None)):
+            server = LocalServer(self, reply)
+            with self.subTest(size=size), _reaching(server):
+                self.assertEqual(outbound.length(_service(), "https://provider.example/x"), size)
+            self.assertTrue(server.requests[0].startswith(b"HEAD /x "))
+
     def test_through_a_proxy_tls_checks_the_service_host(self) -> None:
         listener = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(listener.close)

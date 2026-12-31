@@ -57,7 +57,7 @@ describe('where the PDF came from', () => {
 
   it('names the source, the identifier, the version, the rights and the day', () => {
     expect(read(from)).toEqual({ href: from.url, text: expect.stringMatching(/^Internet Archive · goody · Version 2 · Public domain · .*2026/) })
-    expect(read({ ...from, source: 'gone', url: 'javascript:alert(1)', version: '', rights: '' })).toEqual({ href: '', text: expect.stringMatching(/^gone · goody · [^·]*2026/) })
+    expect(read({ ...from, source: 'gone', url: 'javascript:alert(1)', version: '', rights: '' })).toEqual({ href: '', text: expect.stringMatching(/^gone · goody · Rights unknown · [^·]*2026/) })
     expect(read(null)).toBeNull()
   })
 

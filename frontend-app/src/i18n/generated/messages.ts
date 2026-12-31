@@ -90,6 +90,7 @@ export interface MessageParams {
   'addSource.item.playerHint': never
   'addSource.item.publicDomain': never
   'addSource.item.read': { host: string | number }
+  'addSource.item.rightsUnknown': never
   'addSource.item.sameFile': never
   'addSource.item.silent': { site: string | number }
   'addSource.item.unavailable': { site: string | number }
