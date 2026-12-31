@@ -2162,12 +2162,12 @@ export interface MessageParams {
   'pictures.deleteTitle': { page: string | number }
   'pictures.download': never
   'pictures.downloadCopy': never
+  'pictures.downloadFirst': never
   'pictures.earlier': never
   'pictures.fit': never
   'pictures.frames': { count: number }
   'pictures.fullSize': { zoom: string | number }
   'pictures.fullSizeTitle': never
-  'pictures.hasPlace': never
   'pictures.keys': never
   'pictures.later': never
   'pictures.leaveOut': never
@@ -2185,6 +2185,11 @@ export interface MessageParams {
   'pictures.pageOf': { count: string | number; page: string | number }
   'pictures.pages': never
   'pictures.panel': never
+  'pictures.placeChecking': never
+  'pictures.placeHeld': never
+  'pictures.placeHeldInFile': never
+  'pictures.placeNoCopy': never
+  'pictures.placeUnknown': never
   'pictures.previous': never
   'pictures.refused': { name: string | number; reason: string | number }
   'pictures.region.again': never

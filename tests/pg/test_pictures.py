@@ -32,6 +32,7 @@ from tests.pg.facade_context import provision_actor
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
 RED, GREEN, BLUE, WHITE = (200, 30, 30), (30, 160, 30), (30, 30, 200), (255, 255, 255)
+XMP = b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><exif:GPSLatitude>45,19.6N</exif:GPSLatitude></x:xmpmeta>'
 HEIC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "fixtures", "photo.heic")
 
 
@@ -240,7 +241,7 @@ class CopiesTests(PicturesTestCase):
     def test_a_viewer_gets_the_tiles_of_every_size(self) -> None:
         path = f"/api/assets/{self.pages(self.add(RED))[0]['asset_id']}/picture"
         self.assertEqual(self.ok(self.get(path)), {"width": 1300, "height": 700, "tile": 512, "levels": 3, "frames": 1,
-                                                      "has_place": False})
+                                                      "place": "none", "has_copy": False})
         first, last = self.image(f"{path}/0/0/0"), self.image(f"{path}/0/2/1")
         self.assertEqual((first.size, last.size), ((512, 512), (276, 188)))
         self.assertTrue(near(first.getpixel((10, 10)), RED) and near(last.getpixel((10, 10)), WHITE))
@@ -292,25 +293,47 @@ class CopiesTests(PicturesTestCase):
         work = self.send("POST", f"/api/processing-items/{item['id']}/import", {}).body["work_id"]
         return self.pages(work)[0]["asset_id"]
 
+    def place(self, asset: str) -> tuple[str, bool]:
+        size = self.ok(self.get(f"/api/assets/{asset}/picture"))
+        return size["place"], size["has_copy"]
+
+    def test_a_place_in_a_later_picture_of_the_file_is_told(self) -> None:
+        first, second = (Image.new("RGB", (60, 40), color) for color in (RED, (0, 0, 255)))
+        second.encoderinfo = {"tiffinfo": {700: XMP}}
+        original = io.BytesIO()
+        first.save(original, format="TIFF", save_all=True, append_images=[second])
+        asset = self.asset(self.upload_pdf(original.getvalue(), "scan.tif", "image/tiff"))
+        self.assertEqual(self.place(asset), ("held", True))
+        self.assertTrue(near(self.image(f"/api/assets/{asset}/picture/copy").getpixel((5, 5)), RED))
+
+    def test_a_picture_too_long_for_a_jpeg_is_shown_without_a_copy(self) -> None:
+        exif = Image.Exif()
+        exif[0x0110] = "A scanner"
+        exif.get_ifd(0x8825).update({1: "N", 2: (45.0, 19.0, 37.0)})
+        for width, copy in ((65_500, True), (65_501, False)):
+            with self.subTest(width=width):
+                data = io.BytesIO()
+                Image.new("L", (width, 8)).save(data, format="PNG", exif=exif)
+                self.assertEqual(self.place(self.asset(self.upload_pdf(data.getvalue(), "long.png", "image/png"))), ("held", copy))
+
     def test_a_photo_that_holds_its_place_has_a_copy_without_it(self) -> None:
         exif = Image.Exif()
         exif[0x0110] = "A phone"
         exif[0x0112] = 6
         exif.get_ifd(0x8825).update({1: "N", 2: (45.0, 19.0, 37.0), 3: "E", 4: (14.0, 26.0, 32.0)})
-        xmp = b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><exif:GPSLatitude>45,19.6N</exif:GPSLatitude></x:xmpmeta>'
         size = Image.open(io.BytesIO(picture())).size
         copies: tuple[tuple[str, dict[str, Any]], ...] = (
-            ("exif", {"exif": exif, "comment": b"45.327, 14.442"}), ("xmp", {"xmp": xmp}))
+            ("exif", {"exif": exif, "comment": b"45.327, 14.442"}), ("xmp", {"xmp": XMP}))
         for name, more in copies:
             with self.subTest(name=name):
                 original = picture(**more)
                 asset = self.asset(self.upload_pdf(original, f"{name}.jpg", "image/jpeg"))
-                self.assertTrue(self.ok(self.get(f"/api/assets/{asset}/picture"))["has_place"])
+                self.assertEqual(self.place(asset), ("held", True))
                 copy = self.image(f"/api/assets/{asset}/picture/copy")
                 self.assertEqual(copy.size, size[::-1] if name == "exif" else size)
                 self.assertEqual((dict(copy.getexif()), set(copy.info) - {"jfif", "jfif_version", "jfif_unit", "jfif_density"}), ({}, set()))
         plain = self.asset(self.upload_pdf(picture(), "plain.jpg", "image/jpeg"))
-        self.assertFalse(self.ok(self.get(f"/api/assets/{plain}/picture"))["has_place"])
+        self.assertEqual(self.place(plain), ("none", False))
         self.refused(self.get(f"/api/assets/{plain}/picture/copy"), 404)
 
     def test_a_file_with_several_pictures_says_so(self) -> None:
