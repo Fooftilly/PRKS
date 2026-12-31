@@ -25,9 +25,13 @@ export function chapterAt(book: Pick<Book, 'contents'>, section: Pick<Section, '
   return found
 }
 
+/** Letters. A printed page can hold several short sections, but never more text than this. */
+const LONGEST_PAGE = 10_000
+
 /** The printed pages of a book. A section can start in the middle of one, so the last page before it is needed too. */
 export class PrintedPages {
   private readonly lastOf = new Map<number, string>()
+  private readonly lengthOf = new Map<number, number>()
 
   constructor(private readonly book: Book) {}
 
@@ -39,7 +43,11 @@ export class PrintedPages {
   private async has(section: Section): Promise<boolean> {
     if (this.book.pages.length || section.pages.length) return true
     // A book that marks its pages does so all through: the text near this one tells it.
-    for (const near of [section.number - 1, section.number + 1]) if (await this.last(near)) return true
+    if (await this.last(section.number + 1)) return true
+    for (let near = section.number - 1, passed = 0; near >= 0 && passed < LONGEST_PAGE; near -= 1) {
+      if (await this.last(near)) return true
+      passed += this.lengthOf.get(near) ?? 0
+    }
     return false
   }
 
@@ -61,6 +69,7 @@ export class PrintedPages {
       const last = marks.at(-1)
       label = (last?.getAttribute('title') ?? last?.getAttribute('aria-label') ?? last?.textContent ?? '').trim()
       this.lastOf.set(section, label)
+      this.lengthOf.set(section, read?.documentElement.textContent?.length ?? 0)
     }
     return label
   }
