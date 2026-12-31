@@ -167,6 +167,16 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
         self.assertEqual(self.sql("SELECT count(*) AS n FROM derived.work_search WHERE work_id = %s",
                                   (ids["first"],))[0]["n"], 1)
 
+    def test_a_map_brings_back_the_entry_that_its_place_links_to(self) -> None:
+        ids = self.populate()
+        archive = self.backup()
+        for work in (ids["recorded"], ids["first"]):
+            work_commands.delete(self.db, self.ctx, work)
+        chosen = ("work", ids["recorded"])
+        self.assertIn({"kind": "work", "id": ids["first"]}, self.contents(archive.path)[chosen]["needs"])
+        self.bring(archive.path, chosen)
+        self.assertEqual(self.sql("SELECT work_id FROM prks.place_links"), [{"work_id": ids["first"]}])
+
     def test_a_map_that_comes_back_has_the_links_that_its_place_got_meanwhile(self) -> None:
         self.populate()
         place = self.sql("SELECT r.id, r.place_id, r.library_id, a.work_id FROM prks.picture_regions r "

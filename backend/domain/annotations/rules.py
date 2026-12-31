@@ -14,6 +14,7 @@ silently resurrect or collide on a reused id.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Optional
 
 from backend.pdf.pdf_annotations import (
@@ -40,10 +41,17 @@ def _validate_annotation_id(annotation_id: Any) -> str:
     return text
 
 
+def _validate_keys(payload: dict[str, Any], keys: set[str]) -> None:
+    """`asset_id` names the PDF the user annotated. Without it the main file of the Work is meant."""
+    if set(payload) - {"asset_id"} != keys:
+        raise ValueError("INVALID_ENVELOPE")
+    if "asset_id" in payload and not (isinstance(payload["asset_id"], str) and re.fullmatch("AS-[0-9A-F]{32}", payload["asset_id"])):
+        raise ValueError("INVALID_ENVELOPE")
+
+
 def _payload_annotation(payload: dict[str, Any], annotation_id: str) -> dict[str, Any]:
     """Require `{annotation_id, annotation}`; annotation must carry the same id."""
-    if set(payload) != {"annotation_id", "annotation"}:
-        raise ValueError("INVALID_ENVELOPE")
+    _validate_keys(payload, {"annotation_id", "annotation"})
     if payload["annotation_id"] != annotation_id:
         raise ValueError("INVALID_ENVELOPE")
     raw = payload["annotation"]
@@ -124,8 +132,7 @@ def validate_delete(op: dict[str, Any]) -> None:
     if op["base_revision"] is None:
         raise ValueError("INVALID_BASE_REVISION")
     payload = op["payload"]
-    if set(payload) != {"annotation_id"}:
-        raise ValueError("INVALID_ENVELOPE")
+    _validate_keys(payload, {"annotation_id"})
     _validate_annotation_id(payload["annotation_id"])
 
 
