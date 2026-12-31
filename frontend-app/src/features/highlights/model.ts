@@ -1,7 +1,8 @@
 import type { Highlight, HighlightList, HighlightWork } from '../../api/generated/openapi'
 import { t } from '../../i18n'
-import { textsMatch } from '../name-filter'
+import { keyHas, nameFilterKey, textsMatch } from '../name-filter'
 import { citeLabel, linkMarkup, plainMarkup, quoteMarkup } from '../passages/quote'
+import { PHRASE } from '../search/bangs'
 
 export type { Highlight, HighlightList, HighlightWork }
 
@@ -64,10 +65,38 @@ export function withUnsent(rows: readonly Highlight[], unsent: ReadonlyMap<strin
   })
 }
 
-/** The search without the server: the words are anywhere in the marked text or the comment. */
+/** The words of a text with one space between them. */
+function spaced(text: string): string {
+  return nameFilterKey(text).replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()
+}
+
+// Scripts that write no spaces between words, as in prks.phrase_patterns.
+const UNSPACED = '[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]'
+const STARTS_UNSPACED = new RegExp(`^${UNSPACED}`)
+const ENDS_UNSPACED = new RegExp(`${UNSPACED}$`)
+
+/** A phrase as the server compares it (prks.phrase_patterns): whole words in this order, a hyphen as a space or as nothing. */
+function phraseNeedles(phrase: string): string[] {
+  return [phrase, phrase.replace(/(\p{L})[-‐](?=\p{L})/gu, '$1')].map(spaced).filter(Boolean)
+    .map((words) => `${STARTS_UNSPACED.test(words) ? '' : ' '}${words}${ENDS_UNSPACED.test(words) ? '' : ' '}`)
+}
+
+/** The search without the server: the words are anywhere in the marked text or the comment, and each phrase is in one of them. */
 export function matching(rows: readonly Highlight[], query: string, meaning: string): Highlight[] {
-  return rows.filter((row) => (!meaning || row.meaning === meaning)
-    && (!query.trim() || textsMatch([row.text, row.comment], query)))
+  const phrases = [...query.matchAll(PHRASE)].map((found) => phraseNeedles(found.slice(1).find((part) => part !== undefined)!))
+    .filter((needles) => needles.length)
+  const words = query.replace(PHRASE, ' ')
+  const anyWord = /[\p{L}\p{N}]/u.test(words)
+  return rows.filter((row) => {
+    if (meaning && row.meaning !== meaning) return false
+    if (!query.trim()) return true
+    if (!anyWord && !phrases.length) return false
+    const texts = [row.text, row.comment]
+    if (anyWord && !textsMatch(texts, words)) return false
+    if (!phrases.length) return true
+    const keys = texts.map((text) => ` ${spaced(text)} `)
+    return phrases.every((needles) => keys.some((key) => needles.some((needle) => keyHas(key, needle))))
+  })
 }
 
 /** The record whose text takes the highlights. */

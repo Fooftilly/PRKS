@@ -14,6 +14,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from typing import Any, Optional
 from unittest import mock
+from urllib.parse import quote
 
 import psycopg
 
@@ -313,6 +314,22 @@ class HighlightListTests(HighlightTestCase):
                              ("book", []), ("%25", []), ("overnight missing", [])):
             with self.subTest(query=query):
                 self.assertEqual(self.ids(f"?q={query.replace(' ', '%20')}"), [item["id"] for item in found])
+
+    def test_a_phrase_stands_in_one_text_in_its_order(self) -> None:
+        wide = [{"origin": {"x": 40, "y": 45}, "size": {"width": 300, "height": 20}}]
+        item = mark(3, contents="Šta je well-known, said O’Neil to Đurić", segmentRects=wide)
+        work_id = self.work("Book", item, text="Qualia of the bat")
+        self.run_marks()
+        alone = self.capture(self.asset(work_id)["id"], 2, quote="Rivers bend slowly", title="Meander north")
+        for query, found in (
+                ('"of the bat"', [item]), ('"the of bat"', []), ("the of bat", [item]), ('"bat 3"', [item]),
+                ('"3 šta"', []), ('"sta je" qualia', [item]), ('"sta je" missing', []), ('"qual"', []), ("qual", [item]),
+                ("„well known“", [item]), ('"well-known"', [item]), ('"wellknown"', []), ('"known said"', [item]),
+                ("o'neil", [item]), ('"o\'neil to duric"', [item]), ('"to djuric"', [item]), ('"to đurić"', [item]),
+                ('"bend slowly"', [alone]), ('"slowly bend"', []), ('"north rivers"', []), ('"slowly meander"', []),
+                ('"—"', [])):
+            with self.subTest(query=query):
+                self.assertEqual(self.ids(f"?passages=1&q={quote(query)}"), [row["id"] for row in found])
 
     def test_a_passage_goes_with_its_highlight_or_stands_alone(self) -> None:
         noted, plain = mark(3, contents="On memory"), mark(4)

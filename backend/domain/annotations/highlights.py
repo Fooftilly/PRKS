@@ -7,6 +7,8 @@ The search compares each word, folded as everywhere in Search, with the marked
 text and the comment (``prks.search_norm``). A word of punctuation alone is
 left out, and a search of nothing else finds nothing. It reads the words of every
 highlight in the scope, without an index, from ``annotations.search_words``.
+A phrase in quotation marks stands in one of the two texts, in this order. Only a
+highlight with all its words is read for it.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from backend.domain.annotations import marked_text, search_words, store
 from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.page_labels import rules as page_labels
+from backend.domain.search import queries
 from backend.domain.works import projection, revisions
 from backend.domain.works import queries as work_queries
 
@@ -35,12 +38,26 @@ _SCOPES: dict[str, LiteralString] = {
       WHERE l.library_id = %(library_id)s AND l.project_id = %(scope_id)s)""",
 }
 _MEANING: LiteralString = " AND n.geometry->'custom'->>'prksMeaning' = %(meaning)s"
-_WORDS: LiteralString = r"""
- WHERE (
-  SELECT bool_and(line.words LIKE '%%' || prks.like_escape(prks.search_token(t)) || '%%'
-                  OR line.words LIKE '%%' || prks.like_escape(prks.search_token(prks.search_dj(t))) || '%%')
-  FROM unnest(%(tokens)s::text[]) AS t
-  WHERE prks.search_token(t) <> '')
+# Each word in the spellings that find it: without its signs, with a second one
+# for "đ", and with the signs inside it, as in "o'neil".
+_ASKED: LiteralString = r"""
+asked AS MATERIALIZED (
+  SELECT ARRAY(SELECT '%%' || prks.like_escape(s) || '%%' FROM unnest(ARRAY[
+           prks.search_token(t), prks.search_token(prks.search_dj(t)),
+           regexp_replace(prks.search_norm(t), '^[[:punct:]]+|[[:punct:]]+$', '', 'g')]) AS s) AS spelled
+  FROM (SELECT unnest(%(words)s::text[]) AS t
+        UNION ALL
+        SELECT regexp_split_to_table(prks.search_fold(q), '[[:punct:][:space:]]+') FROM unnest(%(phrases)s::text[]) AS q) one
+  WHERE prks.search_token(t) <> ''),
+phrased AS MATERIALIZED (
+  SELECT patterns FROM (SELECT prks.phrase_patterns(q) AS patterns FROM unnest(%(phrases)s::text[]) AS q) p
+  WHERE patterns IS NOT NULL),
+"""
+_MATCHING: LiteralString = """
+ WHERE CASE WHEN (SELECT bool_and(line.words LIKE ANY (asked.spelled)) FROM asked)
+   THEN NOT EXISTS (SELECT 1 FROM phrased WHERE NOT (
+     prks.search_phrase(line.text) LIKE ANY (phrased.patterns) OR prks.search_phrase(line.comment) LIKE ANY (phrased.patterns)))
+   ELSE false END
 """
 _FOUND: LiteralString = """
 SELECT n.id, kept.id AS passage_id, n.work_id, n.asset_id, a.document_sha256, n.type, n.page_index, n.color, n.content AS comment, n.marked_text AS text,
@@ -74,7 +91,7 @@ WHERE w.library_id = %(library_id)s AND a.kind = 'managed_file' AND a.state = 'a
 # The Passages whose highlight is not found: it does not hold the words that the
 # Passage kept, it was deleted, there was none, or the Work shows another file.
 _PASSAGES: LiteralString = """
-SELECT p.id, p.id AS passage_id, p.work_id, p.asset_id, a.document_sha256, 'passage', p.page_index_start, '', p.title, p.quote,
+SELECT p.id, p.id AS passage_id, p.work_id, p.asset_id, a.document_sha256, 'passage', p.page_index_start, '', p.title AS comment, p.quote AS text,
        CASE WHEN p.source_sha256 IS DISTINCT FROM a.document_sha256 THEN 'earlier' ELSE 'read' END,
        '', COALESCE(m.title, w.title), NULL::jsonb, NULL::jsonb, """ + search_words.PASSAGE_WORDS + """ AS words, p.page_label_start, NULL::jsonb
 FROM prks.passages p""" + search_words.PASSAGE_ROW + """
@@ -107,7 +124,7 @@ def _page_label(row: Any) -> str:
     return "" if ranges is None else page_labels.label(page_labels.stored(ranges), int(row["page_index"]))
 
 
-def _read(scope: LibraryScope, where: Optional[tuple[str, str]], tokens: list[str], meaning: str,
+def _read(scope: LibraryScope, where: Optional[tuple[str, str]], asked: queries.Query, meaning: str,
           passages: bool, limit: int, offset: int) -> dict[str, Any]:
     params: dict[str, Any] = {"limit": limit, "offset": offset, "passages": passages}
     within: LiteralString = ""
@@ -115,10 +132,13 @@ def _read(scope: LibraryScope, where: Optional[tuple[str, str]], tokens: list[st
         within = _SCOPES[where[0]]
         params["scope_id"] = where[1]
     matching: LiteralString = ""
-    if tokens:
-        matching = _WORDS
-        params["tokens"] = tokens
-    query = "WITH highlighted AS MATERIALIZED (" + _FOUND + within
+    query: LiteralString = "WITH "
+    if asked.tokens:
+        matching = _MATCHING
+        query += _ASKED
+        params["words"] = asked.words
+        params["phrases"] = asked.phrases
+    query += "highlighted AS MATERIALIZED (" + _FOUND + within
     if meaning:
         query += _MEANING
         params["meaning"] = meaning
@@ -156,7 +176,5 @@ def highlights(db: Database, ctx: RequestContext, *, where: Optional[tuple[str, 
     An unknown record has no highlights. Raises ``search.queries.QueryRefused``
     for a search past a limit.
     """
-    from backend.domain.search import queries
-
-    tokens = queries.split_query(q)
-    return library_query(db, ctx, lambda scope: _read(scope, where, tokens, meaning, passages, limit, offset))
+    asked = queries.parse_query(q)
+    return library_query(db, ctx, lambda scope: _read(scope, where, asked, meaning, passages, limit, offset))

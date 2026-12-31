@@ -1,14 +1,25 @@
-import { keyHas, nameFilterKey } from '../name-filter'
+import { keyHas, keyIs, nameFilterKey } from '../name-filter'
 
-export interface FoundPart {
+export interface MatchPart {
   readonly text: string
   /** Words of the search. */
   readonly hit: boolean
 }
 
-/** The words of a search as the server compares them: cut at spaces, "-" and "_", without other signs. */
-function searchedWords(query: string): string[] {
-  return query.split(/[\s\-_]+/).map((word) => nameFilterKey(word).replace(/[\p{P}\p{S}]+/gu, '')).filter(Boolean)
+interface SearchedWord {
+  readonly key: string
+  /** The one letter beside a sign, as in "o'neil": it is in too many other words. */
+  readonly whole: boolean
+}
+
+const LETTER = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}]$/u
+
+/** The words of a search, cut at every space and sign. */
+function searchedWords(query: string): SearchedWord[] {
+  return query.split(/[\s\-_]+/).flatMap((typed) => {
+    const words = typed.split(/[\p{P}\p{S}]+/u)
+    return words.filter(Boolean).map((word) => ({ key: nameFilterKey(word), whole: words.length > 1 && LETTER.test(word) }))
+  })
 }
 
 /** Where the first of `wanted` stands in a run of words. The run can be a whole text, if it is written without spaces. */
@@ -28,13 +39,13 @@ function placeInRun(run: string, wanted: readonly string[]): number {
 }
 
 /** `text` in parts: each run of words that hold a word of the search is one hit. */
-export function foundParts(text: string, query: string): FoundPart[] {
+export function matchParts(text: string, query: string): MatchPart[] {
   const wanted = searchedWords(query)
   const parts: { text: string; hit: boolean }[] = []
   for (const piece of text.split(/([^\p{L}\p{N}\p{M}]+)/u).filter(Boolean)) {
     const word = /[\p{L}\p{N}]/u.test(piece)
     const key = word ? nameFilterKey(piece) : ''
-    const hit = word && wanted.some((needle) => keyHas(key, needle))
+    const hit = word && wanted.some((needle) => (needle.whole ? keyIs : keyHas)(key, needle.key))
     const last = parts.at(-1)
     const before = parts.at(-2)
     if (hit && last && !last.hit && before?.hit && !/[\p{L}\p{N}]/u.test(last.text)) {
@@ -46,18 +57,18 @@ export function foundParts(text: string, query: string): FoundPart[] {
 }
 
 /** The part of a long text that holds its first hit, cut between words. */
-export function foundExcerpt(text: string, query: string, max: number): FoundPart[] {
+export function foundExcerpt(text: string, query: string, max: number): MatchPart[] {
   const line = text.replace(/\s+/g, ' ').trim()
-  if (line.length <= max) return foundParts(line, query)
-  const whole = foundParts(line, query)
+  if (line.length <= max) return matchParts(line, query)
+  const whole = matchParts(line, query)
   const hit = whole.findIndex((part) => part.hit)
   const at = hit < 0 ? 0 : whole.slice(0, hit).reduce((sum, part) => sum + part.text.length, 0)
-    + (whole[hit]!.text.length > max / 3 ? placeInRun(whole[hit]!.text, searchedWords(query)) : 0)
+    + (whole[hit]!.text.length > max / 3 ? placeInRun(whole[hit]!.text, searchedWords(query).filter(({ whole }) => !whole).map(({ key }) => key)) : 0)
   const wish = Math.min(Math.max(0, at - Math.floor(max / 3)), line.length - max)
   // A text without spaces, such as Chinese, is cut between two characters.
   const from = wish && at < max * 0.8 ? 0 : cut(line, wish)
   const end = from + max >= line.length ? line.length : Math.max(cutBefore(line, from + max), from + 1)
-  return foundParts(`${from ? '…' : ''}${line.slice(from, end).trim()}${end < line.length ? '…' : ''}`, query)
+  return matchParts(`${from ? '…' : ''}${line.slice(from, end).trim()}${end < line.length ? '…' : ''}`, query)
 }
 
 function cut(line: string, at: number): number {

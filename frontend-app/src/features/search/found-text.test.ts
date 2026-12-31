@@ -1,15 +1,21 @@
 import { expect, it } from 'vitest'
 import '../../../../frontend/js/research-links.js'
-import { foundExcerpt, foundParts } from './found-text'
+import { foundExcerpt, matchParts } from './found-text'
 
-const marked = (parts: ReturnType<typeof foundParts>) => parts.map(({ text, hit }) => (hit ? `[${text}]` : text)).join('')
+const marked = (parts: ReturnType<typeof matchParts>) => parts.map(({ text, hit }) => (hit ? `[${text}]` : text)).join('')
 
-it('marks the words of the search without accents and case', () => {
-  expect(marked(foundParts('The subject of experience.', 'EXPERIENCE sub'))).toBe('The [subject] of [experience].')
-  expect(marked(foundParts('Šta je svest, naïve?', 'sta naive'))).toBe('[Šta] je svest, [naïve]?')
-  expect(marked(foundParts('salt marsh', 'salt-marsh'))).toBe('[salt marsh]')
-  expect(marked(foundParts('Nothing', '"'))).toBe('Nothing')
-  expect(marked(foundParts('Learn C++ and ab', 'C++ a.b'))).toBe('Learn [C++ and ab]'.replace('C++ and ab', 'C]++ and [ab'))
+it.each([
+  ['The subject of experience.', 'EXPERIENCE sub', 'The [subject] of [experience].'],
+  ['Šta je svest, naïve?', 'sta naive', '[Šta] je svest, [naïve]?'],
+  ['salt marsh', 'salt-marsh', '[salt marsh]'],
+  ['The Philosophical Review', '“review” the', '[The] Philosophical [Review]'],
+  ['Đurić, Časopis', 'djuric casopis', '[Đurić, Časopis]'],
+  ['10.1007/s11098-020', '10.1007/s11098', '[10.1007/s11098]-020'],
+  ['O’Neil wrote of it', "o'neil", '[O’Neil] wrote of it'],
+  ['Learn C++', 'C++', 'Learn [C]++'],
+  ['Mind', '"—" ', 'Mind'],
+])('marks the words of a search: %s, %s', (text, query, shown) => {
+  expect(marked(matchParts(text, query))).toBe(shown)
 })
 
 it('cuts a long text around the first hit', () => {

@@ -1106,7 +1106,11 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   missing row costs time and never a result. The command that changes a comment, a
   marked text, a quote or a title writes the row in its own transaction
   (`annotations.search_words.refresh`), and a foreign key deletes it with its
-  annotation or Passage.
+  annotation or Passage. A phrase in quotation marks decides on the stored texts
+  (`prks.phrase_patterns`), and only of the rows that hold all its words. It
+  stands in the marked text or in the comment and never runs from one into the
+  other. `matching` in `features/highlights/model.ts` is the same rule without a
+  connection.
 - PDF text lives in `derived.asset_text(asset_id, content_sha256,
   extractor_version, status, truncated, text, doc tsvector, phrases)`, filled by the
   `text.extract` job (§12.1). It is keyed by Asset and by the content hash, so
