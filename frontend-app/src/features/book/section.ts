@@ -126,14 +126,15 @@ function namesIn(mark: Element, places: Map<string, number>, at: number): void {
   for (const { id } of mark.querySelectorAll('[id]')) if (!places.has(id)) places.set(id, at)
 }
 
-export async function openSection(book: Book, number: number): Promise<Section> {
+/** `pictures`: whether to read them too. */
+export async function openSection(book: Book, number: number, pictures = true): Promise<Section> {
   const source = await readSection(book, number)
   const { name } = book.sections[number]!
   const pieces: TextPiece[] = []
   const pages: SectionPage[] = []
   const places = new Map<string, number>()
   const links = new WeakMap<Element, Target>()
-  const pictures: Promise<string>[] = []
+  const urls: Promise<string>[] = []
   let at = 0
   let broken = false
   let closed = false
@@ -145,13 +146,13 @@ export async function openSection(book: Book, number: number): Promise<Section> 
       else image.src = made
       return made
     })
-    pictures.push(url)
+    urls.push(url)
     url.catch(() => image.classList.add('missing'))
   }
   function pictureOf(address: string | null, alt: string): HTMLElement {
     const image = document.createElement('img')
     image.alt = alt
-    const entry = address ? entryOf(name, address) : null
+    const entry = address && pictures ? entryOf(name, address) : null
     const type = entry ? book.mediaType(entry.name) || guessed(entry.name) : ''
     if (entry && PICTURES.test(type)) picture(image, book.zip.bytes(entry.name, MOST_PICTURE), type)
     else image.classList.add('missing')
@@ -164,7 +165,7 @@ export async function openSection(book: Book, number: number): Promise<Section> 
     if (inner.length === 1) return pictureOf(inner[0]!.getAttributeNS(XLINK, 'href') ?? inner[0]!.getAttribute('href'), alt)
     const image = document.createElement('img')
     image.alt = alt
-    picture(image, Promise.resolve(new XMLSerializer().serializeToString(svg)), 'image/svg+xml')
+    if (pictures) picture(image, Promise.resolve(new XMLSerializer().serializeToString(svg)), 'image/svg+xml')
     return image
   }
   function link(from: Element, to: HTMLAnchorElement): void {
@@ -266,7 +267,7 @@ export async function openSection(book: Book, number: number): Promise<Section> 
     styles: await stylesOf(book, name, source),
     close() {
       closed = true
-      for (const url of pictures) url.then((made) => URL.revokeObjectURL(made), () => {})
+      for (const url of urls) url.then((made) => URL.revokeObjectURL(made), () => {})
     },
   }
 }
@@ -288,7 +289,7 @@ function guessed(name: string): string {
   return { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }[ending] ?? ''
 }
 
-async function stylesOf(book: Book, name: string, source: Document): Promise<string[]> {
+export async function stylesOf(book: Book, name: string, source: Document): Promise<string[]> {
   const found: string[] = []
   for (const one of source.querySelectorAll('link[rel~="stylesheet"][href], style')) {
     if (tagOf(one) === 'style') {

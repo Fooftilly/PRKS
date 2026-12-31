@@ -10,14 +10,23 @@ import { nameFilterKey, nameMatches } from '../name-filter'
 import FileProblem from './FileProblem.vue'
 import { MOST_BYTES } from './kinds'
 import { useFileContent } from './read'
-import { columnKind, readTable, sortRows, type ColumnKind, type Table } from './table'
+import { columnKind, MOST, readTable, sortRows, TableTooLarge, type ColumnKind, type Table } from './table'
 
 const props = defineProps<{ file: MoreFile }>()
 
-const { content, failure, tooLarge, read } = useFileContent(props.file, MOST_BYTES.table!, (bytes) => ({ table: readTable(bytes) }))
-const MOST_COLUMNS = 1000
-const tooWide = computed(() => (content.value?.table?.header.length ?? 0) > MOST_COLUMNS)
-const table = computed<Table | null>(() => (tooWide.value ? null : content.value?.table ?? null))
+const { content, failure, tooLarge, read } = useFileContent(props.file, MOST_BYTES.table!, (bytes) => {
+  try {
+    return { table: readTable(bytes), tooLarge: false }
+  } catch (error) {
+    if (!(error instanceof TableTooLarge)) throw error
+    return { table: null, tooLarge: true }
+  }
+})
+const table = computed<Table | null>(() => content.value?.table ?? null)
+const most = computed(() => {
+  const { number } = formatters()
+  return { rows: number(MOST.rows), columns: number(MOST.columns), cells: number(MOST.cells) }
+})
 
 const kinds = computed<ColumnKind[]>(() => table.value?.header.map((_, column) => columnKind(table.value!.rows, column)) ?? [])
 /** Characters. The widths come from the first rows, so scrolling does not change them. */
@@ -111,7 +120,7 @@ const facts = computed(() => table.value ? joinFacts([
 
 <template>
   <FileProblem v-if="failure" :message="failure()" :retry="!tooLarge" @again="read" />
-  <FileProblem v-else-if="tooWide" :message="t('moreFiles.table.tooWide', { most: formatters().number(MOST_COLUMNS) })" />
+  <FileProblem v-else-if="content?.tooLarge" :message="t('moreFiles.table.tooLarge', most)" />
   <p v-else-if="!content" class="meta-row file-table__wait" role="status">{{ t('moreFiles.opening') }}</p>
   <p v-else-if="!table" class="meta-row file-table__wait">{{ t('moreFiles.table.empty') }}</p>
   <div v-else class="file-table" data-file-table>

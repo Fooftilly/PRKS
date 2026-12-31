@@ -7287,6 +7287,17 @@
         "tags": [
           "processing-items"
         ],
+        "parameters": [
+          {
+            "name": "check",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "``1`` also answers the CRC-32 of the stored bytes."
+          }
+        ],
         "responses": {
           "200": {
             "description": "What is stored; 0 for an upload that it does not know.",
@@ -7313,6 +7324,16 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "With ``check``: another request works on the upload now (UPLOAD_NOT_THERE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -9020,7 +9041,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "``work``, ``person``, ``concept`` or ``project``. Without it: every place by name, at most 2000."
+            "description": "``work``, ``person``, ``concept`` or ``project``. Without it: every place by name."
           },
           {
             "name": "id",
@@ -9030,6 +9051,15 @@
               "type": "string"
             },
             "description": "The record, with ``kind``."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The most places to answer; 2000 without it, and never more."
           }
         ],
         "responses": {
@@ -9044,7 +9074,7 @@
             }
           },
           "400": {
-            "description": "An unknown kind, or no id.",
+            "description": "An unknown kind, no id, or a limit that is not possible.",
             "content": {
               "application/json": {
                 "schema": {
@@ -22281,6 +22311,24 @@
             "description": "The ``changed`` of the files that the client shows."
           },
           {
+            "name": "highlights",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "How many highlights the user was told go with the file."
+          },
+          {
+            "name": "passages",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "How many Passages the user was told go with the file."
+          },
+          {
             "name": "PRKS-Library-Epoch",
             "in": "header",
             "required": true,
@@ -22304,7 +22352,7 @@
             }
           },
           "400": {
-            "description": "``changed`` is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "A parameter is not a number. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22330,7 +22378,7 @@
             }
           },
           "409": {
-            "description": "The files changed after ``changed``. Nothing is deleted. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The files are not what the parameters say. Nothing is deleted. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22596,7 +22644,7 @@
             }
           },
           "400": {
-            "description": "No ``asset_id``, or what the two show cannot change places (`NOT_A_MAIN_FILE`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "No ``asset_id`` or ``changed``, or what the two show cannot change places (`NOT_A_MAIN_FILE`). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22622,7 +22670,7 @@
             }
           },
           "409": {
-            "description": "The main file is not ``instead_of`` any more. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The main file is not ``instead_of`` any more, or the files changed after ``changed``. Nothing is changed. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -31738,11 +31786,17 @@
             ],
             "description": "The main file that the client shows, or null. It becomes a further file.",
             "title": "Instead Of"
+          },
+          "changed": {
+            "description": "The ``changed`` of the files that the client shows.",
+            "title": "Changed",
+            "type": "integer"
           }
         },
         "required": [
           "asset_id",
-          "instead_of"
+          "instead_of",
+          "changed"
         ],
         "type": "object"
       },
@@ -31796,10 +31850,16 @@
             },
             "title": "Places",
             "type": "array"
+          },
+          "total": {
+            "description": "How many there are. More than ``places`` has when ``limit`` cut them.",
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
-          "places"
+          "places",
+          "total"
         ],
         "type": "object"
       },
@@ -45508,11 +45568,24 @@
             "description": "Another request adds a part now, or makes the item of the complete file.",
             "title": "Busy",
             "type": "boolean"
+          },
+          "crc32": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The CRC-32 of these bytes, when the request asks for it.",
+            "title": "Crc32"
           }
         },
         "required": [
           "received",
-          "busy"
+          "busy",
+          "crc32"
         ],
         "type": "object"
       },

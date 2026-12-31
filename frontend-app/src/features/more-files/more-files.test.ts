@@ -7,6 +7,8 @@ import { showFurtherFile } from '../places/open'
 import { detailEditOwnerKey } from '../detail-edit-leave'
 import { soundOfWork } from '../sound/recordings'
 import WorkMainSurface from '../work/WorkMainSurface.vue'
+import FileTable from './FileTable.vue'
+import { MOST } from './table'
 import FilePane from './FilePane.vue'
 import { closeFile, heldFiles, openFile, putFiles, shownFile } from './files'
 import { viewOf } from './kinds'
@@ -100,7 +102,7 @@ it('says what goes with a deleted file, and shows what another member changed fi
   const wrapper = show([file(1, { highlights: 2 })])
   await choose(wrapper, 'file 1.pdf', 'delete')
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('2 highlights') }))
-  expect(requests[0]).toMatchObject({ method: 'DELETE', path: `/api/works/${work}/files/${id(1)}?changed=1` })
+  expect(requests[0]).toMatchObject({ method: 'DELETE', path: `/api/works/${work}/files/${id(1)}?changed=1&highlights=2&passages=0` })
   expect(wrapper.findAll('[data-file]')).toHaveLength(2)
   expect(wrapper.text()).toContain('Somebody changed the files meanwhile.')
 })
@@ -109,7 +111,7 @@ it('puts a file in the place of the main one that the user saw', async () => {
   answer = () => json({ changed: 2, files: [file(99)] })
   const wrapper = show([file(1)])
   await choose(wrapper, 'file 1.pdf', 'main')
-  expect(requests[0]).toMatchObject({ method: 'PUT', path: `/api/works/${work}/main-file`, body: { asset_id: id(1), instead_of: id(99) } })
+  expect(requests[0]).toMatchObject({ method: 'PUT', path: `/api/works/${work}/main-file`, body: { asset_id: id(1), instead_of: id(99), changed: 1 } })
   expect(wrapper.text()).toContain('file 99.pdf')
 })
 
@@ -151,7 +153,7 @@ it('reads the main file again after another member replaced it, so that the next
   expect(wrapper.text()).toContain('Somebody changed the files meanwhile.')
   await choose(wrapper, 'file 1.pdf', 'main')
   expect(requests.filter(({ method }) => method === 'PUT').map(({ body }) => body)).toEqual([
-    { asset_id: id(1), instead_of: id(99) }, { asset_id: id(1), instead_of: id(98) }])
+    { asset_id: id(1), instead_of: id(99), changed: 1 }, { asset_id: id(1), instead_of: id(98), changed: 5 }])
 })
 
 it('asks before a mark that is being typed goes with its file', async () => {
@@ -209,6 +211,14 @@ it('stops the video that a further file covers', async () => {
   vi.restoreAllMocks()
 })
 
+it('says that a table is too large to show, and still lets it be saved', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  answer = () => new Response('a,b\n'.repeat(MOST.rows + 2))
+  const wrapper = mount(FileTable, { props: { file: file(1, { name: 'ships.csv', kind: 'file' }) } })
+  await vi.waitFor(() => expect(wrapper.text()).toContain('up to 200,000 rows, 1,000 columns and 2,000,000 cells'))
+  expect(wrapper.find('[data-file-table]').exists()).toBe(false)
+})
+
 it('does not offer the place of a main file that cannot leave it', async () => {
   const wrapper = show([file(1)], id(99), 'pictures')
   await wrapper.get('[aria-label="More for file 1.pdf"]').trigger('keydown', { key: 'Enter' })
@@ -245,7 +255,7 @@ it('adds several files, one after the other, and keeps the one that was refused'
   })
   const wrapper = show([])
   const picker = wrapper.get<HTMLInputElement>('[data-file-picker]')
-  Object.defineProperty(picker.element, 'files', { value: [new File(['bad'], 'bad.xyz'), new File(['good'], 'data.xyz')] })
+  Object.defineProperty(picker.element, 'files', { value: [new File(['bad'], 'bad.xyz'), new File(['FLV\x01 good'], 'data.xyz', { type: 'video/mp4' })] })
   Object.defineProperty(picker.element, 'value', { value: '', writable: true })
   await picker.trigger('change')
   await vi.waitFor(() => expect(wrapper.find('[data-file]').exists()).toBe(true))

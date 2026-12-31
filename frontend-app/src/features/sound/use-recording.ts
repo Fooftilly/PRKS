@@ -70,7 +70,8 @@ export function useRecording(props: RecordingPane, pane: Ref<HTMLElement | null>
     const place = asked
     asked = null
     if (place.from < length.value) return
-    seek(0)
+    if (held.value) seek(0)
+    else start.value = 0
     sayTimeTooLate(place, length.value)
   }
   watch(length, checkAsked)

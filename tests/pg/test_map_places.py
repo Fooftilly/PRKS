@@ -108,14 +108,35 @@ class MapPlaceTests(RegionsTestCase):
         self.assertEqual([self.links(self.work, here["id"]), self.links(self.other, there["id"])], [both[:1], both[:1]])
         self.assertEqual(self.one(self.pages(self.work), here["id"])["same"], [])
         self.ok(self.same(self.first, here["id"], there["id"]))
-        self.ok(self.delete(self.there, there["id"], there["revision"]))
+        self.ok(self.delete(self.there, there["id"], self.one(self.pages(self.other), there["id"])["revision"]))
         self.assertEqual(self.links(self.work, here["id"]), both[:1])
         self.assertEqual(self.same(self.first, here["id"], there["id"]).status, 404)
+
+    def test_a_form_that_did_not_see_a_new_link_cannot_drop_it(self) -> None:
+        here, there = self.place(self.first), self.place(self.there, "Zollturm")
+        self.ok(self.same(self.first, here["id"], there["id"]))
+        shown = [self.one(self.pages(work), region["id"])["revision"] for work, region in ((self.work, here), (self.other, there))]
+        self.ok(self.link(self.first, here["id"], "person", self.person))
+        for late in (self.delete(self.first, here["id"], shown[0]), self.put(self.first, here["id"], shown[0], shape="rect"),
+                     self.delete(self.there, there["id"], shown[1])):
+            self.assertEqual((late.status, late.body["code"]), (409, "REGION_CHANGED"))
+        self.assertEqual(self.links(self.work, here["id"]), [("person", "Luka Horvat")])
+        self.ok(self.link(self.first, here["id"], "person", self.person))
+        self.ok(self.delete(self.first, here["id"], shown[0] + 1))
+
+    def test_the_places_of_a_record_come_in_parts(self) -> None:
+        for name in ("Bay", "Attic", "Cellar"):
+            self.ok(self.link(self.first, self.place(self.first, name)["id"], "person", self.person))
+        part = self.ok(self.get(f"/api/map-places?kind=person&id={self.person}&limit=2"))
+        self.assertEqual(([one["name"] for one in part["places"]], part["total"]), (["Attic", "Bay"], 3))
+        self.assertEqual(self.ok(self.get("/api/map-places?limit=1"))["total"], 3)
+        for limit in ("0", "2001", "x"):
+            self.assertEqual(self.get(f"/api/map-places?limit={limit}").status, 400)
 
     def test_a_place_without_its_name_has_no_links(self) -> None:
         area = self.place(self.first, "Bay", shape="rect", points=[0, 0, 0.5, 0.5])
         self.ok(self.link(self.first, area["id"], "person", self.person))
-        self.ok(self.put(self.first, area["id"], area["revision"]))
+        self.ok(self.put(self.first, area["id"], area["revision"] + 1))
         self.assertEqual(self.links(self.work, area["id"]), [])
         self.assertEqual(self.on_maps("person", self.person), [])
 
