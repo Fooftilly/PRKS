@@ -93,6 +93,9 @@ def kind_of(media_format: str) -> str:
 def _mp3(head: bytes) -> bool:
     if head.startswith(b"ID3"):
         return True
+    # FF FE starts a UTF-16 text; as a frame it would be layer I, which no MP3 has.
+    if head.startswith(b"\xff\xfe"):
+        return False
     # A frame: eleven set bits, a known version, and layer I, II or III. AAC frames name layer 0.
     return (len(head) > 1 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0
             and head[1] & 0x18 != 0x08 and head[1] & 0x06 != 0)
