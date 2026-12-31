@@ -90,6 +90,8 @@ export interface MessageParams {
   'addSource.entryWithLink': never
   'addSource.film.notEverywhere': never
   'addSource.film.onlySound': never
+  'addSource.film.tries': never
+  'addSource.film.unknown': never
   'addSource.film.unplayable': never
   'addSource.folderNotSet': never
   'addSource.kind.archive': never
