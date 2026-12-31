@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import purifySource from '../../../../frontend/vendor/dompurify/purify.min.js?raw'
+import katexSource from '../../../../frontend/vendor/katex/katex.min.js?raw'
 import sanitizeSource from '../../../../frontend/js/markdown-sanitize.js?raw'
 import { asKnown, fileKind } from '../add-source/file-kind'
 import { refusal } from '../add-source/refusal'
@@ -87,6 +88,17 @@ describe('Markdown', () => {
     const { section } = await shown('- [x] read\n- [ ] write\n')
     expect(section.text).toMatch(/☑\s*read/)
     expect(section.text).toMatch(/☐\s*write/)
+  })
+
+  it('shows formulas as MathML, and one that cannot be read as it was written', async () => {
+    const opened = shown('Area $x^2$ and $\\frac{1$ end\n\n$$\\sqrt{y}$$\n')
+    await vi.waitFor(() => expect(document.querySelector('script[src*="katex"]')).not.toBeNull())
+    new Function(katexSource).call(window)
+    document.querySelectorAll('[href*="katex"], [src*="katex"]').forEach((part) => part.dispatchEvent(new Event('load')))
+    const { section } = await opened
+    expect(section.shown.querySelector('math msup')?.textContent).toBe('x2')
+    expect(section.shown.querySelector('math[display="block"] msqrt')?.textContent).toBe('y')
+    expect(section.text).toBe('Area x2 and \\frac{1 end\ny\n')
   })
 
   it('cuts a long text at headings, never in code, and keeps the addresses of its links', async () => {

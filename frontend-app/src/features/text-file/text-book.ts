@@ -5,6 +5,7 @@
  * `openSection` then makes each allowed element of it again, as for a book.
  */
 import type { Token } from 'marked'
+import { mathToMarkup } from '../../note-markdown/math'
 import { noteBlocks, renderNoteMarkdown } from '../../note-markdown/render'
 import type { Book, ContentsEntry } from '../book/package'
 import { BookProblem } from '../book/zip'
@@ -131,7 +132,7 @@ function markdownBook(text: string) {
     { label, level, part, section: part, id: idFor(slug(label)) }))
   return {
     parts, contents,
-    read(number: number): Document {
+    async read(number: number): Promise<Document> {
       const own = parts[number]!
       const others = definitions.flatMap((defined, part) => (part === number ? [] : defined))
       const read = new DOMParser().parseFromString(renderNoteMarkdown([own, ...others].join('\n\n')), 'text/html')
@@ -144,6 +145,7 @@ function markdownBook(text: string) {
         if (there) link.setAttribute('href', partName(there.part) + address)
       }
       for (const box of read.querySelectorAll('input[type="checkbox"]')) box.replaceWith(box.hasAttribute('checked') ? '☑ ' : '☐ ')
+      await mathToMarkup(read)
       return read
     },
   }

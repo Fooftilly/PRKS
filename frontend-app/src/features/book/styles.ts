@@ -97,6 +97,7 @@ img { max-width: 100%; height: auto; object-fit: contain; break-inside: avoid; }
 .md :is(td, th) { border: 1px solid var(--book-line); }
 .md table { margin-bottom: 1em; }
 .md blockquote { margin: 0 0 .8em; padding-inline-start: 1em; border-inline-start: 3px solid var(--book-line); }
+.md .note-math--block { display: block; margin-bottom: 1em; overflow-x: auto; }
 .md pre { padding: .8em; border: 1px solid var(--book-line); }
 .md li > p { margin-bottom: .3em; }
 :host([data-pages]) img { max-height: calc(var(--page-height) - 2em); }
