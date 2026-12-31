@@ -3,6 +3,8 @@ import { newRequestId } from './request-id'
 import type { components } from './generated/openapi'
 
 export type PicturePage = components['schemas']['PicturePage']
+/** What a write answers. A page without `regions` is as the client has it, unless its `changed` differs. */
+export type AnsweredPage = components['schemas']['AnsweredPage']
 export type PictureSize = components['schemas']['PictureSize']
 export type PageTurn = PicturePage['turn']
 export type PictureRegion = components['schemas']['PictureRegion']
@@ -20,7 +22,7 @@ const path = (assetId: string, atLibrary = false) => `${asset(assetId)}/${atLibr
 
 /** Another tab or member changed the pages, or the region, first; `now` is what the pages are. */
 export class PagesChanged extends Error {
-  constructor(readonly now: PicturePage[]) {
+  constructor(readonly now: AnsweredPage[]) {
     super('The pages changed.')
   }
 }
@@ -54,7 +56,7 @@ export async function addLibraryPages(workId: string, url: string): Promise<void
 }
 
 /** Stores the picture of one page in PRKS. */
-export function keepPage(assetId: string): Promise<PicturePage[]> {
+export function keepPage(assetId: string): Promise<AnsweredPage[]> {
   return change(`${path(assetId, true)}/file`, { method: 'PUT' })
 }
 
@@ -70,17 +72,17 @@ export function pictureCopyUrl(assetId: string): string {
 
 /** Another transcription came first: `text` at `revision`. */
 export class TranscriptionChanged extends PagesChanged {
-  constructor(now: PicturePage[], readonly text: string, readonly revision: number) {
+  constructor(now: AnsweredPage[], readonly text: string, readonly revision: number) {
     super(now)
   }
 }
 
-type Conflict = { pages?: PicturePage[]; text?: string; revision?: number } | null
+type Conflict = { pages?: AnsweredPage[]; text?: string; revision?: number } | null
 
 /** A write that answers all pages. The same request can be sent again. */
-async function change(url: string, init: { method: string; body?: string; query?: Record<string, string> }): Promise<PicturePage[]> {
+async function change(url: string, init: { method: string; body?: string; query?: Record<string, string> }): Promise<AnsweredPage[]> {
   try {
-    return (await prksApiRequest(url, { ...init, readError: (payload) => payload }) as { pages: PicturePage[] }).pages
+    return (await prksApiRequest(url, { ...init, readError: (payload) => payload }) as { pages: AnsweredPage[] }).pages
   } catch (error) {
     const now = error instanceof PrksApiError ? error.detail as Conflict : null
     if (!(error instanceof PrksApiError) || !now?.pages) throw error
@@ -93,7 +95,7 @@ async function change(url: string, init: { method: string; body?: string; query?
 const arrangement = (pages: readonly PicturePage[]) => pages.map(({ asset_id, turn }) => ({ asset_id, turn }))
 
 /** Order, turn and delete pages. */
-export function arrangePages(workId: string, base: readonly PicturePage[], pages: readonly PicturePage[]): Promise<PicturePage[]> {
+export function arrangePages(workId: string, base: readonly PicturePage[], pages: readonly PicturePage[]): Promise<AnsweredPage[]> {
   return change(`/api/works/${encodeURIComponent(workId)}/pages`, {
     method: 'PUT', body: JSON.stringify({ base: base.map(({ asset_id, turn, changed }) => ({ asset_id, turn, changed })), pages: arrangement(pages) }),
   })
@@ -102,11 +104,11 @@ export function arrangePages(workId: string, base: readonly PicturePage[], pages
 export const newRegionId = (): string => `RG-${newRequestId().replace(/-/g, '').toUpperCase()}`
 
 /** `revision` is null for a new region. */
-export function saveRegion(assetId: string, { id, shape, points, color, name, comment, revision }: RegionDraft & { id: string }): Promise<PicturePage[]> {
+export function saveRegion(assetId: string, { id, shape, points, color, name, comment, revision }: RegionDraft & { id: string }): Promise<AnsweredPage[]> {
   return change(`${asset(assetId)}/regions/${id}`, { method: 'PUT', body: JSON.stringify({ shape, points, color, name, comment, revision }) })
 }
 
-export function deleteRegion(assetId: string, { id, revision }: PictureRegion): Promise<PicturePage[]> {
+export function deleteRegion(assetId: string, { id, revision }: PictureRegion): Promise<AnsweredPage[]> {
   return change(`${asset(assetId)}/regions/${id}`, { method: 'DELETE', query: { revision: String(revision) } })
 }
 
@@ -115,15 +117,15 @@ const placeLink = (assetId: string, regionId: string, { kind, id }: PlaceTarget)
   `${asset(assetId)}/regions/${regionId}/links/${kind}/${encodeURIComponent(id)}`
 
 /** Lets a place lead to a record. */
-export function addPlaceLink(assetId: string, regionId: string, target: PlaceTarget): Promise<PicturePage[]> {
+export function addPlaceLink(assetId: string, regionId: string, target: PlaceTarget): Promise<AnsweredPage[]> {
   return change(placeLink(assetId, regionId, target), { method: 'PUT' })
 }
-export function removePlaceLink(assetId: string, regionId: string, target: PlaceTarget): Promise<PicturePage[]> {
+export function removePlaceLink(assetId: string, regionId: string, target: PlaceTarget): Promise<AnsweredPage[]> {
   return change(placeLink(assetId, regionId, target), { method: 'DELETE' })
 }
 
 /** Says that the place is the same as `other`, or with null that no other is. */
-export function putSamePlace(assetId: string, regionId: string, other: string | null): Promise<PicturePage[]> {
+export function putSamePlace(assetId: string, regionId: string, other: string | null): Promise<AnsweredPage[]> {
   return change(`${asset(assetId)}/regions/${regionId}/same`, { method: 'PUT', body: JSON.stringify({ region_id: other }) })
 }
 
@@ -134,7 +136,7 @@ export async function readMapPlaces(of: PlaceTarget | null, signal?: AbortSignal
 }
 
 /** `revision` is 0 for the first text of a page. */
-export function saveTranscription(assetId: string, text: string, revision: number): Promise<PicturePage[]> {
+export function saveTranscription(assetId: string, text: string, revision: number): Promise<AnsweredPage[]> {
   return change(`${asset(assetId)}/transcription`, { method: 'PUT', body: JSON.stringify({ text, revision }) })
 }
 

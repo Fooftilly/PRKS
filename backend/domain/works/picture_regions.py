@@ -5,14 +5,14 @@ and a comment. With a name it is a place on a map, which can also be a point
 (:mod:`backend.domain.works.map_places` has its links). A transcription is the text of one picture. A client writes
 either one whole and names the revision that it changed, so a repeated request
 changes nothing and an edit never replaces another person's. Every write
-answers all pages (:func:`pictures.pages_of`): a page then shows the newest
-answer, and never puts one region of an older answer into it.
+answers all pages (:func:`pictures.pages_of`), with the regions of its own
+picture: a page then shows the newest answer, and never puts one region of an
+older answer into it.
 """
 
 from __future__ import annotations
 
 import json
-import math
 import re
 from typing import Any, LiteralString, Optional
 
@@ -135,7 +135,7 @@ def _hold(scope: LibraryScope, asset_id: str) -> dict[str, Any]:
 def _changed(scope: LibraryScope, held: dict[str, Any], asset_id: str) -> list[dict[str, Any]]:
     scope.execute(_CHANGED_SQL, {"asset_id": asset_id})
     revisions.touch_works(scope, [held["work_id"]])
-    return pages_of(scope, held["manifestation_id"])
+    return pages_of(scope, held["manifestation_id"], [asset_id])
 
 
 def _revision(value: Any, least: int) -> int:
@@ -148,7 +148,7 @@ def _points(shape: Any, value: Any) -> list[float]:
     if shape not in ("rect", "free", "point"):
         raise Invalid("shape must be rect, free or point.")
     if not isinstance(value, list) or len(value) > NUMBERS_MAX or any(
-            isinstance(one, bool) or not isinstance(one, (int, float)) or not math.isfinite(one) or not 0 <= one <= 1 for one in value):
+            isinstance(one, bool) or not isinstance(one, (int, float)) or not 0 <= one <= 1 for one in value):
         raise Invalid(f"points must be a list of at most {NUMBERS_MAX} numbers from 0 to 1.")
     points = [round(float(one), _DIGITS) for one in value]
     if shape == "rect":
@@ -186,18 +186,18 @@ def put_region(db: Database, ctx: RequestContext, asset_id: str, region_id: str,
         held = _hold(scope, asset_id)
         now = scope.execute(_REGION_SQL, values).fetchone()
         if now is not None and {name: now[name] for name in wanted} == wanted:
-            return pages_of(scope, held["manifestation_id"])
+            return pages_of(scope, held["manifestation_id"], [asset_id])
         if (None if now is None else now["revision"]) != base:
-            raise RegionChanged(pages_of(scope, held["manifestation_id"]))
+            raise RegionChanged(pages_of(scope, held["manifestation_id"], [asset_id]))
         if now is None:
             if not request_outcomes.first_time(scope, ctx, region_id):
-                raise RegionChanged(pages_of(scope, held["manifestation_id"]))
+                raise RegionChanged(pages_of(scope, held["manifestation_id"], [asset_id]))
             count = scope.execute(_COUNT_SQL, values).fetchone()
             if count is not None and count["n"] >= REGIONS_MAX:
                 raise TooManyRegions
         if scope.execute(_ADD_SQL if now is None else _CHANGE_SQL, values).fetchone() is None:
             # Another picture has a region with this id.
-            raise RegionChanged(pages_of(scope, held["manifestation_id"]))
+            raise RegionChanged(pages_of(scope, held["manifestation_id"], [asset_id]))
         if now is not None and now["name"] and not name:
             scope.execute(_NO_LINKS_SQL, values)
         if now is None or (now["name"], now["comment"]) != (name, wanted["comment"]):
@@ -215,9 +215,9 @@ def delete_region(db: Database, ctx: RequestContext, asset_id: str, region_id: s
         values = {"asset_id": asset_id, "region_id": region_id}
         now = scope.execute(_REGION_SQL, values).fetchone()
         if now is None:
-            return pages_of(scope, held["manifestation_id"])
+            return pages_of(scope, held["manifestation_id"], [asset_id])
         if now["revision"] != revision:
-            raise RegionChanged(pages_of(scope, held["manifestation_id"]))
+            raise RegionChanged(pages_of(scope, held["manifestation_id"], [asset_id]))
         scope.execute(_DELETE_SQL, values)
         refresh_work_search(scope, [held["work_id"]])
         return _changed(scope, held, asset_id)
@@ -238,9 +238,9 @@ def write_text(db: Database, ctx: RequestContext, asset_id: str, text: Any, revi
         row: Optional[Any] = scope.execute(_TEXT_SQL, {"asset_id": asset_id}).fetchone()
         now = {"text": "", "revision": 0} if row is None else dict(row)
         if now["text"] == text:
-            return pages_of(scope, held["manifestation_id"])
+            return pages_of(scope, held["manifestation_id"], [asset_id])
         if now["revision"] != base:
-            raise TextChanged(now, pages_of(scope, held["manifestation_id"]))
+            raise TextChanged(now, pages_of(scope, held["manifestation_id"], [asset_id]))
         scope.execute(_WRITE_SQL, {"asset_id": asset_id, "text": text})
         search_text.written_text_changed(scope, held["primary_asset_id"])
         return _changed(scope, held, asset_id)

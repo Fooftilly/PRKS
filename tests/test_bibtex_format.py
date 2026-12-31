@@ -72,6 +72,8 @@ class ArchiveDocumentTests(unittest.TestCase):
                                "  titleaddon = {Letter to Luka Novak},\n  author = {Horvat, Milena},\n  year = {1891},\n"
                                "  date = {1891-03-14},\n  howpublished = {State Archive, Office \\& Port, Box 4, Folder 12},\n}")
         self.assertIn("  type = {Archive document},", format_bibtex(work, [], {}, video=False))
+        self.assertEqual(field_lines(format_bibtex({**work, "doc_type": "book"}, credits, {}, video=False), "titleaddon"),
+                         ["  titleaddon = {Addressed to Luka Novak},"])
         self.assertEqual(field_lines(format_bibtex(work, credits, {"archive": False}, video=False), "howpublished"), [])
 
 
