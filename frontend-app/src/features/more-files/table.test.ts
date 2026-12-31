@@ -24,7 +24,7 @@ it.each([
 it('reads fields in quotes, short rows and all line ends', () => {
   expect(parseRows('a,"b, ""c""\nd"\r\n\r\ne\rf,', ',')).toEqual([['a', 'b, "c"\nd'], ['e'], ['f', '']])
   expect(parseRows('a,"not closed', ',')).toEqual([['a', 'not closed']])
-  expect(readTable(utf8('\ufeffa,b\n1\n1,2,3\n'))).toMatchObject({ header: ['a', 'b', ''], rows: [['1', '', ''], ['1', '2', '3']] })
+  expect(readTable(utf8('\ufeffa,b\n1\n1,2,3\n'))).toMatchObject({ header: ['a', 'b', ''], rows: [['1'], ['1', '2', '3']] })
   expect(readTable(utf8('\n\n'))).toBeNull()
 })
 
@@ -48,6 +48,12 @@ it('sorts numbers, dates and words as what they are, with the empty ones last', 
   expect(sorted(['1,234.5', '99.5', '1,000'])).toEqual(['99.5', '1,000', '1,234.5'])
   expect(sorted(['2.1.1880.', '1. 12. 1879'])).toEqual(['1. 12. 1879', '2.1.1880.'])
   expect(sorted(['ship 10', 'Ship 9', 'šibenik', 'salt'])).toEqual(['salt', 'Ship 9', 'ship 10', 'šibenik'])
+})
+
+it('reads a wide header above short rows without the cells that are not there', () => {
+  const table = readTable(utf8(`${','.repeat(9_999)}\n${'1\n'.repeat(10_000)}`))!
+  expect([table.header.length, table.rows.length, table.rows[0]]).toEqual([10_000, 10_000, ['1']])
+  expect([columnKind(table.rows, 9_999), sortRows(table.rows, 9_999, true, 'text', compare)]).toEqual(['text', table.rows])
 })
 
 it('reads and sorts 10,000 rows', () => {

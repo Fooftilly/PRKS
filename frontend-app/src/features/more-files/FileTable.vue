@@ -15,12 +15,14 @@ import { columnKind, readTable, sortRows, type ColumnKind, type Table } from './
 const props = defineProps<{ file: MoreFile }>()
 
 const { content, failure, tooLarge, read } = useFileContent(props.file, MOST_BYTES.table!, (bytes) => ({ table: readTable(bytes) }))
-const table = computed<Table | null>(() => content.value?.table ?? null)
+const MOST_COLUMNS = 1000
+const tooWide = computed(() => (content.value?.table?.header.length ?? 0) > MOST_COLUMNS)
+const table = computed<Table | null>(() => (tooWide.value ? null : content.value?.table ?? null))
 
 const kinds = computed<ColumnKind[]>(() => table.value?.header.map((_, column) => columnKind(table.value!.rows, column)) ?? [])
 /** Characters. The widths come from the first rows, so scrolling does not change them. */
 const widths = computed(() => table.value?.header.map((name, column) => {
-  const longest = table.value!.rows.slice(0, 200).reduce((most, row) => Math.max(most, row[column]!.length), name.length + 3)
+  const longest = table.value!.rows.slice(0, 200).reduce((most, row) => Math.max(most, row[column]?.length ?? 0), name.length + 3)
   return Math.min(Math.max(longest, 6), 40)
 }) ?? [])
 
@@ -109,6 +111,7 @@ const facts = computed(() => table.value ? joinFacts([
 
 <template>
   <FileProblem v-if="failure" :message="failure()" :retry="!tooLarge" @again="read" />
+  <FileProblem v-else-if="tooWide" :message="t('moreFiles.table.tooWide', { most: formatters().number(MOST_COLUMNS) })" />
   <p v-else-if="!content" class="meta-row file-table__wait" role="status">{{ t('moreFiles.opening') }}</p>
   <p v-else-if="!table" class="meta-row file-table__wait">{{ t('moreFiles.table.empty') }}</p>
   <div v-else class="file-table" data-file-table>
@@ -136,10 +139,10 @@ const facts = computed(() => table.value ? joinFacts([
           <tr v-if="first" aria-hidden="true" :style="{ height: `${first * ROW}px` }"></tr>
           <tr v-for="(row, index) in shown" :key="first + index" role="row" :aria-rowindex="first + index + 2">
             <td
-              v-for="(value, column) in row" :id="cell?.row === first + index && cell.column === column ? `${id}-cell` : undefined" :key="column" role="gridcell" :aria-colindex="column + 1" dir="auto"
+              v-for="(_, column) in table.header" :id="cell?.row === first + index && cell.column === column ? `${id}-cell` : undefined" :key="column" role="gridcell" :aria-colindex="column + 1" dir="auto"
               :class="{ 'file-table__number': kinds[column] === 'number', 'file-table__cell': cell?.row === first + index && cell.column === column }"
               :aria-selected="cell?.row === first + index && cell.column === column" @click="cell = { row: first + index, column }"
-            >{{ value }}</td>
+            >{{ row[column] ?? '' }}</td>
           </tr>
           <tr v-if="last < rows.length" aria-hidden="true" :style="{ height: `${(rows.length - last) * ROW}px` }"></tr>
         </tbody>

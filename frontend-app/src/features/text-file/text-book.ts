@@ -4,6 +4,7 @@
  * Markdown becomes HTML by the rules of the notes, sanitizer included, and
  * `openSection` then makes each allowed element of it again, as for a book.
  */
+import { Lexer } from 'marked'
 import { renderNoteMarkdown } from '../../note-markdown/render'
 import type { Book, ContentsEntry } from '../book/package'
 import { BookProblem } from '../book/zip'
@@ -11,8 +12,7 @@ import { decodeText } from './decode'
 
 /** About as much text as the page lays out at once without a wait. A shorter file is one part. */
 const PART = 300_000
-const HEADING = /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/
-const UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/
+const HEADING = /^ {0,3}#{1,6}[ \t]/
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 /** What other parts of the file name: the address of a link, or a footnote. */
 const DEFINITION = /^ {0,3}\[[^\]\n]+\]:[ \t]*\S.*$/
@@ -52,7 +52,6 @@ const bare = (text: string) => text
 /** The parts of a Markdown text and its headings. A part never starts inside of a block of code. */
 export function markdownParts(text: string, size = PART): { parts: string[]; headings: Heading[] } {
   const parts: string[] = []
-  const headings: Heading[] = []
   let lines: string[] = []
   let long = 0
   let fence = ''
@@ -63,23 +62,44 @@ export function markdownParts(text: string, size = PART): { parts: string[]; hea
   }
   for (const line of text.split('\n')) {
     const mark = FENCE.exec(line)?.[1]
-    const heading = fence || mark ? null : HEADING.exec(line)
+    const heading = !fence && !mark && HEADING.test(line)
     if (fence ? mark && mark.startsWith(fence) && !line.trim().slice(mark.length).trim() : mark) fence = fence ? '' : mark!
     if (!fence && !mark && long > size && (heading || (long > size * 2 && !line.trim()))) cut()
-    const above = lines.at(-1) ?? ''
-    if (heading) headings.push({ level: heading[1]!.length, label: bare(heading[2]!), part: parts.length })
-    else if (!fence && !mark && UNDERLINE.test(line) && /^ {0,3}[^\s>#|`~*+-]/.test(above) && !(lines.at(-2) ?? '').trim()) {
-      headings.push({ level: line.includes('=') ? 1 : 2, label: bare(above), part: parts.length })
-    }
     lines.push(line)
     long += line.length + 1
   }
   cut()
+  // The parser of the notes, so that these are the headings that the part shows.
+  const headings = parts.flatMap((own, part) => new Lexer({ gfm: true, breaks: true }).blockTokens(own).flatMap((token) =>
+    token.type === 'heading' ? [{ level: Number(token.depth), label: bare(String(token.text)), part }] : []))
   return { parts: parts.length ? parts : [''], headings }
+}
+
+/** Gives the headings on the page their names. One that the file wrote as HTML is not among the contents. */
+function nameHeadings(shown: readonly Element[], own: readonly ContentsEntry[]): void {
+  let next = 0
+  // A line break in a heading is no letter of its text.
+  const letters = (text: string) => slug(text).replace(/-/g, '')
+  for (const element of shown) {
+    const same = (entry: ContentsEntry) => entry.level === Number(element.localName[1]) && letters(entry.label) === letters(element.textContent)
+    const at = shown.length === own.length ? next : own.findIndex((entry, index) => index >= next && same(entry))
+    if (at < 0) continue
+    element.id = own[at]!.id
+    next = at + 1
+  }
 }
 
 /** The name of a heading in an address, as other programs make it. */
 const slug = (label: string) => label.toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '').trim().replace(/\s+/g, '-')
+
+const partName = (number: number) => String(number + 1)
+function idOf(address: string): string {
+  try {
+    return decodeURIComponent(address.slice(1))
+  } catch {
+    return address.slice(1)
+  }
+}
 
 function markdownBook(text: string) {
   // Other programs put facts about a note above it. Markdown would read them as a heading.
@@ -100,9 +120,13 @@ function markdownBook(text: string) {
       const others = definitions.filter((line) => !own.includes(line))
       const read = new DOMParser().parseFromString(renderNoteMarkdown([own, ...others].join('\n\n')), 'text/html')
       const mine = contents.filter(({ part }) => part === number)
-      read.querySelectorAll('body > :is(h1, h2, h3, h4, h5, h6)').forEach((element, index) => {
-        if (mine[index]) element.id = mine[index].id
-      })
+      nameHeadings([...read.querySelectorAll('body > :is(h1, h2, h3, h4, h5, h6)')], mine)
+      for (const link of parts.length > 1 ? read.querySelectorAll('a[href^="#"]') : []) {
+        const address = link.getAttribute('href')!
+        const id = idOf(address)
+        const there = mine.some((one) => one.id === id) ? undefined : contents.find((one) => one.id === id)
+        if (there) link.setAttribute('href', partName(there.part) + address)
+      }
       for (const box of read.querySelectorAll('input[type="checkbox"]')) box.replaceWith(box.hasAttribute('checked') ? '☑ ' : '☐ ')
       return read
     },
@@ -116,12 +140,13 @@ function plainBook(text: string) {
     read(number: number): Document {
       const read = document.implementation.createHTMLDocument()
       read.body.dir = 'auto'
-      read.body.append(...(parts[number]!.text.match(/[^\n]*\n|[^\n]+$/g) ?? []).map((line) => {
+      // One by one: a part can have more lines than a call takes arguments.
+      for (const line of parts[number]!.text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
         const row = read.createElement('div')
         row.className = 'line'
         row.textContent = line
-        return row
-      }))
+        read.body.append(row)
+      }
       return read
     },
   }
@@ -131,7 +156,7 @@ export async function openText(file: Blob, format: 'md' | 'txt'): Promise<Book> 
   const { text } = decodeText(new Uint8Array(await file.arrayBuffer()))
   const clean = text.replace(/\r\n?/g, '\n').replace(/\0/g, ' ')
   const { parts, ...book } = format === 'md' ? markdownBook(clean) : plainBook(clean)
-  const sections = parts.map((_part, number) => ({ name: String(number + 1), step: 0 }))
+  const sections = parts.map((_part, number) => ({ name: partName(number), step: 0 }))
   return {
     ...book, sections, language: '', spineStep: 0, pages: [], fixed: false, mediaType: () => '', format, text: clean,
     zip: {
