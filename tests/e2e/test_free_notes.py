@@ -150,6 +150,8 @@ class FreeNotesTests(unittest.TestCase):
         server, page, _context, (other, long) = self.start(seeded=[
             ('Tides', 'The moon pulls the sea.'), ('Long', 'word ' * 100 + 'zeugma')])
         note_id = self.create(page, 'Plan of the lecture')
+        self.assertEqual(page.locator('.editor-toolbar .prks-insert-argument').count(), 1)
+        self.assertEqual(page.locator('.editor-toolbar .prks-insert-highlight').count(), 0, 'a note has no Highlights tab')
         text = f'Read [[work:{server.ids["work_a"]}|the source]] and [[note:{other}|the tides]]'
         self.type(page, text)
         links = page.locator('[data-prks-note-links]')

@@ -2265,7 +2265,8 @@ function initEasyMDE(ctx, work, ticket) {
                 className: "fa fa-file-text-o prks-notes-template",
                 title: prksI18n.t('work.notes.templates.tool'),
             },
-            {
+            // A Note has no Highlights tab.
+            ...(prksIsNoteId(work.id) ? [] : [{
                 name: "prks-insert-highlight",
                 className: "fa fa-paint-brush prks-notes-highlight",
                 title: prksI18n.t('highlights.panel.insertTool'),
@@ -2273,7 +2274,7 @@ function initEasyMDE(ctx, work, ticket) {
                     if (mde.isFullscreenActive()) mde.toggleFullScreen();
                     window.prksShowHighlightsTab(ctx);
                 },
-            },
+            }]),
             {
                 // The menu is `NotesPlaceMenu.vue`.
                 name: "prks-notes-place",
