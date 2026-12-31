@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -30,6 +35,37 @@ def named_upload_step(job: str, name: str) -> str:
     if match is None:
         raise AssertionError("Missing upload step: " + name)
     return match.group(1)
+
+
+def run_shard_script(script: str, mode: str, affinity: str) -> tuple[int, list[str]]:
+    """Run the shard step with a stand-in for the test runner. Give the exit code and its arguments."""
+    stand_in = (
+        "python() {\n"
+        '  if [[ "$1" == "-c" ]]; then "$REAL_PYTHON" "$@"; return; fi\n'
+        '  printf "%s\\n" "$@" > "$RUNNER_TEMP/arguments"\n'
+        "}\n"
+    )
+    with tempfile.TemporaryDirectory() as folder:
+        result = subprocess.run(
+            ["bash", "-c", stand_in + script],
+            env={
+                "PATH": os.environ["PATH"],
+                "REAL_PYTHON": sys.executable,
+                "RUNNER_TEMP": folder,
+                "PRKS_E2E_MODE": mode,
+                "PRKS_E2E_MODULE_AFFINITY_PILOT": affinity,
+                "PRKS_E2E_FEATURES": '["works"]',
+                "PRKS_E2E_PROFILE": "0",
+                "PRKS_E2E_SHARD_TOTAL": "1",
+                "PRKS_E2E_SHARD_INDEX": "1",
+                "PRKS_E2E_SHARD_JOBS": "1",
+            },
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+        arguments = Path(folder, "arguments")
+        return result.returncode, arguments.read_text(encoding="utf-8").split() if arguments.exists() else []
 
 
 class E2ETimingArtifactWorkflowTests(unittest.TestCase):
@@ -80,17 +116,18 @@ class E2ETimingArtifactWorkflowTests(unittest.TestCase):
             "&& '1' || '0' }}",
             step,
         )
-        guarded = (
-            '          if [[ "${PRKS_E2E_MODULE_AFFINITY_PILOT}" == "1" ]]; then\n'
-            '            if [[ "$mode" != "full" ]]; then\n'
-            '              echo "::error::module affinity requires full suite"\n'
-            '              exit 1\n'
-            '            fi\n'
-            '            args+=(--module-affinity-pilot)\n'
-            '          fi\n'
-        )
-        self.assertIn(guarded, step)
-        self.assertEqual(step.count("args+=(--module-affinity-pilot)"), 1)
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        for mode, affinity, code, passed in (
+            ("full", "1", 0, True),
+            ("full", "0", 0, False),
+            ("affected", "0", 0, False),
+            ("affected", "1", 1, False),
+        ):
+            with self.subTest(mode=mode, affinity=affinity):
+                status, arguments = run_shard_script(script, mode, affinity)
+                self.assertEqual(status, code)
+                self.assertEqual(bool(arguments), code == 0)
+                self.assertEqual("--module-affinity-pilot" in arguments, passed)
 
     def test_manual_packaged_full_and_compare_not_smoke_or_pr(self):
         workflow = PACKAGED.read_text(encoding="utf-8")
