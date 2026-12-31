@@ -182,7 +182,7 @@ export interface ProcessingItemUploaded {
 export async function uploadProcessingItem(
   file: Blob & { name?: string },
   key: string,
-  options: { folderId?: string; workId?: string; signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {},
+  options: { folderId?: string; workId?: string; onProgress?: (sent: number, total: number) => void } = {},
 ): Promise<ProcessingItemUploaded> {
   const typed = file.type === 'application/pdf' || (file.type === OTHER_FILE && !!options.workId) || isSoundType(file.type) || isVideoType(file.type) || isPictureType(file.type) || isBookType(file.type)
   if (file.size > LARGE_FILE_BYTES && file instanceof File) {
@@ -199,7 +199,6 @@ export async function uploadProcessingItem(
       ...(options.folderId ? { 'PRKS-Folder-Id': options.folderId } : {}),
       ...(options.workId ? { 'PRKS-Work-Id': options.workId } : {}),
     },
-    signal: options.signal,
     readError: readRefusal,
     onUploadProgress: options.onProgress,
   }))

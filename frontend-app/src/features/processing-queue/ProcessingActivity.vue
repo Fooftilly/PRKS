@@ -23,8 +23,8 @@ const queued = computed(() => props.state.uploads.filter(note =>
   note.batch === props.state.uploadBatch && note.itemId && loaded.value.has(note.itemId)))
 /** A large file tells its own progress, also when another page sends it. */
 const sending = computed(() => {
-  const large = largeUploads.map(({ file }) => file.name)
-  return props.state.uploads.filter(note => note.state === 'sending' && !large.includes(note.filename))
+  const large = largeUploads.map(({ key }) => key)
+  return props.state.uploads.filter(note => note.state === 'sending' && !large.includes(note.key))
 })
 const failed = computed(() => props.state.uploads.filter(note => note.state === 'failed'))
 const errors = computed(() => props.state.items.filter(item => props.state.errors[item.id]))
