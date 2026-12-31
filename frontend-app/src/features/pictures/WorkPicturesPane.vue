@@ -355,11 +355,24 @@ async function remove(): Promise<void> {
   if (confirmed) await arrange(shown.filter((one) => one.asset_id !== id), shown)
 }
 
-async function keep(): Promise<void> {
-  const id = current.value
+/** A page whose saving got no answer, and nothing told yet whether PRKS has it. */
+let unanswered: { id: string; error: unknown } | null = null
+
+/** The pages when PRKS has the page after all: a lost answer looks like a refusal, and so does the second request. */
+async function pagesIfKept(id: string, error: unknown): Promise<PicturePage[]> {
+  unanswered = { id, error }
+  const now = await readPages(props.workId).catch(() => { throw error })
+  unanswered = null
+  if (now.some((one) => one.asset_id === id && !atLibrary(one))) return now
+  throw error
+}
+async function keep(id = current.value, run = () => keepPage(id)): Promise<void> {
+  const noPageThere = (error: unknown) => error instanceof PrksApiError && error.code === 'IIIF_UNAVAILABLE'
   working.value = () => t('pictures.library.keeping')
-  if (await change(() => keepPage(id), (error) => error instanceof PrksApiError && error.code === 'IIIF_UNAVAILABLE'
-    ? () => t('pictures.library.noPicture') : requestFailureText(error, () => t('pictures.notSaved')))) said.value = () => t('pictures.library.kept')
+  if (await change(
+    () => run().catch((error: unknown) => { if (noPageThere(error)) throw error; return pagesIfKept(id, error) }),
+    (error) => noPageThere(error) ? () => t('pictures.library.noPicture') : requestFailureText(error, () => t('pictures.notSaved')),
+  )) said.value = () => t('pictures.library.kept')
 }
 
 async function readAgain(): Promise<void> {
@@ -367,7 +380,14 @@ async function readAgain(): Promise<void> {
   if (!(await change(() => readPages(props.workId).catch(() => { throw new PagesNotRead() }), () => () => t('pictures.notRead')))) return
   if (pages[last]) open(pages[last].asset_id)
 }
-watch(connected, (now) => { if (now && unread.value) void readAgain() })
+watch(connected, (now) => {
+  if (!now) return
+  if (unread.value) void readAgain()
+  else if (unanswered) {
+    const { id, error } = unanswered
+    void keep(id, () => Promise.reject(error))
+  }
+})
 
 async function add(files: readonly File[]): Promise<void> {
   if (locked.value) return
