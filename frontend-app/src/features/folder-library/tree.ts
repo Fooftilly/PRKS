@@ -98,11 +98,17 @@ export function buildFolderTree(
   }
   const matchIds = new Set((matches ?? []).map((folder) => folder.id))
 
-  const countsBelow = (id: string): StatusCounts =>
-    addCounts((placed.childrenOf.get(id) ?? []).flatMap((child) => [child.status_counts ?? {}, countsBelow(child.id)]))
+  /** Null when the counts of one folder are not known. */
+  const countsOf = (folder: FolderRow): StatusCounts | null => folder.status_counts ?? (Number(folder.work_count) > 0 ? null : {})
+  const countsBelow = (id: string): StatusCounts | null => {
+    const all = (placed.childrenOf.get(id) ?? []).flatMap((child) => [countsOf(child), countsBelow(child.id)])
+    const known = all.filter((counts) => counts !== null)
+    return known.length === all.length ? addCounts(known) : null
+  }
   const shelfFor = (folder: FolderRow): FolderShelf | null => {
     const below = !(Number(folder.work_count) > 0)
-    const shelf = shelfOf(folder.id, below ? countsBelow(folder.id) : folder.status_counts ?? {})
+    const counts = below ? countsBelow(folder.id) : countsOf(folder)
+    const shelf = counts && shelfOf(folder.id, counts)
     return shelf && { ...shelf, below }
   }
 

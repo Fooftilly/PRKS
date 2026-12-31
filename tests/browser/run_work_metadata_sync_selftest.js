@@ -1846,6 +1846,18 @@ async function embeddedReconciliation() {
     assert.equal((await cache.getEntity('person', 'P1')).value.works[0].status, 'Completed');
     assert.equal((await cache.getEntity('playlist', 'PL1')).value.items[0].status, 'Completed');
 
+    /* The Folder list counts by status: the numbers of the Work's Folder go, the rows stay. */
+    const folders = [{ id: 'F1', title: 'One', status_counts: { Planned: 1 } }, { id: 'F2', title: 'Two', status_counts: { Paused: 2 } }];
+    const changeStatus = async function (value, revision) {
+        await cache.putList('folders:index', folders, '');
+        assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-Y',
+            field: 'status', value, server_revision: revision, changed: true }, opNow()), true);
+        return (await cache.getList('folders:index')).value.map(row => [row.title, row.status_counts]);
+    };
+    assert.deepEqual(await changeStatus('Paused', 2), [['One', undefined], ['Two', undefined]], 'an unknown Folder');
+    await cache.putEntity('work', 'W-Y', Object.assign({}, (await cache.getEntity('work', 'W-Y')).value, { folder_id: 'F1' }));
+    assert.deepEqual(await changeStatus('Completed', 3), [['One', undefined], ['Two', { Paused: 2 }]]);
+
     /* And so does `author_text` -- the same registry-only change. The value it
      * writes is the FIELD; what any of these rows end up CREDITING is still
      * decided afterwards by the credit helper from linked role data. */

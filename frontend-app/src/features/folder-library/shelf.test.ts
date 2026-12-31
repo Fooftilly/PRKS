@@ -57,6 +57,12 @@ describe('shelves in the folder list', () => {
     expect(shelf(tree, 'Empty').exists()).toBe(false)
   })
 
+  it('shows no shelf whose numbers are not known any more', () => {
+    const folders = FOLDERS.map((folder) => (folder.id === 'Deeper' ? { ...folder, status_counts: undefined } : folder))
+    const tree = mount(FolderTree, { props: { folders } })
+    expect(['Area', 'Deep', 'Deeper'].map((id) => shelf(tree, id).exists())).toEqual([false, true, false])
+  })
+
   it('leaves the shelves out beside an open folder', () => {
     expect(mount(FolderTree, { props: { folders: FOLDERS, variant: 'detail' } }).find('.prks-folder-shelf').exists()).toBe(false)
   })

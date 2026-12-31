@@ -50,10 +50,14 @@ function leave(tabId: string, then: () => void): void {
   else void what.confirmDiscard().then((gone) => { if (gone) then() })
 }
 
-/** Asks about what is typed in the shown file. False when the user keeps it. */
-export async function mayLeaveFile(tabId: string): Promise<boolean> {
-  const what = typed.get(tabId)
-  return !what?.dirty() || what.confirmDiscard()
+/** Asks about what is typed in the tab, and in every pane that shows the file: it closes there too. False when the user keeps something. */
+export async function mayBecomeMain(tabId: string, assetId: string): Promise<boolean> {
+  const tabs = new Set([tabId, ...[...open].flatMap(([id, shown]) => (shown.assetId === assetId ? [id] : []))])
+  for (const id of tabs) {
+    const what = typed.get(id)
+    if (what?.dirty() && !await what.confirmDiscard()) return false
+  }
+  return true
 }
 
 export function openFile(tabId: string, workId: string, assetId: string): void {
