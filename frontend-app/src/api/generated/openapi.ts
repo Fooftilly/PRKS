@@ -5727,7 +5727,10 @@ export interface components {
             color: string;
             /** Comment */
             comment: string;
-            /** Id */
+            /**
+             * Id
+             * @description The annotation, or the Passage for the type ``passage``.
+             */
             id: string;
             /**
              * Meaning
@@ -5741,6 +5744,13 @@ export interface components {
              * @description The label the page shows; empty when it has none or PRKS has not read it.
              */
             page_label: string;
+            /** @description That Passage, for a browser whose unsent change takes the highlight away; null for the type ``passage``. */
+            passage: components["schemas"]["HighlightPassage"] | null;
+            /**
+             * Passage Id
+             * @description The newest Passage kept from it, only with ``passages=1``; empty when none.
+             */
+            passage_id: string;
             /**
              * Revision
              * @description The revision of the annotation that this row shows.
@@ -5759,7 +5769,7 @@ export interface components {
             text_state: "read" | "unread" | "failed" | "earlier";
             /**
              * Type
-             * @description The PDF subtype number (9: highlight), or its name.
+             * @description The PDF subtype number (9: highlight), its name, or ``passage``.
              */
             type: string;
             /** Work Id */
@@ -5818,6 +5828,22 @@ export interface components {
              * @description Empty for the standard name of ``claim``, ``evidence``, ``definition`` or ``question``.
              */
             name: string;
+        };
+        /** @description What a Passage shows in a row of its own. */
+        HighlightPassage: {
+            /** Page Index */
+            page_index: number;
+            /** Page Label */
+            page_label: string;
+            /** Text */
+            text: string;
+            /**
+             * Text State
+             * @enum {string}
+             */
+            text_state: "read" | "earlier";
+            /** Title */
+            title: string;
         };
         /** @description What a quote from the Work names it by. */
         HighlightWork: {
@@ -12302,6 +12328,7 @@ export type Highlight = components['schemas']['Highlight'];
 export type HighlightAuthor = components['schemas']['HighlightAuthor'];
 export type HighlightList = components['schemas']['HighlightList'];
 export type HighlightMeaning = components['schemas']['HighlightMeaning'];
+export type HighlightPassage = components['schemas']['HighlightPassage'];
 export type HighlightWork = components['schemas']['HighlightWork'];
 export type ImportAuthor = components['schemas']['ImportAuthor'];
 export type ImportConflictRefusal = components['schemas']['ImportConflictRefusal'];
@@ -16369,6 +16396,8 @@ export interface operations {
                 /** @description The id of a meaning. */
                 meaning?: string;
                 offset?: number;
+                /** @description 1 adds the saved Passages. The Passage of a found highlight goes with its highlight, and each other one is an entry of the type passage. A meaning leaves these out. */
+                passages?: number;
                 /** @description Only the Works this Research Project refers to, itself or by a Passage. */
                 project_id?: string;
                 /** @description Words that the marked text or the comment has, each anywhere in it. */

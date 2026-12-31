@@ -159,7 +159,7 @@ describe('citations', () => {
   it('replaces the citation of an inserted highlight with that of the style', async () => {
     window.prksLocatePdfAnnotation = async (id) => (id === 'AN-gone' ? { missing: true } : { workId: 'W-1', pageIndex: 2 })
     const row = (id: string): Highlight => ({
-      id, work_id: 'W-1', type: '9', page_index: 2, page_label: 'iii', color: '', meaning: '', comment: '', text: 'Low water', text_state: 'read', revision: 0,
+      id, work_id: 'W-1', type: '9', page_index: 2, page_label: 'iii', color: '', meaning: '', comment: '', passage_id: '', passage: null, text: 'Low water', text_state: 'read', revision: 0,
     })
     const lines = async (id: string, style: string) => {
       const markup = noteMarkup(row(id), undefined, false)

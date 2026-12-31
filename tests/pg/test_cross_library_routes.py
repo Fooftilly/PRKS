@@ -596,6 +596,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "*": {
         "query.limit": "a page size",
         "query.offset": "a position in the list",
+        "query.passages": "a flag",
         "query.meaning": "an id in the Library's own setting highlight_meanings, compared as text",
         "path.language": "a language code from a fixed list, the same for every Library",
         "query.text": "a text of the reader, answered from public data and a count of the Library's own Files",

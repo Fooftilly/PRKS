@@ -304,12 +304,16 @@ class ProcessingSourceRequest(SourceItemRequest):
     file: str = Field(min_length=1, max_length=1000, description="The PDF's name inside the item.")
 
 
+# The browser sends a longer list in parts of this size (tests/test_contract_parity.py compares its copy).
+IMPORT_BATCH_MAX = 500
+
+
 class ProcessingImportRequest(BaseModel):
     """POST /api/processing-items/import: the items to import, each in its own transaction, in order."""
 
     model_config = ConfigDict(extra="forbid")
 
-    item_ids: list[str] = Field(min_length=1, max_length=500)
+    item_ids: list[str] = Field(min_length=1, max_length=IMPORT_BATCH_MAX)
 
 
 class ProcessingImportResult(BaseModel):

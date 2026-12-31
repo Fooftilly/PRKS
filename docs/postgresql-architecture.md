@@ -678,7 +678,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Outside sources | `outbound_limits`, `outbound_places` | What each site permits to the whole server (`docs/sources.md`): instance state, in no backup. Where a PDF was saved from stands in `assets` (`origin_source`, `origin_ref`, `origin_url`, `origin_version`, `origin_rights`) |
 | Dictionaries | `dictionaries`, `dictionary_entries`, `library_dictionaries` L | Public word lists (#2349), one copy for the installation: a Library adds or removes its use, and the last removal empties the partition of that language. Not in a backup, because an owner can download them again |
 | Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `schema_migrations` | §11.3, §11.4, §12.1 |
-| Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state`, `free_notes` | §8; excluded from backup |
+| Derived (schema `derived`) | `work_search`, `asset_text`, `annotation_search`, `passage_search`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state`, `free_notes` | §8; excluded from backup |
 
 ### 6.6 Revisions and the ledger
 
@@ -1098,6 +1098,19 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
 - **Where a result matched.** `GET /api/search` names, for each Work, the
   fields that hold the words and phrases its title and credits do not (`matches`).
   A field holds them as the search finds them (`prks.search_holds`).
+- The words of annotations and Passages live in
+  `derived.annotation_search` and `derived.passage_search`: the folded text,
+  and the hash of the text it was folded from. They are a cache for
+  `GET /api/highlights`: a reader takes a row only while its hash fits the
+  stored text, and folds the text itself where it does not, so an old or
+  missing row costs time and never a result. The command that changes a comment, a
+  marked text, a quote or a title writes the row in its own transaction
+  (`annotations.search_words.refresh`), and a foreign key deletes it with its
+  annotation or Passage. A phrase in quotation marks decides on the stored texts
+  (`prks.phrase_patterns`), and only of the rows that hold all its words. It
+  stands in the marked text or in the comment and never runs from one into the
+  other. `matching` in `features/highlights/model.ts` is the same rule without a
+  connection.
 - PDF text lives in `derived.asset_text(asset_id, content_sha256,
   extractor_version, status, truncated, text, doc tsvector, phrases)`, filled by the
   `text.extract` job (§12.1). It is keyed by Asset and by the content hash, so
@@ -1269,7 +1282,8 @@ write:
   resumes from the stored cursor. A final transaction deletes `asset_text` rows whose Asset no
   longer exists or whose `content_sha256` is no longer the Asset's, and a
   later `text.extract` cannot recreate them (§8.3, PDF text). It also reads the
-  text under the marks that miss it (`annotations.read_text`, §8.3).
+  text under the marks that miss it (`annotations.read_text`, §8.3), and folds
+  the words of annotations and Passages again.
 - **research**: walks the Library's Works in `work_id` order and runs the
   `research.reindex_work` transaction (§8.4: the per-Work lock, the
   gone-Work check, the note `FOR SHARE`) for each Work itself, one short

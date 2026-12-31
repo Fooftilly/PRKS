@@ -97,6 +97,7 @@
     --accent-strong: #5756e5;
     --accent-strong-hover: #4544c4;
     --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    --search-mark: color-mix(in srgb, var(--accent) 24%, var(--surface));
     --border: #e2e8f0;
     --border-strong: #cbd5e1;
     --focus-ring: var(--accent);

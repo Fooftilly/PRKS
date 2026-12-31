@@ -77,6 +77,16 @@
     "pdf": "In the text of the PDF"
   },
   "unsavable": "This search combination cannot be saved as a view.",
+  "tabs": {
+    "label": "Results",
+    "files": "Files",
+    "highlights": "Highlights"
+  },
+  "highlights": {
+    "none": "No highlight has these words in its text or its comment.",
+    "passage": "Saved Passage",
+    "page": "p. {{page}}"
+  },
   "noMatch": {
     "heading": "No match for “{{query}}”",
     "message": "Check the spelling, or search all fields.",

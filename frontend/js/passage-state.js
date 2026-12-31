@@ -98,11 +98,12 @@
             byId.set(corrected.id, Object.assign({}, corrected,
                 { corrected_by: corrected.corrected_by.concat([op.entity_id]) }));
         });
-        pendingTitles(operations).forEach(function (title, id) {
+        const pending = pendingPassages(operations);
+        pending.titles.forEach(function (title, id) {
             const row = byId.get(id);
             if (row) byId.set(id, Object.assign({}, row, { title: title }));
         });
-        const gone = new Set(unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer).map(op => op.entity_id));
+        const gone = pending.gone;
         if (!gone.size) return Array.from(byId.values()).filter(Boolean).sort(inServerOrder);
         /* The server clears what names a deleted Passage. */
         return Array.from(byId.values()).filter(row => row && !gone.has(row.id)).map(function (row) {
@@ -124,6 +125,14 @@
                 if (typeof title === 'string') titles.set(op.entity_id, title);
             });
         return titles;
+    }
+
+    /** What waits for the server about Passages of any Work: the new titles, and which are deleted. */
+    function pendingPassages(operations) {
+        return {
+            titles: pendingTitles(operations),
+            gone: new Set(unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer).map(op => op.entity_id)),
+        };
     }
 
     /** Source rows whose quoted Passages have the titles that wait on this device. */
@@ -555,6 +564,7 @@
         prksPassageRowFromOp: rowFromOp,
         prksPassagesInServerOrder: inServerOrder,
         prksEffectiveWorkPassages: effectiveWorkPassages,
+        prksPendingPassages: pendingPassages,
         prksSourcesWithPendingPassageTitles: sourcesWithPendingTitles,
         prksIsPassageList: isPassageList,
         prksReadWorkPassages: readWorkPassages,

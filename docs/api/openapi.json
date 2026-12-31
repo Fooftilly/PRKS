@@ -6385,6 +6385,18 @@
             "description": "The id of a meaning."
           },
           {
+            "name": "passages",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0
+            },
+            "description": "1 adds the saved Passages. The Passage of a found highlight goes with its highlight, and each other one is an entry of the type passage. A meaning leaves these out."
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -27173,15 +27185,32 @@
         "description": "One marked text of a file: a highlight, an underline, a squiggly line or a strikeout.",
         "properties": {
           "id": {
+            "description": "The annotation, or the Passage for the type ``passage``.",
             "title": "Id",
             "type": "string"
+          },
+          "passage_id": {
+            "description": "The newest Passage kept from it, only with ``passages=1``; empty when none.",
+            "title": "Passage Id",
+            "type": "string"
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HighlightPassage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That Passage, for a browser whose unsent change takes the highlight away; null for the type ``passage``."
           },
           "work_id": {
             "title": "Work Id",
             "type": "string"
           },
           "type": {
-            "description": "The PDF subtype number (9: highlight), or its name.",
+            "description": "The PDF subtype number (9: highlight), its name, or ``passage``.",
             "title": "Type",
             "type": "string"
           },
@@ -27231,6 +27260,8 @@
         },
         "required": [
           "id",
+          "passage_id",
+          "passage",
           "work_id",
           "type",
           "page_index",
@@ -27364,6 +27395,44 @@
           "name",
           "icon",
           "color"
+        ],
+        "type": "object"
+      },
+      "HighlightPassage": {
+        "additionalProperties": false,
+        "description": "What a Passage shows in a row of its own.",
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "page_index": {
+            "title": "Page Index",
+            "type": "integer"
+          },
+          "page_label": {
+            "title": "Page Label",
+            "type": "string"
+          },
+          "text_state": {
+            "enum": [
+              "read",
+              "earlier"
+            ],
+            "title": "Text State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "text",
+          "page_index",
+          "page_label",
+          "text_state"
         ],
         "type": "object"
       },
