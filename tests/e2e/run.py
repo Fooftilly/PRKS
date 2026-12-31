@@ -181,6 +181,7 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_comment_margin",
     "tests.e2e.test_work_layout",
     "tests.e2e.test_highlight_meanings",
+    "tests.e2e.test_highlights_panel",
     "tests.e2e.test_pdf_viewer_handle",
     "tests.e2e.test_pdf_page_labels",
     "tests.e2e.test_passages_viewer",

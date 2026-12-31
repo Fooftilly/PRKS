@@ -159,6 +159,8 @@ interface NotesCodeMirror {
   changeGeneration(): number
   getCursor(): { line: number; ch: number }
   hasFocus(): boolean
+  on(event: 'change', listener: () => void): void
+  off(event: 'change', listener: () => void): void
 }
 
 function caretInView(cm: NotesCodeMirror): boolean {
@@ -349,6 +351,19 @@ function revealPdf(event: Event): void {
 }
 const workspace = shallowRef<HTMLElement | null>(null)
 
+/* A quote that found no cursor stands at the end of the note until the next change of the text. */
+const atEnd = ref(false)
+function tellAtEnd(): void {
+  const cm = notesCodeMirror()
+  if (!cm) return
+  const settle = () => {
+    atEnd.value = false
+    cm.off('change', settle)
+  }
+  atEnd.value = true
+  cm.on('change', settle)
+}
+
 // The comments need the pages at their side: a drawer over them has no lines to draw.
 const beside = ref(false)
 function readSide(): void {
@@ -384,12 +399,14 @@ onMounted(() => {
   readSide()
   workspace.value?.addEventListener('prks:work-pdf-reveal', revealPdf)
   workspace.value?.addEventListener('prks:work-notes-reveal', revealNotes)
+  workspace.value?.addEventListener('prks:work-notes-at-end', tellAtEnd)
 })
 
 onBeforeUnmount(() => {
   gone = true
   workspace.value?.removeEventListener('prks:work-pdf-reveal', revealPdf)
   workspace.value?.removeEventListener('prks:work-notes-reveal', revealNotes)
+  workspace.value?.removeEventListener('prks:work-notes-at-end', tellAtEnd)
 })
 </script>
 
@@ -494,6 +511,9 @@ onBeforeUnmount(() => {
       :subject="freeNote ? 'note' : 'researchNotes'"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
+    <PrksInlineMessage v-if="atEnd && !comments" status class="work-notes-at-end" data-prks-role="notes-at-end">
+      {{ t('highlights.panel.atEnd') }}
+    </PrksInlineMessage>
     <div v-if="pictureMessage" class="notes-picture-message">
       <PrksInlineMessage :tone="pictureMessage.tone" status>{{ pictureMessage.text }}</PrksInlineMessage>
       <PrksIconButton variant="ghost" :label="t('common.action.close')" @click="pictureMessage = null">
@@ -542,6 +562,7 @@ onBeforeUnmount(() => {
   background: transparent;
   caret-color: transparent;
 }
+.work-notes-at-end { margin: var(--space-xs) var(--space-sm); }
 .work-notes-waiting-field:focus-visible { outline-offset: -2px; }
 .work-workspace--notes-collapsed [data-notes-find-open],
 .work-workspace--notes-collapsed [data-notes-find] { display: none; }

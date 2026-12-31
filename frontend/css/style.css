@@ -459,7 +459,7 @@ body {
     #prks-playlist-edit-save, #prks-arg-form button[type="submit"], .prks-project-form button[type="submit"],
     .prks-work-passages__edit button[type="submit"],
     .editor-toolbar > button:is(.bold, .italic, .heading, .quote, .unordered-list, .ordered-list, .link, .image,
-        .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-notes-template,
+        .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-insert-highlight, .prks-notes-template,
         .prks-task-list, .prks-outdent, .prks-indent),
     .work-notes-more-tools > button:not(.prks-notes-look, .prks-notes-export, .prks-notes-help, .fullscreen),
     .prks-notes-more:not(:has(+ .work-notes-more-tools > button:is(.prks-notes-look, .prks-notes-export, .prks-notes-help, .fullscreen)))
@@ -9113,14 +9113,20 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     z-index: 1;
 }
 
-/* A single Work tab hides its strip. Reserve a header outside the scroll
+/* One tab alone hides its strip. Reserve a header outside the scroll
    container so Close cannot cover fields, including after keyboard scrolling. */
 .prks-work-drawer-title {
     display: none;
 }
 
-.prks-right-panel-open .right-panel--mode-work:has(> .tabs[hidden]) {
+.prks-right-panel-open .right-panel--mode-work {
     --work-close-size: 44px;
+}
+
+/* The strip is as high as Close, for the same reason. */
+.prks-right-panel-open #right-panel.right-panel--mode-work > .tabs:not([hidden]) {
+    min-height: var(--work-close-size);
+    padding-right: calc(var(--work-close-size) + 2 * var(--space-sm));
 }
 
 .prks-right-panel-open .right-panel--mode-work:has(> .tabs[hidden]) .prks-work-drawer-title {
@@ -9136,7 +9142,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     overflow-wrap: anywhere;
 }
 
-.prks-right-panel-open .right-panel--mode-work:has(> .tabs[hidden]) .prks-right-panel-close {
+.prks-right-panel-open .right-panel--mode-work .prks-right-panel-close {
     width: var(--work-close-size);
     height: var(--work-close-size);
 }
@@ -9191,6 +9197,11 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     flex-shrink: 1;
     min-height: 0;
     overflow-y: auto;
+}
+
+/* The search row of the highlights sticks to the edges. */
+#panel-highlights {
+    padding: 0;
 }
 
 /* Shared in-app help (?); native title tooltips not used — see initPrksHintUi */

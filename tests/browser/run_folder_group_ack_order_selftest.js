@@ -104,11 +104,22 @@ async function workFiling() {
         await cache.putEntity('work', 'W', { id: 'W', folder_id: 'F-NEW', folder_title: 'New' });
         await cache.putList('folders:index', [{ id: 'F-NEW', title: 'New', parent_id: null }], '');
         const foldersBefore = offline.currentDomainGeneration('folders');
+        const highlightsBefore = offline.currentDomainGeneration('highlights');
         assert.equal(await offline.reconcileWorkFolder(ack(1), op), true);
         assert.equal((await cache.getEntity('work', 'W')).value.folder_id, 'F-NEW', 'the Work keeps its newer filing');
         assert.equal((await cache.getEntity('work-folder-state', 'W')).value.revision, 2);
         assert.notEqual(offline.currentDomainGeneration('folders'), foldersBefore,
             'a superseded filing ACK still stales the Folder projections: a replay cannot tell the first sweep ran');
+        assert.notEqual(offline.currentDomainGeneration('highlights'), highlightsBefore);
+    }
+    {
+        const { cache, offline } = setup();
+        await cache.putEntity('highlights', 'folder:F-OLD', { total: 0, works: [], highlights: [] });
+        cache.deleteEntitiesByKind = async () => false;
+        offline.markDomainChanged('highlights', { entityKinds: ['highlights'], listKeys: [] });
+        await later();
+        assert(await cache.getEntity('highlights', 'folder:F-OLD'), 'the old list could not be deleted');
+        assert.equal(await offline.peekEntity('highlights', 'folder:F-OLD', 'highlights'), null, 'and is not served');
     }
     {
         const { cache, offline } = setup();
@@ -123,7 +134,10 @@ async function workFiling() {
         await cache.putEntity('work-folder-state', 'W', { work_id: 'W', folder_id: 'F-NEW', revision: 1 });
         await cache.putEntity('work', 'W', { id: 'W', folder_id: 'F-NEW', folder_title: 'New' });
         await later();
+        const highlightsBefore = offline.currentDomainGeneration('highlights');
         assert(await offline.reconcileWorkFolder(ack(2), createdNow()));
+        assert.notEqual(offline.currentDomainGeneration('highlights'), highlightsBefore,
+            'the highlights of both folders are read again');
         assert.equal((await cache.getEntity('work', 'W')).value.folder_id, 'F-OLD', 'a forward filing ACK applies');
         assert.equal((await cache.getEntity('work-folder-state', 'W')).value.revision, 2);
     }

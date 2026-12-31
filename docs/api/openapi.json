@@ -1815,7 +1815,18 @@
         "tags": [
           "annotations"
         ],
-        "description": "A ``[[pdf:...]]`` link in Research Notes names only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.",
+        "description": "A ``[[pdf:...]]`` link in Research Notes can name only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The Work that the link names. It comes first; an id that was merged away means the Work that was kept."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Where the annotation is.",
@@ -21768,15 +21779,29 @@
         "description": "``GET /api/annotations/{id}``: where the annotations with one id are.",
         "properties": {
           "locations": {
+            "description": "Empty only when ``work_id`` names a merged Work and no Work has the annotation.",
             "items": {
               "$ref": "#/components/schemas/AnnotationLocation"
             },
             "title": "Locations",
             "type": "array"
+          },
+          "named_work_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Work that ``work_id`` names now: after a merge, the Work that was kept. Null when the Library has no such Work, or none was named.",
+            "title": "Named Work Id"
           }
         },
         "required": [
-          "locations"
+          "locations",
+          "named_work_id"
         ],
         "type": "object"
       },
@@ -25772,6 +25797,11 @@
             ],
             "title": "Text State",
             "type": "string"
+          },
+          "revision": {
+            "description": "The revision of the annotation that this row shows.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
@@ -25784,7 +25814,8 @@
           "meaning",
           "comment",
           "text",
-          "text_state"
+          "text_state",
+          "revision"
         ],
         "type": "object"
       },

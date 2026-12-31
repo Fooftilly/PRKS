@@ -1088,7 +1088,7 @@ function prksEscapeAttr(s) {
 /** Default preview label when [[pdf:id]] has no |label — uses annotation cache if available. */
 function prksDefaultLabelForPdfAnnId(annId) {
     const rows = typeof window.prksGetPdfAnnotationHintList === 'function' ? window.prksGetPdfAnnotationHintList() : [];
-    const sid = String(annId);
+    const sid = String(annId).replace(/@W-[\w-]+$/, '');
     const page = /^page=(\d+)$/.exec(sid);
     if (page) return prksI18n.t('pageLabels.refPage', { page: page[1] });
     for (const r of rows) {
@@ -1345,14 +1345,14 @@ function prksLinkInDocument(inner, workId, knownArguments, highlights, works, pe
         return { text: label || (argument && argument.name) || id };
     }
     if (target.startsWith('pdf:')) {
-        const id = target.slice('pdf:'.length).trim();
+        const [, id, file] = /^(.*?)(?:@(W-[\w-]+))?$/.exec(target.slice('pdf:'.length).trim());
         const page = /^page=(\d+)$/.exec(id);
         if (page && !workId) return { text: label || target };
         if (page) return { text: label, work: workId, pageIndex: Math.max(0, Number(page[1]) - 1) };
-        const own = highlights.find((row) => row.id === id);
+        const own = (!file || file === workId) && highlights.find((row) => row.id === id);
         // The citation names the page, so the page that the picker wrote into the label goes.
         const text = label.replace(/\s-\s*p\.\s*\S+$/, '');
-        if (!own) return { text, annotation: id };
+        if (!own) return Object.assign({ text, annotation: id }, file && { file });
         return Object.assign({ text, annotation: id, work: workId },
             Number.isInteger(own.pageIndex) ? { pageIndex: own.pageIndex } : {});
     }
@@ -1889,6 +1889,7 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     image: 'image',
     'prks-insert-concept': 'lightbulb',
     'prks-insert-argument': 'message-square',
+    'prks-insert-highlight': 'highlighter',
     'prks-notes-place': 'map-pin',
     preview: 'eye',
     'side-by-side': 'columns-2',
@@ -1905,6 +1906,7 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
 const PRKS_NOTES_TOOLS_OVERFLOW = [
     'prks-notes-template', 'side-by-side', 'prks-notes-help', 'image', 'prks-notes-export', 'prks-notes-look', 'prks-notes-outline', 'prks-outdent', 'prks-indent', 'prks-task-list', 'ordered-list', 'quote', 'unordered-list',
     'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept', 'prks-notes-place',
+    'prks-insert-highlight',
 ];
 
 // EasyMDE gives every tool tabindex=-1. Keep one entry point per pane and
@@ -2264,6 +2266,15 @@ function initEasyMDE(ctx, work, ticket) {
                 title: prksI18n.t('work.notes.templates.tool'),
             },
             {
+                name: "prks-insert-highlight",
+                className: "fa fa-paint-brush prks-notes-highlight",
+                title: prksI18n.t('highlights.panel.insertTool'),
+                action: (mde) => {
+                    if (mde.isFullscreenActive()) mde.toggleFullScreen();
+                    window.prksShowHighlightsTab(ctx);
+                },
+            },
+            {
                 // The menu is `NotesPlaceMenu.vue`.
                 name: "prks-notes-place",
                 className: "fa fa-map-marker prks-notes-place",
@@ -2456,6 +2467,12 @@ function initEasyMDE(ctx, work, ticket) {
             if (again) again.focus({ preventScroll: true });
         });
     }
+
+    const tellNoteText = () => document.dispatchEvent(new CustomEvent('prks:work-notes-text', {
+        detail: { tabId: String((ctx && ctx.tabId) || '') },
+    }));
+    easyMDE.codemirror.on('change', tellNoteText);
+    tellNoteText();
 
     const notesChangeHandler = () => {
         /* Review put recovered text in; it decides what that means. */
