@@ -153,6 +153,7 @@ async function submit(): Promise<void> {
 }
 
 function cancel(): void {
+  if (busy.value) return
   const id = edit.id
   edit.id = ''
   problem.value = null

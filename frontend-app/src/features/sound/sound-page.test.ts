@@ -115,7 +115,7 @@ describe('the page of a recording', () => {
   it.each([
     [{ duration_ms: 60_000 }, 'the length is known'],
     [{ duration_ms: null }, 'the length comes later'],
-  ])('checks the end of a followed span when %s', async (over, _when) => {
+  ])('checks the end of a followed span when $1', async (over, _when) => {
     const say = vi.fn()
     vi.stubGlobal('prksAlertMessage', say)
     for (const [to, told] of [[60, 0], [120, 1]] as const) {
@@ -221,6 +221,8 @@ describe('the page of a recording', () => {
     vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { done = resolve }))
     await press(pane, 'Save')
     expect(pane.findAll('button').find((one) => one.text().startsWith('Use '))!.attributes('disabled')).toBe('')
+    await pane.get('[data-mark-name]').trigger('keydown', { key: 'Escape' })
+    expect((pane.get('[data-mark-name]').element as HTMLInputElement).value).toBe('Ships')
     done(json(kept({ name: 'Ships', revision: 2 })))
     await flushPromises()
     expect(rows(pane)[0]).toBe('3:12Ships')
