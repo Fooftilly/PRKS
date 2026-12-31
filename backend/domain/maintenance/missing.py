@@ -11,7 +11,7 @@ with the Library by id. Each selectable entry gets a state:
   that has to be unique; that entry stands for it.
 
 An entry *needs* the entries it names: a file its people, tags, folder and
-playlist, and the concepts and arguments its Research Note links to; a note those its text
+playlist, the concepts and arguments its Research Note links to, and what its places on a map link to; a note those its text
 links to (a link to a file, a person or a note is only text, and works again when that entry
 is back); a folder its parent and tags; a concept its parents; an argument its
 targets and sources; a project what it links to. :func:`plan` closes a choice
@@ -175,6 +175,11 @@ def read_contents(archive: Archive) -> Contents:
             found.needs[(PROJECT, project_id)].append((WORK, passage_works[passage_id]))
         if question_id in question_projects:
             found.needs[(PROJECT, project_id)].append((PROJECT, question_projects[question_id]))
+    asset_works = {row[0]: row[1] for row in rows(archive, "prks.assets", ("id", "work_id"))}
+    region_works = {row[0]: asset_works.get(row[1]) for row in rows(archive, "prks.picture_regions", ("id", "asset_id"))}
+    for region_id, *targets in rows(archive, "prks.place_links", ("region_id", "work_id", "person_id", "concept_id", "project_id")):
+        if map_id := region_works.get(region_id):
+            found.needs[(WORK, map_id)] += [(kind, target) for kind, target in zip((WORK, PERSON, CONCEPT, PROJECT), targets) if target]
     for key, body in chain(
             (((WORK, work_id), body) for work_id, kind, body in rows(archive, "prks.work_notes", ("work_id", "kind", "body"))
              if kind == "research"),

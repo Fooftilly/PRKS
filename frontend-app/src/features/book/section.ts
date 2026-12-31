@@ -245,7 +245,13 @@ export async function openSection(book: Book, number: number): Promise<Section> 
   shown.lang = body.getAttribute('lang') || root.getAttribute('lang') || root.getAttribute('xml:lang') || book.language
   const direction = body.getAttribute('dir') || root.getAttribute('dir')
   if (direction) shown.dir = direction
-  build(body, shown, shown)
+  // The styles of a book name its body and the classes of it. In the shadow tree a second body is a plain block.
+  const inner = document.createElement('body')
+  copy(body, inner, ['id', 'class'])
+  const inline = body.getAttribute('style')
+  if (inline) inlineStyles.push([inner, inline])
+  shown.append(inner)
+  build(body, inner, inner)
   for (const [made, style] of inlineStyles) INLINE.set(made, style)
 
   const listed = book.pages.flatMap((page) => {
