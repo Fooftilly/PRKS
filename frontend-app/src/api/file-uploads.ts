@@ -114,6 +114,9 @@ function patience() {
   }
 }
 
+/** The keys whose finish was sent. The server can have the item, and then it took the parts away. */
+const finishes = new Set<string>()
+
 /**
  * Sends `file` in parts and answers what `POST /api/processing-items` would.
  * `signal` stops it and removes what went up, until the server makes the item.
@@ -130,8 +133,8 @@ export async function uploadInParts(
   let at: number | null = null
   let roomChecked = false
   let startedAgain = false
-  /** A finish was sent and its answer got lost. */
-  let lost = false
+  /** A finish was sent, and nothing tells here whether it made the item. */
+  let lost = finishes.has(options.key)
   for (;;) {
     try {
       signal.throwIfAborted()
@@ -169,6 +172,7 @@ export async function uploadInParts(
         calm.moved()
         continue
       }
+      finishes.add(options.key)
       return await prksApiRequest(`${path}/finish`, {
         method: 'POST',
         body: JSON.stringify({ size: file.size, media_type: file.type, filename: file.name }),

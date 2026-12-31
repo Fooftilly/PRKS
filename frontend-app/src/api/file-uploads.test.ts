@@ -38,9 +38,10 @@ function server({ free = 1000, held = 0, limit = 1000 } = {}) {
   return { at, fail }
 }
 
-function start(file: File, signal = new AbortController().signal) {
+let uploads = 0
+function start(file: File, signal = new AbortController().signal, key = `k-${uploads += 1}`) {
   const watch: PartsWatch = { room: vi.fn(), sent: vi.fn(), waiting: vi.fn() }
-  return { watch, done: uploadInParts(file, { key: 'k', signal, watch, readError: () => null }) }
+  return { watch, done: uploadInParts(file, { key, signal, watch, readError: () => null }) }
 }
 
 const FILE = new File(['0123456789'], 'Tide.wav', { type: 'audio/wav', lastModified: 1 })
@@ -98,6 +99,25 @@ describe('Uploads in parts', () => {
     await vi.advanceTimersByTimeAsync(5000)
     await expect(done).resolves.toBe(DONE)
     expect(at.sent).toEqual(['finish'])
+  })
+
+  it('asks for the item under the same key before it sends the file again, also on a full disk', async () => {
+    server({ free: 10 })
+    await start(FILE, undefined, 'again').done
+    const now = server({ free: 0 })
+    now.at.finished = true
+    await expect(start(FILE, undefined, 'again').done).resolves.toBe(DONE)
+    expect(now.at.sent).toEqual(['finish'])
+  })
+
+  it('sends the file again when the server does not have the item', async () => {
+    server()
+    await start(FILE, undefined, 'gone').done
+    const { at } = server()
+    const { done } = start(FILE, undefined, 'gone')
+    await vi.advanceTimersByTimeAsync(5000)
+    await expect(done).resolves.toBe(DONE)
+    expect(at.sent).toEqual(['0', '4', '8', 'finish'])
   })
 
   it.each([
