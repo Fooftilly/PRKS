@@ -43,6 +43,7 @@ import { registerNoteMarkdownBridge } from './note-markdown/bridge'
 import { registerUndo } from './features/undo/undo'
 import { registerWorkStatus } from './features/work/work-status'
 import { registerWorkDetailBridge } from './features/work/session'
+import { registerHighlightsPanelBridge } from './features/highlights/session'
 import { registerHighlightMeanings } from './features/work/highlight-meanings'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
 import { registerNoteMentions } from './features/note-mentions/register'
@@ -120,6 +121,7 @@ registerPagePrint(window)
 registerUndo(window)
 registerWorkStatus(window)
 registerHighlightMeanings(window)
+registerHighlightsPanelBridge(window)
 registerWorkPdfAnnotationPopupBridge(window)
 registerPassageTitleLeave(window)
 registerSavedPassageBridge(window)

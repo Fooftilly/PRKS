@@ -68,6 +68,7 @@
     const DOMAIN_POSITIONS = 'positions';
     const DOMAIN_PROJECT_REFERENCES = 'project-references';
     const DOMAIN_PROJECTS = 'projects';
+    const DOMAIN_HIGHLIGHTS = 'highlights';
     const DOMAIN_RESEARCH_GRAPH_PROJECTS = 'research-graph-projects';
     const POSITIONS_LIST_KEY = 'positions:index';
     const DOMAIN_NOTES = 'notes';
@@ -1166,20 +1167,23 @@
         /** Read a disposable cached entity value with no network. Null if missing.
          * @param {string} kind
          * @param {string} id
+         * @param {string} [domain] the coherence domain that the entity belongs to
          * @returns {Promise<unknown>}
          */
-        async function peekEntity(kind, id) {
+        async function peekEntity(kind, id, domain) {
             if (!store || typeof store.getEntity !== 'function') return null;
             const blocks = blocksOf(kind, id);
             /* A peek has no network to fall back on: a slow listing is not an absent entity. */
             const repairing = checkMergeRepairs(true);
             const known = repairing ? await repairing : true;
-            if (!known || isEntityIneligible(kind, id)) return null;
+            if (!known || isEntityIneligible(kind, id) || isDomainBlocked(domain)) return null;
             const generation = currentEntityGeneration(kind, id);
+            const domainThen = currentDomainGeneration(domain);
             try {
                 const snap = await store.getEntity(kind, id);
                 if (!snap || isEntityIneligible(kind, id) || attemptHides(kind, id) ||
-                    currentEntityGeneration(kind, id) !== generation || blocksOf(kind, id) !== blocks) return null;
+                    currentEntityGeneration(kind, id) !== generation || blocksOf(kind, id) !== blocks ||
+                    isDomainBlocked(domain) || currentDomainGeneration(domain) !== domainThen) return null;
                 return snap.value;
             } catch (_e) {
                 return null;
@@ -1386,6 +1390,7 @@
             [DOMAIN_RECENT, [], [RECENT_LIST_KEY]],
             [DOMAIN_RECENTLY_ADDED, [], [RECENTLY_ADDED_LIST_KEY]],
             [DOMAIN_PLAYLISTS, ['playlist'], [PLAYLISTS_LIST_KEY]],
+            [DOMAIN_HIGHLIGHTS, ['highlights'], []],
         ];
 
         // What a merge changes beyond its pair: everything sweepWorkDomains drops.
@@ -2181,6 +2186,87 @@
              */
             async function reconcilePdfAnnotation(result, op) {
                 if (!store || !await store.isAvailable()) return false;
+                /* The lists compare with the snapshot, so they come first. */
+                return await reconcileHighlightLists(result, op) && reconcileAnnotationSnapshot(result, op);
+            }
+
+            /** The kept lists of highlights that hold this one. The text of a moved
+             * highlight is another one, which only the server can read.
+             * @param {PrksRevisioned<PrksPdfAnnotationAck>} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcileHighlightLists(result, op) {
+                const kept = await patchHighlightLists(result, op);
+                if (!kept) return false;
+                /* A list that this device does not keep yet can be on its way from before the change. */
+                markHighlightsChanged(kept);
+                return true;
+            }
+
+            /** The lists that are right now; null when a change was not written.
+             * @param {PrksRevisioned<PrksPdfAnnotationAck>} result
+             * @param {PrksSyncOperation} op
+             * @returns {Promise<string[] | null>}
+             */
+            async function patchHighlightLists(result, op) {
+                const fields = root.prksHighlightFields;
+                const cache = requireStore();
+                const revision = result.server_revision;
+                if (typeof fields !== 'function' || typeof cache.getEntitiesByKind !== 'function' ||
+                    !Number.isSafeInteger(revision)) return [];
+                const id = String(result.annotation_id);
+                const workId = String(result.work_id);
+                /** @param {readonly PrksRow[]} rows */
+                const held = rows => rows.find(row => row && row.id === id && row.work_id === workId);
+                const lists = await cache.getEntitiesByKind('highlights').catch(function () { return null; });
+                if (!Array.isArray(lists)) return null;
+                const created = op.operation === 'CREATE_PDF_ANNOTATION' && !!fields(result.annotation);
+                /* A stored list names no files, so only the list of another file is known to be right without a new highlight. */
+                const right = lists.filter(list => !created || !list.value || !Array.isArray(list.value.highlights) ||
+                    held(list.value.highlights) ||
+                    (String(list.id).startsWith('work:') && String(list.id) !== 'work:' + workId));
+                const kept = right.map(list => String(list.id));
+                const holding = lists.filter(list => list.value && Array.isArray(list.value.highlights) &&
+                    held(list.value.highlights));
+                if (!holding.length) return kept;
+                const snapshot = await cache.getEntity('work-annotations-snapshot', workId).catch(function () { return null; });
+                const items = snapshot && snapshot.value && Array.isArray(snapshot.value.items) ? snapshot.value.items : [];
+                const known = snapshot && reconcileCore.heldAnnotation(snapshot.value, id);
+                if (known && reconcileCore.annotationAckSuperseded(known, result)) {
+                    /* A newer change is known, and no list says which side of it its row is. */
+                    return kept.filter(list => !holding.some(row => String(row.id) === list));
+                }
+                const was = items.map(fields).find(item => item && item.id === id);
+                const now = reconcileCore.annotationAckPresent(result) ? fields(result.annotation) : null;
+                const samePlace = !!was && !!now && was.place === now.place;
+                /* The snapshot tells the place that a row had only when both show the same revision. */
+                /** @param {PrksRow} row */
+                const moved = row => !samePlace || !known || row.revision !== known.revision;
+                let done = true;
+                for (const list of holding) {
+                    done = await patchProvenEntity('highlights', String(list.id), revision, op, function (value) {
+                        const row = held(value.highlights);
+                        return !!row && !!now && Number.isSafeInteger(row.revision) && Number(row.revision) >= revision;
+                    }, function (value) {
+                        if (!now) {
+                            const rest = value.highlights.filter(row => row !== held(value.highlights));
+                            return Object.assign({}, value, { highlights: rest, total: Math.max(rest.length, value.total - 1) });
+                        }
+                        const change = { comment: now.comment, color: now.color, meaning: now.meaning, revision };
+                        return Object.assign({}, value, { highlights: value.highlights.map(row => (
+                            row === held(value.highlights) ? Object.assign({}, row, change,
+                                moved(row) ? { text: '', text_state: 'unread' } : null) : row)) });
+                    }) && done;
+                }
+                return done ? kept : null;
+            }
+
+            /**
+             * @param {PrksRevisioned<PrksPdfAnnotationAck>} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcileAnnotationSnapshot(result, op) {
+                if (!store) return false;
                 const id = result.work_id;
                 const annotationId = result.annotation_id;
                 if (!id || !annotationId || !Number.isSafeInteger(result.server_revision)) {
@@ -2750,6 +2836,7 @@
                     markRecentChanged();
                     markRecentlyAddedChanged();
                     markFoldersChanged();
+                    markHighlightsChanged();
                 }
                 return true;
             }
@@ -3034,6 +3121,7 @@
                     if (!result.changed) return true;
                     markFoldersChanged();
                     markRecentlyAddedChanged();
+                    markHighlightsChanged();
                     return true;
                 }
                 if (!await patchEntity('work-folder-state', workId, function (state) {
@@ -3068,6 +3156,7 @@
                  * value neither of them shows. */
                 markFoldersChanged();
                 markRecentlyAddedChanged();
+                markHighlightsChanged();
                 return true;
             }
 
@@ -3228,6 +3317,8 @@
                 if (!index.ok) return false;
                 if ((root.prksProjectReferenceChanges || []).indexOf(op.operation) !== -1) markProjectReferencesChanged();
                 if ((root.prksProjectGraphChanges || []).indexOf(op.operation) !== -1) markProjectGraphChanged();
+                // The links of a Project say whose highlights its list holds.
+                if (/^(CREATE|MOVE|DELETE)_PROJECT_LINK$|^DELETE_PROJECT_QUESTION$/.test(op.operation)) markHighlightsChanged();
                 fenceProjectsLinkingInto(projectId, op);
                 return true;
             }
@@ -3572,6 +3663,8 @@
                 }
                 /* Also without a change: another device deleted it first, and a cached Argument can still quote it. */
                 markArgumentsChanged();
+                /* A Project can hold a file through its Passage alone. */
+                markHighlightsChanged();
                 return done;
             }
 
@@ -5828,6 +5921,11 @@
                 });
             }
 
+            /** @param {string[]} [keepEntities] the lists that the caller patches or knows to be right */
+            function markHighlightsChanged(keepEntities) {
+                return markDomainChanged(DOMAIN_HIGHLIGHTS, { entityKinds: ['highlights'], listKeys: [], keepEntities });
+            }
+
             /**
              * The one place that spells out what the People offline domain contains.
              * A cached Person embeds Work-card summaries, role assignments and Group
@@ -5943,6 +6041,7 @@
                     markWorksBrowseChanged();
                     markRecentChanged();
                     markRecentlyAddedChanged();
+                    markHighlightsChanged();
                 }
             }
 
@@ -6094,6 +6193,7 @@
                 invalidateEntity,
                 invalidateList,
                 markArgumentsChanged,
+                markHighlightsChanged,
                 markConceptsChanged,
                 markDomainChanged,
                 markEntityChanged,
@@ -6381,6 +6481,7 @@
             invalidateEntity,
             invalidateList,
             markArgumentsChanged,
+            markHighlightsChanged,
             markConceptsChanged,
             markDomainChanged,
             markEntityChanged,
@@ -6469,9 +6570,8 @@
         /** @type {(() => void)[]} */
         const mergeLearners = [];
 
-        /** Calls `fn` after each merge this page learns of after the fact: one
-         * another page of this scope committed, or one whose answer was lost
-         * and that a close proved committed.
+        /** Calls `fn` after each merge that committed: in this page, once its
+         * cache repair ran, or in another page of this scope.
          * @param {() => void} fn
          */
         function onMergeLearned(fn) {
@@ -6705,6 +6805,7 @@
             announceMerge(pair);
             const recorded = recordMergeRepair(pair);
             const ok = await repairMergedWork(pair, recorded, 0);
+            tellMergeLearned();
             if (ok || await recorded) await clearMergeAttempt(attempt);
             else retryAttempt(attempt, commitMerge);
             return ok;
@@ -6792,7 +6893,6 @@
             if (!openAttempts.has(attempt.attempt_id)) return true;
             if (body.outcome === 'committed') {
                 await commitMerge(attempt);
-                tellMergeLearned();
             } else {
                 await clearMergeAttempt(attempt);
             }
@@ -7210,6 +7310,7 @@
             markProjectReferencesChanged,
             markProjectsChanged,
             markArgumentsChanged,
+            markHighlightsChanged,
             markPeopleChanged,
             markPersonGroupsChanged,
             markFoldersChanged,
@@ -7325,9 +7426,10 @@
     /**
      * @param {string} kind
      * @param {string} id
+     * @param {string} [domain] the coherence domain that the entity belongs to
      */
-    function prksOfflinePeekEntity(kind, id) {
-        return production.peekEntity(kind, id);
+    function prksOfflinePeekEntity(kind, id, domain) {
+        return production.peekEntity(kind, id, domain);
     }
     /**
      * @param {string} listKey
@@ -7470,6 +7572,7 @@
         prksOfflineMarkProjectReferencesChanged: production.markProjectReferencesChanged,
         prksOfflineMarkProjectsChanged: production.markProjectsChanged,
         prksOfflineMarkArgumentsChanged: production.markArgumentsChanged,
+        prksOfflineMarkHighlightsChanged: production.markHighlightsChanged,
         prksOfflineMarkPeopleChanged: production.markPeopleChanged,
         prksOfflineMarkPersonGroupsChanged: production.markPersonGroupsChanged,
         prksOfflineMarkPlaylistsChanged: production.markPlaylistsChanged,

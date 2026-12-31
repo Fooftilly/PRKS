@@ -92,15 +92,20 @@ function plain(line: string): string {
     .replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2')
 }
 
+/** Text of the reader as Markdown that shows it unchanged. */
+export function plainMarkup(value: string): string {
+  return value
+    .split(/\r?\n[^\S\n]*\r?\n/)
+    .map((paragraph) => paragraph.split(/\r?\n/).map(plain).filter(Boolean).join('  \n'))
+    .filter(Boolean)
+    .join('\n\n')
+}
+
 /**
  * The marked text as a Markdown quote, with the link as its last line. `target`
  * is what a `[[…]]` link names, for example `passage:PS-…`.
  */
 export function quoteMarkup(quote: string, target: string, label: string): string {
-  const paragraphs = quote
-    .split(/\r?\n[^\S\n]*\r?\n/)
-    .map((paragraph) => paragraph.split(/\r?\n/).map(plain).filter(Boolean).join('  \n'))
-    .filter(Boolean)
   const link = `([[${target}|${label.replace(/[[\]|]/g, ' ').replace(/\s+/g, ' ').trim()}]])`
-  return [...paragraphs, link].join('\n\n').split('\n').map((line) => line ? `> ${line}` : '>').join('\n')
+  return [plainMarkup(quote), link].filter(Boolean).join('\n\n').split('\n').map((line) => line ? `> ${line}` : '>').join('\n')
 }

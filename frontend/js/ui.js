@@ -1020,6 +1020,11 @@ function prksToggleRightPanelOverlay(forceOpen) {
     else prksCloseOverlays();
 }
 
+/** Uncovers the page. A panel that stands beside the page stays. */
+function prksCloseDetailsOverlay() {
+    if (!prksDetailsPanelDocked()) prksCloseOverlays();
+}
+
 function initMobileShell() {
     // Nav, details, expand, and collapse controls are Vue app-shell buttons.
     // This runs after the module mounts, so binding them here would add a
@@ -1629,20 +1634,79 @@ function prksSetTabActive(btn, on) {
     btn.classList.toggle('is-active', !!on);
 }
 
+const PRKS_PANEL_TAB_KEY = 'prks.right-panel-tab.v1';
+
+/* Details, or Highlights where the page has a note to put them in. This device keeps the last one. */
+let prksPanelTab = 'details';
+try {
+    if (localStorage.getItem(PRKS_PANEL_TAB_KEY) === 'highlights') prksPanelTab = 'highlights';
+} catch (_e) { /* storage unavailable */ }
+
+function prksHighlightsOwner() {
+    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    return ctx && typeof ctx.getEntity === 'function' && ctx.getEntity('work') ? ctx : null;
+}
+
+/** The Details stay in place under the highlights, so an open form there keeps its text. */
+function prksPaintRightPanelTab(focusSearch) {
+    const rp = document.getElementById('right-panel');
+    const list = document.getElementById('panel-highlights');
+    if (!rp || !list) return;
+    const owner = prksHighlightsOwner();
+    const shown = owner && prksPanelTab === 'highlights' ? 'highlights' : 'details';
+    rp.querySelectorAll('.tabs .tab-btn').forEach((btn) => {
+        const target = btn.getAttribute('data-target');
+        const on = target === shown;
+        prksSetTabActive(btn, on);
+        btn.setAttribute('aria-selected', String(on));
+        btn.tabIndex = on ? 0 : -1;
+        if (target === 'highlights') btn.hidden = !owner;
+    });
+    const details = document.getElementById('panel-content');
+    details.hidden = shown !== 'details';
+    if (owner) {
+        details.setAttribute('role', 'tabpanel');
+        details.setAttribute('aria-labelledby', 'panel-tab-details');
+    } else {
+        details.removeAttribute('role');
+        details.removeAttribute('aria-labelledby');
+    }
+    list.hidden = shown !== 'highlights';
+    if (typeof window.prksVueSyncHighlightsPanel === 'function') {
+        window.prksVueSyncHighlightsPanel(owner, shown === 'highlights', focusSearch === true);
+    }
+}
+
+function prksChooseRightPanelTab(tab, focusSearch) {
+    prksPanelTab = tab === 'highlights' ? 'highlights' : 'details';
+    try { localStorage.setItem(PRKS_PANEL_TAB_KEY, prksPanelTab); } catch (_e) { /* storage unavailable */ }
+    prksPaintRightPanelTab(focusSearch);
+}
+
+/** The way from the note to its highlights: the tab, with the cursor in its search. */
+window.prksShowHighlightsTab = function (ctx) {
+    if (ctx && !prksOwnerTabIsFocused(ctx) && typeof prksWorkspaceFocusTab === 'function') prksWorkspaceFocusTab(ctx.tabId);
+    prksToggleRightPanelOverlay(true);
+    prksChooseRightPanelTab('highlights', true);
+};
+
 function initTabs() {
-    const btns = document.querySelectorAll('#right-panel .tabs .tab-btn');
-    btns.forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-            const t = e.target;
-            if (!t || !t.classList || !t.classList.contains('tab-btn')) return;
-            const target = t.getAttribute('data-target') || 'details';
-            const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-            if (ctx && ctx.ui) {
-                ctx.ui.rightPanelTab = target;
-            }
-            if (typeof prksSyncRightPanelTabStrip === 'function') prksSyncRightPanelTabStrip(target);
-            updatePanelContent(target);
-        });
+    const strip = document.querySelector('#right-panel .tabs');
+    if (!strip) return;
+    strip.addEventListener('click', (e) => {
+        const btn = e.target.closest('.tab-btn');
+        if (btn) prksChooseRightPanelTab(btn.getAttribute('data-target'));
+    });
+    strip.addEventListener('keydown', (e) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+        const tabs = Array.from(strip.querySelectorAll('.tab-btn')).filter((btn) => !btn.hidden);
+        const at = tabs.indexOf(e.target.closest('.tab-btn'));
+        if (at < 0) return;
+        e.preventDefault();
+        const step = e.key === 'ArrowLeft' ? -1 : 1;
+        const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (at + step + tabs.length) % tabs.length;
+        prksChooseRightPanelTab(tabs[next].getAttribute('data-target'));
+        tabs[next].focus();
     });
 }
 
@@ -1655,39 +1719,21 @@ function prksSidebarEsc(s) {
         .replace(/"/g, '&quot;');
 }
 
-function activateRightPanelDetailsTab() {
-    const rp = document.getElementById('right-panel');
-    if (!rp) return;
-    rp.querySelectorAll('.tab-btn').forEach((b) => prksSetTabActive(b, false));
-    prksSetTabActive(rp.querySelector('.tab-btn[data-target="details"]'), true);
-}
-
-/** Match tab button selection to the panel content. */
-function prksSyncRightPanelTabStrip(tabId) {
-    const rp = document.getElementById('right-panel');
-    if (!rp) return;
-    let want = tabId || 'details';
-    const buttons = [...rp.querySelectorAll('.tabs .tab-btn')];
-    const visible = buttons.filter((b) => !b.hidden);
-    const allowed = new Set(visible.map((b) => b.getAttribute('data-target')));
-    if (visible.length && !allowed.has(want)) want = 'details';
-    buttons.forEach((btn) => {
-        prksSetTabActive(btn, btn.getAttribute('data-target') === want);
-    });
-}
-
 function prksRefreshFocusedRightPanel() {
     const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     if (!ctx) return;
-    const tab = (ctx.ui && ctx.ui.rightPanelTab) || 'details';
-    prksSyncRightPanelTabStrip(tab);
-    updatePanelContent(tab);
+    updatePanelContent('details');
 }
 
 /**
  * Right column layout: the Details pane (work, folder, person, person group) or a single contextual pane (everything else).
  */
 function setRightPanelRouteContext(hash) {
+    prksPaintRightPanelTab();
+    prksSetRightPanelMode(hash);
+}
+
+function prksSetRightPanelMode(hash) {
     const h = hash || '';
     const rp = document.getElementById('right-panel');
     const tabs = rp?.querySelector('.tabs');
@@ -1748,7 +1794,6 @@ function setRightPanelRouteContext(hash) {
     rp.setAttribute('data-right-panel-mode', mode);
     tabs.hidden = true;
     tabs.setAttribute('aria-hidden', 'true');
-    activateRightPanelDetailsTab();
     prksApplyRightPanelVisibility(h);
 }
 
@@ -4607,7 +4652,6 @@ function updatePanelContent(tabId) {
     }
 
     prksBindAutosizeTextareas(panel);
-    prksSyncRightPanelTabStrip(tabId || 'details');
     if (typeof prksRefreshIcons === 'function') prksRefreshIcons(panel);
     if (typeof prksRefreshMountedPersonSurfaces === 'function') {
         prksRefreshMountedPersonSurfaces();
@@ -4936,6 +4980,7 @@ async function prksSetWorkDetailsMode(mode, focusTarget) {
     const work = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('work') : null;
     const next = mode === 'metadata' ? mode : 'view';
     if (!ownerCtx || !ownerCtx.ui || !work || !prksOwnerTabIsFocused(ownerCtx)) return;
+    if (prksPanelTab !== 'details') prksChooseRightPanelTab('details');
     prksCaptureWorkMetaDraft(ownerCtx);
     ownerCtx.ui.workDetailsMode = next;
     if (next === 'metadata') {
@@ -5032,7 +5077,6 @@ async function toggleWorkMetaEditForContext(ownerCtx, isEditing) {
             prksPublishWorkPanelRead(ownerCtx, _cw);
         }
         if (ownerCtx.ui) ownerCtx.ui.rightPanelTab = 'details';
-        prksSyncRightPanelTabStrip('details');
     }
 }
 
