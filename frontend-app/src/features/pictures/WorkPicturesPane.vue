@@ -244,7 +244,7 @@ watch(() => regions.orphans.value.length, (now, before) => { if (now > before) p
 function mark(region: PictureRegion | null = null, place?: boolean): void {
   const { assetId } = regions.unsaved.value ?? {}
   if (assetId && pages.some((one) => one.asset_id === assetId)) {
-    current.value = assetId
+    open(assetId)
     panel.value = true
     regions.remind()
     void regionList.value?.focusRetry()
