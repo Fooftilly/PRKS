@@ -43,6 +43,7 @@ it('writes the chosen bang at the caret', () => {
 it('gives what the notes or the PDF were searched for', () => {
   expect(textToFindIn('gap !n "the gap" !y 1974 !a nagel', 'notes')).toBe('"the gap"')
   expect(textToFindIn('gap !a nagel', 'pdf')).toBe('gap')
+  expect(textToFindIn('gap !pdf tide', 'book')).toBe('tide')
 })
 
 it('says why a bang does not limit the search', () => {
