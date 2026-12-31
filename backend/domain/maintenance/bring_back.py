@@ -91,6 +91,26 @@ _FILL_ENTRIES: LiteralString = """
 INSERT INTO _entry (kind, id, other, added)
 SELECT * FROM unnest(%(kinds)s::text[], %(ids)s::text[], %(others)s::text[], %(added)s::boolean[])
 """
+# A place that is still on another map has the links of today: of an older link, only a record that comes back too is new there.
+_OLDER_LINKS: LiteralString = """
+DELETE FROM prks.place_links l
+USING prks.picture_regions g, prks.assets a, _entry m
+WHERE l.library_id = %(library_id)s AND g.library_id = l.library_id AND g.id = l.region_id
+  AND a.library_id = g.library_id AND a.id = g.asset_id AND m.kind = 'work' AND m.id = a.work_id AND m.added
+  AND NOT EXISTS (SELECT 1 FROM _entry t WHERE t.added AND t.id = coalesce(l.work_id, l.person_id, l.concept_id, l.project_id))
+  AND EXISTS (
+    SELECT 1 FROM prks.picture_regions o JOIN prks.assets b ON b.library_id = o.library_id AND b.id = o.asset_id
+    WHERE o.library_id = g.library_id AND o.place_id = g.place_id
+      AND NOT EXISTS (SELECT 1 FROM _entry n WHERE n.kind = 'work' AND n.id = b.work_id AND n.added))
+  AND NOT EXISTS (
+    SELECT 1 FROM prks.picture_regions o
+    JOIN prks.assets b ON b.library_id = o.library_id AND b.id = o.asset_id
+    JOIN prks.place_links k ON k.library_id = o.library_id AND k.region_id = o.id
+    WHERE o.library_id = g.library_id AND o.place_id = g.place_id
+      AND NOT EXISTS (SELECT 1 FROM _entry n WHERE n.kind = 'work' AND n.id = b.work_id AND n.added)
+      AND (k.work_id, k.person_id, k.concept_id, k.project_id)
+          IS NOT DISTINCT FROM (l.work_id, l.person_id, l.concept_id, l.project_id))
+"""
 _KEEPS_STYLE: LiteralString = """
 CASE WHEN t.citation_style LIKE 'custom-%%' AND NOT EXISTS (
   SELECT 1 FROM prks.citation_styles c WHERE c.library_id = t.library_id AND c.id = t.citation_style)
@@ -445,6 +465,7 @@ class _Rows:
         self._scope.execute(_TAGS_ARE_BACK)
         for rows in _ROWS:
             self.copy(rows, _ids(plan))
+        self._scope.execute(_OLDER_LINKS)
         map_places.level_links(self._scope)
         self.execute(sql.SQL(_RAISE_REVISIONS).format(s=self._schema))
         lists = self._scope.execute(_CHANGED_LISTS, {

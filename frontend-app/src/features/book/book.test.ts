@@ -12,7 +12,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { detailEditOwnerKey } from '../detail-edit-leave'
 import { useMarking } from './marking'
 import { useReading, type Reading } from './reading'
-import { useBookSearch } from './search'
+import { MOST_HELD, useBookSearch } from './search'
 import { applyInlineStyles } from './styles'
 import { openSection, readable, readSection, sectionText, trimmed } from './section'
 import { bookOf } from './test-files'
@@ -351,6 +351,29 @@ it('finds words over the end of a paragraph, and no word made of two', async () 
   expect(hits.value.map(({ start, end, words }) => [start, end, words])).toEqual([[11, 20, 'ships sank']])
   await find(book, ['onetwo'])
   expect(hits.value).toEqual([])
+})
+
+it('finds only words that the book shows, at their places in the whole text', async () => {
+  const book = await openBook(bookOf({ one: '<p>The one <span style="display: none">omitted</span>two</p><p style="display: none">unseen</p><p>three</p>' }))
+  const { find, hits } = useBookSearch()
+  for (const word of ['omitted', 'unseen']) {
+    await find(book, [word])
+    expect(hits.value).toEqual([])
+  }
+  await find(book, ['one two three'])
+  expect(hits.value.map(({ start, end, before, words }) => [start, end, before, words])).toEqual([[4, 29, 'The ', 'one two three']])
+  expect(document.body.children).toHaveLength(0)
+})
+
+it('keeps a bounded number of the letters that it read', async () => {
+  const long = `<p>${'tide '.repeat(MOST_HELD / 5 - 1)}</p>`
+  const book = await openBook(bookOf({ one: long, two: '<p>The first harbour</p>', three: '<p>harbour</p>' }))
+  const read = vi.spyOn(book.zip, 'bytes')
+  const { find, hits } = useBookSearch()
+  await find(book, ['harbour'])
+  expect([hits.value.length, read.mock.calls.length]).toEqual([2, 3])
+  await find(book, ['harbour'])
+  expect([hits.value.length, read.mock.calls.length]).toEqual([2, 5])
 })
 
 describe('the comment of a highlight', () => {

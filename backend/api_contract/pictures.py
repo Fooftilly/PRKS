@@ -59,6 +59,7 @@ class MapPlaces(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     places: list[MapPlace]
+    total: int = Field(description="How many there are. More than ``places`` has when ``limit`` cut them.")
 
 
 class SamePlace(BaseModel):

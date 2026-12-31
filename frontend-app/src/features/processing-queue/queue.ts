@@ -40,6 +40,7 @@ import type { AlikeWork } from '../../api/works-alike'
 import { asKnown, fileKind } from '../add-source/file-kind'
 import { refusal as fileRefusal } from '../add-source/refusal'
 import { rememberAlike } from '../alike/added'
+import { showMessage } from '../undo/undo'
 
 /** The client calls the queue makes; tests pass fakes. */
 export interface ProcessingQueueApi {
@@ -439,7 +440,10 @@ export class ProcessingQueue {
           continue
         }
         noteFinalPrksTransportFailure(error)
-        Object.assign(note(), { state: 'failed', message: errorText(error, UPLOAD_FAILURE) })
+        const reason = errorText(error, UPLOAD_FAILURE)
+        Object.assign(note(), { state: 'failed', message: reason })
+        // Nothing shows this row any more.
+        if (this.closed) showMessage(t('addSource.large.notAdded', { file: file.name, reason: reason() }))
       } finally {
         this.state.uploading -= 1
       }

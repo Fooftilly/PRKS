@@ -50,12 +50,18 @@ class MoreFilesTests(ServerApiTestCase):
         self.ok(self.add(*args, **more), 201)
         return self.files(more.get("work"))[-1]
 
-    def main_file(self, asset_id: str, instead_of: Optional[str]) -> Response:
-        return self.send("PUT", f"/api/works/{self.work}/main-file", {"asset_id": asset_id, "instead_of": instead_of})
+    def main_file(self, asset_id: str, instead_of: Optional[str], changed: Optional[int] = None, work: Optional[str] = None) -> Response:
+        seen = self.shown(work)["more_files"]["changed"] if changed is None else changed
+        return self.send("PUT", f"/api/works/{work or self.work}/main-file",
+                         {"asset_id": asset_id, "instead_of": instead_of, "changed": seen})
 
-    def remove(self, asset_id: str, changed: Optional[int] = None) -> Response:
-        seen = self.shown()["more_files"]["changed"] if changed is None else changed
-        return self.send("DELETE", f"/api/works/{self.work}/files/{asset_id}?changed={seen}")
+    def remove(self, asset_id: str, changed: Optional[int] = None, made: Optional[tuple[int, int]] = None) -> Response:
+        now = self.shown()["more_files"]
+        seen = now["changed"] if changed is None else changed
+        highlights, passages = made or next(
+            ((one["highlights"], one["passages"]) for one in now["files"] if one["asset_id"] == asset_id), (0, 0))
+        return self.send("DELETE", f"/api/works/{self.work}/files/{asset_id}?changed={seen}"
+                                   f"&highlights={highlights}&passages={passages}")
 
     def test_an_added_file_belongs_to_its_source_and_never_waits(self) -> None:
         first = self.shown()["more_files"]["changed"]
@@ -120,6 +126,8 @@ class MoreFilesTests(ServerApiTestCase):
         self.assertEqual(self.send("PUT", f"/api/works/{self.work}/files/{self.main}", {"name": "a"}).status, 404)
         stale = self.remove(file["asset_id"], changed=renamed["changed"] - 1)
         self.assertEqual((stale.status, stale.body["code"], len(stale.body["more_files"]["files"])), (409, "FILES_CHANGED", 1))
+        # A Passage that was made after the question is not deleted without one.
+        self.assertEqual(self.remove(file["asset_id"], made=(0, 1)).body["code"], "FILES_CHANGED")
         gone = self.ok(self.remove(file["asset_id"]))
         self.assertEqual(gone["files"], [])
         self.assertEqual(self.ok(self.remove(file["asset_id"], changed=0)), gone)
@@ -132,6 +140,7 @@ class MoreFilesTests(ServerApiTestCase):
                      " SELECT library_id, id, 'mark-1', work_id, 'highlight', 'x', 0, '#ff0', '{}' FROM prks.assets WHERE id = %s", (self.main,))
         better = self.added(pdf_bytes("The better scan"), "better.pdf", "application/pdf")
         self.assertEqual(self.main_file(better["asset_id"], None).status, 409)
+        before = self.shown()["more_files"]["changed"]
         now = self.ok(self.main_file(better["asset_id"], self.main))
         self.assertEqual([(one["asset_id"], one["name"], one["highlights"]) for one in now["files"]],
                          [(self.main, "harbour scan.pdf", 1)])
@@ -143,6 +152,8 @@ class MoreFilesTests(ServerApiTestCase):
         self.assertEqual(self.ok(self.get("/api/search?q=old&any=1")), [])
         back = self.ok(self.main_file(self.main, better["asset_id"]))
         self.assertEqual([one["name"] for one in back["files"]], ["better.pdf"])
+        late = self.main_file(better["asset_id"], self.main, changed=before)
+        self.assertEqual((late.body["code"], self.shown()["primary_asset_id"]), ("FILES_CHANGED", self.main))
         self.assertIn("mark-1", self.shown()["annotations"])
         self.ok(self.main_file(better["asset_id"], self.main))
         self.assertEqual(self.ok(self.remove(self.main))["files"], [])
@@ -195,7 +206,7 @@ class MoreFilesTests(ServerApiTestCase):
         entry = self.create_work("Only the entry")["id"]
         sound = self.added(b"ID3\x04" + b"\0" * 60, "talk.mp3", "audio/mpeg", work=entry)
         self.assertIsNone(self.shown(entry)["primary_asset_id"])
-        self.ok(self.send("PUT", f"/api/works/{entry}/main-file", {"asset_id": sound["asset_id"], "instead_of": None}))
+        self.ok(self.main_file(sound["asset_id"], None, work=entry))
         shown = self.shown(entry)
         self.assertEqual((shown["source_kind"], shown["more_files"]["files"]), ("audio", []))
 

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /** "On maps" on the page of a file, a person, a concept or a project: the places that lead to it. Without one there is no section. */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { readMapPlaces, type PlaceLink } from '../../api/pictures'
+import { readPlacesOf, type PlaceLink } from '../../api/pictures'
+import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import { newDomId } from '../../components/dom-id'
@@ -21,16 +22,24 @@ const props = defineProps<{
 
 // The query reads again by itself when it is enabled again.
 const connected = useConnected()
+const PAGE = 100
+/** The server answers no more. */
+const MOST = 2000
+const limit = ref(PAGE)
+const target = computed(() => `${props.kind}:${props.id}`)
+watch(target, () => { limit.value = PAGE }, { flush: 'sync' })
 const query = useQuery({
-  queryKey: computed(() => prksQueryKeys.mapPlaces.of(`${props.kind}:${props.id}`)),
-  queryFn: ({ signal }) => readMapPlaces({ kind: props.kind, id: props.id }, signal),
+  queryKey: computed(() => prksQueryKeys.mapPlaces.of(target.value, limit.value)),
+  queryFn: ({ signal }) => readPlacesOf(props, limit.value, signal),
   enabled: computed(() => !!props.id && connected.value),
   // Another member can have changed a map since the last read.
   staleTime: 0,
+  placeholderData: (shown, before) => (before?.queryKey[2] === target.value ? shown : undefined),
   retry: false,
 }, prksQueryClient())
 
-const places = computed(() => (!connected.value || query.isError.value ? [] : query.data.value ?? []))
+const places = computed(() => (!connected.value || query.isError.value ? [] : query.data.value?.places ?? []))
+const total = computed(() => query.data.value?.total ?? 0)
 const headingId = newDomId()
 </script>
 
@@ -41,9 +50,9 @@ const headingId = newDomId()
   >
     <div v-if="variant === 'card'" class="card-heading-row card-heading-row--wrap">
       <h3 :id="headingId">{{ t('pictures.place.onMaps') }}</h3>
-      <span class="research-entity__section-count">{{ places.length }}</span>
+      <span class="research-entity__section-count">{{ total }}</span>
     </div>
-    <PrksResearchSectionHead v-else :title="t('pictures.place.onMaps')" :heading-id="headingId" :count="places.length" />
+    <PrksResearchSectionHead v-else :title="t('pictures.place.onMaps')" :heading-id="headingId" :count="total" />
     <ul class="on-maps">
       <li v-for="place in places" :key="place.region_id">
         <a class="on-maps__place" v-bind="placeLinkOf(place)">
@@ -56,12 +65,14 @@ const headingId = newDomId()
         </a>
       </li>
     </ul>
+    <PrksButton v-if="places.length < total && limit < MOST" class="on-maps__more" size="sm" :busy="query.isPlaceholderData.value" @click="limit += PAGE">{{ t('common.action.loadMore') }}</PrksButton>
   </component>
 </template>
 
 <style scoped>
 .on-maps { margin: 0; padding: 0; list-style: none; }
 li + li { border-top: 1px solid var(--border); }
+.on-maps__more { margin-top: var(--space-sm); }
 .on-maps__place { display: flex; align-items: flex-start; gap: var(--space-sm); padding: var(--space-sm); color: var(--text-primary); font-size: var(--text-md); line-height: 1.4; text-decoration: none; overflow-wrap: anywhere; }
 .on-maps__place :deep(svg) { flex: none; margin-top: 2px; color: var(--accent-text); }
 .on-maps__words { display: grid; gap: 2px; min-width: 0; }
