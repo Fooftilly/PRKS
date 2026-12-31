@@ -38,14 +38,14 @@ function insert(markup: string): boolean {
   const at = owner ? (window.prksInsertNoteParagraphs?.(owner, markup) ?? '') : ''
   if (!at || !owner) return false
   if (at === 'end') owner.query?.('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-notes-at-end'))
-  window.prksToggleRightPanelOverlay?.(false)
+  window.prksCloseDetailsOverlay?.()
   return true
 }
 
 function open(row: Highlight, event: MouseEvent): void {
   const intent = window.prksWorkspaceNavigationIntent?.(event) ?? 'current'
   if (!pane || intent === 'ignore') return
-  if (intent !== 'background') window.prksToggleRightPanelOverlay?.(false)
+  if (intent !== 'background') window.prksCloseDetailsOverlay?.()
   void window.prksShowHighlightBeside?.({ id: row.id, workId: row.work_id, pageIndex: row.page_index }, pane, intent)
 }
 

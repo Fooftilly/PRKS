@@ -377,6 +377,7 @@ interface PrksClassicGlobals {
   prksToggleSidebarDrawer?: (forceOpen?: boolean) => void
   prksOpenSidebarDrawer?: () => void
   prksToggleRightPanelOverlay?: (forceOpen?: boolean) => void
+  prksCloseDetailsOverlay?: () => void
   prksWaitForWorkOnServer?: (workId: string) => Promise<boolean>
   prksSetWorkDetailsMode?: (mode: string, focusTarget?: string) => Promise<void>
   prksWorkNotesStartCollapsed?: (workId: string) => boolean

@@ -1020,6 +1020,11 @@ function prksToggleRightPanelOverlay(forceOpen) {
     else prksCloseOverlays();
 }
 
+/** Uncovers the page. A panel that stands beside the page stays. */
+function prksCloseDetailsOverlay() {
+    if (!prksDetailsPanelDocked()) prksCloseOverlays();
+}
+
 function initMobileShell() {
     // Nav, details, expand, and collapse controls are Vue app-shell buttons.
     // This runs after the module mounts, so binding them here would add a

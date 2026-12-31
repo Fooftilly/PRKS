@@ -31,7 +31,7 @@ beforeEach(() => {
   note = ''
   document.body.innerHTML = '<div id="panel-highlights"></div>'
   window.prksOfflineReadEntity = async () => ({ value: list, source: 'server' })
-  window.prksToggleRightPanelOverlay = vi.fn()
+  window.prksCloseDetailsOverlay = vi.fn()
   window.prksShowHighlightBeside = vi.fn(async () => undefined)
 })
 afterEach(resetHighlightsPanelForTests)
@@ -44,7 +44,7 @@ it('puts the quote into the note of the pane and tells when it went to the end',
   await flushPromises()
   insert().click()
   expect(window.prksInsertNoteParagraphs).toHaveBeenCalledWith(pane, '> Marked\n>\n> ([[pdf:a@W-2|p. 5]])')
-  expect(window.prksToggleRightPanelOverlay).toHaveBeenCalledWith(false)
+  expect(window.prksCloseDetailsOverlay).toHaveBeenCalledOnce()
   expect(atEnd).not.toHaveBeenCalled()
   window.prksInsertNoteParagraphs = () => 'end'
   insert().click()
@@ -76,5 +76,5 @@ it('opens the sentence beside the note, or in a tab in the background', async ()
   open().dispatchEvent(new MouseEvent('click', { ctrlKey: true, bubbles: true }))
   const place = { id: 'a', workId: 'W-2', pageIndex: 4 }
   expect(vi.mocked(window.prksShowHighlightBeside!).mock.calls).toEqual([[place, pane, 'current'], [place, pane, 'background']])
-  expect(window.prksToggleRightPanelOverlay).toHaveBeenCalledOnce()
+  expect(window.prksCloseDetailsOverlay).toHaveBeenCalledOnce()
 })
