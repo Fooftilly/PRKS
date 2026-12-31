@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import uuid
 from typing import Any, Optional
 from unittest import mock
@@ -176,6 +177,21 @@ class MoreFilesTests(ServerApiTestCase):
         self.assertEqual(write(lambda scope: annotations.apply_delete(scope, self.work, old, 1))[0], 200)
         self.ok(self.remove(self.main))
         self.assertEqual(write(lambda scope: annotations.apply_create(scope, self.work, {**old, "annotation": mark}))[1]["code"], "ENTITY_NOT_FOUND")
+
+    def test_a_late_list_of_the_old_file_never_replaces_the_highlights_of_the_new_one(self) -> None:
+        better = self.added(pdf_bytes("The better scan"), "better.pdf", PDF)["asset_id"]
+
+        def save(asset_id: str, *names: str) -> Response:
+            return self.send("POST", f"/api/works/{self.work}/annotations", {
+                "annotations_json": json.dumps([{"id": name, "type": 9, "contents": "", "pageIndex": 0} for name in names]),
+                "canonical_annotation_set_revision": 1 if len(names) > 1 else 0, "asset_id": asset_id})
+
+        self.ok(save(self.main, "old"))
+        self.ok(self.main_file(better, self.main))
+        self.ok(save(better, "new"))
+        self.assertEqual(self.refused(save(self.main, "old", "late"), 409)["code"], "ANNOTATION_DOCUMENT_REPLACED")
+        self.assertEqual([one["id"] for one in json.loads(self.shown()["annotations"])], ["new"])
+        self.ok(save(better, "new", "next"))
 
     def test_a_late_render_of_the_old_file_never_lands_in_a_copy_of_it(self) -> None:
         copy = self.added(self.scan, "copy.pdf", PDF)["asset_id"]

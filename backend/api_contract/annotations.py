@@ -107,6 +107,7 @@ class AnnotationsReplaceRequest(BaseModel):
 
     annotations_json: str = Field(description="The whole list, as the JSON text of an array.")
     canonical_annotation_set_revision: int = Field(description="The set revision the list was edited at.")
+    asset_id: str = Field(pattern="^AS-[0-9A-Za-z-]{1,64}$", description="The PDF the list belongs to.")
 
 
 class AnnotationsReplaced(BaseModel):

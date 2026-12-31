@@ -55,6 +55,8 @@ class AnnotationHttpTestCase(ServerApiTestCase):
         if "annotations_json" in payload and "canonical_annotation_set_revision" not in payload:
             payload["canonical_annotation_set_revision"] = int(
                 self.materialization(work_id).get("canonical_annotation_set_revision") or 0)
+        if "asset_id" not in payload:
+            payload["asset_id"] = self.document(work_id)["asset_id"]
         return self.send("POST", f"/api/works/{work_id}/annotations", payload)
 
     def save(self, work_id: str, items: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
@@ -161,7 +163,8 @@ class LegacyReplaceTests(AnnotationHttpTestCase):
         self.assertEqual([(i["id"], i["contents"]) for i in self.annotations(work_id)], [("owned-x", "mine")])
         self.assertEqual([(i["id"], i["contents"]) for i in self.annotations(other)], [("owned-x", "other")])
         refused = self.refused(self.send("POST", "/api/works/W-MISSING/annotations",
-                                         {"annotations_json": "[]", "canonical_annotation_set_revision": 0}), 404)
+                                         {"annotations_json": "[]", "canonical_annotation_set_revision": 0,
+                                          "asset_id": "AS-none"}), 404)
         self.assertEqual(refused.get("code"), "work_not_found")
 
     def test_text_or_numbers_postgresql_cannot_store_are_refused(self) -> None:
@@ -222,7 +225,8 @@ class LegacyReplaceTests(AnnotationHttpTestCase):
         work_id = self.pdf_work("Ann Base Float")
         tip = self.save(work_id, [row("kept", "kept")])["canonical_annotation_set_revision"]
         response = self.send("POST", f"/api/works/{work_id}/annotations", {
-            "annotations_json": "[]", "canonical_annotation_set_revision": float(tip)})
+            "annotations_json": "[]", "canonical_annotation_set_revision": float(tip),
+            "asset_id": self.document(work_id)["asset_id"]})
         self.assertEqual(response.status, 200)
         self.assertEqual(self.annotations(work_id), [])
 
