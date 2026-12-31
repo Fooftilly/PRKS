@@ -934,6 +934,8 @@ class IsolationTests(QueueTestCase):
         self.assert_refused(items.NOT_FOUND, lambda: commands.import_one(self.db, other, self.objects, item["id"], chosen))
         self.assertEqual(self.sql(people), before)
         # The upload key is the Library's own.
+        self.assertIsNone(commands.uploaded(self.db, other, "k"))
+        self.assertEqual(require(commands.uploaded(self.db, self.ctx, "k")).item["id"], item["id"])
         theirs = self.upload(pdf(), key="k", ctx=other)
         self.assertTrue(theirs.created)
         self.assertNotEqual(theirs.item["id"], item["id"])

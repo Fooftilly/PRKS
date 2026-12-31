@@ -133,6 +133,8 @@ ROWS: tuple[Row, ...] = (
         allowed=(404,)),
     # A JSON body, which the route refuses after admission.
     Row("remote_images", EDIT, "PUT", "/api/note-images/0123456789abcdef0123456789abcdef", {}, allowed=(415,)),
+    # An id that no source has, so nothing is asked outside.
+    Row("sources", EDIT, "POST", "/api/sources/describe", {"source": "archive", "id": "no item"}, allowed=(400,)),
     Row("person_groups", EDIT, "POST", "/api/person-groups", {"name": "Matrix group {unique}"}),
     Row("concepts", EDIT, "POST", "/api/concepts", {"name": "Matrix concept {unique}"}),
     Row("positions", EDIT, "POST", "/api/positions", {"name": "Matrix position {unique}"}),

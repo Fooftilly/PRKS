@@ -98,6 +98,14 @@ UPDATE prks.assets
 SET storage_locator = %(storage_locator)s, source_locator = %(source_locator)s,
     content_sha256 = %(sha256)s, ingest_sha256 = %(ingest_sha256)s, byte_size = %(size)s,
     repaired_sha256 = %(repaired_sha256)s,
+    -- only a repaired copy is still the PDF of the outside source
+    origin = CASE WHEN %(repaired_sha256)s::text IS NULL THEN 'upload' ELSE origin END,
+    origin_source = CASE WHEN %(repaired_sha256)s::text IS NULL THEN NULL ELSE origin_source END,
+    origin_ref = CASE WHEN %(repaired_sha256)s::text IS NULL THEN NULL ELSE origin_ref END,
+    origin_url = CASE WHEN %(repaired_sha256)s::text IS NULL THEN NULL ELSE origin_url END,
+    origin_version = CASE WHEN %(repaired_sha256)s::text IS NULL THEN NULL ELSE origin_version END,
+    origin_rights = CASE WHEN %(repaired_sha256)s::text IS NULL THEN NULL ELSE origin_rights END,
+    captured_at = CASE WHEN %(repaired_sha256)s::text IS NULL THEN NULL ELSE captured_at END,
     materialized_pdf_annotation_revision = %(materialized)s, pdf_missing_annotation_ids = '[]',
     updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(asset_id)s

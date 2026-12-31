@@ -33,14 +33,14 @@ oEmbed answer (``video_details``) when the request leaves them empty.
 
 from __future__ import annotations
 
-import base64
 import logging
 import time
 from typing import TYPE_CHECKING, Any, Optional
+from urllib.parse import quote
 
 from backend.domain.objects.content_url import parse_content_url
 from backend.domain.works import source_rules, video_details, video_sites
-from backend.api.common import objects, revalidated, text_field, typed_body
+from backend.api.common import objects, picture_preview, revalidated, text_field, typed_body
 from backend.api_contract.citations import CitationsRequest, CitationsResult
 from backend.api_contract.errors import NotPortedEnvelope
 from backend.api_contract.operation import Operation, Param, Reply, body, error, ok, plain
@@ -97,7 +97,6 @@ LOGGER = logging.getLogger("prks.server")
 COLLECTION = "/api/works"
 _ALIKE_CHARS = 1000
 #: The picture of a video in New File, in pixels.
-_PREVIEW_EDGE = 320
 
 
 # -- for other routes ---------------------------------------------------------------
@@ -510,8 +509,6 @@ def describe_video(req: Request) -> Response:
     Admitted like an edit, as :func:`lookup` is. The picture comes with the
     answer, because no Work names it yet and the page loads none from the site.
     """
-    from backend.media.person_image import fetch_and_prepare
-
     sent, refusal = typed_body(req, VideoDetailsRequest)
     if refusal is not None:
         return refusal
@@ -523,12 +520,9 @@ def describe_video(req: Request) -> Response:
     if details is None:
         return json_response(req, 502, {"error": "The site says nothing about this video.",
                                         "code": "VIDEO_DETAILS_UNAVAILABLE"})
-    picture = fetch_and_prepare(details.picture_url, _PREVIEW_EDGE) if details.picture_url else None
     return json_response(req, 200, {
         "title": details.title, "author": details.author, "seconds": details.seconds,
-        "picture_url": details.picture_url,
-        "picture": None if picture is None else
-        f"data:image/{picture.subtype};base64,{base64.b64encode(picture.body).decode('ascii')}",
+        "picture_url": details.picture_url, "picture": picture_preview(details.picture_url),
     })
 
 

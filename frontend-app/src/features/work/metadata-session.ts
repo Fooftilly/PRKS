@@ -133,7 +133,7 @@ export function workMetadataEditorOwns(ctx: WorkMetadataOwner | null | undefined
   return !!(work && String(work.id || '') === mounted.workId)
 }
 
-export function presentWorkMetadataEditor(ctx: WorkMetadataOwner, sourceKind: string): boolean {
+export function presentWorkMetadataEditor(ctx: WorkMetadataOwner, formKind: string): boolean {
   if (!ctx || !ctx.ui || ctx.ui.workDetailsMode !== 'metadata') return false
   const panel = panelElement()
   const anchor = panel?.querySelector('[data-prks-role="work-metadata-editor-anchor"]')
@@ -164,7 +164,7 @@ export function presentWorkMetadataEditor(ctx: WorkMetadataOwner, sourceKind: st
   render(
     h(WorkMetadataEditor, {
       workId,
-      sourceKind: sourceKind || '',
+      formKind: formKind || '',
       draft,
       baseline,
       chrome,
@@ -260,7 +260,7 @@ export function sessionViewOf(ctx: WorkMetadataOwner | null | undefined): WorkMe
 
 export function registerWorkMetadataEditorBridge(root: Window & typeof globalThis): void {
   const target = root as Window & {
-    prksVuePresentWorkMetadataEditor?: (ctx: WorkMetadataOwner, sourceKind: string) => boolean
+    prksVuePresentWorkMetadataEditor?: (ctx: WorkMetadataOwner, formKind: string) => boolean
     prksVueDismissWorkMetadataEditor?: () => void
     prksVueWorkMetadataEditorOwns?: (ctx: WorkMetadataOwner | null | undefined) => boolean
     prksVueCaptureWorkMetaDraft?: (ctx: WorkMetadataOwner | null | undefined) => void
@@ -271,7 +271,7 @@ export function registerWorkMetadataEditorBridge(root: Window & typeof globalThi
     ) => boolean
     prksVueSetWorkMetadataFieldError?: (field: string, message: string) => void
     prksVueAcceptWorkMetadataField?: (ctx: WorkMetadataOwner, field: string, value: unknown, replace?: boolean) => boolean
-    prksWorkMetadataGroupFields?: (group: string, sourceKind: string) => readonly string[]
+    prksWorkMetadataGroupFields?: (group: string, formKind: string) => readonly string[]
     prksVueWorkMetaDraftIsDirty?: (
       draft: Partial<Record<string, unknown>> | null | undefined,
       baseline: Partial<Record<string, unknown>> | null | undefined,
@@ -279,7 +279,7 @@ export function registerWorkMetadataEditorBridge(root: Window & typeof globalThi
     prksVueWorkMetaSessionStill?: (ctx: WorkMetadataOwner | null | undefined, workId: string, session: number) => boolean
     prksVueSyncWorkMetadataLeaveGuard?: (ctx: WorkMetadataOwner | null | undefined) => void
   }
-  target.prksVuePresentWorkMetadataEditor = (ctx, sourceKind) => presentWorkMetadataEditor(ctx, sourceKind)
+  target.prksVuePresentWorkMetadataEditor = (ctx, formKind) => presentWorkMetadataEditor(ctx, formKind)
   target.prksVueDismissWorkMetadataEditor = () => dismissWorkMetadataEditor()
   target.prksVueWorkMetadataEditorOwns = (ctx) => workMetadataEditorOwns(ctx)
   target.prksVueCaptureWorkMetaDraft = (ctx) => captureWorkMetadataDraft(ctx)
@@ -288,7 +288,7 @@ export function registerWorkMetadataEditorBridge(root: Window & typeof globalThi
   target.prksVueSetWorkMetadataFieldError = (field, message) => setWorkMetadataFieldError(field, message)
   target.prksVueAcceptWorkMetadataField = (ctx, field, value, replace) =>
     acceptMountedWorkMetadataField(ctx, field, value, !!replace)
-  target.prksWorkMetadataGroupFields = (group, sourceKind) => workMetaGroupFields(group, sourceKind).slice()
+  target.prksWorkMetadataGroupFields = (group, formKind) => workMetaGroupFields(group, formKind).slice()
   target.prksVueWorkMetaDraftIsDirty = (draft, baseline) => workMetaDraftIsDirty(draft, baseline)
   target.prksVueWorkMetaSessionStill = (ctx, workId, session) =>
     workMetaSessionStill(sessionViewOf(ctx), workId, session)
