@@ -24,7 +24,8 @@ const MATH_ATTRIBUTES = ['mathvariant', 'display', 'stretchy', 'fence', 'separat
 /** Neither shown nor read as text. The server leaves out the same. */
 const HIDDEN = new Set(['head', 'script', 'style', 'template', 'noscript', 'iframe', 'object'])
 const ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
-  '*': ['class', 'lang', 'dir', 'title'], ol: ['start', 'reversed', 'type'], li: ['value'], img: ['alt'],
+  // The styles of the book name its elements also by id.
+  '*': ['id', 'class', 'lang', 'dir', 'title'], ol: ['start', 'reversed', 'type'], li: ['value'], img: ['alt'],
   td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan', 'scope'], col: ['span'], colgroup: ['span'],
 }
 const BLOCKS = new Set(('address article aside blockquote dd div dl dt figcaption figure footer h1 h2 h3 h4 h5 h6 header hr li main '
