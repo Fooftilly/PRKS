@@ -254,8 +254,6 @@ interface PrksClassicGlobals {
   >
   /** The fixed message for a refused `prksCreateOwnerPasskey`. */
   prksSetupMessage?: (result: { ok: boolean; error?: string; reason?: string | null }) => string
-  /** Shows the moving picture of the sign-in page in `place` (`features/reading-room/`). */
-  prksMountReadingRoom?: (place: HTMLElement) => void
   /** Why a WebAuthn call failed: `passkey_unsupported` or `passkey_cancelled`. */
   prksPasskeyFailure?: (error: unknown) => 'passkey_unsupported' | 'passkey_cancelled'
   /** Copy, download and print a new set of recovery codes (`frontend/js/sign-in.js`). */
@@ -1172,6 +1170,8 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** Shows the moving picture of the sign-in page in `place` (`features/reading-room/`). */
+  prksMountReadingRoom?: (place: HTMLElement) => void
   prksSavedPassageNotice?: (
     pane: { getResource?: (name: string) => unknown },
     passage: { id: string; quote: string; page_index_start: number; page_index_end: number; page_label_start?: string; page_label_end?: string },

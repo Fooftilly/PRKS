@@ -1055,7 +1055,7 @@ the picture stands still. The picture is left of the form. At 860px and below it
 takes only the height that the form leaves; below 7.5rem of height, or with an open keyboard, it is hidden.
 The place of the picture is kept before the picture loads, so the form does not move. The picture
 is hidden from assistive technology and comes after the form in the page. **Stop animations** is
-below it and becomes “Animations are stopped.”, which takes the focus. The dialog after a session end, an unreachable server and
+below it and becomes “Animations are stopped.”, which takes the focus. The first sign-in is a page (`role="main"`), not a modal dialog, so a screen reader reaches that button. The dialog after a session end, an unreachable server and
 a setup that cannot open PRKS have no reading room.
 
 **Session end:** When the session of an open page ends, the sign-in dialog opens
