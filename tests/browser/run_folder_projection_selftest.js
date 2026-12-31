@@ -24,7 +24,7 @@ const appSource = fs.readFileSync(path.join(__dirname, "../../frontend/js/app.js
 }
 loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone", "prksReadDurableOperations",
     "prksChangesFolderProjection", "prksOperationOpen", "prksQueueSettledDuring", "prksQueueAfterRead",
-    "prksReadAcrossQueue", "prksEffectiveFolderRows", "prksUnsentStatusChanges", "prksWithoutChangedStatusCounts", "initPrksFolderShelfRefresh", "prksProjectFolderDetail", "prksEffectiveFolderCatalogue"]);
+    "prksReadAcrossQueue", "prksEffectiveFolderRows", "prksUnsentStatusChanges", "prksWithoutChangedStatusCounts", "prksRefreshFolderShelf", "prksFlushFolderShelfRefresh", "initPrksFolderShelfRefresh", "prksProjectFolderDetail", "prksEffectiveFolderCatalogue"]);
 
 const FOLDER = "F-SOURCE";
 const DESTINATION = "F-DEST";
@@ -196,6 +196,22 @@ const move = status => ({
         changed({ acknowledged: {}, op: change("status", "acknowledged") });
         await new Promise(resolve => setTimeout(resolve));
         assert.deepEqual(painted, ["#/folders"], "a change that PRKS took before the queue was read");
+
+        // A Folder Library that still reads its folders repaints after it has painted, and only then.
+        painted.length = 0;
+        const folders = { name: "folders", canonicalHash: "#/folders" };
+        const loading = { generation: 4, route: folders, lastResolvedRoute: null };
+        const left = { generation: 4, route: folders, lastResolvedRoute: null };
+        globalThis.prksForEachLiveTabContext = run => [loading, left].forEach(run);
+        assert.deepEqual(await event(change("status", "pending")), []);
+        loading.lastResolvedRoute = folders;
+        prksFlushFolderShelfRefresh(loading, 4);
+        prksFlushFolderShelfRefresh(loading, 4);
+        assert.deepEqual(painted.splice(0), ["#/folders"], "one repaint after the load");
+        left.lastResolvedRoute = folders;
+        prksFlushFolderShelfRefresh(left, 5);
+        assert.deepEqual(painted, [], "a newer load read the counts after the change");
+        assert.match(appSource, /\n    prksFlushFolderShelfRefresh\(ctx, generation\);\n/);
     }
     console.log(checks + " checks passed");
 })().catch(error => {
