@@ -11,6 +11,16 @@ export function mapPlacesChanged(): void {
   void prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.mapPlaces.all() })
 }
 
+/** A deleted map takes its places with it. */
+export function registerMapPlaces(target: Window): void {
+  target.prksSync?.subscribe?.((event) => {
+    // The tab that sent the change gets the answer itself, the others get it relayed.
+    const heard = event as { relayed?: unknown } | undefined
+    const { acknowledged, operation } = (heard?.relayed ?? heard ?? {}) as { acknowledged?: unknown; operation?: unknown }
+    if (acknowledged && operation === 'DELETE_WORK') mapPlacesChanged()
+  })
+}
+
 const workHref = (id: string) => `#/works/${encodeURIComponent(id)}`
 
 /** What a link to a place needs: its map, and where the map opens. */
