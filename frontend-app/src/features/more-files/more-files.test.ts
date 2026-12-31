@@ -4,7 +4,11 @@ import type { MoreFile } from '../../api/more-files'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import { readOnly } from '../library-role/role'
 import { showFurtherFile } from '../places/open'
-import { closeFile, heldFiles, putFiles, shownFile } from './files'
+import { detailEditOwnerKey } from '../detail-edit-leave'
+import { soundOfWork } from '../sound/recordings'
+import WorkMainSurface from '../work/WorkMainSurface.vue'
+import FilePane from './FilePane.vue'
+import { closeFile, heldFiles, openFile, putFiles, shownFile } from './files'
 import { viewOf } from './kinds'
 import MoreFilesCard from './MoreFilesCard.vue'
 
@@ -102,6 +106,69 @@ it('puts a file in the place of the main one that the user saw', async () => {
   await choose(wrapper, 'file 1.pdf', 'main')
   expect(requests[0]).toMatchObject({ method: 'PUT', path: `/api/works/${work}/main-file`, body: { asset_id: id(1), instead_of: id(99) } })
   expect(wrapper.text()).toContain('file 99.pdf')
+})
+
+it('reads the main file again after another member replaced it, so that the next try works', async () => {
+  let first = true
+  answer = (method) => {
+    if (method === 'GET') return json({ id: work, primary_asset_id: id(98), more_files: { changed: 5, files: [file(1), file(99)] } })
+    if (!first) return json({ changed: 6, files: [file(98), file(99)] })
+    first = false
+    return json({ error: { code: 'FILES_CHANGED', message: 'x' }, more_files: { changed: 5, files: [file(1), file(99)] } }, 409)
+  }
+  const wrapper = show([file(1)])
+  await choose(wrapper, 'file 1.pdf', 'main')
+  await flushPromises()
+  expect(wrapper.text()).toContain('Somebody changed the files meanwhile.')
+  await choose(wrapper, 'file 1.pdf', 'main')
+  expect(requests.filter(({ method }) => method === 'PUT').map(({ body }) => body)).toEqual([
+    { asset_id: id(1), instead_of: id(99) }, { asset_id: id(1), instead_of: id(98) }])
+})
+
+it('asks before a mark that is being typed goes with its file', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const leave = vi.fn(async () => false)
+  window.prksConfirmUnsavedRouteLeave = leave
+  const recording = { url: '/x', format: 'mp3', content_type: 'audio/mpeg', byte_size: 9, duration_ms: 9000, bars: null, transcripts: [], changed: 0, left_out: false, cover: null,
+    marks: [{ id: `MK-${'1'.repeat(32)}`, at_ms: 0, name: 'Start', revision: 1 }] }
+  const talk = file(1, { name: 'talk.mp3', kind: 'sound', format: 'mp3', recording } as never)
+  putFiles(work, { changed: 1, files: [talk, file(2)] }, id(99))
+  openFile('T1', work, id(1))
+  const pane = mount(FilePane, { attachTo: document.body, props: { workId: work, file: talk, title: 'Letters' }, global: { provide: { [detailEditOwnerKey as symbol]: { tabId: 'T1' } } } })
+  await pane.get('[data-mark-edit]').trigger('click')
+  await pane.get('[data-mark-name]').setValue('The question')
+  openFile('T1', work, id(2))
+  await pane.get('[data-file-back]').trigger('click')
+  await flushPromises()
+  expect([leave.mock.calls.length, shownFile('T1', work)?.asset_id, pane.emitted('close')]).toEqual([2, id(1), undefined])
+  leave.mockResolvedValue(true)
+  openFile('T1', work, id(2))
+  await flushPromises()
+  expect(shownFile('T1', work)?.asset_id).toBe(id(2))
+  delete window.prksConfirmUnsavedRouteLeave
+})
+
+it('stops the video that a further file covers', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  answer = () => json({}, 404)
+  const proto = HTMLMediaElement.prototype
+  vi.spyOn(proto, 'load').mockImplementation(() => {})
+  vi.spyOn(proto, 'play').mockImplementation(async function (this: HTMLMediaElement) { this.dispatchEvent(new Event('playing')) })
+  const pause = vi.spyOn(proto, 'pause').mockImplementation(() => {})
+  const sound = soundOfWork({ id: work, recording: { url: `/api/assets/${id(99)}/content?v=1`, format: 'mp4', content_type: 'video/mp4', byte_size: 9, duration_ms: 9000, bars: null, marks: [], transcripts: [], changed: 0, left_out: false, cover: '' }, primary_asset_id: id(99) })
+  putFiles(work, { changed: 1, files: [file(2, { name: 'a.xyz', kind: 'file' })] }, id(99))
+  const pane = mount(WorkMainSurface, {
+    attachTo: document.body, global: { provide: { [detailEditOwnerKey as symbol]: { tabId: 'T1' } } },
+    props: { workId: work, kind: 'video_file', sound, showHeader: false, title: 'Lecture', docType: 'video', relSummaryParts: [], hasFile: false, video: null, pictures: null, dated: '', permission: '', paper: '', webPage: '' },
+  })
+  await pane.get('[data-sound-play]').trigger('click')
+  await flushPromises()
+  pause.mockClear()
+  openFile('T1', work, id(2))
+  await flushPromises()
+  expect(pause).toHaveBeenCalledOnce()
+  expect(pane.find('video').exists()).toBe(true)
+  vi.restoreAllMocks()
 })
 
 it('does not offer the place of a main file that cannot leave it', async () => {

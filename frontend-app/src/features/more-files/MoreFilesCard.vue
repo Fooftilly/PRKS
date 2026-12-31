@@ -3,7 +3,7 @@
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, nextTick, ref, shallowRef } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
-import { deleteFile, FilesChanged, renameFile, useAsMainFile, type MoreFile, type MoreFiles } from '../../api/more-files'
+import { deleteFile, FilesChanged, readFiles, renameFile, useAsMainFile, type MoreFile, type MoreFiles } from '../../api/more-files'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
@@ -14,7 +14,7 @@ import LargeUploadRow from '../add-source/LargeUploadRow.vue'
 import { readOnly } from '../library-role/role'
 import { managedPdfChanged } from '../work/managed-pdf-changed'
 import { addFiles, addingTo, filesChanged, largeOf, leaveOut, tryAgain } from './add'
-import { closeFile, heldFiles, openFile, putFiles, shownFile } from './files'
+import { dropFile, heldFiles, openFile, putFiles, putRead, shownFile } from './files'
 import { factsOf, iconOf, madeOn, viewOf } from './kinds'
 
 const props = defineProps<{ workId: string; ownerTabId: string; sourceKind: string }>()
@@ -36,6 +36,13 @@ const failure = shallowRef<LiveText | null>(null)
 /** A source of pictures and a video of a site have no file that could make room. */
 const mainMayChange = computed(() => (held.value?.main ? ['pdf', 'audio', 'video_file'].includes(props.sourceKind) : props.sourceKind !== 'video'))
 
+/** A refusal names the files, but not the main one, which another member can have changed too. */
+async function readAgain(): Promise<void> {
+  try {
+    putRead(props.workId, await readFiles(props.workId))
+  } catch { /* The files of the refusal are shown, and the next try reads again. */ }
+}
+
 async function change(run: () => Promise<MoreFiles>, failed: LiveText): Promise<boolean> {
   if (busy.value) return false
   busy.value = true
@@ -47,6 +54,7 @@ async function change(run: () => Promise<MoreFiles>, failed: LiveText): Promise<
   } catch (error) {
     if (error instanceof FilesChanged) {
       putFiles(props.workId, error.now)
+      await readAgain()
       failure.value = () => t('moreFiles.changed')
     } else failure.value = requestFailureText(error, failed)
     return false
@@ -85,7 +93,7 @@ const ownerPane = () => (window.prksGetTabContext as ((tabId: string) => OwnerPa
 
 function show(file: MoreFile): void {
   // Notes that fill the pane make room, and on a phone the Details do.
-  ownerPane()?.query?.('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-pdf-reveal', { detail: { shown: null } }))
+  ownerPane()?.query?.('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-pdf-reveal', { detail: { shown: null, further: true } }))
   if (document.body.classList.contains('prks-overlay-open')) window.prksToggleRightPanelOverlay?.(false)
   openFile(props.ownerTabId, props.workId, file.asset_id)
 }
@@ -166,7 +174,7 @@ async function makeMain(file: MoreFile): Promise<void> {
   })
   if (!confirmed || !(await change(() => useAsMainFile(props.workId, file.asset_id, main), () => t('moreFiles.notSaved')))) return
   managedPdfChanged(props.workId)
-  closeFile(props.ownerTabId)
+  dropFile(props.ownerTabId)
   const hash = ownerPane()?.lastResolvedRoute?.canonicalHash
   if (hash) window.prksNavigate?.(hash, { replace: true, tabId: props.ownerTabId })
 }
