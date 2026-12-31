@@ -122,6 +122,22 @@ describe('a tour through pictures', () => {
     expect(view.move).not.toHaveBeenCalled()
   })
 
+  it('goes on from the step that the user chooses in the list', async () => {
+    const other = 'PT-' + '9'.repeat(32)
+    const pane = await open([tour([step('A', 'One'), step('A', 'Two'), step('A', 'Three')]), { ...tour([step('B', 'Four')]), id: other }])
+    await press(pane, '[data-panel]')
+    await press(pane, `[data-tour="${ID}"]`)
+    await press(pane, '[data-step]')
+    expect(pane.find('[data-tour-card]').exists()).toBe(false)
+    await press(pane, '[data-tour-start]')
+    await pane.findAll('[data-step]')[2]!.trigger('click')
+    expect([now(pane), pane.get('[data-step][aria-current="step"]').text()]).toEqual(['Step 3 of 3', expect.stringContaining('Three')])
+    await press(pane, `[data-tour="${other}"]`)
+    await pane.findAll('[data-step]').at(-1)!.trigger('click')
+    await flushPromises()
+    expect([now(pane), current(pane)]).toEqual(['Step 1 of 1', 'B'])
+  })
+
   it('changes, moves and deletes steps', async () => {
     const pane = await open([tour([step('A', 'One'), step('B', 'Two')])])
     await press(pane, `[data-tour="${ID}"]`)

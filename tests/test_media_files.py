@@ -27,7 +27,7 @@ READ = set(media_files.CONTENT_TYPES) - set(media_files.OTHERS) - set(media_file
 # The first bytes do not tell a video from a sound, or WebM from Matroska.
 SAME = {"m4a": ["m4a", "mp4"], "webm": ["mkv", "webm"]}
 OTHERS = (b"%PDF-1.7\n%ab", b"\xff\xf1\x50\x80" + b"\0" * 8, b"RIFF\x24\0\0\0AVI ",
-          b"<html><body>", b"\0" * 12, b"\xff", b"")
+          b"<html><body>", b"\0" * 12, b"\xff", "\ufeff# Note".encode("utf-16-le")[:12], b"")
 
 
 class MediaFileTests(unittest.TestCase):
