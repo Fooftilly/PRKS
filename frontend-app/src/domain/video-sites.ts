@@ -6,10 +6,15 @@
  * server, and `tests/fixtures/video_sites.json` checks both. The page and the
  * player are built from the identifier, never copied from an address or an
  * answer of a site. `frontend/js/video-sites.js` gives this module to the
- * classic scripts.
+ * classic scripts. An outside source with a player (`./sources`) is a
+ * provider here too.
  */
+import { isSourceId, MAX_SOURCE_ID_CHARS, readSource, sourceHost, sourceOf, sourcePage, sourcePlayer } from './sources'
+import { SOURCES } from './generated/sources'
 
-export type VideoProvider = 'youtube' | 'vimeo' | 'dailymotion' | 'ted'
+type SiteId = 'youtube' | 'vimeo' | 'dailymotion' | 'ted'
+/** One of the four sites, or an outside source with a player. */
+export type VideoProvider = string
 
 export interface Video {
   readonly provider: VideoProvider
@@ -37,10 +42,10 @@ interface VideoSite {
   readonly player: (id: string, autoplay: boolean, start: number) => string
 }
 
-export const MAX_PROVIDER_ID_CHARS = 512
+export const MAX_PROVIDER_ID_CHARS = MAX_SOURCE_ID_CHARS
 const VIMEO_CODE = /^[0-9a-f]{6,20}$/
 
-const SITES: Readonly<Record<VideoProvider, VideoSite>> = {
+const SITES: Readonly<Record<SiteId, VideoSite>> = {
   youtube: {
     name: 'YouTube',
     hosts: ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'],
@@ -111,15 +116,24 @@ function query(parts: Readonly<Record<string, string | number | boolean | undefi
 }
 
 const siteOf = (provider: unknown): VideoSite | undefined =>
-  typeof provider === 'string' && Object.hasOwn(SITES, provider) ? SITES[provider as VideoProvider] : undefined
+  typeof provider === 'string' && Object.hasOwn(SITES, provider) ? SITES[provider as SiteId] : undefined
+
+const playable = (provider: unknown) => {
+  const source = sourceOf(provider)
+  return source?.player ? source : undefined
+}
 
 /** Whether `id` is an identifier of a video on the site `provider`. */
 export function isVideoId(provider: unknown, id: unknown): boolean {
-  return typeof id === 'string' && !!siteOf(provider)?.pattern.test(id)
+  if (typeof id !== 'string') return false
+  const source = playable(provider)
+  return source ? isSourceId(source, id) : !!siteOf(provider)?.pattern.test(id)
 }
 
 /** The video an http(s) address names, or null. Hosts are compared whole: `notyoutube.com` is another site. */
 export function readVideo(address: unknown): Video | null {
+  const item = readSource(address)
+  if (item) return item.source.player ? { provider: item.source.id, id: item.id } : null
   let url: URL
   try {
     url = new URL(String(address ?? '').trim())
@@ -133,32 +147,53 @@ export function readVideo(address: unknown): Video | null {
     part: (index) => (parts[index] ?? '').trim(),
     value: (name) => (url.searchParams.get(name) ?? '').trim(),
   }
-  for (const provider of Object.keys(SITES) as VideoProvider[]) {
-    if (!SITES[provider].hosts.includes(at.host)) continue
-    const id = SITES[provider].read(at)
+  for (const [provider, site] of Object.entries(SITES)) {
+    if (!site.hosts.includes(at.host)) continue
+    const id = site.read(at)
     return isVideoId(provider, id) ? { provider, id } : null
   }
   return null
 }
 
 /** The name of a site, as it writes it itself. */
-export const videoSiteName = (provider: VideoProvider): string => SITES[provider].name
+export const videoSiteName = (provider: VideoProvider): string => (playable(provider) ?? siteOf(provider)!).name
+
+/** The name inside a sentence. */
+export const videoSiteInText = (provider: VideoProvider): string => playable(provider)?.nameInText ?? videoSiteName(provider)
 
 /** Whether the player of a site can start a video at a time. */
-export const videoTakesStart = (provider: VideoProvider): boolean => !SITES[provider].ignoresStart
+export const videoTakesStart = (provider: VideoProvider): boolean => {
+  const source = playable(provider)
+  return source ? !!source.player!.start : !siteOf(provider)!.ignoresStart
+}
+
+/** Whether what the site plays can be a book, which keeps its document type. */
+export const videoKeepsDocType = (provider: VideoProvider): boolean => !!playable(provider)?.keepsDocType
 
 /** The host people know a site by. */
-export const videoSiteHost = (provider: VideoProvider): string => new URL(SITES[provider].page('')).host.replace(/^www\./, '')
+export const videoSiteHost = (provider: VideoProvider): string => {
+  const source = playable(provider)
+  return source ? sourceHost(source) : new URL(siteOf(provider)!.page('')).host.replace(/^www\./, '')
+}
 
-export const videoPage = ({ provider, id }: Video): string => SITES[provider].page(id)
+export const videoPage = ({ provider, id }: Video): string => {
+  const source = playable(provider)
+  return source ? sourcePage(source, id) : siteOf(provider)!.page(id)
+}
 
 /** The address of the player, for an iframe. */
-export const videoPlayer = ({ provider, id }: Video, autoplay = false, start = 0): string =>
-  SITES[provider].origin + SITES[provider].player(id, autoplay, Math.floor(start))
+export function videoPlayer({ provider, id }: Video, autoplay = false, start = 0): string {
+  const source = playable(provider)
+  const seconds = Math.floor(start)
+  if (source) return sourcePlayer({ source, id }, autoplay, seconds)
+  const site = siteOf(provider)!
+  return site.origin + site.player(id, autoplay, seconds)
+}
 
 /** Whether an address is a player without the page around it. */
 export function isPlayerAddress(address: string): boolean {
   const url = new URL(address)
-  return Object.values(SITES).some(({ origin }) => origin === url.origin && origin !== SITES.youtube.origin) ||
-    url.pathname.startsWith('/embed/')
+  return url.pathname.startsWith('/embed/') ||
+    SOURCES.some(({ player }) => player && url.href.startsWith(player.address.split('{id}', 1)[0]!)) ||
+    Object.values(SITES).some(({ origin, page }) => origin === url.origin && origin !== new URL(page('')).origin)
 }

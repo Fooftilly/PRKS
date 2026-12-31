@@ -63,6 +63,42 @@ export interface MessageParams {
   'addSource.entry': never
   'addSource.entryWithLink': never
   'addSource.folderNotSet': never
+  'addSource.item.again': never
+  'addSource.item.all': { count: number }
+  'addSource.item.asking': { site: string | number }
+  'addSource.item.busy': { site: string | number }
+  'addSource.item.busyRecord': { site: string | number }
+  'addSource.item.chooseFile': never
+  'addSource.item.entry': never
+  'addSource.item.entryHint': { host: string | number }
+  'addSource.item.file': never
+  'addSource.item.fileHow': never
+  'addSource.item.fileMissing': never
+  'addSource.item.from': { site: string | number }
+  'addSource.item.getting': { site: string | number; size: string | number }
+  'addSource.item.gettingUnknown': { site: string | number }
+  'addSource.item.keep': never
+  'addSource.item.missing': { site: string | number }
+  'addSource.item.notOffered': { site: string | number }
+  'addSource.item.openPage': { host: string | number }
+  'addSource.item.otherFile': never
+  'addSource.item.pages': { count: number }
+  'addSource.item.pdf': never
+  'addSource.item.pdfHint': never
+  'addSource.item.play': { host: string | number }
+  'addSource.item.playerHint': never
+  'addSource.item.publicDomain': never
+  'addSource.item.read': { host: string | number }
+  'addSource.item.sameFile': never
+  'addSource.item.silent': { site: string | number }
+  'addSource.item.unavailable': { site: string | number }
+  'addSource.item.version': { version: string | number }
+  'addSource.item.whichPart': never
+  'addSource.item.whichPdf': never
+  'addSource.item.why.closed': { site: string | number }
+  'addSource.item.why.lent': { site: string | number }
+  'addSource.item.why.noPdf': { site: string | number }
+  'addSource.item.why.notByProgram': { site: string | number }
   'addSource.kind.identifier': never
   'addSource.kind.pdf': never
   'addSource.kind.video': never
@@ -4460,7 +4496,11 @@ export interface MessageParams {
   'work.meta.publication': never
   'work.meta.publishedDate': never
   'work.meta.publisher': never
+  'work.meta.readerHelp': never
+  'work.meta.readerSource': never
+  'work.meta.readerUrl': never
   'work.meta.save': never
+  'work.meta.saveReaderSource': never
   'work.meta.saveSource': never
   'work.meta.sourceUrl': never
   'work.meta.sourceUrlHelp': never
@@ -4694,6 +4734,7 @@ export interface MessageParams {
   'work.panel.published': never
   'work.panel.removeTag': { name: string | number }
   'work.panel.role': never
+  'work.panel.savedFrom': never
   'work.panel.sourceUrl': never
   'work.panel.sourceUrlLabel': never
   'work.panel.status': never
@@ -4742,6 +4783,7 @@ export interface MessageParams {
   'work.pdfFile.noneHint': never
   'work.pdfFile.notAPdf': never
   'work.pdfFile.notRepairable': never
+  'work.pdfFile.notStoredYet': never
   'work.pdfFile.offline': never
   'work.pdfFile.open': never
   'work.pdfFile.openFailed': never
@@ -4761,7 +4803,16 @@ export interface MessageParams {
   'work.pdfSearch.none': never
   'work.pdfSearch.position': { current: string | number; total: string | number }
   'work.pdfSearch.searching': never
+  'work.saveCopy.missing': { site: string | number }
+  'work.saveCopy.open': never
+  'work.saveCopy.ownHow': never
+  'work.saveCopy.sameFile': { title: string | number }
+  'work.saveCopy.save': never
+  'work.saveCopy.saveSize': { size: string | number }
+  'work.saveCopy.saving': never
+  'work.saveCopy.silent': { site: string | number }
   'work.surface.aboutReminders': never
+  'work.surface.alwaysOpen': { site: string | number }
   'work.surface.alwaysPlay': { site: string | number }
   'work.surface.collapse': never
   'work.surface.collapseTitle': never
@@ -4770,7 +4821,9 @@ export interface MessageParams {
   'work.surface.noEmbed': never
   'work.surface.notFound': never
   'work.surface.notesOnly': never
+  'work.surface.openFrom': { host: string | number }
   'work.surface.openLink': never
+  'work.surface.openNotice': { site: string | number }
   'work.surface.openOnSite': { site: string | number }
   'work.surface.playFrom': { host: string | number }
   'work.surface.playNotice': { site: string | number }

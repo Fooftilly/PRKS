@@ -217,7 +217,7 @@ def bibtex(db: Database, ctx: RequestContext, work_id: str) -> str:
         return ""
     record, roles, profile = inputs
     # The projection's "video" means the target's primary Asset is a stream.
-    return format_bibtex(record, roles, profile, video=record["source_kind"] == "video")
+    return format_bibtex(record, roles, profile, video=citation.cites_as_video(record))
 
 
 #: The formats ``POST /api/citations`` answers in.
@@ -298,12 +298,12 @@ def citations(db: Database, ctx: RequestContext, data: Any) -> dict:
     missing = [work_id for work_id, inputs in found if inputs is None]
     present = [(work_id, inputs) for work_id, inputs in found if inputs is not None]
     if fmt != "bibtex":
-        items = [format_csl(work_id, record, roles, video=record["source_kind"] == "video")
+        items = [format_csl(work_id, record, roles, video=citation.cites_as_video(record))
                  for work_id, (record, roles) in present]
         out: dict[str, Any] = {"format": fmt, "items": items, "missing": missing}
         return {**out, "tags": tags} if fmt == "annotated" else out
     entries = _unique_bibtex_keys([
-        format_bibtex(record, roles, profile, video=record["source_kind"] == "video")
+        format_bibtex(record, roles, profile, video=citation.cites_as_video(record))
         for _work_id, (record, roles) in present])
     return {"format": fmt, "text": "\n\n".join(entries), "missing": missing}
 

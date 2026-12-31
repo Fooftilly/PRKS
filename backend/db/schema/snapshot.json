@@ -168,6 +168,7 @@
     "010_instance.sql",
     "020_identity.sql",
     "030_jobs.sql",
+    "035_outbound.sql",
     "040_sync.sql",
     "100_works.sql",
     "110_people.sql",
@@ -1490,6 +1491,21 @@
           "type": "text"
         },
         {
+          "name": "origin_source",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "origin_version",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "origin_rights",
+          "not_null": false,
+          "type": "text"
+        },
+        {
           "name": "derived_from_asset_id",
           "not_null": false,
           "type": "text"
@@ -1564,7 +1580,7 @@
         "assets_ingest_sha256_check": "CHECK (ingest_sha256 ~ '^[0-9a-f]{64}$'::text)",
         "assets_kind_check": "CHECK (kind = ANY (ARRAY['managed_file'::text, 'external_stream'::text]))",
         "assets_kind_not_null": "NOT NULL kind",
-        "assets_kind_storage_check": "CHECK (\nCASE kind\n    WHEN 'managed_file'::text THEN storage_locator IS NOT NULL AND content_sha256 IS NOT NULL AND origin IS NOT NULL AND provider IS NULL AND provider_id IS NULL AND url IS NULL\n    ELSE storage_locator IS NULL AND source_locator IS NULL AND origin IS NULL AND byte_size IS NULL AND ingest_sha256 IS NULL AND content_sha256 IS NULL AND repaired_sha256 IS NULL AND origin_url IS NULL AND origin_ref IS NULL AND COALESCE(length(provider) > 0 AND length(provider_id) > 0 AND length(url) > 0, false)\nEND)",
+        "assets_kind_storage_check": "CHECK (\nCASE kind\n    WHEN 'managed_file'::text THEN storage_locator IS NOT NULL AND content_sha256 IS NOT NULL AND origin IS NOT NULL AND provider IS NULL AND provider_id IS NULL AND url IS NULL\n    ELSE storage_locator IS NULL AND source_locator IS NULL AND origin IS NULL AND byte_size IS NULL AND ingest_sha256 IS NULL AND content_sha256 IS NULL AND repaired_sha256 IS NULL AND origin_url IS NULL AND origin_ref IS NULL AND origin_source IS NULL AND COALESCE(length(provider) > 0 AND length(provider_id) > 0 AND length(url) > 0, false)\nEND)",
         "assets_library_id_id_key": "UNIQUE (library_id, id)",
         "assets_library_id_id_manifestation_id_key": "UNIQUE (library_id, id, manifestation_id)",
         "assets_library_id_id_work_id_key": "UNIQUE (library_id, id, work_id)",
@@ -1574,6 +1590,9 @@
         "assets_materialized_pdf_annotation_revision_check": "CHECK (materialized_pdf_annotation_revision >= 0)",
         "assets_materialized_pdf_annotation_revision_not_null": "NOT NULL materialized_pdf_annotation_revision",
         "assets_origin_check": "CHECK (origin = ANY (ARRAY['upload'::text, 'processing_import'::text, 'adopted'::text, 'web_capture'::text]))",
+        "assets_origin_rights_check": "CHECK (octet_length(origin_rights) <= 2000)",
+        "assets_origin_source_check": "CHECK (\nCASE\n    WHEN origin_source IS NULL THEN origin_version IS NULL AND origin_rights IS NULL\n    ELSE origin_url IS NOT NULL AND origin_ref IS NOT NULL AND captured_at IS NOT NULL\nEND)",
+        "assets_origin_version_check": "CHECK (octet_length(origin_version) <= 100)",
         "assets_pdf_missing_annotation_ids_check": "CHECK (jsonb_typeof(pdf_missing_annotation_ids) = 'array'::text)",
         "assets_pdf_missing_annotation_ids_not_null": "NOT NULL pdf_missing_annotation_ids",
         "assets_pkey": "PRIMARY KEY (id)",
@@ -3740,6 +3759,60 @@
       },
       "row_security": true
     },
+    "prks.outbound_limits": {
+      "columns": [
+        {
+          "name": "name",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "next_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "outbound_limits_name_check": "CHECK (name ~ '^[a-z0-9-]{1,64}$'::text)",
+        "outbound_limits_name_not_null": "NOT NULL name",
+        "outbound_limits_next_at_not_null": "NOT NULL next_at",
+        "outbound_limits_pkey": "PRIMARY KEY (name)"
+      },
+      "indexes": {
+        "outbound_limits_pkey": "CREATE UNIQUE INDEX outbound_limits_pkey ON prks.outbound_limits USING btree (name)"
+      }
+    },
+    "prks.outbound_places": {
+      "columns": [
+        {
+          "default": "uuidv7()",
+          "name": "id",
+          "not_null": true,
+          "type": "uuid"
+        },
+        {
+          "name": "name",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "held_until",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "outbound_places_held_until_not_null": "NOT NULL held_until",
+        "outbound_places_id_not_null": "NOT NULL id",
+        "outbound_places_name_fkey": "FOREIGN KEY (name) REFERENCES prks.outbound_limits(name)",
+        "outbound_places_name_not_null": "NOT NULL name",
+        "outbound_places_pkey": "PRIMARY KEY (id)"
+      },
+      "indexes": {
+        "outbound_places_name": "CREATE INDEX outbound_places_name ON prks.outbound_places USING btree (name)",
+        "outbound_places_pkey": "CREATE UNIQUE INDEX outbound_places_pkey ON prks.outbound_places USING btree (id)"
+      }
+    },
     "prks.passages": {
       "columns": [
         {
@@ -5085,6 +5158,11 @@
           "name": "pdf_facts",
           "not_null": false,
           "type": "jsonb"
+        },
+        {
+          "name": "saved_from",
+          "not_null": false,
+          "type": "jsonb"
         }
       ],
       "constraints": {
@@ -5107,6 +5185,7 @@
         "processing_items_pkey": "PRIMARY KEY (id)",
         "processing_items_revision_check": "CHECK (revision >= 0)",
         "processing_items_revision_not_null": "NOT NULL revision",
+        "processing_items_saved_from_check": "CHECK (jsonb_typeof(saved_from) = 'object'::text AND octet_length(saved_from::text) <= 8192)",
         "processing_items_sha256_check": "CHECK (sha256 ~ '^[0-9a-f]{64}$'::text)",
         "processing_items_sha256_not_null": "NOT NULL sha256",
         "processing_items_state_check": "CHECK (\nCASE status\n    WHEN 'ready'::text THEN object_locator IS NOT NULL AND imported_at IS NULL AND deleted_at IS NULL AND imported_work_id IS NULL\n    WHEN 'imported'::text THEN object_locator IS NULL AND imported_at IS NOT NULL AND deleted_at IS NULL\n    ELSE object_locator IS NULL AND deleted_at IS NOT NULL AND imported_at IS NULL AND imported_work_id IS NULL\nEND)",

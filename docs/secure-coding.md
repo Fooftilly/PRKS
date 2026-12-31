@@ -111,7 +111,7 @@ its own tests, and names it in this table.
 | Upload bodies | `backend/web/upload_body.py` | `tests/pg/test_http_processing.py` |
 | Backup archives | `backend/domain/maintenance/archive.py` (`normalize_member_name`, `Limits`), `backend/domain/maintenance/staging.py` (`_check_object_types`) | `INV-BACKUP-001`, `tests/pg/test_restore_staging.py` |
 | Costly requests per session, error reports per account | `backend/web/session_share.py` (lanes before a thread, 429 past the server's places less a reserve for other sessions), `backend/api/diagnostics.py` `ReportWindows` | `tests/test_session_share.py`, `tests/test_web_asgi.py`, `tests/pg/test_server_api_core.py` |
-| Outbound fetch | `backend/runtime/outbound.py` (fixed providers: listed hosts, no redirects, bounded body, deadline, slots, URL bound), `backend/media/person_image.py` (user URLs: HTTPS, public unicast only, pinned address, bounded body, deadline) | `tests/test_outbound.py`, `tests/test_person_image_fetch.py` |
+| Outbound fetch | `backend/runtime/outbound.py` (fixed providers: listed hosts, no redirects except a download's inside the service's own domain, bounded body, deadline, slots, URL bound), `backend/media/person_image.py` (user URLs: HTTPS, public unicast only, pinned address, bounded body, deadline) | `tests/test_outbound.py`, `tests/test_person_image_fetch.py` |
 | Subprocesses and untrusted documents | `backend/runtime/restricted_process.py` (the only runner of document parsers: fixed argv, no shell, Landlock, seccomp, limits, bounded scratch, fail closed) | `tests/test_restricted_process.py`, `tests/test_pdf_text_bounded.py`, `tests/test_pdf_linearize_durability.py` |
 | HTML from Markdown | `renderNoteMarkdown` (`frontend-app/src/note-markdown/render.ts`), which cleans with `frontend/js/markdown-sanitize.js`; Vue pages reach it through `frontend-app/src/research-index/markdown.ts`. Task boxes, footnote buttons and formulas are DOM elements that PRKS makes after the sanitizer; the sanitizer never allows them from a note | `tests/test_markdown_security.py` |
 | Log and metric privacy | `backend/runtime/log_safety.py`, `PrivacySafeFormatter` | `.agents/checks/metadata-only-logging.md` (review only) |
@@ -216,7 +216,8 @@ its own tests, and names it in this table.
 
 - A request to a fixed provider MUST use `backend/runtime/outbound.py`
   `fetch` with its own `outbound.Service` (hosts, total deadline, body
-  bound, slots).
+  bound, slots). An outside source MUST be an adapter (`docs/sources.md`) with
+  an `outbound.Limit`, which holds for the whole server.
 - A server-side request to a user-supplied URL MUST use HTTPS, MUST resolve
   the host once, MUST connect only to public unicast addresses, MUST pin the
   checked address for the connection, and MUST NOT follow a redirect without
