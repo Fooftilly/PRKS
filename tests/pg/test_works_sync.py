@@ -328,8 +328,7 @@ class CreateWorkTests(SyncTestCase):
         for asked, stored in (("", "online"), ("lecture", "lecture"), ("film", "film")):
             work_id = "W-" + uuid.uuid4().hex.upper()
             self.assertEqual(self.send(self.envelope("CREATE_WORK", work_id, create_payload(doc_type=asked)))[0], 200)
-            (row,) = self.sql("SELECT doc_type FROM prks.works WHERE public_id = %s", (work_id,))
-            self.assertEqual(row["doc_type"], stored)
+            self.assertEqual(require(work_commands.detail(self.db, self.ctx, work_id))["doc_type"], stored)
 
     def test_refusals(self) -> None:
         work_id = "W-" + uuid.uuid4().hex.upper()
