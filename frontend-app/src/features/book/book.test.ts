@@ -373,7 +373,7 @@ describe('the comment of a highlight', () => {
     marking.onDraft('mine')
     await elsewhere('theirs')
     await marking.saveComment('mine')
-    expect(await save.mock.results[0]!.value).toMatchObject({ revision: 1 })
+    expect(await save.mock.results[0]!.value).toMatchObject({ revision: 1, asset_id: 'AS-1' })
     box.unmount()
   })
 

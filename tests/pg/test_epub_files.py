@@ -102,11 +102,12 @@ class EpubFileTests(ServerApiTestCase):
         self.assertEqual(self.get(f"/api/processing-items/{item['id']}/thumbnail").status, 200)
 
     def test_highlights_stay_as_the_reader_wrote_them(self) -> None:
-        made = self.operation("CREATE_PDF_ANNOTATION", {"annotation_id": MARK["id"], "annotation": MARK})
-        self.assertEqual((made["code"], made["changed"]), ("ACKNOWLEDGED", True))
+        named = {"annotation_id": MARK["id"], "asset_id": self.asset}
+        made = self.operation("CREATE_PDF_ANNOTATION", {**named, "annotation": MARK})
+        self.assertEqual((made["code"], made["changed"], made["main_file"]), ("ACKNOWLEDGED", True, True))
         kept = self.ok(self.get(f"/api/works/{self.work}/annotations-snapshot"))["items"][0]
         self.assertEqual((kept["custom"], kept["contents"], kept["pageIndex"]), (MARK["custom"], "Why marmalade?", 0))
-        self.operation("DELETE_PDF_ANNOTATION", {"annotation_id": MARK["id"]}, 0)
+        self.operation("DELETE_PDF_ANNOTATION", named, 0)
         self.assertEqual(self.ok(self.get(f"/api/works/{self.work}/annotations-snapshot"))["items"], [])
 
     def test_a_passage_names_its_printed_page_and_its_chapter(self) -> None:

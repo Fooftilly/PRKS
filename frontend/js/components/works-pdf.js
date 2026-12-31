@@ -1353,7 +1353,7 @@ async function prksTakePendingAnnotationJump(owner, runtime) {
     prksPendingPdfJumps.delete(owner.tabId);
     if (owner.generation !== jump.generation || jump.workId !== String(runtime.workId)) return;
     const saved = runtime.annotationCache ? runtime.annotationCache.items : [];
-    const shown = window.prksEffectiveWorkAnnotations(saved, jump.workId).some(item => String(item.id) === jump.id);
+    const shown = window.prksEffectiveWorkAnnotations(saved, jump.workId, window.prksPdfAssetOf(runtime)).some(item => String(item.id) === jump.id);
     if (shown || !runtime.annotationBaseReady) {
         await window.jumpToPdfAnnotation(jump.id, jump.pageIndex, null, owner);
         return;
