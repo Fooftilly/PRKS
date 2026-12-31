@@ -154,6 +154,7 @@ class Received:
 
     received: int
     busy: bool
+    crc32: Optional[int] = None
 
 
 def may_upload(db: Database, ctx: RequestContext) -> None:
@@ -165,10 +166,14 @@ def _fenced(db: Database, ctx: RequestContext) -> None:
     _command(db, ctx, lambda scope: None)
 
 
-def received(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str) -> Received:
-    """How much of an upload in parts the server has, so that a client can go on after it."""
+def received(db: Database, ctx: RequestContext, storage: PartialWrites, upload_id: str, *, check: bool = False) -> Received:
+    """How much of an upload in parts the server has, so that a client can go on after it; with ``check`` also
+    the CRC-32 of these bytes, which tells the client whether they are of its file."""
     partial = _partial(ctx, upload_id)
     may_upload(db, ctx)
+    if check:
+        size, crc32 = storage.partial_sum(partial)
+        return Received(size, storage.partial_busy(partial), crc32)
     return Received(storage.partial_size(partial), storage.partial_busy(partial))
 
 

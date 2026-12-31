@@ -10,6 +10,7 @@ export type PageTurn = PicturePage['turn']
 export type PictureRegion = components['schemas']['PictureRegion']
 export type RegionDraft = components['schemas']['RegionDraft']
 export type PlaceLink = components['schemas']['PlaceLink']
+export type MapPlaces = components['schemas']['MapPlaces']
 export type MapPlace = components['schemas']['MapPlace']
 export type PageTranscription = components['schemas']['PageTranscription']
 
@@ -94,10 +95,13 @@ export function putSamePlace(assetId: string, regionId: string, other: string | 
   return change(`${asset(assetId)}/regions/${regionId}/same`, { method: 'PUT', body: JSON.stringify({ region_id: other }) })
 }
 
-/** The places that lead to a record, or without one every place by name. */
-export async function readMapPlaces(of: PlaceTarget | null, signal?: AbortSignal): Promise<MapPlace[]> {
-  const query = of ? { kind: of.kind, id: of.id } : undefined
-  return (await prksApiRequest('/api/map-places', { query, signal }) as { places: MapPlace[] }).places
+/** Every place by name. */
+export async function readMapPlaces(): Promise<MapPlace[]> {
+  return (await prksApiRequest('/api/map-places') as MapPlaces).places
+}
+/** The first places that lead to a record, and how many there are. */
+export async function readPlacesOf({ kind, id }: PlaceTarget, limit: number, signal?: AbortSignal): Promise<MapPlaces> {
+  return await prksApiRequest('/api/map-places', { query: { kind, id, limit: String(limit) }, signal }) as MapPlaces
 }
 
 /** `revision` is 0 for the first text of a page. */
