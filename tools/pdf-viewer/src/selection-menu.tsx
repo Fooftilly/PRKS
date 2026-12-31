@@ -213,9 +213,9 @@ export function SelectionActions({
     const reads = !editing && (resting || !!readOnly?.());
 
     // The page can show the menu anew after each change that PRKS stores.
-    useFocusWhenAsked(bar, sentences.menu && (editing || !!notice || (reads && !!word)));
+    useFocusWhenAsked(bar, sentences.menu && (editing || !!notice || reads));
 
-    if ((!editing && !notice && !looked && !(reads && word)) || (sentences.on && !sentences.menu)) return null;
+    if ((!editing && !notice && !looked && !reads) || (sentences.on && !sentences.menu)) return null;
 
     const captureLabel = (capturing && passageCaptureBusyLabel) || passageCaptureLabel;
 
