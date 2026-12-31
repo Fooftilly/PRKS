@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { revealAboveStickyActions } from '../../components/stickyActions'
+import { VIDEO_DOC_TYPES } from '../../domain/work-format'
 import { t } from '../../i18n'
 import { workStatusLabel } from '../../domain/labels'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -278,7 +279,7 @@ function closeEditor(): void {
 }
 
 function docTypeDisabled(): boolean {
-  return isVideo || fieldOff('doc_type')
+  return fieldOff('doc_type')
 }
 
 function syncDocTypeMenu(): void {
@@ -286,7 +287,7 @@ function syncDocTypeMenu(): void {
   const init = window.initPrksDocTypeMenu
   if (!hidden || typeof init !== 'function') return
   const before = props.draft.doc_type
-  init('meta-doc-type', { disabled: docTypeDisabled(), selectedValue: before || 'article' })
+  init('meta-doc-type', { disabled: docTypeDisabled(), selectedValue: before || 'article', first: isVideo || props.sourceKind === 'video_file' ? VIDEO_DOC_TYPES : [] })
   const shown = hidden instanceof HTMLInputElement ? hidden.value : before
   if (shown && shown !== props.draft.doc_type) setField('doc_type', shown)
 }

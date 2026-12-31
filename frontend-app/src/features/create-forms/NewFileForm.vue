@@ -10,6 +10,7 @@
  * picker) read and write them in the DOM.
  */
 import { useResizeObserver } from '@vueuse/core'
+import { VIDEO_DOC_TYPES } from '../../domain/work-format'
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
@@ -211,20 +212,15 @@ function onDateBlur(field: DateField): void {
 }
 
 /** The type of a file nobody chose one for. */
-const defaultDocType = (kind = state.kind.value) => (kind === 'paper' || kind === 'ebook' ? 'book' : kind === 'sound' ? 'audio' : kind === 'pictures' || kind === 'film' || kind === 'text' ? 'misc' : 'article')
+const defaultDocType = (kind = state.kind.value) => (kind === 'video' ? 'online' : kind === 'film' ? 'film' : kind === 'paper' || kind === 'ebook' ? 'book' : kind === 'sound' ? 'audio' : kind === 'pictures' || kind === 'text' ? 'misc' : 'article')
 
 function initDocTypeMenu(kind: SourceKind | null): void {
   const init = runtime().initPrksDocTypeMenu
-  if (kind === 'video') {
-    if (typeof init === 'function') init('work-doc-type', { selectedValue: 'online', disabled: true })
-    else setFieldValue('work-doc-type', 'online')
-    return
-  }
   const current = fieldValue('work-doc-type').trim()
   const open = !current || current.toLowerCase() === 'online' || current === shownDefault
   shownDefault = defaultDocType(kind)
   const next = open ? shownDefault : current
-  if (typeof init === 'function') init('work-doc-type', { selectedValue: next, disabled: false })
+  if (typeof init === 'function') init('work-doc-type', { selectedValue: next, first: kind === 'video' || kind === 'film' ? VIDEO_DOC_TYPES : [] })
   else setFieldValue('work-doc-type', next)
 }
 
@@ -381,7 +377,7 @@ function writeFields(values: Partial<Record<keyof typeof FILLED_CONTROLS, string
     const value = values[field]
     if (value === undefined) continue
     if (field !== 'doc_type') setFieldValue(FILLED_CONTROLS[field], value)
-    else if (runtime().initPrksDocTypeMenu) runtime().initPrksDocTypeMenu?.('work-doc-type', { selectedValue: value, disabled: false })
+    else if (runtime().initPrksDocTypeMenu) runtime().initPrksDocTypeMenu?.('work-doc-type', { selectedValue: value })
     else setFieldValue('work-doc-type', value)
   }
 }

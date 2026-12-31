@@ -12,6 +12,7 @@
  */
 
 import { isPeopleRole } from '../domain/people-roles'
+import { isWorkFormat, type WorkFormat } from '../domain/work-format'
 import { WORK_STATUSES, isWorkStatus, type WorkStatus } from '../domain/work-status'
 import { i18nRuntime, withSourceFallback, type PlainMessageKey } from '../i18n'
 import { sourceMessage } from '../i18n/source'
@@ -275,7 +276,8 @@ export interface PrksRouteParamsByName {
   'saved-views': Record<string, never>
   'saved-view-detail': { readonly viewId: string }
   types: Record<string, never>
-  'type-detail': { readonly docType: string }
+  /** One of the two: a document type, or a format of `domain/work-format`. */
+  'type-detail': { readonly docType: string; readonly format?: undefined } | { readonly docType?: undefined; readonly format: WorkFormat }
   playlists: Record<string, never>
   'playlist-detail': { readonly playlistId: string }
   tags: Record<string, never>
@@ -519,6 +521,9 @@ export function parseRoute(hash: unknown): PrksParsedRoute {
   }
 
   if (head === 'types' && segs.length === 1) return routeRecord('types', rawHash, '#/types', {})
+  if (head === 'types' && segs.length === 3 && segs[1] === 'format' && isWorkFormat(segs[2])) {
+    return routeRecord('type-detail', rawHash, '#/types/format/' + segs[2], { format: segs[2] })
+  }
   if (head === 'types' && segs.length >= 2) {
     const docType = idSegment(segs.slice(1).join('/'))
     if (docType == null) return unknownRoute(rawHash)

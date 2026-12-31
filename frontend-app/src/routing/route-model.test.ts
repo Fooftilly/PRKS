@@ -135,6 +135,12 @@ describe('defaultRouteLabelKind', () => {
     }
   })
 
+  it('keeps a format apart from a document type', () => {
+    expect(parseRoute('#/types/format/video')).toMatchObject({ name: 'type-detail', canonicalHash: '#/types/format/video', params: { format: 'video' } })
+    expect(parseRoute('#/types/format/scroll').params).toEqual({ docType: 'format/scroll' })
+    expect(parseRoute('#/types/film').params).toEqual({ docType: 'film' })
+  })
+
   it('recognizes the File Type detail title, which never shows a record name', () => {
     expect(defaultRouteLabelKind('#/types/article', 'File Type')).toBe('route')
   })

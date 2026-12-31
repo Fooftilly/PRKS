@@ -252,7 +252,7 @@ class RecordingTests(unittest.TestCase):
         expect(now).to_contain_text("Interview")
         expect(now.get_by_role("button", name="Pause")).to_be_visible()
         card = page.locator(".project-card--work-card", has_text="Interview")
-        expect(card.locator(".work-card__thumb")).to_have_attribute("data-cover-label", "Sound")
+        expect(card.locator(".work-card__format")).to_have_text("Sound, 10 min")
         now.get_by_role("link", name="Interview").click()
         expect(self.play).to_have_accessible_name("Pause")
         expect(now).to_have_count(0)

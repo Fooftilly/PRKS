@@ -19,6 +19,8 @@ const PRKS_DOC_TYPES = [
     { value: 'audio', get label() { return prksI18n.t('types.docType.audio'); }, color: '#ec4899', border: '#9d174d' },
     { value: 'interview', get label() { return prksI18n.t('types.docType.interview'); }, color: '#f43f5e', border: '#9f1239' },
     { value: 'archival', get label() { return prksI18n.t('types.docType.archival'); }, color: '#ca8a04', border: '#713f12' },
+    { value: 'film', get label() { return prksI18n.t('types.docType.film'); }, color: '#ef4444', border: '#991b1b' },
+    { value: 'lecture', get label() { return prksI18n.t('types.docType.lecture'); }, color: '#14b8a6', border: '#0f766e' },
 ];
 
 const PRKS_DOC_TYPE_BY_VALUE = Object.fromEntries(PRKS_DOC_TYPES.map((d) => [d.value, d]));
@@ -100,7 +102,8 @@ function prksCloseAllDocTypeMenus(exceptWrap) {
     });
 }
 
-function prksRefreshDocTypeMenu(wrap) {
+/** @param {readonly string[]} [first] the types that stand at the top, in this order */
+function prksRefreshDocTypeMenu(wrap, first = (wrap.dataset.first || '').split(' ')) {
     const hidden = wrap.querySelector('input[type="hidden"]');
     const trigger = wrap.querySelector('.prks-doc-type-menu__trigger');
     const panel = wrap.querySelector('.prks-doc-type-menu__panel');
@@ -112,7 +115,8 @@ function prksRefreshDocTypeMenu(wrap) {
     if (labelEl) labelEl.textContent = meta.label;
 
     panel.innerHTML = '';
-    for (const d of PRKS_DOC_TYPES) {
+    const rank = (type) => first.indexOf(type.value) + 1 || first.length + 1;
+    for (const d of [...PRKS_DOC_TYPES].sort((a, b) => rank(a) - rank(b))) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'prks-doc-type-menu__option' + (d.value === current ? ' is-selected' : '');
@@ -144,7 +148,7 @@ function prksEnsureDocTypeMenuGlobals() {
 /**
  * Custom app-styled doc type picker (not native &lt;select&gt;).
  * @param {string} hiddenInputId - id of hidden input (e.g. work-doc-type)
- * @param {{ selectedValue?: string, disabled?: boolean }} [opts]
+ * @param {{ selectedValue?: string, disabled?: boolean, first?: readonly string[] }} [opts]
  */
 function initPrksDocTypeMenu(hiddenInputId, opts) {
     opts = opts || {};
@@ -161,6 +165,7 @@ function initPrksDocTypeMenu(hiddenInputId, opts) {
         hidden.value = prksNormalizeDocType(opts.selectedValue);
     }
     if (!hidden.value) hidden.value = 'article';
+    if (opts.first) wrap.dataset.first = opts.first.join(' ');
 
     prksRefreshDocTypeMenu(wrap);
     if (typeof prksRefreshIcons === 'function') prksRefreshIcons(wrap);

@@ -1960,7 +1960,7 @@ function renderRouteContextSidebar(mode) {
         return `
             <div class="route-sidebar">
                 <h2 class="route-sidebar__title">${esc(ctx.docTypeLabel || ctx.docType)}</h2>
-                ${lede(esc(t('sidebar.types.detailLede')))}
+                ${lede(esc(t(ctx.format ? 'sidebar.types.formatLede' : 'sidebar.types.detailLede')))}
                 ${n != null ? meta(esc(t('sidebar.types.detailCount', { count: n }))) : ''}
                 ${link('#/types', t('sidebar.link.allTypes'))}
                 ${link('#/folders', t('sidebar.link.library'))}
@@ -4705,10 +4705,6 @@ function prksBeginWorkMetaSession(ctx, work) {
     if (!ctx || !ctx.ui || !work) return;
     if (ctx.ui.workMetaDraftWorkId === String(work.id) && ctx.ui.workMetaDraft && ctx.ui.workMetaBaseline) return;
     const seed = prksWorkMetaDraftFromWork(work);
-    if (typeof prksInferWorkSourceKind === 'function' && prksInferWorkSourceKind(work) === 'video' &&
-        typeof prksNormalizeDocType === 'function') {
-        seed.doc_type = prksNormalizeDocType('online');
-    }
     ctx.ui.workMetaDraft = seed;
     ctx.ui.workMetaBaseline = Object.assign({}, seed);
     ctx.ui.workMetaDraftWorkId = String(work.id);

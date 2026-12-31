@@ -89,7 +89,7 @@ Group memberships, so it is invalidated after canonical success by:
 | --- | --- |
 | Person create / update / delete | every profile field is in the read model |
 | **any** Work-role create / unlink / credit-name edit | `assigned_roles`, the Person's linked Work rows (role_type, order_index, credit_name), and `persons.aliases`, which the server may extend with a non-empty credit name |
-| Work metadata/title save (via `prksMarkWorkTitleChanged`) | the Work card shows title, status, doc type, year, author text, thumbnail metadata and file size |
+| Work metadata/title save (via `prksMarkWorkTitleChanged`) | the Work card shows title, status, doc type, year, author text, thumbnail metadata, format, file size, length and number of pictures |
 | bulk `set_status` | status is on that card |
 | Work deletion | removes the role rows entirely |
 | Work creation carrying `roles: [...]` | the create endpoint links roles without ever calling `POST /api/roles` |

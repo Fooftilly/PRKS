@@ -11,10 +11,12 @@ import PrksButton from '../../components/PrksButton.vue'
 import { captureDialogBaseline, isDialogOpen, useDialogLifecycle } from '../../modal/dialogs'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksField from '../../components/PrksField.vue'
+import PrksKindSelects from '../../components/PrksKindSelects.vue'
 import { t } from '../../i18n'
 import type { SavedViewMode } from '../../api/saved-views'
 import { newRequestId } from '../../api/request-id'
 import { focusField } from '../create-forms/keyboard'
+import { chosenKind, withKind } from '../search/bangs'
 import {
   draftFromInput,
   openingFromSearchHash,
@@ -74,6 +76,13 @@ const title = computed(() => (editing.value ? t('savedViews.form.editTitle') : t
 const helper = computed(() => (editing.value ? t('savedViews.form.editHelper') : t('savedViews.form.createHelper')))
 const saveLabel = computed(() => (editing.value ? t('savedViews.form.saveChanges') : t('savedViews.form.save')))
 const queryLabel = computed(() => (draft.mode === 'all' ? t('savedViews.form.allFields') : t('savedViews.form.keywords')))
+
+const kindOf = (kind: 'format' | 'type') => computed({
+  get: () => chosenKind(draft.q, kind),
+  set: (value) => { draft.q = withKind(draft.q, kind, value) },
+})
+const format = kindOf('format')
+const docType = kindOf('type')
 
 interface MainTabContext {
   getEntity?: (type: string) => unknown
@@ -341,6 +350,7 @@ defineExpose({ title })
           :aria-describedby="describedBy"
         >
       </PrksField>
+      <PrksKindSelects v-model:format="format" v-model:type="docType" class="saved-view-kinds" :disabled="createFixed" />
     </div>
     <div v-show="draft.mode === 'tag'" id="saved-view-field-tag-wrap">
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('savedViews.form.tag')" for-id="saved-view-tag">

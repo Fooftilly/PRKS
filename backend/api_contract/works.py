@@ -64,6 +64,8 @@ class _WorkCard(BaseModel):
     manifestation_count: int
     asset_count: int
     more_file_count: int = Field(description="How many files the Work has beside its main file.")
+    duration_ms: Optional[int] = Field(description="How long the sound file or stored video is. Null when it is not measured.")
+    picture_count: Optional[int] = Field(description="How many pictures a source of pictures has, else null.")
     created_at: str
     last_opened_at: Optional[str]
     primary_author: Optional[str]
@@ -273,6 +275,8 @@ class WorkDetail(BaseModel):
     manifestation_count: int
     asset_count: int
     more_file_count: int = Field(description="How many files the Work has beside its main file.")
+    duration_ms: Optional[int] = Field(description="How long the sound file or stored video is. Null when it is not measured.")
+    picture_count: Optional[int] = Field(description="How many pictures a source of pictures has, else null.")
     reading_place: Optional[ReadingPlace] = Field(
         description="Where the signed-in user stopped in the PDF, recording, pictures or e-book. Null when they opened no page yet, or without a stored file.")
     recording: Optional[Recording] = Field(description="The sound file or video of the Work, or null.")

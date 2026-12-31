@@ -57,6 +57,30 @@ function prksTypesIndexModel(works) {
 }
 
 /**
+ * The formats with at least one file, in their usual order. Each file has one format, so the counts add up to all files.
+ * @param {unknown} works
+ * @returns {{ value: string, count: number }[]}
+ */
+function prksTypesFormats(works) {
+    const counts = new Map(prksSearchQueryCodec.WORK_FORMATS.map((format) => [format, 0]));
+    for (const work of Array.isArray(works) ? works : []) {
+        const format = prksSearchQueryCodec.workFormat(work);
+        counts.set(format, counts.get(format) + 1);
+    }
+    return [...counts].map(([value, count]) => ({ value, count })).filter((row) => row.count);
+}
+
+/**
+ * Files of one format.
+ * @param {unknown} works
+ * @param {string} format
+ */
+function prksTypesFormatModel(works, format) {
+    const found = (Array.isArray(works) ? works : []).filter((work) => prksSearchQueryCodec.workFormat(work) === format);
+    return { format, label: prksSearchQueryCodec.workFormatLabel(format), works: found, workCount: found.length };
+}
+
+/**
  * Files of one BibTeX type. The type is normalized first, so an
  * unknown route segment is misc.
  * @param {unknown} works
@@ -78,5 +102,7 @@ function prksTypesDetailModel(works, docType) {
 
 if (typeof window !== 'undefined') {
     window.prksTypesIndexModel = prksTypesIndexModel;
+    window.prksTypesFormats = prksTypesFormats;
+    window.prksTypesFormatModel = prksTypesFormatModel;
     window.prksTypesDetailModel = prksTypesDetailModel;
 }

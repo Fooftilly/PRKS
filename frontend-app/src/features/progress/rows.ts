@@ -7,6 +7,10 @@ export interface ProgressBrowseRow {
   status?: unknown
   abstract_excerpt?: unknown
   abstract?: unknown
+  source_kind?: unknown
+  file_path?: unknown
+  copy_kind?: unknown
+  doc_type?: unknown
 }
 
 function prksAbstractExcerpt(value: unknown): string {

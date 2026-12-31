@@ -44,7 +44,7 @@ describe('local file filters', () => {
   })
 
   it('keeps a type filter while the mounted route repaints and clears it on changing file type', async () => {
-    const type = { ...projection, docType: 'article', label: 'Article' }
+    const type = { ...projection, docType: 'article', format: null, label: 'Article' }
     const view = mount(TypeDetailRoute, { props: { projection: type } })
     const input = view.get<HTMLInputElement>(selector)
     await input.setValue('alpine')

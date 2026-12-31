@@ -6,16 +6,18 @@ import {
   resetRouteSurfaceForTests,
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
+import { isWorkFormat } from '../../domain/work-format'
 import { keptCollectionFilter } from '../../route-surface/kept-filter'
 import TypeDetailRoute from './TypeDetailRoute.vue'
 import TypesIndexRoute from './TypesIndexRoute.vue'
-import { buildTypeDetailProjection, buildTypesIndexProjection, type TypeDetailProjection, type TypesIndexProjection } from './projection'
+import { buildTypeDetailProjection, buildTypesIndexProjection, formatHref, typeDetailHref, type TypeDetailProjection, type TypesIndexProjection } from './projection'
 import type { TypeDetailRouteInstance, TypesIndexRouteInstance } from './route'
 
 export interface TypesIndexPresentInput {
   owner: RouteSurfaceOwner
   host: HTMLElement
   rows: unknown
+  formats?: unknown
   generation?: number
   /**
    * True when this owner is the Main shell. Recorded on the route instance.
@@ -28,6 +30,7 @@ export interface TypeDetailPresentInput {
   owner: RouteSurfaceOwner
   host: HTMLElement
   docType?: string
+  format?: string
   label?: string
   canonicalHash?: string
   rows: unknown
@@ -61,7 +64,7 @@ function isTypeDetailEarlyRequest(
  */
 export function presentTypesIndex(input: TypesIndexPresentInput): void {
   if (!input || !input.owner || typeof input.owner !== 'object') return
-  const rows = input.rows
+  const { rows, formats } = input
   const route: Omit<TypesIndexRouteInstance, 'generation'> & { generation?: number } = {
     name: 'types',
     canonicalHash: '#/types',
@@ -74,7 +77,7 @@ export function presentTypesIndex(input: TypesIndexPresentInput): void {
     host: input.host,
     route,
     render: (generation) => {
-      const projection: TypesIndexProjection = buildTypesIndexProjection({ rows, generation })
+      const projection: TypesIndexProjection = buildTypesIndexProjection({ rows, formats, generation })
       return createVNode(TypesIndexRoute, { projection })
     },
   })
@@ -87,17 +90,18 @@ export function presentTypesIndex(input: TypesIndexPresentInput): void {
 export function presentTypeDetail(input: TypeDetailPresentInput): void {
   if (!input || !input.owner || typeof input.owner !== 'object') return
   const docType = typeof input.docType === 'string' && input.docType ? input.docType : 'misc'
-  const label = input.label
+  const { label } = input
+  const format = isWorkFormat(input.format) ? input.format : undefined
   const rows = input.rows
   const offlineCached = input.offlineCached === true
   const canonicalHash =
     typeof input.canonicalHash === 'string' && input.canonicalHash
       ? input.canonicalHash
-      : `#/types/${encodeURIComponent(docType)}`
+      : format ? formatHref(format) : typeDetailHref(docType)
   const route: Omit<TypeDetailRouteInstance, 'generation'> & { generation?: number } = {
     name: 'type-detail',
     canonicalHash,
-    params: { docType },
+    params: format ? { format } : { docType },
     ownsMainShell: input.shell !== false,
     generation: input.generation,
   }
@@ -109,6 +113,7 @@ export function presentTypeDetail(input: TypeDetailPresentInput): void {
     render: (generation) => {
       const projection: TypeDetailProjection = buildTypeDetailProjection({
         docType,
+        format,
         label,
         rows,
         offlineCached,
@@ -129,8 +134,8 @@ export function registerTypesBridge(target: Window = window): void {
     TYPES_FEATURE,
     (request, host) => {
       if (!isTypesIndexEarlyRequest(request)) return false
-      const { owner, rows, generation, shell } = request
-      presentTypesIndex({ owner, host, rows, generation, shell })
+      const { owner, rows, formats, generation, shell } = request
+      presentTypesIndex({ owner, host, rows, formats, generation, shell })
       return true
     },
     target,
@@ -139,11 +144,12 @@ export function registerTypesBridge(target: Window = window): void {
     TYPE_DETAIL_FEATURE,
     (request, host) => {
       if (!isTypeDetailEarlyRequest(request)) return false
-      const { owner, docType, label, canonicalHash, rows, offlineCached, generation, shell } = request
+      const { owner, docType, format, label, canonicalHash, rows, offlineCached, generation, shell } = request
       presentTypeDetail({
         owner,
         host,
         docType,
+        format,
         label,
         canonicalHash,
         rows,

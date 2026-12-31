@@ -36503,6 +36503,30 @@
             "title": "More File Count",
             "type": "integer"
           },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the sound file or stored video is. Null when it is not measured.",
+            "title": "Duration Ms"
+          },
+          "picture_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many pictures a source of pictures has, else null.",
+            "title": "Picture Count"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -36859,6 +36883,8 @@
           "manifestation_count",
           "asset_count",
           "more_file_count",
+          "duration_ms",
+          "picture_count",
           "created_at",
           "last_opened_at",
           "primary_author",
@@ -37746,6 +37772,30 @@
             "title": "More File Count",
             "type": "integer"
           },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the sound file or stored video is. Null when it is not measured.",
+            "title": "Duration Ms"
+          },
+          "picture_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many pictures a source of pictures has, else null.",
+            "title": "Picture Count"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -37989,6 +38039,8 @@
           "manifestation_count",
           "asset_count",
           "more_file_count",
+          "duration_ms",
+          "picture_count",
           "created_at",
           "last_opened_at",
           "primary_author",
@@ -41367,6 +41419,30 @@
             "title": "More File Count",
             "type": "integer"
           },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the sound file or stored video is. Null when it is not measured.",
+            "title": "Duration Ms"
+          },
+          "picture_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many pictures a source of pictures has, else null.",
+            "title": "Picture Count"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -41457,6 +41533,8 @@
           "manifestation_count",
           "asset_count",
           "more_file_count",
+          "duration_ms",
+          "picture_count",
           "created_at",
           "last_opened_at",
           "primary_author",
@@ -41644,6 +41722,30 @@
             "title": "More File Count",
             "type": "integer"
           },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the sound file or stored video is. Null when it is not measured.",
+            "title": "Duration Ms"
+          },
+          "picture_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many pictures a source of pictures has, else null.",
+            "title": "Picture Count"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -41756,6 +41858,8 @@
           "manifestation_count",
           "asset_count",
           "more_file_count",
+          "duration_ms",
+          "picture_count",
           "created_at",
           "last_opened_at",
           "primary_author",
@@ -42972,6 +43076,30 @@
             "title": "More File Count",
             "type": "integer"
           },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the sound file or stored video is. Null when it is not measured.",
+            "title": "Duration Ms"
+          },
+          "picture_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many pictures a source of pictures has, else null.",
+            "title": "Picture Count"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -43219,6 +43347,8 @@
           "manifestation_count",
           "asset_count",
           "more_file_count",
+          "duration_ms",
+          "picture_count",
           "created_at",
           "last_opened_at",
           "primary_author",
@@ -45644,6 +45774,30 @@
             "title": "More File Count",
             "type": "integer"
           },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the sound file or stored video is. Null when it is not measured.",
+            "title": "Duration Ms"
+          },
+          "picture_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many pictures a source of pictures has, else null.",
+            "title": "Picture Count"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -45750,6 +45904,8 @@
           "manifestation_count",
           "asset_count",
           "more_file_count",
+          "duration_ms",
+          "picture_count",
           "created_at",
           "last_opened_at",
           "primary_author",
@@ -46427,6 +46583,30 @@
             "title": "More File Count",
             "type": "integer"
           },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the sound file or stored video is. Null when it is not measured.",
+            "title": "Duration Ms"
+          },
+          "picture_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many pictures a source of pictures has, else null.",
+            "title": "Picture Count"
+          },
           "reading_place": {
             "anyOf": [
               {
@@ -46622,6 +46802,8 @@
           "manifestation_count",
           "asset_count",
           "more_file_count",
+          "duration_ms",
+          "picture_count",
           "reading_place",
           "recording",
           "more_files",
@@ -48045,6 +48227,30 @@
             "title": "More File Count",
             "type": "integer"
           },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the sound file or stored video is. Null when it is not measured.",
+            "title": "Duration Ms"
+          },
+          "picture_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many pictures a source of pictures has, else null.",
+            "title": "Picture Count"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -48284,6 +48490,8 @@
           "manifestation_count",
           "asset_count",
           "more_file_count",
+          "duration_ms",
+          "picture_count",
           "created_at",
           "last_opened_at",
           "primary_author",

@@ -11,10 +11,11 @@ import type { KeptFilter } from '../../route-surface/kept-filter'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import PrksWorkList from '../../components/PrksWorkList.vue'
 import { useWorkSort } from '../../components/work-sort'
+import { WORK_FORMAT_ICONS } from '../../domain/work-format'
 import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardId, workCardThumbOptions } from '../../components/work-card'
-import { typeFileCountLabel, type TypeDetailProjection } from './projection'
+import { searchHref, typeFileCountLabel, type TypeDetailProjection } from './projection'
 
 const props = defineProps<{
   projection: TypeDetailProjection
@@ -24,7 +25,7 @@ const props = defineProps<{
 const offlineCached = computed(() => props.projection.offlineCached === true)
 const rows = computed(() => props.projection.rows)
 const sorted = useWorkSort('type', rows)
-const { query, matching } = useCollectionFilter(rows, () => props.projection.docType, props.kept)
+const { query, matching } = useCollectionFilter(rows, () => props.projection.format ?? props.projection.docType, props.kept)
 const collectionClass = computed(() => {
   void props.projection.generation
   const fn = window.prksWorkBrowseCollectionClass
@@ -50,19 +51,21 @@ useWorkCardCollection(rootEl, {
       <div class="page-header__title-row">
         <div class="prks-work-browse-header__heading">
           <h1 class="prks-page-title">{{ t('types.files') }}</h1>
-          <PrksDocType :type="projection.docType" />
+          <span v-if="projection.format" class="types-page__format"><PrksIcon :name="WORK_FORMAT_ICONS[projection.format]" size="nav" />{{ projection.label }}</span>
+          <PrksDocType v-else :type="projection.docType" />
           <PrksScopeLine :text="typeFileCountLabel(rows.length)" />
         </div>
         <div class="page-header__actions">
+          <a class="types-page__search-link" :href="searchHref(projection)" data-prks-middleclick-nav="1"><PrksIcon name="search" size="nav" />{{ t('types.inSearch') }}</a>
           <PrksWorkBrowseControls mode-id="prks-work-browse-mode-types" sort-list="type" :count="rows.length" :generation="projection.generation" />
         </div>
       </div>
     </div>
     <PrksCollectionFilter v-model="query" :collection="rootEl" :total="rows.length" :shown="matching?.size" />
     <div :class="collectionClass">
-      <p v-if="!rows.length" class="tags-page__empty types-page__empty">{{ t('types.emptyType') }}</p>
-      <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="`${projection.docType} ${query}`" :row-key="workCardId" :suppress-thumbs="offlineCached">
-        <PrksWorkCard :work="work" :options="workCardThumbOptions(offlineCached, { hideDocTypeBadge: true })" />
+      <p v-if="!rows.length" class="tags-page__empty types-page__empty">{{ t(projection.format ? 'types.emptyFormat' : 'types.emptyType') }}</p>
+      <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="`${projection.format ?? projection.docType} ${query}`" :row-key="workCardId" :suppress-thumbs="offlineCached">
+        <PrksWorkCard :work="work" :options="workCardThumbOptions(offlineCached, { hideDocTypeBadge: !projection.format })" />
       </PrksWorkList>
     </div>
   </div>

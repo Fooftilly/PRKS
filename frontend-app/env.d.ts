@@ -282,7 +282,9 @@ interface PrksClassicGlobals {
   prksBindAutosizeTextareas?: (root: ParentNode | null) => void
   prksAutosizeTextarea?: (field: HTMLTextAreaElement) => void
   prksProgressStatusIconHtml?: (status: string, opts?: { className?: string; size?: string | number }) => string
-  initPrksDocTypeMenu?: (hiddenInputId: string, opts?: { disabled?: boolean; selectedValue?: string }) => void
+  initPrksDocTypeMenu?: (hiddenInputId: string, opts?: { disabled?: boolean; selectedValue?: string; first?: readonly string[] }) => void
+  prksNormalizeDocType?: (docType: unknown) => string
+  PRKS_DOC_TYPES?: readonly { readonly value: string; readonly label: string; readonly color: string; readonly border: string }[]
   prksSaveWorkMetadataEdits?: (workId: string) => Promise<void>
   prksSaveWorkSource?: (workId: string) => void
   prksCancelWorkMetaEdit?: () => void | Promise<void>

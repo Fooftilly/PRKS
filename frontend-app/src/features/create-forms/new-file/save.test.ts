@@ -416,6 +416,7 @@ describe('saveNewFile', () => {
       draft({
         kind: 'video',
         pdf: null,
+        docType: 'lecture',
         videoUrl: 'https://www.youtube.com/watch?v=abc',
         playlistId: 'PL1',
         tags: [{ id: 'T2', name: 'beta' }],
@@ -426,7 +427,7 @@ describe('saveNewFile', () => {
     expect(r.requests).toHaveLength(0)
     expect(r.durable).toHaveLength(1)
     const fields = r.durable[0].fields
-    expect(fields.doc_type).toBe('online')
+    expect(fields.doc_type).toBe('lecture')
     expect(fields.author_text).toBe('Channel')
     expect(fields.thumb_url).toBe('https://i.ytimg.com/t.jpg')
     expect(fields.urldate).toBe('2026-11-17')

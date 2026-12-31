@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from unittest import TestCase, mock
 
+from backend.domain.entity_ids import generate
 from backend.domain.organization import tag_commands
 from backend.domain.people import role_commands
 from backend.domain.search import bangs, queries, search_commands
@@ -34,14 +35,27 @@ class ParseTests(TestCase):
             with self.subTest(written=written):
                 self.assertIsNone(bangs.year_span(written))
 
-    def test_names_of_a_status_and_a_type(self) -> None:
-        for names, cases in ((bangs.STATUS_NAMES, CASES["statuses"]), (bangs.TYPE_NAMES, CASES["types"])):
+    def test_names_of_a_status_a_type_and_a_format(self) -> None:
+        for names, cases in ((bangs.STATUS_NAMES, CASES["statuses"]), (bangs.TYPE_NAMES, CASES["types"]),
+                             (bangs.FORMAT_NAMES, CASES["formats"])):
             for written, keys in cases:
                 with self.subTest(written=written):
                     self.assertEqual(sorted(bangs.named(names, written)), sorted(keys))
 
 
+FORMATS = {"media_file": "mp3", "video_file": "mp4", "picture_file": "jpg", "book_file": "epub", "text_file": "md"}
+
+
 class BangTests(SearchFieldsTestCase):
+    def primary_asset(self, work: str, kind: str) -> None:
+        asset, stream = generate("AS"), kind == "external_stream"
+        self.sql("INSERT INTO prks.assets (library_id, id, manifestation_id, work_id, kind, media_format, storage_locator, content_sha256,"
+                 " origin, provider, provider_id, url)"
+                 " SELECT library_id, %s, primary_manifestation_id, id, %s, %s, %s, %s, %s, %s, %s, %s FROM prks.works WHERE id = %s",
+                 (asset, kind, FORMATS.get(kind), None if stream else f"{asset}.bin", None if stream else "0" * 64,
+                  None if stream else "upload", *(("youtube", "abc", "https://x") if stream else (None, None, None)), work))
+        self.sql("UPDATE prks.manifestations SET primary_asset_id = %s WHERE work_id = %s", (asset, work))
+
     def check(self, cases: dict[str, list[str]]) -> None:
         for query, works in cases.items():
             with self.subTest(query=query):
@@ -88,6 +102,21 @@ class BangTests(SearchFieldsTestCase):
         paused = self.work("B", status="Paused", doc_type="phdthesis")
         self.check({"!s planned": [planned], "!s planned !s paused": [planned, paused], "!s planned !type thesis": [],
                     "!type thesis": [paused], "!type book": [planned], "!s unheard": []})
+
+    def test_each_file_has_one_format(self) -> None:
+        paper, none = self.work("A", copy_kind="paper", doc_type="film"), self.work("B", doc_type="film")
+        kinds = {"pdf": "managed_file", "sound": "media_file", "pictures": "picture_file", "ebook": "book_file", "text": "text_file"}
+        held = {name: [self.work(name)] for name in kinds} | {"video": [self.work("V"), self.work("W")], "paper": [paper], "none": [none]}
+        works = {held[name][0]: kind for name, kind in kinds.items()} | dict(zip(held["video"], ("external_stream", "video_file"), strict=True))
+        held["pictures"].append(self.work("C", copy_kind="paper"))
+        works[held["pictures"][1]] = "picture_file"
+        for work, kind in works.items():
+            self.primary_asset(work, kind)
+        self.check({f"!format {name}": ids for name, ids in held.items()} | {
+            "!format paper !format none": [paper, none], "!format none !type film": [none], "!format film": []})
+        rows = {row["id"]: row for row in self.rows("!format pictures !format video !format sound")}
+        self.assertEqual({row["picture_count"] for row in rows.values() if row["source_kind"] == "pictures"}, {1})
+        self.assertEqual({row["picture_count"] for row in rows.values() if row["source_kind"] != "pictures"}, {None})
 
     def test_the_results_keep_their_order(self) -> None:
         later = self.work("Note", abstract="Qualia here.", author_text="Nagel")

@@ -26,7 +26,8 @@
     "fileCount_other": "{{count}} files grouped by type.",
     "detailLede": "Files classified as this BibTeX type.",
     "detailCount_one": "{{count}} file in this type.",
-    "detailCount_other": "{{count}} files in this type."
+    "detailCount_other": "{{count}} files in this type.",
+    "formatLede": "Files with this format."
   },
   "recent": {
     "title": "Recently opened",

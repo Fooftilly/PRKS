@@ -8571,6 +8571,11 @@ export interface components {
             doc_type: string | null;
             /** Doi */
             doi: string | null;
+            /**
+             * Duration Ms
+             * @description How long the sound file or stored video is. Null when it is not measured.
+             */
+            duration_ms: number | null;
             /** Edition */
             edition: string | null;
             /**
@@ -8626,6 +8631,11 @@ export interface components {
             order_index: number;
             /** Pages */
             pages: string | null;
+            /**
+             * Picture Count
+             * @description How many pictures a source of pictures has, else null.
+             */
+            picture_count: number | null;
             /** Primary Asset Id */
             primary_asset_id: string | null;
             /** Primary Author */
@@ -8993,6 +9003,11 @@ export interface components {
             doc_type: string | null;
             /** Doi */
             doi: string | null;
+            /**
+             * Duration Ms
+             * @description How long the sound file or stored video is. Null when it is not measured.
+             */
+            duration_ms: number | null;
             /** Edition */
             edition: string | null;
             /**
@@ -9039,6 +9054,11 @@ export interface components {
             more_file_count: number;
             /** Pages */
             pages: string | null;
+            /**
+             * Picture Count
+             * @description How many pictures a source of pictures has, else null.
+             */
+            picture_count: number | null;
             /** Position */
             position: number;
             /** Primary Asset Id */
@@ -10259,6 +10279,11 @@ export interface components {
             /** Doc Type */
             doc_type: string | null;
             /**
+             * Duration Ms
+             * @description How long the sound file or stored video is. Null when it is not measured.
+             */
+            duration_ms: number | null;
+            /**
              * File Path
              * @description ``/api/assets/<id>/content?v=<version>`` for a managed PDF, else empty.
              */
@@ -10288,6 +10313,11 @@ export interface components {
              * @description How many files the Work has beside its main file.
              */
             more_file_count: number;
+            /**
+             * Picture Count
+             * @description How many pictures a source of pictures has, else null.
+             */
+            picture_count: number | null;
             /** Primary Asset Id */
             primary_asset_id: string | null;
             /** Primary Author */
@@ -10336,6 +10366,11 @@ export interface components {
             /** Doc Type */
             doc_type: string | null;
             /**
+             * Duration Ms
+             * @description How long the sound file or stored video is. Null when it is not measured.
+             */
+            duration_ms: number | null;
+            /**
              * File Path
              * @description ``/api/assets/<id>/content?v=<version>`` for a managed PDF, else empty.
              */
@@ -10363,6 +10398,11 @@ export interface components {
              * @description How many files the Work has beside its main file.
              */
             more_file_count: number;
+            /**
+             * Picture Count
+             * @description How many pictures a source of pictures has, else null.
+             */
+            picture_count: number | null;
             /** Primary Asset Id */
             primary_asset_id: string | null;
             /** Primary Author */
@@ -10859,6 +10899,11 @@ export interface components {
             doc_type: string | null;
             /** Doi */
             doi: string | null;
+            /**
+             * Duration Ms
+             * @description How long the sound file or stored video is. Null when it is not measured.
+             */
+            duration_ms: number | null;
             /** Edition */
             edition: string | null;
             /**
@@ -10910,6 +10955,11 @@ export interface components {
             more_file_count: number;
             /** Pages */
             pages: string | null;
+            /**
+             * Picture Count
+             * @description How many pictures a source of pictures has, else null.
+             */
+            picture_count: number | null;
             /** Primary Asset Id */
             primary_asset_id: string | null;
             /** Primary Author */
@@ -11917,6 +11967,11 @@ export interface components {
             /** Doc Type */
             doc_type: string | null;
             /**
+             * Duration Ms
+             * @description How long the sound file or stored video is. Null when it is not measured.
+             */
+            duration_ms: number | null;
+            /**
              * File Path
              * @description ``/api/assets/<id>/content?v=<version>`` for a managed PDF, else empty.
              */
@@ -11944,6 +11999,11 @@ export interface components {
              * @description How many files the Work has beside its main file.
              */
             more_file_count: number;
+            /**
+             * Picture Count
+             * @description How many pictures a source of pictures has, else null.
+             */
+            picture_count: number | null;
             /** Primary Asset Id */
             primary_asset_id: string | null;
             /** Primary Author */
@@ -12142,6 +12202,11 @@ export interface components {
             doc_type: string | null;
             /** Doi */
             doi: string | null;
+            /**
+             * Duration Ms
+             * @description How long the sound file or stored video is. Null when it is not measured.
+             */
+            duration_ms: number | null;
             /** Edition */
             edition: string | null;
             /** @description Each byte-limited field's revision, read with the values above. */
@@ -12203,6 +12268,11 @@ export interface components {
              * @description True when PRKS read the managed PDF and found no text, as in a scan; false until it was read.
              */
             pdf_without_text: boolean;
+            /**
+             * Picture Count
+             * @description How many pictures a source of pictures has, else null.
+             */
+            picture_count: number | null;
             /**
              * Pictures
              * @description The pages of a source of pictures in their order, or null.
@@ -12715,6 +12785,11 @@ export interface components {
             doc_type: string | null;
             /** Doi */
             doi: string | null;
+            /**
+             * Duration Ms
+             * @description How long the sound file or stored video is. Null when it is not measured.
+             */
+            duration_ms: number | null;
             /** Edition */
             edition: string | null;
             /**
@@ -12761,6 +12836,11 @@ export interface components {
             more_file_count: number;
             /** Pages */
             pages: string | null;
+            /**
+             * Picture Count
+             * @description How many pictures a source of pictures has, else null.
+             */
+            picture_count: number | null;
             /** Primary Asset Id */
             primary_asset_id: string | null;
             /** Primary Author */

@@ -675,7 +675,7 @@ describe('People route surface', () => {
     expect(linked?.getAttribute('data-work-id')).toBe('W1')
     expect(linked?.querySelector('.card-title')?.textContent).toBe('Notes')
     expect(linked?.querySelector('.status-badge')?.textContent).toBe('read')
-    expect(linked?.querySelector('.work-card__file-size')?.textContent).toBe('0.001 MB')
+    expect(linked?.querySelector('.work-card__format')?.textContent).toContain('KB')
   })
 
   it('names the file and role on each unlinkable relationship', async () => {

@@ -14,7 +14,7 @@ import {
   WORK_THUMB_PLACEHOLDER,
   workCardCreditText,
   workCardEmptyThumbTitle,
-  workCardFileSizeLabel,
+  workCardFormatLabel,
   workCardHasCover,
   workCardHasPdf,
   workCardHref,
@@ -53,9 +53,9 @@ const subtitle = computed(() => {
 const id = newDomId()
 /** The visible facts of the card, for the description of its link: the title alone is the name. */
 const facts = computed(() => [
-  meta.value && 'meta', status.value && 'status', !options.value.hideDocTypeBadge && 'type', (subtitle.value || slots.context) && 'context', moreFiles.value && 'files',
+  meta.value && 'meta', status.value && 'status', !options.value.hideDocTypeBadge && 'type', 'format', (subtitle.value || slots.context) && 'context', moreFiles.value && 'files',
 ].filter(Boolean).map((part) => `${id}-${part}`).join(' ') || undefined)
-const fileSizeLabel = computed(() => workCardFileSizeLabel(props.work))
+const formatLabel = computed(() => workCardFormatLabel(props.work))
 const moreFiles = computed(() => Number(props.work.more_file_count) || 0)
 const isVideoKind = computed(() => workCardIsVideoKind(props.work))
 const hasFile = computed(() => isVideoKind.value || workCardHasCover(props.work))
@@ -169,11 +169,11 @@ function onPreviewKey(event: KeyboardEvent): void {
         class="work-card__thumb work-card__thumb--empty"
         :class="[thumbKindClass, { 'work-card__thumb--none': !hasFile, 'work-card__thumb--sound': isSound }]"
         :data-cover-title="title"
-        :data-cover-label="hasFile ? undefined : emptyTitle"
         data-prks-thumb-state="empty"
         :title="emptyTitle"
         aria-hidden="true"
       ></div>
+      <span :id="`${id}-format`" class="work-card__format">{{ formatLabel }}</span>
       <div class="work-card__body">
         <div class="card-title" :title="title">{{ title }}</div>
         <div v-if="meta" :id="`${id}-meta`" class="meta-row work-card__meta">{{ meta }}</div>
@@ -188,11 +188,10 @@ function onPreviewKey(event: KeyboardEvent): void {
             <PrksStatusBadge v-if="status" :id="`${id}-status`" :status="status" />
             <PrksDocType v-if="!options.hideDocTypeBadge" :id="`${id}-type`" :type="String(work.doc_type ?? '')" />
           </div>
-          <div v-if="fileSizeLabel || moreFiles" class="work-card__badges-right">
+          <div v-if="moreFiles" class="work-card__badges-right">
             <span v-if="moreFiles" :id="`${id}-files`" class="work-card__more-files" :title="t('components.workCard.moreFiles', { count: moreFiles })">
               <PrksIcon name="paperclip" size="sm" /><span aria-hidden="true">{{ formatters().number(moreFiles) }}</span><span class="prks-sr-only">{{ t('components.workCard.moreFiles', { count: moreFiles }) }}</span>
             </span>
-            <span v-if="fileSizeLabel" class="work-card__file-size">{{ fileSizeLabel }}</span>
           </div>
         </div>
       </div>

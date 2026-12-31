@@ -536,10 +536,11 @@ _BIB_DOC_TYPES = {
     "report": "techreport", "collection": "book", "mvbook": "book", "mvcollection": "book",
     "reference": "book", "mvreference": "book", "bookinbook": "inbook", "suppbook": "inbook",
     "suppcollection": "incollection", "inreference": "incollection", "mvproceedings": "proceedings",
-    "music": "audio", "letter": "archival",
+    "music": "audio", "letter": "archival", "movie": "film", "video": "film",
 }
 #: The ``type`` of a ``@misc`` entry that PRKS writes for a type that BibLaTeX does not have.
-_WRITTEN_TYPES = {"interview": "interview", "letter": "archival", "archive document": "archival"}
+_WRITTEN_TYPES = {"interview": "interview", "letter": "archival", "archive document": "archival",
+                  "film": "film", "lecture": "lecture"}
 _BIB_TEXT_FIELDS = {
     "title": "title", "year": "year", "publisher": "publisher",
     "institution": "publisher", "school": "publisher",
@@ -941,7 +942,7 @@ _RIS_DOC_TYPES = {
     "CPAPER": "inproceedings", "THES": "phdthesis", "RPRT": "techreport", "GOVDOC": "techreport",
     "ELEC": "online", "WEB": "online", "BLOG": "online", "UNPB": "unpublished",
     "MANSCPT": "unpublished", "PAMP": "booklet", "STAND": "manual", "COMP": "manual", "GEN": "misc",
-    "SOUND": "audio", "MUSIC": "audio",
+    "SOUND": "audio", "MUSIC": "audio", "MPCT": "film", "VIDEO": "film",
 }
 _RIS_JOURNAL_TAGS = ("JF", "JO", "T2", "BT", "JA")
 _RIS_DATE_RE = re.compile(r"^(\d{4})(?:/(\d{0,2})(?:/(\d{0,2})(?:/.*)?)?)?$")

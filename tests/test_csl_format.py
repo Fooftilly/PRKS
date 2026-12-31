@@ -36,6 +36,14 @@ class CslFormatTests(unittest.TestCase):
         self.assertEqual(cited["type"], "motion_picture")
         self.assertEqual(cited["author"], [{"literal": "Some Channel; Ltd"}])
 
+    def test_the_type_of_a_video_decides_its_citation(self):
+        for doc_type, cited in (("misc", "motion_picture"), ("film", "motion_picture"), ("lecture", "speech"),
+                                ("interview", "interview")):
+            with self.subTest(doc_type=doc_type):
+                self.assertEqual(item({"doc_type": doc_type}, video=True)["type"], cited)
+        lecture = item({"doc_type": "lecture", "author_text": "Some Channel"}, video=True)
+        self.assertEqual((lecture["genre"], lecture["author"]), ("Lecture", [{"literal": "Some Channel"}]))
+
     def test_credits_cite_in_role_order_and_prefer_the_credit_name(self):
         cited = item(roles=[
             role("Author", "Ada", "Byron"),

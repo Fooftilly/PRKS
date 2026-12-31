@@ -175,6 +175,54 @@ class VideoSiteTests(unittest.TestCase):
         for host in ("vimeo.com", "*.vimeo.com", "www.youtube.com"):
             self.context.route(f"https://{host}/**", answer)
 
+    def test_the_type_of_a_video_is_chosen_and_all_videos_are_two_clicks_away(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        describe_videos(page, "Clocks", "Ada", _PICTURE)
+        page.locator("#prks-ribbon-new-file").click()
+        choose_video(page, "https://vimeo.com/76979871")
+        expect(page.locator("#work-title")).to_have_value("Clocks")
+        expect(page.locator("#work-doc-type")).to_have_value("online")
+        page.locator("#work-doc-type-trigger").click()
+        self.assertEqual(page.locator("#work-doc-type-listbox [role=option]").evaluate_all("all => all.slice(0, 4).map((one) => one.dataset.value)"),
+                         ["online", "lecture", "film", "interview"])
+        page.locator("#work-doc-type-listbox [data-value=lecture]").click()
+        page.locator("#save-work-btn").click()
+        page.wait_for_function("() => location.hash.startsWith('#/works/')")
+        wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
+        work = page.evaluate("() => location.hash.split('/').pop()")
+
+        cited = """async (id) => (await (await fetch('/api/citations', {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({work_ids: [id], format: 'csl-json'})})).json()).items[0].type"""
+        self.assertEqual(page.evaluate(cited, work), "speech")
+        page.locator("#panel-content").get_by_role("button", name="Edit metadata", exact=True).click()
+        page.locator("#meta-doc-type-trigger").click()
+        page.locator("#meta-doc-type-listbox [data-value=film]").click()
+        page.locator("#save-work-metadata-btn").click()
+        page.locator("[data-prks-role='work-header-doc-type']", has_text="Film").wait_for()
+        wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
+        self.assertEqual(page.evaluate(cited, work), "motion_picture")
+
+        page.get_by_role("link", name="File Types", exact=True).first.click()
+        formats = page.locator(".types-page__format-card .types-page__list-stats")
+        kinds = page.locator(".types-page__list-item .types-page__list-stats")
+        formats.first.wait_for()
+        numbers = [sum(int(one.split()[0]) for one in group.all_inner_texts()) for group in (formats, kinds)]
+        self.assertEqual(numbers[0], numbers[1])
+        page.locator(".types-page").get_by_role("link", name="Video").click()
+        expect(page.locator(".prks-tile--main .project-card--work-card")).to_have_count(3)
+        page.get_by_role("link", name="Refine in Search").click()
+        expect(page.locator("#page-content [data-prks-role=format-filter]")).to_have_value("video")
+        page.locator("#page-content [data-prks-role=type-filter]").select_option("film")
+        page.locator("#search-run-btn").click()
+        expect(page.locator(".prks-tile--main .card-title")).to_have_text(["Clocks"])
+        page.locator("#prks-save-view-btn").click()
+        page.locator("#saved-view-name").fill("Films")
+        page.locator("#save-saved-view-btn").click()
+        page.wait_for_function("() => location.hash.startsWith('#/views/')")
+        expect(page.locator(".prks-tile--main .card-title")).to_have_text(["Clocks"])
+
     def _add(self, url, title="Clocks"):
         describe_videos(self.page, title, "Ada", _PICTURE)
         self.page.locator("#prks-ribbon-new-file").click()

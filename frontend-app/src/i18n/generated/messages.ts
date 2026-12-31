@@ -479,6 +479,10 @@ export interface MessageParams {
   'common.dialogTitle.error': never
   'common.dialogTitle.notice': never
   'common.dialogTitle.validation': never
+  'common.duration.hours': { count: string | number }
+  'common.duration.hoursMinutes': { hours: string | number; minutes: string | number }
+  'common.duration.minutes': { count: string | number }
+  'common.duration.seconds': { count: string | number }
   'common.expandAll': never
   'common.field.description': never
   'common.field.name': never
@@ -538,6 +542,14 @@ export interface MessageParams {
   'common.unnamedPerson': never
   'common.unreadableAnswer': never
   'common.untitled': never
+  'common.workFormat.ebook': never
+  'common.workFormat.none': never
+  'common.workFormat.paper': never
+  'common.workFormat.pdf': never
+  'common.workFormat.pictures': never
+  'common.workFormat.sound': never
+  'common.workFormat.text': never
+  'common.workFormat.video': never
   'common.workStatus.completed': never
   'common.workStatus.inProgress': never
   'common.workStatus.notStarted': never
@@ -563,6 +575,11 @@ export interface MessageParams {
   'components.fileOrder.opened': never
   'components.fileOrder.title': never
   'components.fileOrder.year': never
+  'components.kindFilter.anyFormat': never
+  'components.kindFilter.anyType': never
+  'components.kindFilter.format': never
+  'components.kindFilter.several': never
+  'components.kindFilter.type': never
   'components.palette.placeholder': never
   'components.palette.title': never
   'components.pictureState.stop': never
@@ -580,16 +597,13 @@ export interface MessageParams {
   'components.workCard.author': { name: string | number }
   'components.workCard.editor': { name: string | number }
   'components.workCard.filter': never
+  'components.workCard.format': { extent: string | number; format: string | number }
   'components.workCard.moreFiles': { count: number }
-  'components.workCard.noPdf': never
   'components.workCard.noPreview': never
   'components.workCard.noVideoPreview': never
-  'components.workCard.onPaper': never
   'components.workCard.openPreview': { title: string | number }
   'components.workCard.openPreviewTooltip': never
   'components.workCard.previewOffline': never
-  'components.workCard.sound': never
-  'components.workCard.text': never
   'components.workCard.untitled': never
   'components.workPreview.enlarge': never
   'components.workPreview.enlargeNamed': { name: string | number }
@@ -3023,6 +3037,7 @@ export interface MessageParams {
   'search.authorLabel': never
   'search.authorPlaceholder': never
   'search.bang.about.author': never
+  'search.bang.about.format': never
   'search.bang.about.journal': never
   'search.bang.about.notes': never
   'search.bang.about.pdf': never
@@ -3030,13 +3045,16 @@ export interface MessageParams {
   'search.bang.about.tag': never
   'search.bang.about.type': never
   'search.bang.about.year': never
+  'search.bang.hint.format': { value: string | number }
   'search.bang.hint.noWords': { bang: string | number }
   'search.bang.hint.status': { value: string | number }
   'search.bang.hint.type': { value: string | number }
+  'search.bang.hint.typeIsFormat': { value: string | number }
   'search.bang.hint.unknown': { bang: string | number }
   'search.bang.hint.year': { value: string | number }
   'search.bang.keys': never
   'search.bang.label.author': never
+  'search.bang.label.format': never
   'search.bang.label.journal': never
   'search.bang.label.notes': never
   'search.bang.label.pdf': never
@@ -4042,6 +4060,7 @@ export interface MessageParams {
   'sidebar.types.detailCount': { count: number }
   'sidebar.types.detailLede': never
   'sidebar.types.fileCount': { count: number }
+  'sidebar.types.formatLede': never
   'sidebar.types.lede': never
   'sidebar.types.title': never
   'sidebar.types.typeCount': { count: number }
@@ -4538,10 +4557,12 @@ export interface MessageParams {
   'types.docType.audio': never
   'types.docType.book': never
   'types.docType.booklet': never
+  'types.docType.film': never
   'types.docType.inbook': never
   'types.docType.incollection': never
   'types.docType.inproceedings': never
   'types.docType.interview': never
+  'types.docType.lecture': never
   'types.docType.manual': never
   'types.docType.mastersthesis': never
   'types.docType.misc': never
@@ -4551,9 +4572,13 @@ export interface MessageParams {
   'types.docType.techreport': never
   'types.docType.unpublished': never
   'types.docTypeMenu': never
+  'types.emptyFormat': never
   'types.emptyType': never
   'types.fileCount': { count: number }
   'types.files': never
+  'types.inSearch': never
+  'types.madeOf': never
+  'types.publication': never
   'undo.action': never
   'undo.atEnd': never
   'undo.busy': never

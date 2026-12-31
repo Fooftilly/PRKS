@@ -4451,6 +4451,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 });
                 prksPresentVueRoute(ctx, contentDiv, 'types', {
                     rows: typesModel.rows,
+                    formats: prksTypesFormats(works),
                     generation: generation,
                 });
                 prksOfflinePrependBanner(contentDiv, offlineBrowse);
@@ -4467,16 +4468,19 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     prksRenderPageState(ctx, contentDiv, generation, { kind: 'offline', reason: 'Types not available offline', page: prksRoutePageName(route) });
                     break;
                 }
-                const typeDetail = typeof prksTypesDetailModel === 'function'
+                const format = route.params.format;
+                const typeDetail = format ? prksTypesFormatModel(works, format) : typeof prksTypesDetailModel === 'function'
                     ? prksTypesDetailModel(works, route.params.docType)
                     : { docType: route.params.docType, label: route.params.docType, works: [], workCount: 0 };
                 publishSidebar({
+                    format: format,
                     docType: typeDetail.docType,
                     docTypeLabel: typeDetail.label,
                     workCount: typeDetail.workCount,
                 });
                 prksPresentVueRoute(ctx, contentDiv, 'type-detail', {
                     docType: typeDetail.docType,
+                    format: format,
                     label: typeDetail.label,
                     canonicalHash: route.canonicalHash,
                     rows: typeDetail.works,
