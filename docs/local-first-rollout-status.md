@@ -151,6 +151,13 @@ the server — not a claim that the rest of PRKS is read-only offline.
   again before that write holds the earlier file version and file size
   until its next online read. Vitest covers these paths; no offline E2E does.
 
+* **Pictures of a source (#2371).** The arrangement of the pages
+  (`PUT /api/works/:id/pages`), a marked region
+  (`PUT` and `DELETE /api/assets/:id/regions/:region_id`) and the
+  transcription of a page (`GET /api/works/:id/transcriptions`,
+  `PUT /api/assets/:id/transcription`) need a connection to PRKS. The browser
+  queues none of them.
+
 ### Not yet durable, no known blocker
 
 _(none)_
