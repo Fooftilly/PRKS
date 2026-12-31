@@ -37209,9 +37209,19 @@
             "title": "Frames",
             "type": "integer"
           },
-          "has_place": {
-            "description": "The original holds the place where it was taken. ``/picture/copy`` does not.",
-            "title": "Has Place",
+          "place": {
+            "description": "Whether a picture of the original holds the place where it was taken. ``unknown``: PRKS could not check all of them.",
+            "enum": [
+              "none",
+              "held",
+              "unknown"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "has_copy": {
+            "description": "``/picture/copy`` gives the shown picture without the place. False when the original holds none, or has a side of more than 65,500 pixels.",
+            "title": "Has Copy",
             "type": "boolean"
           }
         },
@@ -37221,7 +37231,8 @@
           "tile",
           "levels",
           "frames",
-          "has_place"
+          "place",
+          "has_copy"
         ],
         "type": "object"
       },
