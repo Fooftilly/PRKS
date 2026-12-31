@@ -2,6 +2,7 @@
 /** The text that a user typed from the page, beside its picture. A text that is not saved stays while the pane shows other pages. */
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
+import { PrksApiError } from '../../api/http'
 import { PagesChanged, readPages, readTranscriptions, saveTranscription, TranscriptionChanged, type PicturePage } from '../../api/pictures'
 import PrksButton from '../../components/PrksButton.vue'
 import { useConnected } from '../../components/use-connected'
@@ -26,7 +27,7 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [assetId: string] }>()
 
 interface Text { readonly text: string; readonly revision: number }
-/** `sent` is the text of a save without an answer yet. `clash` means that another text came first, and the user has to choose. */
+/** `sent` is another text that the server has or may have: of a save that runs or got no answer, or of somebody else. `clash` means that another text came first, and the user has to choose. */
 interface Draft { text: string; was: string; revision: number; sent?: string; clash?: boolean }
 
 const root = ref<HTMLElement | null>(null)
@@ -41,7 +42,7 @@ const drafts = reactive(new Map<string, Draft>())
 const draft = computed(() => drafts.get(id.value))
 const missing = (page: PicturePage) => page.transcription_revision > (texts.get(page.asset_id)?.revision ?? 0)
 const typed = (one: Draft) => one.text.replace(/\r\n?/g, '\n').trim()
-/** The server does not have this text, or will not have it after the save that runs. */
+/** The server does not have this text, or may have another one. */
 const changed = (one: Draft) => typed(one) !== one.was || (one.sent !== undefined && typed(one) !== one.sent)
 const text = computed(() => texts.get(id.value)?.text ?? '')
 
@@ -145,6 +146,7 @@ async function save(): Promise<void> {
     // Another revision, or a newer text here: somebody has replaced it already.
     if (revision <= one.revision + 1 && revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: sent, revision })
     one.clash = false
+    one.sent = undefined
     // What was typed during the request stays in the field.
     if (typed(one) === sent) drafts.delete(assetId)
     else Object.assign(one, { was: sent, revision })
@@ -155,11 +157,11 @@ async function save(): Promise<void> {
     if (error instanceof TranscriptionChanged) {
       if (error.revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: error.text, revision: error.revision })
       one.clash = true
-    }
+      one.sent = error.text
+    } else if (error instanceof PagesChanged || (error instanceof PrksApiError && error.status >= 400 && error.status < 500)) one.sent = undefined
     if (error instanceof PagesChanged) putPages(props.workId, error.now)
     else if (assetId === id.value) problem.value = requestFailureText(error, () => t('pictures.text.notSaved'))
   } finally {
-    one.sent = undefined
     busy.value = false
   }
 }
