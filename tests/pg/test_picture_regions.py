@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 from unittest import mock
 
@@ -10,7 +13,7 @@ from backend.domain.identity.library_scope import Capability, library_command
 from backend.domain.maintenance.overview import library_overview
 from backend.domain.search import rebuild
 from backend.domain.search import text as search_text
-from backend.domain.works import picture_regions
+from backend.domain.works import picture_regions, reading_places
 from tests.pg.facade_context import provision_actor
 from tests.pg.test_pictures import BLUE, GREEN, RED, PicturesTestCase
 
@@ -202,6 +205,22 @@ class TranscriptionTests(RegionsTestCase):
         self.ok(self.write(self.second, "", 1))
         self.run_jobs()
         self.assertEqual((self.found("list"), self.sql("SELECT count(*) AS n FROM derived.asset_text")), ([], [{"n": 0}]))
+
+    def test_the_first_text_is_found_when_another_page_becomes_the_first_one_meanwhile(self) -> None:
+        follow, moving = reading_places.follow, threading.Event()
+
+        def slow(*args: Any) -> None:
+            follow(*args)
+            moving.set()
+            time.sleep(0.5)
+
+        with mock.patch.object(reading_places, "follow", slow), ThreadPoolExecutor(1) as pool:
+            arranged = pool.submit(self.put_pages, self.second, self.first, self.third)
+            self.assertTrue(moving.wait(10))
+            self.ok(self.write(self.third, "Twenty ships"))
+            arranged.result(10)
+        self.run_jobs()
+        self.assertEqual(self.found("twenty"), [(self.work, ["transcription"])])
 
     def test_a_rebuild_reads_the_texts_again(self) -> None:
         self.ok(self.write(self.second, "Twenty ships"))
