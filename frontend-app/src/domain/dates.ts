@@ -170,8 +170,8 @@ const centuryOf = (year: number) => (year >= 0 ? floor(year, 100) + 1 : floor(1 
 
 function edtfPoint(at: Point): string {
   const sign = at.approximate ? (at.uncertain ? '%' : '~') : at.uncertain ? '?' : ''
-  if (at.precision === 'century') return `${at.year < 0 ? '-' : ''}${two(centuryOf(at.year) - 1)}XX${sign}`
-  if (at.precision === 'decade') return `${String(at.year / 10).padStart(3, '0')}X${sign}`
+  if (at.precision === 'century') return `${at.year < 0 ? '-' : ''}${two(centuryOf(at.year) - 1)}XX${sign}` // i18n-exempt: EDTF
+  if (at.precision === 'decade') return `${String(at.year / 10).padStart(3, '0')}X${sign}` // i18n-exempt: EDTF
   const month = at.precision === 'year' ? '' : `-${two(at.month)}`
   return `${yearDigits(at.year)}${month}${at.precision === 'day' ? `-${two(at.day)}` : ''}${sign}`
 }
