@@ -1120,7 +1120,7 @@
             }
         }
         if (operation === 'CREATE_PDF_ANNOTATION' || operation === 'SET_PDF_ANNOTATION') {
-            if (Object.keys(payload).length === 2 &&
+            if (Object.keys(payload).length === (payload.asset_id === undefined ? 2 : 3) &&
                 typeof payload.annotation_id === 'string' &&
                 isPlainObject(payload.annotation)) {
                 return utf8ByteLength(JSON.stringify(payload.annotation)) <= PDF_ANNOTATION_PAYLOAD_BYTES;
@@ -3701,6 +3701,8 @@
                     typeof value.present === 'boolean' &&
                     typeof value.revision === 'number' && Number.isSafeInteger(value.revision) && value.revision >= 0;
             }
+            /* The PDF the user annotated: another client can make a different file the main one before this is sent. */
+            const file = () => (isNonBlankString(current.asset_id) ? { asset_id: current.asset_id } : {});
             if (!validObserved(current)) {
                 return Promise.reject(localStoreError('invalid_base', 'Invalid observed annotation state.'));
             }
@@ -3832,7 +3834,7 @@
                         r.status !== STATUS_CONFLICT && capturesAnnotation(r, workId, annotationId))) {
                         setResult(await insertEnvelopeIn(request, {
                             operation: 'DELETE_PDF_ANNOTATION', entity_type: 'work', entity_id: workId,
-                            payload: { annotation_id: annotationId },
+                            payload: { annotation_id: annotationId, ...file() },
                             base_revision: provisionalRevisionAfterAttempted(existingNeverSent),
                             depends_on: [existingNeverSent.op_id],
                         }, null));
@@ -3876,34 +3878,34 @@
                         : provisionalRevisionAfterAttempted(existingAttempted);
                     if (!desiredPresent) {
                         operation = 'DELETE_PDF_ANNOTATION';
-                        payload = { annotation_id: annotationId };
+                        payload = { annotation_id: annotationId, ...file() };
                         baseRevision = afterRev;
                     } else if (existingAttempted.operation === 'DELETE_PDF_ANNOTATION') {
                         /* Re-create after an in-flight delete. May terminal as
                          * ANNOTATION_ID_REUSED; that is discarded, not conflict. */
                         operation = 'CREATE_PDF_ANNOTATION';
-                        payload = { annotation_id: annotationId, annotation: desired.annotation };
+                        payload = { annotation_id: annotationId, annotation: desired.annotation, ...file() };
                         baseRevision = null;
                     } else if (existingAttempted.operation === 'CREATE_PDF_ANNOTATION') {
                         operation = 'SET_PDF_ANNOTATION';
-                        payload = { annotation_id: annotationId, annotation: desired.annotation };
+                        payload = { annotation_id: annotationId, annotation: desired.annotation, ...file() };
                         baseRevision = afterRev;
                     } else {
                         operation = 'SET_PDF_ANNOTATION';
-                        payload = { annotation_id: annotationId, annotation: desired.annotation };
+                        payload = { annotation_id: annotationId, annotation: desired.annotation, ...file() };
                         baseRevision = afterRev;
                     }
                 } else if (!desiredPresent) {
                     operation = 'DELETE_PDF_ANNOTATION';
-                    payload = { annotation_id: annotationId };
+                    payload = { annotation_id: annotationId, ...file() };
                     baseRevision = current.revision;
                 } else if (!current.present) {
                     operation = 'CREATE_PDF_ANNOTATION';
-                    payload = { annotation_id: annotationId, annotation: desired.annotation };
+                    payload = { annotation_id: annotationId, annotation: desired.annotation, ...file() };
                     baseRevision = null;
                 } else {
                     operation = 'SET_PDF_ANNOTATION';
-                    payload = { annotation_id: annotationId, annotation: desired.annotation };
+                    payload = { annotation_id: annotationId, annotation: desired.annotation, ...file() };
                     baseRevision = current.revision;
                 }
 
@@ -3912,7 +3914,7 @@
                 if (!existingAttempted && existingNeverSent &&
                     existingNeverSent.operation === 'CREATE_PDF_ANNOTATION' && desiredPresent) {
                     operation = 'CREATE_PDF_ANNOTATION';
-                    payload = { annotation_id: annotationId, annotation: desired.annotation };
+                    payload = { annotation_id: annotationId, annotation: desired.annotation, ...file() };
                     baseRevision = null;
                     dependsOn = [];
                 }

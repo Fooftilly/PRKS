@@ -1133,7 +1133,7 @@ interface PrksClassicGlobals {
   toggleWorkMetaEdit?: unknown
   // The annotations of a Work (`pdf-annotation-state.js`), for the reader of e-books.
   prksRefreshPendingPdfAnnotations?: () => Promise<unknown>
-  prksEffectiveWorkAnnotations?: (list: readonly StoredAnnotation[], workId: string) => StoredAnnotation[]
+  prksEffectiveWorkAnnotations?: (list: readonly StoredAnnotation[], workId: string, assetId?: string) => StoredAnnotation[]
   prksAcknowledgedPdfAnnotationBase?: (list: readonly StoredAnnotation[], state: unknown, id: string) => AnnotationBase
   prksPdfAnnotationBaseForWrite?: (runtime: AnnotationRuntime, id: string, captured: AnnotationBase, now: AnnotationBase) => AnnotationBase
   prksSavePdfAnnotationDurably?: (

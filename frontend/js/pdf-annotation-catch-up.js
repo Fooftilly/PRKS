@@ -68,7 +68,7 @@ export function createPdfAnnotationCatchUp(deps) {
             ? runtime.annotationCache.items
             : [];
         return typeof window.prksEffectiveWorkAnnotations === 'function'
-            ? window.prksEffectiveWorkAnnotations(ackItems, String(workId))
+            ? window.prksEffectiveWorkAnnotations(ackItems, String(workId), window.prksPdfAssetOf(runtime))
             : ackItems;
     }
 
