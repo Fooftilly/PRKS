@@ -9,7 +9,7 @@
  * is the only hash parser. A search definition is already-parsed route params.
  */
 import { t } from '../../i18n'
-import type { SearchSource } from './types'
+import type { CopyKind, SearchSource } from './types'
 
 export const SEARCH_UNSAVABLE_MESSAGE = (): string => t('search.unsavable')
 
@@ -19,6 +19,8 @@ export interface SearchDefinition {
   readonly tag: string
   readonly author: string
   readonly publisher: string
+  readonly copy_kind: CopyKind
+  readonly copy_place: string
 }
 
 export interface SearchDefinitionFailure {
@@ -35,10 +37,18 @@ export interface SearchDefinitionSuccess {
 
 export type SearchDefinitionResult = SearchDefinitionSuccess | SearchDefinitionFailure
 
+/** The filters a tag search and an advanced search take. */
+export interface SearchFilters {
+  readonly author: string
+  readonly publisher: string
+  readonly copy_kind: CopyKind
+  readonly copy_place: string
+}
+
 export interface SearchFetchOptions {
   readonly q: string
   readonly tag: string | null
-  readonly options: { readonly any: '1' } | { readonly author: string; readonly publisher: string }
+  readonly options: { readonly any: '1' } | SearchFilters
 }
 
 function recordOf(value: unknown): Record<string, unknown> {
@@ -66,6 +76,29 @@ function trimmed(value: unknown): string {
   return String(value || '').trim()
 }
 
+function filtersOf(record: Record<string, unknown>): SearchFilters {
+  const paper = trimmed(record.copy_kind) === 'paper'
+  return {
+    author: trimmed(record.author),
+    publisher: trimmed(record.publisher),
+    copy_kind: paper ? 'paper' : '',
+    copy_place: paper ? trimmed(record.copy_place) : '',
+  }
+}
+
+const NO_FILTERS: SearchFilters = { author: '', publisher: '', copy_kind: '', copy_place: '' }
+
+function hasFilter(filters: SearchFilters): boolean {
+  return Object.values(filters).some(Boolean)
+}
+
+/** Sets every filter that filters, in one order. */
+export function setFilters(params: URLSearchParams, filters: SearchFilters): void {
+  for (const name of ['author', 'publisher', 'copy_kind', 'copy_place'] as const) {
+    if (filters[name]) params.set(name, filters[name])
+  }
+}
+
 function unsavable(empty = false): SearchDefinitionFailure {
   return empty
     ? { ok: false, empty: true, unsavable: true, message: SEARCH_UNSAVABLE_MESSAGE() }
@@ -77,28 +110,27 @@ export function definitionFromRoute(route: unknown): SearchDefinitionResult {
   const params = paramsFromRoute(route)
   const q = trimmed(params.q)
   const tag = trimmed(params.tag)
-  const author = trimmed(params.author)
-  const publisher = trimmed(params.publisher)
+  const filters = filtersOf(params)
   const any = truthyAny(params.any)
-  if (!q && !tag && !author && !publisher) return unsavable(true)
-  if (any && (tag || author || publisher)) return unsavable()
+  if (!q && !tag && !hasFilter(filters)) return unsavable(true)
+  if (any && (tag || hasFilter(filters))) return unsavable()
   if (tag && q) return unsavable()
   if (any) {
     if (!q) return unsavable()
     return {
       ok: true,
-      definition: { mode: 'all', q, tag: '', author: '', publisher: '' },
+      definition: { mode: 'all', q, tag: '', ...NO_FILTERS },
     }
   }
   if (tag) {
     return {
       ok: true,
-      definition: { mode: 'tag', q: '', tag, author, publisher },
+      definition: { mode: 'tag', q: '', tag, ...filters },
     }
   }
   return {
     ok: true,
-    definition: { mode: 'advanced', q, tag: '', author, publisher },
+    definition: { mode: 'advanced', q, tag: '', ...filters },
   }
 }
 
@@ -118,19 +150,15 @@ export function hashFromDefinition(definition: unknown, source: SearchSource | n
   const mode = String(d.mode || '')
   const q = trimmed(d.q)
   const tag = trimmed(d.tag)
-  const author = trimmed(d.author)
-  const publisher = trimmed(d.publisher)
   if (mode === 'all') {
     p.set('any', '1')
     if (q) p.set('q', q)
   } else if (mode === 'tag') {
     if (tag) p.set('tag', tag)
-    if (author) p.set('author', author)
-    if (publisher) p.set('publisher', publisher)
+    setFilters(p, filtersOf(d))
   } else {
     if (q) p.set('q', q)
-    if (author) p.set('author', author)
-    if (publisher) p.set('publisher', publisher)
+    setFilters(p, filtersOf(d))
   }
   setSource(p, source)
   return '#/search?' + p.toString()
@@ -141,11 +169,10 @@ export function optionsFromDefinition(definition: unknown): SearchFetchOptions {
   const d = recordOf(definition)
   const q = trimmed(d.q)
   const tag = trimmed(d.tag)
-  const author = trimmed(d.author)
-  const publisher = trimmed(d.publisher)
+  const options = filtersOf(d)
   if (d.mode === 'all') return { q, tag: null, options: { any: '1' } }
-  if (d.mode === 'tag') return { q: '', tag, options: { author, publisher } }
-  return { q, tag: null, options: { author, publisher } }
+  if (d.mode === 'tag') return { q: '', tag, options }
+  return { q, tag: null, options }
 }
 
 /** Saved View summary. Display text is not re-trimmed. */
@@ -157,5 +184,8 @@ export function summaryText(definition: unknown): string {
   else if (d.q) parts.push(t('search.summary.keywords', { q: String(d.q) }))
   if (d.author) parts.push(t('search.summary.author', { author: String(d.author) }))
   if (d.publisher) parts.push(t('search.summary.publisher', { publisher: String(d.publisher) }))
+  if (d.copy_kind === 'paper') {
+    parts.push(d.copy_place ? t('search.summary.onPaperAt', { place: String(d.copy_place) }) : t('search.summary.onPaper'))
+  }
   return parts.join(t('search.summary.separator'))
 }

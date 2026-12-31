@@ -26,7 +26,7 @@ let failed = 0;
 
 // Routes added after the port. The oracle reads them as unknown, so each is
 // checked against its own expectation instead.
-const POST_PORT_ROUTES = new Set(['projects', 'project-detail']);
+const POST_PORT_ROUTES = new Set(['projects', 'project-detail', 'notes', 'note-detail']);
 const POST_PORT_EXPECTED = {
     '#/projects': {
         name: 'projects', hash: '#/projects', canonicalHash: '#/projects', params: {},
@@ -35,6 +35,14 @@ const POST_PORT_EXPECTED = {
     '#/projects/RP-2': {
         name: 'project-detail', hash: '#/projects/RP-2', canonicalHash: '#/projects/RP-2',
         params: { projectId: 'RP-2' }, parentSection: '#/projects', detail: true, canonicalize: false,
+    },
+    '#/notes': {
+        name: 'notes', hash: '#/notes', canonicalHash: '#/notes', params: {},
+        parentSection: '#/notes', detail: false, canonicalize: false,
+    },
+    '#/notes/N-2': {
+        name: 'note-detail', hash: '#/notes/N-2', canonicalHash: '#/notes/N-2',
+        params: { noteId: 'N-2' }, parentSection: '#/notes', detail: true, canonicalize: false,
     },
 };
 
@@ -52,8 +60,11 @@ function withPostPortParams(want) {
     if (!want || want.name !== 'search') return want;
     const query = want.hash.slice((want.hash + '?').indexOf('?') + 1);
     const usp = new URLSearchParams(query);
-    const added = { view: usp.get('view') || '', rev: usp.get('rev') || '' };
-    return Object.assign({}, want, { params: Object.assign({}, want.params, added) });
+    const value = name => usp.get(name) || '';
+    const { any, ...ported } = want.params;
+    return Object.assign({}, want, {
+        params: { ...ported, copy_kind: value('copy_kind'), copy_place: value('copy_place'), any, view: value('view'), rev: value('rev') },
+    });
 }
 
 function record(name, ok, detail) {

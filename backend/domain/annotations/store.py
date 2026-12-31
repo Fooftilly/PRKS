@@ -88,7 +88,7 @@ JOIN prks.works w ON w.library_id = n.library_id AND w.id = n.work_id
 JOIN prks.manifestations m
   ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.primary_asset_id = n.asset_id
 WHERE n.library_id = %(library_id)s AND n.id = %(annotation_id)s
-ORDER BY n.created_at, n.asset_id COLLATE "C"
+ORDER BY (n.work_id = %(first_work_id)s) IS TRUE DESC, n.created_at, n.asset_id COLLATE "C"
 LIMIT 20
 """
 _INSERT: LiteralString = """
@@ -210,9 +210,10 @@ def require_pdf(target: Target) -> str:
     return target.asset_id
 
 
-def locations(scope: LibraryScope, annotation_id: str) -> list[dict[str, Any]]:
+def locations(scope: LibraryScope, annotation_id: str, first_work_id: Optional[str]) -> list[dict[str, Any]]:
     """The Works whose reader shows an annotation with this id, and its page in each."""
-    return [dict(row) for row in scope.execute(_LOCATIONS, {"annotation_id": annotation_id})]
+    return [dict(row) for row in scope.execute(
+        _LOCATIONS, {"annotation_id": annotation_id, "first_work_id": first_work_id})]
 
 
 _WALK_DONE = object()

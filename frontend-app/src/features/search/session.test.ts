@@ -523,7 +523,7 @@ describe('Search route bridge', () => {
 
   it('names the Saved View it refines and offers Update only for other criteria', async () => {
     let view: object | null = {
-      id: 'SV1', name: 'Theory', search: { mode: 'advanced', q: 'a', tag: '', author: '', publisher: '' },
+      id: 'SV1', name: 'Theory', search: { mode: 'advanced', q: 'a', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' },
       revision: 3, created_at: '', updated_at: '',
     }
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(view ?? { error: 'gone' }), { status: view ? 200 : 404 })))

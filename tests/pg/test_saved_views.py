@@ -32,9 +32,9 @@ from backend.domain.works import work_commands
 from tests import works_fixtures
 from tests.request_keys import test_key
 
-_ALL = {"mode": "all", "q": "culture", "tag": "", "author": "", "publisher": ""}
-_ADVANCED = {"mode": "advanced", "q": "", "tag": "", "author": "Adorno", "publisher": ""}
-_TAG = {"mode": "tag", "q": "", "tag": "Ethics", "author": "", "publisher": "Verso"}
+_ALL = {"mode": "all", "q": "culture", "tag": "", "author": "", "publisher": "", "copy_kind": "", "copy_place": ""}
+_ADVANCED = {"mode": "advanced", "q": "", "tag": "", "author": "Adorno", "publisher": "", "copy_kind": "", "copy_place": ""}
+_TAG = {"mode": "tag", "q": "", "tag": "Ethics", "author": "", "publisher": "Verso", "copy_kind": "", "copy_place": ""}
 _MOMENT = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$")
 _MISSING = "SV-" + "0" * 32
 
@@ -94,7 +94,9 @@ class CrudTests(SavedViewTestCase):
             {**_ADVANCED, "q": "enlightenment", "publisher": "Verso"},
             {**_TAG, "publisher": ""},
             {**_TAG, "author": "Adorno"},
-            {"mode": " tag ", "q": " ", "tag": " Λόγος ", "author": "", "publisher": ""},
+            {**_ADVANCED, "author": "", "copy_kind": "paper"},
+            {**_TAG, "copy_kind": "paper", "copy_place": "Home, shelf 3"},
+            {"mode": " tag ", "q": " ", "tag": " Λόγος ", "author": "", "publisher": "", "copy_kind": "", "copy_place": ""},
         ]
         for index, search in enumerate(shapes):
             with self.subTest(search=search):
@@ -120,7 +122,10 @@ class CrudTests(SavedViewTestCase):
             ("Ok", {**_ALL, "q": ""}, "All-fields views require a query and no other filters."),
             ("Ok", {**_ALL, "author": "A"}, "All-fields views require a query and no other filters."),
             ("Ok", {**_ADVANCED, "tag": "T"}, "Advanced views cannot include a tag."),
-            ("Ok", {**_ADVANCED, "author": ""}, "Advanced views require keywords, author, or publisher."),
+            ("Ok", {**_ADVANCED, "author": ""}, "Advanced views require keywords, author, publisher, or files on paper."),
+            ("Ok", {**_ALL, "copy_kind": "paper"}, "All-fields views require a query and no other filters."),
+            ("Ok", {**_ADVANCED, "copy_kind": "stone"}, "Invalid copy filter."),
+            ("Ok", {**_ADVANCED, "copy_place": "Home"}, "A place needs the on-paper filter."),
             ("Ok", {**_TAG, "tag": ""}, "Tag views require a tag and no keyword query."),
             ("Ok", {**_TAG, "q": "x"}, "Tag views require a tag and no keyword query."),
         ]

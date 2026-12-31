@@ -2,6 +2,7 @@
 import { t, type LiveText } from '../../i18n'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, useId, watch } from 'vue'
 import PrksPageState from '../../components/PrksPageState.vue'
+import PinButton from '../pins/PinButton.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
@@ -644,7 +645,10 @@ function onAddFocusOut(event: FocusEvent): void {
     >
       <div class="prks-page-header page-header prks-playlist-detail__header">
         <a class="route-sidebar__link" href="#/playlists">{{ t('playlists.detail.all') }}</a>
-        <h1 class="prks-page-title">{{ playlistTitleText(playlist.title) }}</h1>
+        <div class="prks-pin-title">
+          <h1 class="prks-page-title">{{ playlistTitleText(playlist.title) }}</h1>
+          <PinButton type="playlist" :id="playlist.id" :title="playlistTitleText(playlist.title)" />
+        </div>
         <div class="page-header__actions">
           <PrksButton
             id="prks-playlist-toggle-edit"

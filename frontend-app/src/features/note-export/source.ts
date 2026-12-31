@@ -35,8 +35,9 @@ export interface ReadNote {
   readonly pictures: readonly string[]
 }
 
-/** A code span, which stays as it is, or a link. Neither goes over an empty line. */
-const LINK = /(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[^])*?(?<!`)\1(?!`)|\[\[((?:(?!\[\[|\]\]|\n[ \t]*\n)[^])+)\]\]/g
+/** A code span, which stays as it is, or a link. Neither goes over an empty line. Before them the last line of a
+ * quote that PRKS made from a highlight: all of it is a citation, which the style of the document replaces. */
+const LINK = /(?<=^>[ \t]*)\(\[\[(pdf:[^\]|\n]+@W-[\w-]+)\|([^\]|\n]+)\]\]\)(?=[ \t]*$(?!\n>))|(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[^])*?(?<!`)\3(?!`)|\[\[((?:(?!\[\[|\]\]|\n[ \t]*\n)[^])+)\]\]/gm
 
 export function readNote(source: NoteSource): ReadNote {
   const text = source.text.replace(/\r\n?/g, '\n')
@@ -47,9 +48,12 @@ export function readNote(source: NoteSource): ReadNote {
   const links: NoteLink[] = []
   let line = 0
   let from = 0
-  const marked = text.replace(LINK, (all: string, _ticks: string | undefined, inner: string | undefined, at: number) => {
+  const marked = text.replace(LINK, (
+    all: string, quoted: string | undefined, label: string | undefined, _ticks: string | undefined, inner: string | undefined, at: number,
+  ) => {
     line += text.slice(from, at).split('\n').length - 1
     from = at
+    if (quoted && !code[line]) return `${secret}y${links.push({ ...source.link(quoted), text: '', oldTitle: label }) - 1}y`
     if (!inner?.trim() || code[line]) return all
     return `${secret}y${links.push(source.link(inner.replace(/\s+/g, ' ').trim())) - 1}y`
   })

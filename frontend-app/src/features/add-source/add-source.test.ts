@@ -1,0 +1,70 @@
+import { describe, expect, it, vi } from 'vitest'
+import { readTypedSource } from './address'
+import { fileKind } from './file-kind'
+import { refusal } from './refusal'
+
+const file = (content: string, name: string) =>
+  new File([Uint8Array.from(content, (character) => character.charCodeAt(0))], name)
+
+describe('the kind of a file', () => {
+  it.each([
+    ['%PDF-1.7', 'scan.txt', 'pdf', 'PDF'],
+    ['\0\0\0\x18ftypmp42', 'talk.mp4', 'video', 'MP4'],
+    ['\0\0\0\x14ftypqt  ', 'talk.mov', 'video', 'MOV'],
+    ['\0\0\0\x18ftypheic', 'page.heic', 'picture', 'HEIC'],
+    ['\0\0\0\x20ftypM4A ', 'voice.m4a', 'audio', 'M4A'],
+    ['\x1a\x45\xdf\xa3\x01B\x82\x84webm', 'talk.webm', 'video', 'WebM'],
+    ['RIFF\0\0\0\0WAVEfmt ', 'voice.wav', 'audio', 'WAV'],
+    ['RIFF\0\0\0\0WEBPVP8 ', 'page.webp', 'picture', 'WebP'],
+    ['ID3\x04', 'voice.mp3', 'audio', 'MP3'],
+    ['\x89PNG\r\n\x1a\n', 'page.png', 'picture', 'PNG'],
+    ['PK\x03\x04..mimetypeapplication/epub+zip', 'book.epub', 'ebook', 'EPUB'],
+    ['PK\x03\x04[Content_Types].xml', 'draft.docx', 'document', 'Word'],
+    ['PK\x03\x04a.pdf', 'papers.zip', 'archive', 'ZIP'],
+    ['AT&TFORM\0\0', 'old.djvu', 'document', 'DjVu'],
+    ['<!DOCTYPE html><title>', 'page.html', 'webPage', 'HTML'],
+    ['<?xml version="1.0"?>\n<svg xmlns', 'map.svg', 'picture', 'SVG'],
+    ['# Notes\n', 'notes.md', 'text', 'Markdown'],
+    ['Harbour \xc4\x8duvar', 'notes.txt', 'text', ''],
+    ['\x01\x02\x03\xff', 'data.bin', 'unknown', ''],
+    ['', 'nothing.pdf', 'empty', ''],
+  ])('reads %j as what it is (%s)', async (content, name, kind, format) => {
+    expect(await fileKind(file(content, name))).toEqual({ kind, format })
+  })
+
+  it('tells a folder, which cannot be read', async () => {
+    const folder = file('x', 'Papers')
+    vi.spyOn(folder, 'slice').mockReturnValue({ arrayBuffer: () => Promise.reject(new DOMException('', 'NotFoundError')) } as unknown as Blob)
+    const known = await fileKind(folder)
+    expect(known.kind).toBe('unreadable')
+    expect(refusal(known, folder.name)!()).toContain('If it is a folder')
+  })
+
+  it('says what to do with a file it cannot take', async () => {
+    const said = async (content: string, name: string) => refusal(await fileKind(file(content, name)), name)?.()
+    expect(await said('%PDF-1.7', 'scan.pdf')).toBeUndefined()
+    expect(await said('<html><body>Sign in', 'paper.pdf')).toContain('saved web page (HTML)')
+    expect(await said('half a download', 'paper.pdf')).toBe('This file is not a readable PDF. It may be damaged. Download or save it again.')
+    expect(await said('Notes', 'notes.txt')).toBe('This is a text. PRKS cannot open it yet. Save it as a PDF and add that.')
+  })
+})
+
+describe('a typed source', () => {
+  const youtube = (url: string) => /youtu\.be\/(\w+)/.exec(url)?.[1] ?? ''
+  it.each([
+    ['10.1000/tide', { kind: 'identifier', identifier: { kind: 'doi', value: '10.1000/tide' } }],
+    ['https://doi.org/10.1000/tide', { kind: 'identifier', identifier: { kind: 'doi', value: '10.1000/tide' } }],
+    [' 0195117891 ', { kind: 'identifier', identifier: { kind: 'isbn', value: '9780195117899' } }],
+    ['youtu.be/abc', { kind: 'youtube', url: 'https://youtu.be/abc' }],
+    ['www.example.org/essay', { kind: 'address', url: 'https://www.example.org/essay', host: 'example.org' }],
+    ['https://me:secret@example.org/', { kind: 'address', url: 'https://example.org/', host: 'example.org' }],
+    ['javascript:alert(1)', null],
+    ['file:///etc/passwd', null],
+    ['http://localhost/', null],
+    ['two words.org', null],
+    ['harbour', null],
+    ['', null],
+  ])('reads %j', (text, source) => {
+    expect(readTypedSource(text, youtube)).toEqual(source)
+  })
+})

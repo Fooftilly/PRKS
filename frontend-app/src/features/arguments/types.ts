@@ -75,7 +75,9 @@ export interface ArgumentResponseRef {
 }
 
 export interface ArgumentMentionRef {
-  readonly work_id: string
+  readonly id: string
+  /** The page of the file or the free Note that names the Argument. */
+  readonly href: string
   readonly title: string
 }
 

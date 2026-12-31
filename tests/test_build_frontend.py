@@ -493,6 +493,7 @@ class SourceControlBoundaryTests(unittest.TestCase):
             {rel for rel in owned if rel.startswith("frontend/vendor/")},
             {f"frontend/vendor/{name}" for name in (
                 "dompurify", "easymde", "katex", "codemirror", "lucide", "citeproc", "idb", "swagger-ui",
+                "barcode-detector",
                 "cytoscape", "prks-pdf-viewer",
             )},
         )

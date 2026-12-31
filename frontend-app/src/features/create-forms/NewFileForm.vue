@@ -18,6 +18,7 @@ import { useDialogLifecycle } from '../../modal/dialogs'
 import { createSubmitKeyHandler } from './keyboard'
 import NewFileFolder from './new-file/NewFileFolder.vue'
 import NewFileIdentifier from './new-file/NewFileIdentifier.vue'
+import NewFilePaper from './new-file/NewFilePaper.vue'
 import NewFilePeople from './new-file/NewFilePeople.vue'
 import NewFilePlaylist from './new-file/NewFilePlaylist.vue'
 import NewFileSource from './new-file/NewFileSource.vue'
@@ -26,7 +27,8 @@ import { pdfDetails } from './new-file/pdf-details'
 import MetadataLookup from '../work/MetadataLookup.vue'
 import AlikeNotice from '../alike/AlikeNotice.vue'
 import { namesIn } from '../add-by-identifier/add'
-import { takeStart } from '../add-by-identifier/start'
+import { sendToProcessing } from '../add-source/to-processing'
+import { takeStart, type NewFileStart } from '../add-by-identifier/start'
 import type { Identifier } from '../../domain/identifiers'
 import { rememberAlike } from '../alike/added'
 import { useAlikeCheck } from '../alike/check'
@@ -46,6 +48,7 @@ const root = ref<HTMLElement | null>(null)
 const source = ref<InstanceType<typeof NewFileSource> | null>(null)
 const identifier = ref<InstanceType<typeof NewFileIdentifier> | null>(null)
 const folder = ref<InstanceType<typeof NewFileFolder> | null>(null)
+const paper = ref<InstanceType<typeof NewFilePaper> | null>(null)
 const people = ref<InstanceType<typeof NewFilePeople> | null>(null)
 const tags = ref<InstanceType<typeof NewFileTags> | null>(null)
 const playlist = ref<InstanceType<typeof NewFilePlaylist> | null>(null)
@@ -122,8 +125,9 @@ const alike = useAlikeCheck()
 let uploadedItem = ''
 const sameFile = computed(() => alike.works.value.filter(work => work.match === 'file'))
 const sameRecord = computed(() => alike.works.value.filter(work => work.match !== 'file'))
+const withoutFile = computed(() => state.kind.value === 'reference' || state.kind.value === 'paper')
 /** A file with the DOI or ISBN stands under the field that holds it. */
-const sameIdentifier = computed(() => (state.kind.value === 'reference' ? sameRecord.value.filter(work => work.match === 'same') : []))
+const sameIdentifier = computed(() => (withoutFile.value ? sameRecord.value.filter(work => work.match === 'same') : []))
 const sameTitle = computed(() => sameRecord.value.filter(work => !sameIdentifier.value.includes(work)))
 
 function lookForAlike(): void {
@@ -184,16 +188,20 @@ function parseDate(raw: string): string {
 }
 
 /** Editing a date retracts its error; leaving it re-checks. */
-function onDateInput(field: 'date' | 'videoDate'): void {
+type DateField = 'date' | 'videoDate' | 'borrowed'
+function onDateInput(field: DateField): void {
   state.errors[field] = ''
 }
 
-function onDateBlur(field: 'date' | 'videoDate'): void {
+function onDateBlur(field: DateField): void {
   const value = fieldValue(FIELD_CONTROL_IDS[field]).trim()
   if (value && !parseDate(value)) state.errors[field] = BAD_DATE()
 }
 
-function initDocTypeMenu(kind: SourceKind): void {
+/** The type of a file nobody chose one for. */
+const defaultDocType = (kind = state.kind.value) => (kind === 'paper' ? 'book' : 'article')
+
+function initDocTypeMenu(kind: SourceKind | null): void {
   const init = runtime().initPrksDocTypeMenu
   if (kind === 'video') {
     if (typeof init === 'function') init('work-doc-type', { selectedValue: 'online', disabled: true })
@@ -201,12 +209,16 @@ function initDocTypeMenu(kind: SourceKind): void {
     return
   }
   const current = fieldValue('work-doc-type').trim()
-  const next = current.toLowerCase() === 'online' || !current ? 'article' : current
+  const open = !current || current.toLowerCase() === 'online' || current === shownDefault
+  shownDefault = defaultDocType(kind)
+  const next = open ? shownDefault : current
   if (typeof init === 'function') init('work-doc-type', { selectedValue: next, disabled: false })
   else setFieldValue('work-doc-type', next)
 }
 
-function onKindChanged(kind: SourceKind): void {
+let shownDefault = 'article'
+
+function onKindChanged(kind: SourceKind | null): void {
   initDocTypeMenu(kind)
   if (kind === 'video' && !fieldValue('work-video-urldate').trim()) {
     setFieldValue('work-video-urldate', t('createForms.newFile.today'))
@@ -244,6 +256,8 @@ function readDraft(): NewFileDraft {
     pages: fieldValue('work-pages'),
     isbn: fieldValue('work-isbn'),
     doi: fieldValue('work-doi'),
+    copyPlace: fieldValue('work-copy-place'),
+    borrowedUntil: fieldValue('work-borrowed-until'),
     roles: state.roles.value.map((role) => ({ ...role })),
     tags: state.tags.value.map((tag) => ({ ...tag })),
   }
@@ -354,9 +368,9 @@ function fillFromLookup(fields: Partial<LookupResult['fields']>): void {
   const values: typeof filled = {}
   for (const field of FILLED_FIELDS) {
     const now = fieldValue(FILLED_CONTROLS[field]).trim()
-    const isOpen = !now || now === (filled[field] ?? (field === 'doc_type' ? 'article' : undefined))
+    const isOpen = !now || now === (filled[field] ?? (field === 'doc_type' ? defaultDocType() : undefined))
     if (!isOpen) continue
-    const value = fields[field] || (field === 'doc_type' ? 'article' : '')
+    const value = fields[field] || (field === 'doc_type' ? defaultDocType() : '')
     if (value === now) continue
     values[field] = value
   }
@@ -381,6 +395,24 @@ function onIdentifier(next: Identifier | null): void {
   }
   ownIdentifiers = next ? { [next.kind]: next.value } : {}
   refreshCounts()
+}
+
+function onSourceIdentifier(next: Identifier): void {
+  identifier.value?.set(next.value)
+  void identifier.value?.lookUp()
+}
+
+/** They wait in Files for Processing with the Folder that is chosen here. */
+async function onFiles(files: File[]): Promise<void> {
+  const opening = state.currentOpening()
+  if (window.prksModalHasUnsavedChanges?.('work-modal')) {
+    const confirmed = await window.prksConfirmDestructive?.({
+      title: t('addSource.leave.title'), message: t('addSource.leave.message'), confirmLabel: t('addSource.leave.confirm'),
+    })
+    if (!confirmed || !state.isOpening(opening)) return
+  }
+  void sendToProcessing(files, fieldValue('work-folder-id').trim())
+  runtime().closeModals?.()
 }
 
 function onFound(result: LookupResult): void {
@@ -507,6 +539,7 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   filled = {}
   ownIdentifiers = {}
   identifier.value?.set('')
+  paper.value?.reset()
   people.value?.reset()
   tags.value?.reset()
   playlist.value?.reset()
@@ -530,19 +563,24 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   refreshCounts()
 }
 
-function startWith(text: string): void {
-  if (!text) return
-  source.value?.setKind('reference', false)
-  identifier.value?.set(text)
+function startWith(start: NewFileStart | null): void {
+  if (!start) return
+  if (start.folderId !== undefined) folder.value?.applyFolder(start.folderId)
+  if (start.onPaper) source.value?.setKind('paper')
+  if (start.identifier) {
+    source.value?.setKind('reference')
+    identifier.value?.set(start.identifier)
+  }
+  if (start.files) source.value?.takeFiles(start.files)
 }
 
 function focusInitial(): void {
   focusControl(source.value?.initialControl() ?? null)
 }
 
-/** Escape's inner layer: an open result list closes before the dialog. */
+/** Escape's inner layer: an open result list or the camera closes before the dialog. */
 function closeOpenList(): boolean {
-  return [folder.value, people.value, tags.value, playlist.value].some((part) => part?.close() === true)
+  return [identifier.value, folder.value, people.value, tags.value, playlist.value].some((part) => part?.close() === true)
 }
 
 onMounted(() => {
@@ -558,9 +596,11 @@ useDialogLifecycle({
   opened: (opening) => prepare(opening.isCurrent),
   focusInitial,
   closed: () => {
+    source.value?.stop()
     details.drop()
     uploadedItem = ''
     alike.drop()
+    identifier.value?.drop()
   },
   dismissInnerLayer: closeOpenList,
 })
@@ -576,20 +616,21 @@ useDialogLifecycle({
     @change="scheduleCounts"
     @click="scheduleCounts"
   >
-    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')">
+    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')" :on-identifier="onSourceIdentifier" :on-files="onFiles">
       <template #file-note><AlikeNotice :works="sameFile" /></template>
       <template #identifier>
-        <NewFileIdentifier ref="identifier" :disabled="state.busy.value" @changed="onIdentifier" @found="onFound" @known="alike.show" />
+        <NewFileIdentifier ref="identifier" :book="state.kind.value === 'paper'" :disabled="state.busy.value" @changed="onIdentifier" @found="onFound" @known="alike.show" />
         <AlikeNotice :works="sameIdentifier" />
+        <NewFilePaper v-if="state.kind.value === 'paper'" ref="paper" :disabled="state.busy.value" :on-date-left="() => onDateBlur('borrowed')" />
       </template>
     </NewFileSource>
 
-    <section class="prks-create-section" aria-labelledby="work-create-basic-heading">
+    <section v-show="state.kind.value" class="prks-create-section" aria-labelledby="work-create-basic-heading">
       <h4 id="work-create-basic-heading" class="prks-create-section__title">{{ t('createForms.newFile.basic') }}</h4>
 
       <div class="prks-field">
         <label for="work-title">{{ t('createForms.newFile.title') }}</label>
-        <input id="work-title" type="text" :placeholder="t('createForms.newFile.titlePlaceholder')" autocomplete="off" aria-describedby="work-title-from-pdf work-title-error" @input="state.fromPdf.title = false; state.errors.title = ''" :aria-required="state.kind.value === 'reference' ? 'true' : undefined" :aria-invalid="state.errors.title ? 'true' : undefined">
+        <input id="work-title" type="text" :placeholder="t('createForms.newFile.titlePlaceholder')" autocomplete="off" aria-describedby="work-title-from-pdf work-title-error" @input="state.fromPdf.title = false; state.errors.title = ''" :aria-required="withoutFile ? 'true' : undefined" :aria-invalid="state.errors.title ? 'true' : undefined">
         <p v-if="state.fromPdf.title" id="work-title-from-pdf" class="prks-field__help" data-from-pdf="title">{{ t('common.fromPdf') }}</p>
         <p id="work-title-error" class="folder-field-error" :class="{ hidden: !state.errors.title }" data-prks-field-error="work-title" role="alert">{{ state.errors.title }}</p>
         <AlikeNotice :works="sameTitle" />
@@ -624,7 +665,7 @@ useDialogLifecycle({
       <NewFilePeople ref="people" />
     </section>
 
-    <details id="work-upload-biblio-details" class="work-upload-meta__details" @toggle="syncDisclosureInert">
+    <details v-show="state.kind.value" id="work-upload-biblio-details" class="work-upload-meta__details" @toggle="syncDisclosureInert">
       <summary class="work-upload-meta__summary">
         <span class="work-upload-meta__summary-chevron" aria-hidden="true"></span>
         <span class="work-upload-meta__summary-text">
@@ -660,7 +701,7 @@ useDialogLifecycle({
               <input id="work-edition" type="text" :placeholder="t('createForms.newFile.editionPlaceholder')" autocomplete="off" data-prks-count>
             </div>
           </div>
-          <div id="work-pdf-source-url-row" class="prks-field" :class="{ hidden: state.kind.value !== 'pdf' }">
+          <div id="work-pdf-source-url-row" class="prks-field">
             <label for="work-pdf-source-url">{{ t('createForms.newFile.sourceUrl') }}</label>
             <input id="work-pdf-source-url" type="url" :placeholder="t('createForms.newFile.sourceUrlPlaceholder')" autocomplete="off" data-prks-count aria-describedby="work-pdf-source-url-hint">
             <p id="work-pdf-source-url-hint" class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.newFile.sourceUrlHint') }}</p>
@@ -724,7 +765,7 @@ useDialogLifecycle({
       </div>
     </details>
 
-    <details id="work-upload-more-details" class="work-upload-meta__details" @toggle="syncDisclosureInert">
+    <details v-show="state.kind.value" id="work-upload-more-details" class="work-upload-meta__details" @toggle="syncDisclosureInert">
       <summary class="work-upload-meta__summary">
         <span class="work-upload-meta__summary-chevron" aria-hidden="true"></span>
         <span class="work-upload-meta__summary-text">
@@ -774,6 +815,7 @@ useDialogLifecycle({
       reopen-and-save must reach the opening-scoped gate in saveNewFile.
     -->
     <button
+      v-show="state.kind.value"
       id="save-work-btn"
       type="button"
       class="prks-btn prks-btn--primary"

@@ -1361,9 +1361,6 @@ async function prksFollowAnnotationLink(owner, place, target) {
     }, target);
 }
 
-/* As many places of one annotation id as GET /api/annotations/{id} gives. */
-const PRKS_ANNOTATION_PLACES_LISTED = 20;
-
 /** Where an annotation is: this device's unsent changes first, then the server.
  * Copies of a file hold the same id: a link that names `workId` never leads to
  * another copy, except when `exact` is false. */
@@ -1384,15 +1381,17 @@ async function prksLocatePdfAnnotation(id, workId = '', exact = true) {
     const here = saved && { workId: String(saved.entity_id), pageIndex: prksPageIndexFromAnnotationObject(saved.payload.annotation) };
     if (here && (!workId || mine.has(workId))) return here;
     try {
-        const response = await prksRequest('/api/annotations/' + encodeURIComponent(id));
+        const response = await prksRequest('/api/annotations/' + encodeURIComponent(id) +
+            (workId ? '?work_id=' + encodeURIComponent(workId) : ''));
         if (response.status === 404) return here || { missing: true };
         if (!response.ok) return {};
         // Another file can hold the same id: a delete here is only for its own file.
-        const all = (await response.json()).locations;
-        const places = all.filter(row => !mine.has(String(row.work_id)));
-        const place = places.find(row => String(row.work_id) === workId) || (only ? null : places[0]);
-        // The server lists only the first ones, so the named Work can be one of the others.
-        if (!place && only && all.length >= PRKS_ANNOTATION_PLACES_LISTED) return {};
+        const { locations, named_work_id: named } = await response.json();
+        const moved = named && named !== workId && mine.get(named);
+        if (moved && moved.operation === 'DELETE_PDF_ANNOTATION') return { missing: true };
+        if (moved) return { workId: named, pageIndex: prksPageIndexFromAnnotationObject(moved.payload.annotation) };
+        const places = locations.filter(row => !mine.has(String(row.work_id)));
+        const place = places.find(row => String(row.work_id) === (named || workId)) || (only ? null : places[0]);
         if (!place) return here || { missing: true };
         return { workId: String(place.work_id), pageIndex: place.page_index === null ? Number.NaN : place.page_index };
     } catch (_e) {

@@ -130,7 +130,6 @@
     "importSelected": "Import selected ({{count}})",
     "unsavedSelected": "Save the selected drafts before importing them.",
     "empty": "No PDF files waiting for processing.",
-    "onlyPdf": "Only PDF files can be uploaded.",
     "added": "Added to the queue.",
     "alreadyQueued": "Already in the queue.",
     "loadFailed": "Could not load the Processing queue.",

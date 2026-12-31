@@ -30,6 +30,8 @@ defineProps<{
     :kind="surface.kind"
     :has-file="surface.hasFile"
     :video="surface.video"
+    :paper="surface.paper"
+    :web-page="surface.webPage"
     :place="place"
   />
 </template>
