@@ -279,7 +279,7 @@ async function aPassageGoesAfterTheListsThatCiteOrDropIt() {
 
 async function aWorkDeletionTakesItsCaptureOutOfTheArguments() {
     const store = newStore();
-    globalThis.prksIsValidYoutubeUrl = url => url.includes("youtube.com/watch");
+    globalThis.prksCanonicalWorkSource = url => ({ source_kind: "video", source_url: url });
     const work = (await store.createWork({
         title: "New", source: { kind: "video", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
     })).create;
