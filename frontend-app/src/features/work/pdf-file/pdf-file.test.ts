@@ -6,7 +6,7 @@ import { prksCoordinatedMutation } from '../../../api/http'
 import { processingItemRow } from '../../../api/processing-items.fixtures'
 import PrksPdfNotice from '../../../components/PrksPdfNotice.vue'
 import { readOnly } from '../../library-role/role'
-import { triedManifests } from '../../pictures/tried-manifests'
+import { giveNewFilePages, triedManifests } from '../../pictures/tried-manifests'
 import WorkPdfEmpty from './WorkPdfEmpty.vue'
 import WorkPdfProblem, { type PdfProblem } from './WorkPdfProblem.vue'
 import '../../../../../frontend/js/research-links.js'
@@ -385,6 +385,46 @@ describe('pages from a library for a file without one', () => {
     respond(new Response(JSON.stringify({ pages: [] })))
     await flushPromises()
     expect([passages.mock.calls, navigate.mock.calls.length]).toEqual([[['W1']], shownAgain])
+  })
+
+  const shown = ['#/works/W1', { replace: true, tabId: 'tab-2' }]
+  async function giveWithoutAnswer(): Promise<void> {
+    answers[url] = 'lost'
+    await empty()
+    await button('Pages from a library').trigger('click')
+    const form = wrapper!.get('[data-library-address]')
+    await form.get('input').setValue(typed)
+    await form.trigger('submit')
+    await flushPromises()
+  }
+
+  it('shows the pages that PRKS has although its answer was lost', async () => {
+    answers['/api/works/W1'] = { status: 200, body: { pictures: [{ asset_id: 'A' }] } }
+    await giveWithoutAnswer()
+    expect(navigate.mock.calls).toEqual([shown])
+  })
+
+  it.each(['the connection is back', 'a second try is refused because of them'])('shows them when %s', async (when) => {
+    const follow: ((state: string) => void)[] = []
+    vi.stubGlobal('prksOfflineRuntimeSubscribe', (one: (state: string) => void) => { follow.push(one); return () => {} })
+    answers['/api/works/W1'] = 'lost'
+    await giveWithoutAnswer()
+    expect(navigate).not.toHaveBeenCalled()
+    answers['/api/works/W1'] = { status: 200, body: { pictures: [{ asset_id: 'A' }] } }
+    answers[url] = { status: 409, body: { error: 'No', code: 'WORK_HAS_FILE' } }
+    if (when === 'the connection is back') for (const state of ['offline', 'online']) follow.forEach((tell) => { tell(state) })
+    else await wrapper!.get('[data-library-address]').trigger('submit')
+    await flushPromises()
+    expect(navigate.mock.calls).toEqual([shown])
+  })
+
+  it('offers the address again when a new file reached the server too late', async () => {
+    vi.stubGlobal('prksWaitForWorkOnServer', async () => false)
+    expect(await giveNewFilePages('W1', typed)).toBe(false)
+    expect(sent).toEqual([])
+    await empty()
+    expect(wrapper!.get<HTMLInputElement>('[data-library-address] input').element.value).toBe(typed)
+    triedManifests.clear()
   })
 
   it('offers the address again that the library did not answer to', async () => {
