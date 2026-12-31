@@ -891,7 +891,7 @@ def remove(scope: LibraryScope, concept_id: str) -> None:
     if refusal:
         raise ResearchError(
             "concept_in_use",
-            "This Concept is still referenced in research notes. Remove or replace those references"
+            "This Concept is still referenced in notes. Remove or replace those references"
             " before deleting it.",
             409,
         )

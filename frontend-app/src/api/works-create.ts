@@ -7,32 +7,34 @@
  * online-only. What a refusal means for the form stays with the New File
  * submit coordinator.
  */
-import { ArchivePdf } from './archive-item'
+import { SourcePdf, type SavedFrom } from './sources'
 import { PrksApiError, noteFinalPrksTransportFailure } from './http'
 import {
-  deleteProcessingItem,
+  dropUntouchedItem,
   fillProcessingItem,
   getProcessingItem,
   importProcessingItem,
   processingRefusal,
-  takeArchivePdf,
+  takeSourcePdf,
   uploadProcessingItem,
+  UNTOUCHED,
   type ProcessingDraftFill,
   type ProcessingImportChoice,
   type ProcessingItem,
   type ProcessingNewPerson,
 } from './processing-items'
 
-/** Where the bytes come from: this device, or the Internet Archive through the server. */
-export type PdfOrigin = File | ArchivePdf
+/** Where the bytes come from: this device, or an outside source through the server. */
+export type PdfOrigin = File | SourcePdf
 
 const send = (origin: PdfOrigin, key: string) =>
-  origin instanceof ArchivePdf ? takeArchivePdf(origin, key) : uploadProcessingItem(origin, key)
+  origin instanceof SourcePdf ? takeSourcePdf(origin, key) : uploadProcessingItem(origin, key)
 
 /** What one press creates: the queue draft, and the people who come into being with the Work. */
 interface Wanted {
   draft: ProcessingDraftFill
   people: readonly ProcessingNewPerson[]
+  savedFrom?: SavedFrom | null
 }
 
 /** A draft write the server confirmed for one upload key. */
@@ -52,6 +54,8 @@ export interface PdfUploadKeys {
   /** The upload that began when the PDF was chosen, or null. */
   early: () => PdfEarlyUpload | null
   setEarly: (early: PdfEarlyUpload) => void
+  /** Whether this is the first time that the PDF is found in the Library. */
+  firstCopy: () => boolean
 }
 
 /** An upload begun before Create. */
@@ -68,6 +72,7 @@ interface UploadRecord {
   key: string
   drafted: PdfDrafted | null
   early: PdfEarlyUpload | null
+  copyShown: boolean
 }
 
 /**
@@ -79,7 +84,7 @@ export function pdfUploadKeys(newKey: () => string): (opening: string, file: Pdf
   let latest: UploadRecord | null = null
   return (opening, file) => {
     if (!latest || latest.opening !== opening || latest.file !== file) {
-      latest = { opening, file, key: newKey(), drafted: null, early: null }
+      latest = { opening, file, key: newKey(), drafted: null, early: null, copyShown: false }
     }
     const record = latest
     return {
@@ -97,6 +102,11 @@ export function pdfUploadKeys(newKey: () => string): (opening: string, file: Pdf
       early: () => record.early,
       setEarly: (early) => {
         record.early = early
+      },
+      firstCopy: () => {
+        const first = !record.copyShown
+        record.copyShown = true
+        return first
       },
     }
   }
@@ -117,17 +127,26 @@ export class PdfCreatedWithOtherDetails extends Error {
   }
 }
 
+/** The Library has the file already. Nothing is created: the next press goes on, and `dropPdfUpload` takes the PDF back. */
+export class SameFileInLibrary extends Error {
+  constructor(readonly itemId: string) {
+    super('The Library has this file already.')
+    this.name = 'SameFileInLibrary'
+  }
+}
+
 function importedWork(item: ProcessingItem | null): string | null {
   return item && item.status === 'imported' && item.imported_work_id ? item.imported_work_id : null
 }
 
-function choice(revision: number, { draft, people }: Wanted): ProcessingImportChoice {
+function choice(revision: number, { draft, people, savedFrom }: Wanted): ProcessingImportChoice {
   return {
     revision,
     targetFolderId: draft.target_folder_id,
     personIds: draft.roles.map((role) => role.person_id),
     tagIds: draft.tags.map((tag) => tag.id),
     newPeople: people,
+    savedFrom,
   }
 }
 
@@ -162,9 +181,6 @@ export function startPdfUpload(file: File, keys: PdfUploadKeys): Promise<string 
   return item
 }
 
-/** The revision of an uploaded item that nobody has edited. */
-const UNTOUCHED = 0
-
 /**
  * Take back an early upload no Create used, unless somebody edited it in the
  * queue. The upload ends first: a server that has the whole PDF keeps it even
@@ -174,7 +190,7 @@ export async function dropPdfUpload(keys: PdfUploadKeys): Promise<void> {
   const early = keys.early()
   if (!early || early.used) return
   const id = await early.item
-  if (id) await deleteProcessingItem(id, UNTOUCHED).catch(() => undefined)
+  if (id) await dropUntouchedItem(id)
 }
 
 /** The item of the upload that began when the PDF was chosen, as it now is. */
@@ -194,11 +210,16 @@ async function sentEarly(keys: PdfUploadKeys): Promise<ProcessingItem | null> {
   return item.status === 'ready' || importedWork(item) ? item : null
 }
 
-async function upload(file: PdfOrigin, keys: PdfUploadKeys): Promise<ProcessingItem> {
+async function upload(file: PdfOrigin, keys: PdfUploadKeys, ofSource: boolean): Promise<ProcessingItem> {
   const sent = await sentEarly(keys)
   if (sent) return sent
   try {
-    const { item } = await send(file, keys.current())
+    const { item, duplicates } = await send(file, keys.current())
+    // The form could not show it before Create: the PDF came only now.
+    if (item.status === 'ready' && duplicates.works.length && ofSource && keys.firstCopy()) {
+      keys.setEarly({ item: Promise.resolve(item.id), used: false })
+      throw new SameFileInLibrary(item.id)
+    }
     if (item.status !== 'imported' || item.imported_work_id) return item
   } catch (error) {
     if (!(error instanceof PrksApiError) || error.code !== 'PROCESSING_ITEM_DELETED') throw error
@@ -236,11 +257,12 @@ async function fill(item: ProcessingItem, keys: PdfUploadKeys, wanted: Wanted): 
  */
 export async function createWorkFromPdf(
   file: PdfOrigin, keys: PdfUploadKeys, draft: ProcessingDraftFill, people: readonly ProcessingNewPerson[] = [],
+  savedFrom: SavedFrom | null = null,
 ): Promise<string> {
-  const wanted: Wanted = { draft, people }
+  const wanted: Wanted = savedFrom ? { draft, people, savedFrom } : { draft, people }
   let uploaded = false
   try {
-    let item = await upload(file, keys)
+    let item = await upload(file, keys, file instanceof SourcePdf || !!savedFrom)
     uploaded = true
     if (importedWork(item)) return await ours(item, keys, wanted)
     for (let rewrites = 0; ; rewrites += 1) {

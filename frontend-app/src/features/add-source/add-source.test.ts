@@ -1,3 +1,4 @@
+import { sourceOf } from '../../domain/sources'
 import { describe, expect, it, vi } from 'vitest'
 import { readTypedSource } from './address'
 import { fileKind } from './file-kind'
@@ -66,7 +67,7 @@ describe('a typed source', () => {
     [' 0195117891 ', { kind: 'identifier', identifier: { kind: 'isbn', value: '9780195117899' } }],
     ['youtu.be/abc', { kind: 'video', url: 'https://youtu.be/abc' }],
     ['vimeo.com/123456789/0a1b2c3d4e', { kind: 'video', url: 'https://vimeo.com/123456789/0a1b2c3d4e' }],
-    ['archive.org/details/goody/page/n5', { kind: 'archive', url: 'https://archive.org/details/goody/page/n5' }],
+    ['archive.org/details/goody/page/n5', { kind: 'source', url: 'https://archive.org/details/goody/page/n5', item: { source: sourceOf('archive'), id: 'goody' } }],
     ['https://archive.org/search?query=x', { kind: 'address', url: 'https://archive.org/search?query=x', host: 'archive.org' }],
     ['www.example.org/essay', { kind: 'address', url: 'https://www.example.org/essay', host: 'example.org' }],
     ['https://me:secret@example.org/', { kind: 'address', url: 'https://example.org/', host: 'example.org' }],

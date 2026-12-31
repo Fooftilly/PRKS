@@ -95,7 +95,7 @@ No longer read. A process that finds one set refuses to start; remove it.
 
 ## Internal
 
-Set by PRKS's own tooling (`--testing`, the Docker image, the E2E harness). Not for operators.
+Set by PRKS's own tooling (`--testing`, the Docker image, the E2E harness). Not for operators. `PRKS_TESTING` takes the words of every on/off setting; any other value stops the process with exit status 2.
 
 | Key | Read by | Default | Secret | Purpose |
 | --- | --- | --- | --- | --- |

@@ -1,8 +1,9 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import type { WorkMainSurfaceModel } from './main-surface'
+import { expectPlaceInFile } from '../places/open'
 import { takePlayerSites } from '../player-sites/sites'
 import { allowPlayer } from './allowed-players'
 import { VIDEO_IFRAME_ALLOW, VIDEO_IFRAME_TITLE, type WorkVideoSource } from './video-embed'
@@ -164,6 +165,28 @@ describe('work main surface', () => {
     expect(unsafe.root.querySelector('.work-pdf-empty')?.textContent).toBe('No embeddable video URL.')
   })
 
+  it.each([
+    ['https://tube.example.org/w/abc', ['The player of tube.example.org starts each video from the beginning. Go to 0:09 in the player.']],
+    ['https://example.org/article', ['The file has no video or sound now. PRKS opened the file.']],
+  ])('tells what a link to a time finds at %s', async (webPage, said) => {
+    const alert = vi.fn()
+    window.prksAlertMessage = alert
+    takePlayerSites({ off: [], added: [{
+      id: 'site-1', host: 'tube.example.org', playerHost: 'tube.example.org', pageForms: ['/w/{id}'], peertube: true, ownNetwork: false, enabled: true,
+    }] })
+    const ctx = mount('main')
+    ctx.beginRoute({ name: 'work', params: { workId: 'work-a' } })
+    ctx.setEntity('work', { id: 'work-a' })
+    const link = document.createElement('a')
+    link.href = '#/works/work-a'
+    link.dataset.prksPlace = 't=9'
+    expectPlaceInFile(link, 'main')
+    paintSurface(ctx, surface(ctx, { webPage }))
+    await nextTick()
+    expect(alert.mock.calls.map(([text]) => text)).toEqual(said)
+    delete window.prksAlertMessage
+  })
+
   it('replaces the route loading placeholder and keeps the PDF host on the next paint', () => {
     const ctx = mount('main')
     ctx.setEntity('work', { id: 'work-a' })
@@ -320,7 +343,7 @@ describe('work main surface', () => {
     const editorStatus = () => ctx.root.querySelector('[data-prks-role="editor-status"]')
     expect(presentWorkResearchNotes(ctx, { id: 'work-a' })).toBe(true)
     expect(await readyWorkResearchNotes(ctx, 'Kept buffer', () => {})).toBe(true)
-    expect(ctx.root.querySelector(`label[for="${notesEditorId}"]`)?.textContent).toBe('Research Notes')
+    expect(ctx.root.querySelector(`label[for="${notesEditorId}"]`)?.textContent).toBe('File notes')
     const field = ctx.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement
     expect(editorStatus()?.getAttribute('role')).toBe('status')
     expect(field.value).toBe('Kept buffer')

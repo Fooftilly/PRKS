@@ -61,6 +61,7 @@ SELECT GREATEST(
          (SELECT max(created_at) FROM prks.citation_styles WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.player_sites WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.player_sites_off WHERE library_id = %(library_id)s),
+         (SELECT max(updated_at) FROM prks.note_templates WHERE library_id = %(library_id)s),
          (SELECT max(updated_at) FROM prks.concepts WHERE library_id = %(library_id)s),
          (SELECT max(created_at) FROM prks.concept_aliases WHERE library_id = %(library_id)s),
          (SELECT max(created_at) FROM prks.concept_parents WHERE library_id = %(library_id)s),

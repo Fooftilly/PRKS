@@ -29,6 +29,7 @@ from backend.media.derived_caches import (
 from backend.media import pdf_thumbnail
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.runtime.performance import record_counter, record_span
+from backend.runtime.switches import read_switch
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
     InvalidStorageKey,
@@ -100,7 +101,7 @@ def _cached(path_webp: str, pdf_mtime: float) -> Optional[bytes]:
 
 
 def _lossless() -> bool:
-    return (os.environ.get("PRKS_THUMB_LOSSLESS") or "").strip().lower() in ("1", "true", "yes", "on")
+    return bool(read_switch(os.environ.get("PRKS_THUMB_LOSSLESS")))
 
 
 def _record_ns(name: str, elapsed: int) -> None:

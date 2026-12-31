@@ -129,7 +129,8 @@ class ArgumentTests(ResearchTestCase):
         base = self.argument("Base", "stance")
         reply = argument_commands.create(self.db, self.ctx, name=" Reply ", kind="argument", main_text="Body", sources=[source(f" {work} ", " 514a ")], targets=[target("argument", base, "opposes"), target("position", claim)])
         self.assertEqual(reply["sources"], [{"work_id": work, "manifestation_id": self.primary(work), "pages": "514a",
-                                             "order_index": 0, "work_title": "Republic", "authors": []}])
+                                             "order_index": 0, "work_title": "Republic", "passage_id": None, "passage": None,
+                                             "authors": []}])
         self.assertEqual([(t["type"], t["id"], t["order_index"]) for t in reply["targets"]],
                          [("argument", base, 0), ("position", claim, 1)])
         self.assertEqual(require(argument_commands.detail(self.db, self.ctx, base))["responses"],
@@ -150,7 +151,7 @@ class ArgumentTests(ResearchTestCase):
         work = works_fixtures.add_work(self.db, self.ctx, self.storage, "W")
         claim = self.position("Claim")
         for code, lists in (("work_not_found", {"sources": [source(generate("W"))]}),
-                            ("invalid_sources", {"sources": [source(work), source(work, "2")]}),
+                            ("invalid_sources", {"sources": [source(work, "2"), source(work, " 2 ")]}),
                             ("invalid_pages", {"sources": [source(work, "x" * 101)]}),
                             ("position_not_found", {"targets": [target("position", generate("P"))]}),
                             ("argument_not_found", {"targets": [target("argument", generate("A"))]}),
@@ -398,11 +399,13 @@ class VersionAwareCitationTests(ResearchTestCase):
         self.refused("invalid_pages", partial(argument_commands.replace_sources, self.db, self.ctx), a, [pinned(work, only, "\x07")])
         self.assertEqual(self.citations(a), [])
 
-    def test_a_legacy_list_cannot_rewrite_a_list_citing_one_work_twice(self) -> None:
+    def test_a_legacy_list_cites_one_work_at_several_pages(self) -> None:
         work = works_fixtures.add_work(self.db, self.ctx, self.storage, "W")
         second = self.add_manifestation(work)
         a = self.argument("A", sources=[pinned(work, None), pinned(work, second, "3")])
-        self.refused("invalid_sources", partial(argument_commands.replace_sources, self.db, self.ctx), a, [source(work), source(work, "3")])
+        argument_commands.replace_sources(self.db, self.ctx, a, [source(work, "3"), source(work)])
+        self.assertEqual(self.citations(a), [(0, work, second, "3"), (1, work, None, "")])
+        self.refused("invalid_sources", partial(argument_commands.replace_sources, self.db, self.ctx), a, [source(work, "3")] * 2)
         # The unambiguous legacy entry still resolves: the stored row it matches keeps its pin.
         argument_commands.replace_sources(self.db, self.ctx, a, [source(work, "3")])
         self.assertEqual(self.citations(a), [(0, work, second, "3")])
@@ -740,7 +743,7 @@ class AnswerTests(AnswerAssertions, ResearchTestCase):
                 ("x", ("invalid_sources", "Sources must be a JSON array.", 400)),
                 ([3], ("invalid_sources", "Each source must be an object.", 400)),
                 ([{"pages": ""}], ("invalid_sources", "Each source needs a work_id.", 400)),
-                ([source(one), source(one, "2")], ("invalid_sources", "Duplicate source Work.", 400)),
+                ([source(one, "2"), source(one, "2")], ("invalid_sources", "Duplicate citation.", 400)),
                 ([source(one, "x" * 101)], ("invalid_pages", "Pages is too long.", 400)),
                 ([source(_MISSING_WORK)], ("work_not_found", "Source Work not found.", 404))):
             with self.subTest(sources=str(listed)[:30]):
@@ -805,7 +808,7 @@ class AnswerTests(AnswerAssertions, ResearchTestCase):
         work = works_fixtures.add_work(self.db, self.ctx, self.storage, "W")
         self.research_note(work, f"[[argument:{a}]]")
         self.assertEqual(self.refusal(partial(argument_commands.delete, self.db, self.ctx), a), (
-            "argument_in_use", "This Argument is still referenced in research notes.", 409))
+            "argument_in_use", "This Argument is still referenced in notes.", 409))
         self.research_note(work, f"`[[argument:{a}]]`")  # code, not a reference
         self.assertIsNone(argument_commands.delete(self.db, self.ctx, a))
         for argument_id in (a, " "):

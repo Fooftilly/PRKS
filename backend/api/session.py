@@ -194,6 +194,8 @@ _ADMIN_MUTATIONS = frozenset({"/api/settings"})
 _CITATION_STYLES = "/api/citation-styles"
 # The sites whose players the Library shows.
 _PLAYER_SITES = "/api/player-sites"
+# So is downloading or removing a dictionary: it takes hundreds of megabytes on the server.
+_DICTIONARIES = "/api/dictionaries"
 # Reads only the Library owner may make.
 _ADMIN_READS = frozenset({
     "/api/diagnostics/jobs", "/api/diagnostics/performance", "/api/deployment-settings", "/api/storage-status", "/api/docs",
@@ -218,7 +220,7 @@ def fills_derived_cache(method: str, path: str) -> bool:
 
 # Rows of the signed-in user alone, so a reader may write them.
 _READING_PLACE = re.compile(r"/api/assets/[^/]+/reading-place")
-_ACTIVITY = "/api/activity"
+_OWN_LISTS = ("/api/activity", "/api/pins")
 
 _NON_LIBRARY_MUTATIONS = {
     "/api/client-errors": Capability.READ_LIBRARY,  # a browser error report, logged only
@@ -446,15 +448,15 @@ def _epoch_claim(request: HttpRequest) -> Optional[int]:
 
 
 def route_capability(method: str, path: str) -> Capability:
-    """What a route needs (§9.4): backups, members, settings, imported citation styles, job and performance diagnostics and the API reference are Library administration."""
+    """What a route needs (§9.4): backups, members, settings, imported citation styles, dictionaries, job and performance diagnostics and the API reference are Library administration."""
     for admin in ("/api/backups", "/api/members"):
         if path == admin or path.startswith(admin + "/"):
             return Capability.ADMIN_LIBRARY
     if method in _MUTATING_METHODS:
         if path in _ADMIN_MUTATIONS or path in (_CITATION_STYLES, _PLAYER_SITES) \
-                or path.startswith((_CITATION_STYLES + "/", _PLAYER_SITES + "/")):
+                or path.startswith((_CITATION_STYLES + "/", _DICTIONARIES + "/", _PLAYER_SITES + "/")):
             return Capability.ADMIN_LIBRARY
-        if method == "PUT" and (path == _ACTIVITY or _READING_PLACE.fullmatch(path)):
+        if method == "PUT" and (path in _OWN_LISTS or _READING_PLACE.fullmatch(path)):
             return Capability.KEEP_OWN_STATE
         return _NON_LIBRARY_MUTATIONS.get(path, Capability.EDIT_LIBRARY)
     if path in _ADMIN_READS:

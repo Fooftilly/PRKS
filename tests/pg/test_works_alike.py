@@ -84,6 +84,18 @@ class AlikeWorkTests(AlikeTestCase):
             "id": work, "title": _TITLE, "author": "David Chalmers", "year": "1995",
             "folder": {"id": folder, "title": "The hard problem"}, "match": "same"}])
 
+    def test_the_person_interviewed_counts_until_an_author_is_linked(self) -> None:
+        work = self.work(year="1995")
+        def link(name: str, role: str) -> None:
+            role_commands.add(self.db, self.ctx, people_fixtures.add_person(self.db, self.ctx, "Ana", name), work, role)
+        def found(author: str) -> list[str]:
+            return [one["author"] for one in alike.read(self.db, self.ctx, alike.Probe(title=_TITLE, author=author))]
+        link("Horvat", "Interviewee")
+        link("Novak", "Interviewer")
+        self.assertEqual((found("Horvat"), found("Novak")), (["Ana Horvat"], []))
+        link("Zec", "Author")
+        self.assertEqual((found("Horvat"), found("Zec")), ([], ["Ana Zec"]))
+
     def test_parts_of_one_work_are_not_alike(self) -> None:
         self.work("A History of Philosophy, Part 1", author_text="Copleston", year="1946")
         self.assertEqual(self.find(title="A History of Philosophy, Part 2", author="Copleston", year="1946"), [])
@@ -104,6 +116,13 @@ class AlikeWorkTests(AlikeTestCase):
         others = [self.work(year="1995") for _ in range(4)]
         found = self.find(item_id=self.item(data), title=_TITLE, year="1995")
         self.assertEqual(found, [(holder, "file"), (others[0], "same"), (others[1], "same")])
+
+    def test_the_same_bytes_from_the_same_address_are_the_same_file(self) -> None:
+        data, page = pdf(2), "https://archive.org/details/harbour"
+        holder = works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "a.pdf",
+                                                  lambda handle: handle.write(data), title="Scan 0001", source_url=page)
+        self.assertEqual(self.find(video_url=page), [(holder, "same")])
+        self.assertEqual(self.find(item_id=self.item(data), video_url=page), [(holder, "file")])
 
     def test_another_address_of_the_same_video_is_found_in_this_library_only(self) -> None:
         def video(ctx: Any, url: str) -> str:

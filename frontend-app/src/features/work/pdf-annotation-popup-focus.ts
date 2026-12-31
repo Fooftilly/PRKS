@@ -16,7 +16,7 @@ function focusedWorkspaceTabId(): string | null {
 }
 
 /** Focusing a node in another tile runs workspace focus-in and steals the panel. */
-function focusStaysOnFocusedTile(node: HTMLElement): boolean {
+export function focusStaysOnFocusedTile(node: HTMLElement): boolean {
   const tile = node.closest('.prks-tile[data-prks-tab-id]')
   if (!tile) return true
   const tileId = tile.getAttribute('data-prks-tab-id')

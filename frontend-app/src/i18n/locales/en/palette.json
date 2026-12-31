@@ -41,6 +41,7 @@
   "tabAction": "New tab",
   "command": {
     "folders": "Folders",
+    "notes": "Notes",
     "recent": "Recent",
     "savedViews": "Saved Views",
     "types": "File Types",
@@ -74,6 +75,7 @@
     "progressPaused": "Paused",
     "progressCompleted": "Completed",
     "newFile": "New File",
+    "newNote": "New Note",
     "newFolder": "New Folder",
     "newPerson": "New Person",
     "newGroup": "New Group",

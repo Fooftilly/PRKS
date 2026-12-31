@@ -424,11 +424,14 @@ class IsolationTests(MutationTestCase):
         self.assertEqual(self.run_command(lambda scope: metadata.apply_field_operation(
             scope, work_id, "title", "Stolen", 0), ctx)[1]["code"], "ENTITY_NOT_FOUND")
         work_commands.update_metadata(self.db, self.ctx, work_id, {"quote_permission": "Ask first"})
-        before = self.revisions_of(work_id)
         self.assertEqual(self.run_command(lambda scope: metadata.apply_field_operation(
             scope, work_id, "quote_permission", "Yes", 0), ctx)[1]["code"], "ENTITY_NOT_FOUND")
         self.assertEqual(self.run_command(lambda scope: metadata.apply_field_operation(
             scope, work_id, "my_summary", "Stolen", 0), ctx)[1]["code"], "ENTITY_NOT_FOUND")
+        self.field(work_id, "language", "en", 0)
+        before = self.revisions_of(work_id)
+        self.assertEqual(self.run_command(lambda scope: metadata.apply_field_operation(
+            scope, work_id, "language", "sr", 1), ctx)[1]["code"], "ENTITY_NOT_FOUND")
         self.assertEqual(self.run_command(lambda scope: notes.apply_note_operation(
             scope, notes.rules.RESEARCH_OPERATION, work_id, "x", 0), ctx)[1]["code"], "ENTITY_NOT_FOUND")
         self.assertEqual(self.run_command(lambda scope: source.apply_source_operation(
@@ -439,11 +442,13 @@ class IsolationTests(MutationTestCase):
         self.assertIsNone(self.run_command(lambda scope: commands.delete_work(scope, work_id), ctx))
         with facade_context.acting_as(ctx):
             work_commands.update_metadata(self.db, self.ctx, work_id,
-                                          {"title": "Stolen", "quote_permission": "Yes", "my_summary": "Stolen"})
+                                          {"title": "Stolen", "quote_permission": "Yes", "my_summary": "Stolen",
+                                           "language": "sr"})
             self.assertIsNone(work_commands.detail(self.db, self.ctx, work_id))
             self.assertIsNone(work_commands.metadata_state(self.db, self.ctx, work_id))
         kept = require(work_commands.detail(self.db, self.ctx, work_id))
-        self.assertEqual((kept["title"], kept["quote_permission"], kept["my_summary"] or ""), ("Mine", "Ask first", ""))
+        self.assertEqual((kept["title"], kept["quote_permission"], kept["my_summary"] or "", kept["language"]),
+                         ("Mine", "Ask first", "", "en"))
         self.assertEqual(self.revisions_of(work_id), before)
 
     def test_touch_works_moves_only_this_librarys_works(self) -> None:
