@@ -411,6 +411,23 @@ describe('marked regions', () => {
     expect([pane.find('[data-region-draft]').exists(), pane.find('[role="alert"]').exists()]).toEqual([false, false])
   })
 
+  it('sends the old comment again when a save got no answer, because PRKS may have the new one', async () => {
+    const pane = await open([page('A', { regions: [region('A', { comment: 'Old' })] })])
+    const comment = () => pane.get('[data-region-comment]').element as HTMLTextAreaElement
+    const submit = async () => { await pane.get('.page-regions__form').trigger('submit'); await flushPromises() }
+    await press(pane, '[data-region-edit]')
+    await pane.get('[data-region-comment]').setValue('Mine')
+    answer = ({ method }) => { if (method === 'PUT') throw new TypeError('offline'); return null }
+    await submit()
+    await pane.get('[data-region-comment]').setValue('Old')
+    answer = ({ method }) => (method === 'PUT' ? json({ error: 'The region changed.', code: 'REGION_CHANGED', pages: [page('A', { regions: [region('A', { comment: 'Mine', revision: 2 })] })] }, 409) : null)
+    await submit()
+    expect([written('/regions/').length, comment().value]).toEqual([2, 'Old'])
+    answer = () => null
+    await submit()
+    expect(written('/regions/').at(-1)!.body).toMatchObject({ comment: 'Old', revision: 2 })
+  })
+
   it('does not replace what another member wrote', async () => {
     const pane = await open([page('A', { regions: [region('A', { comment: 'Old' })] })])
     await press(pane, '[data-region-edit]')
