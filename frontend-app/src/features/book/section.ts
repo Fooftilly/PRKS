@@ -78,9 +78,10 @@ export async function readSection(book: Book, number: number): Promise<Document>
 }
 
 /** The text of a section and the places of its names as `openSection` counts them, without the page around it. */
-export function sectionText(source: Document): Pick<Section, 'text' | 'places'> & { readonly breaks: readonly number[] } {
+export function sectionText(source: Document): Pick<Section, 'text' | 'places' | 'pages'> & { readonly breaks: readonly number[] } {
   const parts: string[] = []
   const places = new Map<string, number>()
+  const pages: SectionPage[] = []
   /** Where a paragraph, another block or a line starts or ends. */
   const breaks: number[] = []
   let at = 0
@@ -93,6 +94,8 @@ export function sectionText(source: Document): Pick<Section, 'text' | 'places'> 
       else if (node instanceof Element && !HIDDEN.has(tagOf(node)) && node.namespaceURI !== SVG) {
         if (node.id && !places.has(node.id)) places.set(node.id, at)
         if (isPageMark(node)) {
+          const label = pageOfMark(node)
+          if (label) pages.push({ label, at })
           namesIn(node, places, at)
           continue
         }
@@ -104,7 +107,7 @@ export function sectionText(source: Document): Pick<Section, 'text' | 'places'> 
     }
   }
   walk(bodyOf(source))
-  return { text: parts.join(''), places, breaks }
+  return { text: parts.join(''), places, pages, breaks }
 }
 
 const bodyOf = (source: Document) => source.getElementsByTagNameNS(HTML, 'body')[0] ?? source.documentElement
@@ -113,9 +116,9 @@ const inMath = (element: Element): Node => (tagOf(element) === 'semantics' && el
 
 const tagOf = (element: Element) => element.localName.toLowerCase()
 /** Where a printed page starts. Its number is no word of the text. */
-export const isPageMark = (element: Element) => (isType(element, 'pagebreak') || element.getAttribute('role') === 'doc-pagebreak')
+const isPageMark = (element: Element) => (isType(element, 'pagebreak') || element.getAttribute('role') === 'doc-pagebreak')
   && (element.textContent ?? '').trim().length <= LONGEST_MARK
-export const pageOfMark = (mark: Element) => (mark.getAttribute('title') ?? mark.getAttribute('aria-label') ?? mark.textContent ?? '').trim()
+const pageOfMark = (mark: Element) => (mark.getAttribute('title') ?? mark.getAttribute('aria-label') ?? mark.textContent ?? '').trim()
 
 function namesIn(mark: Element, places: Map<string, number>, at: number): void {
   for (const { id } of mark.querySelectorAll('[id]')) if (!places.has(id)) places.set(id, at)

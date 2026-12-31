@@ -1,6 +1,6 @@
 /** Where the reader stands in a book, and what people call that place. */
-import type { Book } from './package'
-import { isPageMark, pageAt, pageOfMark, readSection, type Section } from './section'
+import type { Book, Target } from './package'
+import { pageAt, readSection, sectionText, type Section, type SectionPage } from './section'
 
 export interface BookPlace {
   readonly section: number
@@ -29,7 +29,7 @@ const LONGEST_PAGE = 10_000
 
 /** The printed pages of a book. A section can start in the middle of one, so the last page before it is needed too. */
 export class PrintedPages {
-  private readonly lastOf = new Map<number, string>()
+  private readonly marksOf = new Map<number, readonly SectionPage[]>()
   private readonly lengthOf = new Map<number, number>()
 
   constructor(private readonly book: Book) {}
@@ -39,7 +39,19 @@ export class PrintedPages {
     return pageAt(section.pages, at) || (await this.has(section) ? this.before(section.number) : '')
   }
 
-  private async has(section: Section): Promise<boolean> {
+  /** Where the printed page with this name starts. */
+  async find(name: string): Promise<BookPlace | Target | null> {
+    const wanted = name.trim().toLowerCase()
+    const called = ({ label }: { readonly label: string }) => label.toLowerCase() === wanted
+    if (this.book.pages.length) return this.book.pages.find(called) ?? null
+    for (let section = 0; section < this.book.sections.length; section += 1) {
+      const mark = (await this.marks(section)).find(called)
+      if (mark) return { section, at: mark.at }
+    }
+    return null
+  }
+
+  async has(section: Section): Promise<boolean> {
     if (this.book.pages.length || section.pages.length) return true
     // A book that marks its pages does so all through: the text near this one tells it.
     if (await this.last(section.number + 1)) return true
@@ -59,17 +71,17 @@ export class PrintedPages {
     return ''
   }
 
-  private async last(section: number): Promise<string> {
-    if (!this.book.sections[section]) return ''
-    let label = this.lastOf.get(section)
-    if (label === undefined) {
-      const read = await readSection(this.book, section).catch(() => null)
-      const marks = read ? [...read.querySelectorAll('*')].filter(isPageMark) : []
-      const last = marks.at(-1)
-      label = last ? pageOfMark(last) : ''
-      this.lastOf.set(section, label)
-      this.lengthOf.set(section, read?.documentElement.textContent?.length ?? 0)
+  private readonly last = async (section: number) => (await this.marks(section)).at(-1)?.label ?? ''
+
+  private async marks(section: number): Promise<readonly SectionPage[]> {
+    if (!this.book.sections[section]) return []
+    let marks = this.marksOf.get(section)
+    if (!marks) {
+      const read = await readSection(this.book, section).then(sectionText, () => null)
+      marks = read?.pages ?? []
+      this.marksOf.set(section, marks)
+      this.lengthOf.set(section, read?.text.length ?? 0)
     }
-    return label
+    return marks
   }
 }

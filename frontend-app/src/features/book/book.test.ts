@@ -4,6 +4,7 @@ import { cfiOf, placeOfCfi } from './cfi'
 import { highlightOf, storedHighlight } from './highlights'
 import { findMarked, findWords, plainLetters } from './marks'
 import { openBook } from './package'
+import BookPanel from './BookPanel.vue'
 import { chapterAt, pageNumberOf, placeOfPageNumber, PrintedPages } from './place'
 import { defineComponent, h, shallowRef } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -199,11 +200,13 @@ describe('places', () => {
   })
 
   it('read page marks in the text when the book lists none', async () => {
-    const mark = '<span epub:type="pagebreak" title="41"/>'
+    const mark = '<span epub:type="pagebreak" id="p41" title="41"/>'
     const book = await openBook(bookOf({ one: `${ONE}${mark}<p>x</p>`, two: TWO }))
     expect(await new PrintedPages(book).at(await openSection(book, 1), 3)).toBe('41')
     const short = await openBook(bookOf({ one: `${ONE}${mark}<p>x</p>`, two: TWO, three: TWO, four: TWO }))
     expect(await new PrintedPages(short).at(await openSection(short, 3), 3)).toBe('41')
+    expect(await new PrintedPages(book).find(' 41')).toEqual({ section: 0, at: sectionText(await readSection(book, 0)).places.get('p41') })
+    expect(await new PrintedPages(book).find('42')).toBeNull()
     const none = await openBook(bookOf({ one: ONE, two: TWO }))
     expect(await new PrintedPages(none).at(await openSection(none, 1), 3)).toBe('')
   })
@@ -223,6 +226,24 @@ it('shows the text that old HTML puts into a page mark', async () => {
   const words = 'The keeper wrote a long letter to the harbour of the north.'
   const { section } = await sectionOf(`<p><span epub:type="pagebreak"/>${words}<br></p>`)
   expect(section.text).toContain(words)
+})
+
+it('goes to a printed page that only the text names', async () => {
+  const book = await openBook(bookOf({ one: `${ONE}<span epub:type="pagebreak" title="41"/><p>x</p>` }))
+  Element.prototype.scrollIntoView = () => {}
+  const toPage = vi.fn(async (name: string) => name === '41')
+  const box = mount(BookPanel, { props: { mode: 'contents', book, chapter: -1, paged: true, toPage, hits: [], searching: false, found: '', chosen: null } })
+  const ask = async (name: string) => {
+    await box.get('.book-panel__page input').setValue(name)
+    await box.get('form').trigger('submit')
+    await flushPromises()
+    return box.find('[role="alert"]').exists()
+  }
+  expect([await ask('9'), await ask('41')]).toEqual([true, false])
+  expect(toPage.mock.calls).toEqual([['9'], ['41']])
+  await box.setProps({ paged: false })
+  expect(box.find('form').exists()).toBe(false)
+  box.unmount()
 })
 
 describe('the look of books', () => {
