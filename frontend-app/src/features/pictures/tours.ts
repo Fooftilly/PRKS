@@ -56,20 +56,23 @@ export function useTours(workId: string, tours: PictureTours) {
     step: null as KnownStep | null, sent: [] as KnownStep[],
     /** The names of the tour that the user knows of: the first one, those sent, and those that a message told. */
     names: [] as string[],
+    /** The server has or had the tour, so it is a deleted one when the list does not show it. */
+    existed: false,
   })
   const find = (id: string) => tours.tours.find((one) => one.id === id)
+  watch(() => !!edit.kind && !!find(edit.tour), (there) => { if (there) edit.existed = true }, { flush: 'sync' })
 
   const typed = () => edit.title.trim() !== edit.wasTitle || edit.note.trim() !== edit.wasNote || edit.view !== edit.wasView
   const leave = useDetailEditLeave(null, () => !!edit.kind && typed(), () => t('pictures.tour.discard'))
   watch(edit, leave.sync)
   /** The tour of the form was deleted meanwhile. What the user typed stays to be copied. */
-  const lost = computed(() => edit.kind === 'step' && !find(edit.tour))
+  const lost = computed(() => !!edit.kind && edit.existed && !find(edit.tour))
 
   function take(next: PictureTours): void {
     takeTours(workId, next)
     window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
   }
-  async function write(run: () => Promise<PictureTours>): Promise<boolean> {
+  async function write(id: string, run: () => Promise<PictureTours>): Promise<boolean> {
     if (busy.value) return false
     busy.value = true
     problem.value = null
@@ -79,6 +82,8 @@ export function useTours(workId: string, tours: PictureTours) {
     } catch (error) {
       if (error instanceof ToursChanged) {
         take(error.now)
+        // The server refuses a new tour only when it knows its id.
+        if (id === edit.tour) edit.existed = true
         problem.value = () => t('pictures.tour.changed')
       } else problem.value = requestFailureText(error, () => t('pictures.tour.notSaved'))
       return false
@@ -86,12 +91,12 @@ export function useTours(workId: string, tours: PictureTours) {
       busy.value = false
     }
   }
-  const put = (tour: Omit<PictureTour, 'revision'> & { revision: number | null }, next: Partial<PictureTour>) => write(() => saveTour(workId, { ...tour, ...next }))
+  const put = (tour: Omit<PictureTour, 'revision'> & { revision: number | null }, next: Partial<PictureTour>) => write(tour.id, () => saveTour(workId, { ...tour, ...next }))
 
   function openForm(next: Partial<typeof edit>): void {
     problem.value = null
     const { title = '', note = '', view = null } = next
-    Object.assign(edit, { note, wasTitle: title, wasNote: note, wasView: view, step: null, sent: [], names: [title], view, title }, next)
+    Object.assign(edit, { note, wasTitle: title, wasNote: note, wasView: view, step: null, sent: [], names: [title], existed: !!find(next.tour ?? ''), view, title }, next)
   }
   /** False: the user goes on with the form that is open. */
   const leaves = async () => !edit.kind || !typed() || await window.prksConfirmUnsavedRouteLeave?.({ message: t('pictures.tour.discard') }) === true
@@ -133,6 +138,7 @@ export function useTours(workId: string, tours: PictureTours) {
     return true
   }
   async function saveTitle(): Promise<boolean> {
+    if (lost.value) return false
     const title = edit.title.trim()
     if (!title) {
       problem.value = () => t('pictures.tour.noTitle')
@@ -187,7 +193,7 @@ export function useTours(workId: string, tours: PictureTours) {
     const confirmed = await window.prksConfirmDestructive?.({
       title: t('pictures.tour.deleteTitle', { title: tour.title }), message: t('pictures.tour.deleteMessage'), confirmLabel: t('pictures.tour.delete'),
     })
-    if (!confirmed || !(await write(() => deleteTour(workId, tour)))) return false
+    if (!confirmed || !(await write(tour.id, () => deleteTour(workId, tour)))) return false
     if (edit.tour === tour.id) close()
     return true
   }
