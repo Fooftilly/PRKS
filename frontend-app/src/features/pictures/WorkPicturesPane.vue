@@ -498,8 +498,8 @@ function onDrop(event: DragEvent): void {
 
 const comparing = shallowRef<readonly [ComparedFile, ComparedFile] | null>(null)
 async function compare(): Promise<void> {
-  const own = { title: props.title, pages, at: at.value }
-  const other = await pickComparison(props.workId, own)
+  const own = { title: props.title, pages, page: current.value }
+  const other = await pickComparison(props.workId, own, () => closed)
   if (closed || !other) return
   endTour()
   marking.cancel()

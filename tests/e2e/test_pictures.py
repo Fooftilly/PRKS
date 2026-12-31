@@ -395,12 +395,20 @@ class PictureTests(unittest.TestCase):
         for side in (0, 1):
             page.locator(f"[data-compare-side='{side}'] .compare__view").focus()
             page.keyboard.press("0")
-        page.wait_for_timeout(600)
-        for x, side in ((.47, 0), (.53, 0), (.44, 1), (.56, 1)):
+        # Each picture stands in the middle of its half, and is as large as that allows.
+        fits = """side => {
+            const canvas = document.querySelector(`[data-compare-side="${side}"] canvas`);
+            const { width, height } = canvas;
+            const filled = (...part) => { const row = canvas.getContext('2d').getImageData(...part).data; return row.filter((_, at) => at % 4 === 3 && row[at] === 255).length; };
+            const [left, right] = [filled(0, height / 2, width / 2, 1), filled(width / 2, height / 2, width / 2, 1)];
+            return Math.abs(left - right) < 3 && (left + right > width - 4 || filled(width / 2, 0, 1, height) > height - 4);
+        }"""
+        page.wait_for_function(f"() => [0, 1].every({fits})")
+        for number, (x, side) in enumerate(((.47, 0), (.53, 0), (.44, 1), (.56, 1)), 1):
             box = page.locator(f"[data-compare-side='{side}'] .compare__view").bounding_box()
             assert box is not None
             page.mouse.click(box["x"] + box["width"] * x, box["y"] + box["height"] * .5)
-            page.wait_for_timeout(350)
+            expect(page.locator("[data-align-pin]")).to_have_count(number)
         page.locator("[data-align-use]").click()
         page.wait_for_function(f"() => {{ const one = {extent}; const [a, b] = [one(0), one(1)]; const part = (b[1] - b[0]) / (a[1] - a[0]); return part > .4 && part < .6; }}")
         page.keyboard.press("Escape")

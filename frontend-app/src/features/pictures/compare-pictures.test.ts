@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import type { PicturePage } from '../../api/pictures'
 import { inPicture, type Matrix, type Point } from './region-shape'
 import type { PictureViewEvents } from './viewer'
-import { picturesOfWork } from './pages'
+import { picturesOfWork, putPages } from './pages'
 import ComparePictures from './ComparePictures.vue'
 import WorkPicturesPane from './WorkPicturesPane.vue'
 
@@ -45,8 +45,8 @@ const followed = ({ follow }: FakeView, there: Matrix) => {
   const last = follow.mock.lastCall![0]
   expect(Object.values(last)).toEqual(Object.values(there).map((one: number) => expect.closeTo(one, 6) as number))
 }
-async function open(second = { title: 'Plan of 1841', pages: [page('X'), page('Y')], at: 0 }) {
-  const pane = mount(ComparePictures, { attachTo: document.body, props: { first: { title: 'Chart of 1786', pages: [page('A')], at: 0 }, second } })
+async function open(second = { title: 'Plan of 1841', pages: [page('X'), page('Y')] as PicturePage[], page: 'X' }) {
+  const pane = mount(ComparePictures, { attachTo: document.body, props: { first: { title: 'Chart of 1786', pages: [page('A')], page: 'A' }, second } })
   await flushPromises()
   views[0]!.on.placed(at(1))
   views[1]!.on.placed(at(3, 7, 7))
@@ -152,6 +152,28 @@ describe('two pictures that are compared', () => {
   })
 })
 
+describe('pages that change while two pictures are compared', () => {
+  it('stay with their pictures, and a deleted one gives way to the next', async () => {
+    const pages = putPages('W-CMP', ['A', 'B', 'C'].map(page))
+    const pane = await open({ title: 'Atlas', pages, page: 'B' })
+    const [, second] = views as [FakeView, FakeView]
+    const shown = () => [second.open.mock.lastCall![0], pane.get('.compare__page').text()]
+    second.open.mockClear()
+    putPages('W-CMP', ['B', 'A', 'C'].map(page))
+    await flushPromises()
+    expect([second.open.mock.calls, pane.get('.compare__page').text()]).toEqual([[], '1 of 3'])
+    putPages('W-CMP', [page('A'), page('C')])
+    await flushPromises()
+    expect(shown()).toEqual(['A', '1 of 2'])
+    putPages('W-CMP', [{ ...page('A'), turn: 90 }, page('C')])
+    await flushPromises()
+    expect(second.open.mock.lastCall![2]).toBe(90)
+    await press(pane, '[data-compare-next]')
+    expect(shown()).toEqual(['C', '2 of 2'])
+    expect(second.open).toHaveBeenCalledTimes(3)
+  })
+})
+
 describe('the choice of the other picture', () => {
   async function menu(pages: string[]) {
     const pictures = picturesOfWork({ id: `W-${pages.join('')}`, pictures: pages.map(page) })!
@@ -180,6 +202,22 @@ describe('the choice of the other picture', () => {
     const pane = await menu(['R'])
     await vi.waitFor(() => { expect(say).toHaveBeenCalledWith('There is no other picture yet. Add a page, or a file with pictures.', 'Compare with another picture') })
     expect(pane.find('[data-compare]').exists()).toBe(false)
+  })
+
+  it('opens nothing over another page when the pane closed meanwhile', async () => {
+    const [say, pick] = [vi.fn(), vi.fn()]
+    vi.stubGlobal('prksAlertMessage', say)
+    vi.stubGlobal('prksOpenResearchPicker', pick)
+    for (const value of [[], [{ id: 'W-Z', title: 'Plan of 1841', source_kind: 'pictures' }]]) {
+      let answer = (_: unknown) => {}
+      vi.stubGlobal('prksOfflineWorksBrowseFetch', () => new Promise((resolve) => { answer = resolve }))
+      const pane = await menu([`T${value.length}`])
+      pane.unmount()
+      answer({ value })
+      await flushPromises()
+      await new Promise((resolve) => { setTimeout(resolve) })
+    }
+    expect([say.mock.calls, pick.mock.calls]).toEqual([[], []])
   })
 
   it('opens another file with pictures', async () => {
