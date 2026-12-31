@@ -375,7 +375,7 @@ class ShellTests(FreshnessTestCase):
         directives = {name: value for name, _, value in (part.partition(" ") for part in policy.split("; "))}
         # No inline style (ZAP 10055) and no inline or evaluated script.
         self.assertEqual(directives["style-src"], "'self'")
-        self.assertEqual(directives["frame-src"], "https://www.youtube.com https://player.vimeo.com "
+        self.assertEqual(directives["frame-src"], "'self' https://www.youtube.com https://player.vimeo.com "
                                                   "https://geo.dailymotion.com https://embed.ted.com https://archive.org")
         self.assertEqual(directives["connect-src"], "'self' data: blob:")
         # Remote figures and video thumbnails are saved copies (/api/remote-images):

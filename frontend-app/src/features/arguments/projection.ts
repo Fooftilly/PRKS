@@ -261,11 +261,7 @@ export function acceptArgumentDetail(value: unknown): ArgumentDetail | null {
 
 let argumentEditorMounts = 0
 
-/**
- * Ids for one mounted editor draft.
- * A counter, not a UUID: plain HTTP is a supported LAN origin and has no
- * `crypto.randomUUID`. The ids stay inside this draft.
- */
+/** Ids for one mounted editor draft. They stay inside this draft. */
 export function createEditorRowKeys(): () => string {
   const editor = ++argumentEditorMounts
   let next = 0

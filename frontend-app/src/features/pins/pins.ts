@@ -7,7 +7,7 @@
  * The server answers each change with its list, which takes the place of the copy.
  */
 import { shallowRef } from 'vue'
-import { accountStorage } from '../../api/account-storage'
+import { accountStorage, newStamp } from '../../api/account-storage'
 import { noteFinalPrksTransportFailure, PrksApiError } from '../../api/http'
 import { fetchPins, sendPinChanges } from '../../api/pins'
 import { newRequestId } from '../../api/request-id'
@@ -187,7 +187,7 @@ export function registerPins(target: Window): () => void {
   }
 
   function write(next: Omit<Held, 'stamp'>): void {
-    const held = { ...next, stamp: newRequestId() }
+    const held = { ...next, stamp: newStamp() }
     unstored = storage.write(STORE_NAME, held) ? null : { account: account(), held }
     show()
   }

@@ -43,7 +43,7 @@ from backend.domain.research import concept_commands
 from backend.domain.research import note_commands
 from backend.domain.research import position_commands
 from backend.domain.annotations import annotation_commands
-from backend.domain.works import work_commands
+from backend.domain.works import player_sites, work_commands
 
 # Identity columns the restore renumbers from the live sequence (see the staging tests).
 _RENUMBERED = {"seq"}
@@ -120,6 +120,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
         settings_commands.patch(lib.database, current_context(), {"annotation_author": "Ada"})
         self.sql("INSERT INTO prks.citation_styles (library_id, id, title, csl) VALUES (%s, %s, 'House', '<style/>')",
                  (self.actor.library_id, "custom-" + "a" * 32))
+        player_sites.added(lib.database, current_context(), player_sites.Learned(
+            "tube.example.org", "/w/{id}", "https://tube.example.org/videos/embed/{id}", "https://tube.example.org/videos/embed/1"))
+        player_sites.switched(lib.database, current_context(), "ted", False)
         # Research.
         engines = concept_commands.create(lib.database, current_context(), "Engines")["id"]
         note_commands.save(lib.database, current_context(), first, "On [[concept:Engines]] ![figure](https://example.org/figure.png)")
@@ -218,6 +221,8 @@ class EveryTableRoundTripTests(RestoreTestCase):
         people_fixtures.add_person(self.db, self.ctx, "Later", "Person")
         self.sql("DELETE FROM prks.library_settings")
         self.sql("DELETE FROM prks.citation_styles")
+        self.sql("DELETE FROM prks.player_sites")
+        self.sql("DELETE FROM prks.player_sites_off")
         self.sql("DELETE FROM prks.note_templates")
         self.sql("DELETE FROM prks.sync_operations")
         project_commands.delete(self.db, self.ctx, ids["project"])

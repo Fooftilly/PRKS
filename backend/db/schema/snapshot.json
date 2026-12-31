@@ -198,6 +198,59 @@
     "prks"
   ],
   "tables": {
+    "derived.annotation_search": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "asset_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "annotation_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "source",
+          "not_null": true,
+          "type": "bytea"
+        },
+        {
+          "name": "words",
+          "not_null": true,
+          "type": "text"
+        }
+      ],
+      "constraints": {
+        "annotation_search_annotation_fkey": "FOREIGN KEY (library_id, asset_id, annotation_id) REFERENCES prks.annotations(library_id, asset_id, id) ON DELETE CASCADE",
+        "annotation_search_annotation_id_not_null": "NOT NULL annotation_id",
+        "annotation_search_asset_id_not_null": "NOT NULL asset_id",
+        "annotation_search_library_id_not_null": "NOT NULL library_id",
+        "annotation_search_pkey": "PRIMARY KEY (asset_id, annotation_id)",
+        "annotation_search_source_not_null": "NOT NULL source",
+        "annotation_search_words_not_null": "NOT NULL words"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "annotation_search_annotation": "CREATE INDEX annotation_search_annotation ON derived.annotation_search USING btree (library_id, asset_id, annotation_id)",
+        "annotation_search_pkey": "CREATE UNIQUE INDEX annotation_search_pkey ON derived.annotation_search USING btree (asset_id, annotation_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
     "derived.argument_mentions": {
       "columns": [
         {
@@ -504,6 +557,53 @@
       "indexes": {
         "note_links_pkey": "CREATE UNIQUE INDEX note_links_pkey ON derived.note_links USING btree (work_id, start_offset)",
         "note_links_target": "CREATE INDEX note_links_target ON derived.note_links USING btree (library_id, target_kind, md5(target))"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "derived.passage_search": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "passage_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "source",
+          "not_null": true,
+          "type": "bytea"
+        },
+        {
+          "name": "words",
+          "not_null": true,
+          "type": "text"
+        }
+      ],
+      "constraints": {
+        "passage_search_library_id_not_null": "NOT NULL library_id",
+        "passage_search_passage_fkey": "FOREIGN KEY (library_id, passage_id) REFERENCES prks.passages(library_id, id) ON DELETE CASCADE",
+        "passage_search_passage_id_not_null": "NOT NULL passage_id",
+        "passage_search_pkey": "PRIMARY KEY (passage_id)",
+        "passage_search_source_not_null": "NOT NULL source",
+        "passage_search_words_not_null": "NOT NULL words"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "passage_search_passage": "CREATE INDEX passage_search_passage ON derived.passage_search USING btree (library_id, passage_id)",
+        "passage_search_pkey": "CREATE UNIQUE INDEX passage_search_pkey ON derived.passage_search USING btree (passage_id)"
       },
       "policies": {
         "library_isolation": [
@@ -4457,6 +4557,128 @@
       "force_row_security": true,
       "indexes": {
         "pin_lists_pkey": "CREATE UNIQUE INDEX pin_lists_pkey ON prks.pin_lists USING btree (library_id, user_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.player_sites": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "page_host",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "page_form",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "player_form",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "own_host",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "true",
+          "name": "enabled",
+          "not_null": true,
+          "type": "boolean"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "player_sites_check": "CHECK (own_host = ''::text OR own_host = page_host OR own_host = ('www.'::text || page_host))",
+        "player_sites_enabled_not_null": "NOT NULL enabled",
+        "player_sites_id_check": "CHECK (id ~ '^site-[0-9a-f]{32}$'::text)",
+        "player_sites_id_not_null": "NOT NULL id",
+        "player_sites_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "player_sites_library_id_not_null": "NOT NULL library_id",
+        "player_sites_library_id_page_host_page_form_key": "UNIQUE (library_id, page_host, page_form)",
+        "player_sites_own_host_not_null": "NOT NULL own_host",
+        "player_sites_page_form_check": "CHECK (page_form ~~ '/%{id}%'::text AND char_length(page_form) <= 2048)",
+        "player_sites_page_form_not_null": "NOT NULL page_form",
+        "player_sites_page_host_check": "CHECK (page_host ~ '^[a-z0-9.-]{3,253}$'::text)",
+        "player_sites_page_host_not_null": "NOT NULL page_host",
+        "player_sites_pkey": "PRIMARY KEY (library_id, id)",
+        "player_sites_player_form_check": "CHECK (player_form ~ '^https://[a-z0-9.-]{3,253}/'::text AND char_length(player_form) <= 2048)",
+        "player_sites_player_form_not_null": "NOT NULL player_form",
+        "player_sites_updated_at_not_null": "NOT NULL updated_at"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "player_sites_library_id_page_host_page_form_key": "CREATE UNIQUE INDEX player_sites_library_id_page_host_page_form_key ON prks.player_sites USING btree (library_id, page_host, page_form)",
+        "player_sites_pkey": "CREATE UNIQUE INDEX player_sites_pkey ON prks.player_sites USING btree (library_id, id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.player_sites_off": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "provider",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "player_sites_off_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "player_sites_off_library_id_not_null": "NOT NULL library_id",
+        "player_sites_off_pkey": "PRIMARY KEY (library_id, provider)",
+        "player_sites_off_provider_check": "CHECK (provider ~ '^[a-z]{1,40}$'::text)",
+        "player_sites_off_provider_not_null": "NOT NULL provider",
+        "player_sites_off_updated_at_not_null": "NOT NULL updated_at"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "player_sites_off_pkey": "CREATE UNIQUE INDEX player_sites_off_pkey ON prks.player_sites_off USING btree (library_id, provider)"
       },
       "policies": {
         "library_isolation": [

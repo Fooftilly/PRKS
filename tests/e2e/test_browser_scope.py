@@ -821,7 +821,7 @@ class BrowserScopeTests(_AccountPages):
         page = self.open_page()
         page.locator("button.settings-btn").click()
         expect(page.locator("#prks-settings-nav").get_by_role("tab")).to_have_text(
-            ["General", "Account", "Reading & layout", "Export", "Maintenance", "Diagnostics"]
+            ["General", "Account", "Reading & layout", "Export", "Players", "Maintenance", "Diagnostics"]
         )
         page.locator("#prks-settings-tab-export").click()
         expect(page.locator("#prks-citation-style input:enabled")).to_have_count(0)

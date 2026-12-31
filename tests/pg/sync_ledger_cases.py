@@ -864,11 +864,13 @@ def _argument_lists(operation: str) -> tuple[Builder, Builder, Builder]:
 
 
 _SEARCH = "derived.work_search"
+_MARK_WORDS = "derived.annotation_search"
+_PASSAGE_WORDS = "derived.passage_search"
 _NOTES = "derived.free_notes"
 # Everything a Work owns goes with it.
 _WORK_ROWS = _tables("works", "manifestations", "assets", "work_notes", "folder_files", "playlist_items",
                      "roles", "work_tags", "annotations", "argument_sources", "jobs", _SEARCH,
-                     "derived.asset_text", "derived.work_note_state", "derived.argument_mentions",
+                     "derived.asset_text", _MARK_WORDS, "derived.work_note_state", "derived.argument_mentions",
                      "derived.concept_mentions")
 _TAG_ROWS = _tables("tags", "tag_aliases", "tag_keys", "sync_tag_lifecycle", "work_tags", "folder_tags")
 
@@ -902,17 +904,17 @@ CASES: tuple[Case, ...] = (
          _tables("roles", "works", "persons", "person_aliases", _SEARCH),
          frozenset({"work-person-role", "person-field"})),
     Case("CREATE_PDF_ANNOTATION", _create_annotation, _create_annotation_again, _create_annotation_without_pdf,
-         _tables("annotations", "assets", "works", "jobs")),
+         _tables("annotations", "assets", "works", "jobs", _MARK_WORDS)),
     Case("SET_PDF_ANNOTATION", _set_annotation("Edited"), _set_annotation(_HIGHLIGHT["contents"]),
-         _set_annotation("Late", stale=True), _tables("annotations", "assets", "works", "jobs"),
+         _set_annotation("Late", stale=True), _tables("annotations", "assets", "works", "jobs", _MARK_WORDS),
          frozenset({"asset-annotation"})),
     Case("DELETE_PDF_ANNOTATION", _delete_annotation(), _delete_absent_annotation, _delete_annotation(stale=True),
-         _tables("annotations", "assets", "works"), frozenset({"asset-annotation"})),
-    Case("CREATE_PASSAGE", _capture, _capture_again, _capture_on_no_file, _tables("passages")),
+         _tables("annotations", "assets", "works", _MARK_WORDS), frozenset({"asset-annotation"})),
+    Case("CREATE_PASSAGE", _capture, _capture_again, _capture_on_no_file, _tables("passages", _PASSAGE_WORDS)),
     Case("SET_PASSAGE_FIELDS", _passage_title("Named"), _passage_title("Named", primed="Named"),
-         _passage_title("Late", primed="First"), _tables("passages")),
+         _passage_title("Late", primed="First"), _tables("passages", _PASSAGE_WORDS)),
     Case("DELETE_PASSAGE", _delete("DELETE_PASSAGE", World.passage), _delete_missing("DELETE_PASSAGE", "PS"), None,
-         _tables("passages")),
+         _tables("passages", _PASSAGE_WORDS)),
     Case("ADD_WORK_TAG", _link("ADD_WORK_TAG", World.work, linked=False, base=0),
          _link("ADD_WORK_TAG", World.work, linked=True, base=1),
          _link("ADD_WORK_TAG", World.work, linked=False, base=0, missing_tag=True),

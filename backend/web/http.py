@@ -259,6 +259,8 @@ class Response:
     close: bool = False
     cleanup: Optional[Callable[[], None]] = None
     public: bool = False
+    #: The content security policy of a page that PRKS itself may show in a frame.
+    framed_policy: Optional[str] = None
 
     def header(self, name: str) -> Optional[str]:
         wanted = name.lower()

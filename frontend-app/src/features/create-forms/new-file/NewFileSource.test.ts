@@ -6,7 +6,7 @@ import NewFileSource from './NewFileSource.vue'
 
 const VAULT = vi.hoisted(() => ({
   id: 'vault', name: 'Paper Vault', nameInText: 'Paper Vault', hosts: ['vault.example'], addresses: [{ path: 'id/([^/]+)', id: '{1}', query: '' }],
-  pattern: '[a-z]+\\.[0-9]+', page: 'https://vault.example/id/{id}', saving: 'by_hand', hasParts: false, keepsDocType: false, player: null,
+  written: [], pattern: '[a-z]+\\.[0-9]+', page: 'https://vault.example/id/{id}', saving: 'by_hand', hasParts: false, keepsDocType: false, player: null,
 }))
 
 vi.mock('../../../domain/generated/sources', async (original) => {
@@ -15,14 +15,15 @@ vi.mock('../../../domain/generated/sources', async (original) => {
 })
 
 let unmount: (() => void) | undefined
+type LookUps = ReturnType<typeof vi.fn>
 const said = (title: string) => ({ title, author: '', seconds: null, picture_url: '', picture: null })
 
 function setup() {
   const state = createNewFileState()
-  document.body.innerHTML = '<div id="work-modal"></div>'
+  document.body.innerHTML = '<div id="work-modal"></div><input id="work-pdf-source-url">'
   const wrapper = mount(NewFileSource, {
     attachTo: '#work-modal',
-    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onItem: vi.fn(), onItemTitle: vi.fn(), onIdentifierGone: vi.fn(), onIdentifier: vi.fn(), onFiles: vi.fn() },
+    props: { focusControl: vi.fn(), onKindChanged: vi.fn(), onAutofilled: vi.fn(), onPdf: vi.fn(), onItem: vi.fn(), onItemTitle: vi.fn(), lookUps: vi.fn(() => 0), onIdentifierGone: vi.fn(), onIdentifier: vi.fn(), onFiles: vi.fn() },
     global: { provide: { [NEW_FILE_STATE]: state } },
   })
   unmount = () => wrapper.unmount()
@@ -152,6 +153,91 @@ describe('an item that only a person may download', () => {
     await drop(wrapper, new File(['<html>'], 'page.html'))
     expect([state.itemFile.value, state.kind.value]).toEqual([null, 'source'])
   })
+})
+
+describe('an address of a site that the Owner added', () => {
+  const site = { id: 'site-1', host: 'tube.example.org', player_host: 'tube.example.org', page_forms: ['/w/{id}'], peertube: true, own_network: false, enabled: true }
+  const answers = (added: unknown[]) => vi.fn(async (url: string) => new Response(JSON.stringify(
+    String(url).includes('player-sites') ? { off: [], added } : { title: 'Clocks', author: 'Ada', seconds: 61, picture_url: '', picture: null }), { status: 200 }))
+
+  async function choose(address: string, added: unknown[]) {
+    const fetched = answers(added)
+    vi.stubGlobal('fetch', fetched)
+    const { wrapper, state } = setup()
+    await wrapper.get('#work-source-address').setValue(address)
+    await wrapper.get('[data-look-up-source]').trigger('click')
+    await flushPromises()
+    return { wrapper, state, asked: fetched.mock.calls.map(([url]) => String(url)), onItem: wrapper.props('onItem') as unknown as ReturnType<typeof vi.fn> }
+  }
+
+  it('takes nothing from an older question when the same address is chosen again', async () => {
+    const asked: Array<(response: Response) => void> = []
+    const known = answers([site])
+    vi.stubGlobal('fetch', (url: string) => String(url).includes('player-sites') ? known(url) : new Promise<Response>((resolve) => { asked.push(resolve) }))
+    const { wrapper } = setup()
+    const chooseIt = async () => {
+      await wrapper.get('#work-source-address').setValue('https://tube.example.org/w/abc')
+      await wrapper.get('[data-look-up-source]').trigger('click')
+      await flushPromises()
+    }
+    await chooseIt()
+    await wrapper.get('#upload-pdf-change-btn').trigger('click')
+    await chooseIt()
+    const onItem = wrapper.props('onItem') as unknown as ReturnType<typeof vi.fn>
+    const before = onItem.mock.calls.length
+    asked[0]!(await known('details'))
+    await flushPromises()
+    expect(onItem).toHaveBeenCalledTimes(before)
+    asked[1]!(await known('details'))
+    await flushPromises()
+    expect(onItem).toHaveBeenCalledTimes(before + 1)
+  })
+
+  it('is forgotten when New File opens again', async () => {
+    const { wrapper, state } = await choose('https://tube.example.org/w/abc', [site])
+    // As NewFileForm does: the shared state goes first.
+    state.reset()
+    ;(wrapper.vm as unknown as { reset: () => void }).reset()
+    state.kind.value = 'reference'
+    await nextTick()
+    expect(wrapper.find('[data-prks-plays-here]').exists()).toBe(false)
+  })
+
+  it('says that it plays here and fills in what the site says', async () => {
+    const { wrapper, onItem } = await choose('https://tube.example.org/w/abc', [site])
+    expect(wrapper.get('[data-prks-plays-here]').text()).toBe('Videos of tube.example.org play in PRKS.')
+    expect(onItem).toHaveBeenLastCalledWith({ doc_type: 'online', title: 'Clocks', author_text: 'Ada' })
+    await wrapper.get('#upload-pdf-change-btn').trigger('click')
+    expect(onItem).toHaveBeenLastCalledWith(null)
+  })
+
+  it.each([
+    ['what a DOI gave', (props: LookUps) => { props.mockReturnValue(1) }],
+    ['the entry alone after an edit of its address', () => {
+      document.querySelector<HTMLInputElement>('#work-pdf-source-url')!.value = 'https://tube.example.org/w/other'
+    }],
+  ])('leaves %s when the site answers after it', async (_name, change) => {
+    let answer: (response: Response) => void = () => {}
+    const known = answers([site])
+    vi.stubGlobal('fetch', (url: string) => String(url).includes('player-sites') ? known(url) : new Promise<Response>((resolve) => { answer = resolve }))
+    const { wrapper } = setup()
+    await wrapper.get('#work-source-address').setValue('https://tube.example.org/w/abc')
+    await wrapper.get('[data-look-up-source]').trigger('click')
+    await flushPromises()
+    const onItem = wrapper.props('onItem') as unknown as ReturnType<typeof vi.fn>
+    expect(onItem).toHaveBeenCalledTimes(1)
+    change(wrapper.props('lookUps') as unknown as LookUps)
+    answer(await known('details'))
+    await flushPromises()
+    expect(onItem).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([['another page of the site', 'https://tube.example.org/about', [site]], ['a site that is switched off', 'https://tube.example.org/w/abc', [{ ...site, enabled: false }]]] as const)(
+    'asks no site about %s', async (_name, address, added) => {
+      const { wrapper, asked } = await choose(address, [...added])
+      expect(wrapper.find('[data-prks-plays-here]').exists()).toBe(false)
+      expect(asked.some((url) => url.includes('video-details'))).toBe(false)
+    })
 })
 
 describe('New File source', () => {

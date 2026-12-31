@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { canInsert, isLinked, linkedHighlights, noteMarkup, withUnsent, type Highlight, type HighlightWork, type Unsent } from './model'
+import '../../../../frontend/js/research-links.js'
+import { canInsert, isLinked, linkedHighlights, matching, noteMarkup, withUnsent, type Highlight, type HighlightWork, type Unsent } from './model'
 
 const row = (more: Partial<Highlight> = {}): Highlight => ({
-  id: 'a1', work_id: 'W-1', type: '9', page_index: 3, page_label: 'iv', color: '#ffcd45', meaning: 'claim',
+  id: 'a1', passage_id: '', passage: null, work_id: 'W-1', type: '9', page_index: 3, page_label: 'iv', color: '#ffcd45', meaning: 'claim',
   comment: '', text: 'The *hard* problem', text_state: 'read', revision: 1, ...more,
 })
 const work: HighlightWork = {
@@ -45,4 +46,18 @@ it('shows what this device still sends', () => {
     ['a1', 'W-1', 'new', 'The *hard* problem'], ['moved', 'W-1', 'new', ''], ['older', 'W-1', 'new', ''],
     ['a1', 'W-2', '', 'The *hard* problem'],
   ])
+})
+
+describe('the search without the server', () => {
+  const rows = [
+    row({ id: 'bat', text: 'Qualia of the bat', comment: 'Šta je well-known, said O’Neil to Đurić' }),
+    row({ id: 'cat', text: '我思故我在', comment: '' }),
+  ]
+  it.each([
+    ['"of the bat"', ['bat']], ['"the of bat"', []], ['the of bat', ['bat']], ['"bat šta"', []],
+    ['"sta je" qualia', ['bat']], ['"sta je" missing', []], ['"qual"', []], ['„well known“', ['bat']],
+    ['"known said"', ['bat']], ["o'neil", ['bat']], ['"to djuric"', ['bat']], ['"思故"', ['cat']], ['"—"', []], ['""', []], ['-', []], ['', ['bat', 'cat']],
+  ])('%s', (query, found) => {
+    expect(matching(rows, query, '').map(({ id }) => id)).toEqual(found)
+  })
 })

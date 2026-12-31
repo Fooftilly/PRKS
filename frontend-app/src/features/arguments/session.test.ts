@@ -866,91 +866,75 @@ describe('Arguments route bridge', () => {
     delete window.prksOpenPassagePage
   })
 
-  it('enters edit and adds a row when randomUUID throws', async () => {
+  it('enters edit and adds a row', async () => {
     paintHelpers()
     window.prksPrepareArgumentEdit = async (argumentId) => ({ argument_id: argumentId })
     window.prksTabContextOwnsEntityRoute = () => true
     window.prksOpenResearchPicker = vi.fn()
     window.fetchArguments = async () => []
     window.fetchPositions = async () => []
-    const uuid = crypto.randomUUID.bind(crypto)
-    Object.defineProperty(crypto, 'randomUUID', {
-      configurable: true,
-      writable: true,
-      value: () => {
-        throw new TypeError('unavailable')
+    const pane = owner()
+    const el = host()
+    presentArgumentDetail({
+      owner: pane,
+      host: el,
+      argument: {
+        id: 'A1',
+        name: 'Base',
+        kind: 'argument',
+        main_text: 'Body',
+        targets: [
+          {
+            type: 'position',
+            id: 'P0',
+            name: 'First',
+            kind: '',
+            verdict_id: 'supports',
+            verdict_label: 'Supports',
+          },
+        ],
+        sources: [{ work_id: 'W1', work_title: 'Cited', pages: '2', authors: [] }],
+        responses: [],
+        mentions: [],
+        verdicts: [{ id: 'supports', label: 'Supports' }],
       },
+      argumentId: 'A1',
+      generation: 1,
     })
-    try {
-      const pane = owner()
-      const el = host()
-      presentArgumentDetail({
-        owner: pane,
-        host: el,
-        argument: {
-          id: 'A1',
-          name: 'Base',
-          kind: 'argument',
-          main_text: 'Body',
-          targets: [
-            {
-              type: 'position',
-              id: 'P0',
-              name: 'First',
-              kind: '',
-              verdict_id: 'supports',
-              verdict_label: 'Supports',
-            },
-          ],
-          sources: [{ work_id: 'W1', work_title: 'Cited', pages: '2', authors: [] }],
-          responses: [],
-          mentions: [],
-          verdicts: [{ id: 'supports', label: 'Supports' }],
-        },
-        argumentId: 'A1',
-        generation: 1,
-      })
-      el.querySelector<HTMLButtonElement>('#prks-arg-edit')?.click()
-      for (let i = 0; i < 6; i += 1) {
-        await Promise.resolve()
-        await nextTick()
-      }
-      expect(el.querySelector('#prks-arg-form')).not.toBeNull()
-      expect(el.textContent).toContain('First')
-      expect(el.textContent).toContain('Cited')
-      window.fetchWorks = async () => [{ id: 'W9', title: 'Picked work' }]
-      window.fetchPositions = async () => [{ id: 'P9', name: 'Picked' }]
-      el.querySelector<HTMLButtonElement>('#prks-arg-add-target')?.click()
-      for (let i = 0; i < 6; i += 1) {
-        await Promise.resolve()
-        await nextTick()
-      }
-      const targetOpen = vi.mocked(window.prksOpenResearchPicker).mock.calls.at(-1)?.[0] as
-        | { onPick: (id: string, pickType: string) => void }
-        | undefined
-      targetOpen?.onPick('P9', 'position')
+    el.querySelector<HTMLButtonElement>('#prks-arg-edit')?.click()
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve()
       await nextTick()
-      expect(el.querySelectorAll('[data-pick="target"]')).toHaveLength(2)
-      expect(el.textContent).toContain('Picked')
-      el.querySelector<HTMLButtonElement>('#prks-arg-add-source')?.click()
-      for (let i = 0; i < 6; i += 1) {
-        await Promise.resolve()
-        await nextTick()
-      }
-      const sourceOpen = vi.mocked(window.prksOpenResearchPicker).mock.calls.at(-1)?.[0] as
-        | { onPick: (id: string) => void }
-        | undefined
-      sourceOpen?.onPick('W9')
-      for (let i = 0; i < 3; i += 1) await nextTick()
-      expect(el.querySelectorAll('[data-pick="source"]')).toHaveLength(2)
-      expect(el.textContent).toContain('Picked work')
-    } finally {
-      Object.defineProperty(crypto, 'randomUUID', {
-        configurable: true,
-        writable: true,
-        value: uuid,
-      })
     }
+    expect(el.querySelector('#prks-arg-form')).not.toBeNull()
+    expect(el.textContent).toContain('First')
+    expect(el.textContent).toContain('Cited')
+    window.fetchWorks = async () => [{ id: 'W9', title: 'Picked work' }]
+    window.fetchPositions = async () => [{ id: 'P9', name: 'Picked' }]
+    el.querySelector<HTMLButtonElement>('#prks-arg-add-target')?.click()
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve()
+      await nextTick()
+    }
+    const targetOpen = vi.mocked(window.prksOpenResearchPicker).mock.calls.at(-1)?.[0] as
+      | { onPick: (id: string, pickType: string) => void }
+      | undefined
+    targetOpen?.onPick('P9', 'position')
+    await nextTick()
+    expect(el.querySelectorAll('[data-pick="target"]')).toHaveLength(2)
+    expect(el.textContent).toContain('Picked')
+    el.querySelector<HTMLButtonElement>('#prks-arg-add-source')?.click()
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve()
+      await nextTick()
+    }
+    const sourceOpen = vi.mocked(window.prksOpenResearchPicker).mock.calls.at(-1)?.[0] as
+      | { onPick: (id: string) => void }
+      | undefined
+    sourceOpen?.onPick('W9')
+    for (let i = 0; i < 3; i += 1) await nextTick()
+    expect(el.querySelectorAll('[data-pick="source"]')).toHaveLength(2)
+    expect(el.textContent).toContain('Picked work')
   })
 
   it('registers bridges and unmounts one owner without affecting the other', () => {

@@ -23,7 +23,7 @@ export interface ShellSyncQueue {
   conflicts: number
 }
 
-export type MissingBrowserFeature = 'service-worker' | 'indexeddb'
+export type MissingBrowserFeature = 'secure-context' | 'service-worker' | 'indexeddb'
 
 /** What stands beside the file: nothing, its Notes, or Notes and Details. */
 export type WorkLayout = 'read' | 'notes' | 'all'

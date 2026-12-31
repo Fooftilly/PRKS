@@ -2,19 +2,19 @@ import { describe, expect, it, vi } from 'vitest'
 /** The server reads the same file (tests/test_sources.py). */
 import known from '../../../tests/fixtures/sources.json'
 import { SOURCES } from './generated/sources'
-import { itemOf, isSourceId, MAX_SOURCE_ID_CHARS, readSource, sourceOf, sourcePage, sourcePlayer } from './sources'
+import { itemOf, isSourceId, MAX_SOURCE_ID_CHARS, readSource, readWrittenSource, sourceOf, sourcePage, sourcePlayer } from './sources'
 import { isPlayerAddress, readVideo, videoKeepsDocType, videoPage, videoPlayer, videoSiteHost, videoSiteInText, videoTakesStart } from './video-sites'
 
 /** The second one has everything that the first adapter does not. */
 const LANTERN = vi.hoisted(() => ({
   id: 'lantern', name: 'Lantern Library', nameInText: 'Lantern Library', hosts: ['lantern.example'],
   addresses: [{ path: 'read', id: '{query}', query: 'book' }, { path: 'b/([^/]+)', id: '{1}', query: '' }],
-  pattern: '[a-z]{3,20}', page: 'https://lantern.example/b/{id}', saving: 'none', hasParts: false, keepsDocType: false,
+  written: [], pattern: '[a-z]{3,20}', page: 'https://lantern.example/b/{id}', saving: 'none', hasParts: false, keepsDocType: false,
   player: { address: 'https://view.lantern.example/{id}', whole: '', autoplay: '', start: '' },
 }))
 const VAULT = vi.hoisted(() => ({
   id: 'vault', name: 'Paper Vault', nameInText: 'Paper Vault', hosts: ['vault.example'], addresses: [{ path: 'id/(.+)', id: '{1}', query: '' }],
-  pattern: '[a-z]+/[0-9]+', page: 'https://vault.example/id/{id}', saving: 'by_hand', hasParts: false, keepsDocType: false, player: null,
+  written: [], pattern: '[a-z]+/[0-9]+', page: 'https://vault.example/id/{id}', saving: 'by_hand', hasParts: false, keepsDocType: false, player: null,
 }))
 vi.mock('./generated/sources', async (original) => ({
   SOURCES: [...(await original<typeof import('./generated/sources')>()).SOURCES, LANTERN, VAULT],
@@ -22,10 +22,17 @@ vi.mock('./generated/sources', async (original) => ({
 
 describe('the outside sources', () => {
   it.each(known.items)('reads each address of $source $id as the same item', ({ source, id, page, player, addresses }) => {
-    for (const address of [...addresses, page, player]) expect(readSource(address), address).toEqual({ source: sourceOf(source), id })
+    for (const address of [...addresses, page, ...(player ? [player] : [])]) expect(readSource(address), address).toEqual({ source: sourceOf(source), id })
     expect(sourcePage(sourceOf(source)!, id)).toBe(page)
-    expect(videoPlayer({ provider: source, id })).toBe(player)
-    expect([isPlayerAddress(player), isPlayerAddress(page)]).toEqual([true, false])
+    if (player) expect([videoPlayer({ provider: source, id }), isPlayerAddress(player)]).toEqual([player, true])
+    expect([isPlayerAddress(page), !!readVideo(page)]).toEqual([false, !!player])
+  })
+
+  it('reads what people write in place of an address', () => {
+    for (const { source, id, written = [] } of known.items) {
+      for (const text of written) expect(readWrittenSource(text), text).toEqual({ source: sourceOf(source), id })
+    }
+    for (const text of [...known.not_written, ...known.others]) expect(readWrittenSource(text), text).toBeNull()
   })
 
   it.each(known.others)('names no item for %j', (address) => {

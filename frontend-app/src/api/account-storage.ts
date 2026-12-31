@@ -77,3 +77,6 @@ export function accountStorage(target: Window, prefix: string): AccountStorage {
     storedNames: (account) => ({ prefixes: [nameOf(account, '')] }),
   }
 }
+
+/** Marks one stored version. Reading also works on a page that is not secure, which has no `randomUUID`. */
+export const newStamp = (): string => crypto.getRandomValues(new Uint32Array(4)).join('-')

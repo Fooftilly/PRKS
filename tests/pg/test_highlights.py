@@ -9,17 +9,24 @@ one Library.
 
 from __future__ import annotations
 
+import contextvars
 import json
+import threading
 import uuid
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 from unittest import mock
+from urllib.parse import quote
 
-from backend.domain.annotations import annotation_commands, highlights, marked_text
+import psycopg
+
+from backend.domain.annotations import annotation_commands, highlights, marked_text, search_words
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import library_command
 from backend.domain.organization import folder_commands
 from backend.domain.page_labels import materialize as page_labels
+from backend.domain.passages import passages
 from backend.domain.search import rebuild
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
@@ -288,7 +295,7 @@ class HighlightListTests(HighlightTestCase):
         self.run_marks()
         found = self.list()
         self.assertEqual(found["highlights"], [{
-            "id": item["id"], "work_id": work_id, "type": "9", "page_index": 3, "page_label": "", "color": "#FFCD45",
+            "id": item["id"], "passage_id": "", "passage": None, "work_id": work_id, "type": "9", "page_index": 3, "page_label": "", "color": "#FFCD45",
             "meaning": "important", "comment": "Check this", "text": "page 3", "text_state": "read",
             "revision": 0}])
         self.save(work_id, {**item, "contents": "Check that"})
@@ -311,6 +318,154 @@ class HighlightListTests(HighlightTestCase):
                              ("book", []), ("%25", []), ("overnight missing", [])):
             with self.subTest(query=query):
                 self.assertEqual(self.ids(f"?q={query.replace(' ', '%20')}"), [item["id"] for item in found])
+
+    def test_a_phrase_stands_in_one_text_in_its_order(self) -> None:
+        wide = [{"origin": {"x": 40, "y": 45}, "size": {"width": 300, "height": 20}}]
+        item = mark(3, contents="Šta je well-known, said O’Neil to Đurić", segmentRects=wide)
+        work_id = self.work("Book", item, text="Qualia of the bat")
+        self.run_marks()
+        alone = self.capture(self.asset(work_id)["id"], 2, quote="Rivers bend slowly", title="Meander north")
+        for query, found in (
+                ('"of the bat"', [item]), ('"the of bat"', []), ("the of bat", [item]), ('"bat 3"', [item]),
+                ('"3 šta"', []), ('"sta je" qualia', [item]), ('"sta je" missing', []), ('"qual"', []), ("qual", [item]),
+                ("„well known“", [item]), ('"well-known"', [item]), ('"wellknown"', []), ('"known said"', [item]),
+                ("o'neil", [item]), ('"o\'neil to duric"', [item]), ('"to djuric"', [item]), ('"to đurić"', [item]),
+                ('"bend slowly"', [alone]), ('"slowly bend"', []), ('"north rivers"', []), ('"slowly meander"', []),
+                ('"—"', []), ('""', []), ('"  "', []), ('-', []), ('  ', [alone, item])):
+            with self.subTest(query=query):
+                self.assertEqual(self.ids(f"?passages=1&q={quote(query)}"), [row["id"] for row in found])
+
+    def test_a_passage_goes_with_its_highlight_or_stands_alone(self) -> None:
+        noted, plain = mark(3, contents="On memory"), mark(4)
+        work_id = self.work("Book", noted, plain)
+        self.run_marks()
+        asset_id = self.asset(work_id)["id"]
+        kept = self.capture(asset_id, 3, annotation_id=noted["id"], quote="The žuta patka", title="Keep")
+        alone = self.capture(asset_id, 2, quote="Rivers bend", title="Meander")
+        self.assertEqual(self.ids(), [noted["id"], plain["id"]])
+        self.assertEqual([row["passage_id"] for row in self.list()["highlights"]], ["", ""])
+        found = self.list("?passages=1")
+        self.assertEqual(([(row["id"], row["passage_id"], row["type"]) for row in found["highlights"]], found["total"]), (
+            [(alone["id"], alone["id"], "passage"), (noted["id"], kept["id"], "9"), (plain["id"], "", "9")], 3))
+        self.assertEqual({name: found["highlights"][0][name] for name in
+                          ("text", "comment", "page_index", "page_label", "text_state")},
+                         {"text": "Rivers bend", "comment": "Meander", "page_index": 2,
+                          "page_label": alone["page_label_start"], "text_state": "read"})
+        for query, expected in (("zuta", [kept["id"]]), ("memory", [noted["id"]]), ("meander rivers", [alone["id"]]),
+                                ("keep", [kept["id"]]), ("page 3", [noted["id"]]), ("absent", [])):
+            with self.subTest(query=query):
+                self.assertEqual(self.ids(f"?passages=1&q={query.replace(' ', '%20')}"), expected)
+        [found] = self.list("?passages=1&q=patka")["highlights"]
+        self.assertEqual((found["type"], found["text"], found["comment"]), ("passage", "The žuta patka", "Keep"))
+        self.assertEqual(self.ids("?q=zuta"), [])
+        self.assertEqual(self.ids("?passages=1&meaning=question"), [])
+        self.assertEqual(self.ids("?passages=1&work_id=W-MISSING"), [])
+        self.save(work_id, plain)
+        self.assertEqual(self.ids("?passages=1&q=patka"), [kept["id"]])
+        self.assertEqual(highlights.highlights(self.db, self.other_actor().context, q="patka", passages=True),
+                         {"total": 0, "highlights": [], "works": []})
+
+    def test_the_newest_passage_of_a_highlight_is_named(self) -> None:
+        item = mark()
+        asset_id = self.asset(self.work("Book", item))["id"]
+        for quote in ("first quote", "second quote"):
+            newest = self.capture(asset_id, annotation_id=item["id"], quote=quote)
+        [found] = self.list("?passages=1")["highlights"]
+        self.assertEqual((found["id"], found["passage_id"]), (item["id"], newest["id"]))
+        self.assertEqual(found["passage"], {"title": newest["title"], "text": "second quote", "page_index": newest["page_index_start"],
+                                            "page_label": newest["page_label_start"], "text_state": "read"})
+
+    def test_a_passage_of_a_repaired_file_is_compared_with_the_repaired_document(self) -> None:
+        item = mark()
+        asset_id = self.asset(self.work("Book", item))["id"]
+        self.capture(asset_id, quote="before the repair")
+        self.sql("UPDATE prks.assets SET source_locator = 'pristine.pdf', repaired_sha256 = %s WHERE id = %s", ("b" * 64, asset_id))
+        self.capture(asset_id, quote="after it")
+        self.capture(asset_id, annotation_id=item["id"], quote="on the highlight")
+        found = self.list("?passages=1")["highlights"]
+        self.assertEqual({row["text"]: row["text_state"] for row in found if row["type"] == "passage"},
+                         {"before the repair": "earlier", "after it": "read"})
+        self.assertEqual([row["passage"]["text_state"] for row in found if row["passage"]], ["read"])
+
+    def old_rows(self) -> list[Any]:
+        """The annotations and Passages without the row of their text."""
+        return self.sql("SELECT n.id FROM prks.annotations n" + search_words.ANNOTATION_ROW
+                        + " WHERE ns.words IS DISTINCT FROM prks.search_norm(prks.search_words(n.marked_text || ' ' || n.content))"
+                        " UNION ALL SELECT p.id FROM prks.passages p" + search_words.PASSAGE_ROW
+                        + " WHERE ps.words IS DISTINCT FROM prks.search_norm(prks.search_words(p.title || ' ' || p.quote))")
+
+    def test_every_change_of_a_text_writes_its_folded_words(self) -> None:
+        item = mark(contents="Ćilim")
+        work_id = self.work("Book", item)
+        self.assertEqual(self.old_rows(), [])
+        self.run_marks()
+        self.assertEqual(self.old_rows(), [])
+        passage = self.capture(self.asset(work_id)["id"], annotation_id=item["id"], title="Žaba")
+        self.assertEqual(self.old_rows(), [])
+        self.ok("PATCH", f"/api/passages/{passage['id']}", {"title": "Šuma", "base_revision": 0})
+        self.save(work_id, {**item, "contents": "Škola"})
+        self.assertEqual(self.old_rows(), [])
+        self.assertEqual(self.ids("?passages=1&q=skola"), [item["id"]])
+        self.assertEqual(self.ids("?passages=1&q=suma"), [passage["id"]])
+
+    def test_a_missing_or_old_row_hides_nothing_and_a_rebuild_writes_it(self) -> None:
+        item = mark(contents="Ćilim")
+        work_id = self.work("Book", item)
+        passage = self.capture(self.asset(work_id)["id"], annotation_id=item["id"], title="Žaba")
+        self.sql("DELETE FROM derived.annotation_search")
+        self.sql("UPDATE derived.passage_search SET words = 'old', source = ''")
+        self.assertEqual(self.ids("?passages=1&q=cilim"), [item["id"]])
+        self.assertEqual(self.ids("?passages=1&q=zaba"), [passage["id"]])
+        self.sql("UPDATE derived.passage_search SET words = 'folded otherwise', "
+                 "source = sha256(convert_to('Žaba ' || (SELECT quote FROM prks.passages), 'UTF8'))")
+        self.command(lambda scope: rebuild.enqueue(scope, ("text",)))
+        self.run_marks(lambda registry: rebuild.attach(registry, self.objects))
+        self.assertEqual(self.old_rows(), [])
+
+    def test_two_titles_of_one_file_are_saved_at_the_same_time_without_its_words(self) -> None:
+        asset_id = self.asset(self.work("Mine", mark(contents="note")))["id"]
+        ids = [self.capture(asset_id)["id"] for _ in range(2)]
+        self.sql("DELETE FROM derived.passage_search")
+        both = threading.Barrier(2, timeout=10)
+        real = passages.set_title
+
+        def together(*args: Any) -> None:
+            both.wait()
+            real(*args)
+
+        def save(passage_id: str) -> str:
+            return str(library_command(self.db, self.ctx, Capability.EDIT_LIBRARY, lambda scope: passages.update(
+                scope, passage_id, 0, {"title": "Šuma " + passage_id}))["title"])
+
+        with mock.patch.object(passages, "set_title", together), ThreadPoolExecutor(2) as pool:
+            titles = list(pool.map(lambda run: run[0].run(save, run[1]),
+                                   [(contextvars.copy_context(), each) for each in ids]))
+        self.assertEqual(titles, ["Šuma " + each for each in ids])
+        self.assertCountEqual(self.ids("?passages=1&q=suma"), ids)
+
+    def test_another_library_does_not_write_the_words(self) -> None:
+        asset_id = self.asset(self.work("Mine", mark(contents="secret")))["id"]
+        self.capture(asset_id)
+        self.sql("DELETE FROM derived.annotation_search")
+        self.sql("DELETE FROM derived.passage_search")
+        library_command(self.db, self.other_actor().context, Capability.EDIT_LIBRARY,
+                        lambda scope: search_words.refresh(scope, [asset_id], again=True))
+        self.assertEqual(len(self.old_rows()), 2)
+
+    def test_a_row_of_another_library_is_not_replaced(self) -> None:
+        asset_id = self.asset(self.work("Mine", mark(contents="secret")))["id"]
+        self.capture(asset_id)
+        # The key and the row security refuse this too; the statement does it by itself.
+        with psycopg.connect(self.harness.fixture_conninfo(self.database_name)) as owner:
+            owner.execute("ALTER TABLE derived.annotation_search DISABLE ROW LEVEL SECURITY,"
+                          " DROP CONSTRAINT annotation_search_annotation_fkey")
+            owner.execute("ALTER TABLE derived.passage_search DISABLE ROW LEVEL SECURITY,"
+                          " DROP CONSTRAINT passage_search_passage_fkey")
+            owner.execute("UPDATE derived.annotation_search SET library_id = 'other', words = 'theirs'")
+            owner.execute("UPDATE derived.passage_search SET library_id = 'other', words = 'theirs'")
+        self.command(lambda scope: search_words.refresh(scope, [asset_id], again=True))
+        self.assertEqual([row["words"] for row in self.sql(
+            "SELECT words FROM derived.annotation_search UNION ALL SELECT words FROM derived.passage_search")], ["theirs"] * 2)
 
     def test_a_page_the_file_no_longer_has_gets_no_number(self) -> None:
         item = mark(5)
@@ -344,7 +499,7 @@ class HighlightListTests(HighlightTestCase):
 
     def test_a_filter_that_cannot_be_read_is_refused(self) -> None:
         for query in ("?work_id=a&folder_id=b", "?limit=0", "?limit=201", "?limit=x", "?offset=-1", "?offset=%C2%B2",
-                      "?offset=9999999999", "?meaning=%00", "?q=%00"):
+                      "?offset=9999999999", "?meaning=%00", "?q=%00", "?passages=2"):
             with self.subTest(query=query):
                 self.refused(400, "INVALID_FILTER", "GET", f"/api/highlights{query}")
         self.refused(400, "QUERY_TOO_LONG", "GET", "/api/highlights?q=" + "a" * 501)

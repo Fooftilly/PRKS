@@ -36,8 +36,9 @@ import { useAlikeCheck } from '../alike/check'
 import { defaultFolderId } from './new-file/folder'
 import { loadList, runtime } from './new-file/runtime'
 import { createWorkFromPdf, pdfUploadKeys } from '../../api/works-create'
+import type { ProcessingItemPdf } from '../../api/processing-items'
+import { newRequestId } from '../../api/request-id'
 import { savedFrom } from '../../api/sources'
-import { newUploadKey, type ProcessingItemPdf } from '../../api/processing-items'
 import type { PdfOrigin } from '../../api/works-create'
 import type { LookupField, LookupResult } from '../../api/metadata-lookup'
 import { animationsReduced } from '../../motion'
@@ -285,7 +286,7 @@ function readDraft(): NewFileDraft {
 }
 
 // One upload key per opening and PDF, so Create pressed again resumes the same upload.
-const uploadKeys = pdfUploadKeys(newUploadKey)
+const uploadKeys = pdfUploadKeys(newRequestId)
 
 /** The fields somebody typed in since the PDF was chosen: an emptied field stays empty. */
 const typed = new Set<string>()
@@ -408,10 +409,14 @@ function onItem(fields: Record<string, string> | null): void {
   details.drop()
   uploadedItem = ''
   fillFromLookup(fields ?? {})
-  const isbn = fields?.isbn ?? ''
-  const now = fieldValue('work-isbn')
-  if (!now || now === ownIdentifiers.isbn) setFieldValue('work-isbn', isbn)
-  ownIdentifiers = isbn ? { isbn } : {}
+  const before = ownIdentifiers
+  ownIdentifiers = {}
+  for (const kind of ['doi', 'isbn'] as const) {
+    const value = fields?.[kind] ?? ''
+    const now = fieldValue(LOOKUP_IDENTIFIERS[kind])
+    if (!now || now === before[kind]) setFieldValue(LOOKUP_IDENTIFIERS[kind], value)
+    if (value) ownIdentifiers[kind] = value
+  }
   state.errors.title = ''
   refreshCounts()
 }
@@ -427,7 +432,10 @@ function onItemTitle(title: string): void {
 /** The DOI and ISBN that came from the source field or its look-up. */
 let ownIdentifiers: Partial<Record<Identifier['kind'], string>> = {}
 
+let lookUps = 0
+
 function onIdentifier(next: Identifier | null): void {
+  lookUps += 1
   fillFromLookup({})
   for (const kind of ['doi', 'isbn'] as const) {
     const id = LOOKUP_IDENTIFIERS[kind]
@@ -457,6 +465,7 @@ async function onFiles(files: File[]): Promise<void> {
 }
 
 function onFound(result: LookupResult): void {
+  lookUps += 1
   fillFromLookup(result.fields)
   if (result.fields.doi && !fieldValue('work-doi').trim()) {
     setFieldValue('work-doi', result.fields.doi)
@@ -662,7 +671,7 @@ useDialogLifecycle({
     @change="scheduleCounts"
     @click="scheduleCounts"
   >
-    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')" :on-identifier="onSourceIdentifier" :on-item="onItem" :on-item-title="onItemTitle" :on-files="onFiles">
+    <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" :on-pdf="onPdf" :on-identifier-gone="() => identifier?.set('')" :on-identifier="onSourceIdentifier" :on-item="onItem" :on-item-title="onItemTitle" :look-ups="() => lookUps" :on-files="onFiles">
       <template #file-note><AlikeNotice :works="sameFile" /></template>
       <template #identifier>
         <NewFileIdentifier ref="identifier" :book="state.kind.value === 'paper'" :disabled="state.busy.value" @changed="onIdentifier" @found="onFound" @known="alike.show" />
