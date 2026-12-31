@@ -1,7 +1,7 @@
 import { computed, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { sayTimeTooLate, shownVideo, type TimePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
-import { play, player, seek, toggle } from './player'
+import { play, player, savePlace, seek, toggle } from './player'
 import type { WorkSound } from './recordings'
 
 export interface RecordingPane {
@@ -53,8 +53,9 @@ export function useRecording(props: RecordingPane, pane: Ref<HTMLElement | null>
   }
   function go(to: number): void {
     const at = Math.max(0, length.value ? Math.min(to, length.value) : to)
-    if (held.value) seek(at)
-    else start.value = at
+    if (held.value) return seek(at)
+    start.value = at
+    savePlace(assetId, at, length.value)
   }
 
   /** The time of a followed link, until the length tells whether the recording has it. */
