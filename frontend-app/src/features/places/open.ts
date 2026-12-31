@@ -51,7 +51,7 @@ export function sayPlaceGone(place: SourcePlace, reason: string): void {
   void window.prksAlertMessage?.(reason, t('places.gone', { place: placeLabel(place) }))
 }
 
-function notInThisFile(place: SourcePlace): void {
+export function sayNotInFile(place: SourcePlace): void {
   sayPlaceGone(place, place.kind === 'page' ? t('places.noPdf') : t('places.noVideo'))
 }
 
@@ -78,7 +78,7 @@ export function takePlaceOnOpen(workId: string, tabId: string, file: 'pdf' | 'vi
   if (lost) {
     // Not the page that the reader left.
     if (file === 'pdf') waiting.page.followed({ ownerId: workId, place: { kind: 'page', page: 1 } }, tabId)
-    notInThisFile(lost)
+    sayNotInFile(lost)
   }
   return file === 'video' ? time ?? null : null
 }
@@ -119,7 +119,7 @@ function show(owner: PlaceOwner, workId: string, place: SourcePlace): void {
   if (place.kind === 'page' && showPage(owner, workId, place.page)) return
   if (video) video.show({ kind: 'time', from: 0 })
   else showPage(owner, workId, 1)
-  notInThisFile(place)
+  sayNotInFile(place)
 }
 
 /** How a click on a link to a place goes: `shown` when a pane has the file, `beside` when there is room, else in this tab. */

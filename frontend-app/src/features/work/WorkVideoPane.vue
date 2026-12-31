@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onScopeDispose, ref, watch } from 'vue'
 import { newDomId } from '../../components/dom-id'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
@@ -127,9 +127,9 @@ watch(key, () => {
   asked = undefined
 }, { flush: 'sync' })
 if (props.place?.kind === 'time') playAt(props.place)
-onMounted(() => {
-  if (!pane.value) return
-  shownVideo(pane.value, {
+// The pane is another element after its site was switched off and on.
+watch(pane, (element) => {
+  if (element) shownVideo(element, {
     time: () => live?.time() ?? null,
     silentSite: () => (player.value?.site === 'youtube' ? '' : site.value),
     show(place) {
@@ -140,7 +140,7 @@ onMounted(() => {
       else live.seek(place.from)
     },
   })
-})
+}, { flush: 'sync' })
 onBeforeUnmount(() => { live?.stop() })
 </script>
 

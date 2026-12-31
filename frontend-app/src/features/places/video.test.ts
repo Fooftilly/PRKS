@@ -54,6 +54,18 @@ const link = (href: string, place: string) => {
 const commands = () => sent.mock.calls.filter(([message]) => message.event === 'command').map(([message]) => [message.func, ...message.args])
 
 describe('the time of a video', () => {
+  it('is known again after the site was switched off and on', async () => {
+    const { pane } = video()
+    takePlayerSites({ off: ['youtube'], added: [] })
+    await nextTick()
+    expect(pane.find('iframe').exists()).toBe(false)
+    takePlayerSites({ off: [], added: [] })
+    await nextTick()
+    expect(openPlaces('tab-1')).toMatchObject([{ place: null, icon: 'play' }])
+    expect(followPlaceLink(link('#/works/W-1', 't=9'), 'tab-1')).toBe('shown')
+    expect(alert).not.toHaveBeenCalled()
+  })
+
   it('comes from the player only', () => {
     const { frame, tell } = video()
     expect(openPlaces('tab-1')).toMatchObject([{ place: null, title: '' }])

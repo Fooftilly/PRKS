@@ -5,9 +5,10 @@ import PrksDocType from '../../components/PrksDocType.vue'
 import PinButton from '../pins/PinButton.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { videoSiteName } from '../../domain/video-sites'
-import { usePlayerSites } from '../player-sites/sites'
+import { sayNotInFile } from '../places/open'
+import { readPlayerSites, usePlayerSites } from '../player-sites/sites'
 import { originalPage, playerOfPage, type WorkVideoSource } from './video-embed'
 import WorkPdfEmpty from './pdf-file/WorkPdfEmpty.vue'
 import WorkPdfProblem, { type PdfProblem } from './pdf-file/WorkPdfProblem.vue'
@@ -31,6 +32,16 @@ const props = defineProps<{
 const sites = usePlayerSites(() => props.kind === 'empty' && !!props.webPage)
 const added = computed(() => playerOfPage(props.kind, props.webPage, sites.value))
 const root = ref<HTMLElement | null>(null)
+let open = true
+onBeforeUnmount(() => { open = false })
+/** A link to a time in a web page: PRKS knows with the list of sites if that is a video. */
+async function checkPlace(): Promise<void> {
+  const { place, kind } = props
+  if (kind !== 'empty' || place?.kind !== 'time') return
+  if (!sites.value) await readPlayerSites().catch(() => {})
+  if (open && !added.value) sayNotInFile(place)
+}
+void checkPlace()
 // The sites can come after the file is open, and Notes start as beside any other video.
 watch(added, (now, before) => {
   if (now && !before && root.value) window.prksWorkNotesStartAsVideo?.(root.value, props.workId)
