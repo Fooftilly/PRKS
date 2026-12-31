@@ -53,6 +53,14 @@ describe('PeopleTimeline', () => {
     wrapper.unmount()
   })
 
+  it('names the parts of two timelines in two panes apart', async () => {
+    const panes = [await open(), await open()]
+    const [one, other] = panes.map((pane) => pane.get('.timeline__missing').attributes('aria-labelledby')!)
+    expect(one).not.toBe(other)
+    for (const id of [one, other]) expect(document.querySelectorAll(`[id="${id}"]`)).toHaveLength(1)
+    panes.forEach((pane) => { pane.unmount() })
+  })
+
   it('opens a card with the first press of a finger, and the card opens the file', async () => {
     const wrapper = await open()
     const mark = wrapper.get('.timeline__mark')

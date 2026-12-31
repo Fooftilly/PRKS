@@ -5,12 +5,13 @@
  * screen readers and the keyboard.
  */
 import { useResizeObserver, useTimeoutFn } from '@vueuse/core'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksState from '../../components/PrksState.vue'
+import { newDomId } from '../../components/dom-id'
 import { useConnected } from '../../components/use-connected'
 import { roleLabel, workStatusLabel } from '../../domain/labels'
 import { isWorkStatus } from '../../domain/work-status'
@@ -27,7 +28,7 @@ const props = defineProps<{
 }>()
 
 const thisYear = new Date().getFullYear()
-const id = useId()
+const id = newDomId()
 const root = ref<HTMLElement | null>(null)
 const scroller = ref<HTMLElement | null>(null)
 
