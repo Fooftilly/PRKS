@@ -32,7 +32,7 @@ class TextFileSourceTests(ServerApiTestCase):
         answer = self.get(shown["book"]["url"])
         self.assertEqual((answer.raw, answer.header("Content-Type"), answer.header("X-Content-Type-Options")),
                          (TEXT, ["text/plain"], ["nosniff"]))
-        self.assertEqual([row["title"] for row in self.ok(self.get("/api/search?q=!type%20markdown"))], ["Razgovor"])
+        self.assertEqual([row["title"] for row in self.ok(self.get("/api/search?q=!format%20text"))], ["Razgovor"])
         used = {row["kind"]: row["files"] for row in self.ok(self.get("/api/storage-use"))["kinds"]}
         self.assertEqual((used["text"], used["ebook"]), (1, 0))
         self.assertEqual(self.get(f"/api/works/{self.work}/thumbnail").status, 404)
@@ -60,6 +60,11 @@ class TextFileSourceTests(ServerApiTestCase):
             "prefix": "", "suffix": "", "geometry": [], "capture_method": "reader_text",
             "capture_detail": {**place, "chapter": "", "page_start": "", "page_end": ""}}), 201)
         self.assertEqual((made["quote"], made["source_state"]), ("Čuvar svetionika", "current"))
+
+    def test_a_text_of_one_letter_is_a_text(self) -> None:
+        for data, name, kind in ((b"a", "a.txt", "text/plain"), ("\ufeffa".encode("utf-16-le"), "a.md", "text/markdown")):
+            self.assertEqual(self.upload_pdf(data, name, kind)["byte_size"], len(data))
+        self.assertEqual(self.upload_pdf(b"", "empty.txt", "text/plain", status=415)["code"], "PROCESSING_NOT_A_PDF")
 
     def test_other_bytes_are_refused(self) -> None:
         refused = self.upload_pdf(b"\x00\x01\x02\x03 no text", "a.md", "text/markdown", status=415)
