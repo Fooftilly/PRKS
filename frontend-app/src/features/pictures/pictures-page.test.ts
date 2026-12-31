@@ -589,6 +589,28 @@ describe('places on a map', () => {
     await vi.waitFor(() => { expect(written('/links/').map(({ path }) => path)).toEqual([`/api/assets/A/regions/${ID('A')}/links/work/W-L`]) })
   })
 
+  it('opens no list to choose from after the map was closed', async () => {
+    let choose = (_: unknown) => {}
+    let read = (_: Response) => {}
+    const picker = picks('Letter')
+    vi.stubGlobal('prksOfflineWorksBrowseFetch', () => new Promise((resolve) => { choose = resolve }))
+    vi.stubGlobal('prksOpenResearchPicker', picker)
+    vi.stubGlobal('prksAlertMessage', picker)
+    for (const which of ['[data-place-link]', '[data-place-same]']) {
+      const pane = await open([page('A', { regions: [point('A', 0.2, 0.2)] })])
+      const { fetch } = globalThis
+      if (which === '[data-place-same]') vi.stubGlobal('fetch', () => new Promise((resolve) => { read = resolve }))
+      await press(pane, '[data-region]')
+      await press(pane, which)
+      pane.unmount()
+      vi.stubGlobal('fetch', fetch)
+      choose({ value: [{ id: 'W-L', title: 'Letter' }] })
+      read(json({ places: [] }))
+      await new Promise((resolve) => { setTimeout(resolve, 20) })
+    }
+    expect(picker).not.toHaveBeenCalled()
+  })
+
   it('shows a change of a place on the other maps that are open too', async () => {
     const marked = vi.fn()
     vi.stubGlobal('prksOfflineMarkEntityChanged', marked)

@@ -70,7 +70,13 @@ export function noHighlights(): ReturnType<typeof useHighlights> {
   return { list: shallowRef([]), known: shallowRef(false), read: () => Promise.resolve(), write: () => Promise.reject(new Error('no highlights here')), baseOf: () => null, byId: () => null, stop: () => {} }
 }
 
-export function useHighlights(workId: string) {
+/** The server keeps highlights by the main file of the Work, which another device can change while this one is open. */
+function ofAnotherFile(snapshot: unknown, assetId: string): boolean {
+  const { file_path: address } = (snapshot ?? {}) as { file_path?: unknown }
+  return typeof address === 'string' && !address.startsWith(`/api/assets/${assetId}/`)
+}
+
+export function useHighlights(workId: string, assetId: string) {
   const runtime: AnnotationRuntime = { workId }
   const list = shallowRef<readonly BookHighlight[]>([])
   /** False until the server or this device told which highlights there are. Nothing can be written before. */
@@ -89,6 +95,10 @@ export function useHighlights(workId: string) {
   }
 
   function take(snapshot: unknown, fence: unknown): boolean {
+    if (ofAnotherFile(snapshot, assetId)) {
+      known.value = false
+      return false
+    }
     const taken = window.prksAdoptPdfAnnotationSnapshot?.(runtime, snapshot, 'DB', workId, fence) === true
     if (taken) known.value = true
     return taken

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** The places and the marked parts of one page as lists, with one form for a name, a comment and a color. */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { PicturePage, PictureRegion, PlaceLink } from '../../api/pictures'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
@@ -95,17 +95,20 @@ async function remove(region: PictureRegion): Promise<void> {
 
 /** The list to choose from is on its way, or open. */
 const picking = ref('')
-async function picked<T>(what: 'link' | 'same', pick: Promise<T>): Promise<T> {
+let isOpen = true
+onBeforeUnmount(() => { isOpen = false })
+async function picked<T>(what: 'link' | 'same', pick: Promise<T>): Promise<T | null> {
   picking.value = what
   try {
-    return await pick
+    const taken = await pick
+    return isOpen ? taken : null
   } finally {
     picking.value = ''
   }
 }
 
 async function addLink(region: PictureRegion): Promise<void> {
-  const target = await picked('link', pickPlaceTarget(region, props.workId))
+  const target = await picked('link', pickPlaceTarget(region, props.workId, () => isOpen))
   if (target) await props.regions.link(region, target)
   void focus(`[data-region-row="${region.id}"] [data-place-link]`)
 }
@@ -113,7 +116,7 @@ async function removeLink(region: PictureRegion, link: PlaceLink): Promise<void>
   if (await props.regions.unlink(region, link)) void focus(`[data-region-row="${region.id}"] [data-place-link]`)
 }
 async function joinPlace(region: PictureRegion): Promise<void> {
-  const other = await picked('same', pickSamePlace(region, props.page.regions))
+  const other = await picked('same', pickSamePlace(region, props.page.regions, () => isOpen))
   if (other) await props.regions.same(region, other)
   void focus(`[data-region-row="${region.id}"] [data-place-same]`)
 }
