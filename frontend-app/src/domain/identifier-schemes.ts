@@ -108,7 +108,7 @@ function wikipedia(text: string): string {
 
 /** The first letter of a title as Wikipedia writes it: one letter stays one, and Georgian has no capitals. */
 function capital(letter: string, language: string): string {
-  if (letter === 'i' && (language === 'az' || language === 'tr')) return '\u0130'
+  if (letter === 'i' && (language === 'az' || language === 'tr')) return '\u0130' // i18n-exempt: a letter, not a word
   const upper = letter.toUpperCase()
   return [...upper].length !== 1 || /[\u10d0-\u10ff]/.test(letter) ? letter : upper
 }
