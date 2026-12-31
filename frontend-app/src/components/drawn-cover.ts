@@ -3,6 +3,8 @@
  * give the same cover, so nothing is stored. Units: the cover is 120 x 156.
  */
 
+import { joinFacts } from '../i18n/bidi'
+
 export interface DrawnCover {
   paper: string
   ink: string
@@ -86,6 +88,11 @@ function start(text: string, room: number): string {
 
 export function shorten(text: string, room: number): string {
   return width(text) <= room ? text : `${start(text, room - 1).replace(/[\s,;:.]+$/, '')}…`
+}
+
+/** The author and the year. A long name becomes shorter, so that the year stays. */
+export function creditLine(credit: string, year: string, room = 21): string {
+  return joinFacts([shorten(credit, year ? room - width(` · ${year}`) : room), year])
 }
 
 /** The title in lines of about `room` letters. A longer word continues on the next line. */
