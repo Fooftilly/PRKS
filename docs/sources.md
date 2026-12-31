@@ -65,6 +65,7 @@ the browser, so an adapter answers no sentence of its own.
   `prks.outbound_limits` and `prks.outbound_places`. After 429 or 503 the
   source is left alone for the time of `Retry-After`. When the database cannot
   count, nothing is sent.
+  A picture at a host of the source counts too, wherever PRKS loads it.
 - **Text from outside is plain text.** `lookup.plain_text` removes markup. Parse
   XML without entities, a DTD or external references.
 - **Never pass a sign-in, a block, a CAPTCHA or a licence.** When a site stops

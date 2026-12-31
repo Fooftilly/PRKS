@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from backend.domain.sources import registry
 from backend.domain.sources.interface import Item, NotOffered, Pdf, Unavailable, Wait
 from backend.domain.works import citation, lifecycle_rules, source_rules, video_details, video_sites
+from backend.media import person_image
 from backend.runtime import outbound
 from scripts import write_sources
 from tests.source_fixtures import LANTERN, VAULT, invented
@@ -47,6 +48,18 @@ class AdapterTests(unittest.TestCase):
             for address in [*pages, *re.findall(r"https?://[A-Za-z0-9.-]+", module)]:
                 with self.subTest(source=source.id, address=address):
                     self.assertIn(urlsplit(address).hostname, hosts)
+
+    def test_a_picture_of_a_source_counts_in_its_limit_wherever_it_is_loaded(self) -> None:
+        from backend.api import common, persons, remote_images
+
+        source = next(iter(registry.SOURCES.values()))
+        url = f"https://{source.hosts[0]}/picture"
+        for module, load in ((person_image, common.picture_preview), (remote_images, remote_images._prepare), (persons, persons._fetched)):
+            for address, limit in ((url, source.limit), ("https://pictures.example/a", None), ("https://[", None)):
+                with self.subTest(load=load.__name__, address=address), \
+                        mock.patch.object(module, "fetch_and_prepare", return_value=None) as fetch:
+                    load(address)
+                    self.assertIs(fetch.call_args.kwargs["limit"], limit)
 
     def test_an_adapter_declares_what_belongs_together(self) -> None:
         for source in registry.SOURCES.values():

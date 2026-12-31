@@ -33,6 +33,15 @@ def _part(text: str) -> str:
         return ""
 
 
+def limit_of(address: str) -> Optional[outbound.Limit]:
+    """The limit of the source that ``address`` is at, so that a picture counts as a request to it."""
+    try:
+        host = urlsplit(address.strip()).hostname
+    except ValueError:
+        return None
+    return next((one.limit for one in SOURCES.values() if host in one.hosts), None)
+
+
 def read_address(address: object) -> Optional[tuple[str, str]]:
     """The ``(source, identifier)`` an http(s) address names, or None. Hosts are compared whole."""
     try:

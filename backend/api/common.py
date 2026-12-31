@@ -20,9 +20,10 @@ _PREVIEW_EDGE = 320
 
 def picture_preview(url: str) -> Optional[str]:
     """A small copy of a picture as a ``data:`` URL: the page itself loads nothing from the site."""
+    from backend.domain.sources.registry import limit_of
     from backend.media.person_image import fetch_and_prepare
 
-    picture = fetch_and_prepare(url, _PREVIEW_EDGE) if url else None
+    picture = fetch_and_prepare(url, _PREVIEW_EDGE, limit=limit_of(url)) if url else None
     return None if picture is None else \
         f"data:image/{picture.subtype};base64,{base64.b64encode(picture.body).decode('ascii')}"
 

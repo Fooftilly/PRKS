@@ -161,8 +161,7 @@ _CHILD_MODULES = frozenset({"pdf_details", "pdf_facts", "pdf_page_labels", "pdf_
                             "pdf_linearize", "pdf_repair", "pdf_marked_text"})
 REVIEWED_CHILD_CALLS = {
     # Requests whose route declares a cost (ROUTES_THAT_START_A_CHILD).
-    ("backend/api/persons.py", "_uncached"): "request",
-    ("backend/api/persons.py", "profile_image"): "request",
+    ("backend/api/persons.py", "_fetched"): "request",
     ("backend/api/persons.py", "prepare"): "request",
     ("backend/api/persons.py", "upload_portrait"): "request",
     ("backend/api/remote_images.py", "_prepare"): "request",

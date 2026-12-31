@@ -245,7 +245,7 @@ accept. No request carries a cookie, a credential or a PRKS header.
 
 Each outside source has one limit for the whole server (`outbound.Limit`, counted in
 `prks.outbound_limits` and `prks.outbound_places`): the requests at once, and the time between two
-requests. After 429 or 503 the source gets no request for the time of its `Retry-After`. The
+requests. A picture at a host of the source counts in it (`registry.limit_of`). After 429 or 503 the source gets no request for the time of its `Retry-After`. The
 answer is then 503 with `Retry-After`. When the database cannot count, nothing is sent. A process
 that dies keeps its place until its request would have ended.
 

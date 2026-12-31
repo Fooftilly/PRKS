@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
 import http.client
 import socket
 import ssl
@@ -243,6 +244,12 @@ class Service:
         self.redirect_to = redirect_to
         self._slots = threading.BoundedSemaphore(concurrency)
 
+    def within(self, limit: Limit) -> "Service":
+        """This service with the same slots, whose requests also count in ``limit``."""
+        limited = copy.copy(self)
+        limited.limit = limit
+        return limited
+
     @contextmanager
     def slot(self) -> Iterator[float]:
         """Hold one of the service's slots, waiting at most :data:`SLOT_WAIT_SECONDS`; yield the request's deadline.
@@ -417,13 +424,13 @@ def _retry_after(text: Optional[str]) -> Optional[float]:
     return min(max(seconds, 1.0), MAX_PAUSE_SECONDS)
 
 
-def _refused(service: Service, error: urllib.error.HTTPError) -> OSError:
+def refused(service: Service, status: int, retry_after: Optional[str]) -> OSError:
     """The error for an unwanted status. A site that asks to wait is not asked again before that."""
-    wait = _retry_after(error.headers.get("Retry-After")) if error.code in (429, 503) else None
-    if error.code == 429 and wait is None:
+    wait = _retry_after(retry_after) if status in (429, 503) else None
+    if status == 429 and wait is None:
         wait = PAUSE_SECONDS
     if wait is None or service.limit is None:
-        return OSError(f"{service.name} answered {error.code}")
+        return OSError(f"{service.name} answered {status}")
     _ledger.pause(service.limit, wait)
     return Paused(service.name, wait)
 
@@ -499,7 +506,7 @@ def _answered(service: Service, url: str) -> Iterator[tuple[Any, float]]:
                         url = _hop(service, urllib.parse.urljoin(url, location))
                         continue
                     if error.code != 404:
-                        raise _refused(service, error) from None
+                        raise refused(service, error.code, error.headers.get("Retry-After")) from None
                     raw = None
                 except (http.client.HTTPException, ValueError) as error:
                     # A broken answer (a bad status line, a socket shut at the deadline) is no OSError.
