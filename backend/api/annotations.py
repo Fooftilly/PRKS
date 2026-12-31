@@ -297,9 +297,13 @@ def replace_all(req: Request) -> Response:
     if base is None:
         return json_response(req, 400, {"error": "canonical_annotation_set_revision must be an integer",
                                         "code": "malformed_annotation_payload"})
+    asset_id = data.get("asset_id")
+    if not isinstance(asset_id, str) or not _ASSET_ID.fullmatch(asset_id):
+        return json_response(req, 400, {"error": "asset_id must name the PDF the list belongs to",
+                                        "code": "malformed_annotation_payload"})
     try:
         replace_gen = annotation_commands.save(*req.actor, req.params["work_id"], annotations_json,
-                                               base_set_revision=base)
+                                               base_set_revision=base, asset_id=asset_id)
     except WorkAnnotationError as e:
         return json_response(req, e.http_status, {"error": str(e), "code": e.code})
     return json_response(req, 200, {
@@ -338,10 +342,11 @@ ROUTES = (
     route("POST", _WORK + "/annotations", replace_all, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "replaceAnnotations", "Replace a Work's whole annotation list at a set revision", _TAG,
         {200: ok(AnnotationsReplaced, "Saved; the new set revision."),
-         400: error("No list or no set revision, or a malformed one (malformed_annotation_payload)."),
+         400: error("No list, set revision or asset_id, or a malformed one (malformed_annotation_payload)."),
          404: error("No such Work, or it has no managed PDF."),
-         409: error("The set revision is not the current one (ANNOTATION_SET_STALE), or an id a deleted "
-                    "annotation used (ANNOTATION_ID_REUSED).")},
+         409: error("The set revision is not the current one (ANNOTATION_SET_STALE), the Work has another PDF "
+                    "now (ANNOTATION_DOCUMENT_REPLACED), or an id a deleted annotation used "
+                    "(ANNOTATION_ID_REUSED).")},
         request=body(AnnotationsReplaceRequest),
         description="The legacy full-list path; the sync operations are the product's writes.")),
     route("POST", _WORK + "/annotations/adopt", adopt, outcome=Outcome.UNPROTECTED, contract=Operation(
