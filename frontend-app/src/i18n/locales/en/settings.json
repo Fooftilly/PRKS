@@ -709,6 +709,7 @@
       "privateElsewhere": "This site or its player is on an address that PRKS may not ask.",
       "silent": "The site does not answer. Check the address and try again.",
       "noPlayer": "PRKS found no player it can use on this page. You can still add the address in New File: it opens in a new tab.",
+      "shortLink": "This is a short link. Open it, then enter the address that the browser shows on the page of the video.",
       "forbids": "This site does not let other sites show its player. You can still add the address in New File: it opens in a new tab.",
       "changed": "The site now names another player. Check it again.",
       "limit": "The library holds the most sites. Remove one first."

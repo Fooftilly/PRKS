@@ -66,6 +66,7 @@ const REFUSALS: Readonly<Record<string, LiveText>> = {
   PLAYER_SITE_KNOWN: () => t('settings.players.refused.known'),
   PLAYER_SITE_UNREACHABLE: () => t('settings.players.refused.silent'),
   PLAYER_SITE_NO_PLAYER: () => t('settings.players.refused.noPlayer'),
+  PLAYER_SITE_SHORT_LINK: () => t('settings.players.refused.shortLink'),
   PLAYER_SITE_FORBIDS: () => t('settings.players.refused.forbids'),
   PLAYER_SITE_CHANGED: () => t('settings.players.refused.changed'),
   PLAYER_SITE_LIMIT: () => t('settings.players.refused.limit'),

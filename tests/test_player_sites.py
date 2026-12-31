@@ -126,6 +126,15 @@ class LearnTests(unittest.TestCase):
         self.refused(moved("https://play.example.net/start"), page, "PLAYER_SITE_NO_PLAYER")
         self.refused(moved(PRKS + "/e/clock"), page, "PLAYER_SITE_ADDRESS")
 
+    def test_a_short_link_is_refused_because_other_ones_would_not_play(self) -> None:
+        short, page = "https://media.example.org/share/x7", "https://media.example.org/watch/clock"
+        player = "https://media.example.org/embed/clock"
+        web = Web(answer(player))
+        web.answers[short] = answer(page, f'<meta name="twitter:player" content="{player}">')
+        self.refused(web, short, "PLAYER_SITE_SHORT_LINK")
+        web.answers[page] = web.answers[short]
+        self.assertEqual(self.ask(web, page).page_form, "/watch/{id}")
+
     def test_prks_itself_is_never_a_player(self) -> None:
         page = "https://media.example.org/v/clock"
         web = Web(answer(page, f'<meta name="twitter:player" content="{PRKS}/api/works/clock">'))

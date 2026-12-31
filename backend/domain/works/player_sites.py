@@ -268,13 +268,15 @@ def learn(url: str, *, own_network: bool, origin: str) -> Learned:
     names = _names(page.body.decode("utf-8", errors="replace"))
     player = _player_address(page, names, _oembed(page, names, private))
     ours = urlsplit(origin).hostname
-    pages = [address, page.url] if outbound.site_host(page.url) == host else [address]
 
     def forms_of(player: str) -> tuple[str, str]:
         if ours in (host, urlsplit(player).hostname):
             raise SiteRefused("PLAYER_SITE_ADDRESS")
-        forms = next(filter(None, (learn_forms(one, player) for one in pages)), None)
+        forms = learn_forms(address, player)
         if forms is None:
+            # A short link names no video; the page it leads to does.
+            if page.url != address and learn_forms(page.url, player):
+                raise SiteRefused("PLAYER_SITE_SHORT_LINK")
             raise SiteRefused("PLAYER_SITE_NO_PLAYER")
         return forms
 

@@ -10952,7 +10952,7 @@
             "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
-            "description": "No player PRKS can use (PLAYER_SITE_NO_PLAYER), or the site forbids it (PLAYER_SITE_FORBIDS).",
+            "description": "No player PRKS can use (PLAYER_SITE_NO_PLAYER), a short link to the page (PLAYER_SITE_SHORT_LINK), or the site forbids it (PLAYER_SITE_FORBIDS).",
             "content": {
               "application/json": {
                 "schema": {
@@ -11064,7 +11064,7 @@
             "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
-            "description": "No player PRKS can use (PLAYER_SITE_NO_PLAYER), or the site forbids it (PLAYER_SITE_FORBIDS).",
+            "description": "No player PRKS can use (PLAYER_SITE_NO_PLAYER), a short link to the page (PLAYER_SITE_SHORT_LINK), or the site forbids it (PLAYER_SITE_FORBIDS).",
             "content": {
               "application/json": {
                 "schema": {

@@ -3473,6 +3473,7 @@ export interface MessageParams {
   'settings.players.refused.noPlayer': never
   'settings.players.refused.private': never
   'settings.players.refused.privateElsewhere': never
+  'settings.players.refused.shortLink': never
   'settings.players.refused.silent': never
   'settings.players.remove': { site: string | number }
   'settings.players.removeConfirm': never

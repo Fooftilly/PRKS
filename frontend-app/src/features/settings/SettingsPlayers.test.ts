@@ -159,6 +159,7 @@ describe('Settings, Players', () => {
   it.each([
     ['PLAYER_SITE_FORBIDS', 'does not let other sites show its player'],
     ['PLAYER_SITE_NO_PLAYER', 'no player it can use'],
+    ['PLAYER_SITE_SHORT_LINK', 'short link'],
     ['PLAYER_SITE_UNREACHABLE', 'does not answer'],
   ])('says why after %s', async (code, text) => {
     refusal = { status: 422, code }

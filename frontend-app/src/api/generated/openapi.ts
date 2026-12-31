@@ -18978,7 +18978,7 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
-            /** @description No player PRKS can use (PLAYER_SITE_NO_PLAYER), or the site forbids it (PLAYER_SITE_FORBIDS). */
+            /** @description No player PRKS can use (PLAYER_SITE_NO_PLAYER), a short link to the page (PLAYER_SITE_SHORT_LINK), or the site forbids it (PLAYER_SITE_FORBIDS). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -19171,7 +19171,7 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
-            /** @description No player PRKS can use (PLAYER_SITE_NO_PLAYER), or the site forbids it (PLAYER_SITE_FORBIDS). */
+            /** @description No player PRKS can use (PLAYER_SITE_NO_PLAYER), a short link to the page (PLAYER_SITE_SHORT_LINK), or the site forbids it (PLAYER_SITE_FORBIDS). */
             422: {
                 headers: {
                     [name: string]: unknown;
