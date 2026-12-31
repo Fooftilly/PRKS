@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="Row extends object">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatters, t } from '../i18n'
+import { animationsReduced } from '../motion'
 import PrksButton from './PrksButton.vue'
 import { workCardId, type PrksWorkCardWork } from './work-card'
 import { listedWork, registerWorkList } from './work-lists'
@@ -63,6 +64,11 @@ let unregister = (): void => {}
 onMounted(() => {
   const el = end.value
   if (!el) return
+  if (!animationsReduced.value) {
+    el.parentElement?.querySelectorAll('.work-card__thumb--empty .drawn-cover').forEach((cover, place) => {
+      cover.animate?.([{ transform: 'translateY(16px)', opacity: 0 }, {}], { duration: 500, delay: Math.min(place, 12) * 70, easing: 'ease-out', fill: 'backwards' })
+    })
+  }
   const draw = (count: number): void => { limit.value = Math.max(limit.value, count) }
   unregister = registerWorkList({
     el,
