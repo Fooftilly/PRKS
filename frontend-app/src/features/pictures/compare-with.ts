@@ -9,15 +9,22 @@ import { picturesOfWork } from './pages'
 export interface ComparedFile {
   readonly title: string
   readonly pages: readonly PicturePage[]
-  readonly at: number
+  /** The `asset_id` of the page that opens. */
+  readonly page: string
 }
 
 type Row = { id?: unknown; title?: unknown; source_kind?: unknown; author_text?: unknown }
 
-/** Asks which file stands beside `own`: another page of the same file, or another one with pictures. Null when the user takes none. */
-export async function pickComparison(workId: string, own: ComparedFile): Promise<ComparedFile | null> {
-  const near = own.pages.length > 1 ? { ...own, at: own.at + 1 < own.pages.length ? own.at + 1 : own.at - 1 } : null
+/**
+ * Asks which file stands beside `own`: another page of the same file, or another one with pictures.
+ * Null when the user takes none, or when the pane that asks is `gone`: then nothing opens over the next page.
+ */
+export async function pickComparison(workId: string, own: ComparedFile, gone: () => boolean): Promise<ComparedFile | null> {
+  const at = own.pages.findIndex(({ asset_id: id }) => id === own.page)
+  const beside = own.pages[at + 1] ?? own.pages[at - 1]
+  const near = beside ? { ...own, page: beside.asset_id } : null
   const { works } = await loadPickerCatalogs()
+  if (gone()) return null
   const others = (Array.isArray(works) ? works as Row[] : []).filter(({ id, source_kind: kind }) => kind === 'pictures' && id !== workId)
   if (!others.length) {
     if (!near) await window.prksAlertMessage?.(t('pictures.compare.noOther'), t('pictures.compare.with'))
@@ -30,14 +37,16 @@ export async function pickComparison(workId: string, own: ComparedFile): Promise
     })),
   ]
   const picked = await pickRecord(t('pictures.compare.with'), items)
-  if (!picked) return null
+  if (!picked || gone()) return null
   if (picked.id === workId) return near
   try {
     const work = await prksApiRequest(`/api/works/${encodeURIComponent(picked.id)}`) as Record<string, unknown>
+    if (gone()) return null
     const pictures = picturesOfWork(work)
-    if (pictures) return { title: picked.label, pages: pictures.pages, at: 0 }
+    if (pictures) return { title: picked.label, pages: pictures.pages, page: pictures.pages[0]!.asset_id }
     await window.prksAlertMessage?.(t('places.noPictures'), t('pictures.compare.with'))
   } catch (error) {
+    if (gone()) return null
     await window.prksAlertMessage?.(requestFailureText(error, () => t('pictures.compare.notRead'))(), t('pictures.compare.with'))
   }
   return null

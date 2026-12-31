@@ -7440,6 +7440,11 @@ export interface components {
             /** Byte Size */
             byte_size: number;
             /**
+             * Format
+             * @description Its format as PRKS stored it, such as `md`. The name can say another one.
+             */
+            format: string | null;
+            /**
              * Highlights
              * @description Highlights that were made while it was the main file. They go with it.
              */

@@ -49,6 +49,22 @@ describe('Markdown', () => {
     expect(book.contents.map(({ id }) => id)).toEqual(['start', 'the-end', 'the-end-1'])
   })
 
+  it('gives each heading its own name, also beside HTML and over two lines', async () => {
+    const { book, section } = await shown('<h1>Logo</h1>\n\nFirst line\nsecond line\n---\n\n# End\n\n<h1>Seal</h1>\n\n# *Late* end\n')
+    expect(book.contents.map(({ label, level, id }) => [label.replace(/\s+/g, ' '), level, id])).toEqual([
+      ['First line second line', 2, 'first-line-second-line'], ['End', 1, 'end'], ['Late end', 1, 'late-end']])
+    expect(section.text.slice(section.places.get('end'))).toMatch(/^End/)
+    expect(section.text.slice(section.places.get('late-end'))).toMatch(/^Late end/)
+    expect(section.text.slice(section.places.get('first-line-second-line'))).toMatch(/^First line/)
+  })
+
+  it('leads a link to a heading in another part', async () => {
+    const { book, section } = await shown(`# Start\n\n[Š](#%C5%A1uma) [here](#start) [none](#gone)\n\n${'word '.repeat(70_000)}\n\n# Šuma\n`)
+    expect(book.sections).toHaveLength(2)
+    expect([...section.shown.querySelectorAll('a')].map((one) => section.links.get(one))).toEqual([
+      { section: 1, id: 'šuma' }, { section: 0, id: 'start' }, { section: 0, id: 'gone' }])
+  })
+
   it('takes a # in code and the facts above the text for no heading', async () => {
     const { book, section } = await shown('---\ntitle: Tides\n---\n\n```sh\n# a comment\n```\n\n# Real\n')
     expect(book.contents.map(({ label }) => label)).toEqual(['Real'])
@@ -81,6 +97,11 @@ describe('plain text', () => {
     expect(section.shown.querySelector('b')).toBeNull()
     expect(section.text).toBe('one\n\n  <b>two</b> # x\nthree')
     expect(lineAt(book, section, section.text.indexOf('three'))).toBe(4)
+  })
+
+  it('shows a part of very many short lines', async () => {
+    const { section } = await shown('x\n'.repeat(150_000), 'txt')
+    expect(section.shown.childElementCount).toBe(150_000)
   })
 
   it('counts the lines on in the next part', () => {

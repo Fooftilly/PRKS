@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** Two pictures that move and zoom together, side by side or with a line between them. */
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
-import { atLibrary, pictureSize, type ShownPicture } from '../../api/pictures'
+import { atLibrary, pictureSize, type PicturePage, type ShownPicture } from '../../api/pictures'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
@@ -31,6 +31,8 @@ const zoom = ref(0)
 const percent = computed(() => (zoom.value ? formatters().number(zoom.value, { style: 'percent', maximumFractionDigits: 0 }) : ''))
 
 interface Side {
+  /** The page on the screen, and where it stood last. */
+  page: string
   at: number
   view: PictureView | null
   size: ShownPicture | null
@@ -39,10 +41,15 @@ interface Side {
   problem: LiveText | null
   asked: AbortController
 }
-const sides = [0, 1].map((side) => shallowReactive<Side>({
-  at: Math.min(files[side]!.at, files[side]!.pages.length - 1), view: null, size: null, matrix: null, problem: null, asked: new AbortController(),
+const sides = files.map(({ page, pages }) => shallowReactive<Side>({
+  page, at: Math.max(0, pages.findIndex((one) => one.asset_id === page)), view: null, size: null, matrix: null, problem: null, asked: new AbortController(),
 })) as [Side, Side]
-const pageOf = (side: Which) => files[side].pages[Math.min(sides[side].at, files[side].pages.length - 1)]!
+/** A page that somebody deleted gives way to the one that stands in its place. */
+function pageOf(side: Which): PicturePage {
+  const { pages } = files[side]
+  const { page, at } = sides[side]
+  return pages.find((one) => one.asset_id === page) ?? pages[Math.min(at, pages.length - 1)]!
+}
 const nameOf = (side: Which) => (files[0].title === files[1].title ? pageOf(side).name : files[side].title)
 const labelOf = (side: Which) => t(side ? 'pictures.compare.second' : 'pictures.compare.first', { name: nameOf(side) })
 
@@ -69,6 +76,7 @@ function lead(side: Which): void {
 function startFit(): void {
   points[0] = []
   points[1] = []
+  kept = [[], []]
   const [first, second] = sides
   if (first.size && second.size) fit.value = inside({ ...first.size, turn: pageOf(0).turn }, { ...second.size, turn: pageOf(1).turn })
 }
@@ -79,6 +87,7 @@ async function show(side: Which): Promise<void> {
   own.asked = new AbortController()
   const { signal } = own.asked
   const page = pageOf(side)
+  own.page = page.asset_id
   Object.assign(own, { matrix: null, size: null, problem: null })
   fit.value = null
   try {
@@ -111,9 +120,20 @@ async function show(side: Which): Promise<void> {
 function step(side: Which, by: number): void {
   const at = sides[side].at + by
   if (!files[side].pages[at]) return
-  sides[side].at = at
+  Object.assign(sides[side], { page: files[side].pages[at]!.asset_id, at })
   leader = side ? 0 : 1
   void show(side)
+}
+// Another pane or member can move, turn, delete or save the pages meanwhile.
+for (const side of SIDES) {
+  watch(() => files[side].pages.findIndex((one) => one.asset_id === sides[side].page), (at) => { if (at >= 0) sides[side].at = at })
+  watch(() => {
+    const { asset_id: id, turn, url } = pageOf(side)
+    return [id, turn, url] as const
+  }, ([id, turn, url], [before, turned, was]) => {
+    // A step to another page shows it by itself.
+    if (sides[side].page !== id || (id === before && (turn !== turned || url !== was))) void show(side)
+  })
 }
 
 // The same two points

@@ -91,6 +91,8 @@ export interface ProcessingDeparture {
 /** One upload's outcome, in the order the files were given. */
 export interface ProcessingUploadNote {
   batch: number
+  /** The key that the file goes up under. */
+  key: string
   filename: string
   /** 'sending' while the bytes go up; an item is shown only once it is 'done'. */
   state: 'sending' | 'done' | 'failed'
@@ -331,16 +333,16 @@ export class ProcessingQueue {
 
   /**
    * A page read after every pending write has answered, and taken again when
-   * a write starts or ends while it is in flight, so a read never paints over
+   * a write starts or ends, or an upload of a closed page arrives, while it is in flight, so a read never paints over
    * a newer save, import, removal or upload. Null when writes kept overtaking
    * it: what is painted already holds their answers.
    */
   private async freshPage(cursor: string | null): Promise<ProcessingItemPage | null> {
     for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
       await this.settled()
-      const epoch = this.epoch
+      const epoch = this.epoch + arrived.value
       const page = await this.api.list({ cursor })
-      if (epoch === this.epoch) return page
+      if (epoch === this.epoch + arrived.value) return page
     }
     return null
   }
@@ -350,6 +352,7 @@ export class ProcessingQueue {
     if (this.state.loading) return
     if (more && !this.state.nextCursor) return
     this.state.loading = true
+    const before = arrived.value
     try {
       const page = await this.freshPage(more ? this.state.nextCursor : null)
       if (!page) return
@@ -379,6 +382,8 @@ export class ProcessingQueue {
       this.state.loadError = errorText(error, LOAD_FAILURE)
     } finally {
       this.state.loading = false
+      // A next page does not list what arrived.
+      if (more && before !== arrived.value) void this.load()
     }
   }
 
@@ -395,7 +400,8 @@ export class ProcessingQueue {
     const batch = ++this.state.uploadBatch
     if (!this.state.uploading) this.state.uploads = []
     for (const file of files) {
-      this.state.uploads.push({ batch, filename: file.name, state: 'sending', percent: 0, message: NO_TEXT, itemId: null, duplicates: null })
+      const key = newUploadKey()
+      this.state.uploads.push({ batch, key, filename: file.name, state: 'sending', percent: 0, message: NO_TEXT, itemId: null, duplicates: null })
       // The reactive proxy of this file's note, so progress repaints and stays on this row.
       const own = this.state.uploads[this.state.uploads.length - 1]
       const note = () => own
@@ -407,7 +413,7 @@ export class ProcessingQueue {
           Object.assign(note(), { state: 'failed', message: refused })
           continue
         }
-        const send = () => this.api.upload(asKnown(file, known), newUploadKey(), (sent, total) => {
+        const send = () => this.api.upload(asKnown(file, known), key, (sent, total) => {
           note().percent = total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 0
         }, folderId)
         // A large file takes long, and the queue can be read meanwhile.

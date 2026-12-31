@@ -224,6 +224,11 @@ def _check_object_references(conn: psycopg.Connection[Any], archive: Archive, sc
     # Messages count objects and never name one: keys come from the archive.
         named.setdefault(obj_key, []).append((sha256, size))
     known: dict[StorageKey, Member | LeftOut] = {**archive.objects, **archive.left_out}
+    waiting = {row[0] for row in conn.execute(sql.SQL(
+        "SELECT object_locator FROM {} WHERE object_locator IS NOT NULL").format(
+            sql.Identifier(schema, "processing_items"))).fetchall()}
+    if any(obj_key.name in waiting for obj_key in archive.left_out):
+        raise StagingRefused("object_missing", "The backup leaves out a file that waits in Files for Processing.")
     missing = len(named.keys() - known.keys())
     if missing:
         raise StagingRefused("object_missing", f"The backup's rows name {missing} object(s) it does not carry.")

@@ -34,9 +34,10 @@ class TextFileTests(unittest.TestCase):
         self.assertEqual(encoding_of("š".encode()[:1]), "utf-8")
 
     def test_the_first_bytes_tell_a_text_from_another_file(self) -> None:
-        for head in ("# Notes\n".encode(), "Čaj".encode("cp1250"), "Čaj".encode("utf-16"), "a\r\n\tb".encode("utf-16-le"), b"\x1b[0m"):
+        for head in ("# Notes\n".encode(), "Čaj".encode("cp1250"), "Čaj".encode("utf-16"), "a\r\n\tb".encode("utf-16-le"),
+                     *(text.encode(encoding) for text in ("Čaj", WORDS) for encoding in ("utf-16-le", "utf-16-be")), b"\x1b[0m"):
             self.assertTrue(media_files.holds("md", head), head)
-        for head in (b"%PDF-1.7", b"PK\x03\x04", b"\x00\x01\x02", b"a\x01b", b"ab\x00\x00"):
+        for head in (b"%PDF-1.7", b"PK\x03\x04", b"\x00\x01\x02", b"a\x01b", b"ab\x00\x00", "a\x01b".encode("utf-16-le")):
             self.assertFalse(media_files.holds("txt", head), head)
 
 
