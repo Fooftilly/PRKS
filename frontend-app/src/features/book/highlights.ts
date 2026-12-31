@@ -127,7 +127,11 @@ export function useHighlights(workId: string) {
 
   const stops = [
     window.prksHoldReaderAnnotations?.(runtime),
-    window.prksSync?.subscribe?.(() => { void show() }),
+    window.prksSync?.subscribe?.((event) => {
+      // The tab that sends a change takes the answer into its own copy only.
+      const op = (event as { relayed?: { op?: { entity_id?: unknown; operation?: unknown } } } | undefined)?.relayed?.op
+      void (op?.entity_id === workId && String(op.operation).endsWith('_PDF_ANNOTATION') ? read() : show())
+    }),
   ]
   void read()
 
