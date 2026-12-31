@@ -625,6 +625,20 @@ describe('places on a map', () => {
     expect(section.find('a').exists()).toBe(false)
   })
 
+  it('names the new page of a place after its map was arranged', async () => {
+    let number = 1
+    answer = ({ path, method }) => {
+      if (path === '/api/map-places') return json({ places: [{ region_id: ID('A'), name: 'Tower', comment: '', work_id: 'W-B', title: 'The Bay', page: number }] })
+      if (method !== 'PUT') return null
+      number = 2
+      return json({ pages: [page('B'), page('A')] })
+    }
+    const section = mount(OnMapsSection, { props: { kind: 'person', id: 'P-1' } })
+    await vi.waitFor(() => { expect(section.text()).toContain('page 1') })
+    await choose(await open([page('A'), page('B')]), 'later')
+    await vi.waitFor(() => { expect(section.text()).toContain('page 2') })
+  })
+
   it('opens a map at the place that the search found', () => {
     const pages = [page('A'), page('B', { regions: [point('A', 0, 0), point('B', 0, 0, { name: 'Šibenik' })] })]
     expect([foundRegion(pages, ['sibenik tower', 'sibenik']), foundRegion(pages, ['Zadar'])]).toEqual([{ kind: 'page', page: 2, region: ID('B') }, null])
@@ -738,6 +752,10 @@ describe('the transcription', () => {
     const pages = [page('A', { transcription_revision: 1 }), page('B', { transcription_revision: 1 })]
     const word = await open(pages, { found: ['art'] })
     expect([now(word), word.findAll('mark').map((one) => one.text())]).toEqual(['B', ['artist']])
+    expect(now(await open(pages, { found: ['first list', 'list'] }))).toBe('B')
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'The first listing', 1], ['B', 'The first list', 1]) : null)
+    expect(now(await open(pages, { found: ['first list', 'list'] }))).toBe('B')
+    answer = ({ path }) => (path.endsWith('/transcriptions') ? texts(['A', 'A list, the first', 1], ['B', 'The first listing', 1]) : null)
     expect(now(await open(pages, { found: ['first list', 'list'] }))).toBe('B')
   })
 
