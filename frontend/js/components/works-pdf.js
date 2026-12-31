@@ -1195,6 +1195,12 @@ function prksPdfToolbarLabels() {
         pagesInRow: prksI18n.t('pdfViewer.pagesInRow'),
         download: prksI18n.t('pdfDownload.open'),
         noRoomForTwo: prksI18n.t('pdfViewer.noRoomForTwo'),
+        map: {
+            show: prksI18n.t('pdfViewer.map.show'),
+            page: page => prksI18n.t('pdfViewer.map.page', { page }),
+            marks: count => prksI18n.t('pdfViewer.map.marks', { count }),
+            results: count => prksI18n.t('pdfViewer.map.results', { count }),
+        },
         pageColor: prksI18n.t('pdfViewer.pageColor'),
         pageColors: {
             white: prksI18n.t('pdfViewer.pageColorWhite'),
@@ -1205,6 +1211,31 @@ function prksPdfToolbarLabels() {
 }
 
 const PRKS_PDF_PAGE_COLOR_KEY = 'prks.pdfPageColor';
+
+const PRKS_PDF_MAP_KEY = 'prks.pdfMap';
+
+/** Whether the readers of this device show the map of the document. */
+const prksPdfDocumentMap = (function () {
+    const listeners = new Set();
+    let shown = true;
+    try {
+        shown = localStorage.getItem(PRKS_PDF_MAP_KEY) !== 'off';
+    } catch (_e) { /* A device without storage starts with the map. */ }
+    return {
+        read: () => shown,
+        write(next) {
+            shown = next;
+            try {
+                localStorage.setItem(PRKS_PDF_MAP_KEY, next ? 'on' : 'off');
+            } catch (_e) { /* The choice then lasts for this page. */ }
+            listeners.forEach(listener => listener());
+        },
+        subscribe(listener) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+    };
+})();
 
 /** The page color of every open reader on this device, one for the light and one for the dark theme. */
 const prksPdfPageColor = (function () {
@@ -1264,6 +1295,7 @@ window.prksMountPdfPreview = function (target, src, title, { selectionUses } = {
         shortcutLetter: window.prksShortcutLetter,
         singleKeyLetter: prksSingleKeyLetter,
         pageColor: prksPdfPageColor,
+        documentMap: prksPdfDocumentMap,
         selectionUses,
         onError: (err) => console.error('PDF preview failed', err),
     });
@@ -3212,6 +3244,7 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         singleKeyLetter: prksSingleKeyLetter,
         coveredBelow: { read: () => prksPdfCoveredByNotes(ctx), subscribe: listener => prksWatchPdfPlace(ctx, listener) },
         pageColor: prksPdfPageColor,
+        documentMap: prksPdfDocumentMap,
         highlights: window.prksHighlightMeanings,
         initialZoom: (runtime.pageSession && runtime.pageSession.zoom) || undefined,
         initialSpread: (runtime.pageSession && runtime.pageSession.spread) || undefined,

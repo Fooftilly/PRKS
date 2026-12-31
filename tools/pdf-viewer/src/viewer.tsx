@@ -70,6 +70,7 @@ import { TOOLBAR_LABELS } from './toolbar-labels';
 import { PageTextContext, ScanNotice, usePageTextOf } from './scan-notice';
 import { SentenceHint, SentenceModeContext, useSentenceMode, useSentenceModeOf } from './sentence-mode';
 import { ReaderFit, ReaderFitContext, useReaderFit } from './reader-fit';
+import { DocumentMap, useDocumentMap } from './document-map-view';
 import './styles.css';
 
 type Record_ = EngineRecord & { page: PageRef };
@@ -820,6 +821,7 @@ function Reader({
     const reading = useReadingSelection();
     const sentences = useSentenceModeOf(host, controller.reportError, options.coveredBelow);
     const bySentence = useSyncExternalStore(sentences.subscribe, () => sentences.now().on);
+    const map = useDocumentMap(options.documentMap, host.current);
     const onTranscribe = mode === 'work' ? options.onTranscribeRegionRequest : undefined;
     const highlightAs = (id: string, quiet = false) => {
         meanings.choose(id);
@@ -988,6 +990,7 @@ function Reader({
                 pageColor={options.pageColor}
                 meanings={meanings}
                 shownColor={color}
+                map={map}
                 outlineOpen={outlineOpen}
                 outlinePanelId={outlinePanelId}
                 outlineButtonRef={outlineButtonRef}
@@ -998,7 +1001,7 @@ function Reader({
                     setOutlineOpen((open) => !open);
                 }}
             />
-            <div className="prks-pdf-stage">
+            <div className={`prks-pdf-stage${map.shown ? ' prks-pdf-stage--map' : ''}`}>
                 <PdfSearchBar
                     controller={controller}
                     ownerTabId={options.ownerTabId}
@@ -1044,6 +1047,7 @@ function Reader({
                         </Stage>
                     </div>
                 </div>
+                {map.shown ? <DocumentMap labels={(options.toolbarLabels || TOOLBAR_LABELS).map} /> : null}
             </div>
         </SentenceModeContext.Provider>
         </PageTextContext.Provider>

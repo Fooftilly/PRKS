@@ -621,6 +621,127 @@
     }
 }
 
+/* The map stands beside the pages, so it covers none of their text. */
+.prks-pdf-stage--map {
+    --prks-pdf-map-width: 26px;
+}
+
+.prks-pdf-stage--map > .prks-pdf-viewport-host {
+    margin-right: var(--prks-pdf-map-width);
+}
+
+.prks-pdf-stage--map > .prks-pdf-search {
+    right: calc(var(--prks-pdf-map-width) + 8px);
+    max-width: calc(100% - var(--prks-pdf-map-width) - 16px);
+}
+
+.prks-pdf-stage--map:has(> .prks-pdf-outline:not([hidden])) > .prks-pdf-search {
+    max-width: calc(100% - var(--prks-pdf-outline-width) - var(--prks-pdf-map-width) - 16px);
+}
+
+.prks-pdf-map__strip {
+    position: absolute;
+    inset-block: 0;
+    right: 0;
+    box-sizing: border-box;
+    width: var(--prks-pdf-map-width);
+    overflow: hidden;
+    background: var(--surface, #f8fafc);
+    border-left: 1px solid var(--border, #e2e8f0);
+    cursor: pointer;
+    touch-action: none;
+}
+
+.prks-pdf-map__strip > * {
+    position: absolute;
+    box-sizing: border-box;
+    pointer-events: none;
+}
+
+.prks-pdf-map__chapter {
+    left: 0;
+    width: 7px;
+    background: color-mix(in srgb, var(--text-tertiary, #64748b) 30%, var(--surface, #f8fafc));
+    border-bottom: 1px solid var(--surface, #f8fafc);
+}
+
+.prks-pdf-map__chapter:nth-child(even) {
+    background: color-mix(in srgb, var(--text-tertiary, #64748b) 65%, var(--surface, #f8fafc));
+}
+
+/* The edge keeps a light color visible on the light strip. */
+.prks-pdf-map__mark {
+    left: 10px;
+    right: 3px;
+    height: 5px;
+    outline: 1px solid color-mix(in srgb, var(--text-primary, #1e293b) 45%, transparent);
+    outline-offset: -1px;
+}
+
+.prks-pdf-map__mark[data-prks-aimed] {
+    left: 7px;
+    right: 0;
+}
+
+/* A result of Find is a line over the whole strip. A highlight can have the same color, but never this form. */
+.prks-pdf-map__result {
+    inset-inline: 0;
+    height: 2px;
+    background: #1d4ed8;
+}
+
+:root[data-theme='dark'] .prks-pdf-map__result {
+    background: #93c5fd;
+}
+
+.prks-pdf-map__result[data-prks-current] {
+    height: 4px;
+    margin-top: -1px;
+}
+
+.prks-pdf-map__view {
+    inset-inline: 0;
+    min-height: 8px;
+    background: color-mix(in srgb, var(--text-primary, #1e293b) 8%, transparent);
+    border: 2px solid var(--text-primary, #1e293b);
+}
+
+.prks-pdf-map__card {
+    position: absolute;
+    z-index: 5;
+    right: calc(var(--prks-pdf-map-width) + 6px);
+    display: grid;
+    gap: 2px;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(18rem, 70%);
+    padding: 8px 12px;
+    color: var(--text-secondary, #475569);
+    font-size: 0.8rem;
+    line-height: 1.35;
+    background: var(--surface, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18);
+    pointer-events: none;
+}
+
+.prks-pdf-map__card strong {
+    color: var(--text-primary, #1e293b);
+}
+
+.prks-pdf-map__card strong,
+.prks-pdf-map__card q {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.prks-pdf-map__card q {
+    quotes: none;
+}
+
 .prks-pdf-viewport {
     position: relative;
     height: 100%;
@@ -1135,7 +1256,8 @@ div.prks-pdf-search-mark[data-prks-current] {
     gap: 8px;
 }
 
-.prks-pdf-toolbar__choices button[aria-checked='true'] {
+.prks-pdf-toolbar__choices button[aria-checked='true'],
+.prks-pdf-toolbar__menu button[data-prks-role='pdf-map-toggle'][aria-pressed='true'] {
     border-color: var(--accent, #6d6cf7);
     background: var(--surface-selected, #e0e7ff);
     font-weight: 600;

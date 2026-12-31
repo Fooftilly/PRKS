@@ -13,6 +13,7 @@ import { pageLabel, resolvePageQuery } from './page-labels';
 import { usePageLabels } from './page-labels-context';
 import type { PageSpread } from './page-width';
 import { useReaderFit } from './reader-fit';
+import type { DocumentMapState } from './document-map-view';
 import { useReadingPlaces } from './reading-places';
 import { SentenceModeContext } from './sentence-mode';
 
@@ -475,6 +476,7 @@ export function Toolbar({
     pageColor,
     meanings,
     shownColor,
+    map,
     outlineOpen,
     outlinePanelId,
     outlineButtonRef,
@@ -494,6 +496,7 @@ export function Toolbar({
     pageColor?: PageColorChoice;
     meanings: HighlightMeanings;
     shownColor: PageColor;
+    map: DocumentMapState;
     outlineOpen: boolean;
     outlinePanelId: string;
     outlineButtonRef: RefObject<HTMLButtonElement | null>;
@@ -934,6 +937,20 @@ export function Toolbar({
                             <Icon d={ICONS.sentence} />
                             {labels.sentence.select}
                         </button>
+                        {map.offered ? (
+                            <button
+                                type="button"
+                                data-prks-role="pdf-map-toggle"
+                                aria-pressed={map.shown}
+                                onClick={() => {
+                                    closeMenus();
+                                    map.toggle();
+                                }}
+                            >
+                                <Icon d={ICONS.map} />
+                                {labels.map.show}
+                            </button>
+                        ) : null}
                     </div>
                 ) : null}
             </div>

@@ -61,10 +61,14 @@ export async function readOutline<I extends OutlineItem>(
 export type OutlineChapter = { title: string; pageIndex: number | null };
 
 /** The first level with more than one entry: some files put the whole outline under one entry, the title. */
-export function outlineChapters(nodes: readonly OutlineNode[]): OutlineChapter[] {
+export function chapterLevel(nodes: readonly OutlineNode[]): readonly OutlineNode[] {
     let level = nodes;
     while (level.length === 1 && level[0].children.length) level = level[0].children;
-    return level.map(({ title, pageIndex }) => ({ title, pageIndex }));
+    return level;
+}
+
+export function outlineChapters(nodes: readonly OutlineNode[]): OutlineChapter[] {
+    return chapterLevel(nodes).map(({ title, pageIndex }) => ({ title, pageIndex }));
 }
 
 type VisibleEntry = { node: OutlineNode; parentId: string | null };

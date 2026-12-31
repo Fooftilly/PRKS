@@ -54,6 +54,7 @@ export const ICONS = {
     sentence: 'M4 5h16M4 19h9M9 9H4v6h5M15 9h5v6h-5',
     list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
     outline: 'M3 5h12M7 10h14M7 15h14M11 20h10',
+    map: 'M4 4h11v16H4zM19 4v3M19 10v4M19 17v3',
     close: 'M6 6l12 12M18 6L6 18',
 } as const;
 
