@@ -47,7 +47,7 @@ _LOCK_WORK_SQL: LiteralString = """
 SELECT w.id AS work_id, m.id AS manifestation_id, m.primary_asset_id FROM prks.assets a
 JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
 JOIN prks.works w ON w.library_id = m.library_id AND w.id = m.work_id
-WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'picture_file'
+WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind IN ('picture_file', 'iiif_picture')
 FOR NO KEY UPDATE OF w
 """
 _REGION_SQL: LiteralString = """

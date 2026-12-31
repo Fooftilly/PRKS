@@ -231,6 +231,7 @@ WHERE w.library_id = %(library_id)s
         WHEN 'video_file' THEN 'video'
         WHEN 'media_file' THEN 'sound'
         WHEN 'picture_file' THEN 'pictures'
+        WHEN 'iiif_picture' THEN 'pictures'
         WHEN 'book_file' THEN 'ebook'
         WHEN 'text_file' THEN 'text'
         ELSE CASE w.copy_kind WHEN 'paper' THEN 'paper' ELSE 'none' END

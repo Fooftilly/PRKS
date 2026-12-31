@@ -192,7 +192,7 @@ FOR NO KEY UPDATE
 _LOCK_PICTURE: LiteralString = """
 SELECT a.content_sha256, a.manifestation_id, m.primary_asset_id = a.id AS first FROM prks.assets a
 JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
-WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'picture_file'
+WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind IN ('picture_file', 'iiif_picture')
 FOR NO KEY UPDATE OF a
 """
 _PICTURE_TEXT: LiteralString = """
@@ -395,7 +395,7 @@ LIMIT %(limit)s
 
 # What ``matches`` calls the text of a file of each kind.
 TEXT_FIELDS = {"managed_file": "pdf", "media_file": "transcript", "video_file": "transcript", "picture_file": "transcription",
-               "book_file": "book", "text_file": "text"}
+               "iiif_picture": "transcription", "book_file": "book", "text_file": "text"}
 
 
 def file_text_matches(scope: LibraryScope, text: str, limit: Optional[int] = 2000,

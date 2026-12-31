@@ -212,9 +212,14 @@ def _cover(req: Request, work_id: str) -> Response:
     """The small copy of the first page of a source of pictures (#2371)."""
     from backend.domain.works import pictures
 
-    name, turn = pictures.cover(*req.actor, work_id) or (None, 0)
-    return (name and small_picture(req, StorageKey(NAMESPACE_ASSET_OBJECTS, name), turn)) or error_response(
-        404, "Thumbnail unavailable")
+    asset_id, name, turn = pictures.cover(*req.actor, work_id) or ("", "", 0)
+    if name is None:
+        from backend.api import iiif
+
+        found = iiif.small_page(req, asset_id, turn)
+    else:
+        found = small_picture(req, StorageKey(NAMESPACE_ASSET_OBJECTS, name), turn) if name else None
+    return found or error_response(404, "Thumbnail unavailable")
 
 
 def small_picture(req: Request, key: StorageKey, turn: int = 0) -> Optional[Response]:

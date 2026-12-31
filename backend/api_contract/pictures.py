@@ -87,15 +87,16 @@ class PictureRegion(BaseModel):
 
 
 class PicturePage(BaseModel):
-    """One page: a stored picture, which never changes, and how it is shown."""
+    """One page: a stored picture, which never changes, or one that stays at a library, and how it is shown."""
 
     model_config = ConfigDict(extra="forbid")
 
     asset_id: str
-    url: str = Field(description="Where the original bytes are, with `Range` support.")
+    url: Optional[str] = Field(description="Where the original bytes are, with `Range` support. Null for a page that stays at a "
+                                           "library: ``/api/assets/{id}/iiif-picture`` shows it.")
     name: str = Field(description="The name that the file had where it came from.")
-    format: PictureFormat
-    byte_size: int
+    format: Optional[PictureFormat]
+    byte_size: Optional[int]
     turn: Turn = Field(description="Degrees to the right, after what the file itself says.")
     changed: int = Field(description="When the page got its place, or something on it changed, in microseconds. Of two "
                                      "answers for one Work, the one with the newest page is the newer one.")
@@ -199,3 +200,61 @@ class PictureSize(BaseModel):
     levels: int = Field(description="Level 0 has the full size, and each next one half of it, rounded up.")
     frames: int = Field(description="The pictures that the file holds. PRKS shows the first one.")
     has_place: bool = Field(description="The original holds the place where it was taken. ``/picture/copy`` does not.")
+
+
+class IiifRequest(BaseModel):
+    """POST /api/works/iiif-source and PUT /api/works/{id}/iiif-source."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    url: str = Field(max_length=4096, description="The address of a IIIF manifest, or of a viewer that names one.")
+
+
+class IiifSource(BaseModel):
+    """What a library says about a manuscript, a map or a book. Nothing was saved."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    manifest_url: str
+    fields: dict[str, str] = Field(description="Work fields the manifest fills, as a lookup answers them.")
+    holder: str = Field(description="The institution that holds the original, or empty.")
+    shelfmark: str
+    rights_url: str = Field(description="The address of a licence or a statement of rights, or empty.")
+    rights_note: str = Field(description="The terms in the words of the library, or empty.")
+    homepage: str = Field(description="The page about the original on the site of the library, or empty.")
+    page_count: int
+    may_keep: bool = Field(description="The terms let anyone keep a copy.")
+    may_search: bool = Field(description="The library has a search in the text of the pages.")
+    picture: Optional[str] = Field(description="A small copy of the first page as a ``data:`` URL.")
+
+
+class PicturesFrom(BaseModel):
+    """The library whose list of pages a source of pictures came from."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    manifest_url: str
+    holder: str
+    rights_url: str
+    rights_note: str
+    homepage: str
+    may_keep: bool = Field(description="The terms let anyone keep a copy, so PRKS can store single pages.")
+    may_search: bool = Field(description="``GET /api/works/{id}/iiif-search`` asks the library.")
+
+
+class IiifHit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    asset_id: str
+    before: str
+    match: str
+    after: str
+    box: Optional[Annotated[list[float], Field(min_length=4, max_length=4)]] = Field(
+        description="Left, top, right and bottom as parts of the upright page, or null for the whole page.")
+
+
+class IiifHits(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    hits: list[IiifHit]
+    more: bool = Field(description="The library has more places than these.")

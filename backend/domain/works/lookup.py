@@ -151,6 +151,16 @@ def plain_text(value: object) -> str:
     return _markup(value) if isinstance(value, str) else _text(value)
 
 
+_YEARS_OF_LIFE = re.compile(r",\s*(?:approximately |active |ca?\. ?|b\. ?)?\d{3,4}\??-?(?:\s*(?:approximately |ca?\. ?)?\d{3,4}\??)?$")
+_FULL_NAME = re.compile(r"\s*\([^()]*\)")
+
+
+def creators(named: list[str]) -> str:
+    """``author_text`` of the headings of a library, which add the years of life and the full given names."""
+    names = [_FULL_NAME.sub("", _YEARS_OF_LIFE.sub("", name)).strip() for name in named]
+    return "; ".join(names) if all(names) and not any(";" in n or n.count(",") > 1 for n in names) else ""
+
+
 def kept_fields(fields: dict[str, str]) -> dict[str, str]:
     """The fields a Work can hold: a value that is empty or too long is left out."""
     return {name: text for name, text in fields.items() if text and _fits(name, text)}

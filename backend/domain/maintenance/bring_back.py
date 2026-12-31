@@ -258,6 +258,8 @@ _ROWS: tuple[_Copy, ...] = (
     _Copy("prks.time_marks", _WORK_ASSET, _NEXT_REVISION),
     _Copy("prks.transcripts", _WORK_ASSET, _NEXT_REVISION),
     _Copy("prks.picture_pages", _WORK_ASSET, {"updated_at": "clock_timestamp()"}),
+    _Copy("prks.iiif_sources", _WORK_MANIFESTATION, {}),
+    _Copy("prks.iiif_pages", _WORK_ASSET, {}),
     _Copy("prks.picture_regions", _WORK_ASSET, _NEXT_REVISION),
     _Copy("prks.picture_texts", _WORK_ASSET, _NEXT_REVISION),
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),
@@ -463,7 +465,7 @@ class _Rows:
         for asset in self._scope.execute(_ADDED_ASSETS).fetchall():
             if asset["kind"] in ("managed_file", "book_file", "text_file"):
                 search_text.content_changed(self._scope, str(asset["id"]), asset["content_sha256"])
-            elif asset["kind"] in ("media_file", "video_file", "picture_file"):
+            elif asset["kind"] in ("media_file", "video_file", "picture_file", "iiif_picture"):
                 search_text.written_text_changed(self._scope, str(asset["id"]))
             if asset["labels_wait"]:
                 page_labels.enqueue(self._scope, str(asset["id"]))

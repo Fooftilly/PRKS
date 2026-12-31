@@ -192,6 +192,13 @@ class EveryTableRoundTripTests(RestoreTestCase):
         # A page of a source of pictures. Only its row matters here.
         self.sql("INSERT INTO prks.picture_pages (library_id, asset_id, position, turn, name) "
                  "SELECT library_id, id, 0, 90, 'Đorđe 1.jpg' FROM prks.assets WHERE work_id = %s", (recorded,))
+        # Where that page came from, as a library names it.
+        self.sql("INSERT INTO prks.iiif_sources (library_id, manifestation_id, manifest_url, holder, rights_url, search_url, search_version) "
+                 "SELECT library_id, manifestation_id, 'https://library.example/m', 'Đorđe', 'http://library.example/r', "
+                 "'https://library.example/s', 2 FROM prks.assets WHERE work_id = %s", (recorded,))
+        self.sql("INSERT INTO prks.iiif_pages (library_id, asset_id, version, width, height, small_url, canvas, canvas_width, canvas_height) "
+                 "SELECT library_id, id, 3, 5, 6, 'https://library.example/1.jpg', 'https://library.example/c', 7, 8 "
+                 "FROM prks.assets WHERE work_id = %s", (recorded,))
         self.sql("INSERT INTO prks.picture_regions (library_id, id, asset_id, number, shape, points, color, comment, revision) "
                  "SELECT library_id, %s, id, 2, 'rect', '[0.1, 0.2, 0.5, 0.4]', '#ffcd45', 'Đorđe', 4 FROM prks.assets WHERE work_id = %s",
                  ("RG-" + "1" * 32, recorded))

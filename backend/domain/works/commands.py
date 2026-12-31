@@ -280,7 +280,7 @@ def add_file(scope: LibraryScope, work_id: str, asset_id: str, file: ManagedFile
     """
     row = metadata.target(scope, work_id, for_update=True)
     refused = refuse_file(row)
-    another_page = (row is not None and row["asset_kind"] == media_files.PICTURE_KIND
+    another_page = (row is not None and row["asset_kind"] in media_files.PAGE_KINDS
                     and file.media_format in media_files.PICTURES)
     if row is None or (refused is not None and not another_page):
         return refused

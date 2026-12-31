@@ -1,0 +1,190 @@
+"""Sources whose pages stay at a library (IIIF, #2373): the routes, and what is kept without the library."""
+
+from __future__ import annotations
+
+import io
+from typing import Any, Optional
+from unittest import mock
+
+from PIL import Image
+
+from backend.domain.objects import malware_scan
+from tests.iiif_library import HOST, MANIFEST, Library, library, manifest3
+from tests.pg.server_api_fixtures import ServerApiTestCase
+
+
+class IiifTests(ServerApiTestCase):
+    def plain(self, title: str = "Hours") -> str:
+        return self.ok(self.send("POST", "/api/works", {"title": title}))["id"]
+
+    def add(self, work: Optional[str] = None, status: int = 200) -> tuple[str, Any]:
+        work = work or self.plain()
+        return work, self.ok(self.send("PUT", f"/api/works/{work}/iiif-source", {"url": MANIFEST}), status)
+
+    def shown(self, work: str) -> dict[str, Any]:
+        return self.ok(self.get(f"/api/works/{work}"))
+
+    def test_a_manifest_is_described_and_nothing_is_saved(self) -> None:
+        with library() as other:
+            found = self.ok(self.send("POST", "/api/works/iiif-source", {"url": MANIFEST}))
+        self.assertEqual((found["manifest_url"], found["fields"]["title"], found["holder"], found["shelfmark"], found["page_count"],
+                          found["may_keep"], found["may_search"]), (MANIFEST, "Book of Hours", "Example Library", "MS 7", 3, True, True))
+        self.assertTrue(found["picture"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(len(other.asked), 2)
+        self.assertEqual(self.ok(self.get("/api/works")), [])
+
+    def test_the_pages_belong_to_the_work_and_no_picture_is_stored(self) -> None:
+        with library() as other:
+            work, answer = self.add()
+            self.assertEqual(other.asked, [MANIFEST, HOST + "/image/1/full/400,600/0/default.jpg"], "the cover, and no other page")
+        shown = self.shown(work)
+        self.assertEqual(answer["pages"], shown["pictures"])
+        self.assertEqual((shown["source_kind"], shown["picture_count"], shown["primary_asset_id"]),
+                         ("pictures", 3, shown["pictures"][0]["asset_id"]))
+        self.assertEqual([(page["name"], page["url"], page["format"], page["byte_size"]) for page in shown["pictures"]],
+                         [(name, None, None, None) for name in ("1r", "1v", "2r")])
+        self.assertEqual(shown["pictures_from"], {
+            "manifest_url": MANIFEST, "holder": "Example Library", "rights_url": "http://creativecommons.org/publicdomain/mark/1.0/",
+            "rights_note": "Example Library, MS 7", "homepage": HOST + "/ms-7", "may_keep": True, "may_search": True})
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.assets WHERE storage_locator IS NOT NULL")[0]["n"], 0)
+        self.assertEqual(self.get(f"/api/assets/{shown['primary_asset_id']}/content").status, 404)
+        self.assertEqual(self.ok(self.get("/api/search?q=%21format%20pictures"))[0]["id"], work)
+
+    def test_the_same_manifest_again_changes_nothing_and_a_file_is_never_replaced(self) -> None:
+        with library():
+            work, first = self.add()
+            self.assertEqual(self.add(work)[1], first)
+            other = Library()
+            other.other[HOST + "/other"] = (200, "application/json", b'{"type": "Manifest"}')
+            self.assertEqual(self.refused(self.send("PUT", "/api/works/W-" + "0" * 32 + "/iiif-source", {"url": MANIFEST}), 404)["code"],
+                             "ENTITY_NOT_FOUND")
+            video = self.ok(self.send("POST", "/api/works", {"title": "V", "source_kind": "video", "source_url": "https://vimeo.com/76979871"}))["id"]
+            self.assertEqual(self.add(video, 409)[1]["code"], "WORK_HAS_FILE")
+
+    def test_what_is_no_manifest_changes_nothing(self) -> None:
+        work = self.plain()
+        other = Library({"type": "Collection"})
+        other.other[HOST + "/page"] = (200, "text/html", b"<html>")
+        with library(other):
+            for url, status, code in ((MANIFEST, 422, "IIIF_COLLECTION"), ("https://192.168.0.1/m", 400, "IIIF_NOT_AN_ADDRESS"),
+                                      (HOST + "/page", 502, "IIIF_UNAVAILABLE")):
+                for method, path in (("POST", "/api/works/iiif-source"), ("PUT", f"/api/works/{work}/iiif-source")):
+                    with self.subTest(url=url, method=method):
+                        self.assertEqual(self.refused(self.send(method, path, {"url": url}), status)["code"], code)
+        self.assertIsNone(self.shown(work)["source_kind"])
+
+    def test_a_reader_looks_at_the_pages_and_changes_nothing(self) -> None:
+        with library():
+            work, answer = self.add()
+            picture = f"/api/assets/{answer['pages'][1]['asset_id']}/iiif-picture"
+            self.user("Reader", library=self.lib, role="reader")
+            self.cookies = self.session_cookie("Reader")
+            self.assertEqual(self.ok(self.get(picture))["levels"], 3)
+            self.assertEqual(self.get(picture + "/2/0/0").status, 200)
+            self.assertEqual(self.ok(self.get(f"/api/works/{work}/iiif-search?q=arca"))["hits"][0]["match"], "arca")
+            for method, path in (("POST", "/api/works/iiif-source"), ("PUT", f"/api/works/{work}/iiif-source"), ("PUT", picture + "/file")):
+                with self.subTest(path=path):
+                    self.assertEqual(self.send(method, path, {"url": MANIFEST}).status, 403)
+
+    def test_the_viewer_gets_the_size_and_the_tiles(self) -> None:
+        with library() as other:
+            _work, answer = self.add()
+            picture = f"/api/assets/{answer['pages'][1]['asset_id']}/iiif-picture"
+            self.assertEqual(self.ok(self.get(picture)), {
+                "width": 2600, "height": 3900, "tile": 1024, "levels": 3, "frames": 1, "has_place": False})
+            tile = self.get(picture + "/0/2/3")
+            self.assertEqual((tile.status, tile.header("Content-Type"), Image.open(io.BytesIO(tile.raw)).size),
+                             (200, ["image/jpeg"], (552, 828)))
+            for path in ("/0/9/9", "/x/0/0", "/0/-1/0"):
+                self.refused(self.get(picture + path), 404)
+            other.gone = True
+            self.assertEqual(self.refused(self.get(picture + "/0/0/0"), 502)["code"], "IIIF_UNAVAILABLE")
+            self.refused(self.get("/api/assets/AS-" + "0" * 32 + "/iiif-picture"), 404)
+
+    def test_what_a_user_marks_and_writes_is_there_without_the_library(self) -> None:
+        with library() as other:
+            work, answer = self.add()
+            other.gone = True
+            asset = answer["pages"][1]["asset_id"]
+            region = "RG-" + "A" * 32
+            self.ok(self.send("PUT", f"/api/assets/{asset}/regions/{region}", {
+                "shape": "rect", "points": [0.1, 0.1, 0.4, 0.4], "color": "#ffcd45", "name": "", "comment": "An initial", "revision": None}))
+            self.ok(self.send("PUT", f"/api/assets/{asset}/transcription", {"text": "Domine labia mea", "revision": 0}))
+            self.ok(self.send("PUT", f"/api/assets/{answer['pages'][0]['asset_id']}/reading-place", {
+                "user_id": self.ok(self.get("/api/session"))["user"]["id"], "page": 2, "picture": asset, "age_ms": 0}))
+            self.run_jobs()
+            shown = self.shown(work)
+            self.assertEqual((shown["pictures"][1]["regions"][0]["comment"], shown["pictures"][1]["transcription_revision"]), ("An initial", 1))
+            self.assertEqual([one["id"] for one in self.ok(self.get("/api/search?q=labia&any=1"))], [work])
+            cover = self.get(f"/api/works/{work}/thumbnail")
+            self.assertEqual((cover.status, Image.open(io.BytesIO(cover.raw)).size), (200, (400, 600)))
+            self.refused(self.get(f"/api/assets/{asset}/iiif-picture/small"), 404)
+
+    def test_pages_are_ordered_turned_and_taken_out(self) -> None:
+        with library():
+            work, answer = self.add()
+            pages = answer["pages"]
+            now = self.ok(self.send("PUT", f"/api/works/{work}/pages", {
+                "base": pages, "pages": [{"asset_id": pages[2]["asset_id"], "turn": 90}, {"asset_id": pages[0]["asset_id"], "turn": 0}]}))["pages"]
+            self.assertEqual([(page["name"], page["turn"]) for page in now], [("2r", 90), ("1r", 0)])
+            cover = self.get(f"/api/works/{work}/thumbnail")
+            self.assertEqual(Image.open(io.BytesIO(cover.raw)).size, (600, 400))
+
+    def test_a_free_page_is_stored_and_keeps_what_is_on_it(self) -> None:
+        with library() as other:
+            work, answer = self.add()
+            asset = answer["pages"][0]["asset_id"]
+            self.ok(self.send("PUT", f"/api/assets/{asset}/transcription", {"text": "Domine labia mea", "revision": 0}))
+            self.run_jobs()
+            kept = self.ok(self.send("PUT", f"/api/assets/{asset}/iiif-picture/file", {}))["pages"]
+            self.assertEqual(other.asked[-1], HOST + "/image/1/full/max/0/default.jpg")
+            self.assertEqual((kept[0]["asset_id"], kept[0]["format"], kept[0]["transcription_revision"], kept[1]["url"]), (asset, "jpg", 1, None))
+            self.assertGreater(kept[0]["changed"], answer["pages"][0]["changed"])
+            other.gone = True
+            self.run_jobs()
+            self.assertEqual(self.ok(self.get(f"/api/assets/{asset}/picture"))["width"], 2600)
+            self.assertEqual(Image.open(io.BytesIO(self.get(kept[0]["url"]).raw)).size, (2600, 3900))
+            self.assertEqual(self.get(f"/api/works/{work}/thumbnail").status, 200)
+            self.assertEqual([one["id"] for one in self.ok(self.get("/api/search?q=labia&any=1"))], [work])
+            self.refused(self.send("PUT", f"/api/assets/{asset}/iiif-picture/file", {}), 404)
+        (row,) = self.sql("SELECT origin, origin_url, url FROM prks.assets WHERE storage_locator IS NOT NULL")
+        self.assertEqual((row["origin"], row["origin_url"], row["url"]), ("web_capture", HOST + "/image/1", None))
+        self.ok(self.call("DELETE", f"/api/works/{work}", cookies=self.cookies, epoch=self.library_epoch()))
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.iiif_pages")[0]["n"], 0)
+
+    def test_a_page_that_is_not_free_or_not_readable_is_not_stored(self) -> None:
+        with library(Library(manifest3(rights="http://rightsstatements.org/vocab/InC/1.0/"))):
+            _work, answer = self.add()
+            path = f"/api/assets/{answer['pages'][0]['asset_id']}/iiif-picture/file"
+            self.assertEqual(self.refused(self.send("PUT", path, {}), 409)["code"], "IIIF_NOT_FREE")
+        broken = Library()
+        broken.other[HOST + "/image/2/full/max/0/default.jpg"] = (200, "image/jpeg", b"\xff\xd8\xff\xe0" + b"0" * 500)
+        with library(broken):
+            _work, answer = self.add()
+            page = answer["pages"][1]["asset_id"]
+            self.refused(self.send("PUT", f"/api/assets/{page}/iiif-picture/file", {}), 422)
+            refused_scan = malware_scan.MalwareRefused(malware_scan.ScanResult(malware_scan.Verdict.DETECTED, "clamd", "Test"))
+            with mock.patch.object(malware_scan, "screen", side_effect=refused_scan):
+                refused = self.send("PUT", f"/api/assets/{answer['pages'][0]['asset_id']}/iiif-picture/file", {})
+            self.assertEqual(self.refused(refused, 422)["code"], "MALWARE_DETECTED")
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.assets WHERE storage_locator IS NOT NULL")[0]["n"], 0)
+
+    def test_the_library_is_asked_for_words(self) -> None:
+        with library() as other:
+            work, answer = self.add()
+            found = self.ok(self.get(f"/api/works/{work}/iiif-search?q=%20arca%20%26%20x"))
+            self.assertEqual(other.asked[-1], HOST + "/ms-7/search?q=arca%20%26%20x")
+            self.assertEqual(found, {"more": False, "hits": [{
+                "asset_id": answer["pages"][1]["asset_id"], "before": "in", "match": "arca", "after": "Noe", "box": [0.1, 0.1, 0.3, 0.15]}]})
+            asked = len(other.asked)
+            self.assertEqual(self.ok(self.get(f"/api/works/{work}/iiif-search?q=%20")), {"hits": [], "more": False})
+            self.assertEqual(len(other.asked), asked)
+        self.refused(self.get(f"/api/works/{self.plain('Other')}/iiif-search?q=x"), 404)
+        with library(Library(manifest3(search=False))):
+            self.refused(self.get(f"/api/works/{self.add()[0]}/iiif-search?q=x"), 404)
+
+    def test_many_pages_are_added_in_one_step(self) -> None:
+        with library(Library(manifest3(500))) as other:
+            work, answer = self.add()
+            self.assertEqual((len(answer["pages"]), len(other.asked)), (500, 2))
+        self.assertEqual(self.shown(work)["pictures"][499]["name"], "250v")

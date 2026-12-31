@@ -1427,10 +1427,10 @@
         "assets_id_check": "CHECK (id ~ '^AS-[0-9A-F]{32}$'::text)",
         "assets_id_not_null": "NOT NULL id",
         "assets_ingest_sha256_check": "CHECK (ingest_sha256 ~ '^[0-9a-f]{64}$'::text)",
-        "assets_kind_check": "CHECK (kind = ANY (ARRAY['managed_file'::text, 'media_file'::text, 'video_file'::text, 'picture_file'::text, 'book_file'::text, 'text_file'::text, 'other_file'::text, 'external_stream'::text]))",
+        "assets_kind_check": "CHECK (kind = ANY (ARRAY['managed_file'::text, 'media_file'::text, 'video_file'::text, 'picture_file'::text, 'book_file'::text, 'text_file'::text, 'other_file'::text, 'external_stream'::text, 'iiif_picture'::text]))",
         "assets_kind_format_check": "CHECK ((kind = ANY (ARRAY['media_file'::text, 'video_file'::text, 'picture_file'::text, 'book_file'::text, 'text_file'::text, 'other_file'::text])) = (media_format IS NOT NULL))",
         "assets_kind_not_null": "NOT NULL kind",
-        "assets_kind_storage_check": "CHECK (\nCASE kind\n    WHEN 'managed_file'::text THEN storage_locator IS NOT NULL AND content_sha256 IS NOT NULL AND origin IS NOT NULL AND provider IS NULL AND provider_id IS NULL AND url IS NULL\n    WHEN 'external_stream'::text THEN storage_locator IS NULL AND source_locator IS NULL AND origin IS NULL AND byte_size IS NULL AND ingest_sha256 IS NULL AND content_sha256 IS NULL AND repaired_sha256 IS NULL AND origin_url IS NULL AND origin_ref IS NULL AND COALESCE(length(provider) > 0 AND length(provider_id) > 0 AND length(url) > 0, false)\n    ELSE storage_locator IS NOT NULL AND content_sha256 IS NOT NULL AND origin IS NOT NULL AND source_locator IS NULL AND provider IS NULL AND provider_id IS NULL AND url IS NULL\nEND)",
+        "assets_kind_storage_check": "CHECK (\nCASE kind\n    WHEN 'managed_file'::text THEN storage_locator IS NOT NULL AND content_sha256 IS NOT NULL AND origin IS NOT NULL AND provider IS NULL AND provider_id IS NULL AND url IS NULL\n    WHEN 'external_stream'::text THEN storage_locator IS NULL AND source_locator IS NULL AND origin IS NULL AND byte_size IS NULL AND ingest_sha256 IS NULL AND content_sha256 IS NULL AND repaired_sha256 IS NULL AND origin_url IS NULL AND origin_ref IS NULL AND COALESCE(length(provider) > 0 AND length(provider_id) > 0 AND length(url) > 0, false)\n    WHEN 'iiif_picture'::text THEN storage_locator IS NULL AND source_locator IS NULL AND origin IS NULL AND byte_size IS NULL AND ingest_sha256 IS NULL AND repaired_sha256 IS NULL AND origin_url IS NULL AND origin_ref IS NULL AND provider IS NULL AND provider_id IS NULL AND content_sha256 IS NOT NULL AND url IS NOT NULL AND url ~ '^https://.'::text\n    ELSE storage_locator IS NOT NULL AND content_sha256 IS NOT NULL AND origin IS NOT NULL AND source_locator IS NULL AND provider IS NULL AND provider_id IS NULL AND url IS NULL\nEND)",
         "assets_library_id_id_key": "UNIQUE (library_id, id)",
         "assets_library_id_id_manifestation_id_key": "UNIQUE (library_id, id, manifestation_id)",
         "assets_library_id_id_work_id_key": "UNIQUE (library_id, id, work_id)",
@@ -2290,6 +2290,191 @@
         "folders_library_id_parent_id_title_key_key": "CREATE UNIQUE INDEX folders_library_id_parent_id_title_key_key ON prks.folders USING btree (library_id, parent_id, title_key) NULLS NOT DISTINCT",
         "folders_parent": "CREATE INDEX folders_parent ON prks.folders USING btree (library_id, parent_id) WHERE (parent_id IS NOT NULL)",
         "folders_pkey": "CREATE UNIQUE INDEX folders_pkey ON prks.folders USING btree (id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.iiif_pages": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "asset_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "version",
+          "not_null": true,
+          "type": "smallint"
+        },
+        {
+          "name": "width",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "name": "height",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "default": "''::text",
+          "name": "small_url",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "canvas",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "canvas_width",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "name": "canvas_height",
+          "not_null": true,
+          "type": "integer"
+        }
+      ],
+      "constraints": {
+        "iiif_pages_asset_fkey": "FOREIGN KEY (library_id, asset_id) REFERENCES prks.assets(library_id, id) ON DELETE CASCADE",
+        "iiif_pages_asset_id_not_null": "NOT NULL asset_id",
+        "iiif_pages_canvas_check": "CHECK (octet_length(canvas) <= 2048)",
+        "iiif_pages_canvas_height_check": "CHECK (canvas_height >= 0)",
+        "iiif_pages_canvas_height_not_null": "NOT NULL canvas_height",
+        "iiif_pages_canvas_not_null": "NOT NULL canvas",
+        "iiif_pages_canvas_width_check": "CHECK (canvas_width >= 0)",
+        "iiif_pages_canvas_width_not_null": "NOT NULL canvas_width",
+        "iiif_pages_height_check": "CHECK (height >= 0)",
+        "iiif_pages_height_not_null": "NOT NULL height",
+        "iiif_pages_library_id_not_null": "NOT NULL library_id",
+        "iiif_pages_pkey": "PRIMARY KEY (asset_id)",
+        "iiif_pages_size_check": "CHECK (version > 0 OR width > 0 AND height > 0)",
+        "iiif_pages_small_url_check": "CHECK (small_url ~ '^(https://.*)?$'::text AND octet_length(small_url) <= 2048)",
+        "iiif_pages_small_url_not_null": "NOT NULL small_url",
+        "iiif_pages_version_check": "CHECK (version >= 0 AND version <= 3)",
+        "iiif_pages_version_not_null": "NOT NULL version",
+        "iiif_pages_width_check": "CHECK (width >= 0)",
+        "iiif_pages_width_not_null": "NOT NULL width"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "iiif_pages_library": "CREATE INDEX iiif_pages_library ON prks.iiif_pages USING btree (library_id, asset_id)",
+        "iiif_pages_pkey": "CREATE UNIQUE INDEX iiif_pages_pkey ON prks.iiif_pages USING btree (asset_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.iiif_sources": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "manifestation_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "manifest_url",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "holder",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "rights_url",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "rights_note",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "homepage",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "search_url",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "0",
+          "name": "search_version",
+          "not_null": true,
+          "type": "smallint"
+        },
+        {
+          "default": "now()",
+          "name": "added_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "iiif_sources_added_at_not_null": "NOT NULL added_at",
+        "iiif_sources_holder_check": "CHECK (char_length(holder) <= 200)",
+        "iiif_sources_holder_not_null": "NOT NULL holder",
+        "iiif_sources_homepage_check": "CHECK (homepage ~ '^(https://.*)?$'::text AND octet_length(homepage) <= 2048)",
+        "iiif_sources_homepage_not_null": "NOT NULL homepage",
+        "iiif_sources_library_id_not_null": "NOT NULL library_id",
+        "iiif_sources_manifest_url_check": "CHECK (manifest_url ~ '^https://.'::text AND octet_length(manifest_url) <= 2048)",
+        "iiif_sources_manifest_url_not_null": "NOT NULL manifest_url",
+        "iiif_sources_manifestation_fkey": "FOREIGN KEY (library_id, manifestation_id) REFERENCES prks.manifestations(library_id, id) ON DELETE CASCADE",
+        "iiif_sources_manifestation_id_not_null": "NOT NULL manifestation_id",
+        "iiif_sources_pkey": "PRIMARY KEY (manifestation_id)",
+        "iiif_sources_rights_note_check": "CHECK (char_length(rights_note) <= 1000)",
+        "iiif_sources_rights_note_not_null": "NOT NULL rights_note",
+        "iiif_sources_rights_url_check": "CHECK (rights_url ~ '^(https?://.*)?$'::text AND char_length(rights_url) <= 600)",
+        "iiif_sources_rights_url_not_null": "NOT NULL rights_url",
+        "iiif_sources_search_check": "CHECK ((search_url = ''::text) = (search_version = 0))",
+        "iiif_sources_search_url_check": "CHECK (search_url ~ '^(https://.*)?$'::text AND octet_length(search_url) <= 2048)",
+        "iiif_sources_search_url_not_null": "NOT NULL search_url",
+        "iiif_sources_search_version_check": "CHECK (search_version >= 0 AND search_version <= 2)",
+        "iiif_sources_search_version_not_null": "NOT NULL search_version"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "iiif_sources_library": "CREATE INDEX iiif_sources_library ON prks.iiif_sources USING btree (library_id, manifestation_id)",
+        "iiif_sources_pkey": "CREATE UNIQUE INDEX iiif_sources_pkey ON prks.iiif_sources USING btree (manifestation_id)"
       },
       "policies": {
         "library_isolation": [

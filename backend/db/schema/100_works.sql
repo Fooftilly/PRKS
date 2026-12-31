@@ -124,13 +124,14 @@ CREATE INDEX manifestations_work ON prks.manifestations (library_id, work_id);
 -- storage key and that key's hash: a PDF is a `managed_file`, a sound file a
 -- `media_file`, a video a `video_file`, a picture a `picture_file`, an e-book a
 -- `book_file` and a Markdown or plain text a `text_file`, all five with their format.
--- A stream names its provider's video and no stored bytes.
+-- A stream names its provider's video and no stored bytes. An `iiif_picture` is a
+-- picture that stays on the server of a library: `url` is its address.
 CREATE TABLE prks.assets (
   library_id       text NOT NULL,
   id               text PRIMARY KEY CHECK (id ~ '^AS-[0-9A-F]{32}$'),
   manifestation_id text NOT NULL,
   work_id          text NOT NULL,          -- copy of the Manifestation's Work, kept by cascade
-  kind             text NOT NULL CHECK (kind IN ('managed_file', 'media_file', 'video_file', 'picture_file', 'book_file', 'text_file', 'other_file', 'external_stream')),
+  kind             text NOT NULL CHECK (kind IN ('managed_file', 'media_file', 'video_file', 'picture_file', 'book_file', 'text_file', 'other_file', 'external_stream', 'iiif_picture')),
   role             text NOT NULL DEFAULT 'document'
                    CHECK (role IN ('document', 'snapshot', 'readable_text', 'attachment', 'other')),
   storage_locator  text CHECK (length(storage_locator) > 0),  -- working bytes; a key, never a path
@@ -184,6 +185,11 @@ CREATE TABLE prks.assets (
                -- a stream is its provider's video: it is named, and it can be opened
                AND coalesce(length(provider) > 0 AND length(provider_id) > 0 AND length(url) > 0,
                             false)
+      WHEN 'iiif_picture' THEN storage_locator IS NULL AND source_locator IS NULL AND origin IS NULL
+               AND byte_size IS NULL AND ingest_sha256 IS NULL AND repaired_sha256 IS NULL
+               AND origin_url IS NULL AND origin_ref IS NULL AND provider IS NULL AND provider_id IS NULL
+               -- the hash of the address: PRKS has no bytes, and the address names the picture
+               AND content_sha256 IS NOT NULL AND url IS NOT NULL AND url ~ '^https://.'
       ELSE storage_locator IS NOT NULL AND content_sha256 IS NOT NULL
            AND origin IS NOT NULL AND source_locator IS NULL
            AND provider IS NULL AND provider_id IS NULL AND url IS NULL

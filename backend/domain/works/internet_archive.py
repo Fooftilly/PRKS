@@ -113,16 +113,6 @@ def _seconds(value: object) -> Optional[int]:
     return round(total) or None
 
 
-_YEARS_OF_LIFE = re.compile(r",\s*(?:approximately |active |ca?\. ?|b\. ?)?\d{3,4}\??-?(?:\s*(?:approximately |ca?\. ?)?\d{3,4}\??)?$")
-_FULL_NAME = re.compile(r"\s*\([^()]*\)")
-
-
-def _creators(value: object) -> str:
-    """``author_text``. A library's heading adds the years of life and the full given names."""
-    names = [_FULL_NAME.sub("", _YEARS_OF_LIFE.sub("", name)).strip() for name in _strings(value)]
-    return "; ".join(names) if all(names) and not any(";" in n or n.count(",") > 1 for n in names) else ""
-
-
 def _published(value: object) -> tuple[str, str]:
     """``(location, publisher)``: library records write ``London : Griffith & Farran``."""
     text = _first(value)
@@ -153,7 +143,7 @@ def _fields(meta: dict[str, Any], medium: Medium) -> dict[str, str]:
     year = re.search(r"(?<!\d)\d{4}(?!\d)", _first(meta.get("date")) or _first(meta.get("year")))
     return lookup.kept_fields({
         "title": _first(meta.get("title")), "doc_type": "book" if medium == "book" else "online",
-        "author_text": _creators(meta.get("creator")), "publisher": publisher, "location": location,
+        "author_text": lookup.creators(_strings(meta.get("creator"))), "publisher": publisher, "location": location,
         "year": year.group() if year else "", "published_date": lookup.whole_day_text(day.group()) if day else "",
         "isbn": _first(meta.get("isbn")) if medium == "book" else "",
     })
