@@ -953,7 +953,6 @@ class WorkMergeRedirectTests(unittest.TestCase):
         page.locator("button.settings-btn").click()
         page.locator("#prks-settings-tab-diagnostics").click()
         panel = page.locator("#prks-settings-panel-diagnostics")
-        panel.locator("#prks-offline-cache-refresh-btn").click()
         row = panel.locator('[data-prks-role="merged-change"]')
         row.wait_for(timeout=20000)
         self.assertEqual(row.get_by_role("link").count(), 1)
