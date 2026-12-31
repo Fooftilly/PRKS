@@ -18,7 +18,8 @@ import { sayPlaceGone, shownPages, type PagePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { addPages, PagesNotRead, picturesOf } from './add'
 import { useMarking } from './marking'
-import { moved, putPages, type WorkPictures } from './pages'
+import { mapPlacesChanged } from './map-places'
+import { moved, putPages, refreshOpenPages, type WorkPictures } from './pages'
 import PageRegions from './PageRegions.vue'
 import PageStrip from './PageStrip.vue'
 import PageTranscription from './PageTranscription.vue'
@@ -286,8 +287,13 @@ async function change(run: () => Promise<PicturePage[]>, explain: (error: unknow
   busy.value = true
   failure.value = null
   unread.value = false
+  // The other maps name the pages of the places that they share with these.
+  const others = new Set(pages.flatMap(({ regions: own }) => own.flatMap(({ same }) => same.map(({ work_id: id }) => id))))
+  others.delete(props.workId)
   try {
     putPages(props.workId, await run())
+    mapPlacesChanged()
+    others.forEach(refreshOpenPages)
     dropOlderCopy()
     coverChanged(props.workId)
     window.prksMarkWorksBrowseChanged?.()
