@@ -192,7 +192,10 @@ class BookTests(_Reader):
         from playwright.sync_api import expect
 
         page = self.open()
-        self.add(epub_files.book(version=2, sections={"tides": "<h1>Tides</h1><p>Slow water climbs the wall.</p>"}), "The Marmalade Letters")
+        self.add(epub_files.book(version=2, sections={"tides": "<h1>Tides</h1><p>Slow water climbs the wall.</p>"}, files={
+            "OEBPS/style/book.css": "div { display: none } p { font-style: italic }"}), "The Marmalade Letters")
+        # The style of the book reaches its own text, and not the parts of the reader around it.
+        expect(self.text.get_by_text("Slow water climbs")).to_have_css("font-style", "italic")
         page.locator("[data-book-contents]").click()
         expect(page.get_by_text("This book has no printed page numbers.")).to_be_visible()
         self.mark_words("Slow water climbs")
