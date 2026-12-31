@@ -94,6 +94,10 @@ class ManifestTests(unittest.TestCase):
     def test_only_terms_that_let_anyone_keep_a_copy_are_free(self) -> None:
         for address, free in (
                 ("https://creativecommons.org/licenses/by-nc/4.0/", True), ("http://rightsstatements.org/vocab/NoC-US/1.0/", True),
+                ("http://creativecommons.org/licenses/by-sa/3.0/de/", True), ("https://creativecommons.org/publicdomain/zero/1.0/deed.de", True),
+                ("https://creativecommons.org/licenses/by/4.0/legalcode", True), ("https://creativecommons.org/licenses/unknown/1.0/", False),
+                ("https://creativecommons.org/licenses/by/9.0/", False), ("https://creativecommons.org/licenses/", False),
+                ("https://creativecommons.org/licenses/by/4.0/../../unknown/", False), ("https://creativecommons.org/publicdomain/mark/2.0/", False),
                 ("http://rightsstatements.org/vocab/NoC-CR/1.0/", False), ("http://rightsstatements.org/vocab/InC/1.0/", False),
                 ("https://creativecommons.org.evil.example/licenses/by/4.0/", False), ("https://library.example/terms", False), ("", False)):
             with self.subTest(address=address):

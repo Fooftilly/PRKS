@@ -201,6 +201,16 @@ describe('files that the user finished', () => {
     expect(shown().text()).toContain('Finished1 file is now Completed')
   })
 
+  it('take away the message of the change before them at once, because Undo is not for that one', async () => {
+    await change()
+    expect(shown().text()).toContain('1 file is now Paused')
+    target.prksWorksWithStatus = () => new Promise(() => {})
+    await finish(['A'])
+    expect(shown().exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(shown().text()).toContain('1 file is now Completed')
+  })
+
   it('do not replace a newer message', async () => {
     target.prksWorksWithStatus = () => new Promise(() => {})
     await finish(['A'])

@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import type { ReadingPlace } from '../../api/generated/openapi'
-import type { PicturePage, PicturesFrom, PictureTours } from '../../api/pictures'
+import { readPages, type PicturePage, type PicturesFrom, type PictureTours } from '../../api/pictures'
 import { takeTours } from './tours'
 
 export interface WorkPictures {
@@ -28,6 +28,13 @@ export function putPages(workId: string, pages: readonly PicturePage[]): Picture
   if (newest(pages) < newest(held)) return held
   held.splice(0, held.length, ...pages)
   return held
+}
+
+/** A change in one file changed another one, which a pane can show, and which the device can hold. */
+export function refreshOpenPages(workId: string): void {
+  window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
+  // Without an answer the pane shows what it had, as after a change by another member.
+  if (open.has(workId)) void readPages(workId).then((pages) => { if (pages.length) putPages(workId, pages) }, () => {})
 }
 
 /** The pages as the file's record brought them just now. */

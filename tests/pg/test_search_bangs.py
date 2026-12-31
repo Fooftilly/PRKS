@@ -114,6 +114,12 @@ class BangTests(SearchFieldsTestCase):
             self.primary_asset(work, kind)
         self.check({f"!format {name}": ids for name, ids in held.items()} | {
             "!format paper !format none": [paper, none], "!format none !type film": [none], "!format film": []})
+        version, scan = generate("MF"), held["pictures"][0]
+        self.sql("INSERT INTO prks.manifestations (library_id, id, work_id) SELECT library_id, %s, id FROM prks.works WHERE id = %s",
+                 (version, scan))
+        self.sql("INSERT INTO prks.assets (library_id, id, manifestation_id, work_id, kind, media_format, storage_locator, content_sha256, origin)"
+                 " SELECT library_id, %s, %s, work_id, kind, media_format, 'other-version.bin', content_sha256, origin"
+                 " FROM prks.assets WHERE work_id = %s", (generate("AS"), version, scan))
         rows = {row["id"]: row for row in self.rows("!format pictures !format video !format sound")}
         self.assertEqual({row["picture_count"] for row in rows.values() if row["source_kind"] == "pictures"}, {1})
         self.assertEqual({row["picture_count"] for row in rows.values() if row["source_kind"] != "pictures"}, {None})

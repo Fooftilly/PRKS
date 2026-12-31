@@ -117,6 +117,21 @@ describe('Processing queue', () => {
     expect(arrived.value).toBe(before + 1)
   })
 
+  it.each([false, true])('shows an upload that arrived while the queue was being read (next page: %s)', async (more) => {
+    let answer!: () => void
+    const list = vi.fn(async () => ({ items: [item('a')], nextCursor: 'next' as string | null }))
+    const queue = new ProcessingQueue(fakeApi({ list }))
+    await queue.load()
+    list.mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve({ items: [item('a')], nextCursor: null }) }))
+    const read = queue.load(more)
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    list.mockResolvedValue({ items: [item('new'), item('a')], nextCursor: null })
+    arrived.value += 1
+    answer()
+    await read
+    await vi.waitFor(() => expect(queue.state.items.map((one) => one.id)).toContain('new'))
+  })
+
   it('forgets an upload that somebody stopped', async () => {
     const queue = new ProcessingQueue(fakeApi({ upload: vi.fn(() => Promise.reject(new DOMException('stopped', 'AbortError'))) }))
     await queue.upload([new File(['%PDF-'], 'a.pdf', { type: 'application/pdf' })])

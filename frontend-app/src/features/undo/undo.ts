@@ -135,6 +135,8 @@ function offer(change: Undoable): void {
 }
 
 async function showFinished(change: Undoable): Promise<void> {
+  // Undo is for this change now, and the message of another one would name the wrong files.
+  state.text = ''
   const before = state.shown
   const shelf = await shelfSentence(change.steps)
   if (last !== change || state.busy || state.shown !== before) return

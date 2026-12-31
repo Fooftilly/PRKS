@@ -11,7 +11,7 @@ from typing import Any
 from unittest import mock
 
 from backend.api import maintenance as api
-from backend.domain.maintenance import bring_back, staged
+from backend.domain.maintenance import bring_back, restore, staged
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.maintenance.archive import ArchiveRefused, open_archive
 from backend.domain.maintenance.backup import BackupFailed, BackupResult
@@ -135,6 +135,21 @@ class WithoutRecordingsTests(RestoreTestCase):
         self.restore(small.path)
         self.assertEqual(self.restore(empty.path).objects_held, 0)
 
+    def test_a_recording_that_a_failed_restore_stored_is_held_when_it_is_replaced(self) -> None:
+        full, small = self.backup(), self.backup(without_recordings=True)
+        work_commands.delete(self.db, self.ctx, self.talk)
+        empty = self.backup()
+        self.moved(small)
+
+        def fail() -> None:
+            raise RuntimeError("stopped")
+
+        with self.assertRaises(restore.RestoreFailed):
+            self.restore(full.path, hooks={restore.HOOK_COMMITTING: fail})
+        self.assertEqual((self.recorded(), self.stored_size(self.key)), ([self.key.name], len(SOUND)))
+        self.assertEqual(self.restore(empty.path).objects_held, 1)
+        self.assertEqual(self.sql("SELECT name, hold FROM prks.object_cleanup_claims"), [{"name": self.key.name, "hold": True}])
+
     def test_an_entry_comes_back_without_its_recording_and_later_with_it(self) -> None:
         full, small = self.backup(), self.backup(without_recordings=True)
         for archive, there in ((small, False), (full, True)):
@@ -148,11 +163,13 @@ class WithoutRecordingsTests(RestoreTestCase):
                 self.assertEqual(self.objects.stat(self.key) is not None, there)
                 self.assertEqual(self.recorded(), [] if there else [self.key.name])
 
-    def rewritten(self, change: Any) -> str:
+    def rewritten(self, change: Any, without: str = "") -> str:
         source = self.backup(without_recordings=True).path
         path = os.path.join(self.out, "changed.prks-backup")
         with zipfile.ZipFile(source) as old, zipfile.ZipFile(path, "w") as new:
             for info in old.infolist():
+                if without and without in info.filename:
+                    continue
                 data = old.read(info)
                 if info.filename == "manifest.json":
                     manifest = json.loads(data)
@@ -160,6 +177,17 @@ class WithoutRecordingsTests(RestoreTestCase):
                     data = json.dumps(manifest).encode()
                 new.writestr(info, data)
         return path
+
+    def test_an_archive_that_leaves_out_a_file_that_waits_is_refused(self) -> None:
+        self.waiting("waits.mp3", SOUND + b"1")
+        name = self.sql("SELECT object_locator FROM prks.processing_items WHERE object_locator IS NOT NULL")[0]["object_locator"]
+        key = f"asset-objects/{name}"
+
+        def leaves_it_out(manifest: dict[str, Any]) -> None:
+            entry = manifest["objects"].pop(key)
+            manifest["left_out"][key] = {"size": entry["size"], "sha256": entry["sha256"]}
+
+        self.refused(self.rewritten(leaves_it_out, without=name), "object_missing")
 
     def test_an_archive_that_leaves_out_what_it_must_hold_is_refused(self) -> None:
         def names_a_pdf(manifest: dict[str, Any]) -> None:

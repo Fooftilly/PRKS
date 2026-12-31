@@ -3,6 +3,7 @@
 import errno
 import hashlib
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -159,6 +160,10 @@ class TestLocalSpecifics(LocalStorageTestCase):
                 self.assertRaises(StorageFull):
             backend.append_partial(part, 8, b"lost")
         self.assertEqual(backend.partial_size(part), 8)
+        with patch("backend.storage.objects.os.replace", side_effect=OSError(errno.EDQUOT, "full")), \
+                self.assertRaises(StorageFull):
+            backend.append_partial(part, 8, b"lost")
+        self.assertEqual(backend.partial_size(part), 8)
         self.assertEqual(backend.append_partial(part, 8, b"three"), 13)
         self.assertEqual(list(backend.iter_keys(NAMESPACE_ASSET_OBJECTS)), [])
 
@@ -183,6 +188,22 @@ class TestLocalSpecifics(LocalStorageTestCase):
         self.assertEqual(os.listdir(os.path.join(self.root, "pdfs")), [])
         with self.assertRaises(ValueError):
             backend.partial_size("../" + "b" * 61)
+
+    def test_a_killed_request_leaves_the_durable_bytes_of_a_partial_write(self):
+        backend, part = self.make_backend(), "c" * 64
+        backend.append_partial(part, 0, b"one ")
+        killed = """
+import os, sys
+from backend.storage import objects
+objects.fsync_open_file = lambda _fd: os._exit(9)
+objects.LocalFilesystemStorage(sys.argv[1]).append_partial(sys.argv[2], 4, b"a longer part")
+"""
+        self.assertEqual(subprocess.run([sys.executable, "-c", killed, self.root, part], cwd=_PROJECT_DIR).returncode, 9)
+        self.assertEqual((backend.partial_size(part), backend.partial_busy(part)), (4, False))
+        self.assertEqual(backend.append_partial(part, 4, b"two"), 7)
+        key = StorageKey(NAMESPACE_ASSET_OBJECTS, "talk.mp3")
+        self.assertEqual(backend.put_partial(key, part, 7, lambda _handle: None).sha256, hashlib.sha256(b"one two").hexdigest())
+        self.assertEqual(os.listdir(os.path.join(self.root, "pdfs")), ["talk.mp3"])
 
     def test_a_full_disk_is_told_and_leaves_nothing(self):
         backend, key = self.make_backend(), StorageKey(NAMESPACE_ASSET_OBJECTS, "full.pdf")

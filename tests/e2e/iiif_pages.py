@@ -1,59 +1,42 @@
-"""A library with a IIIF server for browser tests: it answers the requests that PRKS would pass on to it."""
+"""A library with a IIIF server for browser tests: PRKS asks it over its own routes, and it answers from the test process."""
 
 from __future__ import annotations
 
-import json
-import re
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
-from backend.domain.works import iiif_images, iiif_manifest, iiif_sources, pictures
-from tests.e2e.library_store import library_for
-from tests.iiif_library import Library, library
+from tests.e2e.harness import AppServer
+from tests.e2e.server_with_library import PORT
+from tests.iiif_library import Library
 
-_PICTURE = re.compile(r"/api/assets/([^/]+)/iiif-picture(?:/(small)|/(\d+)/(\d+)/(\d+))?$")
+SCRIPT = Path(__file__).with_name("server_with_library.py")
 
 
-class LibraryRoutes:
-    """Stands between the page and the PRKS server for the routes that fetch. ``found.gone`` makes the library silent."""
+def server_with_library(test, found: Library, **options) -> AppServer:
+    """A server, not started yet, that finds ``found`` at every address of a library. ``found.gone`` makes it silent."""
 
-    def __init__(self, page, server, found: Library | None = None) -> None:
-        self.found = found or Library()
-        self._store = library_for(server)
-        page.route(re.compile(r"/api/(works/([^/]+/)?iiif-|assets/[^/]+/iiif-picture)"), self._answer)
-
-    def _answer(self, route) -> None:
-        with library(self.found):
+    class Answers(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            url = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)["url"][0]
             try:
-                status, body = self._of(route.request)
-            except iiif_images.Unavailable:
-                status, body = 502, {"error": "The library did not answer.", "code": "IIIF_UNAVAILABLE"}
-        if isinstance(body, bytes):
-            route.fulfill(status=status, body=body, content_type="image/jpeg")
-        else:
-            route.fulfill(status=status, body=json.dumps(body), content_type="application/json")
+                status, content_type, body = found.answer(url)
+            except OSError:
+                # No answer at all: PRKS's side of the connection ends.
+                self.close_connection = True
+                return
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
-    def _of(self, request) -> tuple[int, object]:
-        path, _mark, query = request.url.partition("?")
-        picture = _PICTURE.search(path)
-        if picture:
-            page = self._store.run(iiif_sources.page, picture[1])
-            assert page is not None
-            if picture[2]:
-                return 200, iiif_images.small(page.picture, 0)[0]
-            if picture[3]:
-                tile = iiif_images.tile(page.picture, int(picture[3]), int(picture[4]), int(picture[5]))
-                assert tile is not None
-                return 200, tile[0]
-            size = iiif_images.size(page.picture)
-            return 200, {"width": size.width, "height": size.height, "tile": size.tile, "levels": size.levels, "frames": 1, "has_place": False}
-        if path.endswith("/iiif-search"):
-            return 200, self._store.run(iiif_sources.search, path.split("/")[-2], query.removeprefix("q="))
-        url = request.post_data_json["url"]
-        if request.method == "PUT":
-            work = path.split("/")[-2]
-            self._store.run(iiif_sources.add, work, url)
-            return 200, {"pages": self._store.run(pictures.pages_of_work, work)}
-        address, source = iiif_sources.describe(url)
-        return 200, {
-            "manifest_url": address, "fields": source.fields, "holder": source.holder, "shelfmark": source.shelfmark,
-            "rights_url": source.rights_url, "rights_note": source.rights_note, "homepage": source.homepage,
-            "page_count": len(source.pages), "may_keep": iiif_manifest.free(source.rights_url), "may_search": bool(source.search), "picture": None}
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    answers = ThreadingHTTPServer(("127.0.0.1", 0), Answers)
+    threading.Thread(target=answers.serve_forever, daemon=True).start()
+    test.addCleanup(answers.server_close)
+    test.addCleanup(answers.shutdown)
+    return AppServer(script=SCRIPT, extra_env={PORT: str(answers.server_address[1])}, **options)

@@ -6449,8 +6449,7 @@ i.prks-icon[data-lucide="x"]::before {
     height: calc(100% - 2 * var(--cover-inset));
     aspect-ratio: 120 / 156;
     margin: auto;
-    border-radius: 2px;
-    box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+    outline: 1px solid var(--border);
     transition: transform 0.2s;
 }
 .drawn-cover text { font-family: var(--font-family); }
@@ -6467,6 +6466,11 @@ i.prks-icon[data-lucide="x"]::before {
     border: 0;
     border-bottom: 1px solid var(--border);
 }
+
+@media (prefers-reduced-motion: reduce) {
+    :root:not([data-prks-animations="on"]) .project-card--work-card .drawn-cover { transform: none; }
+}
+:root[data-prks-animations="reduced"] .project-card--work-card .drawn-cover { transform: none; }
 
 /* In a list the cover is too small for text: the pattern fills it. */
 .work-browse-collection--list .drawn-cover { --cover-inset: 3px; }
