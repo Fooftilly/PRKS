@@ -35,14 +35,42 @@ const tidy = (text: string) => text.split('\n').map((line) => line.replace(/\s+/
 
 const NUMBER = /^\s*\d+\s*$/
 
+/** Reads the lines of a plain text one after another, with the time that a line starts with. */
+class Paragraphs {
+  private last = 0
+  private waiting: number | null = null
+
+  /** Null for a line without words: its time is for the next one. */
+  read(line: string): TranscriptCue | null {
+    const written = line.trim()
+    const stamp = STAMP.exec(written)
+    const at = stamp && milliseconds(stamp[1]!)
+    const starts = at !== null && at >= this.last
+    if (starts) this.waiting = this.last = at
+    const text = tidy(starts ? written.slice(stamp![0].length) : written)
+    if (!text) return null
+    const cue = { at_ms: this.waiting, end_ms: null, text }
+    this.waiting = null
+    return cue
+  }
+
+  /** A subtitle stands here, with a time of its own. */
+  pass(start: number | null): void {
+    this.waiting = null
+    this.last = start ?? this.last
+  }
+}
+
 /** `mixed`: a text file, whose lines between the subtitles are said too. */
 function subtitles(lines: readonly string[], mixed: boolean): TranscriptCue[] {
   const cues: TranscriptCue[] = []
+  const between = new Paragraphs()
   for (let at = 0; at < lines.length; at += 1) {
     const [, from, to] = TIMING.exec(lines[at]!) ?? []
     if (!from || !to) {
-      const text = tidy(lines[at]!)
-      if (mixed && text && !(NUMBER.test(text) && TIMING.test(lines[at + 1] ?? ''))) cues.push({ at_ms: null, end_ms: null, text })
+      const numbers = NUMBER.test(lines[at]!) && TIMING.test(lines[at + 1] ?? '')
+      const cue = mixed && !numbers ? between.read(lines[at]!) : null
+      if (cue) cues.push(cue)
       continue
     }
     const said: string[] = []
@@ -51,6 +79,7 @@ function subtitles(lines: readonly string[], mixed: boolean): TranscriptCue[] {
     if (lines[at + 1]?.trim() && NUMBER.test(said.at(-1) ?? '')) said.pop()
     const text = tidy(words(said.join('\n')))
     const [start, end] = [milliseconds(from), milliseconds(to)]
+    between.pass(start)
     if (text && (start !== null || mixed)) cues.push({ at_ms: start, end_ms: start !== null && end !== null && end >= start ? end : null, text })
   }
   // A part without a time stays behind the one that it follows.
@@ -59,21 +88,8 @@ function subtitles(lines: readonly string[], mixed: boolean): TranscriptCue[] {
 }
 
 function paragraphs(lines: readonly string[]): TranscriptCue[] {
-  const cues: TranscriptCue[] = []
-  let last = 0
-  let waiting: number | null = null
-  for (const line of lines) {
-    const written = line.trim()
-    const stamp = STAMP.exec(written)
-    const at = stamp && milliseconds(stamp[1]!)
-    const starts = at !== null && at >= last
-    if (starts) waiting = last = at
-    const text = tidy(starts ? written.slice(stamp![0].length) : written)
-    if (!text) continue
-    cues.push({ at_ms: waiting, end_ms: null, text })
-    waiting = null
-  }
-  return cues
+  const reader = new Paragraphs()
+  return lines.map((line) => reader.read(line)).filter((cue) => cue !== null)
 }
 
 function decoded(bytes: ArrayBuffer): string | null {

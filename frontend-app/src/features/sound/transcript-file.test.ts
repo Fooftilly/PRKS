@@ -43,6 +43,10 @@ describe('a transcript file', () => {
       [null, 'Recorded in June.'], [1000, 'First'], [5000, 'Later'], [null, 'A pause.'],
     ])
     expect(await read('talk.srt', said)).toHaveLength(2)
+    const timed = '[00:10] Introduction\n\n1\n00:00:20,000 --> 00:00:25,000\nLater\n\n[00:12] is too early\n\n(00:30)\nThe end\n'
+    expect((await read('talk.txt', timed) as { at_ms: number | null; text: string }[]).map(({ at_ms, text }) => [at_ms, text])).toEqual([
+      [10000, 'Introduction'], [20000, 'Later'], [null, '[00:12] is too early'], [30000, 'The end'],
+    ])
     expect(await read('talk.txt', 'WEBVTT\n\nNOTE by hand\n\n00:01.000 --> 00:02.000\nHi')).toEqual([{ at_ms: 1000, end_ms: 2000, text: 'Hi' }])
   })
 

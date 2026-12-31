@@ -158,7 +158,7 @@ describe('the transcript of a recording', () => {
   })
 
   it('prefers the transcript with the whole phrase to one with a word of it', async () => {
-    held.set('TR-B', { id: 'TR-B', name: 'talk.en.srt', revision: 1, cues: [{ at_ms: 0, end_ms: null, text: 'Some ships' }] })
+    held.set('TR-B', { id: 'TR-B', name: 'talk.en.srt', revision: 1, cues: [{ at_ms: 0, end_ms: null, text: 'Ships with tall masts' }] })
     held.set('TR-C', { id: 'TR-C', name: 'talk.de.srt', revision: 1, cues: [{ at_ms: 0, end_ms: null, text: 'Three tall ships' }] })
     const page = await show({ found: ['tall ships', 'tall', 'ships'] })
     expect(texts(page)).toEqual(['Three tall ships'])

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from backend.domain.dictionaries import library as dictionaries
 from backend.domain.entity_ids import generate
 from backend.domain.maintenance.overview import library_overview
 from backend.domain.search import rebuild
@@ -175,6 +176,9 @@ class TranscriptTests(RecordingTests):
                                          lambda scope: recordings.state(scope, self.asset)["transcripts"]), [])
         self.assertEqual(library_command(self.db, other, Capability.EDIT_LIBRARY,
                                          lambda scope: search_text.file_text_matches(scope, "twenty")), {})
+        # The word is nowhere but in the recording, so a dictionary counts that file here and none there.
+        self.assertEqual(self.ok(self.get("/api/dictionaries/word?text=twenty"))["files"], 1)
+        self.assertEqual(dictionaries.looked_up(self.db, other, "twenty")["files"], 0)
         self.assertEqual(self.found("twenty"), [(self.work, ["transcript"])])
         # A rebuild of the other Library leaves a stale row here, and its overview tells no time from here.
         self.sql("UPDATE derived.asset_text SET text = 'stale'")

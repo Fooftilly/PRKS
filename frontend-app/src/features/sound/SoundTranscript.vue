@@ -9,7 +9,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { newDomId } from '../../components/dom-id'
 import { t, type LiveText } from '../../i18n'
-import { nameMatches } from '../name-filter'
+import { keyHas, nameFilterKey, nameMatches } from '../name-filter'
 import { clock } from '../places/place'
 import { useDetailEditLeave } from '../detail-edit-leave'
 import { matchParts } from '../search/found-text'
@@ -79,8 +79,13 @@ async function open(): Promise<void> {
   const { signal } = reading = new AbortController()
   /** Which text of the search it holds: the first ones say more. */
   const rank = (one: Transcript) => {
-    const at = (wanted ?? []).findIndex((words) => one.cues.some((cue) => nameMatches(cue.text, words)))
-    return at < 0 ? Infinity : at
+    const keys = one.cues.map((cue) => nameFilterKey(cue.text))
+    for (const [at, words] of (wanted ?? []).entries()) {
+      if (keys.some((key) => keyHas(key, nameFilterKey(words)))) return 2 * at
+      // The same words in another order.
+      if (one.cues.some((cue) => nameMatches(cue.text, words))) return 2 * at + 1
+    }
+    return Infinity
   }
   try {
     let answer = await readTranscript(props.assetId, wants.id, signal)
@@ -92,7 +97,7 @@ async function open(): Promise<void> {
       if (other && rank(other) < best) [answer, best] = [other, rank(other)]
     }
     if (signal.aborted) return
-    const words = wanted?.[best]
+    const words = wanted?.[Math.floor(best / 2)]
     wanted = null
     read.value = answer
     query.value = words ?? query.value
