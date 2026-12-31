@@ -198,6 +198,12 @@ async function anEditStaysWithTheFileOnWhichItWasMade() {
     globalThis.prksSetPendingPdfAnnotations([op]);
     assert.deepEqual(globalThis.prksEffectiveWorkAnnotations([], 'W-1', NEW), []);
     assert.equal(globalThis.prksEffectiveWorkAnnotations([], 'W-1', OLD).length, 1);
+    const copy = await store.savePdfAnnotation('W-1', { annotation_id: 'ann-f', annotation: highlight('ann-f', 'copy') }, Object.assign({}, observed, { asset_id: NEW }));
+    const again = await store.savePdfAnnotation('W-1', { annotation_id: 'ann-f', annotation: highlight('ann-f', 'mine again') }, observed);
+    const waiting = await store.listOperations();
+    assert.deepEqual(waiting.map(one => one.op_id).sort(), [copy.op_id, again.op_id].sort());
+    globalThis.prksSetPendingPdfAnnotations(waiting);
+    assert.deepEqual([OLD, NEW].map(asset => globalThis.prksEffectiveWorkAnnotations([], 'W-1', asset).map(one => one.contents)), [['mine again'], ['copy']]);
     globalThis.prksSetPendingPdfAnnotations([]);
 
     const cached = [];

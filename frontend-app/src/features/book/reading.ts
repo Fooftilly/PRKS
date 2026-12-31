@@ -6,7 +6,7 @@ import { useConnected } from '../../components/use-connected'
 import { t, type LiveText } from '../../i18n'
 import { bookLook } from './look'
 import { openBook, type Book, type Target } from './package'
-import { chapterAt, lineAt, PrintedPages, type BookPlace } from './place'
+import { chapterAt, lineAt, PrintedPages, startsOf, type BookPlace } from './place'
 import { openSection, type Section } from './section'
 import { openText } from '../text-file/text-book'
 import { BookView, type Move } from './view'
@@ -20,7 +20,7 @@ export interface BookFile {
 
 const MOST_STEPS = 50
 
-export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first: () => BookPlace | null) {
+export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first: (starts: readonly number[]) => BookPlace | null) {
   const book = shallowRef<Book | null>(null)
   const section = shallowRef<Section | null>(null)
   const problem = shallowRef<{ readonly text: LiveText; readonly retry: boolean } | null>(null)
@@ -32,7 +32,6 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
   const steps = shallowReactive({ back: [] as BookPlace[], forward: [] as BookPlace[] })
   const view = shallowRef<BookView | null>(null)
   let printed: PrintedPages | null = null
-  /** How much of the book stands before each section, and all of it. */
   let starts: number[] = []
   let turn = 0
   let labels = 0
@@ -56,9 +55,9 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
       book.value = read
       printed = new PrintedPages(read)
       paged.value = !!read.pages.length
-      starts = read.sections.reduce((sums, { name }) => [...sums, sums.at(-1)! + read.zip.sizeOf(name) + 1], [0])
+      starts = startsOf(read)
       view.value = new BookView(host.value!, moved)
-      const start = first()
+      const start = first(starts)
       await show(start && start.section < read.sections.length ? start : { section: 0, at: 0 })
     } catch (error) {
       if (end.signal.aborted) return
@@ -185,7 +184,7 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
     section.value?.close()
   })
 
-  return { book, section, view, problem, opening, now, steps, chapter, chapterName, open, show, jump, step, here, move, nextSection, canMove, toEnd, pageLabel, paged, printedPage }
+  return { book, section, view, problem, opening, now, steps, chapter, chapterName, open, show, jump, step, here, starts: () => starts, move, nextSection, canMove, toEnd, pageLabel, paged, printedPage }
 }
 
 export type Reading = ReturnType<typeof useReading>
