@@ -56,7 +56,7 @@ def size(req: Request) -> Response:
         index = picture_tiles.read_index(tiles)
         return json_response(req, 200, {"width": index.width, "height": index.height, "tile": picture_tiles.TILE,
                                         "levels": len(index.levels), "frames": index.frames,
-                                        "has_place": index.copy > 0})
+                                        "place": index.place, "has_copy": index.copy > 0})
 
     return _shown(req, answer)
 
