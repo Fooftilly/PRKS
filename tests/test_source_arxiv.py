@@ -70,6 +70,25 @@ class ItemTests(unittest.TestCase):
         self.assertEqual((found.id, found.version, found.fields["doi"], found.pdfs[0].name, found.rights),
                          ("hep-th/9901001v3", "3", "10.1143/PTP.101.1155", "hep-th-9901001v3.pdf", ""))
 
+    def test_one_doi_is_taken_from_several(self) -> None:
+        for dois, kept in (("10.1143/PTP.101.1155 10.1143/PTP.101.9999", "10.1143/PTP.101.1155"),
+                           ("none 10.1143/PTP.101.1155", "10.1143/PTP.101.1155"), ("none", "")):
+            record = saved("old").replace(b"10.1143/PTP.101.1155</arxiv:doi>", dois.encode() + b"</arxiv:doi>")
+            with self.subTest(dois=dois):
+                found = item("hep-th/9901001v3", record, saved("old-licence"))
+                assert found is not None
+                self.assertEqual(found.fields.get("doi", ""), kept)
+
+    def test_the_licence_of_another_preprint_is_not_taken(self) -> None:
+        for given in (b"2410.99999", b""):
+            other = saved("newest-licence").replace(b"<id>2410.11112</id>", b"<id>" + given + b"</id>")
+            with self.subTest(given=given), answers(saved("newest"), other) as asked:
+                for _ in range(2):
+                    found = registry.describe(arxiv.SOURCE, "2410.11112v5")
+                    assert found is not None
+                    self.assertEqual((found.rights, found.saving), ("", "automatic"))
+                self.assertEqual(len(asked), 6)
+
     def test_a_withdrawn_version_and_one_without_a_pdf_are_not_saved(self) -> None:
         with answers(saved("withdrawn"), saved("withdrawn-licence")) as asked:
             gone = registry.describe(arxiv.SOURCE, "cond-mat/0309395v2")
@@ -117,6 +136,24 @@ class ItemTests(unittest.TestCase):
             with mock.patch.object(registry.security_events, "record") as record, self.assertRaises(Unavailable):
                 item("2410.11112", saved("newest"), licence, size)
             record.assert_called_once()
+
+
+class IdentifierTests(unittest.TestCase):
+    def test_an_identifier_has_ascii_digits_only(self) -> None:
+        for identifier in ("2301.00001", "2301.00001v12", "math/0309136v1"):
+            self.assertTrue(arxiv.SOURCE.is_id(identifier))
+        for identifier in ("2301.٠٠٠٠١", "2301.00001v1٢", "math/030913٦", "٢301.00001"):
+            with self.subTest(identifier=identifier):
+                self.assertFalse(arxiv.SOURCE.is_id(identifier))
+
+    def test_the_doi_of_a_preprint_names_it_in_any_spelling(self) -> None:
+        for doi, identifier in (("10.48550/arXiv.2410.11112", "2410.11112"), ("doi:10.48550/ARXIV.2410.11112", "2410.11112"),
+                                ("https://doi.org/10.48550%2FarXiv.hep-th%2F9901001", "hep-th/9901001")):
+            with self.subTest(doi=doi):
+                self.assertEqual(registry.read_doi(doi), ("arxiv", identifier))
+        for doi in ("10.1143/PTP.101.1155", "10.48550/arXiv.x", "2410.11112", "arXiv:2410.11112", "", None):
+            with self.subTest(doi=doi):
+                self.assertIsNone(registry.read_doi(doi))
 
 
 class SaveTests(unittest.TestCase):

@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from backend.domain.sources import arxiv, internet_archive
 from backend.domain.sources.interface import Item, NotOffered, Source, Unavailable, Wait
+from backend.domain.works.identifiers import doi_key
 from backend.runtime import outbound, security_events
 from backend.runtime.security_events import Event, Outcome
 from backend.runtime.socket_deadline import certificate_refused
@@ -64,6 +65,20 @@ def read_address(address: object) -> Optional[tuple[str, str]]:
         found["query"] = (query.get(rule.query) or [""])[0].strip()
         identifier = re.sub(r"\{(\w+)\}", lambda named, found=found: found.get(named[1], ""), rule.id)
         return (source.id, identifier) if source.is_id(identifier) else None
+    return None
+
+
+def read_doi(value: object) -> Optional[tuple[str, str]]:
+    """The ``(source, identifier)`` of a DOI that a source gives to its own items, in any spelling, or None."""
+    doi = doi_key(value)
+    if doi is None:
+        return None
+    for source in SOURCES.values():
+        for rule in source.written:
+            match = re.fullmatch(rule.path, doi)
+            if match is not None:
+                identifier = re.sub(r"\{(\w+)\}", lambda named, match=match: match[int(named[1])] or "", rule.id)
+                return (source.id, identifier) if source.is_id(identifier) else None
     return None
 
 

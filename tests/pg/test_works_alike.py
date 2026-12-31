@@ -164,6 +164,27 @@ class AlikeWorkTests(AlikeTestCase):
             with self.subTest(asked=asked):
                 self.assertEqual(self.find(video_url="https://arxiv.org/" + asked), [(first, "same"), (plain, "same")])
 
+    def test_a_preprint_is_found_by_every_stored_spelling_among_many_others(self) -> None:
+        def add(ctx: Any, **fields: str) -> str:
+            return works_fixtures.add_work(self.db, ctx, self.storage, "A preprint", doc_type="unpublished", source_kind="pdf", **fields)
+
+        spellings = ({"source_url": "https://arxiv.org/abs/2410%2E11112v1"}, {"doi": "10.48550/arXiv.2410.11112"},
+                     {"doi": "https://doi.org/10.48550%2FarXiv.2410%2E11112"},
+                     {"source_url": "https://doi.org/10.48550/arXiv.2410.11112"})
+        other = self.other_actor().context
+        for fields in spellings:
+            add(other, **fields)
+        self.without_row_security()
+        asked = "https://arxiv.org/abs/2410.11112v2"
+        self.assertEqual(self.find(video_url=asked), [])
+        for n in range(4):
+            add(self.ctx, source_url=f"https://example.org/{n}/2410.11112")
+        with mock.patch.object(alike, "_CANDIDATES", 1), mock.patch.object(alike, "LIMIT", 9):
+            ours = [add(self.ctx, **fields) for fields in spellings]
+            self.assertEqual(self.find(video_url=asked), [(one, "same") for one in ours])
+            self.assertEqual(self.find(doi="arXiv.2410.11112"), [])
+            self.assertEqual(self.find(doi="10.48550/arXiv.2410.11112"), [(one, "same") for one in ours])
+
     def test_another_library_is_never_searched(self) -> None:
         other = self.other_actor().context
         data = pdf(1)

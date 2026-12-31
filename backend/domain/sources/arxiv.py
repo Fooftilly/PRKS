@@ -23,6 +23,7 @@ from xml.etree.ElementTree import Element  # nosec B405 - a type; `records.xml_r
 from backend.domain.sources.interface import USER_AGENT, AddressRule, Item, Pdf, Source
 from backend.domain.sources.records import creative_commons, xml_root
 from backend.domain.works import lookup
+from backend.domain.works.identifiers import doi_key
 from backend.runtime import outbound
 from backend.runtime.socket_deadline import certificate_refused
 
@@ -39,7 +40,8 @@ _ATOM = "{http://www.w3.org/2005/Atom}"
 _ARXIV = "{http://arxiv.org/schemas/atom}"
 _RAW = "{http://arxiv.org/OAI/arXivRaw/}"
 
-_NEW, _OLD, _CLASS, _VERSION = r"\d{4}\.\d{4,5}", r"\d{7}", r"[a-z]+(?:-[a-z]+)*", r"v[1-9]\d{0,2}"
+# Not `\d`, which matches the digits of every script here and only 0-9 in the browser.
+_NEW, _OLD, _CLASS, _VERSION = r"[0-9]{4}\.[0-9]{4,5}", r"[0-9]{7}", r"[a-z]+(?:-[a-z]+)*", r"v[1-9][0-9]{0,2}"
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,8 @@ def _licence(base: str, version: str) -> tuple[str, bool]:
     record = xml_root(body).find(f".//{_RAW}arXivRaw") if body is not None else None
     if record is None:
         return "", False
+    if _text(record, f"{_RAW}id") != base:
+        raise ValueError("another record")
     versions = {one.get("version"): one for one in record.findall(f"{_RAW}version")}
     # The licence is that of the newest version, and an earlier one can have another.
     address = _text(record, f"{_RAW}license") if version in versions and version == list(versions)[-1] else ""
@@ -130,8 +134,8 @@ def _fields(entry: Element) -> dict[str, str]:
         "author_text": "; ".join(names) if all(names) and not any(sign in name for name in names for sign in ",;") else "",
         "year": day.group()[:4] if day else "", "published_date": lookup.whole_day_text(day.group()) if day else "",
         "abstract": _text(entry, f"{_ATOM}summary"),
-        # The DOI of the published article, which finds that article in the Library.
-        "doi": _text(entry, f"{_ARXIV}doi"),
+        # The DOI of the published article, which finds that article in the Library. A space separates several.
+        "doi": next((doi for doi in _text(entry, f"{_ARXIV}doi").split() if doi_key(doi)), ""),
     })
 
 
