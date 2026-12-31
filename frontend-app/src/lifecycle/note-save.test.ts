@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import worksSource from '../../../frontend/js/components/works.js?raw'
 import workspaceTabsSource from '../../../frontend/js/workspace-tabs.js?raw'
@@ -154,8 +154,8 @@ const step: fc.Arbitrary<Step> = fc.oneof(
 )
 
 describe('generated note save orders', () => {
-  it('never claims saved for text no settled save holds, and never lets an old answer win', () => {
-    fc.assert(
+  it('never claims saved for text no settled save holds, and never lets an old answer win', async () => {
+    await fc.assert(
       fc.property(fc.array(step, { maxLength: 40 }), (steps) => {
         const save: NoteSave = createNoteSave('')
         const sent = new Map<number, { text: string; generation: number }>()
