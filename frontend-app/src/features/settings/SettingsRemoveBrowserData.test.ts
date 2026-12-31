@@ -126,6 +126,14 @@ describe('SettingsRemoveBrowserData', () => {
     expect(wrapper.get('#prks-account-remove-data-confirm').text()).toBe('Delete unsent work and sign out')
   })
 
+  it('counts the pins that did not reach the server as unsent', async () => {
+    const { signOut } = browser()
+    vi.stubGlobal('prksPins', { unsent: () => ['{"key":"one"}', '{"key":"two"}'] })
+    const wrapper = await ask()
+    expect(wrapper.text()).toContain('2 changes')
+    expect(signOut).not.toHaveBeenCalled()
+  })
+
   it('keeps a known count visible when the other one is unknown', async () => {
     browser({ operations: [{ op_id: 'o1', status: 'pending' }], inventory: new Error('failed') })
     const wrapper = await ask()

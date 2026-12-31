@@ -5,7 +5,7 @@ import type { NoteOwner } from '../work/notes-freshness'
 import { clock, parsePlace, placeLabel, type SourcePlace } from './place'
 
 export interface PlaceInFile {
-  readonly workId: string
+  readonly ownerId: string
   readonly place: SourcePlace
 }
 
@@ -15,6 +15,8 @@ type PlaceOwner = NoteOwner & { tabId?: unknown }
 
 /** A video or a recording on a page of PRKS, for the notes beside it. */
 export interface ShownVideo {
+  /** The site whose player never tells its time, or ''. */
+  silentSite(): string
   time(): number | null
   show(place: TimePlace): void
 }
@@ -29,7 +31,7 @@ export function shownVideo(pane: Element, video: ShownVideo): void {
 export function placeOfLink(link: HTMLElement): PlaceInFile | null {
   const place = parsePlace(link.dataset.prksPlace ?? '')
   const route = place && parseRoute(link.getAttribute('href') ?? '')
-  return route?.name === 'work' ? { workId: route.params.workId, place } as PlaceInFile : null
+  return route?.name === 'work' ? { ownerId: route.params.workId, place } as PlaceInFile : null
 }
 
 /** The workspace follows a link, in this tab. `waits`: a tab in the background. */
@@ -49,12 +51,17 @@ export function sayPlaceGone(place: SourcePlace, reason: string): void {
   void window.prksAlertMessage?.(reason, t('places.gone', { place: placeLabel(place) }))
 }
 
-function notInThisFile(place: SourcePlace): void {
+export function sayNotInFile(place: SourcePlace): void {
   sayPlaceGone(place, place.kind === 'page' ? t('places.noPdf') : t('places.noVideo'))
 }
 
 export function sayTimeTooLate(place: SourcePlace, length: number): void {
   sayPlaceGone(place, t('places.shortTime', { length: clock(length) }))
+}
+
+/** The player of this site starts each video from the beginning. */
+export function saySiteHasNoStart(place: SourcePlace, site: string): void {
+  void window.prksAlertMessage?.(t('places.siteStart', { site, place: placeLabel(place) }), t('places.siteStartTitle', { place: placeLabel(place) }))
 }
 
 /** For the PDF that opens in this tab: the page, from 1. */
@@ -70,8 +77,8 @@ export function takePlaceOnOpen(workId: string, tabId: string, file: 'pdf' | 'vi
   const lost = page ?? (file === 'video' ? undefined : time)
   if (lost) {
     // Not the page that the reader left.
-    if (file === 'pdf') waiting.page.followed({ workId, place: { kind: 'page', page: 1 } }, tabId)
-    notInThisFile(lost)
+    if (file === 'pdf') waiting.page.followed({ ownerId: workId, place: { kind: 'page', page: 1 } }, tabId)
+    sayNotInFile(lost)
   }
   return file === 'video' ? time ?? null : null
 }
@@ -102,7 +109,7 @@ function filePanes(first?: string | null): { owner: PlaceOwner; workId: string }
 function showPage(owner: PlaceOwner, workId: string, page: number): boolean {
   if (window.prksShowPdfPage?.(owner, page)) return true
   if (owner.getResource?.('pdf') || !pane(owner)?.querySelector('[data-prks-role="pdf-viewer"]')) return false
-  waiting.page.followed({ workId, place: { kind: 'page', page } }, String(owner.tabId))
+  waiting.page.followed({ ownerId: workId, place: { kind: 'page', page } }, String(owner.tabId))
   return true
 }
 
@@ -112,14 +119,14 @@ function show(owner: PlaceOwner, workId: string, place: SourcePlace): void {
   if (place.kind === 'page' && showPage(owner, workId, place.page)) return
   if (video) video.show({ kind: 'time', from: 0 })
   else showPage(owner, workId, 1)
-  notInThisFile(place)
+  sayNotInFile(place)
 }
 
 /** How a click on a link to a place goes: `shown` when a pane has the file, `beside` when there is room, else in this tab. */
 export function followPlaceLink(link: HTMLElement, tabId?: string | null): 'shown' | 'beside' | 'here' | null {
   const target = placeOfLink(link)
   if (!target) return null
-  const shown = filePanes(tabId).find((row) => row.workId === target.workId)
+  const shown = filePanes(tabId).find((row) => row.workId === target.ownerId)
   if (!shown) return window.prksWorkspacePaneFits?.() ? 'beside' : 'here'
   show(shown.owner, shown.workId, target.place)
   return 'shown'
@@ -143,7 +150,9 @@ export function openPlaces(tabId: string): OpenPlace[] {
     if (video) {
       const time = video.time()
       const place = time === null ? null : { kind: 'time', from: Math.floor(time) } as const
-      return [{ workId, title, place, label: place ? placeLabel(place) : t('places.noTime'), icon: 'play' }]
+      const site = video.silentSite()
+      const label = place ? placeLabel(place) : site ? t('places.siteTime', { site }) : t('places.noTime')
+      return [{ workId, title, place, label, icon: 'play' }]
     }
     const page = window.prksPdfPageNow?.(owner)
     if (page === undefined || page === null) return []

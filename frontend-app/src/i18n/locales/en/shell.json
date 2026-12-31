@@ -17,6 +17,7 @@
     "library": "Library",
     "folders": "Folders",
     "recent": "Recent",
+    "notes": "Notes",
     "savedViews": "Saved Views",
     "fileTypes": "File Types",
     "playlists": "Playlists",
@@ -67,6 +68,8 @@
     "offline": "Offline",
     "reconnecting": "Reconnecting…",
     "signedOut": "Signed out",
+    "notSecure": "Address not secure",
+    "notSecureDetail": "Your browser does not trust this address, so PRKS cannot save changes or open without the server. On the computer that runs PRKS, open http://localhost with the same port. On other devices, open the HTTPS address of PRKS.",
     "noServiceWorker": "Opens online only",
     "noServiceWorkerDetail": "PRKS could not start its service worker in this browser, so PRKS cannot open while the server is unreachable.",
     "noIndexedDB": "Edits cannot be saved",
@@ -114,7 +117,8 @@
   },
   "panel": {
     "closeDetails": "Close details",
-    "details": "Details"
+    "details": "Details",
+    "tabs": "Side panel"
   },
   "settingsTitle": "Settings",
   "close": "Close",

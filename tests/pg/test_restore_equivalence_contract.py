@@ -131,7 +131,9 @@ class RestoreEquivalenceTestCase(ReplaceContractTestCase):
 
     def backed_up(self) -> Backed:
         connected = self.connected()
+        self.world().passage()
         notes_fixtures.add_note(self.db, self.ctx, "Compare", f"On [[work:{connected.work}]].")
+        self.run_jobs()
         self.assert_consistent("before the backup", settled=True)
         content, derived, reads = self.content(), self.derived_rows(), self.reads(connected)
         for name in ("search.text", f"search:{_TERMS[0]}"):

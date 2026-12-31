@@ -80,7 +80,7 @@ WORK_DETAIL_COLUMNS: tuple[str, ...] = (
     "source_kind", "source_url", "source_mime", "thumb_url", "provider", "provider_id",
     "urldate", "thumb_page", "author_text", "year", "publisher", "location", "edition",
     "journal", "volume", "issue", "pages", "isbn", "doi", "doc_type", "private_notes",
-    "hide_pdf_link_annotations", "citation_style", "copy_kind", "copy_place", "borrowed_until",
+    "hide_pdf_link_annotations", "citation_style", "language", "copy_kind", "copy_place", "borrowed_until",
     "canonical_annotation_set_revision",
     "materialized_pdf_annotation_revision", "last_opened_at", "created_at", "updated_at",
     "primary_manifestation_id",
@@ -119,7 +119,7 @@ SELECT
   m.title AS manifestation_title,
   m.abstract AS manifestation_abstract,
   m.doc_type, m.year, m.published_date, m.edition, m.publisher, m.location, m.journal,
-  m.volume, m.issue, m.pages, m.isbn, m.doi, m.urldate,
+  m.volume, m.issue, m.pages, m.isbn, m.doi, m.urldate, m.language,
   m.url AS manifestation_url,
   m.primary_asset_id,
   a.kind AS asset_kind,
@@ -133,6 +133,8 @@ SELECT
   a.provider_id,
   a.thumb_page,
   a.thumb_url,
+  a.origin_source, a.origin_ref, a.origin_url, a.origin_version, a.origin_rights,
+  to_char(a.captured_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS captured_at,
   a.canonical_annotation_set_revision,
   a.materialized_pdf_annotation_revision,
   mc.n AS manifestation_count,
@@ -232,8 +234,12 @@ def work_core(row: Mapping[str, Any]) -> dict[str, Any]:
         "materialized_pdf_annotation_revision": int(
             _asset_value(row, "materialized_pdf_annotation_revision", 0)
         ),
+        "saved_from": None if row["origin_source"] is None else {
+            "source": row["origin_source"], "id": row["origin_ref"], "url": row["origin_url"],
+            "version": row["origin_version"] or "", "rights": row["origin_rights"] or "", "date": row["captured_at"]},
         "hide_pdf_link_annotations": 1 if row["hide_pdf_link_annotations"] else 0,
         "citation_style": row["citation_style"],
+        "language": row["language"] or "",
         "copy_kind": row["copy_kind"],
         "copy_place": row["copy_place"],
         "borrowed_until": row["borrowed_until"],
@@ -323,6 +329,7 @@ def work_detail(core: Mapping[str, Any]) -> dict[str, Any]:
     out.update(_pick(core, PROJECTION_EXTRAS))
     out.update({
         "my_summary": core["my_summary"],
+        "saved_from": core["saved_from"],
         "roles": [role_row(credit) for credit in _credits(core)],
         "arguments": [],
         "research_refs": {"concepts": [], "arguments": []},

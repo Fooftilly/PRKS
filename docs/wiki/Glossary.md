@@ -18,7 +18,9 @@
 
 **Work source identity** — Aggregate that determines what source a Work actually represents; for video sources it cannot safely be modeled as unrelated independent columns.
 
-**Research Note** — Work-associated research text that participates in the local-first notes model.
+**File notes** — the research text of one Work. It participates in the local-first notes model.
+
+**Note** — a text of its own that belongs to no Work.
 
 **Concept** — Structured research idea/category.
 

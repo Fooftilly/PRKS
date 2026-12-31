@@ -102,7 +102,7 @@ function insertTime(): void {
 }
 
 onMounted(() => {
-  shownVideo(pane.value!, { time: () => time.value, show })
+  shownVideo(pane.value!, { time: () => time.value, show, silentSite: () => '' })
   if (props.place?.kind === 'time') show(props.place)
 })
 onBeforeUnmount(() => end.abort())

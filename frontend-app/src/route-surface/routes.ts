@@ -18,6 +18,7 @@ import type { PeopleIndexRouteInstance, PersonDetailRouteInstance } from '../fea
 import type { PersonGroupDetailRouteInstance, PersonGroupsIndexRouteInstance } from '../features/person-groups/route'
 import type { PlaylistDetailRouteInstance, PlaylistsIndexRouteInstance } from '../features/playlists/route'
 import type { PositionDetailRouteInstance, PositionsIndexRouteInstance } from '../features/positions/route'
+import type { NoteDetailRouteInstance, NotesIndexRouteInstance } from '../features/notes/route'
 import type { ProjectDetailRouteInstance, ProjectsIndexRouteInstance } from '../features/projects/route'
 import type { ProcessingRouteInstance } from '../features/processing-queue/route'
 import type { ProgressRouteInstance } from '../features/progress/route'
@@ -52,6 +53,8 @@ export type PrksRouteInstance =
   | ArgumentDetailRouteInstance
   | ProjectsIndexRouteInstance
   | ProjectDetailRouteInstance
+  | NotesIndexRouteInstance
+  | NoteDetailRouteInstance
   | ProcessingRouteInstance
   | SearchRouteInstance
   | ProgressRouteInstance

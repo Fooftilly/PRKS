@@ -13,5 +13,5 @@ defineProps<{ matches: readonly MatchFact[] }>()
 </template>
 
 <style scoped>
-mark { background: var(--note-mark); color: var(--text-primary); }
+mark { background: var(--search-mark); color: var(--text-primary); }
 </style>

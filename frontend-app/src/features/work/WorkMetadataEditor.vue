@@ -9,6 +9,7 @@ import PrksIconButton from '../../components/PrksIconButton.vue'
 import { isWorkStatus, WORK_STATUSES } from '../../domain/work-status'
 import { LOOKUP_FIELDS, type LookupField } from '../../api/metadata-lookup'
 import MetadataLookup from './MetadataLookup.vue'
+import { languageChoices } from './languages'
 import PlaceSuggestions from './PlaceSuggestions.vue'
 import CitationStyleChoices from '../citations/CitationStyleChoices.vue'
 import { loadImportedStyles } from '../citations/styles'
@@ -18,7 +19,8 @@ import WorkConflictChoice from './WorkConflictChoice.vue'
 
 const props = defineProps<{
   workId: string
-  sourceKind: string
+  /** The kind of the source, or 'reader' for a player that also shows books. */
+  formKind: string
   draft: WorkMetaDraft
   baseline?: WorkMetaDraft
   chrome: WorkMetadataChrome
@@ -30,7 +32,8 @@ const emit = defineEmits<{
   updateField: [field: WorkMetaField, value: string]
 }>()
 
-const isVideo = props.sourceKind === 'video'
+const isVideo = props.formKind === 'video'
+const hasPlayer = isVideo || props.formKind === 'reader'
 const docMenuReady = ref(false)
 
 function group(name: string): WorkMetadataGroupChrome | undefined {
@@ -67,7 +70,7 @@ function fieldTitle(field: WorkMetaField): string {
 function groupForField(field: WorkMetaField): WorkMetadataGroupChrome | undefined {
   if (field === 'title' || field === 'doc_type') return group('identity')
   if (field === 'status') return group('status')
-  if (field === 'source_url' && isVideo) return group('source')
+  if (field === 'source_url' && hasPlayer) return group('source')
   return group('bib')
 }
 
@@ -79,6 +82,7 @@ function errorText(field: string): string {
   return invalid(field) ? props.chrome.fieldError?.message || '' : ''
 }
 
+const languages = computed(languageChoices)
 const publicationFields = ['location', 'edition', 'journal', 'volume', 'issue', 'pages'] as const
 const publicationConflict = computed(() => conflicts('bib').some((c) => (publicationFields as readonly string[]).includes(c.field)))
 const publicationFilled = computed(() => publicationFields.filter((field) => props.draft[field]).length)
@@ -98,7 +102,7 @@ function conflicts(name: string): readonly WorkMetadataConflict[] {
 }
 
 const editor = ref<HTMLElement | null>(null)
-const conflictIds = computed(() => ['identity', 'status', ...(isVideo ? ['source'] : []), 'bib']
+const conflictIds = computed(() => ['identity', 'status', ...(hasPlayer ? ['source'] : []), 'bib']
   .flatMap((name) => conflicts(name).map((item) => item.opId)))
 // Remember the successor on focus, before the footer takes focus or
 // resolving the current field removes its row.
@@ -121,7 +125,7 @@ function nextConflict(): void {
 function groupDirty(name: string): boolean {
   const baseline = props.baseline
   if (!baseline) return false
-  const fields: readonly WorkMetaField[] = name === 'source' ? ['source_url'] : workMetaGroupFields(name, props.sourceKind)
+  const fields: readonly WorkMetaField[] = name === 'source' ? ['source_url'] : workMetaGroupFields(name, props.formKind)
   return fields.some((field) => String(props.draft[field] ?? '') !== String(baseline[field] ?? ''))
 }
 
@@ -416,19 +420,19 @@ watch(() => props.draft.doc_type, () => {
       </div>
     </section>
 
-    <section v-if="isVideo" class="work-meta-editor__section" data-prks-role="work-source-editor">
-      <h4>{{ t('work.meta.videoSource') }}</h4>
+    <section v-if="hasPlayer" class="work-meta-editor__section" data-prks-role="work-source-editor">
+      <h4>{{ isVideo ? t('work.meta.videoSource') : t('work.meta.readerSource') }}</h4>
       <PrksField
         v-slot="{ labelledBy, describedBy }"
-        :label="t('work.meta.videoUrl')"
+        :label="isVideo ? t('work.meta.videoUrl') : t('work.meta.readerUrl')"
         for-id="meta-video-url"
         :error="errorText('source_url')"
-        :help="t('work.meta.videoHelp')"
+        :help="isVideo ? t('work.meta.videoHelp') : t('work.meta.readerHelp')"
       >
       <input
         id="meta-video-url"
         type="url"
-        placeholder="https://www.youtube.com/watch?v=…"
+        :placeholder="isVideo ? 'https://www.youtube.com/watch?v=…' : 'https://…'"
         translate="no"
         autocomplete="off"
         :value="draft.source_url"
@@ -443,7 +447,7 @@ watch(() => props.draft.doc_type, () => {
       >
       </PrksField>
       <div class="prks-form-actions form-actions">
-        <PrksButton id="save-work-source-btn" :disabled="saveDisabled('source')" @click="saveSource">{{ t('work.meta.saveSource') }}</PrksButton>
+        <PrksButton id="save-work-source-btn" :disabled="saveDisabled('source')" @click="saveSource">{{ isVideo ? t('work.meta.saveSource') : t('work.meta.saveReaderSource') }}</PrksButton>
       </div>
       <div class="meta-row" data-prks-role="work-source-sync" aria-live="polite">
         <span>{{ statusLine('source') }}</span>
@@ -514,6 +518,13 @@ watch(() => props.draft.doc_type, () => {
       </PrksField>
       </div>
 
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.language')" for-id="meta-language">
+      <select id="meta-language" data-prks-work-field="language" :value="draft.language" @change="setField('language', ($event.target as HTMLSelectElement).value)" :disabled="fieldOff('language')" :title="fieldTitle('language')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('language')" @blur="onBlur('language')">
+        <option value="">{{ t('work.meta.languageUnset') }}</option>
+        <option v-for="each in languages" :key="each.code" :value="each.code">{{ each.name }}</option>
+      </select>
+      </PrksField>
+
       <details class="work-publication" :open="publicationOpen" @toggle="publicationOpen = ($event.target as HTMLDetailsElement).open">
         <summary>
           {{ t('work.meta.publication') }}
@@ -569,6 +580,7 @@ watch(() => props.draft.doc_type, () => {
       </div>
 
       <PrksField
+        v-if="!hasPlayer"
         v-slot="{ labelledBy, describedBy }"
         :label="t('work.meta.sourceUrl')"
         for-id="meta-source-url"
@@ -609,6 +621,7 @@ watch(() => props.draft.doc_type, () => {
       </PrksField>
 
       <PrksField
+        v-if="!hasPlayer"
         v-slot="{ labelledBy, describedBy }"
         :label="t('work.meta.thumbPage')"
         for-id="meta-thumb-page"

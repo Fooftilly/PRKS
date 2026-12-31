@@ -144,6 +144,7 @@ class HighlightMeaningTests(unittest.TestCase):
         # The color did not change, and still it is one step of undo.
         page.evaluate("() => %s.undo()" % app._FOCUSED_VIEWER)
         self._wait_marks(page, [[EVIDENCE, "evidence"]])
+        self._wait_server(page, [[EVIDENCE, "evidence"]])
         self._saved(page)
         page.evaluate("() => %s.redo()" % app._FOCUSED_VIEWER)
         self._wait_marks(page, [[EVIDENCE, None]])

@@ -6,7 +6,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SYNCED = ('title', 'status', 'doc_type', 'thumb_page', 'author_text', 'year',
           'published_date', 'abstract', 'publisher', 'location', 'edition', 'journal',
           'volume', 'issue', 'pages', 'isbn', 'doi', 'source_url', 'citation_style',
-          'my_summary', 'copy_kind', 'copy_place', 'borrowed_until')
+          'language', 'my_summary', 'copy_kind', 'copy_place', 'borrowed_until')
 # Nothing user-editable remains outside the registry. `provider`, `provider_id`
 # and `source_kind` are canonical VIDEO IDENTITY, which is an aggregate rather
 # than a set of field-scoped scalars -- see work-source-identity.md.
@@ -18,6 +18,7 @@ require(process.argv[1] + '/frontend/js/work-metadata-state.js');
 process.stdout.write(JSON.stringify({
     fields: globalThis.PRKS_SYNCED_WORK_FIELDS,
     citationStyles: globalThis.PRKS_CITATION_STYLE_IDS,
+    languages: globalThis.PRKS_WORK_LANGUAGES,
     styleValues: ['', 'apa', 'custom-' + 'a'.repeat(32), 'custom-x', 'harvard1', 'custom-' + 'A'.repeat(32)]
         .map(value => globalThis.prksWorkFieldToCanonical('citation_style', value)),
     projections: globalThis.PRKS_SYNCED_WORK_FIELD_PROJECTIONS,
@@ -62,6 +63,10 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
     def test_client_and_server_agree_on_the_citation_styles(self):
         from backend.domain.works.citation_styles import CITATION_STYLES
         self.assertEqual(client_registries()['citationStyles'], list(CITATION_STYLES))
+
+    def test_client_and_server_agree_on_the_languages(self):
+        from backend.domain.works.languages import LANGUAGES
+        self.assertEqual(client_registries()['languages'], list(LANGUAGES))
 
     def test_client_and_server_accept_the_same_citation_style_values(self):
         """An imported style's id passes by shape on both sides (#41)."""

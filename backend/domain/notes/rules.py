@@ -17,6 +17,7 @@ from backend.domain.works import note_rules
 
 ID_PREFIX = "N"
 TITLE_MAX = 240
+EXCERPT_CHARS = 300  # What a list has of the text.
 FIELDS = ("title", "text")
 FIELD_SET = frozenset(FIELDS)
 FIELD_SCOPE_TYPE = "note-field"

@@ -97,6 +97,7 @@
     --accent-strong: #5756e5;
     --accent-strong-hover: #4544c4;
     --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    --search-mark: color-mix(in srgb, var(--accent) 24%, var(--surface));
     --border: #e2e8f0;
     --border-strong: #cbd5e1;
     --focus-ring: var(--accent);
@@ -456,10 +457,10 @@ body {
     #prks-save-view-btn, #prks-saved-view-edit, #prks-saved-view-delete, [data-sv-index-edit], [data-sv-index-delete],
     #prks-playlists-header-new, .route-sidebar__hint-btn, #prks-playlist-toggle-edit, #prks-playlist-delete-btn,
     #save-work-metadata-btn, #save-work-source-btn, #pd-save-btn, #gd-save-btn, #prks-folder-parent-save-btn,
-    #prks-playlist-edit-save, #prks-arg-form button[type="submit"], .prks-project-form button[type="submit"],
+    #prks-playlist-edit-save, #prks-arg-form button[type="submit"], [data-prks-role="research-text-save"], .prks-project-form button[type="submit"],
     .prks-work-passages__edit button[type="submit"],
     .editor-toolbar > button:is(.bold, .italic, .heading, .quote, .unordered-list, .ordered-list, .link, .image,
-        .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument,
+        .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-insert-highlight, .prks-notes-template,
         .prks-task-list, .prks-outdent, .prks-indent),
     .work-notes-more-tools > button:not(.prks-notes-look, .prks-notes-export, .prks-notes-help, .fullscreen),
     .prks-notes-more:not(:has(+ .work-notes-more-tools > button:is(.prks-notes-look, .prks-notes-export, .prks-notes-help, .fullscreen)))
@@ -2229,6 +2230,20 @@ body.prks-workspace-dragging * {
     flex: 0 0 auto;
 }
 
+/* The pin stays beside the name, also when the name takes more lines. */
+.prks-pin-title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    min-width: 0;
+}
+
+.prks-pin-title > :first-child {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-bottom: 0;
+}
+
 /* A record name keeps the full width of a narrow page; its actions take the next row. */
 .prks-record-header {
     container: record-header / inline-size;
@@ -3691,6 +3706,24 @@ body.prks-workspace-dragging * {
     padding-inline: 2px;
 }
 
+.prks-quick-nav > a > .rail-pin__label {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.prks-quick-nav > .rail-pin + a:not(.rail-pin) {
+    border-top: 1px solid var(--border);
+}
+
+/* The pinned places never cut the fixed destinations of the rail. */
+@media (max-height: 999px) {
+    .prks-quick-nav > .rail-pin { display: none; }
+    .prks-quick-nav > .rail-pin + a:not(.rail-pin) { border-top: 0; }
+}
+
 .rail-icon,
 #app-container.app-container--tiled #sidebar .nav-link {
     position: relative;
@@ -3896,6 +3929,10 @@ body.prks-workspace-dragging * {
     overflow-x: hidden;
 }
 
+#app-container.app-container--tiled:not(body.prks-sidebar-open *) #sidebar .pinned-places {
+    border-bottom: 1px solid var(--nav-border);
+}
+
 #app-container.app-container--tiled #sidebar .nav-menu > li.nav-section:not(:first-child) {
     margin-top: var(--space-sm);
     padding-top: var(--space-sm);
@@ -4087,6 +4124,86 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     background-color: var(--surface-selected);
     color: var(--text-primary);
     font-weight: 600;
+}
+
+/* Eight places and a half: the cut row says that the group scrolls. */
+.pinned-places,
+.pinned-places__list,
+.pinned-places__row {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.pinned-places__list {
+    max-height: calc(8.5 * var(--pinned-row));
+    overflow-y: auto;
+    --pinned-row: 36px;
+}
+
+.pinned-places__row {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.pinned-places__row .nav-link {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.pinned-places__row .nav-link__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pinned-places__menu {
+    position: absolute;
+    inset-inline-end: 2px;
+    inset-block-start: 3px;
+    opacity: 0;
+}
+
+.pinned-places__row:is(:hover, :focus-within) .nav-link,
+.pinned-places__row:has([aria-expanded="true"]) .nav-link {
+    padding-inline-end: 36px;
+}
+
+.pinned-places__row:is(:hover, :focus-within) .pinned-places__menu,
+.pinned-places__menu[aria-expanded="true"] {
+    opacity: 1;
+}
+
+.pinned-places__row--dragged {
+    opacity: 0.5;
+}
+
+.pinned-places__row--before::before,
+.pinned-places__row--after::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    height: 2px;
+    background: var(--nav-text);
+    pointer-events: none;
+}
+
+.pinned-places__row--before::before { inset-block-start: -2px; }
+.pinned-places__row--after::after { inset-block-end: 0; }
+
+#app-container.app-container--tiled:not(body.prks-sidebar-open *) #sidebar .pinned-places__menu {
+    display: none;
+}
+
+#app-container.app-container--tiled:not(body.prks-sidebar-open *) #sidebar .pinned-places__row .nav-link {
+    padding: 0;
+}
+
+@media (hover: none), (max-width: 900px) {
+    .pinned-places__list { --pinned-row: 46px; }
+    .pinned-places__row .nav-link { min-height: 44px; padding-inline-end: 48px; }
+    .pinned-places__menu { width: 44px; height: 44px; inset-block-start: 0; opacity: 1; }
 }
 
 .nav-disclosure {
@@ -9005,14 +9122,20 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     z-index: 1;
 }
 
-/* A single Work tab hides its strip. Reserve a header outside the scroll
+/* One tab alone hides its strip. Reserve a header outside the scroll
    container so Close cannot cover fields, including after keyboard scrolling. */
 .prks-work-drawer-title {
     display: none;
 }
 
-.prks-right-panel-open .right-panel--mode-work:has(> .tabs[hidden]) {
+.prks-right-panel-open .right-panel--mode-work {
     --work-close-size: 44px;
+}
+
+/* The strip is as high as Close, for the same reason. */
+.prks-right-panel-open #right-panel.right-panel--mode-work > .tabs:not([hidden]) {
+    min-height: var(--work-close-size);
+    padding-right: calc(var(--work-close-size) + 2 * var(--space-sm));
 }
 
 .prks-right-panel-open .right-panel--mode-work:has(> .tabs[hidden]) .prks-work-drawer-title {
@@ -9028,7 +9151,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     overflow-wrap: anywhere;
 }
 
-.prks-right-panel-open .right-panel--mode-work:has(> .tabs[hidden]) .prks-right-panel-close {
+.prks-right-panel-open .right-panel--mode-work .prks-right-panel-close {
     width: var(--work-close-size);
     height: var(--work-close-size);
 }
@@ -9083,6 +9206,11 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     flex-shrink: 1;
     min-height: 0;
     overflow-y: auto;
+}
+
+/* The search row of the highlights sticks to the edges. */
+#panel-highlights {
+    padding: 0;
 }
 
 /* Shared in-app help (?); native title tooltips not used — see initPrksHintUi */
@@ -13768,6 +13896,9 @@ textarea,
 .work-pdf-state > .prks-picture-state {
     margin-block: auto;
 }
+.work-pdf-state > .prks-picture-state:has(+ .work-save-copy) {
+    margin-bottom: 0;
+}
 .work-pdf-state__below {
     width: 100%;
     max-width: 34rem;
@@ -17431,7 +17562,8 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
 
 /* PDF annotation links from research notes ([[pdf:…]]) */
 .editor-preview-side .wiki-link-pdf-ann,
-.editor-preview .wiki-link-pdf-ann {
+.editor-preview .wiki-link-pdf-ann,
+:is(.research-md, .prks-project-text) .wiki-link-pdf-ann {
     color: var(--accent-text);
     text-decoration: none;
     font-weight: 500;
@@ -17439,7 +17571,8 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
 }
 
 .editor-preview-side .wiki-link-pdf-ann:hover,
-.editor-preview .wiki-link-pdf-ann:hover {
+.editor-preview .wiki-link-pdf-ann:hover,
+:is(.research-md, .prks-project-text) .wiki-link-pdf-ann:hover {
     text-decoration: underline;
     border-bottom-color: transparent;
 }

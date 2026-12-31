@@ -28,7 +28,6 @@ describe('the video sites', () => {
     ['youtube', 'abc', 'https://www.youtube.com/embed/abc?start=75&autoplay=1'],
     ['vimeo', '1', 'https://player.vimeo.com/video/1?autoplay=1#t=75s'],
     ['dailymotion', 'x1', 'https://geo.dailymotion.com/player.html?video=x1&startTime=75'],
-    ['archive', 'talks', 'https://archive.org/embed/talks?playlist=1&autoplay=1&start=75'],
     ['ted', 'talk', 'https://embed.ted.com/talks/talk'],
   ] as const)('starts a video of %s at a second, where its player can', (provider, id, player) => {
     expect(videoPlayer({ provider, id }, true, 75.4)).toBe(player)

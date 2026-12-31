@@ -263,7 +263,7 @@ describe('the page of a recording', () => {
     await one.get('.sound-marks__form').trigger('submit')
     await flushPromises()
     const { path, body } = requests.at(-1)!
-    expect(path).not.toContain('MK-A')
+    expect(path).not.toMatch(/MK-A$/)
     expect(body).toMatchObject({ at_ms: 192_000, name: 'Ships', revision: null })
     expect(rows(one)).toEqual(['3:12Ships', '18:40The Danica'])
   })

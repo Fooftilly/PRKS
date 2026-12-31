@@ -23,7 +23,7 @@ export interface ShellSyncQueue {
   conflicts: number
 }
 
-export type MissingBrowserFeature = 'service-worker' | 'indexeddb'
+export type MissingBrowserFeature = 'secure-context' | 'service-worker' | 'indexeddb'
 
 /** What stands beside the file: nothing, its Notes, or Notes and Details. */
 export type WorkLayout = 'read' | 'notes' | 'all'
@@ -65,6 +65,7 @@ export interface CreateAction {
 export const CREATE_ACTIONS: readonly CreateAction[] = [
   { id: 'new-file', labelKey: 'shell.create.newFile', icon: 'file-plus', modalId: 'work-modal' },
   { id: 'new-book', labelKey: 'shell.create.newBook', icon: 'book', modalId: 'work-modal' },
+  { id: 'new-note', labelKey: 'notes.index.new', icon: 'notebook-pen' },
   { id: 'new-folder', labelKey: 'shell.create.newFolder', icon: 'folder', modalId: 'folder-modal' },
   { id: 'new-playlist', labelKey: 'createForms.title.newPlaylist', icon: 'clapperboard', modalId: 'playlist-modal' },
   { id: 'new-person', labelKey: 'shell.create.newPerson', icon: 'user', modalId: 'person-modal' },
