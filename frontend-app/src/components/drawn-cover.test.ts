@@ -1,7 +1,7 @@
 import docTypes from '../../../frontend/js/doc-types.js?raw'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { drawnCover, shorten, titleLines } from './drawn-cover'
+import { creditLine, drawnCover, shorten, titleLines } from './drawn-cover'
 import PrksDrawnCover from './PrksDrawnCover.vue'
 import PrksWorkCard from './PrksWorkCard.vue'
 import PrksWorkList from './PrksWorkList.vue'
@@ -46,6 +46,13 @@ describe('drawn cover', () => {
     expect(drawnCover('Dialogues', null)).toEqual(drawnCover('Dialogues', 'misc'))
   })
 
+  it('tells two videos apart without their titles', () => {
+    types()
+    const art = (title: string) => mount(PrksDrawnCover, { props: { title, video: true } }).get('.drawn-cover__art').html()
+    expect(new Set(Array.from({ length: 30 }, (_, i) => art(`Lecture ${i}`))).size).toBeGreaterThan(15)
+    expect(art('Debate')).toBe(art('Debate'))
+  })
+
   it('breaks the title into at most four lines that fit', () => {
     expect(titleLines('Critique and critique: a study of evidence')).toEqual(['Critique and', 'critique: a', 'study of', 'evidence'])
     expect(titleLines('One two three four five six seven eight nine ten eleven twelve thirteen').at(-1)).toMatch(/…$/)
@@ -55,6 +62,14 @@ describe('drawn cover', () => {
     expect(titleLines('言語接触と社会の歴史についての研究')).toEqual(['言語接触と社会の', '歴史についての研', '究'])
     expect(titleLines('x'.repeat(4000))).toHaveLength(4)
     expect(shorten('A name that is too long', 12)).toBe('A name th…')
+  })
+
+  it('keeps the year when the name is too long', () => {
+    expect(creditLine('Ana Lee', '1951')).toBe('Ana Lee · 1951')
+    expect(creditLine('Friedrich Nietzsche', '1886')).toMatch(/^Friedrich N.*… · 1886$/)
+    expect(creditLine('Simone de Beauvoir', '1949')).toMatch(/^Simone de.*… · 1949$/)
+    expect(creditLine('Ana Lee', '')).toBe('Ana Lee')
+    expect(creditLine('', '1949')).toBe('1949')
   })
 
   it('writes a title from right to left from the right edge', () => {

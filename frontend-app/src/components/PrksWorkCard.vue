@@ -62,7 +62,8 @@ const isVideoKind = computed(() => workCardIsVideoKind(props.work))
 const drawn = computed(() => ({
   title: title.value,
   type: String(props.work.doc_type ?? ''),
-  credit: joinFacts([options.value.credit ?? workCreditName(props.work), year.value]),
+  credit: options.value.credit ?? workCreditName(props.work),
+  year: year.value,
   video: isVideoKind.value,
   noFile: ['none', 'paper'].includes(workFormat(props.work)),
 }))
