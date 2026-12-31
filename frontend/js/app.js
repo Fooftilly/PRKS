@@ -1607,7 +1607,23 @@ function prksApplyReadWorkOperations(ops) {
 /** The Folder hierarchy this device holds, with pending intent applied. */
 async function prksEffectiveFolderRows(rows, ops) {
     if (!Array.isArray(rows) || typeof prksEffectiveFolders !== 'function') return rows;
-    return prksEffectiveFolders(rows, ops || await prksDurableOperationsOrNone());
+    const pending = ops || await prksDurableOperationsOrNone();
+    return prksWithoutChangedStatusCounts(prksEffectiveFolders(rows, pending), pending);
+}
+
+/** The status counts are the server's: a Folder whose Work has an unsent status has none. */
+async function prksWithoutChangedStatusCounts(rows, ops) {
+    const works = new Set(ops.filter(op => op && op.operation === 'SET_WORK_METADATA_FIELD' && op.payload &&
+        op.payload.field === 'status' && op.status !== 'acknowledged' && op.status !== 'discarded').map(op => op.entity_id));
+    if (!works.size || !rows.some(row => row && row.status_counts !== undefined)) return rows;
+    const held = await Promise.all([...works].map(id => prksOfflinePeekEntity('work', id).catch(() => null)));
+    const folders = new Set(held.map(work => work && work.folder_id));
+    const unknown = [...folders].some(id => !id);
+    return rows.map(row => {
+        if (!row || row.status_counts === undefined || (!unknown && !folders.has(row.id))) return row;
+        const { status_counts: _counts, ...rest } = row;
+        return rest;
+    });
 }
 
 /** A server Folder detail as this device shows it: pending filings, moves and edits applied.
