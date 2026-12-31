@@ -13,7 +13,7 @@ import { decodeText } from './decode'
 
 /** About as much text as the page lays out at once without a wait. A shorter file is one part. */
 const PART = 300_000
-/** A part is never longer, also without a blank line: the place in a part has room for a million letters. */
+/** A part is never longer, also without a blank line: the page lays it out at once. */
 const MOST = PART * 3
 const HEADING = /^ {0,3}#{1,6}[ \t]/
 const FENCE = /^ {0,3}(`{3,}|~{3,})/

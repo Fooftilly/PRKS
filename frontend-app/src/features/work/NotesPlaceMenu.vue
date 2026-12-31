@@ -67,8 +67,8 @@ defineExpose({ open })
   >
     <p v-if="!places.length" class="meta-row notes-place__none">{{ t('places.none') }}</p>
     <button
-      v-for="row in places"
-      :key="row.workId + (row.title && 'beside')"
+      v-for="(row, number) in places"
+      :key="number"
       type="button"
       class="notes-place__row"
       :disabled="!row.place"
