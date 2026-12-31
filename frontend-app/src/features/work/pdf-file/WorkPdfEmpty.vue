@@ -10,7 +10,11 @@ import QueuedPdfPicker from './QueuedPdfPicker.vue'
 import { pickedFile, usePdfFile } from './use-pdf-file'
 
 /** The reading area of a Work without a file: add its PDF here. */
-const props = defineProps<{ workId: string }>()
+const props = defineProps<{
+  workId: string
+  /** Says that the file is on paper, and where. */
+  paper: string
+}>()
 
 const root = ref<HTMLElement | null>(null)
 const picker = ref<HTMLInputElement | null>(null)
@@ -66,7 +70,7 @@ function dropped(event: DragEvent): void {
     @dragleave="dragLeave"
     @drop.prevent="dropped"
   >
-    <PrksPictureState picture="page-place" :heading="t('work.pdfFile.none')" :message="blocked || t('work.pdfFile.noneHint')">
+    <PrksPictureState picture="page-place" :heading="paper || t('work.pdfFile.none')" :message="blocked || t('work.pdfFile.noneHint')">
       <template v-if="!blocked">
         <PrksButton
           variant="primary" :busy="working === 'add'" :busy-label="t('common.status.uploading')" :disabled="!!working"

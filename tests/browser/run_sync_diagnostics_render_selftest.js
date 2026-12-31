@@ -115,6 +115,10 @@ async function main() {
     const descendants = el => typeof el === 'string' ? [] : [el, ...el.children.flatMap(descendants)];
     const buttons = () => descendants(section).filter(el => el.tagName === 'BUTTON');
     const decisions = () => buttons().filter(el => el.textContent !== 'sync.copyText');
+    global.prksPins = { unsentText: () => ['Pin to the sidebar: Harbour'] };
+    await render([]);
+    check('a waiting pin is listed', section.children.map(el => el.textContent), ['Pin to the sidebar: Harbour']);
+    delete global.prksPins;
     await render([{
         ...field, payload: { field: 'doi', value: '10.1/a.014' },
         server_result: { ...field.server_result, current_value: '10.1/a.041' },
@@ -266,6 +270,9 @@ async function main() {
         ['From before the restore', 'Older body', 'Older body and newer text', 'Reminder of a page left',
             'Note of an earlier page', 'Text of a removed link']);
     check('the last typed text is stored before the drafts are read', flushed.length, 1);
+    global.prksPins = { unsentText: () => ['Pin to the sidebar: Harbour'] };
+    check('a waiting pin is in the copied text', (await global.prksUnsentText()).split('\n\n').includes('Pin to the sidebar: Harbour'), true);
+    delete global.prksPins;
     global.prksEditorRecovery = { runtime: () => { throw new Error('no storage'); } };
     check('a browser without recovery storage still copies the rest',
         (await global.prksUnsentText()).includes('Reminder of a page left'), true);

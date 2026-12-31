@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
+import '../../../../frontend/js/research-links.js'
 import '../../../../frontend/js/sync-diagnostics.js'
 import WorkMetadataEditor from './WorkMetadataEditor.vue'
 import { blankWorkMetaDraft, workMetaGroupFields } from './metadata-draft'
@@ -11,6 +12,10 @@ function group(fields: readonly string[], disabled: string): WorkMetadataGroupCh
     fields: Object.fromEntries(fields.map((field) => [field, { disabled: field === disabled, title: '' }])),
   }
 }
+
+const onPaper = () => ({ ...blankWorkMetaDraft(), copy_kind: 'paper' })
+
+vi.mock('../../api/copy-places', () => ({ readCopyPlaces: async () => [] }))
 
 describe('WorkMetadataEditor field inputs', () => {
   it('names the current progress and moves one keyboard stop through the status buttons', async () => {
@@ -167,7 +172,7 @@ describe('WorkMetadataEditor field inputs', () => {
 
   it('has one control for every field', () => {
     const wrapper = mount(WorkMetadataEditor, {
-      props: { workId: 'W-1', sourceKind: 'pdf', draft: blankWorkMetaDraft(), chrome: { groups: {}, fieldError: null } },
+      props: { workId: 'W-1', sourceKind: 'pdf', draft: onPaper(), chrome: { groups: {}, fieldError: null } },
     })
     const fields = wrapper.findAll('[data-prks-work-field]').map((control) => control.attributes('data-prks-work-field'))
     expect(fields.sort()).toEqual(Object.keys(blankWorkMetaDraft()).sort())
@@ -192,7 +197,7 @@ describe('WorkMetadataEditor field inputs', () => {
         },
       }
       const wrapper = mount(WorkMetadataEditor, {
-        props: { workId: 'W-1', sourceKind: 'pdf', draft: blankWorkMetaDraft(), chrome },
+        props: { workId: 'W-1', sourceKind: 'pdf', draft: onPaper(), chrome },
       })
       const inputs = wrapper.findAll('input[data-prks-work-field]:not([type=hidden]), textarea[data-prks-work-field]')
       if (inputs.some((input) => input.attributes('data-prks-work-field') === held)) checked.push(held)
@@ -202,6 +207,15 @@ describe('WorkMetadataEditor field inputs', () => {
       }
       wrapper.unmount()
     }
-    expect(checked).toEqual(expect.arrayContaining(['publisher', 'location', 'doi', 'journal', 'thumb_page']))
+    expect(checked).toEqual(expect.arrayContaining(['publisher', 'location', 'doi', 'journal', 'thumb_page', 'copy_kind', 'copy_place', 'borrowed_until']))
+  })
+
+  it('drops the place and the date with the paper copy', async () => {
+    const wrapper = mount(WorkMetadataEditor, {
+      props: { workId: 'W-1', sourceKind: 'pdf', draft: { ...onPaper(), copy_place: 'Home', borrowed_until: '12/01/2027' }, chrome: { groups: { bib: group(workMetaGroupFields('bib', 'pdf'), '') }, fieldError: null } },
+    })
+    await wrapper.get('#meta-copy-kind').setValue(false)
+    expect(wrapper.emitted('updateField')).toEqual([['copy_kind', ''], ['copy_place', ''], ['borrowed_until', '']])
+    wrapper.unmount()
   })
 })

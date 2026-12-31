@@ -59,6 +59,11 @@ function prksBuildWikiAutocompletePersonList(persons) {
         .map((row) => Object.assign(row, { person: true }));
 }
 
+/** Sorted list of { id, title, note } rows for [[…]] autocomplete. */
+function prksBuildWikiAutocompleteNoteList(notes) {
+    return prksBuildWikiAutocompleteWorkList(notes).map((row) => Object.assign(row, { note: true }));
+}
+
 const PRKS_WIKI_HINT_MAX = 50;
 const PRKS_RESEARCH_DRAFT_MAX_COMMITTED = 64;
 const prksWorkResearchDrafts = new Map();
@@ -164,8 +169,8 @@ function prksResearchNotesAdoptBody(ctx, workId, shown) {
  * with newer typing keeps its old base, so its next save conflicts.
  */
 function prksResearchNotesConflictDiscarded(op) {
-    const text = op && op.payload ? op.payload.text : null;
-    if (!op || op.operation !== 'SET_WORK_RESEARCH_NOTE' || typeof text !== 'string') return;
+    const text = prksNoteBodyOf(op);
+    if (!prksIsNoteBodyOperation(op) || text === null) return;
     const id = String(op.entity_id || '');
     prksWorkResearchDrafts.forEach(function (entry) {
         if (entry.workId !== id || entry.state !== 'committed' || entry.promise || entry.text !== text) return;
@@ -174,7 +179,7 @@ function prksResearchNotesConflictDiscarded(op) {
     });
     if (typeof prksForEachLiveTabContext !== 'function' || typeof prksAdoptServerWorkNote !== 'function') return;
     prksForEachLiveTabContext(function (ctx) {
-        const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+        const work = prksNoteOwner(ctx);
         if (!work || String(work.id) !== id) return;
         if (ctx.ui && ctx.ui.workResearchNoteSession && !prksWorkResearchDrafts.has(ctx.ui.workResearchNoteSession.key)) {
             ctx.ui.workResearchNoteSession = null;
@@ -186,7 +191,7 @@ function prksResearchNotesConflictDiscarded(op) {
 function prksResearchNotesMayPaint(owner, workId, generation) {
     if (!owner || owner.destroyed) return false;
     if (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation)) return false;
-    const live = owner.getEntity ? owner.getEntity('work') : null;
+    const live = prksNoteOwner(owner);
     return !!(live && String(live.id) === String(workId || ''));
 }
 
@@ -245,7 +250,7 @@ function prksResearchNotesRefusedStatus(notes, rows) {
     const shown = window.prksNoteSave.noteText(editor.value());
     const refused = rows.find(function (row) {
         return row && row.status === 'conflict' && row.payload &&
-            window.prksNoteSave.noteText(row.payload.text) === shown;
+            window.prksNoteSave.noteText(prksNoteBodyOf(row)) === shown;
     });
     if (!refused) return null;
     const code = refused.server_result && refused.server_result.code;
@@ -310,7 +315,7 @@ async function prksPaintResearchNotesQueue(ctx, notes, generation) {
     const noteText = window.prksNoteSave.noteText;
     const shown = noteText(notes.editor.value());
     if (rows.length) {
-        const waiting = rows[rows.length - 1].payload.text;
+        const waiting = prksNoteBodyOf(rows[rows.length - 1]);
         if (noteText(waiting) !== shown) return;
         prksRememberQueuedResearchNote(ctx, notes.workId, waiting);
         prksSetResearchNotesStatus(statusEl, prksUnsentStatus(rows));
@@ -337,19 +342,19 @@ function prksResearchNotesShowsRefusal(ctx) {
 
 /** The acknowledged body is the editor body and the session holds nothing newer. */
 function prksResearchNotesAckIsCurrent(ctx, notes, op) {
-    const payload = op && op.payload;
-    if (!payload || typeof payload.text !== 'string') return false;
+    const text = prksNoteBodyOf(op);
+    if (text === null) return false;
     const editor = notes.editor;
-    if (!editor || typeof editor.value !== 'function' || window.prksNoteSave.noteText(editor.value()) !== payload.text) return false;
+    if (!editor || typeof editor.value !== 'function' || window.prksNoteSave.noteText(editor.value()) !== text) return false;
     const entry = prksWorkResearchDrafts.get(prksResearchDraftKey(ctx, notes.workId));
-    return !entry || (entry.state === 'committed' && entry.text === payload.text);
+    return !entry || (entry.state === 'committed' && entry.text === text);
 }
 
 function prksSyncLiveResearchDraft(workId, entry, generation, result) {
     if (!entry || typeof prksForEachLiveTabContext !== 'function') return;
     prksForEachLiveTabContext(function (ctx) {
         if (entry.ownerTabId && String(ctx.tabId) !== String(entry.ownerTabId)) return;
-        const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+        const work = prksNoteOwner(ctx);
         if (!work || String(work.id) !== String(workId)) return;
         const notes = ctx.getResource ? ctx.getResource('workNotes') : null;
         /* Latest-token settlement still reaches a same-Work refresh. Direct
@@ -388,6 +393,8 @@ function prksResearchNotesRecovery() {
     prksResearchNotesRecoveryAdapter = window.prksCreateWorkNoteRecovery({
         kind: PRKS_RESEARCH_RECOVERY_KIND,
         operation: 'SET_WORK_RESEARCH_NOTE',
+        isOperation: prksIsNoteBodyOperation,
+        liveEntity: prksNoteOwner,
         bodyField: 'text_content',
         revisionField: 'research_note_revision',
         reportSlot: 'researchNotesRecovery',
@@ -416,7 +423,7 @@ function prksResearchNotesRecovery() {
         owners: function (fn) {
             if (typeof prksForEachLiveTabContext !== 'function') return;
             prksForEachLiveTabContext(function (ctx) {
-                const live = ctx && ctx.getResource && ctx.getResource('workNotes') && ctx.getEntity ? ctx.getEntity('work') : null;
+                const live = ctx && ctx.getResource && ctx.getResource('workNotes') ? prksNoteOwner(ctx) : null;
                 if (live && live.id != null) fn(ctx, live.id);
             });
         },
@@ -537,6 +544,12 @@ function prksResearchNotesRecoveryPublishFor(entry) {
 
 /* Puts text in the editor without it reading as a keystroke; callers decide what follows. */
 function prksResearchNotesApplyText(notes, text) {
+    /* A new value moves the caret to the start: text that is there already only needs its links painted. */
+    if (window.prksNoteSave.noteText(notes.editor.value()) === window.prksNoteSave.noteText(text)) {
+        const cm = notes.editor.codemirror;
+        if (cm && cm.getWrapperElement) prksRefreshResearchNotesPreview(cm.getWrapperElement(), notes);
+        return;
+    }
     notes.applyingRecovery = true;
     try {
         notes.editor.value(text);
@@ -738,7 +751,7 @@ function prksHearResearchNoteAcks() {
     const stop = sync && typeof sync.subscribe === 'function'
         ? sync.subscribe(function (event) {
             const ack = event && (event.acknowledged ? event : event.relayed);
-            if (ack && ack.operation === 'SET_WORK_RESEARCH_NOTE' && ack.op) heard.add(ack.op.op_id);
+            if (ack && prksIsNoteBodyOperation(ack.op)) heard.add(ack.op.op_id);
         })
         : null;
     return {
@@ -797,7 +810,7 @@ function prksGetWikiLinkAutocompleteContext(cm) {
     const startCh = openAt + 2;
     const query = before.slice(startCh);
     if (/[\]|]/.test(query)) return null;
-    if (/^(pdf:|passage:|concept:|concept-encoded:|argument:|work:W-|person:P-)/i.test(query)) return null;
+    if (/^(pdf:|passage:|concept:|concept-encoded:|argument:|work:W-|person:P-|note:N-)/i.test(query)) return null;
     const CM = cm.constructor;
     const from = CM.Pos(cur.line, startCh);
     const to = cur;
@@ -815,12 +828,12 @@ function prksFilterWorksForWikiHint(rows, query) {
 }
 
 /**
- * `work:W-…|Title` or `person:P-…|Name`: the id is the target, so a new title
+ * `work:W-…|Title`, `person:P-…|Name` or `note:N-…|Title`: the id is the target, so a new title
  * does not break the link. The name keeps the note readable as plain Markdown.
  */
 function prksWikiRecordMarkup(row) {
     const name = row.title.replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ');
-    return (row.person ? 'person:' : 'work:') + row.id + '|' + name;
+    return (row.person ? 'person:' : row.note ? 'note:' : 'work:') + row.id + '|' + name;
 }
 
 /** CodeMirror hint pick: replace the query with the record and close the link. */
@@ -897,16 +910,18 @@ function prksWikiLinkHint(cm) {
     const notes = prksHintResource(cm, 'workNotes');
     const own = notes && notes.workId;
     const rows = (prksHintResource(cm, 'wikiWorkList') || []).filter((row) => row.id !== own)
-        .concat(prksHintResource(cm, 'wikiPersonList') || []);
+        .concat(prksHintResource(cm, 'wikiPersonList') || [],
+            (prksHintResource(cm, 'wikiNoteList') || []).filter((row) => row.id !== own));
     const matches = prksFilterWorksForWikiHint(ctx.query.trim() ? rows : prksWikiRowsByLastOpened(rows), ctx.query);
     if (!matches.length) return null;
     const folders = prksWikiFolderNames(cm);
     return prksNoteHints(cm, ctx, matches.map((row) => ({
         text: prksWikiRecordMarkup(row),
         name: row.title,
-        icon: row.person ? 'user' : 'file-text',
+        icon: row.person ? 'user' : row.note ? 'notebook-pen' : 'file-text',
         detail: () => row.person
             ? prksI18n.t('work.notes.hintPerson')
+            : row.note ? prksI18n.t('work.notes.hintNote')
             : prksI18n.joinFacts([row.author, row.year, folders.get(row.folderId)]),
         hint: prksWikiLinkCompletionPick,
     })));
@@ -961,7 +976,7 @@ function prksAttachWikiLinkAutocomplete(cm, ownerCtx) {
 }
 
 /**
- * What `[[target]]` names. `work:W-…` and `person:P-…` name one record, and
+ * What `[[target]]` names. `work:W-…`, `person:P-…` and `note:N-…` name one record, and
  * `name` is what it is called now. The link stays for an id that no list
  * holds: the page of a merged file opens the one it became, and the page of a
  * deleted one says so. After a `#` stands a place in the file, such as
@@ -970,15 +985,14 @@ function prksAttachWikiLinkAutocomplete(cm, ownerCtx) {
  * no display name fits, that last name. For a title of several Works the link
  * searches for it. `hint` without `href` says why the target names nothing.
  */
-function prksWikiLinkTarget(target, works, persons) {
-    const record = /^(work|person):([WP]-[0-9A-Za-z-]{1,64})(?:#(.*))?$/.exec(target);
+function prksWikiLinkTarget(target, works, persons, notes) {
+    const record = /^(work|person|note):([WPN]-[0-9A-Za-z-]{1,64})(?:#(.*))?$/.exec(target);
     if (record) {
-        const person = record[1] === 'person';
-        const names = person ? persons && persons.names : works && works.names;
+        const names = record[1] === 'note' ? notes : record[1] === 'person' ? persons && persons.names : works && works.names;
         return {
-            href: (person ? '#/people/' : '#/works/') + encodeURIComponent(record[2]),
+            href: ({ work: '#/works/', person: '#/people/', note: '#/notes/' })[record[1]] + encodeURIComponent(record[2]),
             name: (names && names.get(record[2])) || '',
-            place: (!person && record[3] && window.prksPlaceInLink?.(record[3].trim())) || null,
+            place: (record[1] === 'work' && record[3] && window.prksPlaceInLink?.(record[3].trim())) || null,
         };
     }
     const key = target.toLowerCase();
@@ -999,7 +1013,7 @@ function prksWikiLinkTarget(target, works, persons) {
 }
 
 /** [[target|label]] / [[target]] → internal links. */
-function prksReplaceWikiMarkersWithLinks(plainText, works, persons) {
+function prksReplaceWikiMarkersWithLinks(plainText, works, persons, notes) {
     return plainText.replace(/\[\[([^\]]+)\]\]/g, (full, inner) => {
         const trimmed = String(inner).trim();
         if (/^(concept:|concept-encoded:|argument:|pdf:)/i.test(trimmed)) return full;
@@ -1012,7 +1026,7 @@ function prksReplaceWikiMarkersWithLinks(plainText, works, persons) {
         } else {
             target = label = trimmed;
         }
-        const named = prksWikiLinkTarget(target, works, persons);
+        const named = prksWikiLinkTarget(target, works, persons, notes);
         if (!named.href) {
             return (
                 '<span class="wiki-link-unresolved" title="' + prksEscapeAttr(named.hint) + '">' +
@@ -1034,6 +1048,34 @@ function prksReplaceWikiMarkersWithLinks(plainText, works, persons) {
         );
     });
 }
+
+/** The records that the text of the pane's note links to, each one once, in the order of the text. */
+function prksLinksOfNoteText(ctx, text) {
+    const held = (name) => (ctx && ctx.getResource && ctx.getResource(name)) || [];
+    const links = new Map();
+    const add = (type, href, name) => { if (!links.has(href)) links.set(href, { type, href, name }); };
+    for (const [, inner] of text.matchAll(/\[\[([^\]]+)\]\]/g)) {
+        const pipe = inner.indexOf('|');
+        const target = (pipe < 0 ? inner : inner.slice(0, pipe)).trim();
+        if (/^(concept:|concept-encoded:|argument:|pdf:)/i.test(target)) continue;
+        const named = prksWikiLinkTarget(target, ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'), ctx.getResource('wikiNoteNames'));
+        if (!named.href || named.choice) continue;
+        add(named.href.split('/')[1], named.href, named.name || (pipe < 0 ? '' : inner.slice(pipe + 1).trim()) || target);
+    }
+    const refs = prksParseResearchMarkup(text);
+    for (const ref of refs.conceptRefs) {
+        const key = prksNormalizeConceptKey(ref.name);
+        const concept = held('conceptHintList').find((row) =>
+            [row.name].concat(row.aliases || []).some((name) => prksNormalizeConceptKey(name || '') === key));
+        if (concept) add('concepts', '#/concepts/' + encodeURIComponent(concept.id), concept.name);
+    }
+    for (const ref of refs.argumentRefs) {
+        const argument = held('argumentHintList').find((row) => row.id === ref.argumentId);
+        if (argument) add('arguments', '#/arguments/' + encodeURIComponent(argument.id), argument.name);
+    }
+    return Array.from(links.values());
+}
+window.prksLinksOfNoteText = prksLinksOfNoteText;
 
 function prksEscapeAttr(s) {
     return String(s == null ? '' : s)
@@ -1176,9 +1218,9 @@ function prksFilterConceptsForHint(query, cm) {
  * Concept/Argument label. An encoded Concept name may itself contain [[Work]]
  * or [[pdf:id]], which otherwise becomes a nested, incorrect link.
  */
-function prksRenderResearchNotesLinks(plainText, refs, works, persons) {
+function prksRenderResearchNotesLinks(plainText, refs, works, persons, notes) {
     const replacePlain = (raw) => prksReplaceWikiMarkersWithLinks(
-        prksReplacePassageWikiMarkers(prksReplacePdfAnnotationWikiMarkers(raw)), works, persons
+        prksReplacePassageWikiMarkers(prksReplacePdfAnnotationWikiMarkers(raw)), works, persons, notes
     );
     return typeof window.prksReplaceResearchRefs === 'function'
         ? window.prksReplaceResearchRefs(plainText, refs, replacePlain)
@@ -1192,7 +1234,7 @@ function prksRenderResearchNotesLinks(plainText, refs, works, persons) {
  * They come last, and win: what the editor holds can name a deleted Concept.
  */
 function prksPreviewResearchRefs(ctx, work) {
-    const live = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+    const live = prksNoteOwner(ctx);
     const refs = (live && live.id === work.id && live.research_refs) || work.research_refs || {};
     const held = (name) => (ctx && ctx.getResource && ctx.getResource(name)) || [];
     return {
@@ -1211,7 +1253,7 @@ async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
         [concept.name].concat(concept.aliases || []).map(name => prksNormalizeConceptKey(name || ''))));
     const named = prksParseResearchMarkup(notes.editor.value()).conceptRefs.map(ref => prksNormalizeConceptKey(ref.name));
     if (!named.length) return;
-    const live = ctx.getEntity('work');
+    const live = prksNoteOwner(ctx);
     const resolved = keysOf(((live && live.id === work.id && live.research_refs) || work.research_refs || {}).concepts);
     const read = notes.conceptsRead || (notes.conceptsRead = new Set());
     if (!named.every(key => resolved.has(key) || read.has(key))) {
@@ -1221,15 +1263,25 @@ async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
         const listed = keysOf(concepts);
         named.filter(key => listed.has(key)).forEach(key => read.add(key));
     }
-    prksRefreshResearchNotesPreview(ctx.query('.work-notes-editor-wrap'), notes);
+    prksRepaintNoteNames(ctx, notes);
+}
+
+/** The records that the pane's note names have other names now, or new ones. */
+function prksRepaintNoteNames(ctx, notes = ctx.getResource('workNotes')) {
+    const wrap = ctx.query('.work-notes-editor-wrap');
+    if (!notes || !notes.editor || !wrap) return;
+    prksRefreshResearchNotesPreview(wrap, notes);
+    wrap.dispatchEvent(new CustomEvent('prks-note-names', { bubbles: true }));
 }
 
 function prksRenderResearchNotes(ctx, work, markdown) {
     const linked = prksRenderResearchNotesLinks(markdown, prksPreviewResearchRefs(ctx, work),
-        ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'));
+        ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'), ctx.getResource('wikiNoteNames'));
+    const { editor } = ctx.getResource('workNotes') || {};
+    const locked = !!(editor && editor.codemirror && editor.codemirror.getOption('readOnly'));
     return window.prksRenderNoteMarkdown(linked, {
         source: markdown,
-        editable: !(typeof window.prksLibraryReadOnly === 'function' && window.prksLibraryReadOnly()),
+        editable: !locked && !(typeof window.prksLibraryReadOnly === 'function' && window.prksLibraryReadOnly()),
     });
 }
 
@@ -1255,23 +1307,25 @@ function prksResearchNotesHtml(ctx, work) {
 }
 window.prksResearchNotesHtml = prksResearchNotesHtml;
 
-/** The note of the pane's Work and what its links name, for a file that other programs open. */
+/** The note of the pane's Work, or its free Note, and what its links name, for a file that other programs open. */
 window.prksNoteForDocument = function (ctx) {
-    const work = ctx.getEntity('work');
+    const work = prksNoteOwner(ctx);
     const notes = ctx.getResource('workNotes');
     if (!work || !notes || !notes.editor) return null;
+    const free = prksIsNoteId(work.id);
     const known = prksPreviewResearchRefs(ctx, work).arguments;
     const highlights = window.prksGetPdfAnnotationHintList ? window.prksGetPdfAnnotationHintList(ctx) : [];
     return {
-        title: work.title || '',
+        // A Note without a title is called by its first line, as its page shows it.
+        title: (free && ctx.root.querySelector('[data-prks-note-page] h1')?.textContent) || work.title || '',
         style: work.citation_style || '',
         text: notes.editor.value(),
-        link: (inner) => prksLinkInDocument(inner, work.id, known, highlights,
-            ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap')),
+        link: (inner) => prksLinkInDocument(inner, free ? '' : work.id, known, highlights,
+            ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'), ctx.getResource('wikiNoteNames')),
     };
 };
 
-function prksLinkInDocument(inner, workId, knownArguments, highlights, works, persons) {
+function prksLinkInDocument(inner, workId, knownArguments, highlights, works, persons, notes) {
     const encoded = /^concept-encoded:(.+)$/.exec(inner);
     if (encoded) {
         try {
@@ -1291,6 +1345,7 @@ function prksLinkInDocument(inner, workId, knownArguments, highlights, works, pe
     if (target.startsWith('pdf:')) {
         const [, id, file] = /^(.*?)(?:@(W-[\w-]+))?$/.exec(target.slice('pdf:'.length).trim());
         const page = /^page=(\d+)$/.exec(id);
+        if (page && !workId) return { text: label || target };
         if (page) return { text: label, work: workId, pageIndex: Math.max(0, Number(page[1]) - 1) };
         const own = (!file || file === workId) && highlights.find((row) => row.id === id);
         // The citation names the page, so the page that the picker wrote into the label goes.
@@ -1299,7 +1354,7 @@ function prksLinkInDocument(inner, workId, knownArguments, highlights, works, pe
         return Object.assign({ text, annotation: id, work: workId },
             Number.isInteger(own.pageIndex) ? { pageIndex: own.pageIndex } : {});
     }
-    const named = prksWikiLinkTarget(target, works, persons);
+    const named = prksWikiLinkTarget(target, works, persons, notes);
     const work = /^#\/works\/(.+)$/.exec(named.href || '');
     const byId = /^(?:work|person):/.test(target);
     if (work && named.place) {
@@ -1707,7 +1762,7 @@ function prksOpenArgumentPicker(cm, work) {
             const created = await window.prksCreateArgumentFromWork({
                 kind: kind,
                 name: name || '',
-                workId: work && work.id,
+                workId: work && !prksIsNoteId(work.id) ? work.id : '',
                 pages: prksCurrentPdfPagesForWork(work && work.id, prksHintOwnerCtx(cm)),
             });
             if (created && created.id) {
@@ -1868,11 +1923,16 @@ function prksNotesToolbarTabStop(toolbar, preferred) {
     if (focused && current && !available.includes(focused)) current.focus();
 }
 
-function prksBindNotesToolbar(toolbar) {
+/** What assistive technology calls the editor of a file's notes, or of a free Note. */
+function prksNotesLabelKey(id) {
+    return prksIsNoteId(id) ? 'notes.detail.text' : 'work.surface.researchNotes';
+}
+
+function prksBindNotesToolbar(toolbar, labelKey) {
     if (!toolbar) return;
     toolbar.setAttribute('role', 'toolbar');
-    toolbar.setAttribute('aria-label', prksI18n.t('work.surface.researchNotes'));
-    toolbar.setAttribute('data-i18n-attr', 'aria-label:work.surface.researchNotes');
+    toolbar.setAttribute('aria-label', prksI18n.t(labelKey));
+    toolbar.setAttribute('data-i18n-attr', 'aria-label:' + labelKey);
     for (const [tool, menu] of [['.prks-notes-look', '[data-notes-look]'], ['.prks-notes-export', '[data-notes-export]']]) {
         const button = toolbar.querySelector(tool);
         if (button) button.popoverTargetElement = toolbar.closest('.work-notes-pane')?.querySelector(menu) || null;
@@ -2073,6 +2133,7 @@ function prksNotesHelpHtml() {
             prksTHtml('work.notes.help.openWork', sample('[[Work Title]]')),
             prksTHtml('work.notes.help.openWorkLabel', sample('[[Work Title|Label]]')),
             prksTHtml('work.notes.help.recordLink', sample('[[work:W-123|Work Title]]')),
+            prksTHtml('work.notes.help.noteLink', sample('[[note:N-123|Note Title]]')),
             prksTHtml('work.notes.help.placeLink', { page: sample('[[work:W-123#page=12|page 12]]').markup, time: sample('[[work:W-123#t=12:34|12:34]]').markup }),
         ]],
         [prksTHtml('work.notes.help.peopleLinks'), [
@@ -2275,7 +2336,7 @@ function initEasyMDE(ctx, work, ticket) {
         ? easyMDE.codemirror.getInputField()
         : null;
     if (cmInput && typeof cmInput.setAttribute === 'function') {
-        cmInput.setAttribute('aria-label', prksI18n.t('work.surface.researchNotes'));
+        cmInput.setAttribute('aria-label', prksI18n.t(prksNotesLabelKey(work.id)));
     }
 
     const transient = prksWorkResearchDrafts.get(prksResearchDraftKey(ctx, work.id));
@@ -2331,8 +2392,7 @@ function initEasyMDE(ctx, work, ticket) {
                 void prksCheckResearchNotesRefused(ctx, workNotes, notesGeneration).catch(function () {});
                 return;
             }
-            if (ack.operation !== 'SET_WORK_RESEARCH_NOTE') return;
-            if (ack.op && ack.op.entity_id !== workNotes.workId) return;
+            if (!prksIsNoteBodyOperation(ack.op) || ack.op.entity_id !== workNotes.workId) return;
             if (!prksWorkNotesSessionLive(ctx, workNotes, notesGeneration)) return;
             void prksLoadConceptsNamedByNote(ctx, workNotes, work, notesGeneration).catch(function () {});
             if (workNotes.drafting) return;
@@ -2363,7 +2423,7 @@ function initEasyMDE(ctx, work, ticket) {
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
     prksNotesFollowText(ctx, work, easyMDE);
     const toolbarHost = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
-    workNotes.toolbarObserver = prksBindNotesToolbar(toolbarHost);
+    workNotes.toolbarObserver = prksBindNotesToolbar(toolbarHost, prksNotesLabelKey(work.id));
     prksPaintEasyMDEToolbarIcons(toolbarHost);
     prksBindNotesLevelTools(easyMDE.codemirror, toolbarHost);
 
@@ -2478,7 +2538,7 @@ function prksStopResearchNotesBusyRetry(ctx) {
 function prksResearchNotesBusyRetryTarget(ctx, workId) {
     if (!ctx || ctx.destroyed) return null;
     if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent()) return null;
-    const live = ctx.getEntity ? ctx.getEntity('work') : null;
+    const live = prksNoteOwner(ctx);
     if (!live || String(live.id) !== String(workId)) return null;
     const notes = ctx.getResource ? ctx.getResource('workNotes') : null;
     if (!notes || String(notes.workId) !== String(workId) || !notes.editor) return null;
@@ -2691,7 +2751,7 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
     const sendBase = options && options.base ? options.base : null;
     const owner = ctx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const saveGeneration = owner && typeof owner.generation === 'number' ? owner.generation : undefined;
-    const _cwSave = owner && owner.getEntity ? owner.getEntity('work') : null;
+    const _cwSave = prksNoteOwner(owner);
     const id = workId || (_cwSave && _cwSave.id);
     if (!id) return;
     const notes = owner && owner.getResource ? owner.getResource('workNotes') : null;
@@ -2805,7 +2865,7 @@ function prksFlushPendingWorkResearchNotes(ctx) {
     if (!owner) return;
     const _hasSaveTimer = owner.timers && owner.timers.has('saveNotesTimeout');
     if (_hasSaveTimer && typeof owner.clearTimer === 'function') owner.clearTimer('saveNotesTimeout');
-    const _cw = owner.getEntity ? owner.getEntity('work') : null;
+    const _cw = prksNoteOwner(owner);
     const id = _cw && _cw.id;
     if (!id) return;
     if (_hasSaveTimer) {
@@ -2844,6 +2904,8 @@ function prksDestroyWorkNotesEditor(ctx) {
     owner.clearResource('wikiWorkList');
     owner.clearResource('wikiPersonMap');
     owner.clearResource('wikiPersonList');
+    owner.clearResource('wikiNoteNames');
+    owner.clearResource('wikiNoteList');
     owner.clearResource('conceptHintList');
     owner.clearResource('argumentHintList');
     if (owner.ui) owner.ui.researchNotesHints = null;

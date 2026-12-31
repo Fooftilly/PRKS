@@ -36,6 +36,7 @@ frontend/vendor/codemirror/
 frontend/vendor/cytoscape/
 frontend/vendor/dompurify/
 frontend/vendor/easymde/
+frontend/vendor/barcode-detector/
 frontend/vendor/idb/
 frontend/vendor/katex/
 frontend/vendor/lucide/

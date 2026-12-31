@@ -23,7 +23,7 @@ from urllib.parse import quote, urlsplit
 from backend.runtime import performance
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
-SEARCH = {"mode": "all", "q": "", "tag": "", "author": "", "publisher": ""}
+SEARCH = {"mode": "all", "q": "", "tag": "", "author": "", "publisher": "", "copy_kind": "", "copy_place": ""}
 EVIL = "https://evil.example"
 
 

@@ -11,6 +11,7 @@ import { usePendingAction } from '../../route-surface/pending-action'
 import SearchBangList from './SearchBangList.vue'
 import SearchResultsCollection from './SearchResultsCollection.vue'
 import type { SearchIntents } from './intents'
+import type { SearchCriterion } from './types'
 import { bangHints, bangOf, parseBangs, withoutPart } from './bangs'
 import { definitionFromRoute, summaryText } from './codec'
 import { useBangList } from './use-bang-list'
@@ -48,6 +49,8 @@ const author = ref('')
 const queryEl = ref<HTMLInputElement | null>(null)
 const bangs = useBangList(queryEl, q)
 const publisher = ref('')
+const onPaper = ref(false)
+const place = ref('')
 
 interface Criterion {
   readonly key: string
@@ -55,7 +58,7 @@ interface Criterion {
   readonly label: string
   readonly value: string
   /** The filter it is, or the free text that stays without it. */
-  readonly field?: 'author' | 'publisher'
+  readonly field?: Exclude<SearchCriterion, 'q'>
   readonly q?: string
 }
 
@@ -74,6 +77,8 @@ const criteria = computed(() => {
     }),
     { key: 'author', field: 'author', icon: 'user', label: t('search.author'), value: applied.author },
     { key: 'publisher', field: 'publisher', icon: 'building-2', label: t('search.publisher'), value: applied.publisher },
+    { key: 'copy_kind', field: 'copy_kind', icon: 'book', label: t('search.copy'), value: applied.copy_kind && t('search.onPaper') },
+    { key: 'copy_place', field: 'copy_place', icon: 'map-pin', label: t('search.place'), value: applied.copy_place },
   ]
   return all.filter(({ value }) => value)
 })
@@ -81,9 +86,10 @@ const criteria = computed(() => {
 const filtered = computed(() => criteria.value.some(({ key }) => key !== 'q'))
 const hints = computed(() => request.value.tag ? '' : bangHints(request.value.q).join(' '))
 const changed = computed(() => any.value !== request.value.any || q.value !== request.value.q ||
-  author.value !== request.value.author || publisher.value !== request.value.publisher)
+  author.value !== request.value.author || publisher.value !== request.value.publisher ||
+  onPaper.value !== !!request.value.copy_kind || (onPaper.value && place.value !== request.value.copy_place))
 
-const hasInput = computed(() => !!(q.value.trim() || (!any.value && (author.value.trim() || publisher.value.trim()))))
+const hasInput = computed(() => !!(q.value.trim() || (!any.value && (author.value.trim() || publisher.value.trim() || onPaper.value))))
 const clearQueryLabel = computed(() => t('search.removeFilter', {
   field: request.value.any ? t('search.allLabel') : t('search.keywordsLabel'),
   value: request.value.q,
@@ -122,7 +128,7 @@ function retry(): void {
 }
 
 function broaden(): void {
-  props.intents.run({ any: true, q: request.value.q, author: '', publisher: '' })
+  props.intents.run({ any: true, q: request.value.q, author: '', publisher: '', copy_kind: '', copy_place: '' })
 }
 
 function removeCriterion({ field, q }: Pick<Criterion, 'field' | 'q'>): void {
@@ -140,6 +146,8 @@ function resetDraft(): void {
   q.value = request.value.q
   author.value = request.value.author
   publisher.value = request.value.publisher
+  onPaper.value = !!request.value.copy_kind
+  place.value = request.value.copy_place
 }
 
 // A results refresh can present a fresh request object for the same submitted search.
@@ -149,6 +157,8 @@ watch(
     () => request.value.q,
     () => request.value.author,
     () => request.value.publisher,
+    () => request.value.copy_kind,
+    () => request.value.copy_place,
     () => request.value.tag,
   ],
   resetDraft,
@@ -169,6 +179,8 @@ function run(event?: KeyboardEvent): void {
     q: q.value,
     author: author.value,
     publisher: publisher.value,
+    copy_kind: onPaper.value ? 'paper' : '',
+    copy_place: place.value,
   })
 }
 
@@ -367,6 +379,29 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
               />
             </span>
           </label>
+          <div class="search-advanced__copy">
+            <label class="search-advanced__paper">
+              <input id="search-paper-input" v-model="onPaper" type="checkbox" @keydown.enter="run($event)">
+              {{ t('search.onPaper') }}
+            </label>
+            <label v-if="onPaper" class="tag-add-shell search-advanced__place">
+              <span class="tag-add-shell__field">
+                <PrksIcon class="tag-add-shell__icon" name="map-pin" />
+                <input
+                  id="search-place-input"
+                  v-model="place"
+                  type="search"
+                  enterkeyhint="search"
+                  class="tag-add-shell__input"
+                  :placeholder="t('search.placePlaceholder')"
+                  maxlength="200"
+                  autocomplete="off"
+                  :aria-label="t('search.placeLabel')"
+                  @keydown.enter="run($event)"
+                />
+              </span>
+            </label>
+          </div>
         </template>
         <PrksButton
           id="search-run-btn"
@@ -391,7 +426,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
       <template v-if="showForm" #empty>
         <PrksPictureState
           picture="shelf-search"
-          :heading="t('search.noMatch.heading', { query: request.q || request.author || request.publisher })"
+          :heading="t('search.noMatch.heading', { query: request.q || request.author || request.publisher || request.copy_place || t('search.onPaper') })"
           :message="t(canSearchAll ? 'search.noMatch.message' : 'search.noMatch.messageAll')"
           data-search-empty
         >
@@ -458,6 +493,22 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.search-advanced__copy {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+.search-advanced__paper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--control-height-md);
+  font-size: var(--text-sm);
+}
+.search-advanced__place { flex: 1 1 14rem; min-width: 0; max-width: 32rem; }
 .search-criteria__value {
   min-width: 0;
   max-width: 20ch;
@@ -472,6 +523,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   .search-source > :is(a, .prks-btn) { display: inline-flex; align-items: center; min-height: 44px; }
   .search-heading > .prks-btn:has(svg),
   .search-criteria .prks-btn { min-height: 44px; min-width: 44px; }
+  .search-advanced__paper { min-height: 44px; }
   .search-advanced .tag-add-shell__input { font-size: max(1rem, 16px); }
   /* The pane is as high as its content here and would cut a list that hangs from the field. */
   .search-advanced--listing { align-items: start; }

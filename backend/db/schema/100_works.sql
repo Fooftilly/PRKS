@@ -54,6 +54,10 @@ CREATE TABLE prks.works (
   hide_pdf_link_annotations boolean NOT NULL DEFAULT false,
   -- '' = the Library's default citation style (backend/domain/works/citation_styles.py)
   citation_style text NOT NULL DEFAULT '',
+  -- The copy on a shelf (backend/domain/works/paper.py): '' = none is known.
+  copy_kind      text NOT NULL DEFAULT '' CHECK (copy_kind IN ('', 'paper')),
+  copy_place     text NOT NULL DEFAULT '' CHECK (char_length(copy_place) <= 200),
+  borrowed_until text NOT NULL DEFAULT '' CHECK (borrowed_until ~ '^(\d{4}-\d{2}-\d{2})?$'),
   last_opened_at timestamptz,              -- a max-register (MARK_WORK_OPENED)
   primary_manifestation_id  text NOT NULL, -- deferred FK below
   citation_manifestation_id text,          -- NULL = cite the primary; deferred FK below

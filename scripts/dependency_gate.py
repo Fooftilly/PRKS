@@ -134,6 +134,8 @@ REGISTERED_VENDOR_RUNTIME_FILES = (
     "lucide/lucide.min.js",
     "cytoscape/cytoscape.min.js",
     "idb/idb.min.js",
+    "barcode-detector/barcode-detector.js",
+    "barcode-detector/zxing_reader.wasm",
     "katex/katex.min.js",
     "katex/katex.min.css",
     "citeproc/citeproc.js",
@@ -476,6 +478,7 @@ def validate_frontend_vendor_island(repo_root: Path | None = None) -> GateResult
         ("lucide", "lucide", ["lucide.min.js"], "sha256"),
         ("citeproc", "citeproc", ["citeproc.js"], "sha256"),
         ("idb", "idb", ["idb.min.js"], "sha256"),
+        ("barcode-detector", "barcode-detector", ["barcode-detector.js", "zxing_reader.wasm"], None),
         ("katex", "katex", ["katex.min.js", "katex.min.css"], None),
         (
             "swagger-ui-dist",
@@ -655,6 +658,12 @@ def build_dependency_manifest(repo_root: Path | None = None) -> dict[str, Any]:
     add("lucide", fv["lucide"], ["lucide/lucide.min.js"], "npm:tools/frontend-vendor")
     add("citeproc", fv["citeproc"], ["citeproc/citeproc.js"], "npm:tools/frontend-vendor")
     add("idb", fv["idb"], ["idb/idb.min.js"], "npm:tools/frontend-vendor")
+    add(
+        "barcode-detector",
+        fv["barcode-detector"],
+        ["barcode-detector/barcode-detector.js", "barcode-detector/zxing_reader.wasm"],
+        "npm:tools/frontend-vendor",
+    )
     katex_fonts = sorted((root / "frontend" / "vendor" / "katex" / "fonts").glob("*.woff2"))
     add(
         "katex",

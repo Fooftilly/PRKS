@@ -11,6 +11,7 @@ require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/position-state.js");
 require("../../frontend/js/argument-state.js");
 require("../../frontend/js/work-lifecycle-state.js");
+require("../../frontend/js/work-notes-state.js");
 globalThis.window = globalThis;
 {
     const { loadFrontendFunctions } = require("./lib/top_level_function.js");
@@ -1563,7 +1564,7 @@ async function theUsageOfAnArgumentComesFromTheServerFirst() {
     const store = newStore();
     globalThis.prksSync = { store };
     const request = globalThis.prksRequest;
-    const argument = { id: "A 1", mentions: [{ work_id: "W-1" }, { work_id: "W-2" }], responses: [{ id: "A-2" }] };
+    const argument = { id: "A 1", mentions: [{ id: "W-1" }, { id: "W-2" }], responses: [{ id: "A-2" }] };
     const usage = () => globalThis.fetchArgumentUsage(argument);
     globalThis.prksRequest = async url => {
         assert.equal(url, "/api/arguments/A%201/usage");

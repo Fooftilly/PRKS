@@ -209,6 +209,8 @@ describe('Merge dialog', () => {
     answers.push({ status: 200, body: {
       status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
     } })
+    const refreshPins = vi.fn()
+    vi.stubGlobal('prksPins', { refresh: refreshPins })
     const cancel = vi.spyOn(prksQueryClient(), 'cancelQueries')
     const invalidate = vi.spyOn(prksQueryClient(), 'invalidateQueries')
     onTestFinished(() => {
@@ -230,6 +232,7 @@ describe('Merge dialog', () => {
     const attempt = { work_id: SOURCE.id, target_work_id: TARGET.id, attempt_id: key }
     expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith(attempt)
     expect(stubs().prksOfflineCommitMerge).toHaveBeenCalledWith(attempt)
+    expect(refreshPins).toHaveBeenCalledOnce()
     expect(stubs().prksOfflineSettleMergedWork).not.toHaveBeenCalled()
     expect(stubs().closeModals).toHaveBeenCalled()
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true })

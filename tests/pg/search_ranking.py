@@ -69,7 +69,7 @@ def load(library: Any, sql: Callable[[LiteralString, dict[str, Any]], Any]) -> d
 def ranked_keys(library: Any, ids: dict[str, str], text: str) -> list[str]:
     """The corpus keys ``search_works`` lists for ``text``, in order."""
     keys = {work_id: key for key, work_id in ids.items()}
-    return [keys[row["id"]] for row in works_fixtures.summaries(library.database, current_context(), library.storage, lambda scope: search_commands.keyword_rows(scope, text, '', ''))]
+    return [keys[row["id"]] for row in works_fixtures.summaries(library.database, current_context(), library.storage, lambda scope: search_commands.keyword_rows(scope, text))]
 
 
 @dataclass(frozen=True)

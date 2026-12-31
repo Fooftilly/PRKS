@@ -141,7 +141,7 @@ describe('Saved View form', () => {
     await clickSave()
     expect(h.records.create).toHaveBeenCalledWith({
       name: 'Adorno — Culture Industry',
-      search: { mode: 'advanced', q: 'critical theory', tag: '', author: 'Adorno', publisher: '' },
+      search: { mode: 'advanced', q: 'critical theory', tag: '', author: 'Adorno', publisher: '', copy_kind: '', copy_place: '' },
     }, expect.any(String))
     expect(h.records.closeCreate).not.toHaveBeenCalled()
     expect(h.closes).toBe(1)
@@ -227,7 +227,7 @@ describe('Saved View form', () => {
     ;(window as unknown as { prksGetMainTabContext: () => unknown }).prksGetMainTabContext = () => ({
       getEntity: (type: string) =>
         type === 'savedView'
-          ? { id: 'SV-MAIN', name: 'Reading', search: { mode: 'all', q: 'history', tag: '', author: '', publisher: '' }, revision: 1 }
+          ? { id: 'SV-MAIN', name: 'Reading', search: { mode: 'all', q: 'history', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' }, revision: 1 }
           : null,
     })
     h.records.update.mockImplementationOnce(async () => {
@@ -251,7 +251,7 @@ describe('Saved View form', () => {
     ;(window as unknown as { prksGetMainTabContext: () => unknown }).prksGetMainTabContext = () => ({
       getEntity: (type: string) =>
         type === 'savedView'
-          ? { id: 'SV-MAIN', name: 'Main View', search: { mode: 'tag', q: '', tag: 'T', author: '', publisher: '' }, revision: 4 }
+          ? { id: 'SV-MAIN', name: 'Main View', search: { mode: 'tag', q: '', tag: 'T', author: '', publisher: '', copy_kind: '', copy_place: '' }, revision: 4 }
           : null,
     })
     window.location.hash = '#/views/SV-MAIN'
@@ -264,7 +264,7 @@ describe('Saved View form', () => {
     await clickSave()
     expect(h.records.update).toHaveBeenCalledWith('SV-MAIN', {
       name: 'Main View',
-      search: { mode: 'tag', q: '', tag: 'T', author: '', publisher: '' },
+      search: { mode: 'tag', q: '', tag: 'T', author: '', publisher: '', copy_kind: '', copy_place: '' },
     }, 4)
     expect(h.closes).toBe(1)
     expect(h.navigations).toEqual([{ hash: '#/views/SV-MAIN', options: { replace: true } }])

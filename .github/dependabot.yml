@@ -55,7 +55,7 @@ updates:
     cooldown:
       default-days: 7
 
-  # Ordinary frontend vendor pins (DOMPurify, EasyMDE, CodeMirror, Lucide, citeproc-js, idb, Swagger UI).
+  # Ordinary frontend vendor pins (DOMPurify, EasyMDE, CodeMirror, Lucide, citeproc-js, idb, Swagger UI, barcode-detector).
   - package-ecosystem: "npm"
     directory: "/tools/frontend-vendor"
     schedule:

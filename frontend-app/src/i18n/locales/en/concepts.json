@@ -4,7 +4,7 @@
     "new": "New Concept",
     "search": "Search concepts…",
     "empty": "No Concepts yet.",
-    "autoHint": "Concepts are also created automatically when you type {{syntax}} in research notes.",
+    "autoHint": "Concepts are also created automatically when you type {{syntax}} in notes.",
     "noMatch": "No Concepts match “{{query}}”.",
     "couldNotCreate": "Could not create Concept",
     "couldNotCreateFallback": "Could not create Concept."
@@ -34,8 +34,8 @@
     "topLevel": "Top-level concept.",
     "subconcepts": "Subconcepts",
     "noSubconcepts": "No subconcepts.",
-    "mentions": "Mentioned in research notes",
-    "noMentions": "No research-note references."
+    "mentions": "Mentioned in notes",
+    "noMentions": "No notes mention this Concept."
   },
   "notice": {
     "definition": "Not saved: this definition changed in another tab or on another device after you started editing. It now reads: {{current}}. Your text is below. Save replaces the current definition with it; Cancel keeps the current definition.",
@@ -52,11 +52,11 @@
     "couldNotRename": "Could not rename",
     "renameTitle": "Rename Concept",
     "deleteTitle": "Delete Concept?",
-    "deleteMessage": "No research note mentions this Concept.",
-    "deleteParentMessage_one": "No research note mentions this Concept. Its {{count}} subconcept stays, and is no longer under it.",
-    "deleteParentMessage_other": "No research note mentions this Concept. Its {{count}} subconcepts stay, and are no longer under it.",
-    "stillMentioned_one": "A research note still mentions this Concept. Remove or replace that mention first. This page lists the note.",
-    "stillMentioned_other": "Research notes still mention this Concept {{count}} times. Remove or replace those mentions first. This page lists the notes.",
+    "deleteMessage": "No note mentions this Concept.",
+    "deleteParentMessage_one": "No note mentions this Concept. Its {{count}} subconcept stays, and is no longer under it.",
+    "deleteParentMessage_other": "No note mentions this Concept. Its {{count}} subconcepts stay, and are no longer under it.",
+    "stillMentioned_one": "A note still mentions this Concept. Remove or replace that mention first. This page lists the note.",
+    "stillMentioned_other": "Notes still mention this Concept {{count}} times. Remove or replace those mentions first. This page lists the notes.",
     "couldNotDelete": "Could not delete Concept.",
     "cannotDelete": "Cannot delete Concept",
     "couldNotEditDefinition": "Could not edit the definition",

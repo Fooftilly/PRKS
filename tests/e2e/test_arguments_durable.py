@@ -441,7 +441,7 @@ class DurableArgumentTests(unittest.TestCase):
         from playwright.sync_api import expect
         server, page, _context = self.start()
         for entity_id, reasons in (
-            (server.ids["argument_a"], ("1 Argument or Stance responds to", "1 research note mentions")),
+            (server.ids["argument_a"], ("1 Argument or Stance responds to", "1 note mentions")),
             (server.ids["argument_target"], ("Argument or Stance responds to",)),
         ):
             with self.subTest(entity_id=entity_id):

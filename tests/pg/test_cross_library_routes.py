@@ -372,6 +372,12 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         path={"asset_id": "@pdfwork.asset"}, body={"user_id": "@account", "page": 1, "age_ms": 0}),
     "PUT /api/activity": Case(body={"user_id": "@account", "opened": [
         {"type": "work", "id": "@work", "age_ms": 0}, {"type": "project", "id": "@project", "age_ms": 0}]}, shows="@work.name"),
+    # A key counts once, so the control after a crossed change does not list its record.
+    "PUT /api/pins": Case(body={"user_id": "@account", "changes": [
+        {"key": "@work.name", "type": "work", "id": "@work", "pinned": True}, {"key": "@project.name", "type": "project", "id": "@project", "pinned": True},
+        {"key": "@person.name", "type": "person", "id": "@person", "pinned": True}, {"key": "@playlist.name", "type": "playlist", "id": "@playlist", "pinned": True},
+        {"key": "@view.name", "type": "saved_view", "id": "@view", "pinned": True},
+        {"key": "@folder.name", "type": "folder", "id": "@folder", "pinned": True, "before": {"type": "folder", "id": "@folder2"}}]}),
     "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
     # tests/pg/test_works_alike.py has the item whose bytes another Library's Work holds.
     "POST /api/works/alike": Case(body={"processing_item_id": "@item"}),
@@ -563,12 +569,15 @@ CASES.update({
         Case(query={"tag": "@tag.name"}, setup=_LINK_TAG, shows="@work"),
         Case(query={"author": "@person.name"}, setup=_LINK_ROLE, shows="@work"),
         Case(query={"publisher": "@publisher.name"}, shows="@work",
-             setup=_link("PATCH", "/api/works/@work", {"publisher": "@publisher.name"}))),
+             setup=_link("PATCH", "/api/works/@work", {"publisher": "@publisher.name"})),
+        Case(query={"copy_kind": "paper", "copy_place": "@publisher.name"}, shows="@work",
+             setup=_link("PATCH", "/api/works/@work", {"copy_kind": "paper", "copy_place": "@publisher.name"}))),
 })
 
 
 # What an id names depends on its item's ``type``, from this vocabulary.
-_TYPED = {"body.opened[].id": ("work", "project"), "body.targets[].id": argument_rules.TARGET_TYPES,
+_TYPED = {"body.changes[].id": ("work", "project", "person", "playlist", "saved_view", "folder"),
+          "body.opened[].id": ("work", "project"), "body.targets[].id": argument_rules.TARGET_TYPES,
           "body.target.id": project_rules.TARGET_TYPES}
 
 # Inputs that name no row of a Library: for every route, then by route.
@@ -590,6 +599,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
         "query.kind": "the record kind, argument or stance",
         "query.people": "a flag",
         "query.any": "a flag",
+        "query.copy_kind": "a flag",
         "query.utc_offset": "the browser's time zone",
         "query.role_type": "the role vocabulary",
         "query.order_index": "a position in the Work's credits",
@@ -737,6 +747,11 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "body.user_id": (409, "Another account did this."),
         **{f"body.opened[].id({kind})": Writes(200, None, frozenset({"prks.recent_records", "prks.recent_activity"}))
            for kind in ("work", "project")}},
+    "PUT /api/pins": {
+        "body.user_id": (409, "Another account pinned this."),
+        "body.changes[].before.id": Writes(200, None, frozenset({"prks.pin_lists"})),
+        **{f"body.changes[].id({kind})": Writes(200, None, frozenset({"prks.pin_lists"}))
+           for kind in ("work", "project", "person", "playlist", "saved_view", "folder")}},
     "GET /api/backups/download": {"query.token": (404, "Backup is not available.")},
     "GET /api/bibtex/{work_id}": {"path.work_id": (200, None)},
     "GET /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},
@@ -773,6 +788,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/notes": {"query.q": (200, None)},
     "GET /api/search": {
         "query.author": (200, None),
+        "query.copy_place": (200, None),
         "query.publisher": (200, None),
         "query.q": (200, None),
         "query.tag": (200, None),
@@ -939,10 +955,10 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/playlists": ("",), "/api/persons": ("",), "/api/person-groups": ("",),
     "/api/publishers": ("", "?used=1"), "/api/concepts": ("",), "/api/argument-verdicts": ("",),
     "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/notes": ("", "?q=Xlib"),
-    "/api/research-graph": ("", "?people=1"),
+    "/api/research-graph": ("", "?people=1"), "/api/pins": ("",),
     "/api/saved-views": ("",), "/api/activity": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
-    "/api/highlights": ("", "?q=Xlib"), "/api/members": ("",), "/api/backups": ("",),
+    "/api/highlights": ("", "?q=Xlib"), "/api/members": ("",), "/api/works/copy-places": ("",), "/api/backups": ("",),
 }
 # This test's servers run no job worker and no readiness probe: those routes answer so.
 _UNSERVED = {"/api/diagnostics/jobs": 404, "/readyz": 503}
@@ -993,7 +1009,7 @@ _MADE_BY_POST: dict[str, tuple[str, Callable[[str], dict[str, Any]]]] = {
     "position": ("/api/positions", lambda name: {"name": name}),
     "argument": ("/api/arguments", lambda name: {"name": name, "kind": "argument"}),
     "view": ("/api/saved-views", lambda name: {"name": name, "search": {
-        "mode": "all", "q": name, "tag": "", "author": "", "publisher": ""}}),
+        "mode": "all", "q": name, "tag": "", "author": "", "publisher": "", "copy_kind": "", "copy_place": ""}}),
     "style": ("/api/citation-styles", lambda name: {"csl": _CSL.format(title=name)}),
     "project": ("/api/projects", lambda name: {"title": name}),
 }
@@ -1325,14 +1341,18 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
 
     def test_lists_omit_the_other_librarys_rows(self) -> None:
         worlds = {}
+        places = {A: "Shelf of A", B: "Shelf of B"}
         for side in (A, B):
             built = Built(self, side)
             for method, path, body in _WORLD:
                 self.ok(side, method, built.render_path(path), built.render(body))
+            self.ok(side, "PATCH", built.render_path("/api/works/@pdfwork"),
+                    {"copy_kind": "paper", "copy_place": places[side]})
             for kind in _WORLD_KINDS:
                 built.entity(kind)
             worlds[side] = built
         theirs = [str(value) for entity in worlds[B].entities.values() for value in entity.values() if value]
+        theirs.append(places[B])
         for path, queries in sorted(LISTS.items()):
             for query in queries:
                 with self.subTest(path=path + query):
@@ -1348,6 +1368,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         res = self.send(A, "GET", "/api/search?q=Xlib")
         self.assertIn(worlds[A].value("@pdfwork"), res.text)
         self.assertIn(worlds[A].value("@link.project"), self.send(A, "GET", "/api/projects").text)
+        self.assertEqual(json.loads(self.send(A, "GET", "/api/works/copy-places").raw), {"places": [places[A]]})
 
 
 class RegistryTests(unittest.TestCase):

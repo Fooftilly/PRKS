@@ -1,15 +1,16 @@
 <script setup lang="ts">
 /** The source "DOI or ISBN": one request for the details of a file that has no PDF yet (#2344). */
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 import type { AlikeWork } from '../../../api/works-alike'
 import { LOOKUP_SERVICES, type LookupResult } from '../../../api/metadata-lookup'
 import PrksButton from '../../../components/PrksButton.vue'
 import PrksInlineMessage from '../../../components/PrksInlineMessage.vue'
 import { readIdentifier } from '../../../domain/identifiers'
+import IsbnScanner from '../../scan/IsbnScanner.vue'
 import { t, type LiveText } from '../../../i18n'
 import { askFailure, askFor, foundFacts, kindLabel } from '../../add-by-identifier/ask'
 
-const props = defineProps<{ disabled: boolean }>()
+const props = defineProps<{ disabled: boolean; /** A book in the hand: its ISBN can be scanned. */ book: boolean }>()
 const emit = defineEmits<{
   /** The field holds another DOI or ISBN, or none. */
   changed: [identifier: ReturnType<typeof readIdentifier>]
@@ -22,6 +23,7 @@ const left = ref(false)
 const busy = ref(false)
 const failure = shallowRef<LiveText | null>(null)
 const found = shallowRef<LookupResult | null>(null)
+const scanning = ref(false)
 let request: AbortController | null = null
 
 const identifier = computed(() => readIdentifier(typed.value))
@@ -37,6 +39,7 @@ function forget(): void {
 }
 
 function set(text: string): void {
+  scanning.value = false
   const before = JSON.stringify(identifier.value)
   typed.value = text
   left.value = false
@@ -68,19 +71,41 @@ async function lookUp(): Promise<void> {
   }
 }
 
+function onScanned(isbn: string): void {
+  set(isbn)
+  document.getElementById('work-identifier')?.focus()
+  void lookUp()
+}
+
+/** False when the camera was not on. */
+function close(): boolean {
+  if (!scanning.value) return false
+  scanning.value = false
+  void nextTick(() => document.getElementById('work-identifier')?.focus())
+  return true
+}
+
+/** The dialog closed: it only hides, so the camera and the request must end here. */
+function drop(): void {
+  scanning.value = false
+  forget()
+}
+
 onBeforeUnmount(() => request?.abort())
-defineExpose({ set })
+defineExpose({ set, close, drop })
 </script>
 
 <template>
   <div class="prks-field">
-    <label for="work-identifier">{{ t('identifier.field') }}</label>
+    <IsbnScanner v-if="book && scanning" @scanned="onScanned" @close="close" />
+    <label for="work-identifier">{{ book ? t('identifier.isbnField') : t('identifier.field') }}</label>
     <div class="identifier-row">
       <input
         id="work-identifier"
         type="text"
         :value="typed"
-        :placeholder="t('identifier.placeholder')"
+        :placeholder="book ? t('identifier.isbnPlaceholder') : t('identifier.placeholder')"
+        :inputmode="book ? 'numeric' : undefined"
         translate="no"
         autocomplete="off"
         spellcheck="false"
@@ -93,10 +118,11 @@ defineExpose({ set })
       <PrksButton icon="search" :disabled="disabled || !identifier" :busy="busy" :busy-label="t('work.lookup.busy')" data-identifier-look-up @click="lookUp">
         {{ t('identifier.lookUpShort') }}
       </PrksButton>
+      <PrksButton v-if="book && !scanning" icon="scan-barcode" variant="primary" class="identifier-scan" :disabled="disabled" data-scan-barcode @click="scanning = true">{{ t('scan.button') }}</PrksButton>
     </div>
     <p id="work-identifier-error" class="folder-field-error" :class="{ hidden: !unreadable }" role="alert">{{ unreadable ? t('identifier.unreadable') : '' }}</p>
     <p id="work-identifier-note" class="prks-field__help">
-      {{ identifier ? t('identifier.asks', LOOKUP_SERVICES[identifier.kind]) : t('identifier.hint') }}
+      {{ identifier ? t('identifier.asks', LOOKUP_SERVICES[identifier.kind]) : book ? t('identifier.isbnHint') : t('identifier.hint') }}
     </p>
     <div role="status">
       <PrksInlineMessage v-if="failure" tone="error" data-identifier-failure>{{ failure() }} {{ t('identifier.fillByHand') }}</PrksInlineMessage>
@@ -139,5 +165,9 @@ defineExpose({ set })
 @media (max-width: 900px), (any-pointer: coarse) {
   .identifier-row > :deep(.prks-btn),
   .identifier-row > input { min-height: 44px; }
+}
+@media (max-width: 600px) {
+  .identifier-row { flex-wrap: wrap; }
+  .identifier-row > .identifier-scan { flex: 1 0 100%; }
 }
 </style>

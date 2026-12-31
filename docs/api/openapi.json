@@ -52,6 +52,9 @@
       "name": "persons"
     },
     {
+      "name": "pins"
+    },
+    {
       "name": "playlists"
     },
     {
@@ -10087,6 +10090,134 @@
         ]
       }
     },
+    "/api/pins": {
+      "get": {
+        "operationId": "getPins",
+        "summary": "What the signed-in user pinned to the sidebar",
+        "tags": [
+          "pins"
+        ],
+        "responses": {
+          "200": {
+            "description": "In the order of the sidebar, with the names the records have now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pins"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "updatePins",
+        "summary": "Pin, unpin or move places of the signed-in user",
+        "tags": [
+          "pins"
+        ],
+        "description": "Every member may keep their own, also a reader. The changes apply in their order. A record that is gone is left out, and so is a place that does not fit any more.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinsUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The list as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinsUpdated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A value that PRKS cannot keep. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Another account than the signed-in one made the change. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/playlists": {
       "get": {
         "operationId": "listPlaylists",
@@ -14969,13 +15100,31 @@
             "description": "A publisher name."
           },
           {
+            "name": "copy_kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "``paper``: only the Works with a copy on paper."
+          },
+          {
+            "name": "copy_place",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Where the paper copy is. Ignored without ``copy_kind``."
+          },
+          {
             "name": "any",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "``1``, ``true`` or ``yes``: OR one term across the filters and add the Works whose PDF text matches ``q`` and the author and publisher filters. Ignored with ``tag``: the Tag filter wins."
+            "description": "``1``, ``true`` or ``yes``: OR one term across the filters and add the Works whose PDF text matches ``q`` and the filters. Ignored with ``tag``: the Tag filter wins."
           }
         ],
         "responses": {
@@ -16613,6 +16762,44 @@
           },
           "503": {
             "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/copy-places": {
+      "get": {
+        "operationId": "listCopyPlaces",
+        "summary": "The places of the Library's paper copies",
+        "tags": [
+          "works"
+        ],
+        "responses": {
+          "200": {
+            "description": "At most 200, the last used first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyPlaces"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
           }
         },
         "security": [
@@ -22598,6 +22785,10 @@
             "title": "Isbn",
             "type": "boolean"
           },
+          "library": {
+            "title": "Library",
+            "type": "boolean"
+          },
           "doi": {
             "title": "Doi",
             "type": "boolean"
@@ -22631,6 +22822,7 @@
           "number",
           "pages",
           "isbn",
+          "library",
           "doi",
           "url",
           "abstract",
@@ -22700,6 +22892,10 @@
           },
           "isbn": {
             "title": "Isbn",
+            "type": "boolean"
+          },
+          "library": {
+            "title": "Library",
             "type": "boolean"
           },
           "doi": {
@@ -23679,6 +23875,22 @@
         },
         "required": [
           "token"
+        ],
+        "type": "object"
+      },
+      "CopyPlaces": {
+        "additionalProperties": false,
+        "properties": {
+          "places": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Places",
+            "type": "array"
+          }
+        },
+        "required": [
+          "places"
         ],
         "type": "object"
       },
@@ -27186,6 +27398,11 @@
             "title": "Title",
             "type": "string"
           },
+          "excerpt": {
+            "description": "The start of the text, as written.",
+            "title": "Excerpt",
+            "type": "string"
+          },
           "occurrences": {
             "items": {
               "$ref": "#/components/schemas/MentionOccurrence"
@@ -27197,6 +27414,7 @@
         "required": [
           "note_id",
           "title",
+          "excerpt",
           "occurrences"
         ],
         "type": "object"
@@ -27526,6 +27744,55 @@
         "required": [
           "source",
           "target"
+        ],
+        "type": "object"
+      },
+      "MergePaper": {
+        "additionalProperties": false,
+        "description": "The paper copy of each Work; null for a Work that has none.",
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePaperCopy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePaperCopy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "type": "object"
+      },
+      "MergePaperCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "copy_place": {
+            "title": "Copy Place",
+            "type": "string"
+          },
+          "borrowed_until": {
+            "title": "Borrowed Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "copy_place",
+          "borrowed_until"
         ],
         "type": "object"
       },
@@ -31304,6 +31571,15 @@
             ],
             "title": "Provider Id"
           },
+          "copy_kind": {
+            "description": "``paper``: there is a copy on paper.",
+            "enum": [
+              "",
+              "paper"
+            ],
+            "title": "Copy Kind",
+            "type": "string"
+          },
           "primary_manifestation_id": {
             "title": "Primary Manifestation Id",
             "type": "string"
@@ -31578,6 +31854,14 @@
             "title": "Citation Style",
             "type": "string"
           },
+          "copy_place": {
+            "title": "Copy Place",
+            "type": "string"
+          },
+          "borrowed_until": {
+            "title": "Borrowed Until",
+            "type": "string"
+          },
           "canonical_annotation_set_revision": {
             "title": "Canonical Annotation Set Revision",
             "type": "integer"
@@ -31621,6 +31905,7 @@
           "published_date",
           "provider",
           "provider_id",
+          "copy_kind",
           "primary_manifestation_id",
           "primary_asset_id",
           "manifestation_count",
@@ -31649,11 +31934,205 @@
           "private_notes",
           "hide_pdf_link_annotations",
           "citation_style",
+          "copy_place",
+          "borrowed_until",
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "role_type",
           "order_index",
           "credit_name"
+        ],
+        "type": "object"
+      },
+      "Pin": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "folder",
+              "project",
+              "saved_view",
+              "person",
+              "playlist",
+              "work"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "Empty for a record without a name.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PinChange": {
+        "properties": {
+          "type": {
+            "enum": [
+              "folder",
+              "project",
+              "saved_view",
+              "person",
+              "playlist",
+              "work"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "description": "The name of this one change, never used again. A change that comes twice counts once.",
+            "title": "Key",
+            "type": "string"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PinnedRecord"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The place it goes before, or null for the end. Without it, a pinned place stays where it is."
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "key",
+          "pinned"
+        ],
+        "type": "object"
+      },
+      "PinnedRecord": {
+        "properties": {
+          "type": {
+            "enum": [
+              "folder",
+              "project",
+              "saved_view",
+              "person",
+              "playlist",
+              "work"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "type": "object"
+      },
+      "Pins": {
+        "additionalProperties": false,
+        "description": "What the signed-in user pinned, in the order of the sidebar.",
+        "properties": {
+          "user_id": {
+            "description": "The account that pinned it.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "pins": {
+            "items": {
+              "$ref": "#/components/schemas/Pin"
+            },
+            "title": "Pins",
+            "type": "array"
+          },
+          "changed_at": {
+            "description": "The last change of the list, UTC with a fixed width. Of two answers, the later one is current.",
+            "title": "Changed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "pins",
+          "changed_at"
+        ],
+        "type": "object"
+      },
+      "PinsUpdateRequest": {
+        "properties": {
+          "user_id": {
+            "description": "The account that made the change. The server refuses it for another one.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/PinChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_id",
+          "changes"
+        ],
+        "type": "object"
+      },
+      "PinsUpdated": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "description": "The account that pinned it.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "pins": {
+            "items": {
+              "$ref": "#/components/schemas/Pin"
+            },
+            "title": "Pins",
+            "type": "array"
+          },
+          "changed_at": {
+            "description": "The last change of the list, UTC with a fixed width. Of two answers, the later one is current.",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "full": {
+            "description": "The places that a full list did not take.",
+            "items": {
+              "$ref": "#/components/schemas/PinnedRecord"
+            },
+            "title": "Full",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_id",
+          "pins",
+          "changed_at",
+          "full"
         ],
         "type": "object"
       },
@@ -31973,6 +32452,15 @@
             ],
             "title": "Provider Id"
           },
+          "copy_kind": {
+            "description": "``paper``: there is a copy on paper.",
+            "enum": [
+              "",
+              "paper"
+            ],
+            "title": "Copy Kind",
+            "type": "string"
+          },
           "primary_manifestation_id": {
             "title": "Primary Manifestation Id",
             "type": "string"
@@ -32233,6 +32721,7 @@
           "published_date",
           "provider",
           "provider_id",
+          "copy_kind",
           "primary_manifestation_id",
           "primary_asset_id",
           "manifestation_count",
@@ -35482,6 +35971,15 @@
             ],
             "title": "Provider Id"
           },
+          "copy_kind": {
+            "description": "``paper``: there is a copy on paper.",
+            "enum": [
+              "",
+              "paper"
+            ],
+            "title": "Copy Kind",
+            "type": "string"
+          },
           "primary_manifestation_id": {
             "title": "Primary Manifestation Id",
             "type": "string"
@@ -35589,6 +36087,7 @@
           "published_date",
           "provider",
           "provider_id",
+          "copy_kind",
           "primary_manifestation_id",
           "primary_asset_id",
           "manifestation_count",
@@ -35738,6 +36237,15 @@
             ],
             "title": "Provider Id"
           },
+          "copy_kind": {
+            "description": "``paper``: there is a copy on paper.",
+            "enum": [
+              "",
+              "paper"
+            ],
+            "title": "Copy Kind",
+            "type": "string"
+          },
           "primary_manifestation_id": {
             "title": "Primary Manifestation Id",
             "type": "string"
@@ -35867,6 +36375,7 @@
           "published_date",
           "provider",
           "provider_id",
+          "copy_kind",
           "primary_manifestation_id",
           "primary_asset_id",
           "manifestation_count",
@@ -36352,7 +36861,7 @@
       },
       "SavedViewSearch": {
         "additionalProperties": false,
-        "description": "A saved search definition. All five keys are always present.",
+        "description": "A saved search definition. All seven keys are always present.",
         "properties": {
           "mode": {
             "enum": [
@@ -36378,6 +36887,20 @@
           "publisher": {
             "title": "Publisher",
             "type": "string"
+          },
+          "copy_kind": {
+            "description": "`paper`: only the Works on paper.",
+            "enum": [
+              "",
+              "paper"
+            ],
+            "title": "Copy Kind",
+            "type": "string"
+          },
+          "copy_place": {
+            "description": "Where the paper copy is; needs `copy_kind`.",
+            "title": "Copy Place",
+            "type": "string"
           }
         },
         "required": [
@@ -36385,12 +36908,14 @@
           "q",
           "tag",
           "author",
-          "publisher"
+          "publisher",
+          "copy_kind",
+          "copy_place"
         ],
         "type": "object"
       },
       "SavedViewSearchInput": {
-        "description": "A search definition as the endpoint accepts it.\n\nAll five keys are required strings. Extra keys are ignored. ``mode`` is\ntrimmed by the domain before it must be ``all``, ``advanced``, or ``tag``,\nso the schema types it as a string; the allowed values, field lengths,\nand mode/field combinations are domain refusals (400).",
+        "description": "A search definition as the endpoint accepts it.\n\nAll seven keys are required strings. Extra keys are ignored. ``mode`` is\ntrimmed by the domain before it must be ``all``, ``advanced``, or ``tag``,\nso the schema types it as a string; the allowed values, field lengths,\nand mode/field combinations are domain refusals (400).",
         "properties": {
           "mode": {
             "description": "`all`, `advanced`, or `tag` after trimming (domain-checked).",
@@ -36412,6 +36937,14 @@
           "publisher": {
             "title": "Publisher",
             "type": "string"
+          },
+          "copy_kind": {
+            "title": "Copy Kind",
+            "type": "string"
+          },
+          "copy_place": {
+            "title": "Copy Place",
+            "type": "string"
           }
         },
         "required": [
@@ -36419,7 +36952,9 @@
           "q",
           "tag",
           "author",
-          "publisher"
+          "publisher",
+          "copy_kind",
+          "copy_place"
         ],
         "type": "object"
       },
@@ -36477,7 +37012,8 @@
               "abstract",
               "summary",
               "notes",
-              "pdf"
+              "pdf",
+              "copy_place"
             ],
             "title": "Field",
             "type": "string"
@@ -36648,6 +37184,15 @@
               }
             ],
             "title": "Provider Id"
+          },
+          "copy_kind": {
+            "description": "``paper``: there is a copy on paper.",
+            "enum": [
+              "",
+              "paper"
+            ],
+            "title": "Copy Kind",
+            "type": "string"
           },
           "primary_manifestation_id": {
             "title": "Primary Manifestation Id",
@@ -36913,6 +37458,7 @@
           "published_date",
           "provider",
           "provider_id",
+          "copy_kind",
           "primary_manifestation_id",
           "primary_asset_id",
           "manifestation_count",
@@ -38621,6 +39167,15 @@
             ],
             "title": "Provider Id"
           },
+          "copy_kind": {
+            "description": "``paper``: there is a copy on paper.",
+            "enum": [
+              "",
+              "paper"
+            ],
+            "title": "Copy Kind",
+            "type": "string"
+          },
           "primary_manifestation_id": {
             "title": "Primary Manifestation Id",
             "type": "string"
@@ -38744,6 +39299,7 @@
           "published_date",
           "provider",
           "provider_id",
+          "copy_kind",
           "primary_manifestation_id",
           "primary_asset_id",
           "manifestation_count",
@@ -39296,6 +39852,25 @@
             "title": "Citation Style",
             "type": "string"
           },
+          "copy_kind": {
+            "description": "`paper`: there is a copy on paper.",
+            "enum": [
+              "",
+              "paper"
+            ],
+            "title": "Copy Kind",
+            "type": "string"
+          },
+          "copy_place": {
+            "description": "Where the paper copy is; empty when not said.",
+            "title": "Copy Place",
+            "type": "string"
+          },
+          "borrowed_until": {
+            "description": "`YYYY-MM-DD`, or empty.",
+            "title": "Borrowed Until",
+            "type": "string"
+          },
           "canonical_annotation_set_revision": {
             "title": "Canonical Annotation Set Revision",
             "type": "integer"
@@ -39483,6 +40058,9 @@
           "doi",
           "hide_pdf_link_annotations",
           "citation_style",
+          "copy_kind",
+          "copy_place",
+          "borrowed_until",
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "last_opened_at",
@@ -39653,6 +40231,7 @@
                 "playlist",
                 "status",
                 "author_text",
+                "paper",
                 "note:research",
                 "note:private"
               ],
@@ -39706,6 +40285,9 @@
           "author_text": {
             "$ref": "#/components/schemas/MergeSides"
           },
+          "paper": {
+            "$ref": "#/components/schemas/MergePaper"
+          },
           "declined_duplicates": {
             "title": "Declined Duplicates",
             "type": "integer"
@@ -39730,6 +40312,7 @@
           "notes",
           "status",
           "author_text",
+          "paper",
           "declined_duplicates",
           "imported_items"
         ],
@@ -39860,7 +40443,16 @@
         "additionalProperties": false,
         "description": "Every synchronized field but the byte-limited ones, which the Work detail carries.",
         "properties": {
+          "borrowed_until": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
           "citation_style": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
+          "copy_kind": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
+          "copy_place": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
           "doc_type": {
@@ -39907,7 +40499,10 @@
           }
         },
         "required": [
+          "borrowed_until",
           "citation_style",
+          "copy_kind",
+          "copy_place",
           "doc_type",
           "doi",
           "edition",
@@ -40247,6 +40842,21 @@
           "citation_style": {
             "description": "A style id, or empty for the Library's.",
             "title": "Citation Style",
+            "type": "string"
+          },
+          "copy_kind": {
+            "description": "`paper`, or empty: there is no copy on paper.",
+            "title": "Copy Kind",
+            "type": "string"
+          },
+          "copy_place": {
+            "description": "Where the paper copy is: at most 200 characters.",
+            "title": "Copy Place",
+            "type": "string"
+          },
+          "borrowed_until": {
+            "description": "`YYYY-MM-DD`, or empty.",
+            "title": "Borrowed Until",
             "type": "string"
           },
           "folder_id": {
@@ -40754,6 +41364,15 @@
             ],
             "title": "Provider Id"
           },
+          "copy_kind": {
+            "description": "``paper``: there is a copy on paper.",
+            "enum": [
+              "",
+              "paper"
+            ],
+            "title": "Copy Kind",
+            "type": "string"
+          },
           "primary_manifestation_id": {
             "title": "Primary Manifestation Id",
             "type": "string"
@@ -41010,6 +41629,7 @@
           "published_date",
           "provider",
           "provider_id",
+          "copy_kind",
           "primary_manifestation_id",
           "primary_asset_id",
           "manifestation_count",

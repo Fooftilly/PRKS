@@ -151,6 +151,8 @@ beforeAll(() => {
   notesWindow.eval(tabContextSource)
   notesWindow.eval(noteSaveSource)
   notesWindow.eval(syncDiagnosticsSource)
+  // A page without the durable queue, except for what every pane asks.
+  notesWindow.eval("window.prksNoteOwner = (ctx) => ctx && ctx.getEntity ? ctx.getEntity('work') : null; window.prksIsNoteId = () => false")
   notesWindow.eval(worksSource)
   registerWorkResearchNotesBridge(window)
 })
@@ -342,7 +344,7 @@ describe('work research notes session', () => {
     await second
   })
 
-  it('names the interactive CodeMirror input Research Notes', () => {
+  it('names the interactive CodeMirror input File notes', () => {
     const ctx = mount('main')
     ctx.setEntity('work', { id: 'work-a' })
     ctx.root.innerHTML = `
@@ -365,7 +367,7 @@ describe('work research notes session', () => {
     }
     try {
       notesWindow.initEasyMDE(ctx, { id: 'work-a' }, ctx.resourceTicket())
-      expect(input.getAttribute('aria-label')).toBe('Research Notes')
+      expect(input.getAttribute('aria-label')).toBe('File notes')
       expect(options.getOption('extraKeys')).toMatchObject({ 'Ctrl-B': 'bold', Tab: false, 'Shift-Tab': false })
     } finally {
       notesWindow.EasyMDE = previous
@@ -546,8 +548,8 @@ describe('work research notes session', () => {
     const notesEditorId = `${ctx.domId('work-notes-editor-region')}-field`
     expect(field.value).toBe('Kept buffer')
     expect(field.id).toBe(notesEditorId)
-    expect(ctx.root.querySelector(`label[for="${notesEditorId}"]`)?.textContent).toBe('Research Notes')
-    expect(ctx.root.querySelector('.work-notes-title')?.textContent).toBe('Research Notes')
+    expect(ctx.root.querySelector(`label[for="${notesEditorId}"]`)?.textContent).toBe('File notes')
+    expect(ctx.root.querySelector('.work-notes-title')?.textContent).toBe('File notes')
     expect(ctx.root.querySelector('[data-prks-role="work-notes-collapse-btn"]')).toBeInstanceOf(HTMLButtonElement)
     expect(ctx.root.querySelector('[data-prks-role="editor-status"]')).toBeInstanceOf(HTMLElement)
     expect(ctx.root.querySelector('.work-workspace')?.classList.contains('work-workspace--notes-collapsed')).toBe(false)
@@ -578,8 +580,8 @@ describe('work research notes session', () => {
     expect(mainField.id).toBe(mainEditorId)
     expect(sideField.id).toBe(sideEditorId)
     expect(mainEditorId).not.toBe(sideEditorId)
-    expect(main.root.querySelector(`label[for="${mainEditorId}"]`)?.textContent).toBe('Research Notes')
-    expect(side.root.querySelector(`label[for="${sideEditorId}"]`)?.textContent).toBe('Research Notes')
+    expect(main.root.querySelector(`label[for="${mainEditorId}"]`)?.textContent).toBe('File notes')
+    expect(side.root.querySelector(`label[for="${sideEditorId}"]`)?.textContent).toBe('File notes')
     expect(main.root.querySelectorAll('.work-notes-pane')).toHaveLength(1)
     expect(side.root.querySelectorAll('.work-notes-pane')).toHaveLength(1)
   })

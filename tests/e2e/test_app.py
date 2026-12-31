@@ -414,7 +414,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
             prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.options.extraKeys
         ).filter((key) => !key.includes('+') && !['Enter', 'Tab', 'Shift-Tab', 'Esc'].includes(key))""")
         page.evaluate("() => openModal('shortcuts-modal')")
-        group = page.locator("#shortcuts-modal section", has=page.get_by_role("heading", name="In Research Notes"))
+        group = page.locator("#shortcuts-modal section", has=page.get_by_role("heading", name="In notes"))
         group.wait_for()
         listed = group.locator(".shortcuts__combo").evaluate_all(
             "combos => combos.map((combo) => [...combo.children].map((key) => key.textContent).join('-'))"
@@ -433,7 +433,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         page.evaluate("""async () => prksRequest('/api/saved-views', {
             method: 'POST', headers: {'Content-Type': 'application/json', 'PRKS-Request-Key': crypto.randomUUID()},
-            body: JSON.stringify({name: 'Focus', search: {mode: 'all', q: 'E2E', tag: '', author: '', publisher: ''}}),
+            body: JSON.stringify({name: 'Focus', search: {mode: 'all', q: 'E2E', tag: '', author: '', publisher: '', copy_kind: '', copy_place: ''}}),
         })""")
         concept = page.evaluate("async () => (await (await prksRequest('/api/concepts')).json())[0].id")
         openers = {
@@ -551,7 +551,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
                 };
             }"""
         )
-        self.assertEqual(grid["rows"], 15)
+        self.assertEqual(grid["rows"], 16)
         for part in ("icons", "labels", "heights", "chevrons"):
             self.assertEqual(len(grid[part]), 1, grid)
         self.assertLessEqual(grid["overflow"], 0, grid)
@@ -574,7 +574,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.locator(".prks-quick-nav--compact").wait_for()
         self.assertEqual(page.evaluate(surface, ".prks-quick-nav"), sidebar)
         for size, names in (
-            ({"width": 820, "height": 1180}, ["Recent", "Files for Processing", "Projects", "Graph", "Folders", "People", "Tags", "Saved Views"]),
+            ({"width": 820, "height": 1180}, ["Recent", "Files for Processing", "Projects", "Graph", "Folders", "Notes", "People", "Tags", "Saved Views"]),
             ({"width": 390, "height": 844}, ["Library", "Projects"]),
         ):
             page.set_viewport_size(size)
@@ -6088,9 +6088,9 @@ class ResearchGraphContextTests(_BrowserE2E):
             """(eid) => { window.selectGraphEdge(eid); }""",
             arg=hover["labeled"][0]["id"],
         )
-        page.locator("#prks-graph-inspector-title", has_text="Mentioned in research notes").wait_for()
+        page.locator("#prks-graph-inspector-title", has_text="Mentioned in notes").wait_for()
         inspector = page.locator("#prks-graph-inspector").inner_text()
-        self.assertIn("Mentioned in research notes", inspector)
+        self.assertIn("Mentioned in notes", inspector)
         self.assertIn(WORK_A_TITLE, inspector)
         self.assertTrue("Culture" in inspector or "Philosophy" in inspector)
         page.evaluate("() => window.clearGraphSelection()")
@@ -6896,7 +6896,7 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
             "Search keys / aliases",
             "Parent concepts",
             "Subconcepts",
-            "Mentioned in research notes",
+            "Mentioned in notes",
         ):
             page.locator(".research-entity__section h2", has_text=heading).wait_for()
         self.assertIn("Adorno and Horkheimer coinage.", page.locator(".research-entity").inner_text())
@@ -19520,9 +19520,11 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.wait_for_selector("#prks-create-menu:not([hidden])")
         labels = [t.strip() for t in page.locator("#prks-create-menu [role='menuitem']").all_text_contents()]
         self.assertEqual(labels, [
-            "New File", "New Folder", "New Playlist", "New Person", "New Group", "New Project", "New Concept",
+            "New File", "Book on paper", "New Note", "New Folder", "New Playlist", "New Person", "New Group", "New Project", "New Concept",
             "New Position", "New Argument", "Import PDFs or citations",
         ])
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
         page.wait_for_selector("#folder-modal:not(.hidden)")
