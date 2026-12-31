@@ -112,7 +112,7 @@ def _seconds(value: object) -> Optional[int]:
 
 
 _YEARS_OF_LIFE = re.compile(r",\s*(?:approximately |active |ca?\. ?|b\. ?)?\d{3,4}\??-?(?:\s*(?:approximately |ca?\. ?)?\d{3,4}\??)?$")
-_FULL_NAME = re.compile(r"\s*\([^()]*\)")
+_FULL_NAME = re.compile(r" ?\([^()]*\)")
 
 
 def _creators(value: object) -> str:

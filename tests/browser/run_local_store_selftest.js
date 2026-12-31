@@ -853,7 +853,7 @@ async function run() {
     /* ---- CREATE_WORK + selected Tags: one local decision ---- */
     {
         globalThis.prksCanonicalWorkSource = function (u) {
-            return { source_url: u, provider: u.includes('archive.org') ? 'archive' : 'youtube' };
+            return { source_url: u, provider: new URL(u).hostname === 'archive.org' ? 'archive' : 'youtube' };
         };
 
         function videoFields() {
