@@ -1,0 +1,395 @@
+{
+  "known": [
+    {
+      "service": "doi",
+      "number": "10.1002/(sici)1097-4679(199901)55:1<1::aid-jclp1>3.0.co;2-4",
+      "address": "https://doi.org/10.1002/(sici)1097-4679(199901)55:1%3C1::aid-jclp1%3E3.0.co%3B2-4",
+      "alone": [
+        "10.1002/(SICI)1097-4679(199901)55:1<1::AID-JCLP1>3.0.CO;2-4",
+        "doi: 10.1002/(SICI)1097-4679(199901)55:1<1::AID-JCLP1>3.0.CO;2-4",
+        "https://dx.doi.org/10.1002/(SICI)1097-4679(199901)55:1<1::AID-JCLP1>3.0.CO;2-4?nosfx=y",
+        "doi.org/10.1002%2F(sici)1097-4679(199901)55:1%3C1::aid-jclp1%3E3.0.co;2-4#abstract"
+      ],
+      "asked": []
+    },
+    {
+      "service": "arxiv",
+      "number": "math/0309136",
+      "address": "https://arxiv.org/abs/math/0309136",
+      "alone": [
+        "math.GT/0309136v1",
+        "arXiv:math/0309136",
+        "https://arxiv.org/pdf/math/0309136v2.pdf",
+        "http://export.arxiv.org/abs/math.GT/0309136"
+      ],
+      "asked": []
+    },
+    {
+      "service": "arxiv",
+      "number": "2301.12345",
+      "address": "https://arxiv.org/abs/2301.12345",
+      "alone": [
+        "2301.12345",
+        "arXiv:2301.12345v3 [cs.CL]",
+        "https://arxiv.org/html/2301.12345v1#S2",
+        "https://www.arxiv.org/pdf/2301.12345"
+      ],
+      "asked": []
+    },
+    {
+      "service": "isbn",
+      "number": "9780195117899",
+      "address": "https://openlibrary.org/isbn/9780195117899",
+      "alone": [
+        "0195117891",
+        "978-0-19-511789-9",
+        "ISBN-13: 978 0 19 511789 9",
+        "ISBN 0\u201019\u2010511789\u20101",
+        "https://openlibrary.org/isbn/0195117891"
+      ],
+      "asked": []
+    },
+    {
+      "service": "wikipedia",
+      "number": "en:Hannah_Arendt",
+      "address": "https://en.wikipedia.org/wiki/Hannah_Arendt",
+      "alone": [
+        "https://en.m.wikipedia.org/wiki/Hannah_Arendt#Early_life",
+        "http://en.wikipedia.org/wiki/hannah_Arendt?oldid=12",
+        "https://en.wikipedia.org/w/index.php?title=Hannah+Arendt&action=history",
+        "en.wikipedia.org/wiki/Hannah%20Arendt"
+      ],
+      "asked": [
+        "EN:Hannah Arendt",
+        "en: Hannah_ Arendt "
+      ]
+    },
+    {
+      "service": "wikipedia",
+      "number": "be-tarask:\u0406\u043c\u0430\u043d\u0443\u0456\u043b_\u041a\u0430\u043d\u0442",
+      "address": "https://be-tarask.wikipedia.org/wiki/%D0%86%D0%BC%D0%B0%D0%BD%D1%83%D1%96%D0%BB_%D0%9A%D0%B0%D0%BD%D1%82",
+      "alone": [
+        "https://be-tarask.wikipedia.org/wiki/\u0406\u043c\u0430\u043d\u0443\u0456\u043b_\u041a\u0430\u043d\u0442"
+      ],
+      "asked": []
+    },
+    {
+      "service": "wikipedia",
+      "number": "zh:AC/DC?",
+      "address": "https://zh.wikipedia.org/wiki/AC/DC%3F",
+      "alone": [
+        "https://zh.wikipedia.org/zh-hant/AC/DC%3F"
+      ],
+      "asked": []
+    },
+    {
+      "service": "wikidata",
+      "number": "Q42",
+      "address": "https://www.wikidata.org/wiki/Q42",
+      "alone": [
+        "Q42",
+        "q42",
+        "http://www.wikidata.org/entity/Q42",
+        "https://m.wikidata.org/wiki/Q42?uselang=de#P31",
+        "wikidata: Q42"
+      ],
+      "asked": []
+    },
+    {
+      "service": "sep",
+      "number": "arendt",
+      "address": "https://plato.stanford.edu/entries/arendt/",
+      "alone": [
+        "https://plato.stanford.edu/entries/arendt",
+        "plato.stanford.edu/entries/Arendt/#BioSke",
+        "https://plato.stanford.edu/entries/arendt/notes.html",
+        "https://plato.stanford.edu/archives/win2020/entries/arendt/"
+      ],
+      "asked": [
+        "arendt",
+        "Arendt"
+      ]
+    },
+    {
+      "service": "iep",
+      "number": "hannah-arendt",
+      "address": "https://iep.utm.edu/hannah-arendt/",
+      "alone": [
+        "http://www.iep.utm.edu/hannah-arendt",
+        "https://iep.utm.edu/hannah-arendt/#H2"
+      ],
+      "asked": [
+        "hannah-arendt"
+      ]
+    },
+    {
+      "service": "philpeople",
+      "number": "ada-example",
+      "address": "https://philpeople.org/profiles/ada-example",
+      "alone": [
+        "https://philpeople.org/profiles/ada-example/publications?order=added",
+        "http://www.philpeople.org/profiles/ada-example"
+      ],
+      "asked": [
+        "ada-example"
+      ]
+    },
+    {
+      "service": "orcid",
+      "number": "0000-0002-1825-0097",
+      "address": "https://orcid.org/0000-0002-1825-0097",
+      "alone": [
+        "0000-0002-1825-0097",
+        "0000000218250097",
+        "0000 0002 1825 0097",
+        "ORCID iD: 0000-0002-1825-0097",
+        "http://orcid.org/0000-0002-1825-0097",
+        "https://www.orcid.org/0000000218250097?lang=en",
+        "https://orcid.org/my-orcid?orcid=0000-0002-1825-0097"
+      ],
+      "asked": []
+    },
+    {
+      "service": "orcid",
+      "number": "0000-0002-1694-233X",
+      "address": "https://orcid.org/0000-0002-1694-233X",
+      "alone": [
+        "0000-0002-1694-233x",
+        "orcid.org/0000-0002-1694-233X"
+      ],
+      "asked": []
+    },
+    {
+      "service": "isni",
+      "number": "0000000121032683",
+      "address": "https://isni.org/isni/0000000121032683",
+      "alone": [
+        "0000 0001 2103 2683",
+        "ISNI: 0000-0001-2103-2683",
+        "http://www.isni.org/isni/0000000121032683",
+        "https://isni.org/isni/0000%200001%202103%202683"
+      ],
+      "asked": []
+    },
+    {
+      "service": "isni",
+      "number": "000000012146438X",
+      "address": "https://isni.org/isni/000000012146438X",
+      "alone": [
+        "0000 0001 2146 438x"
+      ],
+      "asked": []
+    },
+    {
+      "service": "openalex",
+      "number": "A5023888391",
+      "address": "https://openalex.org/A5023888391",
+      "alone": [
+        "A5023888391",
+        "https://openalex.org/authors/a5023888391",
+        "https://api.openalex.org/authors/A5023888391?select=id"
+      ],
+      "asked": []
+    },
+    {
+      "service": "semantic_scholar",
+      "number": "1741101",
+      "address": "https://www.semanticscholar.org/author/-/1741101",
+      "alone": [
+        "https://www.semanticscholar.org/author/Oren-Etzioni/1741101?sort=influence",
+        "semanticscholar.org/author/1741101"
+      ],
+      "asked": [
+        "1741101"
+      ]
+    },
+    {
+      "service": "google_scholar",
+      "number": "qc6CJjYAAAAJ",
+      "address": "https://scholar.google.com/citations?user=qc6CJjYAAAAJ",
+      "alone": [
+        "https://scholar.google.co.uk/citations?hl=en&user=qc6CJjYAAAAJ&view_op=list_works",
+        "http://scholar.google.de/citations?user=qc6CJjYAAAAJ#d"
+      ],
+      "asked": [
+        "qc6CJjYAAAAJ"
+      ]
+    },
+    {
+      "service": "viaf",
+      "number": "2467372",
+      "address": "https://viaf.org/viaf/2467372",
+      "alone": [
+        "https://viaf.org/viaf/2467372/#Arendt,_Hannah",
+        "https://viaf.org/en/viaf/2467372",
+        "viaf: 2467372"
+      ],
+      "asked": [
+        "2467372"
+      ]
+    },
+    {
+      "service": "loc",
+      "number": "n79021164",
+      "address": "https://id.loc.gov/authorities/names/n79021164",
+      "alone": [
+        "n 79-21164",
+        "n 79021164",
+        "https://id.loc.gov/authorities/names/n79021164.html",
+        "http://id.loc.gov/rwo/agents/n79021164",
+        "https://lccn.loc.gov/n79021164"
+      ],
+      "asked": []
+    },
+    {
+      "service": "loc",
+      "number": "no2001012345",
+      "address": "https://id.loc.gov/authorities/names/no2001012345",
+      "alone": [
+        "no2001-12345",
+        "LCCN no2001012345"
+      ],
+      "asked": []
+    }
+  ],
+  "nothing": [
+    "",
+    "   ",
+    "tide",
+    "https://",
+    "https://example.org/about",
+    "https://orcid.org.example.com/0000-0002-1825-0097",
+    "https://orcid.org@example.com/0000-0002-1825-0097",
+    "https://reader@orcid.org/0000-0002-1825-0097",
+    "https://orcid.org:8443/0000-0002-1825-0097",
+    "https://orcid.org\\@example.com/0000-0002-1825-0097",
+    "ftp://orcid.org/0000-0002-1825-0097",
+    "https://orcid.org/0000-0002-1825-\u00000097",
+    "https://orcid.org/0000-0002-1825-0097%00",
+    "https://orcid.org/0000-0002-1825-0097\u202e",
+    "https://www.wikidata.org/wiki/Q42\nQ43",
+    "https://en.wikipedia.org/wiki/%E0%A4%A",
+    "https://en.wikipedia.org/wiki/%ZZ",
+    "https://en.wikipedia.org/wiki/A%5BB",
+    "https://www.wikipedia.org/wiki/Tide",
+    "https://en.wikipedia.org/wiki/",
+    "https://en.wikipedia.org/w/index.php?oldid=5",
+    "0000-0002-1825-0079",
+    "0000-0002-1825-0098",
+    "https://orcid.org/0000-0002-1825-0098",
+    "0000 0001 2103 2684",
+    "9780195117898",
+    "978-0-19-511789-9 978-0-19-511789-9",
+    "Q0",
+    "Q042",
+    "https://www.wikidata.org/wiki/Property:P496",
+    "https://scholar.google.com/citations?hl=en",
+    "https://scholar.google.com/citations?user=short",
+    "https://openalex.org/W2741809807",
+    "https://viaf.org/viaf/0",
+    "1741101",
+    "A12",
+    "\ud800",
+    "https://\u043ercid.org/0000-0002-1825-0097"
+  ],
+  "web": [
+    [
+      "https://example.org",
+      "https://example.org/"
+    ],
+    [
+      "HTTP://Example.ORG:80/People?id=1#top",
+      "http://example.org/People?id=1#top"
+    ],
+    [
+      "https://example.org:8443?a=b",
+      "https://example.org:8443/?a=b"
+    ],
+    [
+      "https://orcid.org.example.com/0000-0002-1825-0097",
+      "https://orcid.org.example.com/0000-0002-1825-0097"
+    ],
+    [
+      "https://b\u00fccher.example/\u00e4",
+      "https://b\u00fccher.example/\u00e4"
+    ],
+    [
+      "http://[2001:DB8::1]:8080/a",
+      "http://[2001:db8::1]:8080/a"
+    ],
+    [
+      "example.org",
+      null
+    ],
+    [
+      "ftp://example.org/",
+      null
+    ],
+    [
+      "javascript:alert(1)",
+      null
+    ],
+    [
+      "https://reader@example.org/",
+      null
+    ],
+    [
+      "https://example.org\\@evil.example/",
+      null
+    ],
+    [
+      "https://example.org/a b",
+      null
+    ],
+    [
+      "https://example.org/\u0007",
+      null
+    ],
+    [
+      "https:///a",
+      null
+    ]
+  ],
+  "wrong": [
+    [
+      "orcid",
+      "https://isni.org/isni/0000000121032683"
+    ],
+    [
+      "sep",
+      "https://iep.utm.edu/arendt/"
+    ],
+    [
+      "wikipedia",
+      "Hannah Arendt"
+    ],
+    [
+      "wikipedia",
+      "en:"
+    ],
+    [
+      "wikipedia",
+      "www:Tide"
+    ],
+    [
+      "wikipedia",
+      "en:Tide#Moon"
+    ],
+    [
+      "semantic_scholar",
+      "0"
+    ],
+    [
+      "google_scholar",
+      "qc6CJjYAAAA"
+    ],
+    [
+      "loc",
+      "sh85133490"
+    ],
+    [
+      "viaf",
+      "2467372 2467373"
+    ]
+  ]
+}

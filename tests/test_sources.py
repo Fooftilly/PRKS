@@ -37,8 +37,7 @@ class AdapterTests(unittest.TestCase):
                 self.assertIsNone(registry.read_address(address))
 
     def test_the_rules_of_the_browser_are_current(self) -> None:
-        self.assertEqual(write_sources.ARTIFACT.read_text(encoding="utf-8"), write_sources.render(),
-                         "run python scripts/write_sources.py")
+        self.assertEqual(write_sources.stale(), [], "run python scripts/write_sources.py")
 
     def test_an_adapter_names_no_host_that_it_does_not_declare(self) -> None:
         for source in registry.SOURCES.values():
