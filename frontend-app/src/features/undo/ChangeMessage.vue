@@ -102,11 +102,14 @@ function onClick(event: MouseEvent): void {
 watch(() => message.shown, () => {
   measure()
   restart()
-  const change = message.finished ? `${t('undo.finished.heading')}. ${message.text}` : message.text
-  const spoken = message.note || (message.undoable ? t('undo.hint', { change, keys: keys.join(' + ') }) : change)
+})
+watch(() => [message.shown, message.waits], () => {
   // Emptied first, so that the same sentence twice is read twice.
   announced.value = ''
   clearTimeout(speaking)
+  if (message.waits) return
+  const change = message.finished ? `${t('undo.finished.heading')}. ${message.text}` : message.text
+  const spoken = message.note || (message.undoable ? t('undo.hint', { change, keys: keys.join(' + ') }) : change)
   speaking = setTimeout(() => { announced.value = spoken }, 50)
 })
 watch(() => message.busy, restart)
@@ -198,6 +201,8 @@ onBeforeUnmount(() => {
 
 .change-message__text {
   min-height: 24px;
+  max-height: 40dvh;
+  overflow-y: auto;
   padding-block: 4px;
   overflow-wrap: anywhere;
 }

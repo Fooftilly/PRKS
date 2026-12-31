@@ -5,7 +5,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksEmptyLibrary from '../../components/PrksEmptyLibrary.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useLibraryEmpty } from '../../components/use-library-empty'
-import { animationsReduced } from '../../motion'
+import { playEntrance } from '../../motion'
 import { useTreeKeys } from '../../components/tree-keys'
 import { useFolderDragScroll } from '../folder-drag/folder-drag'
 import FolderTreeNode from './FolderTreeNode.vue'
@@ -45,13 +45,9 @@ function paintIcons(): void {
 
 onMounted(paintIcons)
 onMounted(() => {
-  if (animationsReduced.value) return
-  const rows = [...iconRoot.value?.querySelectorAll('.prks-folder-tree__row') ?? []].filter((row) => !row.closest('[inert]'))
-  for (const row of rows.slice(0, 40)) {
-    row.querySelectorAll('.prks-folder-shelf__books').forEach((books, place) => {
-      books.animate?.([{ transform: 'scaleY(0)' }, { transform: 'none' }], { duration: 450, delay: place * 120, easing: 'ease-out', fill: 'backwards' })
-    })
-  }
+  playEntrance(() => [...iconRoot.value?.querySelectorAll('.prks-folder-tree__row') ?? []].filter((row) => !row.closest('[inert]')).slice(0, 40)
+    .flatMap((row) => [...row.querySelectorAll('.prks-folder-shelf__books')].flatMap((books, place) =>
+      books.animate?.([{ transform: 'scaleY(0)' }, { transform: 'none' }], { duration: 450, delay: place * 120, easing: 'ease-out', fill: 'backwards' }) ?? [])))
 })
 useFolderDragScroll(iconRoot)
 onUpdated(paintIcons)

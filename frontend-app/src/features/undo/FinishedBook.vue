@@ -1,10 +1,15 @@
 <script setup lang="ts">
 /** A book drops into its place on the shelf, once. At rest it stands there with a check mark. */
+import { ref, watch } from 'vue'
 import { animationsReduced } from '../../motion'
+
+/** Stays when animations come back: the book drops once for each time the user finishes a file. */
+const still = ref(animationsReduced.value)
+watch(animationsReduced, (reduced) => { still.value ||= reduced }, { flush: 'sync' })
 </script>
 
 <template>
-  <svg class="finished-book" :class="{ 'is-still': animationsReduced }" viewBox="0 0 200 104" width="125" height="65" aria-hidden="true" focusable="false">
+  <svg class="finished-book" :class="{ 'is-still': still }" viewBox="0 0 200 104" width="125" height="65" aria-hidden="true" focusable="false">
     <path d="M6 92h188M6 98h188" />
     <path d="M14 40h15v52H14zM30 30h18v62H30zM49 46h13v46H49zM63 34h16v58H63z" />
     <path class="finished-book__faint" d="M18 49h7M34 39h10M53 55h5M67 43h8" />
