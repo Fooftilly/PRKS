@@ -115,6 +115,8 @@ ROWS: tuple[Row, ...] = (
     Row("works", READ, "GET", "/api/works/{work}/note-mentions"),
     Row("persons", READ, "GET", "/api/persons/{person}/note-mentions"),
     Row("notes", READ, "GET", "/api/notes"),
+    Row("note_templates", READ, "GET", "/api/note-templates"),
+    Row("note_templates", EDIT, "POST", "/api/note-templates", {"name": "Matrix template {unique}", "body": "## Claim"}),
     Row("passages", EDIT, "POST", "/api/passages",
         {"asset_id": "{asset}", "base_document_version": "{document}", "page_index_start": 0, "page_index_end": 0, "quote": "Matrix quote {unique}",
          "geometry": [{"page_index": 0, "rects": [[10, 10, 90, 20]]}], "capture_method": "pdf_text"}),

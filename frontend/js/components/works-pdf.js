@@ -1297,6 +1297,20 @@ window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx, target = '
     await prksFollowAnnotationLink(owner, place, target);
 };
 
+/** The chapters of the pane's PDF, with the name of each page. Empty while it shows none or has no outline. */
+window.prksWorkPdfChapters = async function (ctx) {
+    const viewer = prksPdfViewer(ctx);
+    if (!viewer || typeof viewer.getChapters !== 'function') return [];
+    const chapters = await viewer.getChapters();
+    const runtime = prksPdfRuntime(ctx);
+    if (!runtime || runtime.viewer !== viewer) return [];
+    return chapters.map(({ title, pageIndex }) => ({
+        title,
+        page: pageIndex === null ? null : pageIndex + 1,
+        pageName: pageIndex === null ? '' : prksPdfPageReference(runtime.pageLabels, pageIndex + 1),
+    }));
+};
+
 /* The pane in which a tab opened its last highlight of another Work. */
 const prksHighlightPanes = new Map();
 
@@ -2610,6 +2624,7 @@ function prksWatchPdfPageLabels(ctx, work, runtime) {
         runtime.pageLabels = Array.isArray(labels) ? labels : null;
         prksShowPdfPageLabels(runtime);
         prksSyncAnnotationDrawer(ctx);
+        ctx.query('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-pdf-page-labels'));
     });
 }
 
@@ -3257,6 +3272,7 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
     runtime.viewerStoredExport = null;
     prksShowPdfPageLabels(runtime);
     prksWatchPdfPageLabels(ctx, work, runtime);
+    ctx.query('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-pdf-shown'));
     prksReadPdfPassageSource(work.file_path, runtime);
     prksWatchPdfPassageMarkers(runtime, work.file_path);
     runtime.viewerSetupToken = (runtime.viewerSetupToken || 0) + 1;

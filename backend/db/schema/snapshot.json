@@ -180,6 +180,7 @@
     "196_recent_activity.sql",
     "200_derived_search.sql",
     "210_notes.sql",
+    "220_note_templates.sql",
     "800_library_isolation.sql",
     "850_runtime_privileges.sql"
   ],
@@ -3067,6 +3068,85 @@
         "manifestations_pkey": "CREATE UNIQUE INDEX manifestations_pkey ON prks.manifestations USING btree (id)",
         "manifestations_primary_asset": "CREATE INDEX manifestations_primary_asset ON prks.manifestations USING btree (library_id, primary_asset_id, id) WHERE (primary_asset_id IS NOT NULL)",
         "manifestations_work": "CREATE INDEX manifestations_work ON prks.manifestations USING btree (library_id, work_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.note_templates": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "body",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "0",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "note_templates_body_check": "CHECK (octet_length(body) >= 1 AND octet_length(body) <= 65536)",
+        "note_templates_body_not_null": "NOT NULL body",
+        "note_templates_created_at_not_null": "NOT NULL created_at",
+        "note_templates_id_check": "CHECK (id ~ '^NT-[0-9A-F]{32}$'::text)",
+        "note_templates_id_not_null": "NOT NULL id",
+        "note_templates_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "note_templates_library_id_not_null": "NOT NULL library_id",
+        "note_templates_name_check": "CHECK (name <> ''::text AND name = btrim(name) AND char_length(name) <= 80 AND name !~ '[\\x01-\\x1f\\x7f]'::text)",
+        "note_templates_name_not_null": "NOT NULL name",
+        "note_templates_pkey": "PRIMARY KEY (id)",
+        "note_templates_revision_check": "CHECK (revision >= 0)",
+        "note_templates_revision_not_null": "NOT NULL revision",
+        "note_templates_updated_at_not_null": "NOT NULL updated_at",
+        "note_templates_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
+        "note_templates_user_id_not_null": "NOT NULL user_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "note_templates_pkey": "CREATE UNIQUE INDEX note_templates_pkey ON prks.note_templates USING btree (id)",
+        "note_templates_user": "CREATE INDEX note_templates_user ON prks.note_templates USING btree (library_id, user_id)"
       },
       "policies": {
         "library_isolation": [

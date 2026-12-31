@@ -40,7 +40,8 @@ export function buildDocument(
     if (!target || !style) made = [plain(name, inline.marks)]
     else if (place.heading) {
       uncited.add(target.work)
-      made = [plain(name, inline.marks)]
+      // A heading has no citation, so a link to a place keeps the words of the note there.
+      made = [plain((target.page || target.time) && link.oldTitle || name, inline.marks)]
     } else {
       const inFootnote = style.inNotes && !place.inNote
       const at = citations.push({

@@ -69,6 +69,9 @@ export const prksQueryKeys = {
     search: (query: string) => ['notes', 'search', query] as const,
     detail: (noteId: string) => ['notes', 'detail', noteId] as const,
   },
+  noteTemplates: {
+    all: () => ['note-templates'] as const,
+  },
   savedViews: {
     all: () => ['saved-views'] as const,
     list: () => ['saved-views', 'list'] as const,

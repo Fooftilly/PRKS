@@ -3333,6 +3333,23 @@ export interface MessageParams {
   'settings.reading.rememberPage': never
   'settings.reading.rememberPageHint': never
   'settings.reading.storedHere': never
+  'settings.reading.templates.add': never
+  'settings.reading.templates.builtIn': never
+  'settings.reading.templates.builtInHint': never
+  'settings.reading.templates.confirmLabel': never
+  'settings.reading.templates.confirmMessage': { name: string | number }
+  'settings.reading.templates.confirmTitle': never
+  'settings.reading.templates.delete': { name: string | number }
+  'settings.reading.templates.edit': { name: string | number }
+  'settings.reading.templates.empty': never
+  'settings.reading.templates.fields': { fields: string | number }
+  'settings.reading.templates.hint': never
+  'settings.reading.templates.loading': never
+  'settings.reading.templates.name': never
+  'settings.reading.templates.own': never
+  'settings.reading.templates.ownHint': never
+  'settings.reading.templates.text': never
+  'settings.reading.templates.title': never
   'settings.reading.title': never
   'settings.restore.backup': never
   'settings.restore.compareFailed': never
@@ -4521,6 +4538,35 @@ export interface MessageParams {
   'work.notes.stance': never
   'work.notes.task': never
   'work.notes.taskList': never
+  'work.notes.templates.archive.dates': never
+  'work.notes.templates.archive.description': never
+  'work.notes.templates.archive.doubts': never
+  'work.notes.templates.archive.hands': never
+  'work.notes.templates.archive.name': never
+  'work.notes.templates.archive.signature': never
+  'work.notes.templates.changedElsewhere': never
+  'work.notes.templates.chapters.description': never
+  'work.notes.templates.chapters.name': never
+  'work.notes.templates.loadFailed': never
+  'work.notes.templates.manage': never
+  'work.notes.templates.name': never
+  'work.notes.templates.none': never
+  'work.notes.templates.offline': never
+  'work.notes.templates.reading.claim': never
+  'work.notes.templates.reading.description': never
+  'work.notes.templates.reading.name': never
+  'work.notes.templates.reading.objections': never
+  'work.notes.templates.reading.reasons': never
+  'work.notes.templates.reading.view': never
+  'work.notes.templates.save': never
+  'work.notes.templates.saved': { name: string | number }
+  'work.notes.templates.start': never
+  'work.notes.templates.summary.description': never
+  'work.notes.templates.summary.heading': never
+  'work.notes.templates.summary.keep': never
+  'work.notes.templates.summary.name': never
+  'work.notes.templates.title': never
+  'work.notes.templates.tool': never
   'work.notes.tooLong': never
   'work.notes.unavailable': never
   'work.notes.unconfirmed': never

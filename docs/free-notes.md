@@ -22,6 +22,24 @@ text names and that do not exist, as saving a Research Note does.
 Research Notes in `mentions`, Notes in `notes`. The detail reads of a Concept
 and an Argument answer Notes in `notes`.
 
+## Templates
+
+A template is a named Markdown text that a user puts into a note. It belongs
+to one user in one Library; no other member reads it. Schema:
+`backend/db/schema/220_note_templates.sql`. Domain:
+`backend/domain/notes/templates.py`. Routes: `/api/note-templates`. Interface:
+`frontend-app/src/features/note-templates/`.
+
+No route shows a template to another member. A backup of the Library holds the
+templates of all members, and a restore gives those of an unknown account to the
+owner.
+
+The browser keeps the list for offline use, but a template is made, changed
+and deleted only with a connection. The templates of PRKS are messages of the
+interface, not rows. The browser fills `{{title}}`, `{{author}}`, `{{year}}`
+and `{{date}}` when it inserts a template. It escapes these values and the
+titles of a PDF outline, so that they make no link, no Concept and no HTML.
+
 ## Projects
 
 A Project link of type `note` puts a Note into a Research Project

@@ -182,6 +182,12 @@ describe('citations', () => {
     expect(Array.from(xml.getElementsByTagName('w:pStyle'), (el) => el.getAttribute('w:val')).slice(0, 4)).toEqual(['Title', 'Heading2', 'Heading2', 'Bibliography'])
   })
 
+  it('keeps the page or the moment of a link as the text in a heading', async () => {
+    const text = '## Ebb [[work:W-1#page=12|p]]\n\n## Flood [[work:W-1#t=754|12:34]]'
+    expect(paragraphs(part(await save(text, 'docx'), 'word/document.xml')).slice(1))
+      .toEqual(['Ebb p', 'Flood 12:34', 'Bibliography', 'Čolić, A. (1999). Shores & Tides. Press.'])
+  })
+
   it('cites the page or the moment that a link names', async () => {
     const text = '[[work:W-1#t=754|12:34]] and [[work:W-1#page=12|p]]'
     expect(paragraphs(part(await save(text, 'docx'), 'word/document.xml'))).toContain('(Čolić, 1999, 12:34) and (Čolić, 1999, p. xii)')

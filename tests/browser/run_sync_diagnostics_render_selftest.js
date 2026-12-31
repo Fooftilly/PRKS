@@ -109,7 +109,7 @@ async function main() {
         await pending;
     }
     const field = {
-        ...op, operation: 'SET_WORK_METADATA_FIELD', payload: { field: 'journal', value: 'The local journal' },
+        ...op, op_id: 'op-field', operation: 'SET_WORK_METADATA_FIELD', payload: { field: 'journal', value: 'The local journal' },
         server_result: { code: 'REVISION_CONFLICT', current_revision: 4, current_value: 'The server journal' },
     };
     const descendants = el => typeof el === 'string' ? [] : [el, ...el.children.flatMap(descendants)];
@@ -164,6 +164,25 @@ async function main() {
     await buttons()[1].onclick();
     check('a pending note longer than the preview copies in full', copied[0], note);
     check('a create copies its whole payload', copied[1].includes('Its whole description'), true);
+    let finishCopy;
+    global.prksCopyTextToClipboard = () => new Promise(resolve => { finishCopy = resolve; });
+    const drawnAgain = { ...op, op_id: 'op-again' };
+    await render([drawnAgain]);
+    const copying = buttons()[0].onclick();
+    await render([drawnAgain]);
+    finishCopy();
+    await copying;
+    check('a row drawn again during the copy tells of it', buttons()[0].textContent, 'common.status.copied');
+    await render([drawnAgain]);
+    check('and a row drawn again later', buttons()[0].textContent, 'common.status.copied');
+    global.prksCopyTextToClipboard = () => new Promise((_resolve, reject) => { finishCopy = reject; });
+    const late = buttons()[0].onclick();
+    await render([]);
+    finishCopy(new Error('no clipboard'));
+    await late;
+    await render([drawnAgain]);
+    check('a change that left the list is forgotten, also when its copy ends later', buttons()[0].textContent, 'sync.copyText');
+    global.prksCopyTextToClipboard = async (text) => { copied.push(text); };
     await render([field]);
     const fieldCopy = buttons().find(el => el.textContent === 'sync.copyText');
     if (fieldCopy) await fieldCopy.onclick();

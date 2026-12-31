@@ -4,11 +4,11 @@ import { useDocuments, type PageRef } from '@embedpdf/react/runtime';
 import { useOutline } from '@embedpdf/react/outline';
 import { useStage } from '@embedpdf/react/stage';
 import {
-    buildOutline,
     markedEntry,
     outlineAt,
     outlineKey,
     outlineParents,
+    readOutline,
     visibleOutline,
     type OutlineNode,
 } from './outline';
@@ -163,15 +163,9 @@ export function OutlinePanel({
         if (!wanted) return;
         let alive = true;
         setLoad({ status: 'loading' });
-        outline.ensureLoaded().then(
-            () => {
-                if (!alive) return;
-                const nodes = buildOutline(
-                    outline.getChildren(null),
-                    (item) => outline.getChildren(item.ref),
-                    (page) => documents.getPageIndex(page as PageRef),
-                );
-                setLoad({ status: 'ready', nodes });
+        readOutline(outline, documents).then(
+            (nodes) => {
+                if (alive) setLoad({ status: 'ready', nodes });
             },
             () => {
                 if (alive) setLoad({ status: 'error' });
