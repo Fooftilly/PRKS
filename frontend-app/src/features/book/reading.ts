@@ -92,10 +92,11 @@ export function useReading(file: BookFile, host: Ref<HTMLElement | null>, first:
       }
       section.value?.close()
       section.value = next
-      opening.value = false
       view.value.show(next, 0)
       view.value.flow(bookLook.flow === 'pages')
     }
+    // The section on the screen can be asked for again while another one is still read.
+    opening.value = false
     const at = atEnd ? Math.max(0, next.text.length - 1) : 'at' in place ? place.at : place.id ? next.places.get(place.id) ?? 0 : 0
     view.value.go(at)
     return true

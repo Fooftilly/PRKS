@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as http from '../../api/http'
 import { bookTitle, bookType, isBookType } from './formats'
 import { cfiOf, placeOfCfi } from './cfi'
 import { highlightOf, storedHighlight } from './highlights'
@@ -10,7 +11,7 @@ import { defineComponent, h, shallowRef } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { detailEditOwnerKey } from '../detail-edit-leave'
 import { useMarking } from './marking'
-import type { Reading } from './reading'
+import { useReading, type Reading } from './reading'
 import { useBookSearch } from './search'
 import { applyInlineStyles } from './styles'
 import { openSection, readable, readSection, sectionText, trimmed } from './section'
@@ -257,6 +258,26 @@ it('goes to a printed page that only the text names', async () => {
   await box.setProps({ paged: false })
   expect(box.find('form').exists()).toBe(false)
   box.unmount()
+})
+
+it('turns pages again after a return to the open section while another one is read', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  Element.prototype.scrollTo = () => {}
+  const download = vi.spyOn(http, 'prksApiDownload').mockResolvedValue({ blob: bookOf({ one: ONE, two: TWO }) } as never)
+  let reading!: Reading
+  const host = shallowRef<HTMLElement | null>(document.createElement('div'))
+  const box = mount(defineComponent({ setup: () => {
+    reading = useReading({ url: '/api/assets/AS-1/file', assetId: 'AS-1' }, host, () => null)
+    return () => h('div')
+  } }))
+  await reading.open()
+  expect(download).toHaveBeenCalledOnce()
+  const other = reading.show({ section: 1, at: 0 })
+  expect(reading.opening.value).toBe(true)
+  await reading.show({ section: 0, at: 0 })
+  expect([await other, reading.section.value?.number, reading.opening.value]).toEqual([false, 0, false])
+  box.unmount()
+  vi.unstubAllGlobals()
 })
 
 describe('the look of books', () => {
