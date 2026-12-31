@@ -22,7 +22,8 @@ import { pickComparison, type ComparedFile } from './compare-with'
 import LibraryLine from './LibraryLine.vue'
 import LibrarySearch from './LibrarySearch.vue'
 import { useMarking } from './marking'
-import { moved, putPages, type WorkPictures } from './pages'
+import { mapPlacesChanged } from './map-places'
+import { moved, putPages, refreshOpenPages, type WorkPictures } from './pages'
 import PageRegions from './PageRegions.vue'
 import PageStrip from './PageStrip.vue'
 import PageTours from './PageTours.vue'
@@ -300,7 +301,7 @@ function onPointerMove(event: PointerEvent): void {
 }
 function insert(region: PictureRegion): void {
   regions.selected.value = region.id
-  if (pane.value) window.prksInsertPlaceInNotes?.(pane.value, props.workId)
+  insertPlace('region')
 }
 function transcribe(): void {
   panel.value = true
@@ -375,10 +376,10 @@ function tourKey({ key }: KeyboardEvent): boolean {
   else return false
   return true
 }
-/** The tour whose link goes into the notes. */
-let linked: PictureTour | null = null
-function insertTour(tour: PictureTour): void {
-  linked = tour
+/** What the user chose to put into the notes. Without a choice it is the running tour, then the open page. */
+let linked: PictureTour | 'region' | null = null
+function insertPlace(what: PictureTour | 'region'): void {
+  linked = what
   if (pane.value) window.prksInsertPlaceInNotes?.(pane.value, props.workId)
   linked = null
 }
@@ -405,8 +406,13 @@ async function change(run: () => Promise<PicturePage[]>, explain: (error: unknow
   busy.value = true
   failure.value = null
   unread.value = false
+  // The other maps name the pages of the places that they share with these.
+  const others = new Set(pages.flatMap(({ regions: own }) => own.flatMap(({ same }) => same.map(({ work_id: id }) => id))))
+  others.delete(props.workId)
   try {
     putPages(props.workId, await run())
+    mapPlacesChanged()
+    others.forEach(refreshOpenPages)
     dropOlderCopy()
     coverChanged(props.workId)
     window.prksMarkWorksBrowseChanged?.()
@@ -550,7 +556,7 @@ onMounted(() => {
   shownPages(pane.value!, {
     place: () => {
       const tour = linked ?? tours.now.value?.tour
-      if (tour) return { place: { kind: 'tour', tour: tour.id }, region: tour.title }
+      if (tour && tour !== 'region') return { place: { kind: 'tour', tour: tour.id }, region: tour.title }
       const region = regions.chosen.value
       return { place: { kind: 'page', page: at.value + 1, ...(region ? { region: region.id } : {}) }, region: region?.name || (region?.number ?? 0) }
     },
@@ -648,7 +654,7 @@ onBeforeUnmount(() => {
         <LibrarySearch v-if="from?.may_search" :work-id="workId" :pages="pages" @show="showHit" />
         <PageRegions ref="regionList" :work-id="workId" :page="page" :regions="regions" :editable="canEdit" :locked="!connected" @show="showRegion" @insert="insert" @again="mark" />
         <PageTranscription ref="transcription" :work-id="workId" :pages="pages" :page="page" :number="at + 1" :editable="canEdit" :shown="panel" :found="found" @open="open" />
-        <PageTours v-if="canEdit || tours.tours.tours.length" ref="list" :tours="tours" :pages="pages" :editable="canEdit" :locked="!connected" :view="viewNow" @start="startTour" @show="showStep" @insert="insertTour" />
+        <PageTours v-if="canEdit || tours.tours.tours.length" ref="list" :tours="tours" :pages="pages" :editable="canEdit" :locked="!connected" :view="viewNow" @start="startTour" @show="showStep" @insert="insertPlace" />
       </div>
     </div>
     <PageStrip v-if="canEdit || pages.length > 1" :class="{ 'work-pictures__strip--panel': panel, 'work-pictures__strip--tour': !!tours.now.value }" :pages="rows" :current="current" :editable="canEdit" :busy="locked" @open="open" @move="move" @add="add" />
