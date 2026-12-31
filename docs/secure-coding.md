@@ -171,7 +171,10 @@ its own tests, and names it in this table.
   it silently. A boolean MUST NOT pass where a number is expected.
 - An XML parser MUST refuse a document type or entity declaration before it
   parses (`custom_citation_styles.check_style`), and MUST NOT resolve an
-  external entity.
+  external entity. One exception: the package files of an e-book
+  (`epub._xml`, `package.ts`) may name a document type, because EPUB 2 asks
+  for one. Their readers refuse a document type with declarations of its own,
+  and load nothing that it names.
 - JavaScript MUST compare with `===` and `!==`; `== null` is the one loose
   comparison allowed. A lookup table keyed by member text (a title, a name,
   an alias, a tag, a client-made id) MUST be a `Map` or an
