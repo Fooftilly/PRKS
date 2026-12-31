@@ -340,11 +340,18 @@ function startTour(tour: PictureTour): void {
   // The picture has its new size then.
   void nextTick(() => showStep(tour, 0))
 }
+function goToStep(tour: PictureTour, at: number): void {
+  tours.running.value = { tour: tour.id, at }
+  showStep(tour, at)
+}
 function stepTour(by: number): void {
   const now = tours.now.value
-  if (!now?.tour.steps[now.at + by]) return
-  tours.running.value = { tour: now.tour.id, at: now.at + by }
-  showStep(now.tour, now.at + by)
+  if (now?.tour.steps[now.at + by]) goToStep(now.tour, now.at + by)
+}
+/** The card and the picture never show different steps. */
+function chooseStep(tour: PictureTour, at: number): void {
+  if (tours.now.value) goToStep(tour, at)
+  else showStep(tour, at)
 }
 function endTour(): void {
   const now = tours.running.value
@@ -625,7 +632,7 @@ onBeforeUnmount(() => {
         <LibrarySearch v-if="from?.may_search" :work-id="workId" :pages="pages" @show="showHit" />
         <PageRegions ref="regionList" :work-id="workId" :page="page" :regions="regions" :editable="canEdit" :locked="!connected" @show="showRegion" @insert="insert" @again="mark" />
         <PageTranscription ref="transcription" :work-id="workId" :pages="pages" :page="page" :number="at + 1" :editable="canEdit" :shown="panel" :found="found" @open="open" />
-        <PageTours v-if="canEdit || tours.tours.tours.length" ref="list" :tours="tours" :pages="pages" :editable="canEdit" :locked="!connected" :view="viewNow" @start="startTour" @show="showStep" @insert="insertPlace" />
+        <PageTours v-if="canEdit || tours.tours.tours.length" ref="list" :tours="tours" :pages="pages" :editable="canEdit" :locked="!connected" :view="viewNow" @start="startTour" @show="chooseStep" @insert="insertPlace" />
       </div>
     </div>
     <PageStrip v-if="canEdit || pages.length > 1" :class="{ 'work-pictures__strip--panel': panel, 'work-pictures__strip--tour': !!tours.now.value }" :pages="rows" :current="current" :editable="canEdit" :busy="locked" @open="open" @move="move" @add="add" />
