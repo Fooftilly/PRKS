@@ -23,6 +23,67 @@
     "https://archive.org/details/art_of_war.x-1/disc 1/01 - Plans (a).mp3",
     "https://archive.org/details/art_of_war.x-1/disc%201/%30%31%20-%20Plans%20(a).mp3"
    ]
+  },
+  {
+   "source": "arxiv",
+   "id": "2410.11112v5",
+   "page": "https://arxiv.org/abs/2410.11112v5",
+   "player": null,
+   "addresses": [
+    "https://arxiv.org/pdf/2410.11112v5",
+    "https://arxiv.org/pdf/2410.11112v5.pdf",
+    "http://www.arxiv.org/abs/2410.11112v5/?context=cs",
+    "https://export.arxiv.org/abs/2410.11112v5",
+    "https://arxiv.org/html/2410.11112v5#S1"
+   ],
+   "written": [
+    "2410.11112v5",
+    "arXiv:2410.11112v5",
+    " ARXIV: 2410.11112v5 "
+   ]
+  },
+  {
+   "source": "arxiv",
+   "id": "0706.0001",
+   "page": "https://arxiv.org/abs/0706.0001",
+   "player": null,
+   "addresses": [
+    "https://arxiv.org/pdf/0706.0001"
+   ],
+   "written": [
+    "arXiv:0706.0001",
+    "10.48550/arXiv.0706.0001",
+    "https://doi.org/10.48550/arxiv.0706.0001",
+    "doi:10.48550/ARXIV.0706.0001"
+   ]
+  },
+  {
+   "source": "arxiv",
+   "id": "math/0309136v1",
+   "page": "https://arxiv.org/abs/math/0309136v1",
+   "player": null,
+   "addresses": [
+    "https://arxiv.org/abs/math.GT/0309136v1",
+    "https://arxiv.org/pdf/math/0309136v1.pdf"
+   ],
+   "written": [
+    "math/0309136v1",
+    "math.GT/0309136v1",
+    "arXiv:math.GT/0309136v1"
+   ]
+  },
+  {
+   "source": "arxiv",
+   "id": "cond-mat/9901001",
+   "page": "https://arxiv.org/abs/cond-mat/9901001",
+   "player": null,
+   "addresses": [
+    "https://arxiv.org/abs/cond-mat.mes-hall/9901001"
+   ],
+   "written": [
+    "cond-mat/9901001",
+    "10.48550/arXiv.cond-mat/9901001"
+   ]
   }
  ],
  "others": [
@@ -36,6 +97,23 @@
   "https://web.archive.org/details/goody",
   "https://blog.archive.org/details/goody",
   "https://example.com/details/goody",
+  "https://arxiv.org/",
+  "https://arxiv.org/list/cs/new",
+  "https://arxiv.org/abs/2410.111",
+  "https://arxiv.org/abs/2410.11112v0",
+  "https://arxiv.org/abs/2410.11112/v5",
+  "https://arxiv.org/a/one_a_1",
+  "https://blog.arxiv.org/abs/2410.11112",
+  "https://arxiv.org.example/abs/2410.11112",
   "ftp://archive.org/details/goody"
+ ],
+ "not_written": [
+  "2410.111",
+  "2410.11112v0",
+  "10.1000/2410.11112",
+  "9780306406157",
+  "arXiv:goody",
+  "math/12",
+  "https://doi.org/10.48550/goody"
  ]
 }

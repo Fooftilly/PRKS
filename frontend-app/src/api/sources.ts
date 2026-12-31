@@ -60,7 +60,7 @@ export function sourceFailure(error: unknown, source: string): LiveText | null {
 }
 
 /** The rights as a source states them, for people. */
-export const rightsText = (rights: string): string => (rights === 'public' ? t('addSource.item.publicDomain') : rights)
+export const rightsText = (rights: string): string => (rights === 'public' ? t('addSource.item.publicDomain') : rights || t('addSource.item.rightsNotStated'))
 
 /** Why PRKS does not save this item by itself, or ''. */
 export function whyNotSaved(item: SourceItem): string {

@@ -474,8 +474,8 @@ def _hop(service: Service, url: str) -> str:
 
 
 @contextmanager
-def _answered(service: Service, url: str) -> Iterator[tuple[Any, float]]:
-    """GET ``url`` on one of ``service``'s hosts: the open 200 and the request's deadline; ``None`` for a 404.
+def _answered(service: Service, url: str, method: str = "GET") -> Iterator[tuple[Any, float]]:
+    """Ask for ``url`` on one of ``service``'s hosts: the open 200 and the request's deadline; ``None`` for a 404.
 
     Follows at most :data:`_HOPS` redirects, each to a host that ends in the
     service's ``redirect_to``, and none without one. The slot is held, and the
@@ -495,7 +495,7 @@ def _answered(service: Service, url: str) -> Iterator[tuple[Any, float]]:
         for hop in range(_HOPS + 1):
             watchdog = SocketDeadlineWatchdog(deadline)
             opener = urllib.request.build_opener(_NoRedirect(), _DeadlineHTTPSHandler(watchdog, deadline))
-            request = urllib.request.Request(url, headers={"User-Agent": service.user_agent, "Accept": service.accept})
+            request = urllib.request.Request(url, method=method, headers={"User-Agent": service.user_agent, "Accept": service.accept})
             try:
                 try:
                     raw = opener.open(request, timeout=min(remaining(deadline) or 0.001, SILENCE_SECONDS))
@@ -570,6 +570,15 @@ def fetch(service: Service, url: str) -> Optional[bytes]:
     """The whole body of a 200 from :func:`opened`, ``None`` for a 404; it raises what :func:`opened` raises."""
     with opened(service, url) as answer:
         return None if answer is None else answer.read()
+
+
+def length(service: Service, url: str) -> Optional[int]:
+    """The size of a file that :func:`download` would get, from its headers alone: 0 when they do not say it, ``None`` for a 404."""
+    with _answered(service, url, "HEAD") as (raw, _deadline):
+        if raw is None:
+            return None
+        said = raw.headers.get("Content-Length") or ""
+        return int(said) if said.isascii() and said.isdigit() else 0
 
 
 @contextmanager

@@ -217,6 +217,14 @@ class VideoSiteTests(unittest.TestCase):
 
 
 _PAGE = "https://archive.org/details/harbour"
+_PREPRINT = {
+    "source": "arxiv", "id": "hep-th/9901001v2", "url": "https://arxiv.org/abs/hep-th/9901001v2", "medium": "other",
+    "rights": "CC BY 4.0", "version": "2", "pages": 0,
+    "fields": {"title": "A small preprint", "doc_type": "unpublished", "author_text": "Ada Harbour", "year": "1999", "publisher": "arXiv",
+               "doi": "10.1143/PTP.101.1155"},
+    "pdfs": [{"name": "hep-th-9901001v2.pdf", "title": "", "size": 440320}], "parts": [],
+    "saving": "automatic", "why_not": "", "playable": False, "picture_url": "", "picture": None,
+}
 # The seeded library has the file without the last line.
 _PDF = MINIMAL_PDF.read_bytes() + b"%harbour\n"
 _ITEM = {
@@ -228,8 +236,8 @@ _ITEM = {
 }
 
 
-class InternetArchiveTests(unittest.TestCase):
-    """An item of the Internet Archive (#2368): its PDF, its player, or only the entry."""
+class OutsideSourceTests(unittest.TestCase):
+    """An item of an outside source (#2368, docs/sources.md): its PDF, its player, or only the entry."""
 
     def setUp(self):
         self.server = AppServer(seed_fn=seed_playlists_library)
@@ -245,6 +253,8 @@ class InternetArchiveTests(unittest.TestCase):
             route.fulfill(content_type="text/html", body="<p>book</p>")
 
         self.context.route("https://archive.org/**", answer)
+        self.context.route("https://*.arxiv.org/**", answer)
+        self.context.route("https://arxiv.org/**", answer)
 
     def _choose(self, item, url=_PAGE):
         self._describe(item)
@@ -285,6 +295,27 @@ class InternetArchiveTests(unittest.TestCase):
     def _work(self, *names):
         work = self.page.evaluate("() => prksFocusedEntity('work')")
         return [work[name] for name in names]
+
+    def test_a_preprint_is_read_by_its_identifier_and_saved_in_its_exact_version(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        taken = self._serve_pdf()
+        with page.expect_request("**/api/sources/describe") as asked:
+            self._choose(_PREPRINT, "arXiv:hep-th/9901001v2")
+        self.assertEqual(asked.value.post_data_json, {"source": "arxiv", "id": "hep-th/9901001v2"})
+        expect(page.locator("#upload-selected-file")).to_contain_text("Ada Harbour \u00b7 1999 \u00b7 Version 2 \u00b7 CC BY 4.0")
+        expect(page.get_by_role("radio", name="Save the PDF in PRKS")).to_be_checked()
+        expect(page.get_by_role("radio")).to_have_count(2)
+        expect(page.locator("#work-doi")).to_have_value("10.1143/PTP.101.1155")
+        expect(page.locator("#work-doc-type")).to_have_value("unpublished")
+        page.locator("#save-work-btn").click()
+        page.locator(".work-pdf-pane").wait_for()
+        [(_key, body)] = taken
+        self.assertEqual((body["source"], body["id"]), ("arxiv", "hep-th/9901001v2"))
+        self.assertEqual(self._work("title", "source_url", "doi"), [
+            "A small preprint", "https://arxiv.org/abs/hep-th/9901001v2", "10.1143/PTP.101.1155"])
+        self.assertEqual(self.asked, [])
 
     def test_a_download_that_failed_is_repeated_and_gives_one_file_with_its_pdf(self):
         from playwright.sync_api import expect

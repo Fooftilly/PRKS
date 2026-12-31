@@ -13,6 +13,8 @@ export interface SourceRules {
   readonly nameInText: string
   readonly hosts: readonly string[]
   readonly addresses: readonly { readonly path: string; readonly id: string; readonly query: string }[]
+  /** Forms without an address, such as `arXiv:2301.00001`. */
+  readonly written: readonly { readonly path: string; readonly id: string }[]
   readonly pattern: string
   readonly page: string
   readonly saving: 'automatic' | 'by_hand' | 'none'
@@ -44,6 +46,24 @@ export const isSourceId = (source: SourceRules, id: string): boolean =>
 
 export const sourceOf = (id: unknown): SourceRules | undefined => SOURCES.find((source) => source.id === id)
 
+function named(source: SourceRules, rule: { path: string; id: string }, text: string, query = ''): SourceAddress | null | undefined {
+  const match = new RegExp(`^(?:${rule.path})$`).exec(text)
+  if (!match) return undefined
+  const id = rule.id.replace(/\{(\w+)\}/g, (_, name: string) => (name === 'query' ? query : match[Number(name)] ?? ''))
+  return isSourceId(source, id) ? { source, id } : null
+}
+
+/** The item that somebody names without an address, or null. */
+export function readWrittenSource(text: string): SourceAddress | null {
+  for (const source of SOURCES) {
+    for (const rule of source.written) {
+      const found = named(source, rule, text.trim())
+      if (found) return found
+    }
+  }
+  return null
+}
+
 /** The item an http(s) address names, or null. Hosts are compared whole. */
 export function readSource(address: unknown): SourceAddress | null {
   let url: URL
@@ -57,11 +77,8 @@ export function readSource(address: unknown): SourceAddress | null {
   if (!source) return null
   const path = url.pathname.split('/').filter(Boolean).map(spelled).join('/')
   for (const rule of source.addresses) {
-    const match = new RegExp(`^(?:${rule.path})$`).exec(path)
-    if (!match) continue
-    const query = rule.query ? (url.searchParams.get(rule.query) ?? '').trim() : ''
-    const id = rule.id.replace(/\{(\w+)\}/g, (_, name: string) => (name === 'query' ? query : match[Number(name)] ?? ''))
-    return isSourceId(source, id) ? { source, id } : null
+    const found = named(source, rule, path, rule.query ? (url.searchParams.get(rule.query) ?? '').trim() : '')
+    if (found !== undefined) return found
   }
   return null
 }

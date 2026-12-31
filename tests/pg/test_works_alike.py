@@ -142,6 +142,24 @@ class AlikeWorkTests(AlikeTestCase):
         self.assertEqual(self.find(video_url=page + "/a1.mp3"), [(entry, "same"), (first, "same")])
         self.assertEqual(self.find(video_url=page + "/b.mp3"), [(entry, "same")])
 
+    def test_the_versions_of_a_preprint_are_one_item(self) -> None:
+        def add(ctx: Any, identifier: str) -> str:
+            return works_fixtures.add_work(self.db, ctx, self.storage, "A preprint", doc_type="unpublished", source_kind="pdf", source_url="https://arxiv.org/abs/" + identifier)
+
+        add(self.other_actor().context, "hep-th/9901001v1")
+        self.without_row_security()
+        self.assertEqual(self.find(video_url="https://arxiv.org/abs/hep-th/9901001v2"), [])
+        first, plain = add(self.ctx, "hep-th/9901001v1"), add(self.ctx, "hep-th/9901001")
+        for other in ("hep-th/9901001v1x", "hep-th/9901002v1", "xhep-th/9901001v1"):
+            add(self.ctx, other)
+        saved = works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "a.pdf", lambda handle: handle.write(pdf(2)), title="Scan")
+        self.sql("UPDATE prks.assets SET origin_source = 'arxiv', origin_ref = '2410.11112v1', "
+                 "origin_url = 'https://arxiv.org/abs/2410.11112v1', captured_at = now() WHERE work_id = %s", (saved,))
+        self.assertEqual(self.find(video_url="https://arxiv.org/abs/2410.11112v2"), [(saved, "same")])
+        for asked in ("abs/hep-th/9901001v2", "abs/hep-th/9901001", "pdf/hep-th/9901001v1.pdf"):
+            with self.subTest(asked=asked):
+                self.assertEqual(self.find(video_url="https://arxiv.org/" + asked), [(first, "same"), (plain, "same")])
+
     def test_another_library_is_never_searched(self) -> None:
         other = self.other_actor().context
         data = pdf(1)
