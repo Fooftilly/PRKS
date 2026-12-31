@@ -31,7 +31,10 @@ class TextFileTests(unittest.TestCase):
         self.assertEqual(self.reads(b"abc", 3), ("abc", False))
 
     def test_a_cut_letter_does_not_change_the_encoding(self) -> None:
-        self.assertEqual(encoding_of("š".encode()[:1]), "utf-8")
+        self.assertEqual(encoding_of("š".encode()[:1], cut=True), "utf-8")
+
+    def test_a_last_letter_of_one_byte_is_not_a_cut_one(self) -> None:
+        self.assertEqual(self.reads("Café".encode("cp1252")), ("Café", False))
 
     def test_the_first_bytes_tell_a_text_from_another_file(self) -> None:
         for head in ("# Notes\n".encode(), "Čaj".encode("cp1250"), "Čaj".encode("utf-16"), "a\r\n\tb".encode("utf-16-le"),
