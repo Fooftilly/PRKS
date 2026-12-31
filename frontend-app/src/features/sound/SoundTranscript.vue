@@ -65,8 +65,11 @@ interface Upload {
 /** The files that the server did not confirm. It may have them: only the same request is safe to send again. */
 const unsaved = shallowRef<readonly Upload[]>([])
 
-const leave = useDetailEditLeave(null, () => unsaved.value.length > 0, () => t('sound.transcript.discard'))
-watch(unsaved, leave.sync)
+/** The chosen file, until its words are read. */
+const opening = shallowRef<File | null>(null)
+
+const leave = useDetailEditLeave(null, () => unsaved.value.length > 0 || !!opening.value, () => t('sound.transcript.discard'))
+watch([unsaved, opening], leave.sync)
 
 // -- reading ----------------------------------------------------------------------------
 
@@ -110,7 +113,10 @@ async function open(): Promise<void> {
   }
 }
 watch(() => `${shown.value?.id} ${shown.value?.revision}`, () => { void open() }, { immediate: true })
-onBeforeUnmount(() => reading.abort())
+onBeforeUnmount(() => {
+  reading.abort()
+  opening.value = null
+})
 
 function choice(id: string): void {
   wanted = null
@@ -200,11 +206,15 @@ function choose(instead: TranscriptName | null): void {
 }
 async function picked(): Promise<void> {
   const file = picker.value?.files?.[0]
-  if (!file || busy.value) return
+  if (!file || busy.value || opening.value) return
   const instead = replaced
   problem.value = null
-  const added = await readTranscriptFile(file)
+  opening.value = file
   picker.value!.value = ''
+  const added = await readTranscriptFile(file)
+  // The pane was closed, and the user agreed to lose the file.
+  if (opening.value !== file) return
+  opening.value = null
   if (typeof added === 'string') {
     problem.value = PROBLEMS[added]
     return

@@ -244,6 +244,29 @@ describe('the transcript of a recording', () => {
     delete window.prksConfirmUnsavedRouteLeave
   })
 
+  it('asks before the pane drops a file that is still read, and sends nothing after that', async () => {
+    const owner = { tabId: 'main' }
+    const recording = reactive(state([])) as unknown as Recording
+    const page = mount(SoundTranscript, {
+      attachTo: document.body, props: { workId: 'W-1', assetId: 'AS-1', recording, time: 0 }, global: { provide: { [detailEditOwnerKey as symbol]: owner } },
+    })
+    const confirm = window.prksConfirmUnsavedRouteLeave = vi.fn(async () => true)
+    let finish = (_: ArrayBuffer) => {}
+    const file = new File([], 'new.srt')
+    file.arrayBuffer = () => new Promise((done) => { finish = done })
+    const picker = page.get('input[type="file"]').element
+    Object.defineProperty(picker, 'files', { configurable: true, value: [file] })
+    picker.dispatchEvent(new Event('change'))
+    await flushPromises()
+    await assessDetailEditLeave(owner)
+    expect(confirm).toHaveBeenCalledOnce()
+    page.unmount()
+    finish(new TextEncoder().encode('00:00:01,000 --> 00:00:02,000\nNew').buffer as ArrayBuffer)
+    await flushPromises()
+    expect(requests).toEqual([])
+    delete window.prksConfirmUnsavedRouteLeave
+  })
+
   it('says that it could not be opened, and tries again', async () => {
     refuse = () => { throw new TypeError('Failed to fetch') }
     const page = await show()
