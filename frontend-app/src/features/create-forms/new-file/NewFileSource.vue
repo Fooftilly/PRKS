@@ -2,6 +2,7 @@
 import { formatters, t } from '../../../i18n'
 import { joinFacts } from '../../../i18n/bidi'
 import { keptRecording, readArchiveItem, type ArchiveItem } from '../../../api/archive-item'
+import { readLibrarySource, type LibrarySource } from '../../../api/pictures'
 import { PrksApiError } from '../../../api/http'
 import { readVideoDetails, type VideoDetailsResult } from '../../../api/video-details'
 import { readVideo, videoSiteName } from '../../../domain/video-sites'
@@ -14,6 +15,7 @@ import { asKnown, fileKind } from '../../add-source/file-kind'
 import { refusal } from '../../add-source/refusal'
 import { picturesOf } from '../../pictures/add'
 import { pictureTitle } from '../../pictures/formats'
+import { rightsName } from '../../pictures/rights'
 import { bookTitle, isBookType } from '../../book/formats'
 import { isTextType, textTitle } from '../../text-file/formats'
 import TextPreview from '../../text-file/TextPreview.vue'
@@ -27,6 +29,7 @@ import { captureDialogBaseline, isDialogDirty, isDialogOpen } from '../../../mod
 import { formatByteSize } from './byte-size'
 import NewFileArchive from './NewFileArchive.vue'
 import NewFileChoose from './NewFileChoose.vue'
+import NewFileLibrary from './NewFileLibrary.vue'
 import NewFilePictures from './NewFilePictures.vue'
 import { BAD_VIDEO_URL, ONE_FILE, type SourceKind } from './save'
 import { alertMessage } from './runtime'
@@ -46,7 +49,7 @@ const props = defineProps<{
   onIdentifier: (identifier: Identifier) => void
   /** A PDF, a recording or an e-book was chosen, or the chosen one was given up. */
   onPdf: (file: File | null) => void
-  /** What the Internet Archive or an added video site says, or null when it is no longer the source. */
+  /** What the Internet Archive, a library or an added video site says, or null when it is no longer the source. */
   onArchive: (fields: Record<string, string> | null) => void
   /** Counts what was looked up by DOI or ISBN, so that an older answer of a site is dropped. */
   lookUps: () => number
@@ -175,6 +178,40 @@ async function askArchive(): Promise<void> {
   fillFromArchive(found)
 }
 
+let libraryUrl = ''
+let libraryQuestions = 0
+const library = computed(() => (typeof state.library.value === 'object' ? state.library.value : null))
+
+function clearLibrary(): void {
+  libraryQuestions += 1
+  if (!state.library.value) return
+  state.library.value = null
+  props.onArchive(null)
+  clearAddress()
+}
+
+async function askLibrary(): Promise<void> {
+  const opening = state.currentOpening()
+  const question = ++libraryQuestions
+  state.library.value = 'asking'
+  let found: LibrarySource | 'missing' | 'several' | 'silent'
+  try {
+    found = await readLibrarySource(libraryUrl)
+  } catch (error) {
+    const code = error instanceof PrksApiError ? error.code ?? '' : ''
+    found = code === 'IIIF_COLLECTION' ? 'several' : /^IIIF_(?!UNAVAILABLE)/.test(code) ? 'missing' : 'silent'
+  }
+  if (question !== libraryQuestions || !state.isOpening(opening)) return
+  state.library.value = found
+  if (typeof found !== 'object') return
+  const page = found.homepage || found.manifest_url
+  if (fieldValue('work-pdf-source-url') === ownAddress) {
+    ownAddress = page
+    setFieldValue('work-pdf-source-url', page)
+  }
+  props.onArchive(found.fields)
+}
+
 /** Counts the choices of a source, so that a slow read of an older file is dropped. */
 let sourceChanges = 0
 
@@ -189,6 +226,7 @@ function setKind(next: SourceKind | null): void {
     else if (prev === 'pictures') clearPictures()
     else if (prev === 'video') clearVideo()
     else if (prev === 'archive') clearArchive()
+    else if (prev === 'library') clearLibrary()
     else if (prev && next !== 'reference' && next !== 'paper') {
       props.onIdentifierGone()
       clearAddress()
@@ -265,6 +303,13 @@ function takeArchive(url: string): void {
   archiveUrl = ownAddress = url
   setFieldValue('work-pdf-source-url', url)
   void askArchive()
+}
+
+function takeLibrary(url: string): void {
+  goOn('library')
+  libraryUrl = ownAddress = url
+  setFieldValue('work-pdf-source-url', url)
+  void askLibrary()
 }
 
 function takeIdentifier(identifier: Identifier): void {
@@ -402,7 +447,14 @@ const archiveFacts = computed(() => {
     item.rights === 'public' ? t('addSource.archive.publicDomain') : item.rights,
   ]) : ''
 })
-const picture = computed(() => details.value?.picture ?? archive.value?.picture)
+const libraryFacts = computed(() => {
+  const source = library.value
+  return source ? joinFacts([
+    source.fields.author_text ?? '', source.fields.year ?? '', source.shelfmark, t('addSource.archive.pages', { count: source.page_count }),
+    rightsName(source.rights_url),
+  ]) : ''
+})
+const picture = computed(() => details.value?.picture ?? archive.value?.picture ?? library.value?.picture)
 
 /** Where the person goes on: the first field the source leaves open. */
 function initialControl(): HTMLElement | null {
@@ -424,6 +476,7 @@ function reset(): void {
   clearPictures()
   clearVideo()
   clearArchive()
+  clearLibrary()
   ownTitle = ''
   choose.value?.reset()
   setKind(null)
@@ -445,6 +498,7 @@ const chosen = computed(() => {
     case 'pictures': return { icon: 'image', kind: t('addSource.chosen.pictures', { count: state.pictures.value.length }) }
     case 'video': return { icon: 'play', kind: siteName.value ? t('addSource.chosen.video', { site: siteName.value }) : t('addSource.kind.video') }
     case 'archive': return { icon: 'landmark', kind: t('addSource.archive.from') }
+    case 'library': return { icon: 'landmark', kind: library.value?.holder ? t('addSource.library.fromHolder', { holder: library.value.holder }) : t('addSource.library.from') }
     case 'paper': return { icon: 'book', kind: t('addSource.chosen.paper') }
     case 'reference': return { icon: 'file-plus', kind: t('addSource.chosen.reference') }
     default: return null
@@ -461,14 +515,14 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
 
     <NewFileChoose
       v-show="!state.kind.value" ref="choose"
-      @file="takeFile" @pictures="takePictures" @files="props.onFiles" @video="takeVideo" @archive="takeArchive" @identifier="takeIdentifier" @entry="takeEntry" @paper="goOn('paper')"
+      @file="takeFile" @pictures="takePictures" @files="props.onFiles" @video="takeVideo" @archive="takeArchive" @library="takeLibrary" @identifier="takeIdentifier" @entry="takeEntry" @paper="goOn('paper')"
     />
 
     <div v-if="chosen" id="upload-selected-file" class="upload-selected-file" @dragover.prevent @drop.prevent="onDrop">
-      <img v-if="picture" class="new-file-video-picture" :class="{ 'new-file-archive-picture': archive }" :src="picture" alt="">
+      <img v-if="picture" class="new-file-video-picture" :class="{ 'new-file-archive-picture': archive || library }" :src="picture" alt="">
       <span v-else class="upload-selected-file__icon" aria-hidden="true"><PrksIcon :name="chosen.icon" /></span>
       <div class="upload-selected-file__meta">
-        <p v-if="!details && !archive" class="upload-selected-file__kind">{{ chosen.kind }}</p>
+        <p v-if="!details && !archive && !library" class="upload-selected-file__kind">{{ chosen.kind }}</p>
         <template v-if="state.pdf.value">
           <p id="upload-selected-file-name" class="upload-selected-file__name">{{ fileName }}</p>
           <p id="upload-selected-file-size" class="upload-selected-file__size">{{ fileSize }}</p>
@@ -493,6 +547,14 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
           </template>
           <p v-else-if="state.archive.value === 'asking'" class="upload-selected-file__size">{{ t('addSource.archive.asking') }}</p>
         </div>
+        <div v-else-if="state.kind.value === 'library'" data-prks-library-details role="status">
+          <template v-if="library">
+            <p class="upload-selected-file__name new-file-video-title">{{ library.fields.title || library.shelfmark }}</p>
+            <p class="upload-selected-file__size">{{ libraryFacts }}</p>
+            <p class="upload-selected-file__size">{{ chosen.kind }}</p>
+          </template>
+          <p v-else-if="state.library.value === 'asking'" class="upload-selected-file__size">{{ t('addSource.library.asking') }}</p>
+        </div>
       </div>
       <PrksButton id="upload-pdf-change-btn" size="sm" :title="t('addSource.changeTitle')" :disabled="state.busy.value" @click="giveUp">{{ t('addSource.change') }}</PrksButton>
     </div>
@@ -501,6 +563,7 @@ defineExpose({ setKind, takeFiles, titleIsOpen, previewVideo, initialControl, re
     <NewFilePictures v-if="state.kind.value === 'pictures'" />
     <TextPreview v-if="text" :source="text" />
     <NewFileArchive v-if="state.kind.value === 'archive'" @again="askArchive" @recording="archive && fillFromArchive(archive)" />
+    <NewFileLibrary v-if="state.kind.value === 'library'" @again="askLibrary" />
     <template v-if="state.kind.value === 'pdf' || state.kind.value === 'ebook'">
       <PrksPdfNotice v-if="state.kind.value === 'pdf'" :source="state.pdf.value" />
       <p v-if="state.pdfProblem.value" class="prks-field__help" role="status">

@@ -258,3 +258,37 @@ describe('New File source', () => {
     expect(state.pdf.value).toBeNull()
   })
 })
+
+describe('a source at a library', () => {
+  const url = 'https://library.example/ms-7/manifest'
+  const source = {
+    manifest_url: url, fields: { title: 'Book of Hours', author_text: 'Hugo', year: '1420' }, holder: 'Example Library', shelfmark: 'MS 7',
+    rights_url: 'http://creativecommons.org/licenses/by-nc/4.0/', rights_note: '', homepage: 'https://library.example/ms-7', page_count: 500,
+    may_keep: true, may_search: false, picture: null,
+  }
+  const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status })
+
+  it('shows what the library says, and what PRKS stores', async () => {
+    const { state, wrapper, onArchive } = await chooseArchive(url, json(source))
+    expect(state.kind.value).toBe('library')
+    expect(wrapper.get('[data-prks-library-details]').text()).toContain('Hugo · 1420 · MS 7 · 500 pages · CC BY-NC 4.0')
+    expect(wrapper.get('[data-library-stored]').text()).toContain('save single pages')
+    expect(onArchive).toHaveBeenLastCalledWith(source.fields)
+    await wrapper.get('#upload-pdf-change-btn').trigger('click')
+    expect([state.library.value, onArchive.mock.lastCall]).toEqual([null, [null]])
+  })
+
+  it('keeps an entry possible without a list of pages, and asks a silent library again', async () => {
+    const several = await chooseArchive(url, json({ error: 'No', code: 'IIIF_COLLECTION' }, 422))
+    expect(several.wrapper.get('[data-library-problem]').text()).toContain('several sources')
+    const none = await chooseArchive(url, json({ error: 'No', code: 'IIIF_NOT_A_MANIFEST' }, 422))
+    expect(none.wrapper.get('[data-library-problem]').text()).toContain('no list of pages')
+    let answer = json({ error: 'No', code: 'IIIF_UNAVAILABLE' }, 502)
+    const { state, wrapper } = await chooseArchive(url, () => answer())
+    expect(state.library.value).toBe('silent')
+    answer = json(source)
+    await wrapper.get('[data-library-again]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-library-problem]').exists()).toBe(false)
+  })
+})

@@ -6,6 +6,7 @@ import { prksCoordinatedMutation } from '../../../api/http'
 import { processingItemRow } from '../../../api/processing-items.fixtures'
 import PrksPdfNotice from '../../../components/PrksPdfNotice.vue'
 import { readOnly } from '../../library-role/role'
+import { triedManifests } from '../../pictures/tried-manifests'
 import WorkPdfEmpty from './WorkPdfEmpty.vue'
 import WorkPdfProblem, { type PdfProblem } from './WorkPdfProblem.vue'
 import '../../../../../frontend/js/research-links.js'
@@ -338,5 +339,34 @@ describe('the notice before a PDF is added', () => {
     await wrapper.setProps({ source: null })
     await nextTick()
     expect(wrapper.find('[data-prks-pdf-notice]').exists()).toBe(false)
+  })
+})
+
+describe('pages from a library for a file without one', () => {
+  const url = '/api/works/W1/iiif-source'
+  const typed = 'https://library.example/ms-7/manifest'
+
+  it('adds them from the address, and says why a library sent none', async () => {
+    answers[url] = { status: 422, body: { error: 'No', code: 'IIIF_NOT_A_MANIFEST' } }
+    await empty()
+    await button('Pages from a library').trigger('click')
+    const form = wrapper!.get('[data-library-address]')
+    await form.get('input').setValue(typed)
+    await form.trigger('submit')
+    await flushPromises()
+    expect(form.text()).toContain('no list of pages')
+    expect(navigate).not.toHaveBeenCalled()
+    answers[url] = { status: 200, body: { pages: [] } }
+    await form.trigger('submit')
+    await flushPromises()
+    expect(sent.at(-1)).toMatchObject({ url, method: 'PUT', body: JSON.stringify({ url: typed }) })
+    expect(navigate).toHaveBeenCalledWith('#/works/W1', { replace: true, tabId: 'tab-2' })
+  })
+
+  it('offers the address again that the library did not answer to', async () => {
+    triedManifests.set('W1', typed)
+    await empty()
+    expect(wrapper!.get<HTMLInputElement>('[data-library-address] input').element.value).toBe(typed)
+    triedManifests.clear()
   })
 })

@@ -1,7 +1,7 @@
 import '../../../../frontend/js/research-links.js'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PicturePage, PictureRegion } from '../../api/pictures'
+import type { PicturePage, PictureRegion, PicturesFrom } from '../../api/pictures'
 import { readOnly } from '../library-role/role'
 import { followPlaceLink, openPlaces } from '../places/open'
 import type { SourcePlace } from '../places/place'
@@ -48,9 +48,11 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
-async function show(ids = ['A', 'B', 'C'], place: { kind: 'page'; page: number } | null = null) {
+const library: PicturesFrom = { manifest_url: 'https://library.example/m', holder: 'Example Library', rights_url: 'http://creativecommons.org/publicdomain/mark/1.0/', rights_note: '', homepage: 'https://library.example/ms-7', may_keep: true, may_search: true }
+
+async function show(ids = ['A', 'B', 'C'], place: { kind: 'page'; page: number } | null = null, from: PicturesFrom | null = null) {
   const workId = `W-${++number}`
-  const pictures = picturesOfWork({ id: workId, pictures: ids.map((id) => page(id)) })!
+  const pictures = picturesOfWork({ id: workId, pictures: ids.map((id) => page(id, from ? { url: null, format: null, byte_size: null, name: `${id}r` } : {})), pictures_from: from })!
   const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId, pictures, place } })
   await flushPromises()
   return pane
@@ -841,5 +843,76 @@ describe('adding pages', () => {
     await pick(pane, [file('1.jpg'), file('notes.txt', 'text')])
     expect(pane.get('[role="alert"]').text()).toBe('“notes.txt” is not a picture that PRKS can show. Nothing was added.')
     expect(asked.some(({ method }) => method === 'POST')).toBe(false)
+  })
+})
+
+describe('pages that stay at a library', () => {
+  const size = { width: 2600, height: 3900, tile: 1024, levels: 3, frames: 1, has_place: false }
+
+  it('asks for the pictures through PRKS, and names the library and the terms', async () => {
+    answer = ({ path }) => (path.endsWith('/iiif-picture') ? json(size) : null)
+    const pane = await show(['A', 'B'], null, library)
+    expect(asked.map(({ path }) => path)).toContain('/api/assets/A/iiif-picture')
+    expect(view.open).toHaveBeenLastCalledWith('A', expect.objectContaining({ width: 2600, atLibrary: true }), 0)
+    expect(pane.get('[data-page="B"] img').attributes('src')).toBe('/api/assets/B/iiif-picture/small?turn=0')
+    expect(pane.get('[data-page-now]').text()).toBe('Page 1 of 2 · Ar')
+    const line = pane.get('[data-library-line]')
+    expect(line.text()).toContain('Pictures from Example Library')
+    expect(line.text()).toContain('Public domain')
+    expect(line.text()).toContain('The pictures stay at the library')
+  })
+
+  it('saves one page in PRKS and then shows the stored one', async () => {
+    answer = ({ path, method }) => (path.endsWith('/iiif-picture') ? json(size)
+      : method === 'PUT' ? json({ pages: [page('A'), page('B', { url: null })] }) : null)
+    const pane = await show(['A', 'B'], null, library)
+    await choose(pane, 'keep')
+    expect(asked.filter(({ method }) => method === 'PUT').map(({ path }) => path)).toEqual(['/api/assets/A/iiif-picture/file'])
+    expect(view.open).toHaveBeenLastCalledWith('A', expect.objectContaining({ width: 1800 }), 0)
+    expect(pane.get('[data-library-line]').text()).toContain('1 of 2 pages are saved')
+    pane.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    expect(document.querySelector('[data-page-action="keep"]')).toBeNull()
+    expect(document.querySelector('[data-page-action="download"]')).not.toBeNull()
+  })
+
+  it('offers no copy when the terms or the role do not allow one', async () => {
+    const closed = await show(['A', 'B'], null, { ...library, may_keep: false })
+    closed.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.getAttribute('data-page-action'))).toEqual(['later', 'delete'])
+  })
+
+  it('keeps regions and transcription readable when the library does not answer', async () => {
+    answer = ({ path }) => (path.endsWith('/iiif-picture') ? json({ error: 'The library did not answer.', code: 'IIIF_UNAVAILABLE' }, 502) : null)
+    const pane = await show(['A'], null, library)
+    expect(pane.get('.work-pictures__problem').text()).toContain('can still be read')
+    await press(pane, '[data-panel]')
+    expect(pane.get('[data-picture-panel]').isVisible()).toBe(true)
+  })
+
+  it('finds words in the text of the library, and opens the page at the place', async () => {
+    const box = [0.1, 0.2, 0.3, 0.25]
+    let hits: unknown = { hits: [{ asset_id: 'B', before: 'in ', match: 'arca', after: ' Noe', box }], more: false }
+    answer = ({ path }) => (path.endsWith('/iiif-picture') ? json(size) : path.endsWith('/iiif-search') ? json(hits) : null)
+    readOnly.value = true
+    const pane = await show(['A', 'B'], null, library)
+    await press(pane, '[data-panel]')
+    const search = pane.get('[data-library-search]')
+    await search.get('input').setValue(' arca ')
+    await search.get('form').trigger('submit')
+    await flushPromises()
+    expect(asked.at(-1)).toMatchObject({ query: 'q=arca' })
+    await search.get('li button').trigger('click')
+    await flushPromises()
+    expect(now(pane)).toBe('B')
+    tell.placed({ a: 100, b: 0, c: 0, d: 150, e: 0, f: 0 })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(view.show).toHaveBeenLastCalledWith({ left: 0.1, top: 0.2, right: 0.3, bottom: 0.25 })
+    expect(pane.find('[data-region-draft]').exists()).toBe(true)
+    hits = { hits: [], more: false }
+    await search.get('form').trigger('submit')
+    await flushPromises()
+    expect(search.text()).toContain('found nothing')
   })
 })

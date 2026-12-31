@@ -31,6 +31,7 @@ import { namesIn } from '../add-by-identifier/add'
 import LargeUploadRow from '../add-source/LargeUploadRow.vue'
 import { largeUploadsOf } from '../add-source/large-uploads'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { triedManifests } from '../pictures/tried-manifests'
 import { sendToProcessing } from '../add-source/to-processing'
 import { takeStart, type NewFileStart } from '../add-by-identifier/start'
 import type { Identifier } from '../../domain/identifiers'
@@ -40,6 +41,7 @@ import { defaultFolderId } from './new-file/folder'
 import { loadList, runtime } from './new-file/runtime'
 import { createWorkFromPdf, pdfUploadKeys } from '../../api/works-create'
 import { keptRecording } from '../../api/archive-item'
+import { addLibraryPages } from '../../api/pictures'
 import { newUploadKey, type ProcessingItemPdf } from '../../api/processing-items'
 import type { PdfOrigin, PdfUploadKeys } from '../../api/works-create'
 import type { LookupField, LookupResult } from '../../api/metadata-lookup'
@@ -212,7 +214,7 @@ function onDateBlur(field: DateField): void {
 }
 
 /** The type of a file nobody chose one for. */
-const defaultDocType = (kind = state.kind.value) => (kind === 'video' ? 'online' : kind === 'film' ? 'film' : kind === 'paper' || kind === 'ebook' ? 'book' : kind === 'sound' ? 'audio' : kind === 'pictures' || kind === 'text' ? 'misc' : 'article')
+const defaultDocType = (kind = state.kind.value) => (kind === 'video' ? 'online' : kind === 'film' ? 'film' : kind === 'paper' || kind === 'ebook' ? 'book' : kind === 'sound' ? 'audio' : kind === 'library' ? 'archival' : kind === 'pictures' || kind === 'text' ? 'misc' : 'article')
 
 function initDocTypeMenu(kind: SourceKind | null): void {
   const init = runtime().initPrksDocTypeMenu
@@ -241,6 +243,7 @@ function readDraft(): NewFileDraft {
     pdf: archive ? (state.keep.value === 'pdf' ? state.archivePdf.value : null) : state.kind.value === 'pictures' ? state.pictures.value[0] ?? null : state.pdf.value,
     furtherPages: state.kind.value === 'pictures' ? state.pictures.value.slice(1) : [],
     player: archive && state.keep.value === 'player' ? { url: archiveAddress(), picture: archive.picture_url } : null,
+    manifest: state.kind.value === 'library' && typeof state.library.value === 'object' ? state.library.value?.manifest_url ?? '' : '',
     title: fieldValue('work-title'),
     status: fieldValue('work-status') || 'Not Started',
     docType: fieldValue('work-doc-type') || 'article',
@@ -476,7 +479,7 @@ function onFound(result: LookupResult): void {
 }
 
 async function onSave(): Promise<void> {
-  if (state.busy.value || state.archive.value === 'asking') return
+  if (state.busy.value || state.archive.value === 'asking' || state.library.value === 'asking') return
   details.hold()
   const opening = state.currentOpening()
   const w = runtime()
@@ -513,6 +516,16 @@ async function onSave(): Promise<void> {
       offlineRefused: (message) => w.prksOfflineGuardMutation?.(message) === true,
       waitForPeople: (ids) => (typeof w.prksWaitForPeopleOnServer === 'function' ? w.prksWaitForPeopleOnServer(ids) : Promise.resolve(true)),
       waitForTags: (ids) => (typeof w.prksWaitForTagsOnServer === 'function' ? w.prksWaitForTagsOnServer(ids) : Promise.resolve(true)),
+      addLibraryPages: async (workId, manifest) => {
+        try {
+          if (!(await window.prksWaitForWorkOnServer?.(workId) ?? true)) return false
+          await addLibraryPages(workId, manifest)
+          return true
+        } catch {
+          triedManifests.set(workId, manifest)
+          return false
+        }
+      },
       uploadKeys: (file: PdfOrigin) => keysOf(opening, file),
       createPdfWork: (...sent) => {
         creatingFrom.value = opening
@@ -691,7 +704,7 @@ useDialogLifecycle({
 
       <div class="prks-field">
         <label for="work-title">{{ t('createForms.newFile.title') }}</label>
-        <input id="work-title" type="text" :placeholder="t('createForms.newFile.titlePlaceholder')" autocomplete="off" aria-describedby="work-title-from-pdf work-title-error" @input="state.fromPdf.title = false; state.errors.title = ''" :aria-required="withoutFile || state.kind.value === 'archive' ? 'true' : undefined" :aria-invalid="state.errors.title ? 'true' : undefined">
+        <input id="work-title" type="text" :placeholder="t('createForms.newFile.titlePlaceholder')" autocomplete="off" aria-describedby="work-title-from-pdf work-title-error" @input="state.fromPdf.title = false; state.errors.title = ''" :aria-required="withoutFile || state.kind.value === 'archive' || state.kind.value === 'library' ? 'true' : undefined" :aria-invalid="state.errors.title ? 'true' : undefined">
         <p v-if="state.fromPdf.title" id="work-title-from-pdf" class="prks-field__help" data-from-pdf="title">{{ t(state.kind.value === 'ebook' ? 'common.fromBook' : 'common.fromPdf') }}</p>
         <p id="work-title-error" class="folder-field-error" :class="{ hidden: !state.errors.title }" data-prks-field-error="work-title" role="alert">{{ state.errors.title }}</p>
         <AlikeNotice :works="sameTitle" />

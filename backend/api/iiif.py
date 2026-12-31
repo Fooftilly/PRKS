@@ -25,7 +25,7 @@ from backend.media.derived_cache_publish import publish_derived_cache_bytes
 from backend.media.derived_caches import prks_thumb_cache_stem
 from backend.runtime.log_safety import safe_error_type
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import Cost, Outcome, route
+from backend.web.routing import Body, Cost, Outcome, route
 
 if TYPE_CHECKING:
     from backend.domain.works.iiif_sources import Page
@@ -278,7 +278,7 @@ ROUTES = (
         params=(Param("turn", description="Degrees to the right."),))),
     route("GET", _PICTURE + "/{level}/{column}/{row}", tile, fetches=True, cost=Cost.FETCH, contract=Operation(
         "getIiifPictureTile", "One tile of a page that stays at a library", "works", {**_IMAGE, 502: _NO_ANSWER})),
-    route("PUT", _PICTURE + "/file", keep, outcome=Outcome.IDEMPOTENT, fetches=True, cost=Cost.PICTURE, contract=Operation(
+    route("PUT", _PICTURE + "/file", keep, Body.NONE, outcome=Outcome.IDEMPOTENT, fetches=True, cost=Cost.PICTURE, contract=Operation(
         "keepIiifPicture", "Store the picture of one page in PRKS", "works",
         {200: ok(PicturePages, "The pages as they are now."), 404: _NO_PICTURE,
          409: error("The terms do not let everyone keep a copy (`IIIF_NOT_FREE`)."),

@@ -26,6 +26,8 @@ const emit = defineEmits<{
   video: [url: string]
   /** An item of the Internet Archive. */
   archive: [url: string]
+  /** Pages at a library, by the address of a IIIF manifest. */
+  library: [url: string]
   identifier: [identifier: Identifier]
   /** An entry without a file. */
   entry: [url: string]
@@ -52,6 +54,7 @@ const KINDS = [
   { icon: 'music', label: 'addSource.kind.sound' },
   { icon: 'play', label: 'addSource.kind.video' },
   { icon: 'landmark', label: 'addSource.kind.archive' },
+  { icon: 'scroll', label: 'addSource.kind.library' },
   { icon: 'scan-barcode', label: 'addSource.kind.identifier' },
 ] as const
 
@@ -77,6 +80,7 @@ function look(): void {
   } else if (source.kind === 'identifier') emit('identifier', source.identifier)
   else if (source.kind === 'video') emit('video', source.url)
   else if (source.kind === 'archive') emit('archive', source.url)
+  else if (source.kind === 'library') emit('library', source.url)
   else void lookAtPage(source)
 }
 
@@ -139,7 +143,7 @@ function onPaste(event: ClipboardEvent): void {
   forget()
   typed.value = text
   field.value?.focus()
-  if (['video', 'archive'].includes(readTypedSource(text)?.kind ?? '')) look()
+  if (['video', 'archive', 'library'].includes(readTypedSource(text)?.kind ?? '')) look()
 }
 
 function reset(): void {

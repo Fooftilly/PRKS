@@ -337,6 +337,9 @@ def _spot(target: object) -> tuple[str, Optional[tuple[float, float, float, floa
 
 def _quoted(value: object, *, end: bool = False) -> str:
     text = _text(value)
+    if text and isinstance(value, str):
+        # The space between these words and the found ones.
+        text = " " * value[0].isspace() + text + " " * value[-1].isspace()
     return text[-_HIT_TEXT:] if end else text[:_HIT_TEXT]
 
 

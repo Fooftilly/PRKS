@@ -3,7 +3,7 @@ import { DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuP
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
 import { isAbortError, PrksApiError } from '../../api/http'
-import { arrangePages, PagesChanged, pictureCopyUrl, pictureSize, readPages, smallPictureUrl, type PageTurn, type PicturePage, type PictureRegion, type PictureSize } from '../../api/pictures'
+import { arrangePages, atLibrary, keepPage, PagesChanged, pictureCopyUrl, pictureSize, readPages, smallPictureUrl, type LibraryHit, type PageTurn, type PicturePage, type PictureRegion, type ShownPicture } from '../../api/pictures'
 import { coverChanged } from '../../components/work-card'
 import { processingErrorMessage } from '../../api/processing-items'
 import PrksButton from '../../components/PrksButton.vue'
@@ -17,13 +17,15 @@ import { readOnly } from '../library-role/role'
 import { sayPlaceGone, shownPages, type PagePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
 import { addPages, PagesNotRead, picturesOf } from './add'
+import LibraryLine from './LibraryLine.vue'
+import LibrarySearch from './LibrarySearch.vue'
 import { useMarking } from './marking'
 import { moved, putPages, type WorkPictures } from './pages'
 import PageRegions from './PageRegions.vue'
 import PageStrip from './PageStrip.vue'
 import PageTranscription from './PageTranscription.vue'
 import { nextIn, parts, pinAt, pinsOf } from './pins'
-import { boxAround, regionAt, type Matrix, type Point, type RegionShape } from './region-shape'
+import { boxAround, regionAt, type Box, type Matrix, type Point, type RegionShape } from './region-shape'
 import RegionLayer from './RegionLayer.vue'
 import { useRegions } from './regions'
 import { MOST_ZOOM, pictureView, type PictureView } from './viewer'
@@ -37,7 +39,7 @@ const props = defineProps<{
   found?: readonly string[] | null
 }>()
 
-const { pages } = props.pictures
+const { pages, from } = props.pictures
 const pane = ref<HTMLElement | null>(null)
 const stage = ref<HTMLElement | null>(null)
 const keysId = newDomId()
@@ -107,9 +109,12 @@ const view = shallowRef<PictureView | null>(null)
 const zoom = ref(0)
 const opening = ref(true)
 const problem = shallowRef<LiveText | null>(null)
-const size = shallowRef<PictureSize | null>(null)
-const sizes = new Map<string, PictureSize>()
+const size = shallowRef<ShownPicture | null>(null)
+const sizes = new Map<string, ShownPicture>()
 let asked = new AbortController()
+
+/** Why the picture did not come: the library and PRKS can each be out of reach. */
+const noPicture = (): LiveText => (atLibrary(page.value) && connected.value ? () => t('pictures.library.noPicture') : () => t('pictures.offline'))
 
 async function showPicture(): Promise<void> {
   asked.abort()
@@ -121,12 +126,12 @@ async function showPicture(): Promise<void> {
   problem.value = null
   try {
     size.value = sizes.get(id) ?? null
-    const found = size.value ?? await pictureSize(id, signal)
+    const found = size.value ?? await pictureSize(id, signal, atLibrary(page.value))
     if (signal.aborted) return
     sizes.set(id, found)
     const held = view.value ?? await pictureView(stage.value!, {
       zoomed: (ratio) => { zoom.value = ratio },
-      failed: () => { problem.value = () => t('pictures.offline') },
+      failed: () => { problem.value = noPicture() },
       placed,
       draws: () => marking.on.value,
       pressed: marking.pressed, dragged: marking.dragged, released: marking.released, pinched: marking.pinched,
@@ -143,9 +148,16 @@ async function showPicture(): Promise<void> {
   } catch (error) {
     if (signal.aborted) return
     opening.value = false
-    problem.value = error instanceof PrksApiError && error.status === 503 ? () => t('pictures.cannotShow') : requestFailureText(error, () => t('pictures.offline'))
+    problem.value = error instanceof PrksApiError && error.code === 'IIIF_UNAVAILABLE' ? noPicture()
+      : error instanceof PrksApiError && error.status === 503 ? () => t('pictures.cannotShow') : requestFailureText(error, () => t('pictures.offline'))
   }
 }
+// A page that was saved in PRKS has other tiles now.
+watch(() => [current.value, page.value.url] as const, ([id, url], [before, was]) => {
+  if (id !== before || url === was) return
+  sizes.delete(id)
+  void showPicture()
+})
 watch(current, () => {
   marking.cancel()
   matrix.value = null
@@ -183,8 +195,10 @@ const transcription = ref<InstanceType<typeof PageTranscription> | null>(null)
 const written = computed(() => pages.some((one) => one.regions.length > 0 || one.transcription_revision > 0))
 const panel = ref(written.value)
 const panelId = newDomId()
-/** The region that the picture shows as soon as it stands in the pane. */
-let wantedRegion: PictureRegion | null = null
+/** The part that the picture shows as soon as it stands in the pane. */
+let wanted: Box | null = null
+/** Where the library found the words. */
+const foundBox = shallowRef<{ id: string; shape: RegionShape } | null>(null)
 
 const marking = useMarking({
   matrix,
@@ -199,7 +213,7 @@ const { on: markingOn, shape: markShape, place: markPlace, draft: markDraft, aga
 const waiting = computed(() => (regions.unsaved.value?.assetId === current.value ? regions.unsaved.value : null))
 const drawn = computed(() => page.value.regions.filter(({ id }) => id !== markAgain.value?.id && id !== waiting.value?.id))
 /** What the user draws, or drew and the server does not have yet. */
-const draft = computed(() => markDraft.value ?? waiting.value)
+const draft = computed(() => markDraft.value ?? waiting.value ?? (foundBox.value?.id === current.value ? foundBox.value.shape : null))
 const pins = computed(() => (matrix.value ? pinsOf(matrix.value, drawn.value, regions.selected.value) : []))
 const shapes = computed<RegionShape['shape'][]>(() => (markPlace.value ? ['point', 'rect', 'free'] : ['rect', 'free']))
 const SHAPES = {
@@ -227,20 +241,33 @@ function placed(next: Matrix): void {
   // The viewer still has the picture of the page before.
   if (opening.value) return
   matrix.value = next
-  if (!wantedRegion) return
-  const region = wantedRegion
-  wantedRegion = null
+  if (!wanted) return
+  const box = wanted
+  wanted = null
   // The viewer is still at work on the picture that it opened.
-  requestAnimationFrame(() => view.value?.show(boxAround([region])))
+  requestAnimationFrame(() => view.value?.show(box))
+}
+function showBox(box: Box): void {
+  if (matrix.value) view.value?.show(box)
+  else wanted = box
+}
+function showHit({ asset_id: id, box }: LibraryHit): void {
+  open(id)
+  regions.selected.value = ''
+  foundBox.value = box ? { id, shape: { shape: 'rect', points: box } } : null
+  if (!box) return view.value?.fit()
+  const [left, top, right, bottom] = box as [number, number, number, number]
+  showBox({ left, top, right, bottom })
 }
 function showRegion(region: PictureRegion): void {
   panel.value = true
   regions.selected.value = region.id
-  if (matrix.value) view.value?.show(boxAround([region]))
-  else wantedRegion = region
+  foundBox.value = null
+  showBox(boxAround([region]))
 }
 function clicked(point: Point): void {
   if (!matrix.value) return
+  foundBox.value = null
   const pin = pinAt(pins.value, regions.selected.value, point)
   if (pin && pin.regions.length > 1 && parts(matrix.value, pin, MOST_ZOOM / zoom.value)) {
     view.value?.show(boxAround(pin.regions))
@@ -273,6 +300,8 @@ const failure = shallowRef<LiveText | null>(null)
 /** Pages were added, and the list does not show them yet. */
 const unread = ref(false)
 const working = shallowRef<LiveText | null>(null)
+/** For a screen reader: what was done without another sign near the button. */
+const said = shallowRef<LiveText | null>(null)
 const canEdit = computed(() => !readOnly.value)
 const locked = computed(() => busy.value || !connected.value)
 
@@ -326,6 +355,13 @@ async function remove(): Promise<void> {
   if (confirmed) await arrange(shown.filter((one) => one.asset_id !== id), shown)
 }
 
+async function keep(): Promise<void> {
+  const id = current.value
+  working.value = () => t('pictures.library.keeping')
+  if (await change(() => keepPage(id), (error) => error instanceof PrksApiError && error.code === 'IIIF_UNAVAILABLE'
+    ? () => t('pictures.library.noPicture') : requestFailureText(error, () => t('pictures.notSaved')))) said.value = () => t('pictures.library.kept')
+}
+
 async function readAgain(): Promise<void> {
   const last = pages.length
   if (!(await change(() => readPages(props.workId).catch(() => { throw new PagesNotRead() }), () => () => t('pictures.notRead')))) return
@@ -370,15 +406,16 @@ function onDrop(event: DragEvent): void {
 
 // The page menu
 
-type Action = 'earlier' | 'later' | 'copy' | 'download' | 'delete'
+type Action = 'keep' | 'earlier' | 'later' | 'copy' | 'download' | 'delete'
 const menuButton = ref<{ $el: HTMLElement } | null>(null)
 const menuOpen = ref(false)
 let chosen: Action | null = null
 const entries = computed(() => [
+  ...(canEdit.value && from?.may_keep && atLibrary(page.value) ? [{ id: 'keep', icon: 'download', label: t('pictures.library.keep') }] : []),
   ...(canEdit.value && at.value > 0 ? [{ id: 'earlier', icon: 'arrow-left', label: t('pictures.earlier') }] : []),
   ...(canEdit.value && at.value < pages.length - 1 ? [{ id: 'later', icon: 'arrow-right', label: t('pictures.later') }] : []),
   ...(size.value?.has_place ? [{ id: 'copy', icon: 'map-pin-off', label: t('pictures.downloadCopy') }] : []),
-  { id: 'download', icon: 'download', label: t('pictures.download') },
+  ...(atLibrary(page.value) ? [] : [{ id: 'download', icon: 'download', label: t('pictures.download') }]),
   ...(canEdit.value && pages.length > 1 ? [{ id: 'delete', icon: 'trash', label: t('pictures.deletePage') }] : []),
 ] as { id: Action; icon: string; label: string }[])
 
@@ -387,11 +424,12 @@ function runChosen(event: Event): void {
   menuButton.value?.$el.focus()
   const action = chosen
   chosen = null
-  if (action === 'earlier') move(at.value, at.value - 1)
+  if (action === 'keep') void keep()
+  else if (action === 'earlier') move(at.value, at.value - 1)
   else if (action === 'later') move(at.value, at.value + 1)
   else if (action === 'delete') void remove()
   else if (action === 'copy') download(pictureCopyUrl(page.value.asset_id), page.value.name.replace(/(\.[^.]*)?$/, '.jpg'))
-  else if (action === 'download') download(page.value.url, page.value.name)
+  else if (action === 'download' && page.value.url) download(page.value.url, page.value.name)
 }
 function download(href: string, name: string): void {
   const link = document.createElement('a')
@@ -442,9 +480,9 @@ onBeforeUnmount(() => {
       </span>
       <span class="work-pictures__group work-pictures__where">
         <PrksIconButton :label="t('pictures.previous')" :title="t('pictures.previous')" :disabled="at === 0" @click="step(-1)"><PrksIcon name="chevron-left" size="nav" /></PrksIconButton>
-        <span role="status" data-page-now>{{ t('pictures.pageOf', { page: at + 1, count: pages.length }) }}</span>
+        <span role="status" data-page-now>{{ t('pictures.pageOf', { page: at + 1, count: pages.length }) }}<template v-if="from">{{ ' · ' + page.name }}</template></span>
         <PrksIconButton :label="t('pictures.next')" :title="t('pictures.next')" :disabled="at === pages.length - 1" @click="step(1)"><PrksIcon name="chevron-right" size="nav" /></PrksIconButton>
-        <PrksIconButton v-if="canEdit || written" :label="t('pictures.panel')" :title="t('pictures.panel')" :aria-expanded="panel" :aria-controls="panelId" data-panel @click="panel = !panel"><PrksIcon name="panel-right" size="nav" /></PrksIconButton>
+        <PrksIconButton v-if="canEdit || written || from?.may_search" :label="t('pictures.panel')" :title="t('pictures.panel')" :aria-expanded="panel" :aria-controls="panelId" data-panel @click="panel = !panel"><PrksIcon name="panel-right" size="nav" /></PrksIconButton>
         <DropdownMenuRoot v-model:open="menuOpen" :modal="false">
           <DropdownMenuTrigger as-child>
             <PrksIconButton ref="menuButton" :label="t('pictures.menu')" :title="t('pictures.menu')" data-page-menu><PrksIcon name="ellipsis" size="nav" /></PrksIconButton>
@@ -469,13 +507,14 @@ onBeforeUnmount(() => {
       <PrksButton v-if="unread" size="sm" @click="readAgain">{{ t('common.action.retry') }}</PrksButton>
     </p>
     <p v-else-if="working" class="work-pictures__note" role="status">{{ working() }}</p>
+    <LibraryLine v-if="from" class="work-pictures__note" :from="from" :pages="pages" />
     <p v-if="size && size.frames > 1" class="work-pictures__note" data-frames>{{ t('pictures.frames', { count: size.frames }) }}</p>
     <div v-if="markingOn" class="work-pictures__marking" data-marking>
       <PrksChoiceGroup :id="shapeId" v-model="markShape" :label="t('pictures.region.shape')" :choices="shapes" :label-for="(one) => t(SHAPES[one].name)" :disabled="false" />
       <p class="work-pictures__hint" :id="hintId">{{ t(SHAPES[markShape].hint) }} {{ t(markShape === 'point' ? 'pictures.place.hintKeys' : 'pictures.region.hintKeys') }}</p>
       <PrksButton size="sm" variant="ghost" @click="marking.cancel()">{{ t('common.action.cancel') }}</PrksButton>
     </div>
-    <p class="prks-sr-only" role="status">{{ markSaid }}</p>
+    <p class="prks-sr-only" role="status">{{ markSaid || said?.() }}</p>
     <div class="work-pictures__body" :class="{ 'work-pictures__body--panel': panel, 'work-pictures__body--marking': markingOn }">
       <div class="work-pictures__stage">
         <div
@@ -491,6 +530,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-show="panel" :id="panelId" class="work-pictures__panel" role="region" :aria-label="t('pictures.panel')" data-picture-panel>
+        <LibrarySearch v-if="from?.may_search" :work-id="workId" :pages="pages" @show="showHit" />
         <PageRegions ref="regionList" :work-id="workId" :page="page" :regions="regions" :editable="canEdit" :locked="!connected" @show="showRegion" @insert="insert" @again="mark" />
         <PageTranscription ref="transcription" :work-id="workId" :pages="pages" :page="page" :number="at + 1" :editable="canEdit" :shown="panel" :found="found" @open="open" />
       </div>

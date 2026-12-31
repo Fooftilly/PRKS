@@ -2,6 +2,7 @@ import { inject, reactive, ref, shallowRef, type InjectionKey } from 'vue'
 import type { NewPerson } from '../person-options'
 import type { NewFileField, SourceKind } from './save'
 import type { ArchiveItem, ArchivePdf } from '../../../api/archive-item'
+import type { LibrarySource } from '../../../api/pictures'
 import type { VideoDetailsResult } from '../../../api/video-details'
 import type { FolderRow, PersonRow, RoleLink } from './runtime'
 
@@ -77,6 +78,8 @@ export function createNewFileState() {
   const videoMeta = shallowRef<VideoDetailsResult | 'asking' | 'silent' | null>(null)
   /** The item of the Internet Archive, `asking` while it is asked, or why there is none. */
   const archive = shallowRef<ArchiveItem | 'asking' | 'missing' | 'silent' | null>(null)
+  /** A source at a library, `asking` while the library is asked, or why there is none. */
+  const library = shallowRef<LibrarySource | 'asking' | 'missing' | 'several' | 'silent' | null>(null)
   const keep = ref<ArchiveKeep>('entry')
   const archivePdf = shallowRef<ArchivePdf | null>(null)
   /** The address of one recording of the item, or '' for all of it. */
@@ -177,6 +180,7 @@ export function createNewFileState() {
     personLocked.value = false
     videoMeta.value = null
     archive.value = null
+    library.value = null
     lastPreviewUrl = ''
     // A quick-create still running for the previous form no longer concerns
     // this one: Create must not wait on it.
@@ -200,6 +204,7 @@ export function createNewFileState() {
     playlistId,
     videoMeta,
     archive,
+    library,
     keep,
     archivePdf,
     recording,

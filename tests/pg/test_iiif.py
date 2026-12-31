@@ -46,6 +46,7 @@ class IiifTests(ServerApiTestCase):
         self.assertEqual(shown["pictures_from"], {
             "manifest_url": MANIFEST, "holder": "Example Library", "rights_url": "http://creativecommons.org/publicdomain/mark/1.0/",
             "rights_note": "Example Library, MS 7", "homepage": HOST + "/ms-7", "may_keep": True, "may_search": True})
+        self.assertEqual((shown["archive_name"], shown["archive_collection"]), ("Example Library", "MS 7"))
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.assets WHERE storage_locator IS NOT NULL")[0]["n"], 0)
         self.assertEqual(self.get(f"/api/assets/{shown['primary_asset_id']}/content").status, 404)
         self.assertEqual(self.ok(self.get("/api/search?q=%21format%20pictures"))[0]["id"], work)
@@ -136,7 +137,7 @@ class IiifTests(ServerApiTestCase):
             asset = answer["pages"][0]["asset_id"]
             self.ok(self.send("PUT", f"/api/assets/{asset}/transcription", {"text": "Domine labia mea", "revision": 0}))
             self.run_jobs()
-            kept = self.ok(self.send("PUT", f"/api/assets/{asset}/iiif-picture/file", {}))["pages"]
+            kept = self.ok(self.send("PUT", f"/api/assets/{asset}/iiif-picture/file"))["pages"]
             self.assertEqual(other.asked[-1], HOST + "/image/1/full/max/0/default.jpg")
             self.assertEqual((kept[0]["asset_id"], kept[0]["format"], kept[0]["transcription_revision"], kept[1]["url"]), (asset, "jpg", 1, None))
             self.assertGreater(kept[0]["changed"], answer["pages"][0]["changed"])
@@ -146,7 +147,7 @@ class IiifTests(ServerApiTestCase):
             self.assertEqual(Image.open(io.BytesIO(self.get(kept[0]["url"]).raw)).size, (2600, 3900))
             self.assertEqual(self.get(f"/api/works/{work}/thumbnail").status, 200)
             self.assertEqual([one["id"] for one in self.ok(self.get("/api/search?q=labia&any=1"))], [work])
-            self.refused(self.send("PUT", f"/api/assets/{asset}/iiif-picture/file", {}), 404)
+            self.refused(self.send("PUT", f"/api/assets/{asset}/iiif-picture/file"), 404)
         (row,) = self.sql("SELECT origin, origin_url, url FROM prks.assets WHERE storage_locator IS NOT NULL")
         self.assertEqual((row["origin"], row["origin_url"], row["url"]), ("web_capture", HOST + "/image/1", None))
         self.ok(self.call("DELETE", f"/api/works/{work}", cookies=self.cookies, epoch=self.library_epoch()))
@@ -156,16 +157,16 @@ class IiifTests(ServerApiTestCase):
         with library(Library(manifest3(rights="http://rightsstatements.org/vocab/InC/1.0/"))):
             _work, answer = self.add()
             path = f"/api/assets/{answer['pages'][0]['asset_id']}/iiif-picture/file"
-            self.assertEqual(self.refused(self.send("PUT", path, {}), 409)["code"], "IIIF_NOT_FREE")
+            self.assertEqual(self.refused(self.send("PUT", path), 409)["code"], "IIIF_NOT_FREE")
         broken = Library()
         broken.other[HOST + "/image/2/full/max/0/default.jpg"] = (200, "image/jpeg", b"\xff\xd8\xff\xe0" + b"0" * 500)
         with library(broken):
             _work, answer = self.add()
             page = answer["pages"][1]["asset_id"]
-            self.refused(self.send("PUT", f"/api/assets/{page}/iiif-picture/file", {}), 422)
+            self.refused(self.send("PUT", f"/api/assets/{page}/iiif-picture/file"), 422)
             refused_scan = malware_scan.MalwareRefused(malware_scan.ScanResult(malware_scan.Verdict.DETECTED, "clamd", "Test"))
             with mock.patch.object(malware_scan, "screen", side_effect=refused_scan):
-                refused = self.send("PUT", f"/api/assets/{answer['pages'][0]['asset_id']}/iiif-picture/file", {})
+                refused = self.send("PUT", f"/api/assets/{answer['pages'][0]['asset_id']}/iiif-picture/file")
             self.assertEqual(self.refused(refused, 422)["code"], "MALWARE_DETECTED")
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.assets WHERE storage_locator IS NOT NULL")[0]["n"], 0)
 
@@ -175,7 +176,7 @@ class IiifTests(ServerApiTestCase):
             found = self.ok(self.get(f"/api/works/{work}/iiif-search?q=%20arca%20%26%20x"))
             self.assertEqual(other.asked[-1], HOST + "/ms-7/search?q=arca%20%26%20x")
             self.assertEqual(found, {"more": False, "hits": [{
-                "asset_id": answer["pages"][1]["asset_id"], "before": "in", "match": "arca", "after": "Noe", "box": [0.1, 0.1, 0.3, 0.15]}]})
+                "asset_id": answer["pages"][1]["asset_id"], "before": "in ", "match": "arca", "after": " Noe", "box": [0.1, 0.1, 0.3, 0.15]}]})
             asked = len(other.asked)
             self.assertEqual(self.ok(self.get(f"/api/works/{work}/iiif-search?q=%20")), {"hits": [], "more": False})
             self.assertEqual(len(other.asked), asked)

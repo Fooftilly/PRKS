@@ -34,6 +34,7 @@ function draft(overrides: Partial<NewFileDraft> = {}): NewFileDraft {
     pdf: new File(['%PDF'], 'paper.pdf', { type: 'application/pdf' }),
     furtherPages: [],
     player: null,
+    manifest: '',
     title: 'Paper',
     status: 'Not Started',
     docType: 'article',
@@ -227,6 +228,7 @@ function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft 
     offlineRefused: () => false,
     waitForPeople: async () => true,
     waitForTags: async () => true,
+    addLibraryPages: async () => true,
     uploadKeys: () => keys,
     createPdfWork: createWorkFromPdf,
     markCreated: () => {},
@@ -464,6 +466,26 @@ describe('saveNewFile', () => {
     const untitled = recorder({}, draft({ ...kept, title: '' }))
     await saveNewFile(untitled.deps)
     expect(untitled.focused).toEqual(['title'])
+  })
+
+  it('creates an entry and gives it the pages of a library', async () => {
+    const manifest = 'https://library.example/ms-7/manifest'
+    const chosen = draft({ kind: 'library', pdf: null, title: 'Book of Hours', docType: 'archival', manifest, pdfSourceUrl: 'https://library.example/ms-7' })
+    const asked: string[][] = []
+    const r = recorder({ addLibraryPages: async (...sent) => { asked.push(sent); return true } }, chosen)
+    await saveNewFile(r.deps)
+    expect(r.durable[0].fields).toMatchObject({ source: null, source_url: 'https://library.example/ms-7', doc_type: 'archival' })
+    expect(asked).toEqual([['W-VIDEO', manifest]])
+    expect(r.opened).toEqual(['W-VIDEO'])
+
+    const silent = recorder({ addLibraryPages: async () => false }, chosen)
+    await saveNewFile(silent.deps)
+    expect(message.text).toContain('did not send the pages')
+    expect(silent.opened).toEqual(['W-VIDEO'])
+
+    const offline = recorder({ offlineRefused: () => true }, chosen)
+    await saveNewFile(offline.deps)
+    expect([offline.durable, offline.opened]).toEqual([[], []])
   })
 
   it('says how large the PDF of the Internet Archive is, and why it did not come', async () => {

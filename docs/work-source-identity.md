@@ -127,6 +127,11 @@ publication fields. One recording of an item is named by the file that was
 uploaded, percent-encoded in the one spelling both sides write. `tests/fixtures/video_sites.json` holds the
 cases that both sides must read alike.
 
+A source whose pages stay at a library (IIIF, #2373) is a source of pictures: its
+identity is the address of its manifest in `prks.iiif_sources`. The same manifest
+sent again to the same Work changes nothing. PRKS does not read the manifest
+again later, so the pages keep their ids.
+
 A site that the Owner added has no provider: its video keeps only the address. Whether
 that address plays is decided when the file is opened, from the Library's list
 (`frontend-app/src/domain/player-sites.ts`), so nothing stored changes when a site

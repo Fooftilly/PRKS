@@ -3,7 +3,7 @@
  * the tiles of PRKS. It gets only the tiles of what is on the screen, so a
  * scan of 100 megapixels opens like a small photo.
  */
-import { pictureTileUrl, type PageTurn, type PictureSize } from '../../api/pictures'
+import { pictureTileUrl, type PageTurn, type ShownPicture } from '../../api/pictures'
 import { animationsReduced } from '../../motion'
 import type { Box, Matrix, Point } from './region-shape'
 
@@ -67,7 +67,7 @@ function load(): Promise<PictureViewerLibrary> {
 export const MOST_ZOOM = 8
 
 export interface PictureView {
-  open(assetId: string, size: PictureSize, turn: PageTurn): void
+  open(assetId: string, size: ShownPicture, turn: PageTurn): void
   turn(to: PageTurn): void
   zoomBy(factor: number): void
   /** One pixel of the picture on one pixel of the page. */
@@ -175,7 +175,7 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
   viewer.addHandler('tile-load-failed', ({ message, maxReached }) => { if (maxReached && message !== 'Image load aborted.') on.failed() })
   const port = (run: (viewport: Viewport) => void) => { if (viewer.viewport) run(viewer.viewport) }
   return {
-    open(assetId, { width, height, tile, levels }, turn) {
+    open(assetId, { width, height, tile, levels, atLibrary }, turn) {
       turned = turn
       shown = { width, height }
       opened = false
@@ -183,7 +183,7 @@ export async function pictureView(host: HTMLElement, on: PictureViewEvents): Pro
       viewer.open({
         width, height, tileSize: tile, tileOverlap: 0, minLevel: 0, maxLevel: levels - 1,
         // Its level 0 is the smallest copy, that of PRKS the full size.
-        getTileUrl: (level: number, column: number, row: number) => pictureTileUrl(assetId, levels - 1 - level, column, row),
+        getTileUrl: (level: number, column: number, row: number) => pictureTileUrl(assetId, levels - 1 - level, column, row, atLibrary),
       })
     },
     turn(to) {

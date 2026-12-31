@@ -195,7 +195,7 @@ new Asset is created, and nothing new appears to the user (D3). A new Asset
 exists only when the user brings in another file or source: another scan, a
 file from elsewhere, a re-captured snapshot.
 
-`asset.kind ∈ { managed_file, media_file, video_file, picture_file, book_file, other_file, external_stream }`:
+`asset.kind ∈ { managed_file, media_file, video_file, picture_file, iiif_picture, book_file, other_file, external_stream }`:
 
 - `managed_file`: bytes stored by PRKS under managed storage (PDFs today,
   web snapshots and attachments later). The UI calls it a **File**.
@@ -212,6 +212,10 @@ file from elsewhere, a re-captured snapshot.
 - `picture_file`: one picture of a source of pictures (#2371), with its
   `media_format`. The Work has one such Asset for each picture, and
   `picture_pages` holds their order.
+- `iiif_picture`: one page of a source that stays on the server of a library
+  (#2373). Its `url` is the address of the picture there, and `iiif_pages`
+  holds its size. When PRKS stores the picture, the same Asset becomes a
+  `picture_file`, so its regions, its text and the links to it stay.
 - `external_stream`: identified by a provider and a provider ID (YouTube).
   This is where today's `SET_WORK_SOURCE` aggregate moves. The UI calls it a
   **Source** or stream (D1).
@@ -926,7 +930,7 @@ the Asset side of that seam.
 | `manifestation_id` | Owner. Moving an Asset to another Manifestation is an explicit operation. |
 | `work_id` | A denormalized copy of the Manifestation's Work, kept equal by the composite FK and by cascade (§4.1). It exists so annotations can prove their owner. |
 | `origin_work_id` | The legacy Work whose row this Asset was backfilled or mirrored from. It is immutable, and it maps legacy Work-keyed operations (§11.2, §14.2). NULL for Assets created by new commands. |
-| `kind` | `managed_file` \| `media_file` \| `video_file` \| `picture_file` \| `book_file` \| `other_file` \| `external_stream` (D8: no `external_link`). |
+| `kind` | `managed_file` \| `media_file` \| `video_file` \| `picture_file` \| `iiif_picture` \| `book_file` \| `other_file` \| `external_stream` (D8: no `external_link`). |
 | `role` | `document` \| `snapshot` \| `readable_text` \| `attachment` \| `other`. It describes what the content is for the user. PRKS's own materialized export is **not** a role (D3, §9.4). |
 | `storage_locator` | For `managed_file`: the managed **basename** of the **working bytes**, the bytes PRKS serves and may rewrite (linearization, annotation materialization). **Never an absolute path**, the same reasoning as `pending_pdf_cleanup`. The Work projection serves it as `/api/assets/<AS-id>/content?v=<hash>` (#1427); the basename never leaves the backend. |
 | `source_locator` | Optional managed basename of the **pristine source bytes**, exactly as ingested and never rewritten. NULL when no original is preserved, which is true of every legacy Asset. |

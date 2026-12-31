@@ -15863,7 +15863,7 @@ export interface operations {
                     "application/json": components["schemas"]["PicturePages"];
                 };
             };
-            400: components["responses"]["BadRequest"];
+            400: components["responses"]["EpochRequired"];
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             /** @description The Library has no such page that stays at a library. */
@@ -15884,9 +15884,6 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            411: components["responses"]["LengthRequired"];
-            413: components["responses"]["RequestTooLarge"];
-            415: components["responses"]["UnsupportedMediaType"];
             /** @description The picture cannot be read, is too large, or the malware scanner refused it. */
             422: {
                 headers: {

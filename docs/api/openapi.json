@@ -3420,7 +3420,7 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "$ref": "#/components/responses/EpochRequired"
           },
           "401": {
             "$ref": "#/components/responses/NotAuthenticated"
@@ -3447,15 +3447,6 @@
                 }
               }
             }
-          },
-          "411": {
-            "$ref": "#/components/responses/LengthRequired"
-          },
-          "413": {
-            "$ref": "#/components/responses/RequestTooLarge"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "description": "The picture cannot be read, is too large, or the malware scanner refused it.",

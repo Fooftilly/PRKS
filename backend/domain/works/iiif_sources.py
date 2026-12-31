@@ -149,6 +149,9 @@ def _add(scope: LibraryScope, work_id: str, url: str, source: iiif_manifest.Sour
     for statement in (_ADD_ASSETS_SQL, _ADD_PAGES_SQL, _ADD_IMAGES_SQL):
         scope.execute(statement, values)
     scope.execute(_FIRST_SQL, {"manifestation_id": manifestation_id, "asset_id": ids[0]})
+    for field, value in (("archive_name", source.holder), ("archive_collection", source.shelfmark)):
+        if value and not metadata.stored_value(row, field):
+            metadata.set_synced_field(scope, row, field, value)
     key = source_rules.scope_key(work_id)
     revisions.lock(scope, source_rules.SCOPE_TYPE, key)
     revisions.advance(scope, source_rules.SCOPE_TYPE, key)

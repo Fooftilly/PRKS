@@ -103,7 +103,7 @@ class ManifestTests(unittest.TestCase):
 class HitsTests(unittest.TestCase):
     def test_version_2_names_the_words_around(self) -> None:
         first, other = iiif_manifest.read_hits(HITS, 2)
-        self.assertEqual(first, iiif_manifest.Hit(HOST + "/canvas/2", "in", "arca", "Noe", (520.0, 780.0, 1040.0, 390.0)))
+        self.assertEqual(first, iiif_manifest.Hit(HOST + "/canvas/2", "in ", "arca", " Noe", (520.0, 780.0, 1040.0, 390.0)))
         self.assertEqual((other.before, other.match), ("", "arca"))
 
     def test_version_1(self) -> None:
@@ -113,7 +113,7 @@ class HitsTests(unittest.TestCase):
                   "hits": [{"annotations": ["a"], "match": "Noe", "before": "arca ", "after": " filius"}]}
         hits = iiif_manifest.read_hits(answer, 1)
         self.assertEqual([(hit.canvas, hit.before, hit.match, hit.after, hit.box) for hit in hits], [
-            (HOST + "/canvas/1", "arca", "Noe", "filius", (1.0, 2.0, 3.0, 4.0)), (HOST + "/canvas/3", "", "whole", "", None)])
+            (HOST + "/canvas/1", "arca ", "Noe", " filius", (1.0, 2.0, 3.0, 4.0)), (HOST + "/canvas/3", "", "whole", "", None)])
         self.assertTrue(iiif_manifest.has_more(answer))
 
 
