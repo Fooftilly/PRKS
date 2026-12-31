@@ -663,6 +663,20 @@ describe('New File on paper', () => {
     expect(lookupMetadata).not.toHaveBeenCalled()
   })
 
+  it('starts the camera again only by its button after "I have it on paper" went off', async () => {
+    vi.mocked(readIsbn).mockReturnValue(new Promise(() => {}))
+    scanButton()!.click()
+    await flushPromises()
+    const onPaper = document.querySelector<HTMLInputElement>('[data-on-paper]')!
+    onPaper.click()
+    await flushPromises()
+    onPaper.click()
+    await flushPromises()
+    expect(openCamera).toHaveBeenCalledOnce()
+    expect(document.querySelector('[data-isbn-scanner]')).toBeNull()
+    expect(scanButton()).not.toBeNull()
+  })
+
   it('takes a typed book when the camera is refused', async () => {
     vi.mocked(openCamera).mockRejectedValue(new ScanError('denied'))
     scanButton()!.click()

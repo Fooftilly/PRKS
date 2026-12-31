@@ -234,7 +234,7 @@ describe('Argument intents', () => {
     expect(window.prksAlertDialog).toHaveBeenLastCalledWith({
       title: 'Cannot delete',
       message: '2 Arguments or Stances respond to “Base”. Remove it from “Responds to” in each one first. ' +
-        '1 research note mentions “Base”. Remove that mention first. This page lists them.',
+        '1 note mentions “Base”. Remove that mention first. This page lists them.',
     })
     expect(window.prksNavigate).toHaveBeenLastCalledWith('#/arguments/A1', { replace: true, tabId: 'tab-main' })
     vi.mocked(window.prksNavigate).mockClear()
@@ -370,7 +370,40 @@ describe('Argument intents', () => {
     owner.ui!.argumentEditing = false
     const sourceOpen = open.mock.calls[1]?.[0] as { onPick: (id: string) => void }
     sourceOpen.onPick('W1')
+    await Promise.resolve()
     expect(onSource).not.toHaveBeenCalled()
+  })
+
+  it('gives a Passage of the chosen Work as a source, with its page', async () => {
+    const open = vi.fn()
+    window.prksOpenResearchPicker = open
+    window.fetchWorks = async () => [{ id: 'W1', title: 'Work' }]
+    window.prksReadWorkPassages = async () => ({ value: [{
+      id: 'PS-1', work_id: 'W1', asset_id: 'AS-1', source_state: 'current', page_index_start: 3, page_index_end: 4,
+      page_label_start: 'iv', page_label_end: 'v', quote: 'The hard problem', capture_method: 'text', title: 'Introduction', revision: 0,
+    }] })
+    window.prksEffectiveWorkPassages = (rows: unknown) => rows as never
+    const onSource = vi.fn()
+    const node = document.createElement('div')
+    document.body.append(node)
+    try {
+      await browserArgumentIntents(detailOwner({ ui: { argumentEditing: true } }), 1).pickSource('A1', onSource)
+      const close = vi.fn()
+      const dispose = open.mock.calls[0]?.[0].mountChoices(node, 'W1', 'work', close)
+      node.querySelector('button')!.click()
+      await vi.waitFor(() => expect(node.textContent).toContain('The hard problem'))
+      const use = [...node.querySelectorAll('button')].find(({ textContent }) => textContent?.includes('Use passage'))
+      use!.click()
+      await vi.waitFor(() => expect(onSource).toHaveBeenCalled())
+      expect(onSource).toHaveBeenCalledWith(
+        { work_id: 'W1', work_title: 'Work', pages: 'iv–v', passage_id: 'PS-1', quote: 'The hard problem' })
+      expect(close).toHaveBeenCalled()
+      dispose()
+    } finally {
+      node.remove()
+      delete window.prksReadWorkPassages
+      delete window.prksEffectiveWorkPassages
+    }
   })
 
   it('enters edit with the session prepared on the form it shows', async () => {

@@ -52,6 +52,9 @@
       "name": "persons"
     },
     {
+      "name": "pins"
+    },
+    {
       "name": "playlists"
     },
     {
@@ -6048,6 +6051,123 @@
         ]
       }
     },
+    "/api/highlights": {
+      "get": {
+        "operationId": "listHighlights",
+        "summary": "The highlights of a file, a Folder, a Research Project or the Library",
+        "tags": [
+          "annotations"
+        ],
+        "description": "A highlight belongs to the file its Work shows. Without a scope the whole Library is read.",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only this Work."
+          },
+          {
+            "name": "folder_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only the Works in this Folder, without the Folders inside it."
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only the Works this Research Project refers to, itself or by a Passage."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Words that the marked text or the comment has, each anywhere in it."
+          },
+          {
+            "name": "meaning",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The id of a meaning."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One part of them. An unknown record has none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HighlightList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Two scopes, a number out of its range (INVALID_FILTER), or a search past a limit (QUERY_TOO_LONG, QUERY_TOO_COMPLEX).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/login": {
       "post": {
         "operationId": "login",
@@ -9955,6 +10075,134 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/pins": {
+      "get": {
+        "operationId": "getPins",
+        "summary": "What the signed-in user pinned to the sidebar",
+        "tags": [
+          "pins"
+        ],
+        "responses": {
+          "200": {
+            "description": "In the order of the sidebar, with the names the records have now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pins"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "updatePins",
+        "summary": "Pin, unpin or move places of the signed-in user",
+        "tags": [
+          "pins"
+        ],
+        "description": "Every member may keep their own, also a reader. The changes apply in their order. A record that is gone is left out, and so is a place that does not fit any more.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinsUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The list as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinsUpdated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A value that PRKS cannot keep. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Another account than the signed-in one made the change. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
             "$ref": "#/components/responses/UnavailableOrMaintenance"
@@ -22031,6 +22279,29 @@
             ],
             "title": "Work Title"
           },
+          "passage_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Passage the citation quotes.",
+            "title": "Passage Id"
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkedPassage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What `passage_id` shows; null with it."
+          },
           "authors": {
             "items": {
               "$ref": "#/components/schemas/SourceAuthor"
@@ -22045,6 +22316,8 @@
           "pages",
           "order_index",
           "work_title",
+          "passage_id",
+          "passage",
           "authors"
         ],
         "type": "object"
@@ -25218,6 +25491,142 @@
         ],
         "type": "object"
       },
+      "Highlight": {
+        "additionalProperties": false,
+        "description": "One marked text of a file: a highlight, an underline, a squiggly line or a strikeout.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "type": {
+            "description": "The PDF subtype number (9: highlight), or its name.",
+            "title": "Type",
+            "type": "string"
+          },
+          "page_index": {
+            "title": "Page Index",
+            "type": "integer"
+          },
+          "page_label": {
+            "description": "The label the page shows; empty when it has none or PRKS has not read it.",
+            "title": "Page Label",
+            "type": "string"
+          },
+          "color": {
+            "title": "Color",
+            "type": "string"
+          },
+          "meaning": {
+            "description": "The id of its meaning in the setting ``highlight_meanings``; empty when none.",
+            "title": "Meaning",
+            "type": "string"
+          },
+          "comment": {
+            "title": "Comment",
+            "type": "string"
+          },
+          "text": {
+            "description": "The marked text; empty when the PDF has no text there, as in a scan.",
+            "title": "Text",
+            "type": "string"
+          },
+          "text_state": {
+            "description": "``unread``: the text at this place is not read yet. ``failed``: PRKS could not read the PDF there. ``earlier``: the text is that of a file that was replaced since.",
+            "enum": [
+              "read",
+              "unread",
+              "failed",
+              "earlier"
+            ],
+            "title": "Text State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "work_id",
+          "type",
+          "page_index",
+          "page_label",
+          "color",
+          "meaning",
+          "comment",
+          "text",
+          "text_state"
+        ],
+        "type": "object"
+      },
+      "HighlightAuthor": {
+        "description": "A credit of the Work: ``linked_people`` of a Work summary.",
+        "properties": {
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          },
+          "role_type": {
+            "title": "Role Type",
+            "type": "string"
+          },
+          "credit_name": {
+            "title": "Credit Name",
+            "type": "string"
+          },
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "last_name": {
+            "title": "Last Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "role_type",
+          "credit_name",
+          "first_name",
+          "last_name"
+        ],
+        "type": "object"
+      },
+      "HighlightList": {
+        "additionalProperties": false,
+        "description": "``GET /api/highlights``.",
+        "properties": {
+          "highlights": {
+            "description": "By title of the Work, then in page order.",
+            "items": {
+              "$ref": "#/components/schemas/Highlight"
+            },
+            "title": "Highlights",
+            "type": "array"
+          },
+          "works": {
+            "description": "The Works of these highlights.",
+            "items": {
+              "$ref": "#/components/schemas/HighlightWork"
+            },
+            "title": "Works",
+            "type": "array"
+          },
+          "total": {
+            "description": "How many highlights match, before ``limit`` and ``offset``.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "highlights",
+          "works",
+          "total"
+        ],
+        "type": "object"
+      },
       "HighlightMeaning": {
         "additionalProperties": false,
         "description": "What one highlight color means.",
@@ -25272,6 +25681,69 @@
           "name",
           "icon",
           "color"
+        ],
+        "type": "object"
+      },
+      "HighlightWork": {
+        "additionalProperties": false,
+        "description": "What a quote from the Work names it by.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "author_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Text"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "published_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Date"
+          },
+          "linked_people": {
+            "items": {
+              "$ref": "#/components/schemas/HighlightAuthor"
+            },
+            "title": "Linked People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "author_text",
+          "year",
+          "published_date",
+          "linked_people"
         ],
         "type": "object"
       },
@@ -31582,6 +32054,198 @@
         ],
         "type": "object"
       },
+      "Pin": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "folder",
+              "project",
+              "saved_view",
+              "person",
+              "playlist",
+              "work"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "Empty for a record without a name.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PinChange": {
+        "properties": {
+          "type": {
+            "enum": [
+              "folder",
+              "project",
+              "saved_view",
+              "person",
+              "playlist",
+              "work"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "description": "The name of this one change, never used again. A change that comes twice counts once.",
+            "title": "Key",
+            "type": "string"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PinnedRecord"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The place it goes before, or null for the end. Without it, a pinned place stays where it is."
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "key",
+          "pinned"
+        ],
+        "type": "object"
+      },
+      "PinnedRecord": {
+        "properties": {
+          "type": {
+            "enum": [
+              "folder",
+              "project",
+              "saved_view",
+              "person",
+              "playlist",
+              "work"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "type": "object"
+      },
+      "Pins": {
+        "additionalProperties": false,
+        "description": "What the signed-in user pinned, in the order of the sidebar.",
+        "properties": {
+          "user_id": {
+            "description": "The account that pinned it.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "pins": {
+            "items": {
+              "$ref": "#/components/schemas/Pin"
+            },
+            "title": "Pins",
+            "type": "array"
+          },
+          "changed_at": {
+            "description": "The last change of the list, UTC with a fixed width. Of two answers, the later one is current.",
+            "title": "Changed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "pins",
+          "changed_at"
+        ],
+        "type": "object"
+      },
+      "PinsUpdateRequest": {
+        "properties": {
+          "user_id": {
+            "description": "The account that made the change. The server refuses it for another one.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/PinChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_id",
+          "changes"
+        ],
+        "type": "object"
+      },
+      "PinsUpdated": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "description": "The account that pinned it.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "pins": {
+            "items": {
+              "$ref": "#/components/schemas/Pin"
+            },
+            "title": "Pins",
+            "type": "array"
+          },
+          "changed_at": {
+            "description": "The last change of the list, UTC with a fixed width. Of two answers, the later one is current.",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "full": {
+            "description": "The places that a full list did not take.",
+            "items": {
+              "$ref": "#/components/schemas/PinnedRecord"
+            },
+            "title": "Full",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_id",
+          "pins",
+          "changed_at",
+          "full"
+        ],
+        "type": "object"
+      },
       "PlaylistCard": {
         "additionalProperties": false,
         "description": "``GET /api/playlists``: a Playlist with its item count, last changed first.",
@@ -37413,6 +38077,18 @@
             ],
             "description": "Left out or null: none.",
             "title": "Pages"
+          },
+          "passage_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Passage of that Work the citation quotes. Left out or null: none.",
+            "title": "Passage Id"
           }
         },
         "required": [

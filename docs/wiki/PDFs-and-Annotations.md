@@ -59,6 +59,11 @@ Underlines work in the same way. Highlights from other programs do not change.
 To start the new selection on highlighted text, choose Highlight in the toolbar
 first. With the Pointer, a click there opens the highlight.
 
+PRKS keeps the marked text with each highlight and underline. It reads the text
+from the stored PDF in the background, also for highlights that you made without
+a connection or that came with the file. A scan without a text layer has none.
+When you replace the PDF, a highlight keeps the text of the old file.
+
 ## PDF text search
 
 PRKS stores searchable PDF text in PostgreSQL (`derived.asset_text`). A background worker runs the rebuild job (`derived.rebuild`). Scanned or image-only PDFs may have no searchable text because PRKS does not perform OCR.
@@ -110,13 +115,15 @@ Each save writes the labels into the stored PDF in the background, so other PDF 
 
 Page labels and page numbering need a connection to PRKS. Without one, the reader shows positions.
 
-The annotation list opens from the PDF toolbar on that pane. It lists annotations, jumps to one, edits its comment, deletes it, and copies a `[[pdf:id]]` link. The link works in the Research Notes of every Work: when the annotation belongs to another Work, that Work opens at the annotation. Overlay does not change the PDF's width, zoom, or reading position. Pin, on a wide pane, narrows the viewer and remembers the list width; Fit Width and Fit Page follow the new box, and a chosen percentage stays. A narrow pane stays overlay. A small window uses a full-pane list. Work Details remains the metadata panel.
+The annotation list opens from the PDF toolbar on that pane. It lists annotations, jumps to one, edits its comment, deletes it, and copies a `[[pdf:id]]` link. The link works in the file notes of every Work: when the annotation belongs to another Work, that Work opens at the annotation. Overlay does not change the PDF's width, zoom, or reading position. Pin, on a wide pane, narrows the viewer and remembers the list width; Fit Width and Fit Page follow the new box, and a chosen percentage stays. A narrow pane stays overlay. A small window uses a full-pane list. Work Details remains the metadata panel.
 
 ## Quote a Passage in your notes
 
 1. Select text in the PDF and choose **Save as Passage**.
 2. Choose **Insert in notes** beside `Passage saved`. The quote goes to the caret in your notes, with a link that names the author, the year and the page. Undo removes it.
 3. In the preview of the note, choose the link. The PDF opens at the Passage.
+
+Choose **Use in an argument** to make the passage a source of an Argument or Stance: see [Research Network](Research-Network.md#arguments-and-stances).
 
 The comment box of a highlight offers the same after **Save as Passage**. You can copy the link into the note of another file. Without a connection, that link opens only when this device still holds the Passage.
 

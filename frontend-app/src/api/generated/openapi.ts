@@ -1058,6 +1058,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/highlights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The highlights of a file, a Folder, a Research Project or the Library
+         * @description A highlight belongs to the file its Work shows. Without a scope the whole Library is read.
+         */
+        get: operations["listHighlights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/login": {
         parameters: {
             query?: never;
@@ -1677,6 +1697,27 @@ export interface paths {
          */
         get: operations["getPersonProfileImage"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the signed-in user pinned to the sidebar */
+        get: operations["getPins"];
+        /**
+         * Pin, unpin or move places of the signed-in user
+         * @description Every member may keep their own, also a reader. The changes apply in their order. A record that is gone is left out, and so is a place that does not fit any more.
+         */
+        put: operations["updatePins"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4067,6 +4108,13 @@ export interface components {
             order_index: number;
             /** Pages */
             pages: string;
+            /** @description What `passage_id` shows; null with it. */
+            passage: components["schemas"]["LinkedPassage"] | null;
+            /**
+             * Passage Id
+             * @description The Passage the citation quotes.
+             */
+            passage_id: string | null;
             /** Work Id */
             work_id: string;
             /** Work Title */
@@ -5331,6 +5379,76 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** @description One marked text of a file: a highlight, an underline, a squiggly line or a strikeout. */
+        Highlight: {
+            /** Color */
+            color: string;
+            /** Comment */
+            comment: string;
+            /** Id */
+            id: string;
+            /**
+             * Meaning
+             * @description The id of its meaning in the setting ``highlight_meanings``; empty when none.
+             */
+            meaning: string;
+            /** Page Index */
+            page_index: number;
+            /**
+             * Page Label
+             * @description The label the page shows; empty when it has none or PRKS has not read it.
+             */
+            page_label: string;
+            /**
+             * Text
+             * @description The marked text; empty when the PDF has no text there, as in a scan.
+             */
+            text: string;
+            /**
+             * Text State
+             * @description ``unread``: the text at this place is not read yet. ``failed``: PRKS could not read the PDF there. ``earlier``: the text is that of a file that was replaced since.
+             * @enum {string}
+             */
+            text_state: "read" | "unread" | "failed" | "earlier";
+            /**
+             * Type
+             * @description The PDF subtype number (9: highlight), or its name.
+             */
+            type: string;
+            /** Work Id */
+            work_id: string;
+        };
+        /** @description A credit of the Work: ``linked_people`` of a Work summary. */
+        HighlightAuthor: {
+            /** Credit Name */
+            credit_name: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string;
+            /** Person Id */
+            person_id: string;
+            /** Role Type */
+            role_type: string;
+        };
+        /** @description ``GET /api/highlights``. */
+        HighlightList: {
+            /**
+             * Highlights
+             * @description By title of the Work, then in page order.
+             */
+            highlights: components["schemas"]["Highlight"][];
+            /**
+             * Total
+             * @description How many highlights match, before ``limit`` and ``offset``.
+             */
+            total: number;
+            /**
+             * Works
+             * @description The Works of these highlights.
+             */
+            works: components["schemas"]["HighlightWork"][];
+        };
         /** @description What one highlight color means. */
         HighlightMeaning: {
             /**
@@ -5353,6 +5471,21 @@ export interface components {
              * @description Empty for the standard name of ``claim``, ``evidence``, ``definition`` or ``question``.
              */
             name: string;
+        };
+        /** @description What a quote from the Work names it by. */
+        HighlightWork: {
+            /** Author Text */
+            author_text: string | null;
+            /** Id */
+            id: string;
+            /** Linked People */
+            linked_people: components["schemas"]["HighlightAuthor"][];
+            /** Published Date */
+            published_date: string | null;
+            /** Title */
+            title: string;
+            /** Year */
+            year: string | null;
         };
         /** @description An author as People knows them. Only a ``known`` one can be linked. */
         ImportAuthor: {
@@ -7755,6 +7888,93 @@ export interface components {
             /** Year */
             year: string | null;
         };
+        Pin: {
+            /** Id */
+            id: string;
+            /**
+             * Title
+             * @description Empty for a record without a name.
+             */
+            title: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "folder" | "project" | "saved_view" | "person" | "playlist" | "work";
+        };
+        PinChange: {
+            /**
+             * @description The place it goes before, or null for the end. Without it, a pinned place stays where it is.
+             * @default null
+             */
+            before?: components["schemas"]["PinnedRecord"] | null;
+            /** Id */
+            id: string;
+            /**
+             * Key
+             * @description The name of this one change, never used again. A change that comes twice counts once.
+             */
+            key: string;
+            /** Pinned */
+            pinned: boolean;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "folder" | "project" | "saved_view" | "person" | "playlist" | "work";
+        };
+        PinnedRecord: {
+            /** Id */
+            id: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "folder" | "project" | "saved_view" | "person" | "playlist" | "work";
+        };
+        /** @description What the signed-in user pinned, in the order of the sidebar. */
+        Pins: {
+            /**
+             * Changed At
+             * @description The last change of the list, UTC with a fixed width. Of two answers, the later one is current.
+             */
+            changed_at: string;
+            /** Pins */
+            pins: components["schemas"]["Pin"][];
+            /**
+             * User Id
+             * @description The account that pinned it.
+             */
+            user_id: string;
+        };
+        PinsUpdated: {
+            /**
+             * Changed At
+             * @description The last change of the list, UTC with a fixed width. Of two answers, the later one is current.
+             */
+            changed_at: string;
+            /**
+             * Full
+             * @description The places that a full list did not take.
+             */
+            full: components["schemas"]["PinnedRecord"][];
+            /** Pins */
+            pins: components["schemas"]["Pin"][];
+            /**
+             * User Id
+             * @description The account that pinned it.
+             */
+            user_id: string;
+        };
+        PinsUpdateRequest: {
+            /** Changes */
+            changes: components["schemas"]["PinChange"][];
+            /**
+             * User Id
+             * @description The account that made the change. The server refuses it for another one.
+             */
+            user_id: string;
+        };
         /** @description ``GET /api/playlists``: a Playlist with its item count, last changed first. */
         PlaylistCard: {
             /** Created At */
@@ -9803,6 +10023,11 @@ export interface components {
              * @description Left out or null: none.
              */
             pages?: string | null;
+            /**
+             * Passage Id
+             * @description The Passage of that Work the citation quotes. Left out or null: none.
+             */
+            passage_id?: string | null;
             /** Work Id */
             work_id: string;
         };
@@ -11368,7 +11593,11 @@ export type GraphTooLarge = components['schemas']['GraphTooLarge'];
 export type GroupChip = components['schemas']['GroupChip'];
 export type GroupMemberRequest = components['schemas']['GroupMemberRequest'];
 export type GroupMemberScope = components['schemas']['GroupMemberScope'];
+export type Highlight = components['schemas']['Highlight'];
+export type HighlightAuthor = components['schemas']['HighlightAuthor'];
+export type HighlightList = components['schemas']['HighlightList'];
 export type HighlightMeaning = components['schemas']['HighlightMeaning'];
+export type HighlightWork = components['schemas']['HighlightWork'];
 export type ImportAuthor = components['schemas']['ImportAuthor'];
 export type ImportConflictRefusal = components['schemas']['ImportConflictRefusal'];
 export type ImportCreated = components['schemas']['ImportCreated'];
@@ -11511,6 +11740,12 @@ export type PersonMergeRequest = components['schemas']['PersonMergeRequest'];
 export type PersonPatch = components['schemas']['PersonPatch'];
 export type PersonPortraitStored = components['schemas']['PersonPortraitStored'];
 export type PersonWork = components['schemas']['PersonWork'];
+export type Pin = components['schemas']['Pin'];
+export type PinChange = components['schemas']['PinChange'];
+export type PinnedRecord = components['schemas']['PinnedRecord'];
+export type Pins = components['schemas']['Pins'];
+export type PinsUpdated = components['schemas']['PinsUpdated'];
+export type PinsUpdateRequest = components['schemas']['PinsUpdateRequest'];
 export type PlaylistCard = components['schemas']['PlaylistCard'];
 export type PlaylistCreateRequest = components['schemas']['PlaylistCreateRequest'];
 export type PlaylistDetail = components['schemas']['PlaylistDetail'];
@@ -15257,6 +15492,51 @@ export interface operations {
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
+    listHighlights: {
+        parameters: {
+            query?: {
+                /** @description Only the Works in this Folder, without the Folders inside it. */
+                folder_id?: string;
+                limit?: number;
+                /** @description The id of a meaning. */
+                meaning?: string;
+                offset?: number;
+                /** @description Only the Works this Research Project refers to, itself or by a Passage. */
+                project_id?: string;
+                /** @description Words that the marked text or the comment has, each anywhere in it. */
+                q?: string;
+                /** @description Only this Work. */
+                work_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One part of them. An unknown record has none. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HighlightList"];
+                };
+            };
+            /** @description Two scopes, a number out of its range (INVALID_FILTER), or a search past a limit (QUERY_TOO_LONG, QUERY_TOO_COMPLEX). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -17467,6 +17747,80 @@ export interface operations {
                     "text/plain": string;
                 };
             };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    getPins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description In the order of the sidebar, with the names the records have now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pins"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updatePins: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The list as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinsUpdated"];
+                };
+            };
+            /** @description A value that PRKS cannot keep. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Another account than the signed-in one made the change. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };

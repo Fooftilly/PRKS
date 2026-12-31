@@ -27,6 +27,8 @@ from backend.domain.annotations import rules as rules
 from backend.domain.annotations import store
 from backend.domain.annotations.store import Target
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.page_labels import materialize as page_labels
+from backend.domain.page_labels import store as label_store
 from backend.pdf.pdf_annotation_adopt import _annotation_id, default_is_non_user, default_is_user_markup
 from backend.pdf.pdf_annotations import (
     WorkAnnotationError,
@@ -231,6 +233,9 @@ def adopt(scope: LibraryScope, work_id: str, viewer_items: Optional[Iterable[Any
     if adopted:
         # Metadata changed; only a materialization claim moves the bytes' revision.
         store.bump_set(scope, target)
+        if label_store.read_labels(scope, asset_id) is None:
+            # The bytes hold this markup already, so no rewrite reads the labels its pages are cited by.
+            page_labels.bytes_rewritten(scope, asset_id)
     return {"work_id": work_id, "adopted": adopted, "adopted_count": len(adopted),
             "skipped_existing": skipped_existing, "skipped_non_user": skipped_non_user,
             "skipped_known_absent": skipped_known_absent}

@@ -12,7 +12,7 @@ describe('EditorRecoveryNotice', () => {
 
   it('says drafts are available, offers Review, and hides only until the Work changes', async () => {
     const wrapper = mount(EditorRecoveryNotice, { props: { view: view(), subject: 'researchNotes' } })
-    expect(wrapper.text()).toContain('Unsaved Research Notes from an earlier session are available.')
+    expect(wrapper.text()).toContain('Unsaved file notes from an earlier session are available.')
     await wrapper.get('[data-prks-role="editor-recovery-open-review"]').trigger('click')
     expect(wrapper.emitted('review')).toHaveLength(1)
     await wrapper.get('[data-prks-role="editor-recovery-hide"]').trigger('click')
@@ -23,9 +23,9 @@ describe('EditorRecoveryNotice', () => {
 
   it('distinguishes incomplete drafts', () => {
     const one = mount(EditorRecoveryNotice, { props: { view: view({ incomplete: 1 }), subject: 'researchNotes' } })
-    expect(one.text()).toContain('Incomplete unsaved Research Notes')
+    expect(one.text()).toContain('Incomplete unsaved file notes')
     const some = mount(EditorRecoveryNotice, { props: { view: view({ drafts: 3, incomplete: 1 }), subject: 'researchNotes' } })
-    expect(some.text()).toContain('3 unsaved Research Notes drafts from earlier sessions are available. 1 of them is incomplete.')
+    expect(some.text()).toContain('3 unsaved drafts of file notes from earlier sessions are available. 1 of them is incomplete.')
   })
 
   it('says when other changes are waiting to sync, never that anything is saved', () => {
