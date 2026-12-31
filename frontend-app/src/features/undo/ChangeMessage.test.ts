@@ -1,7 +1,7 @@
 import '../../../../frontend/js/shortcut-letter.js'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ChangeMessage from './ChangeMessage.vue'
 import * as undo from './undo'
 
@@ -162,4 +162,50 @@ it('keeps what changed on the screen when Undo cannot finish', async () => {
   button().element.click()
   await vi.advanceTimersByTimeAsync(0)
   expect(shown().text()).toBe('Undone: 1 file is now Paused')
+})
+
+describe('files that the user finished', () => {
+  const finish = async (ids: string[]) => {
+    undo.showChange({ text: `${ids.length} file is now Completed`, target: 'Completed', steps: ids.map((id) => ({ kind: 'status' as const, id, before: 'Planned', after: 'Completed', revision: 1 })) })
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  const library = [
+    { id: 'A', title: 'Epiphenomenal Qualia', status: 'Planned' }, { id: 'B', title: 'B', status: 'Completed' },
+    { id: 'C', title: 'C', status: 'Paused' }, { id: 'D', title: 'D', status: 'Planned' },
+  ]
+  afterEach(() => { Reflect.deleteProperty(target, 'prksWorksWithStatus') })
+
+  it('stand on the shelf with the numbers of the Library, and Undo takes them back', async () => {
+    target.prksWorksWithStatus = async () => library
+    await finish(['A'])
+    expect(shown().find('.finished-book').attributes('aria-hidden')).toBe('true')
+    expect(shown().get('.change-message__text').text()).toBe('FinishedEpiphenomenal Qualia is on your shelf. 2 of 4 files are read')
+    await vi.advanceTimersByTimeAsync(60)
+    expect(wrapper.get('[data-prks-role="change-announcement"]').text())
+      .toBe('Finished. Epiphenomenal Qualia is on your shelf. 2 of 4 files are read. Press Ctrl + Z to undo.')
+    button().element.click()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(saved).toHaveBeenCalledWith('A', { status: 'Planned' }, expect.anything())
+    expect(shown().text()).toBe('Undone: 1 file is now Completed')
+    expect(shown().find('.finished-book').exists()).toBe(false)
+
+    await finish(['A', 'C'])
+    expect(shown().text()).toContain('2 files are on your shelf. 3 of 4 files are read')
+  })
+
+  it('are named without numbers when this device does not know them in time', async () => {
+    target.prksWorksWithStatus = () => new Promise(() => {})
+    await finish(['A'])
+    expect(shown().exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(shown().text()).toContain('Finished1 file is now Completed')
+  })
+
+  it('do not replace a newer message', async () => {
+    target.prksWorksWithStatus = () => new Promise(() => {})
+    await finish(['A'])
+    await change()
+    await vi.advanceTimersByTimeAsync(600)
+    expect(shown().text()).toContain('1 file is now Paused')
+  })
 })
