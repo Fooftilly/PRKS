@@ -1,5 +1,6 @@
 {
   "fromPdf": "Taken from the PDF. Check it.",
+  "fromBook": "Taken from the e-book. Check it.",
   "workStatus": {
     "notStarted": "Not Started",
     "planned": "Planned",

@@ -1,0 +1,231 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bookTitle, bookType, isBookType } from './formats'
+import { cfiOf, placeOfCfi } from './cfi'
+import { highlightOf, storedHighlight } from './highlights'
+import { findMarked, findWords, plainLetters } from './marks'
+import { openBook } from './package'
+import { chapterAt, pageNumberOf, placeOfPageNumber, PrintedPages } from './place'
+import { useBookSearch } from './search'
+import { openSection, readable, readSection, sectionText, trimmed } from './section'
+import { bookOf } from './test-files'
+
+const made: string[] = []
+const dropped: string[] = []
+beforeEach(() => {
+  made.length = dropped.length = 0
+  vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+    made.push(`blob:${made.length}`)
+    return made.at(-1)!
+  })
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => void dropped.push(url))
+})
+afterEach(() => vi.restoreAllMocks())
+
+const NAV = '<nav epub:type="toc"><ol><li><a href="text/one.xhtml">Harbour</a><ol><li><a href="text/one.xhtml#storm">Storm</a></li></ol></li>'
+  + '<li><a href="text/two.xhtml">Mountain</a></li></ol></nav>'
+const PAGES = '<nav epub:type="page-list"><ol><li><a href="text/one.xhtml#p7">7</a></li><li><a href="text/one.xhtml#p8">8</a></li></ol></nav>'
+const ONE = '<h1>Harbour</h1><span id="p7"/><p>The <i>old</i> keeper wrote.</p><h2 id="storm">Storm</h2><span id="p8"/><p>The wind rose.</p>'
+const TWO = '<h1>Mountain</h1><p>Snow lay on the pass.</p>'
+
+async function sectionOf(body: string, files = {}) {
+  const book = await openBook(bookOf({ one: body, two: TWO }, { files }))
+  return { book, section: await openSection(book, 0) }
+}
+
+describe('openBook', () => {
+  it('reads the contents and the printed pages of an EPUB 3', async () => {
+    const book = await openBook(bookOf({ one: ONE, two: TWO }, { nav: NAV + PAGES }))
+    expect(book.contents.map(({ label, section, id }) => [label, section, id])).toEqual([['Harbour', 0, ''], ['Storm', 0, 'storm'], ['Mountain', 1, '']])
+    expect(book.pages.map(({ label }) => label)).toEqual(['7', '8'])
+    expect(book.language).toBe('en')
+  })
+
+  it('reads the contents of an EPUB 2', async () => {
+    const ncx = '<navPoint><navLabel><text>Mountain</text></navLabel><content src="text/two.xhtml"/></navPoint>'
+    expect((await openBook(bookOf({ one: ONE, two: TWO }, { ncx }))).contents).toMatchObject([{ label: 'Mountain', section: 1 }])
+  })
+
+  it('opens a book whose list of contents is damaged', async () => {
+    const book = await openBook(bookOf({ one: ONE }, { nav: NAV, files: { 'OEBPS/nav.xhtml': '<nav' } }))
+    expect([book.contents, book.sections.length]).toEqual([[], 1])
+  })
+
+  const encrypted = (method: string) => ({ 'META-INF/encryption.xml': '<encryption xmlns:e="http://www.w3.org/2001/04/xmlenc#">'
+    + `<e:EncryptedData><e:EncryptionMethod Algorithm="${method}"/></e:EncryptedData></encryption>` })
+
+  it('refuses a protected book, and opens one that hides only its fonts', async () => {
+    await expect(openBook(bookOf({ one: ONE }, { files: encrypted('http://www.w3.org/2001/04/xmlenc#aes128-cbc') }))).rejects.toMatchObject({ fault: 'protected' })
+    await expect(openBook(bookOf({ one: ONE }, { files: encrypted('http://www.idpf.org/2008/embedding') }))).resolves.toBeTruthy()
+  })
+
+  it.each([
+    ['no sections', bookOf({})],
+    ['entities', bookOf({ one: ONE }, { files: { 'OEBPS/package.opf': '<!DOCTYPE package [<!ENTITY a "b">]><package/>' } })],
+    ['no package', bookOf({ one: ONE }, { files: { 'META-INF/container.xml': '<container/>' } })],
+  ])('calls a book with %s damaged', async (_name, file) => {
+    await expect(openBook(file)).rejects.toMatchObject({ fault: 'damaged' })
+  })
+})
+
+describe('openSection', () => {
+  const HOSTILE = '<p onclick="hurt()" style="color:red" data-x="1">Plain words.</p><script>hurt()</script><style>p{}</style>'
+    + '<iframe src="https://foreign.example/"></iframe><object data="x"></object><img src="https://foreign.example/a.png" onerror="hurt()" alt="Foreign"/>'
+    + '<a href="javascript:hurt()">Click</a><form action="https://foreign.example/"><input name="secret"/>Send</form>'
+    + '<svg xmlns="http://www.w3.org/2000/svg"><script>hurt()</script><text>drawn</text></svg>'
+
+  it('makes only allowed elements and attributes, and loads nothing foreign', async () => {
+    const { section } = await sectionOf(HOSTILE)
+    const all = [...section.shown.querySelectorAll('*')]
+    expect(all.map(({ localName }) => localName)).toEqual(['p', 'img', 'a', 'img'])
+    expect(new Set(all.flatMap((one) => one.getAttributeNames()))).toEqual(new Set(['alt', 'class', 'src']))
+    expect(all.flatMap((one) => one.getAttribute('src') ?? [])).toEqual(['blob:0'])
+    expect(section.shown.outerHTML).not.toMatch(/foreign|hurt|secret/)
+    expect(section.text).toBe('Plain words.ClickSend')
+  })
+
+  it('shows a picture of the book, and lets go of it', async () => {
+    const { section } = await sectionOf('<img src="../images/map.png" alt="Map"/><img src="../images/none.png" alt="None"/>')
+    const [map, none] = section.shown.querySelectorAll('img')
+    await vi.waitFor(() => expect(map!.src).toBe('blob:0'))
+    await vi.waitFor(() => expect(none!.classList.contains('missing')).toBe(true))
+    section.close()
+    await vi.waitFor(() => expect(dropped).toEqual(['blob:0']))
+  })
+
+  it('keeps links inside the book in the reader, and opens web links in a new tab', async () => {
+    const { section } = await sectionOf('<a href="two.xhtml#x">In</a><a href="https://site.example/">Out</a><a href="gone.xhtml">Gone</a>')
+    const [inside, out, gone] = section.shown.querySelectorAll('a')
+    expect(section.links.get(inside!)).toEqual({ section: 1, id: 'x' })
+    expect([out!.target, out!.rel]).toEqual(['_blank', 'noopener noreferrer'])
+    expect(gone!.hasAttribute('href')).toBe(false)
+  })
+
+  it.each([
+    ['plain', ONE],
+    ['hostile', HOSTILE],
+    ['formula', '<p id="f">a<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi><annotation>tex</annotation></semantics></math>b</p><p id="g">c</p>'],
+    ['old HTML', '<p id="a">one<br>two<p id="b">three'],
+  ])('search reads the same text as the page shows: %s', async (_name, body) => {
+    const { book, section } = await sectionOf(body)
+    const read = sectionText(await readSection(book, 0))
+    expect(read.text).toBe(section.text)
+    expect([...read.places]).toEqual([...section.places])
+  })
+
+  it('gives words as a person reads them', async () => {
+    const { section } = await sectionOf('<p>One\n   two</p>\n<p>three</p>')
+    expect(readable(section, 0, section.text.length)).toBe('One two\n\nthree')
+    expect(trimmed('  a b ', 0, 6)).toEqual({ start: 2, end: 5 })
+    expect(trimmed('   ', 0, 3)).toBeNull()
+  })
+})
+
+describe('a marked text', () => {
+  const at = (text: string, words: string) => ({ start: text.indexOf(words), end: text.indexOf(words) + words.length })
+
+  it('has a CFI that leads back to it', async () => {
+    const { book, section } = await sectionOf(ONE)
+    for (const words of ['old', 'The old keeper', 'keeper wrote.StormThe wind']) {
+      const { start, end } = at(section.text, words)
+      const cfi = cfiOf(book, section, start, end)
+      expect(cfi).toMatch(/^epubcfi\(\/6\/2!\/4/)
+      expect(placeOfCfi(section, cfi)).toEqual({ start, end })
+    }
+    expect(placeOfCfi(section, 'epubcfi(/6/2!/4/90,/1:0,/1:3)')).toBeNull()
+    expect(placeOfCfi(section, 'nonsense')).toBeNull()
+  })
+
+  it('is found by its CFI, by its characters, and by its words when the book changed', async () => {
+    const { book, section } = await sectionOf(ONE)
+    const place = at(section.text, 'wind rose')
+    const cfi = cfiOf(book, section, place.start, place.end)
+    const mark = { ...place, cfi, quote: 'wind  rose', prefix: 'The ' }
+    expect(findMarked(section, { ...mark, start: 0, end: 1 })).toEqual(place)
+    expect(findMarked(section, { ...mark, cfi: '' })).toEqual(place)
+    const { section: later } = await sectionOf(`<p>A new start, and wind rose.</p>${ONE}`)
+    const found = findMarked(later, mark)!
+    expect(later.text.slice(found.start - 4, found.end)).toBe('The wind rose')
+    expect(findMarked(later, { ...mark, quote: 'no such words' })).toBeNull()
+  })
+
+  it('goes to the annotation store and comes back', () => {
+    const place = { section: 2, start: 5, end: 9, cfi: 'epubcfi(/6/2!/4,/1:5,/1:9)', quote: 'wind', prefix: 'the ', color: '#ffcd45', meaning: 'important', chapter: 'Storm' }
+    const stored = storedHighlight('H1', { ...place, suffix: ' rose' })
+    expect(highlightOf(JSON.parse(JSON.stringify(stored)))).toMatchObject({ id: 'H1', comment: '', ...place })
+    expect(highlightOf({ ...stored, custom: {} })).toBeNull()
+  })
+})
+
+describe('search words', () => {
+  it('finds letters without marks and case, over any run of spaces', () => {
+    const letters = plainLetters('Šola  i Đak,\nŠOLA')
+    expect(letters).toHaveLength('Šola  i Đak,\nŠOLA'.length)
+    expect(findWords(letters, 'sola', 10)).toEqual([{ start: 0, end: 4 }, { start: 13, end: 17 }])
+    expect(findWords(letters, 'šola i đak', 10)).toEqual([{ start: 0, end: 11 }])
+    expect(findWords(letters, 'sola', 1)).toHaveLength(1)
+    expect(findWords(letters, '.*', 10)).toEqual([])
+    expect(findWords(letters, '  ', 10)).toEqual([])
+  })
+})
+
+describe('places', () => {
+  it('are one number for the server', () => {
+    for (const place of [{ section: 0, at: 0 }, { section: 12, at: 34567 }]) expect(placeOfPageNumber(pageNumberOf(place))).toEqual(place)
+    expect(placeOfPageNumber(pageNumberOf({ section: 3, at: 2_000_000 })).section).toBe(3)
+  })
+
+  it('name their chapter', async () => {
+    const book = await openBook(bookOf({ one: ONE, two: TWO }, { nav: NAV }))
+    const section = await openSection(book, 0)
+    const chapter = (at: number) => book.contents[chapterAt(book, section, at)]?.label
+    expect([chapter(0), chapter(section.places.get('storm')!)]).toEqual(['Harbour', 'Storm'])
+    expect(chapterAt({ contents: [] }, section, 5)).toBe(-1)
+  })
+
+  it('name their printed page, also when it started in an earlier section', async () => {
+    const book = await openBook(bookOf({ one: ONE, two: TWO }, { nav: NAV + PAGES }))
+    const pages = new PrintedPages(book)
+    const one = await openSection(book, 0)
+    expect([await pages.at(one, 0), await pages.at(one, one.places.get('p7')!), await pages.at(one, one.text.length)]).toEqual(['', '7', '8'])
+    expect(await pages.at(await openSection(book, 1), 3)).toBe('8')
+  })
+
+  it('read page marks in the text when the book lists none', async () => {
+    const mark = '<span epub:type="pagebreak" title="41"/>'
+    const book = await openBook(bookOf({ one: `${ONE}${mark}<p>x</p>`, two: TWO }))
+    expect(await new PrintedPages(book).at(await openSection(book, 1), 3)).toBe('41')
+    const none = await openBook(bookOf({ one: ONE, two: TWO }))
+    expect(await new PrintedPages(none).at(await openSection(none, 1), 3)).toBe('')
+  })
+})
+
+describe('the look of books', () => {
+  afterEach(() => localStorage.clear())
+  const look = async (stored: string) => {
+    localStorage.setItem('prks.bookLook', stored)
+    vi.resetModules()
+    return (await import('./look')).bookLook
+  }
+
+  it('is kept, and a broken choice gives the standard one', async () => {
+    expect(await look('{"font":"sans","size":23,"width":48,"flow":"pages"}')).toEqual({ font: 'sans', size: 23, width: 48, flow: 'pages' })
+    const standard = { font: 'serif', size: 18, width: 36, flow: 'scroll' }
+    expect(await look('{"font":"x","size":900,"width":1,"flow":2}')).toEqual(standard)
+    expect(await look('{')).toEqual(standard)
+  })
+})
+
+it('knows the e-books that PRKS takes', () => {
+  expect([bookType('EPUB'), bookType('MOBI')]).toEqual(['application/epub+zip', null])
+  expect([isBookType('application/epub+zip'), isBookType('application/pdf')]).toEqual([true, false])
+  expect(bookTitle('Letters.kepub.epub')).toBe('Letters')
+})
+
+it('shows the words around a hit, with a space between two paragraphs', async () => {
+  const book = await openBook(bookOf({ one: '<h1>The Harbour</h1><p>The tide</p><p>Harbour lights<br/>burn.</p>' }))
+  const { find, hits } = useBookSearch()
+  await find(book, ['harbour'])
+  expect(hits.value.map(({ before, words, after }) => `${before}[${words}]${after}`)).toEqual([
+    'The [Harbour] The tide Harbour lights burn.', 'The Harbour The tide [Harbour] lights burn.',
+  ])
+})

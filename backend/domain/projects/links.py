@@ -68,6 +68,7 @@ tq.project_id AS target_project_id,
 tp.title AS target_project_title,
 ps.title AS passage_title, ps.quote AS passage_quote, ps.work_id AS passage_work_id, pw.title AS passage_work_title,
 ps.asset_id AS passage_asset_id, ps.page_index_start, ps.page_index_end, ps.page_label_start, ps.page_label_end,
+CASE WHEN ps.capture_method = 'reader_text' THEN ps.capture_detail->>'chapter' END AS passage_chapter,
 pa.state AS passage_asset_state, COALESCE(pm.primary_asset_id = ps.asset_id, false) AS passage_asset_primary,
 ps.source_sha256 AS passage_source_sha256,
 CASE WHEN ps.source_sha256 IS NOT DISTINCT FROM pa.document_sha256 THEN 'current' ELSE 'replaced' END
@@ -199,7 +200,8 @@ def _wire(row: dict[str, Any]) -> dict[str, Any]:
             "source_sha256": row["passage_source_sha256"],
             "source_state": row["passage_source_state"],
             "page_index_start": row["page_index_start"], "page_index_end": row["page_index_end"],
-            "page_label_start": row["page_label_start"], "page_label_end": row["page_label_end"]}
+            "page_label_start": row["page_label_start"], "page_label_end": row["page_label_end"],
+            "chapter": row["passage_chapter"]}
     return {"id": row["id"], "question_id": row["question_id"], "role": row["role"], "target": target,
             "locator": row["locator"], "note": row["note"], "revision": row["revision"],
             "created_at": row["created_at"], "updated_at": row["updated_at"]}

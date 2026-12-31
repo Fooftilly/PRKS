@@ -219,6 +219,7 @@
       "video": "Videos",
       "sound": "Sound",
       "picture": "Pictures",
+      "ebook": "E-books",
       "file": "Other files",
       "other": "Photos of people and previews",
       "files_one": "{{count}} file",

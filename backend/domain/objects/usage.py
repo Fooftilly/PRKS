@@ -15,10 +15,10 @@ from backend.db.database import Database
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import library_query
 from backend.domain.identity.request_context import RequestContext
-from backend.domain.objects.media_files import OTHERS, PICTURES, VIDEOS
+from backend.domain.objects.media_files import BOOKS, OTHERS, PICTURES, VIDEOS
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, InvalidStorageKey, StorageBackend, StorageKey, StorageObjectError
 
-KINDS: Final = ("pdf", "video", "sound", "picture", "file", "other")
+KINDS: Final = ("pdf", "ebook", "video", "sound", "picture", "file", "other")
 LARGEST: Final = 10
 
 _FILES_SQL: LiteralString = """
@@ -62,6 +62,8 @@ def _kind(media_format: str | None) -> str:
         return "pdf"
     if media_format in PICTURES:
         return "picture"
+    if media_format in BOOKS:
+        return "ebook"
     if media_format in OTHERS:
         return "file"
     return "video" if media_format in VIDEOS else "sound"

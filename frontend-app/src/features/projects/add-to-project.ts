@@ -24,6 +24,8 @@ export interface ReaderCapture {
   page_index_end: number
   page_label_start?: string
   page_label_end?: string
+  capture_method?: string
+  capture_detail?: Readonly<Record<string, unknown>>
 }
 
 /**
@@ -45,7 +47,7 @@ export async function addPassageToProject(
     id: '', work_id: capture.work_id, asset_id: capture.asset_id, source_sha256: null, source_state: 'current',
     page_index_start: capture.page_index_start, page_index_end: capture.page_index_end,
     page_label_start: capture.page_label_start ?? '', page_label_end: capture.page_label_end ?? '',
-    quote: capture.quote, capture_method: '', title: capture.title ?? '', revision: 0,
+    quote: capture.quote, capture_method: capture.capture_method ?? '', capture_detail: capture.capture_detail, title: capture.title ?? '', revision: 0,
   }
   // One write: a refused link must not leave the capture behind, nor a reload the link.
   await projectWrite((store) =>

@@ -2833,6 +2833,12 @@
                   "format": "binary"
                 }
               },
+              "application/epub+zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
               "application/octet-stream": {
                 "schema": {
                   "type": "string",
@@ -2982,6 +2988,12 @@
                 }
               },
               "image/heic": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/epub+zip": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -7345,6 +7357,7 @@
                 "image/tiff",
                 "image/avif",
                 "image/heic",
+                "application/epub+zip",
                 "application/octet-stream"
               ]
             },
@@ -7464,7 +7477,7 @@
             }
           },
           "415": {
-            "description": "The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE).",
+            "description": "The part has another content type (unsupported_media_type), or the first part does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK).",
             "content": {
               "application/json": {
                 "schema": {
@@ -14329,7 +14342,7 @@
       },
       "post": {
         "operationId": "uploadProcessingItem",
-        "summary": "Upload one PDF, sound file, video or picture into the queue",
+        "summary": "Upload one PDF, sound file, video, picture or e-book into the queue",
         "tags": [
           "processing-items"
         ],
@@ -14505,6 +14518,12 @@
                 "format": "binary"
               }
             },
+            "application/epub+zip": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
             "application/octet-stream": {
               "schema": {
                 "type": "string",
@@ -14605,7 +14624,7 @@
             }
           },
           "415": {
-            "description": "Not sent as a PDF, sound file, video or picture (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE).",
+            "description": "Not sent as a PDF, sound file, video, picture or e-book (unsupported_media_type), or the body does not start as such a file does (PROCESSING_NOT_A_PDF, PROCESSING_NOT_THE_SOUND, PROCESSING_NOT_THE_VIDEO, PROCESSING_NOT_THE_PICTURE, PROCESSING_NOT_THE_EBOOK).",
             "content": {
               "application/json": {
                 "schema": {
@@ -24821,7 +24840,7 @@
       ],
       "get": {
         "operationId": "getWorkThumbnail",
-        "summary": "A card-sized render of a page of the Work's PDF or pictures",
+        "summary": "A card-sized render of a page of the Work's PDF or pictures, or the cover of an e-book",
         "tags": [
           "works"
         ],
@@ -26895,9 +26914,17 @@
             "type": "string"
           },
           "page_count": {
-            "minimum": 1,
-            "title": "Page Count",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for an e-book: its reader counts the sections.",
+            "title": "Page Count"
           },
           "page_labels": {
             "description": "The label each page shows now, by page index. Empty when the labels together are longer than 1,000,000 characters; a capture still stores the labels of its pages.",
@@ -27506,6 +27533,32 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "BookFile": {
+        "additionalProperties": false,
+        "description": "The e-book of a Work. The browser reads it; the server reads its text for Search.",
+        "properties": {
+          "url": {
+            "description": "Where its bytes are, with `Range` support. It changes with the bytes.",
+            "title": "Url",
+            "type": "string"
+          },
+          "format": {
+            "const": "epub",
+            "title": "Format",
+            "type": "string"
+          },
+          "byte_size": {
+            "title": "Byte Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "url",
+          "format",
+          "byte_size"
+        ],
         "type": "object"
       },
       "BringBackRequest": {
@@ -31328,6 +31381,18 @@
           "page_label_end": {
             "title": "Page Label End",
             "type": "string"
+          },
+          "chapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a text in an e-book: its chapter, or an empty text. Null for a Passage from a PDF.",
+            "title": "Chapter"
           }
         },
         "required": [
@@ -31343,7 +31408,8 @@
           "page_index_start",
           "page_index_end",
           "page_label_start",
-          "page_label_end"
+          "page_label_end",
+          "chapter"
         ],
         "type": "object"
       },
@@ -32746,6 +32812,7 @@
               "sound",
               "video",
               "picture",
+              "ebook",
               "file"
             ],
             "title": "Kind",
@@ -33577,10 +33644,11 @@
             "type": "array"
           },
           "capture_method": {
-            "description": "`pdf_text`: the PDF's text layer. `transcription`: typed by the researcher.",
+            "description": "`pdf_text`: the PDF's text layer. `transcription`: typed by the researcher. `reader_text`: the text of an e-book, as its reader shows it.",
             "enum": [
               "pdf_text",
-              "transcription"
+              "transcription",
+              "reader_text"
             ],
             "title": "Capture Method",
             "type": "string"
@@ -33703,13 +33771,13 @@
             "type": "array"
           },
           "capture_method": {
-            "description": "`pdf_text` or `transcription`.",
+            "description": "`pdf_text`, `transcription` or `reader_text`.",
             "title": "Capture Method",
             "type": "string"
           },
           "capture_detail": {
             "additionalProperties": true,
-            "description": "What the capture method records; empty for both methods.",
+            "description": "What the capture method records. `reader_text` has `start` and `end`, the characters in the section that `page_index_start` counts, `cfi`, `chapter`, and the printed pages `page_start` and `page_end`. The other methods have none.",
             "title": "Capture Detail",
             "type": "object"
           },
@@ -36231,7 +36299,8 @@
                   "video",
                   "video_file",
                   "audio",
-                  "pictures"
+                  "pictures",
+                  "ebook"
                 ],
                 "type": "string"
               },
@@ -37472,7 +37541,8 @@
                   "video",
                   "video_file",
                   "audio",
-                  "pictures"
+                  "pictures",
+                  "ebook"
                 ],
                 "type": "string"
               },
@@ -38676,7 +38746,10 @@
                 "type": "string"
               },
               {
-                "const": "bin",
+                "enum": [
+                  "epub",
+                  "bin"
+                ],
                 "type": "string"
               },
               {
@@ -39063,7 +39136,7 @@
       },
       "ProcessingItemPdf": {
         "additionalProperties": false,
-        "description": "What the PDF says about itself. Empty text and null stand for what it does not say.",
+        "description": "What the PDF or e-book says about itself. Empty text and null stand for what it does not say.",
         "properties": {
           "state": {
             "enum": [
@@ -39111,6 +39184,14 @@
             "description": "False: its first pages hold no text, as in a scan.",
             "title": "Has Text",
             "type": "boolean"
+          },
+          "isbn": {
+            "title": "Isbn",
+            "type": "string"
+          },
+          "publisher": {
+            "title": "Publisher",
+            "type": "string"
           }
         },
         "required": [
@@ -39121,7 +39202,9 @@
           "year",
           "doi",
           "first_line",
-          "has_text"
+          "has_text",
+          "isbn",
+          "publisher"
         ],
         "type": "object"
       },
@@ -40989,10 +41072,10 @@
       },
       "ReadingPlace": {
         "additionalProperties": false,
-        "description": "Where the signed-in user stopped in one PDF or recording.",
+        "description": "Where the signed-in user stopped in one PDF, recording or e-book.",
         "properties": {
           "page": {
-            "description": "The position of the page in the file, or the second of a recording, counted from 1.",
+            "description": "The position of the page in the file, or the second of a recording, counted from 1. In an e-book: 1,000,000 for each section before, and the character in the section, from 1.",
             "minimum": 1,
             "title": "Page",
             "type": "integer"
@@ -41076,7 +41159,8 @@
                   "video",
                   "video_file",
                   "audio",
-                  "pictures"
+                  "pictures",
+                  "ebook"
                 ],
                 "type": "string"
               },
@@ -41351,7 +41435,8 @@
                   "video",
                   "video_file",
                   "audio",
-                  "pictures"
+                  "pictures",
+                  "ebook"
                 ],
                 "type": "string"
               },
@@ -42595,6 +42680,7 @@
               "pdf",
               "transcript",
               "transcription",
+              "book",
               "copy_place",
               "archive",
               "place",
@@ -42612,7 +42698,7 @@
                 "type": "null"
               }
             ],
-            "description": "The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript`` and ``transcription``.",
+            "description": "The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, ``transcription`` and ``book``.",
             "title": "Text"
           },
           "alias": {
@@ -42675,7 +42761,8 @@
                   "video",
                   "video_file",
                   "audio",
-                  "pictures"
+                  "pictures",
+                  "ebook"
                 ],
                 "type": "string"
               },
@@ -43963,6 +44050,7 @@
             "description": "`other`: the photos of people, and the previews and pasted pictures that PRKS keeps.",
             "enum": [
               "pdf",
+              "ebook",
               "video",
               "sound",
               "picture",
@@ -44012,6 +44100,7 @@
           "kind": {
             "enum": [
               "pdf",
+              "ebook",
               "video",
               "sound",
               "picture",
@@ -45157,6 +45246,11 @@
             "title": "Picture",
             "type": "integer"
           },
+          "ebook": {
+            "minimum": 1,
+            "title": "Ebook",
+            "type": "integer"
+          },
           "file": {
             "description": "Any other file, beside the main file of a Work.",
             "minimum": 1,
@@ -45169,6 +45263,7 @@
           "sound",
           "video",
           "picture",
+          "ebook",
           "file"
         ],
         "type": "object"
@@ -45329,7 +45424,8 @@
                   "video",
                   "video_file",
                   "audio",
-                  "pictures"
+                  "pictures",
+                  "ebook"
                 ],
                 "type": "string"
               },
@@ -45878,7 +45974,8 @@
                   "video",
                   "video_file",
                   "audio",
-                  "pictures"
+                  "pictures",
+                  "ebook"
                 ],
                 "type": "string"
               },
@@ -46254,7 +46351,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where the signed-in user stopped in the PDF, recording or pictures. Null when they opened no page yet, or without a stored file."
+            "description": "Where the signed-in user stopped in the PDF, recording, pictures or e-book. Null when they opened no page yet, or without a stored file."
           },
           "recording": {
             "anyOf": [
@@ -46269,6 +46366,17 @@
           },
           "more_files": {
             "$ref": "#/components/schemas/MoreFiles"
+          },
+          "book": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BookFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The e-book of the Work, or null."
           },
           "pictures": {
             "anyOf": [
@@ -46432,6 +46540,7 @@
           "reading_place",
           "recording",
           "more_files",
+          "book",
           "pictures",
           "folder_id",
           "folder_title",
@@ -47597,6 +47706,7 @@
               "video_file",
               "audio",
               "pictures",
+              "ebook",
               ""
             ],
             "title": "Source Kind",
@@ -47712,7 +47822,8 @@
                   "video",
                   "video_file",
                   "audio",
-                  "pictures"
+                  "pictures",
+                  "ebook"
                 ],
                 "type": "string"
               },

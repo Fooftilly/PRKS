@@ -211,7 +211,7 @@ function onDateBlur(field: DateField): void {
 }
 
 /** The type of a file nobody chose one for. */
-const defaultDocType = (kind = state.kind.value) => (kind === 'paper' ? 'book' : kind === 'sound' ? 'audio' : kind === 'pictures' || kind === 'film' ? 'misc' : 'article')
+const defaultDocType = (kind = state.kind.value) => (kind === 'paper' || kind === 'ebook' ? 'book' : kind === 'sound' ? 'audio' : kind === 'pictures' || kind === 'film' ? 'misc' : 'article')
 
 function initDocTypeMenu(kind: SourceKind | null): void {
   const init = runtime().initPrksDocTypeMenu
@@ -311,6 +311,12 @@ function fillFromPdf(pdf: ProcessingItemPdf): void {
     setFieldValue('work-doi', pdf.doi)
     state.fromPdf.doi = pdf.doi
   }
+  for (const field of ['isbn', 'publisher'] as const) {
+    const id = `work-${field}`
+    if (!pdf[field] || typed.has(id) || fieldValue(id).trim()) continue
+    setFieldValue(id, pdf[field])
+    state.fromPdf[field] = pdf[field]
+  }
   const authors = namesIn(pdf.author_text)
   if (authors.length && !state.roles.value.length && !fieldValue('upload-person-search').trim()) {
     people.value?.addFound(authors)
@@ -326,7 +332,7 @@ const creatingFrom = ref('')
 const goingUp = computed(() => largeUploadsOf([state.pdf.value, ...state.pictures.value]))
 
 const details = pdfDetails((pdf) => {
-  if (state.busy.value || state.kind.value !== 'pdf') return
+  if (state.busy.value || (state.kind.value !== 'pdf' && state.kind.value !== 'ebook')) return
   fillFromPdf(pdf)
 }, (itemId) => {
   uploadedItem = itemId
@@ -342,6 +348,9 @@ function onPdf(file: File | null): void {
   if (state.fromPdf.title) setFieldValue('work-title', '')
   if (state.fromPdf.year) setFieldValue('work-year', '')
   if (state.fromPdf.doi) setFieldValue('work-doi', '')
+  for (const field of ['isbn', 'publisher'] as const) {
+    if (state.fromPdf[field] && fieldValue(`work-${field}`) === state.fromPdf[field]) setFieldValue(`work-${field}`, '')
+  }
   if (state.fromPdf.people) people.value?.dropFound()
   state.clearFromPdf()
   typed.clear()
@@ -687,13 +696,13 @@ useDialogLifecycle({
       <div class="prks-field">
         <label for="work-title">{{ t('createForms.newFile.title') }}</label>
         <input id="work-title" type="text" :placeholder="t('createForms.newFile.titlePlaceholder')" autocomplete="off" aria-describedby="work-title-from-pdf work-title-error" @input="state.fromPdf.title = false; state.errors.title = ''" :aria-required="withoutFile || state.kind.value === 'archive' ? 'true' : undefined" :aria-invalid="state.errors.title ? 'true' : undefined">
-        <p v-if="state.fromPdf.title" id="work-title-from-pdf" class="prks-field__help" data-from-pdf="title">{{ t('common.fromPdf') }}</p>
+        <p v-if="state.fromPdf.title" id="work-title-from-pdf" class="prks-field__help" data-from-pdf="title">{{ t(state.kind.value === 'ebook' ? 'common.fromBook' : 'common.fromPdf') }}</p>
         <p id="work-title-error" class="folder-field-error" :class="{ hidden: !state.errors.title }" data-prks-field-error="work-title" role="alert">{{ state.errors.title }}</p>
         <AlikeNotice :works="sameTitle" />
       </div>
 
       <div v-if="state.fromPdf.doi" class="prks-field" data-from-pdf="doi">
-        <p class="prks-field__help">{{ t('createForms.newFile.doiInPdf', { doi: state.fromPdf.doi }) }}</p>
+        <p class="prks-field__help">{{ t(state.kind.value === 'ebook' ? 'createForms.newFile.doiInBook' : 'createForms.newFile.doiInPdf', { doi: state.fromPdf.doi }) }}</p>
         <MetadataLookup kind="doi" :value="state.fromPdf.doi" :current="lookupFields" :accepts="LOOKUP_ACCEPTS" :disabled="state.busy.value" id-prefix="work-create" @apply="applyLookup" />
       </div>
 
@@ -714,7 +723,7 @@ useDialogLifecycle({
         <div class="prks-field">
           <label for="work-year">{{ t('createForms.newFile.year') }}</label>
           <input id="work-year" type="text" placeholder="1950" autocomplete="off" aria-describedby="work-year-from-pdf" @input="state.fromPdf.year = false">
-          <p v-if="state.fromPdf.year" id="work-year-from-pdf" class="prks-field__help" data-from-pdf="year">{{ t('common.fromPdf') }}</p>
+          <p v-if="state.fromPdf.year" id="work-year-from-pdf" class="prks-field__help" data-from-pdf="year">{{ t(state.kind.value === 'ebook' ? 'common.fromBook' : 'common.fromPdf') }}</p>
         </div>
       </div>
 

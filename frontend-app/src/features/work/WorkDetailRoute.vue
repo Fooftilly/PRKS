@@ -14,7 +14,7 @@ const props = defineProps<{
   surface: WorkMainSurfaceModel | null
   /** The place that a followed link names, for a video or a recording. */
   place?: SourcePlace | null
-  /** The texts that the search found in the transcript of a recording, or in the transcription of pictures. */
+  /** The texts that the search found in the transcript of a recording, in the transcription of pictures, or in an e-book. */
   found?: readonly string[] | null
 }>()
 if (props.owner) provide(detailEditOwnerKey, props.owner)
@@ -39,6 +39,7 @@ if (props.owner) provide(detailEditOwnerKey, props.owner)
     :video="surface.video"
     :sound="surface.sound"
     :pictures="surface.pictures"
+    :book="surface.book"
     :dated="surface.dated"
     :permission="surface.permission"
     :paper="surface.paper"

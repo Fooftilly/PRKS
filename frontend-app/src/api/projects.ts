@@ -157,6 +157,7 @@ function parsePassage(payload: unknown): NonNullable<LinkTarget['passage']> {
     page_index_end: count(r.page_index_end),
     page_label_start: text(r.page_label_start),
     page_label_end: text(r.page_label_end),
+    chapter: nullableText(r.chapter ?? null),
   }
 }
 

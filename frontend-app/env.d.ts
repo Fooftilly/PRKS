@@ -2,12 +2,18 @@
 
 /** The document of a Passage, and its first line in page space. */
 interface PassageJumpSource {
+  /** The Passage, for a file that has no pages. */
+  passage?: string
   source_sha256?: string | null
   base_document_version?: string
   rect?: number[]
 }
 
 /** What the reader says at a saved Passage. An action can answer with the next notice. */
+type StoredAnnotation = import('./src/features/book/highlights').StoredAnnotation
+type AnnotationRuntime = import('./src/features/book/highlights').AnnotationRuntime
+type AnnotationBase = import('./src/features/book/highlights').AnnotationBase
+
 interface PassageNotice {
   message: string
   actions: { label: string; run: () => PassageNotice | null | Promise<PassageNotice | null> }[]
@@ -1120,6 +1126,36 @@ interface PrksClassicGlobals {
   setupWorkNotesSplitResize?: unknown
   syncPersonAliasesFromNames?: () => void
   toggleWorkMetaEdit?: unknown
+  // The annotations of a Work (`pdf-annotation-state.js`), for the reader of e-books.
+  prksRefreshPendingPdfAnnotations?: () => Promise<unknown>
+  prksEffectiveWorkAnnotations?: (list: readonly StoredAnnotation[], workId: string) => StoredAnnotation[]
+  prksAcknowledgedPdfAnnotationBase?: (list: readonly StoredAnnotation[], state: unknown, id: string) => AnnotationBase
+  prksPdfAnnotationBaseForWrite?: (runtime: AnnotationRuntime, id: string, captured: AnnotationBase, now: AnnotationBase) => AnnotationBase
+  prksSavePdfAnnotationDurably?: (
+    workId: string, desired: { annotation_id: string; annotation: StoredAnnotation } | null, observed: () => AnnotationBase,
+  ) => Promise<unknown>
+  prksAdoptPdfAnnotationSnapshot?: (runtime: AnnotationRuntime, snapshot: unknown, docId: string, workId: string, fence: unknown) => boolean
+  prksPublishAcknowledgedPdfAnnotations?: (workId: string, snapshot: unknown, state: null, mark: unknown) => Promise<void>
+  prksLoadAcknowledgedPdfAnnotationSnapshot?: (workId: string) => Promise<unknown>
+  prksPdfAnnotationExportFence?: (runtime: AnnotationRuntime) => unknown
+  /** The answers of the server to changes of annotations reach `runtime` until the returned function runs. */
+  prksHoldReaderAnnotations?: (runtime: AnnotationRuntime) => () => void
+  prksOfflineReadMark?: () => Promise<unknown>
+  prksConfirmDeletePdfAnnotation?: () => Promise<boolean>
+  // Passages in a reader (`passage-state.js`).
+  prksReadAssetPages?: (assetId: string) => Promise<{ value: import('./src/features/book/handle').ShownDocument }>
+  prksCreatePassageDurably?: (capture: import('./src/features/book/passages').BookCapture) => Promise<{ entity_id: string }>
+  prksWatchPassageMarkers?: (
+    workId: string, assetId: string, show: (marks: unknown[]) => void, shown: () => unknown,
+  ) => (() => void) & { repaint?: () => void }
+  // The reader in `works-pdf.js`.
+  prksTakeBookJump?: (owner: import('./src/features/book/handle').BookOwner, workId: string) => { highlight?: string; passage?: string } | null
+  /** The color of the pages of every reader on this device, by theme. */
+  prksReaderPageColor?: {
+    read: () => 'white' | 'warm' | 'dark'
+    write: (color: 'white' | 'warm' | 'dark') => void
+    subscribe: (listener: () => void) => () => void
+  }
   /** The Work and the page (from 0, or NaN) of an annotation, unsent changes included. An empty answer: not known now. */
   prksLocatePdfAnnotation?: (id: string) => Promise<{ workId?: string, pageIndex?: number, missing?: boolean }>
 }
@@ -1159,7 +1195,7 @@ interface PrksVueGlobals {
   prksNoteMentionsChanged?: () => void
   prksExpectPlaceOfLink?: (link: HTMLElement, tabId?: string | null, waits?: boolean) => void
   /** What a link in a note says about a place, for the preview (`features/places`). */
-  prksPlaceInLink?: (fragment: string) => { fragment: string; kind: 'page' | 'region' | 'time' | 'file'; label: string; page?: number; time?: string } | null
+  prksPlaceInLink?: (fragment: string) => { fragment: string; kind: 'page' | 'region' | 'time' | 'file' | 'text'; label: string; page?: number; time?: string } | null
   prksFollowPlaceLink?: typeof import('./src/features/places/open').followPlaceLink
   prksMovePlaceToMergedFile?: typeof import('./src/features/places/open').movePlaceToMergedFile
   prksTakePageOnOpen?: typeof import('./src/features/places/open').takePageOnOpen

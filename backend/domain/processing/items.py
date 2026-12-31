@@ -361,7 +361,7 @@ def object_of(scope: LibraryScope, item_id: str) -> Optional[tuple[StorageKey, i
 
 
 def media_of(scope: LibraryScope, item_id: str) -> Optional[tuple[StorageKey, int, str]]:
-    """A ``ready`` item's sound file or picture, its size and format; None for a PDF, a marker or no item."""
+    """A ``ready`` item's sound file, video, picture or e-book, its size and format; None for a PDF, a marker or no item."""
     row = scope.execute(_ONE_SQL, {"item_id": item_id}).fetchone()
     if row is None or row["object_locator"] is None or row["media_format"] is None:
         return None

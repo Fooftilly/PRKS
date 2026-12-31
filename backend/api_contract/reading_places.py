@@ -6,11 +6,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class ReadingPlace(BaseModel):
-    """Where the signed-in user stopped in one PDF or recording."""
+    """Where the signed-in user stopped in one PDF, recording or e-book."""
 
     model_config = ConfigDict(extra="forbid")
 
-    page: int = Field(..., ge=1, description="The position of the page in the file, or the second of a recording, counted from 1.")
+    page: int = Field(..., ge=1, description="The position of the page in the file, or the second of a recording, counted from 1. "
+                      "In an e-book: 1,000,000 for each section before, and the character in the section, from 1.")
     read_at: str = Field(..., description="When the page was read: UTC with a fixed width, so two of them compare as text.")
 
 

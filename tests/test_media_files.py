@@ -20,6 +20,7 @@ HEADS = {
     "tif": (b"II*\0" + b"\0" * 8, b"MM\0*" + b"\0" * 8),
     "avif": (b"\0\0\0\x20ftypavif",),
     "heic": (b"\0\0\0\x18ftypheic", b"\0\0\0\x18ftypmif1"),
+    "epub": (b"PK\x03\x04\x14\0\0\0\0\0\0\0",),
 }
 #: The formats that PRKS reads. ``bin`` is any other file.
 READ = set(media_files.CONTENT_TYPES) - set(media_files.OTHERS)

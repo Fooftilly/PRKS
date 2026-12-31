@@ -41,7 +41,7 @@ Result = tuple[int, dict[str, Any]]
 
 
 def _locked(scope: LibraryScope, work_id: str, result: dict[str, Any]) -> Target | Result:
-    target = store.lock_target(scope, work_id)
+    target = store.lock_target(scope, work_id, books=True)
     if target is None or target.asset_id is None:
         result["code"] = "ENTITY_NOT_FOUND"
         return 404, result

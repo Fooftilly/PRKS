@@ -81,6 +81,8 @@ class LinkedPassage(BaseModel):
     page_index_end: int = Field(..., ge=0)
     page_label_start: str = Field(..., description="The label the first page showed at capture.")
     page_label_end: str
+    chapter: Optional[str] = Field(
+        ..., description="For a text in an e-book: its chapter, or an empty text. Null for a Passage from a PDF.")
 
 
 class LinkTarget(BaseModel):

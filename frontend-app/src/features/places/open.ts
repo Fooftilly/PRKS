@@ -13,6 +13,7 @@ export interface PlaceInFile {
 
 type Kind = SourcePlace['kind']
 export type PagePlace = Extract<SourcePlace, { kind: 'page' }>
+export type TextPlace = Extract<SourcePlace, { kind: 'text' }>
 export type TimePlace = Extract<SourcePlace, { kind: 'time' }>
 type PlaceOwner = NoteOwner & { tabId?: unknown }
 
@@ -29,9 +30,17 @@ export interface ShownPages {
   show(place: PagePlace): void
 }
 
+/** The same for the text of an e-book. */
+export interface ShownText {
+  /** Where the reader stands, and the printed page or the chapter there. Null while the book opens. */
+  place(): { readonly place: TextPlace; readonly label: string } | null
+  show(place: TextPlace): void
+}
+
+const texts = new WeakMap<Element, ShownText>()
 const videos = new WeakMap<Element, ShownVideo>()
 const pictures = new WeakMap<Element, ShownPages>()
-const waiting: Record<Kind, ExpectedPlaces<PlaceInFile>> = { page: new ExpectedPlaces(), time: new ExpectedPlaces(), file: new ExpectedPlaces() }
+const waiting: Record<Kind, ExpectedPlaces<PlaceInFile>> = { page: new ExpectedPlaces(), time: new ExpectedPlaces(), file: new ExpectedPlaces(), text: new ExpectedPlaces() }
 
 export function shownVideo(pane: Element, video: ShownVideo): void {
   videos.set(pane, video)
@@ -39,6 +48,10 @@ export function shownVideo(pane: Element, video: ShownVideo): void {
 
 export function shownPages(pane: Element, pages: ShownPages): void {
   pictures.set(pane, pages)
+}
+
+export function shownText(pane: Element, text: ShownText): void {
+  texts.set(pane, text)
 }
 
 export function placeOfLink(link: HTMLElement): PlaceInFile | null {
@@ -50,7 +63,7 @@ export function placeOfLink(link: HTMLElement): PlaceInFile | null {
 /** The workspace follows a link, in this tab. `waits`: a tab in the background. */
 export function expectPlaceInFile(link: HTMLElement, tabId?: string | null, waits = false): void {
   const target = placeOfLink(link)
-  for (const kind of ['page', 'time', 'file'] as const) {
+  for (const kind of ['page', 'time', 'file', 'text'] as const) {
     waiting[kind].followed(target?.place.kind === kind ? target : null, tabId, waits)
   }
 }
@@ -73,7 +86,7 @@ export function showFurtherFile(tabId: string, workId: string, place: Extract<So
 }
 
 function notInThisFile(place: SourcePlace): void {
-  sayPlaceGone(place, place.kind === 'page' ? t('places.noPdf') : t('places.noVideo'))
+  sayPlaceGone(place, place.kind === 'page' ? t('places.noPdf') : place.kind === 'text' ? t('places.noBook') : t('places.noVideo'))
 }
 
 export function sayTimeTooLate(place: SourcePlace, length: number): void {
@@ -87,12 +100,14 @@ export function takePageOnOpen(workId: string, tabId: string): number | null {
 }
 
 /** For a file that opens in this tab: where its video starts. A place that this file cannot have is told. */
-export function takePlaceOnOpen(workId: string, tabId: string, file: 'pdf' | 'video' | 'pictures' | 'other'): SourcePlace | null {
+export function takePlaceOnOpen(workId: string, tabId: string, file: 'pdf' | 'video' | 'pictures' | 'book' | 'other'): SourcePlace | null {
   const further = waiting.file.take(workId, tabId)?.place
   if (further) return further
   const time = waiting.time.take(workId, tabId)?.place
   const page = file === 'pdf' ? undefined : waiting.page.take(workId, tabId)?.place
-  const lost = (file === 'pictures' ? undefined : page) ?? (file === 'video' ? undefined : time)
+  const text = waiting.text.take(workId, tabId)?.place
+  if (text && file === 'book') return text
+  const lost = text ?? (file === 'pictures' ? undefined : page) ?? (file === 'video' ? undefined : time)
   if (lost) {
     // Not the page that the reader left.
     if (file === 'pdf') waiting.page.followed({ workId, place: { kind: 'page', page: 1 } }, tabId)
@@ -136,9 +151,12 @@ function show(owner: PlaceOwner, workId: string, place: SourcePlace): void {
   closeFile(String(owner.tabId))
   const video = videos.get(pane(owner)!)
   const pages = pictures.get(pane(owner)!)
+  const text = texts.get(pane(owner)!)
+  if (place.kind === 'text' && text) return text.show(place)
   if (place.kind === 'time' && video) return video.show(place)
   if (place.kind === 'page' && pages) return pages.show(place)
   if (place.kind === 'page' && showPage(owner, workId, place.page)) return
+  if (text) return notInThisFile(place)
   if (video) video.show({ kind: 'time', from: 0 })
   else showPage(owner, workId, 1)
   notInThisFile(place)
@@ -175,6 +193,11 @@ export function openPlaces(tabId: string): OpenPlace[] {
       const time = video.time()
       const place = time === null ? null : { kind: 'time', from: Math.floor(time) } as const
       return [{ workId, title, place, label: place ? placeLabel(place) : t('places.noTime'), icon: 'play' }]
+    }
+    const text = texts.get(pane(owner)!)
+    if (text) {
+      const now = text.place()
+      return now ? [{ workId, title, ...now, icon: 'book-open' }] : []
     }
     const shown = pictures.get(pane(owner)!)
     if (shown) {

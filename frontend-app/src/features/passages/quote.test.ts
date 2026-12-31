@@ -12,6 +12,13 @@ describe('citeLabel', () => {
     expect(citeLabel(work, { ...page, page_index_end: 4, page_label_start: 'iv', page_label_end: 'v' })).toBe('Chalmers 1995, pp. iv–v')
   })
 
+  it('names the printed page of a book, or its chapter', () => {
+    const work = { roles: [author('Kos')], year: 2019 }
+    expect(citeLabel(work, { ...page, page_label_start: '7', page_label_end: '7', chapter: 'Storm' })).toBe('Kos 2019, p. 7')
+    expect(citeLabel(work, { ...page, chapter: 'Storm' })).toBe('Kos 2019, Storm')
+    expect(citeLabel(work, { ...page, chapter: '' })).toBe('Kos 2019')
+  })
+
   it('names two authors, and the first of more', () => {
     expect(citeLabel({ roles: [author('Clark'), author('Chalmers')], year: 1998 }, page)).toBe('Clark & Chalmers 1998, p. 4')
     expect(citeLabel({ roles: [author('A'), author('B'), author('C')] }, page)).toBe('A et al., p. 4')

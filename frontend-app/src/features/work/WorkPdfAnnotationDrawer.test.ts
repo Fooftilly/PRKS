@@ -341,6 +341,7 @@ describe('annotation drawer', () => {
         state: { ...state, pinned: true, pinEnabled: true, placement: 'overlay', width: 352 },
         tabId: 'tab-a',
         onClose: () => {},
+        onPin: () => {},
         onJump: () => {},
         onEdit: () => {},
         onDelete: () => {},

@@ -17,7 +17,7 @@ import { playerSites, readPlayerSites } from '../../player-sites/sites'
 import { useNewFileState } from './state'
 
 const emit = defineEmits<{
-  /** A PDF or a sound file. */
+  /** A PDF, a recording or an e-book. */
   file: [file: File]
   /** One or more pictures, in the order of their names. */
   pictures: [files: File[]]
@@ -46,6 +46,7 @@ let picks = 0
 
 const KINDS = [
   { icon: 'file-text', label: 'addSource.kind.pdf' },
+  { icon: 'book-open', label: 'addSource.kind.ebook' },
   { icon: 'image', label: 'addSource.kind.pictures' },
   { icon: 'music', label: 'addSource.kind.sound' },
   { icon: 'play', label: 'addSource.kind.video' },

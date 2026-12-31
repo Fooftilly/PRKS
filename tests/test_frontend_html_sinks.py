@@ -188,6 +188,14 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/features/arguments/ArgumentDetailRoute.vue": (
         ('v-html="mainTextHtml"', SANITIZED),
     ),
+    # The page makes each allowed element of a book again. No markup of it is attached.
+    "frontend-app/src/features/book/package.ts": (
+        ("const read = new DOMParser().parseFromString(text, 'application/xml')", INERT),
+    ),
+    "frontend-app/src/features/book/section.ts": (
+        ("const read = new DOMParser().parseFromString(text, 'application/xhtml+xml')", INERT),
+        ("return read.querySelector('parsererror') ? new DOMParser().parseFromString(text, 'text/html') : read", INERT),
+    ),
     "frontend-app/src/features/citations/engine.ts": (
         ("const doc = new DOMParser().parseFromString(html, 'text/html')", INERT),
     ),

@@ -5,7 +5,7 @@
  * pending overlay (`prksEffectiveWorkPassages`) and the durable writers. This
  * module calls them and keeps no state.
  */
-import { excerpt, type PassageRow } from './model'
+import { excerpt, type PassageRow, type PassagePlaceNames } from './model'
 import type { LinkTarget } from '../../api/projects'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 
@@ -88,9 +88,14 @@ export interface RefusedCapture {
   quote: string
   /** The server's refusal code. */
   code: string
-  pageIndex: number
+  /** Where it was, as `pageReference` names it. */
+  place: PassagePlaceNames
   /** The queued operation, for the offline runtime's discard rule. */
   op: unknown
+}
+
+function refusedPlace(page: number, payload: { capture_method?: string; capture_detail?: Record<string, unknown> } | null | undefined): PassagePlaceNames {
+  return { page_index_start: page, page_index_end: page, capture_method: payload?.capture_method, capture_detail: payload?.capture_detail }
 }
 
 /** The Work's captures that the server refused. Their text exists only in the queue. */
@@ -101,7 +106,7 @@ export function refusedOf(waiting: readonly unknown[], workId: string): RefusedC
       op_id?: unknown
       operation?: unknown
       status?: unknown
-      payload?: { quote?: unknown; page_index_start?: unknown } | null
+      payload?: { quote?: unknown; page_index_start?: unknown; capture_method?: string; capture_detail?: Record<string, unknown> } | null
       server_result?: { code?: unknown } | null
       local_context?: { work_id?: unknown }
     }
@@ -111,7 +116,7 @@ export function refusedOf(waiting: readonly unknown[], workId: string): RefusedC
       opId: op.op_id,
       quote: typeof op.payload?.quote === 'string' ? op.payload.quote : '',
       code: typeof op.server_result?.code === 'string' ? op.server_result.code : '',
-      pageIndex: Number(op.payload?.page_index_start) || 0,
+      place: refusedPlace(Number(op.payload?.page_index_start) || 0, op.payload),
       op: entry,
     })
   }
@@ -314,9 +319,9 @@ export function showPage(ownerTabId: string, ownerGeneration: number, workId: st
  * Opens the Work of a linked Passage at its first page. False while the file
  * does not hold the Passage's document: the page would not match the quote.
  */
-export function openPassagePage(place: NonNullable<LinkTarget['passage']>): boolean {
+export function openPassagePage(place: NonNullable<LinkTarget['passage']>, passageId: string): boolean {
   if (!canOpenPassagePage(place) || !window.prksOpenPassagePage) return false
-  window.prksOpenPassagePage(place.work_id, place.asset_id, place.page_index_start, { source_sha256: place.source_sha256! })
+  window.prksOpenPassagePage(place.work_id, place.asset_id, place.page_index_start, { passage: passageId, source_sha256: place.source_sha256! })
   return true
 }
 

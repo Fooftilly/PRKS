@@ -461,7 +461,7 @@ class _Rows:
         index.refresh(self._scope, sorted(plan.added[missing.NOTE]))
         concepts.reindex_notes_naming_returned(self._scope, sorted(plan.added[missing.CONCEPT]))
         for asset in self._scope.execute(_ADDED_ASSETS).fetchall():
-            if asset["kind"] == "managed_file":
+            if asset["kind"] in ("managed_file", "book_file"):
                 search_text.content_changed(self._scope, str(asset["id"]), asset["content_sha256"])
             elif asset["kind"] in ("media_file", "video_file", "picture_file"):
                 search_text.written_text_changed(self._scope, str(asset["id"]))

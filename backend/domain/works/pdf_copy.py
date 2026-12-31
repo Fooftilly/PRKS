@@ -96,7 +96,7 @@ def _read(scope: LibraryScope, work_id: str, with_tags: bool) -> tuple[dict[str,
     """The CSL item, the working and the pristine object, and the tags."""
     row = scope.execute(projection.WORK_ROWS_SQL + projection.BY_ID_SQL, {"work_id": work_id}).fetchone()
     work = None if row is None else projection.work_core(row)
-    if work is None or not work["storage_locator"]:
+    if work is None or work["source_kind"] != "pdf" or not work["storage_locator"]:
         raise NotFound()
     source = scope.execute(_SOURCE, {"asset_id": work["primary_asset_id"]}).fetchone()
     tags = scope.execute(_TAGS, {"work_id": work_id}).fetchall() if with_tags else []

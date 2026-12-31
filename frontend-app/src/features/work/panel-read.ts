@@ -46,6 +46,13 @@ export interface WorkPanelEditorBase {
   readonly sourceKind: string
   readonly filePath: string
   readonly pdfWithoutText: boolean
+  /** The e-book of the source. */
+  readonly book: Readonly<{ url: string }> | null
+}
+
+function bookOf(book: unknown): Readonly<{ url: string }> | null {
+  const url = (book as { url?: unknown } | null | undefined)?.url
+  return typeof url === 'string' ? { url } : null
 }
 
 export interface WorkPanelDisplay {
@@ -363,6 +370,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     sourceKind,
     filePath: text(work?.file_path).trim(),
     pdfWithoutText: work?.pdf_without_text === true,
+    book: bookOf(work?.book),
   })
   return Object.freeze({
     ownerTabId: text(input.ownerTabId),
@@ -502,6 +510,7 @@ export function refreshWorkPanelDisplay(
       playlist_title: current.editor.playlistTitle,
       file_path: current.editor.filePath,
       pdf_without_text: current.editor.pdfWithoutText,
+      book: current.editor.book,
     },
     effectiveWork,
     tags: patch.tags != null ? patch.tags : current.display.tags,

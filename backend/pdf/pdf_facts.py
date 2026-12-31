@@ -72,12 +72,14 @@ class PdfFacts:
     doi: str = ""
     first_line: str = ""
     has_text: bool = False
+    isbn: str = ""
+    publisher: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
-def _clean(value: object, limit: int) -> str:
+def clean(value: object, limit: int) -> str:
     text = "".join(" " if unicodedata.category(char) in ("Cc", "Zl", "Zp") else char for char in str(value or "")
                    if unicodedata.category(char) not in ("Cf", "Cs", "Co", "Cn"))
     return " ".join(unicodedata.normalize("NFC", text).split())[:limit].strip()
@@ -93,7 +95,7 @@ def _name_key(text: str) -> str:
 
 def usable_title(value: object, filename: str) -> str:
     """``value`` as a title, or "" when it is no title of the work, such as the file's own name."""
-    title = _clean(value, MAX_TITLE_CHARS)
+    title = clean(value, MAX_TITLE_CHARS)
     stem = os.path.splitext(filename)[0]
     if _letters(title) < 3 or _NO_TITLE.fullmatch(title) or _name_key(title) in (_name_key(stem), _name_key(filename)):
         return ""
@@ -110,13 +112,13 @@ def _usable_name(name: str) -> bool:
 def names_of(value: object) -> list[str]:
     """The people one author value names. A comma parts names only where each part is a whole name."""
     names: list[str] = []
-    for part in re.split(r"\s*;\s*|\s+(?:and|&)\s+", _clean(value, 4000)):
+    for part in re.split(r"\s*;\s*|\s+(?:and|&)\s+", clean(value, 4000)):
         pieces = re.split(r"\s*,\s*", part)
         names.extend(pieces if all(" " in piece for piece in pieces) else [part])
     return [name for one in names if (name := one.strip(" ,;"))]
 
 
-def _authors(values: Iterable[object]) -> str:
+def authors_of(values: Iterable[object]) -> str:
     names: list[str] = []
     for value in values:
         for name in names_of(value):
@@ -135,8 +137,8 @@ def _doi_in(text: str) -> list[str]:
     return list(found.values())
 
 
-def _doi_of(value: object) -> str:
-    text = _clean(value, 1000)
+def doi_of(value: object) -> str:
+    text = clean(value, 1000)
     if _BARE_DOI.match(text):
         return text
     found = _doi_in(text)
@@ -180,7 +182,7 @@ def read_xmp(packet: str) -> _Xmp:
         elif prism and prism.group(1) in _DATE_NAMES:
             dates.setdefault(prism.group(1), " ".join(values))
         elif name == _DC + "identifier" or _PDFX_DOI.match(name) or (prism and prism.group(1) in ("doi", "url")):
-            dois.extend(doi for value in values if (doi := _doi_of(value)))
+            dois.extend(doi for value in values if (doi := doi_of(value)))
 
     for element in root.iter():
         for name, value in element.attrib.items():
@@ -196,9 +198,9 @@ def read_xmp(packet: str) -> _Xmp:
     return found
 
 
-def _first_line(text: str) -> str:
+def first_line(text: str) -> str:
     for line in text.splitlines():
-        cleaned = _clean(line, MAX_LINE_CHARS)
+        cleaned = clean(line, MAX_LINE_CHARS)
         if _letters(cleaned) >= 3:
             return cleaned
     return ""
@@ -226,7 +228,7 @@ def _read(path: str) -> tuple[PdfFacts, list[str]]:
                 continue
             text = raw if isinstance(raw, str) else ""
             first_page = text if index == 0 else first_page
-            line = _first_line(text)
+            line = first_line(text)
             if line:
                 facts = replace(facts, first_line=line, has_text=True)
                 break
@@ -236,27 +238,35 @@ def _read(path: str) -> tuple[PdfFacts, list[str]]:
         except Exception:
             return facts, []
         on_page = _doi_in(first_page)
-        titles = [_clean(value, MAX_TITLE_CHARS) for value in (xmp.title, info.get("title"))]
+        titles = [clean(value, MAX_TITLE_CHARS) for value in (xmp.title, info.get("title"))]
         return replace(
             facts,
-            author_text=_authors(xmp.creators) or _authors([info.get("author")]),
+            author_text=authors_of(xmp.creators) or authors_of([info.get("author")]),
             year=xmp.year,
-            doi=xmp.doi or _doi_of(info.get("subject")) or _doi_of(info.get("keywords"))
+            doi=xmp.doi or doi_of(info.get("subject")) or doi_of(info.get("keywords"))
             or (on_page[0] if len(on_page) == 1 else ""),
         ), titles
+
+
+def first_title(titles: Any, filename: str) -> str:
+    """The first of a child's ``titles`` that :func:`usable_title` takes, or ""."""
+    if not isinstance(titles, list):
+        return ""
+    return next((title for one in titles if (title := usable_title(one, filename))), "")
 
 
 def from_stored(value: Any) -> Optional[PdfFacts]:
     """The facts :meth:`PdfFacts.as_dict` wrote, cut to their limits, or None for a value of another shape."""
     if not isinstance(value, dict) or value.get("state") not in STATES:
         return None
-    count, texts = value.get("page_count"), [value.get(name) for name in ("title", "author_text", "year", "doi",
-                                                                          "first_line")]
+    count, texts = value.get("page_count"), [value.get(name, "") for name in (
+        "title", "author_text", "year", "doi", "first_line", "isbn", "publisher")]
     if not (count is None or (type(count) is int and count > 0)) or not all(isinstance(one, str) for one in texts):
         return None
-    title, author_text, year, doi, first_line = (_clean(one, 4000) for one in texts)
+    title, author_text, year, doi, line, isbn, publisher = (clean(one, 4000) for one in texts)
     return PdfFacts(value["state"], count, title[:MAX_TITLE_CHARS], author_text, year[:4], doi[:MAX_LINE_CHARS],
-                    first_line[:MAX_LINE_CHARS], value.get("has_text") is True)
+                    line[:MAX_LINE_CHARS], value.get("has_text") is True, isbn[:MAX_LINE_CHARS],
+                    publisher[:MAX_LINE_CHARS])
 
 
 def read(path: str, filename: str, timeout: float = TIMEOUT_SECONDS) -> PdfFacts:
@@ -275,10 +285,7 @@ def read(path: str, filename: str, timeout: float = TIMEOUT_SECONDS) -> PdfFacts
     found = from_stored(outcome.result.get("facts")) if outcome.status == "ok" else None
     if found is None:
         return PdfFacts("unreadable")
-    titles = outcome.result.get("titles")
-    title = next((title for one in titles if (title := usable_title(one, filename))), "") \
-        if isinstance(titles, list) else ""
-    return replace(found, title=title)
+    return replace(found, title=first_title(outcome.result.get("titles"), filename))
 
 
 def _child_main(argv: list[str]) -> None:

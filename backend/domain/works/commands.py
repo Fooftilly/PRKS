@@ -241,7 +241,7 @@ def insert_asset(scope: LibraryScope, ids: dict[str, Optional[str]], asset: NewA
     scope.execute(_INSERT_ASSET, values)
     if not isinstance(source, ManagedFile):
         return
-    if source.media_format is None:
+    if source.media_format is None or source.media_format in media_files.BOOKS:
         search_text.content_changed(scope, str(ids["asset_id"]), source.sha256)
     elif source.media_format in media_files.PICTURES and not asset.attachment:
         pictures.add_page(scope, str(ids["manifestation_id"]), str(ids["asset_id"]), source.name)

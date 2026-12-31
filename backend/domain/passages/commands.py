@@ -60,6 +60,10 @@ def _with_current_labels(db: Database, ctx: RequestContext, storage: StorageBack
             # The file was replaced after the Passage was read.
             item["source_state"], pages = "replaced", None
         for edge in ("start", "end"):
+            if item["capture_method"] == "reader_text":
+                # An e-book says its printed pages itself: nobody changes them.
+                item["current_page_label_" + edge] = item["page_label_" + edge] if current else ""
+                continue
             item["current_page_label_" + edge] = "" if pages is None else pages.label(item["page_index_" + edge])
     return rows
 

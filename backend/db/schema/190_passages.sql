@@ -43,7 +43,7 @@ CREATE TABLE prks.passages (
   suffix              text NOT NULL DEFAULT '' CHECK (char_length(suffix) <= 200
                                                       AND suffix !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
   geometry            jsonb NOT NULL CHECK (jsonb_typeof(geometry) = 'array'),
-  capture_method      text NOT NULL CHECK (capture_method IN ('pdf_text', 'transcription')),
+  capture_method      text NOT NULL CHECK (capture_method IN ('pdf_text', 'transcription', 'reader_text')),
   capture_detail      jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(capture_detail) = 'object'),
   annotation_id       text,
   corrects_passage_id text,

@@ -2,8 +2,9 @@
 
 **Target.** The Work-addressed API names a Work; its annotations are those of
 the Work's primary Manifestation's primary Asset when that Asset is a managed
-file (:class:`Target`). A Work without one has no annotations and cannot get
-any. Identity is ``(asset_id, id)``: one viewer id on two Assets (two copies
+PDF or an e-book (:class:`Target`). A Work without one has no annotations and
+cannot get any. The annotations of an e-book are never written into its bytes,
+and its page index counts the sections. Identity is ``(asset_id, id)``: one viewer id on two Assets (two copies
 of a PDF) names two annotations, so an operation can only ever reach the
 Asset its Work resolves to.
 
@@ -57,13 +58,13 @@ _LOCK_WORK_FOR_REWRITE: LiteralString = (
 _WORK_EXISTS: LiteralString = (
     "SELECT id FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 )
-_PRIMARY_PDF: LiteralString = """
+_PRIMARY_FILE: LiteralString = """
 SELECT a.id FROM prks.works w
 JOIN prks.manifestations m
   ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.work_id = w.id
 JOIN prks.assets a
   ON a.library_id = m.library_id AND a.id = m.primary_asset_id AND a.manifestation_id = m.id
-WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s AND a.kind = 'managed_file'
+WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s AND a.kind = ANY(%(kinds)s::text[])
 """
 _ASSET_REVISIONS: LiteralString = """
 SELECT canonical_annotation_set_revision AS canonical, materialized_pdf_annotation_revision AS materialized,
@@ -171,8 +172,9 @@ class Target:
         return {"work_id": self.work_id, "asset_id": self.asset_id, **more}
 
 
-def _resolve(scope: LibraryScope, work_id: str, *, lock: bool) -> Target:
-    row = scope.execute(_PRIMARY_PDF, {"work_id": work_id}).fetchone()
+def _resolve(scope: LibraryScope, work_id: str, *, lock: bool, books: bool = False) -> Target:
+    kinds = ["managed_file", "book_file"] if books else ["managed_file"]
+    row = scope.execute(_PRIMARY_FILE, {"work_id": work_id, "kinds": kinds}).fetchone()
     if row is None:
         return Target(work_id, None)
     asset_id = str(row["id"])
@@ -184,18 +186,20 @@ def _resolve(scope: LibraryScope, work_id: str, *, lock: bool) -> Target:
                   tuple(found["missing"] or ()), found["content_sha256"], found["source_sha256"])
 
 
-def read_target(scope: LibraryScope, work_id: str) -> Optional[Target]:
-    """The Work's annotation target in this snapshot; None when there is no such Work."""
+def read_target(scope: LibraryScope, work_id: str, *, books: bool = False) -> Optional[Target]:
+    """The Work's annotation target in this snapshot; None when there is no such Work.
+
+    Only a caller that never writes or reads PDF bytes may ask for ``books``."""
     if scope.execute(_WORK_EXISTS, {"work_id": work_id}).fetchone() is None:
         return None
-    return _resolve(scope, work_id, lock=False)
+    return _resolve(scope, work_id, lock=False, books=books)
 
 
-def lock_target(scope: LibraryScope, work_id: str) -> Optional[Target]:
+def lock_target(scope: LibraryScope, work_id: str, *, books: bool = False) -> Optional[Target]:
     """Lock the Work, then its Asset, for a write; None when there is no such Work."""
     if scope.execute(_LOCK_WORK, {"work_id": work_id}).fetchone() is None:
         return None
-    return _resolve(scope, work_id, lock=True)
+    return _resolve(scope, work_id, lock=True, books=books)
 
 
 def lock_for_rewrite(scope: LibraryScope, work_id: str) -> Optional[Target]:
@@ -267,8 +271,8 @@ def asset_annotations(scope: LibraryScope, asset_id: str) -> list[dict[str, Any]
 
 
 def work_annotations(scope: LibraryScope, work_id: str) -> list[dict[str, Any]]:
-    """The Work's annotations (its primary managed PDF's); none for a missing Work or one without a PDF."""
-    target = read_target(scope, work_id)
+    """The Work's annotations (its primary PDF's or e-book's); none for a missing Work or another file."""
+    target = read_target(scope, work_id, books=True)
     if target is None or target.asset_id is None:
         return []
     return asset_annotations(scope, target.asset_id)
@@ -327,7 +331,7 @@ def bump_set(scope: LibraryScope, target: Target) -> int:
 
 def snapshot(scope: LibraryScope, work_id: str) -> Optional[dict[str, Any]]:
     """``get_work_annotations_snapshot``: values, revisions and set revisions from one snapshot."""
-    target = read_target(scope, work_id)
+    target = read_target(scope, work_id, books=True)
     if target is None:
         return None
     items: list[dict[str, Any]] = []

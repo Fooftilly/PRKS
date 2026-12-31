@@ -1,4 +1,4 @@
-"""The sound files, videos and pictures a Library takes: their formats, first bytes and content types.
+"""The sound files, videos, pictures and e-books a Library takes: their formats, first bytes and content types.
 
 The sound formats are those that every current browser plays. Of a video, the
 browser decides: MOV and MKV play in some, and a format says nothing of the
@@ -36,13 +36,15 @@ PICTURES: Final[dict[str, str]] = {
     "avif": "image/avif",
     "heic": "image/heic",
 }
+BOOKS: Final[dict[str, str]] = {"epub": "application/epub+zip"}
 OTHERS: Final[dict[str, str]] = {"bin": "application/octet-stream"}
 #: Format (``prks.assets.media_format``, and the ending of the stored name) -> content type.
-CONTENT_TYPES: Final[dict[str, str]] = {**SOUNDS, **VIDEOS, **PICTURES, **OTHERS}
+CONTENT_TYPES: Final[dict[str, str]] = {**SOUNDS, **VIDEOS, **PICTURES, **BOOKS, **OTHERS}
 #: ``prks.assets.kind`` of each.
 SOUND_KIND: Final = "media_file"
 VIDEO_KIND: Final = "video_file"
 PICTURE_KIND: Final = "picture_file"
+BOOK_KIND: Final = "book_file"
 #: Any other file, only beside the main file of a Work: PRKS keeps it and never reads it.
 OTHER_KIND: Final = "other_file"
 FORMATS: Final[dict[str, str]] = {content_type: name for name, content_type in CONTENT_TYPES.items()}
@@ -68,6 +70,8 @@ _MP4_BRAND = re.compile(rb"M4[ABV] |mp4[12]|iso[m2-9]|MSNV|dash|3g[p2].")
 def kind_of(media_format: str) -> str:
     if media_format in PICTURES:
         return PICTURE_KIND
+    if media_format in BOOKS:
+        return BOOK_KIND
     if media_format in OTHERS:
         return OTHER_KIND
     return VIDEO_KIND if media_format in VIDEOS else SOUND_KIND
@@ -85,6 +89,9 @@ def holds(media_format: str, head: bytes) -> bool:
     """Whether ``head``, the first :data:`HEAD_BYTES` bytes, starts a file of this format."""
     if media_format in OTHERS:
         return True
+    if media_format == "epub":
+        # A ZIP archive. Its own mark comes later in the file, and many books miss it.
+        return head.startswith(b"PK\x03\x04")
     if media_format in _PICTURE_STARTS:
         return head.startswith(_PICTURE_STARTS[media_format])
     if media_format in _PICTURE_BRANDS:

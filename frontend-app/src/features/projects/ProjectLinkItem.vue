@@ -128,7 +128,7 @@ const kindLine = computed(() => {
 const pageOpens = computed(() => !!props.link.target.passage && canOpenPassagePage(props.link.target.passage))
 
 function openPage(): void {
-  if (props.link.target.passage) openPassagePage(props.link.target.passage)
+  if (props.link.target.passage) openPassagePage(props.link.target.passage, props.link.target.id)
 }
 
 
@@ -201,7 +201,7 @@ async function remove(): Promise<void> {
           data-prks-role="project-link-show-page"
           @click="openPage"
         >
-          {{ t('passages.goTo') }}
+          {{ t(passage?.chapter == null ? 'passages.goTo' : 'passages.goToText') }}
         </PrksButton>
         <PrksButton icon="pencil" :compact-label="t('common.action.edit')" v-if="!open" variant="ghost" size="sm" :disabled="busy" data-prks-edit @click="startEdit" />
         <PrksButton

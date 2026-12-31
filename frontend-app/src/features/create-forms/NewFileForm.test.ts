@@ -251,11 +251,11 @@ describe('New File form', () => {
 describe('New File reads the chosen PDF', () => {
   const PDF: ProcessingItemPdf = {
     state: 'read', page_count: 9, title: 'Harbour records', author_text: 'Ana Marin; Boris Kovac; Jo Smith', year: '1998',
-    doi: '10.1000/tide', first_line: '', has_text: true,
+    doi: '10.1000/tide', isbn: '', publisher: '', first_line: '', has_text: true,
   }
 
-  function pick(name = 'scan_01.pdf') {
-    const file = new File(['%PDF-1.4'], name, { type: 'application/pdf' })
+  function pick(name = 'scan_01.pdf', content = '%PDF-1.4') {
+    const file = new File([content], name)
     Object.defineProperty(byId('work-file'), 'files', { value: [file], configurable: true })
     byId('work-file').dispatchEvent(new Event('change'))
     return vi.waitFor(() => expect(byId('upload-selected-file-name').textContent).toBe(name))
@@ -303,6 +303,21 @@ describe('New File reads the chosen PDF', () => {
     type('work-title', 'Mine')
     await nextTick()
     expect(hints()).toEqual(['doi', 'year', 'people'])
+  })
+
+  it('reads the ISBN and the publisher of an e-book, and takes them back with it', async () => {
+    serve({ ...PDF, isbn: '9780306406157', publisher: 'Harbour Press' })
+    open()
+    await flushPromises()
+    await pick('letters.epub', 'PK\x03\x04..mimetypeapplication/epub+zip')
+    const values = () => ['work-title', 'work-isbn', 'work-publisher'].map((id) => byId(id).value)
+    await vi.waitFor(() => expect(values()).toEqual(['Harbour records', '9780306406157', 'Harbour Press']), { timeout: 3000 })
+    await nextTick()
+    expect(document.querySelector('[data-from-pdf="title"]')?.textContent).toBe('Taken from the e-book. Check it.')
+    type('work-publisher', 'Mine')
+    byId('upload-pdf-change-btn').click()
+    await flushPromises()
+    expect(values()).toEqual(['', '', 'Mine'])
   })
 
   it('never replaces what somebody typed', async () => {

@@ -93,6 +93,8 @@
     "soundTab": "Sound",
     "videoTab": "Video",
     "pictureTab": "Picture",
+    "coverTab": "Cover",
+    "noCover": "This e-book has no cover.",
     "useAsTitle": "Use as title",
     "useAsAuthor": "Use as author",
     "titleTaken": "Title: {{text}}",
@@ -155,7 +157,9 @@
   "row": {
     "scan": "Scan, no text",
     "protected": "Protected with a password",
+    "protectedBook": "Protected by its shop (DRM)",
     "unreadable": "PRKS cannot read this PDF",
+    "unreadableBook": "This e-book is damaged",
     "look": "Show the PDF",
     "open": "Open",
     "openWork": "Open “{{work}}”",

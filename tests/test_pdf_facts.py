@@ -138,10 +138,10 @@ class ValueTests(unittest.TestCase):
     def test_account_names_are_no_authors(self) -> None:
         for value in ("jsmith", "Administrator", "user1", "Microsoft Office User", "jane@example.org", "HP"):
             with self.subTest(value=value):
-                self.assertEqual(pdf_facts._authors([value]), "")
-        self.assertEqual(pdf_facts._authors(["Plato", "Plato"]), "Plato")
+                self.assertEqual(pdf_facts.authors_of([value]), "")
+        self.assertEqual(pdf_facts.authors_of(["Plato", "Plato"]), "Plato")
         for name in ("张三", "山田太郎", "김철수"):
-            self.assertEqual(pdf_facts._authors([name]), name)
+            self.assertEqual(pdf_facts.authors_of([name]), name)
 
     def test_a_packet_with_entities_or_bad_xml_says_nothing(self) -> None:
         nothing = pdf_facts.read_xmp("")

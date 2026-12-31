@@ -4,7 +4,7 @@ import { keyHas, keyStarts, nameFilterKey } from '../name-filter'
 import { parseBangs } from './bangs'
 import type { SearchResultRow } from './types'
 
-type Named = Exclude<SearchMatch['field'], 'abstract' | 'summary' | 'notes' | 'pdf' | 'transcript' | 'transcription'>
+type Named = Exclude<SearchMatch['field'], 'abstract' | 'summary' | 'notes' | 'pdf' | 'transcript' | 'transcription' | 'book'>
 const LABELS: Record<Named, PlainMessageKey> = {
   journal: 'search.match.journal',
   tag: 'search.match.tag',
@@ -26,6 +26,7 @@ const PLACES: Record<Exclude<SearchMatch['field'], Named>, PlainMessageKey> = {
   pdf: 'search.match.pdf',
   transcript: 'search.match.transcript',
   transcription: 'search.match.transcription',
+  book: 'search.match.book',
 }
 
 export interface MatchPart {

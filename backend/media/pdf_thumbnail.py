@@ -67,7 +67,7 @@ def _prks_pixmap_to_pil(pix):
         return None
 
 
-def _prks_pil_to_card_webp_bytes(img) -> bytes | None:
+def card_webp(img) -> bytes | None:
     """Lossy WebP from a Pillow image (quality 82, method 4)."""
     from io import BytesIO
 
@@ -95,7 +95,7 @@ def _prks_pixmap_to_card_webp_bytes(pix) -> bytes | None:
     img = _prks_pixmap_to_pil(pix)
     if img is None:
         return None
-    return _prks_pil_to_card_webp_bytes(img)
+    return card_webp(img)
 
 
 def _prks_pixmap_to_jpeg_bytes(pix, quality: int = 82) -> bytes | None:

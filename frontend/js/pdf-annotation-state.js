@@ -805,6 +805,15 @@
         };
     }
 
+    /** The annotations that open readers of e-books hold; those of a PDF are found through its tab.
+     * @type {Set<{workId: string}>} */
+    const readerRuntimes = new Set();
+
+    function holdReaderRuntime(runtime) {
+        readerRuntimes.add(runtime);
+        return function () { readerRuntimes.delete(runtime); };
+    }
+
     /**
      * After ACK: update every mounted Work PDF runtime for this Work so the
      * next mutation uses the new base_revision without reopening the PDF.
@@ -821,6 +830,9 @@
             return [];
         }
         const touched = [];
+        readerRuntimes.forEach(function (runtime) {
+            if (runtime.workId === String(data.work_id) && patchRuntimeAcknowledged(runtime, data, op)) touched.push(runtime);
+        });
         function visit(ctx) {
             const runtime = ctx && typeof ctx.getResource === 'function'
                 ? ctx.getResource('pdf')
@@ -989,6 +1001,7 @@
         prksPdfAnnotationSnapshotPredatesRuntime: snapshotPredatesRuntime,
         prksNotePdfAnnotationSnapshot: noteSnapshot,
         prksPdfAnnotationExportFence: exportFence,
+        prksHoldReaderAnnotations: holdReaderRuntime,
         prksNotePdfAnnotationSetReplaced: noteSetReplaced,
         prksPdfAnnotationBytesBehind: pdfBytesBehind,
         prksClaimPdfAnnotationExport: claimExport,

@@ -8,6 +8,7 @@
   "canAdd": "PRKS can add",
   "kind": {
     "pdf": "PDF",
+    "ebook": "E-book",
     "pictures": "Photos",
     "sound": "Sound",
     "video": "Video",
@@ -25,6 +26,7 @@
   "chosen": {
     "sound": "Sound file",
     "film": "Video from your device",
+    "ebook": "E-book",
     "pictures_one": "{{count}} picture",
     "pictures_other": "{{count}} pictures as one source",
     "video": "Video from {{site}}. It can be played in PRKS.",
@@ -42,7 +44,7 @@
     "video": "PRKS cannot play this kind of video{{format}}. Make an MP4 with H.264 of it, for example with the free program HandBrake, and add that.",
     "audio": "PRKS cannot play this recording{{format}}. Save it as MP3, M4A, OGG, OPUS, FLAC or WAV and add that.",
     "picture": "PRKS cannot show this kind of picture{{format}}. Save it as PNG, JPEG or PDF and add that.",
-    "ebook": "This is an e-book{{format}}. PRKS cannot open it yet. Save it as a PDF, or enter its ISBN.",
+    "ebook": "This is an e-book of another kind{{format}}. PRKS opens EPUB. Save it as EPUB or PDF, or enter its ISBN.",
     "document": "This is a document{{format}}. PRKS cannot open it. Save it as a PDF and add that.",
     "text": "This is a text{{format}}. PRKS cannot open it yet. Save it as a PDF and add that.",
     "webPage": "This is a saved web page{{format}}. PRKS cannot open it yet. Print it as a PDF and add that.",

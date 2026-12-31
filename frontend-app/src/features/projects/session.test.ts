@@ -654,7 +654,7 @@ describe('Research Projects session', () => {
         passage: {
           title: '', quote: id, work_id: 'W-7', work_title: 'Prisms', asset_id: 'AS-1', asset_primary: true, asset_state: 'active',
           source_sha256: 'hash-1', source_state: state, page_index_start: 4, page_index_end: 4,
-          page_label_start: '3', page_label_end: '3',
+          page_label_start: '3', page_label_end: '3', chapter: null,
         },
       },
     })
@@ -669,7 +669,7 @@ describe('Research Projects session', () => {
     expect(opens[0].textContent?.trim()).toBe('Go to page')
     expect(opens[0].classList).not.toContain('prks-btn--compact')
     opens[0].click()
-    expect(window.prksOpenPassagePage).toHaveBeenCalledWith('W-7', 'AS-1', 4, { source_sha256: 'hash-1' })
+    expect(window.prksOpenPassagePage).toHaveBeenCalledWith('W-7', 'AS-1', 4, { passage: 'PS-1', source_sha256: 'hash-1' })
   })
 
   it('shows the whole quote of an untitled Passage with a copy button and names its Work as the link', async () => {
@@ -681,7 +681,7 @@ describe('Research Projects session', () => {
         passage: {
           title: '', quote, work_id: 'W-7', work_title: 'Prisms', asset_id: 'AS-1', asset_primary: true, asset_state: 'active',
           source_sha256: 'hash-1', source_state: 'current', page_index_start: 4, page_index_end: 4,
-          page_label_start: '3', page_label_end: '3',
+          page_label_start: '3', page_label_end: '3', chapter: null,
         },
       },
     }
@@ -1866,7 +1866,7 @@ describe('Research Projects session', () => {
       passage: {
         title: 'Coda', quote: 'the devil speaks', work_id: 'W-2', work_title: 'Doktor Faustus', asset_id: 'AS-1', asset_primary: false,
         asset_state: 'active', source_sha256: null, source_state: 'current',
-        page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3',
+        page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3', chapter: null,
       },
     })
     const row = el.querySelector('[data-prks-evidence="supports"]')

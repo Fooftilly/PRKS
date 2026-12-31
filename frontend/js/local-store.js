@@ -739,7 +739,11 @@
     const PASSAGE_DETAIL_BYTES_MAX = 4000;
     /* Page labels have no length limit; the local context has 4,096 bytes. */
     const PASSAGE_LABEL_HINTS_BYTES_MAX = 1024;
-    const PASSAGE_CAPTURE_METHODS = Object.freeze(['pdf_text', 'transcription']);
+    const PASSAGE_CAPTURE_METHODS = Object.freeze(['pdf_text', 'transcription', 'reader_text']);
+    /** What `reader_text` records of its place in an e-book, as `backend/domain/passages/rules.py` has it. */
+    const PASSAGE_PLACE_TEXTS = Object.freeze(['cfi', 'chapter', 'page_start', 'page_end']);
+    const PASSAGE_PLACE_TEXT_MAX = 500;
+    const PASSAGE_SECTION_CHARS_MAX = 1000000000;
     /* A quote of the largest size in four-byte characters, with the largest geometry. */
     const PASSAGE_PAYLOAD_BYTES = 256 * 1024;
     const PASSAGE_LINE_CONTROL = /[\x00-\x1f\x7f]/;
@@ -5125,6 +5129,19 @@
             return title;
         }
 
+        /** @param {Record<string, unknown>} detail @returns {boolean} */
+        function isPlaceInBook(detail) {
+            const start = detail.start;
+            const end = detail.end;
+            return typeof start === 'number' && typeof end === 'number' && Number.isSafeInteger(start) && Number.isSafeInteger(end) &&
+                start >= 0 && start < end && end <= PASSAGE_SECTION_CHARS_MAX &&
+                Object.keys(detail).every(name => name === 'start' || name === 'end' || PASSAGE_PLACE_TEXTS.indexOf(name) !== -1) &&
+                PASSAGE_PLACE_TEXTS.every(name => {
+                    const text = detail[name] === undefined ? '' : detail[name];
+                    return typeof text === 'string' && !PASSAGE_LINE_CONTROL.test(text) && Array.from(text).length <= PASSAGE_PLACE_TEXT_MAX;
+                });
+        }
+
         /**
          * @param {unknown} raw
          * @param {number} first
@@ -5267,8 +5284,8 @@
                 first < 0 || last < first || last - first >= PASSAGE_PAGES_MAX ||
                 typeof src.capture_method !== 'string' ||
                 PASSAGE_CAPTURE_METHODS.indexOf(src.capture_method) === -1 ||
-                !isPlainObject(detail) || Object.keys(detail).length ||
-                jsonByteLength(detail) > PASSAGE_DETAIL_BYTES_MAX ||
+                !isPlainObject(detail) || jsonByteLength(detail) > PASSAGE_DETAIL_BYTES_MAX ||
+                !(src.capture_method === 'reader_text' ? first === last && isPlaceInBook(detail) : !Object.keys(detail).length) ||
                 (src.annotation_id != null && !isNonBlankString(src.annotation_id)) ||
                 (src.corrects_passage_id != null && !isNonBlankString(src.corrects_passage_id))) {
                 throw passageRefusal('This Passage cannot be saved as it is.');
@@ -5281,8 +5298,9 @@
                 page_index_start: first, page_index_end: last, quote: quote,
                 prefix: passageText(src.prefix, PASSAGE_CONTEXT_MAX, 'text before the quote'),
                 suffix: passageText(src.suffix, PASSAGE_CONTEXT_MAX, 'text after the quote'),
-                title: passageTitle(src.title), geometry: passageGeometry(src.geometry, first, last),
-                capture_method: src.capture_method, capture_detail: {},
+                title: passageTitle(src.title),
+                geometry: src.capture_method === 'reader_text' ? [] : passageGeometry(src.geometry, first, last),
+                capture_method: src.capture_method, capture_detail: Object.assign({}, detail),
                 annotation_id: src.annotation_id == null ? null : src.annotation_id,
                 corrects_passage_id: src.corrects_passage_id == null ? null : src.corrects_passage_id,
             };

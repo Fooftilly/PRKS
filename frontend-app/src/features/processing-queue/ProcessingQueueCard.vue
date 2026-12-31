@@ -184,7 +184,7 @@ const typed = new Set<string>()
 // The server has read the PDF: what it wrote into the empty draft shows in the fields nobody touched.
 watch(() => props.item.pdf, () => {
   const incoming = fromItem(props.item)
-  for (const key of ['title', 'author_text', 'year', 'doi'] as const) {
+  for (const key of ['title', 'author_text', 'year', 'doi', 'isbn'] as const) {
     if (!draft[key] && !typed.has(key)) draft[key] = incoming[key]
   }
 })
@@ -195,10 +195,10 @@ function onType(event: Event): void {
 }
 
 /** A value stands as the PDF gave it, and nobody has saved the draft yet. */
-function fromPdf(field: 'title' | 'author_text' | 'year' | 'doi'): string | undefined {
+function fromPdf(field: 'title' | 'author_text' | 'year' | 'doi' | 'isbn'): string | undefined {
   const pdf = props.item.pdf
   return pdf && props.item.revision === 0 && draft[field] && draft[field] === pdf[field]
-    ? t('common.fromPdf') : undefined
+    ? t(isBook.value ? 'common.fromBook' : 'common.fromPdf') : undefined
 }
 
 const dirty = computed(() => {
@@ -234,6 +234,17 @@ const size = computed(() => {
   return fileSizeText(bytes / (1024 * 1024), 'MB', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 })
 
+const isBook = computed(() => props.item.media_format === 'epub')
+const bookProblem = computed(() => {
+  const state = props.item.pdf?.state
+  if (!isBook.value) return ''
+  if (state === 'protected') return t('createForms.source.bookProtected')
+  if (state === 'unreadable') return t('createForms.source.bookDamaged')
+  return noCover.value ? t('processing.card.noCover') : ''
+})
+/** The book has no cover, or the server has not read it yet. */
+const noCover = ref(false)
+watch(() => props.item.pdf, () => { noCover.value = false })
 const pictureName = computed(() => pictureFormatName(props.item.media_format ?? ''))
 
 const videoName = computed(() => videoFormatName(props.item.media_format ?? ''))
@@ -242,7 +253,7 @@ const facts = computed(() => {
   const pages = props.item.pdf?.page_count
   return joinFacts([
     size.value,
-    props.item.media_format ? pictureName.value ?? videoName.value ?? formatName(props.item.media_format) : '',
+    isBook.value ? 'EPUB' : props.item.media_format ? pictureName.value ?? videoName.value ?? formatName(props.item.media_format) : '',
     pages ? t('processing.card.pages', { count: pages }) : '',
     t('processing.card.uploaded', { date: uploaded.value }),
   ])
@@ -314,7 +325,7 @@ watch(draft, () => {
         type="button" class="prks-tab" role="tab" :data-processing-tab="name"
         :aria-selected="tab === name ? 'true' : 'false'" :aria-controls="`${domId}-${name}`"
         :tabindex="tab === name ? 0 : -1" @click="emit('update:tab', name)"
-      >{{ name === 'details' ? t('processing.card.detailsTab') : pictureName ? t('processing.card.pictureTab') : videoName ? t('processing.card.videoTab') : item.media_format ? t('processing.card.soundTab') : t('processing.card.pdfTab') }}</button>
+      >{{ name === 'details' ? t('processing.card.detailsTab') : isBook ? t('processing.card.coverTab') : pictureName ? t('processing.card.pictureTab') : videoName ? t('processing.card.videoTab') : item.media_format ? t('processing.card.soundTab') : t('processing.card.pdfTab') }}</button>
     </div>
     <div class="prks-processing-card__body">
       <form
@@ -365,7 +376,7 @@ watch(draft, () => {
             <input :id="`${domId}-doi`" v-model="draft.doi" type="text" autocomplete="off" :disabled="locked" data-field="doi" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
           </PrksField>
           <MetadataLookup kind="doi" :value="draft.doi" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="locked" :id-prefix="domId" @apply="applyLookup" />
-          <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.isbn')" :for-id="`${domId}-isbn`">
+          <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.isbn')" :help="fromPdf('isbn')" :for-id="`${domId}-isbn`">
             <input :id="`${domId}-isbn`" v-model="draft.isbn" type="text" autocomplete="off" :disabled="locked" data-field="isbn" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
           </PrksField>
           <MetadataLookup kind="isbn" :value="draft.isbn" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="locked" :id-prefix="domId" @apply="applyLookup" />
@@ -401,7 +412,8 @@ watch(draft, () => {
       >
         <p class="meta-row" :class="{ 'prks-sr-only': beside || !taken() }" role="status" data-processing-taken>{{ taken() }}</p>
         <PrksInlineMessage v-if="previewError()" tone="error" status data-processing-preview-error>{{ previewError() }}</PrksInlineMessage>
-        <img v-if="pictureName" class="prks-processing-card__picture" :src="processingItemThumbnailUrl(item.id)" :alt="item.original_filename" data-processing-picture>
+        <p v-if="bookProblem" class="meta-row" data-processing-book-problem>{{ bookProblem }}</p>
+        <img v-else-if="pictureName || isBook" class="prks-processing-card__picture" :src="processingItemThumbnailUrl(item.id)" :alt="item.original_filename" data-processing-picture @error="noCover = isBook">
         <video v-else-if="videoName" class="prks-processing-card__video" controls playsinline preload="metadata" :src="processingItemSoundUrl(item.id)" :aria-label="item.original_filename" data-processing-video @play="previewPlays($event.target as HTMLMediaElement)"></video>
         <audio v-else-if="item.media_format" class="prks-processing-card__sound" controls preload="metadata" :src="processingItemSoundUrl(item.id)" :aria-label="item.original_filename" data-processing-sound @play="previewPlays($event.target as HTMLMediaElement)"></audio>
         <div v-else ref="previewHost" class="prks-processing-card__preview" data-processing-preview-host></div>

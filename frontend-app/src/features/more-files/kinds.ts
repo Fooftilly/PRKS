@@ -5,7 +5,7 @@ import { formatByteSize } from '../create-forms/new-file/byte-size'
 import { clock } from '../places/place'
 
 /** How PRKS shows a file. Null: it only saves it on the device. */
-export type FileView = 'pdf' | 'sound' | 'video' | 'picture' | 'table' | 'markdown'
+export type FileView = 'pdf' | 'sound' | 'video' | 'picture' | 'ebook' | 'table' | 'markdown'
 
 /** These read the whole file into the page. */
 export const MOST_BYTES: Partial<Record<FileView, number>> = { table: 30_000_000, markdown: 2_000_000 }
@@ -17,7 +17,7 @@ export function viewOf(file: Pick<MoreFile, 'kind' | 'name'>): FileView | null {
 }
 
 const ICONS: Record<FileView, string> = {
-  pdf: 'file-text', sound: 'music', video: 'film', picture: 'image', table: 'table', markdown: 'file-text',
+  pdf: 'file-text', sound: 'music', video: 'film', picture: 'image', ebook: 'book-open', table: 'table', markdown: 'file-text',
 }
 
 export function iconOf(file: Pick<MoreFile, 'kind' | 'name'>): string {
@@ -31,6 +31,7 @@ function kindName(file: MoreFile): string {
     case 'sound': return t('moreFiles.kind.sound')
     case 'video': return t('moreFiles.kind.video')
     case 'picture': return t('moreFiles.kind.picture')
+    case 'ebook': return t('moreFiles.kind.ebook')
     case 'table': return t('moreFiles.kind.table')
     case 'markdown': return t('moreFiles.kind.markdown')
     default: return t('moreFiles.kind.other')

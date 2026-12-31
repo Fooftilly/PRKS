@@ -6,7 +6,7 @@ import { workCardYearPlain, workCreditName } from '../../components/work-card'
 import { verdictLabelFor } from '../arguments/verdicts'
 import { nameFilterKey, nameMatches, nameRank, spelledFirst } from '../name-filter'
 import type { LinkTarget, LinkTargetType, ProjectDetail } from '../../api/projects'
-import { excerpt, pageReference, type PassageRow } from '../passages/model'
+import { chapterOf, excerpt, pageReference, type PassageRow } from '../passages/model'
 import { targetTypeLabel } from './view'
 
 export type PassagePlace = NonNullable<LinkTarget['passage']>
@@ -110,7 +110,7 @@ export function passagePlace(row: PassageRow, workTitle: string): PassagePlace {
     asset_state: row.asset_state === 'trashed' ? 'trashed' : 'active', source_sha256: row.source_sha256 ?? null,
     source_state: row.source_state === 'replaced' ? 'replaced' : 'current',
     page_index_start: row.page_index_start, page_index_end: row.page_index_end,
-    page_label_start: row.page_label_start, page_label_end: row.page_label_end,
+    page_label_start: row.page_label_start, page_label_end: row.page_label_end, chapter: chapterOf(row),
   }
 }
 
@@ -121,7 +121,7 @@ export function passageLabel(row: Pick<PassageRow, 'title' | 'quote'>): string {
 
 export function workPassageItems(workTitle: string, passages: readonly PassageRow[]): PickerItem[] {
   return passages.map((row) => ({
-    ...item('passage', row.id, passageLabel(row), passageLabel(row) === row.quote ? '' : row.quote, `${row.quote} ${row.page_label_start}`),
+    ...item('passage', row.id, passageLabel(row), passageLabel(row) === row.quote ? '' : row.quote, `${row.quote} ${row.page_label_start} ${chapterOf(row) ?? ''}`),
     kind: pageReference(row),
     passage: passagePlace(row, workTitle),
   }))

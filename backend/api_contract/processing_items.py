@@ -114,7 +114,7 @@ class ProcessingItemDraft(BaseModel):
 
 
 class ProcessingItemPdf(BaseModel):
-    """What the PDF says about itself. Empty text and null stand for what it does not say."""
+    """What the PDF or e-book says about itself. Empty text and null stand for what it does not say."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -126,6 +126,8 @@ class ProcessingItemPdf(BaseModel):
     doi: str
     first_line: str = Field(description="The first line of text on its first pages.")
     has_text: bool = Field(description="False: its first pages hold no text, as in a scan.")
+    isbn: str
+    publisher: str
 
 
 class ProcessingItem(BaseModel):
@@ -137,7 +139,7 @@ class ProcessingItem(BaseModel):
     original_filename: str
     sha256: str
     byte_size: int
-    media_format: MediaFormat | PictureFormat | Literal["bin"] | None = Field(
+    media_format: MediaFormat | PictureFormat | Literal["epub", "bin"] | None = Field(
         description="The format of a sound file, video or picture; null for a PDF. `bin`: another file, which went to a Work.")
     status: ProcessingItemStatus
     revision: int
@@ -147,7 +149,7 @@ class ProcessingItem(BaseModel):
     # Null on an imported marker once its Work was deleted.
     imported_work_id: str | None
     deleted_at: str | None
-    # Null on a marker, and until the server has read the PDF.
+    # Null on a marker, and until the server has read the PDF or e-book.
     pdf: ProcessingItemPdf | None
     # Null on a marker.
     draft: ProcessingItemDraft | None

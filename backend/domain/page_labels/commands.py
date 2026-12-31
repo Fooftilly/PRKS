@@ -124,7 +124,8 @@ def _answer(asset: store.Asset, labels: Optional[store.Labels], native: Optional
 class AssetPages:
     """One Asset's pages as one read saw them."""
 
-    page_count: int
+    #: None for an e-book.
+    page_count: Optional[int]
     #: The mapping in force. A label is made only when asked for: a whole document's can be too long to hold.
     ranges: rules.Ranges
     #: What :func:`pages_version` answers while the document and its mapping are these.
@@ -133,11 +134,11 @@ class AssetPages:
     content_sha256: str
 
     def label(self, page: int) -> str:
-        return rules.label(self.ranges, page) if 0 <= page < self.page_count else ""
+        return rules.label(self.ranges, page) if self.page_count is not None and 0 <= page < self.page_count else ""
 
     def listed(self, chars: int) -> Optional[list[str]]:
         """The label of each page; None when they together pass ``chars`` characters."""
-        return rules.listed(self.ranges, self.page_count, chars)
+        return [] if self.page_count is None else rules.listed(self.ranges, self.page_count, chars)
 
 
 def _version(asset: store.Asset, labels: Optional[store.Labels]) -> tuple[str, str, int]:
@@ -151,11 +152,18 @@ def pages_version(scope: LibraryScope, asset_id: str) -> Optional[tuple[str, str
     the document or the mapping holds that row.
     """
     asset = store.read_asset(scope, asset_id)
-    return None if asset is None else _version(asset, store.read_labels(scope, asset_id))
+    if asset is None:
+        book = store.read_book(scope, asset_id)
+        return None if book is None else _book_version(book)
+    return _version(asset, store.read_labels(scope, asset_id))
+
+
+def _book_version(book: tuple[str, str]) -> tuple[str, str, int]:
+    return book[0], book[0], 0
 
 
 def of_asset(db: Database, ctx: RequestContext, storage: StorageBackend, asset_id: str) -> Optional[AssetPages]:
-    """One Asset's pages; None when the Asset is absent or its file cannot be read as a PDF."""
+    """One Asset's pages; None when the Asset is absent or its file cannot be read as a PDF. An e-book has none, only its version."""
     def seen(scope: LibraryScope) -> tuple[Optional[store.Asset], Optional[store.Labels]]:
         asset = store.read_asset(scope, asset_id)
         return asset, None if asset is None else store.read_labels(scope, asset_id)
@@ -163,7 +171,8 @@ def of_asset(db: Database, ctx: RequestContext, storage: StorageBackend, asset_i
     for last in (False, True):
         asset, labels = library_query(db, ctx, seen)
         if asset is None:
-            return None
+            book = library_query(db, ctx, lambda scope: store.read_book(scope, asset_id))
+            return None if book is None else AssetPages(None, (), _book_version(book), book[1])
         native = None
         if labels is None or not labels.native_current(asset):
             try:

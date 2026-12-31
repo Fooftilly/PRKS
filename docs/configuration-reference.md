@@ -46,6 +46,7 @@ Set in the host's environment, Compose `.env` or a secret file, by whoever runs 
 | `PRKS_MAX_SOUND_BYTES` | `serve` | 2147483648 (2 GiB) | no | Largest sound file that one upload may bring, in bytes. |
 | `PRKS_MAX_VIDEO_BYTES` | `serve` | 2147483648 (2 GiB) | no | Largest video that one upload may bring, in bytes. |
 | `PRKS_MAX_PICTURE_BYTES` | `serve` | 2147483648 (2 GiB) | no | Largest picture that one upload may bring, in bytes. |
+| `PRKS_MAX_EBOOK_BYTES` | `serve` | 2147483648 (2 GiB) | no | Largest e-book that one upload may bring, in bytes. |
 | `PRKS_MAX_OTHER_FILE_BYTES` | `serve` | 2147483648 (2 GiB) | no | Largest other file of a source that one upload may bring, in bytes. |
 | `PRKS_PDF_LINEARIZE` | `serve`, `worker` | auto | no | Linearize PDFs on import. Unset: on when qpdf is installed. |
 | `PRKS_DOCUMENT_MEMORY_BYTES` | `serve`, `worker` | a quarter of the cgroup or machine memory | no | Address space the document parsers of one process may hold together; a parser waits for room. Unset: a quarter of the process's memory limit. |

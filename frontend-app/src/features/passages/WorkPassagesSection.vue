@@ -51,8 +51,10 @@ const props = defineProps<{
   workId: string
   ownerTabId: string
   ownerGeneration: number
-  /** The file the owning pane's reader shows: a Passage can be captured on it and its pages shown. Empty without a PDF. */
-  pdfAssetId: string
+  /** The file the owning pane's reader shows: a Passage can be captured on it and its pages shown. Empty for a source without a PDF or an e-book. */
+  fileAssetId: string
+  /** The file is an e-book. */
+  book?: boolean
   workTitle?: string
 }>()
 
@@ -179,7 +181,7 @@ async function refresh(full: boolean): Promise<void> {
   let target = correctionOf(props.ownerTabId, props.ownerGeneration, workId)
   // The row holds the only Cancel: a correction of a Passage that left the list could not be ended.
   if (target && !answer.unread && !answer.rows.some((row) => row.id === target)) {
-    setCorrection(props.ownerTabId, props.ownerGeneration, workId, props.pdfAssetId, null)
+    setCorrection(props.ownerTabId, props.ownerGeneration, workId, props.fileAssetId, null)
     target = correctionOf(props.ownerTabId, props.ownerGeneration, workId)
   }
   correcting.value = target
@@ -229,7 +231,7 @@ onBeforeUnmount(() => {
 })
 
 const visible = computed(
-  () => rows.value.length > 0 || refused.value.length > 0 || stranded.value.length > 0 || props.pdfAssetId !== '',
+  () => rows.value.length > 0 || refused.value.length > 0 || stranded.value.length > 0 || props.fileAssetId !== '',
 )
 const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
 
@@ -261,7 +263,7 @@ const shownRows = computed(() => !pattern.value ? rows.value : rows.value.filter
 function openOnlyMatch(): void {
   if (matches.value.size !== 1) return
   const row = rows.value.find(item => matches.value.has(item.id))
-  if (row && row.asset_id === props.pdfAssetId && row.source_state === 'current') goTo(row)
+  if (row && row.asset_id === props.fileAssetId && row.source_state === 'current') goTo(row)
 }
 
 function meta(row: PassageRow): string {
@@ -282,7 +284,7 @@ async function pickRegion(): Promise<void> {
   selecting.value = true
   regionFailure.value = ''
   try {
-    const outcome = await captureRegion(props.ownerTabId, props.ownerGeneration, props.workId, props.pdfAssetId, () => {
+    const outcome = await captureRegion(props.ownerTabId, props.ownerGeneration, props.workId, props.fileAssetId, () => {
       selecting.value = false
     })
     if (mounted && outcome === 'unavailable') regionFailure.value = t('passages.notShown')
@@ -548,7 +550,7 @@ async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
     <div class="card-heading-row card-heading-row--wrap">
       <h3 :id="headingId">{{ t('passages.title') }}</h3>
       <PrksButton
-        v-if="pdfAssetId"
+        v-if="fileAssetId && !book"
         variant="ghost"
         size="sm"
         data-prks-role="work-passage-region"
@@ -564,7 +566,7 @@ async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
         variant="ghost"
         size="sm"
         data-prks-role="work-passage-region-cancel"
-        @click="cancelRegion(props.ownerTabId, props.ownerGeneration, props.workId, props.pdfAssetId)"
+        @click="cancelRegion(props.ownerTabId, props.ownerGeneration, props.workId, props.fileAssetId)"
       >
         {{ t('common.action.cancel') }}
       </PrksButton>
@@ -575,7 +577,7 @@ async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
       <li v-for="capture in refused" :key="capture.opId" class="prks-work-passages__row" data-prks-role="work-passage-refused">
         <PrksInlineMessage tone="warning">{{ reason(capture) }}</PrksInlineMessage>
         <blockquote class="prks-work-passages__quote">{{ excerpt(capture.quote, 280) }}</blockquote>
-        <p class="meta-row prks-work-passages__meta">{{ t('passages.pdfPage', { page: capture.pageIndex + 1 }) }}</p>
+        <p class="meta-row prks-work-passages__meta">{{ pageReference(capture.place) }}</p>
         <div class="prks-work-passages__actions">
           <PrksButton variant="ghost" size="sm" data-prks-role="work-passage-refused-copy" @click="copyRefused(capture)">
             {{ t('passages.refused.copy') }}
@@ -618,7 +620,7 @@ async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
         <span v-if="copied?.id === held.passageId" class="meta-row">{{ titleCopyMessage }}</span>
       </div>
     </div>
-    <p v-if="rows.length === 0 && refused.length === 0 && !unread" class="meta-row">{{ t(readOnly ? 'libraryRole.noPassages' : 'passages.hint') }}</p>
+    <p v-if="rows.length === 0 && refused.length === 0 && !unread" class="meta-row">{{ t(readOnly ? 'libraryRole.noPassages' : book ? 'passages.bookHint' : 'passages.hint') }}</p>
     <div v-if="rows.length >= 3 || filter || findFocus.held.value" class="prks-work-passages__find">
       <PrksNameFilter
         v-model="filter"
@@ -639,11 +641,11 @@ async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
         <PassageQuote :pattern="pattern" :quote="row.quote" :name="passageName(row)" />
         <p class="meta-row prks-work-passages__meta">
           <button
-            v-if="editing !== row.id && row.asset_id === pdfAssetId && row.source_state === 'current'"
+            v-if="editing !== row.id && row.asset_id === fileAssetId && row.source_state === 'current'"
             type="button"
             class="prks-work-passages__page"
             :aria-label="t('passages.goToNamed', { name: passageName(row) }) + ' · ' + pageReference(row)"
-            :title="t('passages.goTo')"
+            :title="t(book ? 'passages.goToText' : 'passages.goTo')"
             @click="goTo(row)"
           >{{ pageReference(row) }}</button><template v-else>{{ pageReference(row) }}</template>{{ meta(row) }}
         </p>
@@ -672,7 +674,7 @@ async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
         </form>
         <div v-else-if="moving?.id !== row.id" class="prks-work-passages__actions prks-work-passages__tools">
           <PrksButton
-            v-if="row.asset_id === pdfAssetId && correcting !== row.id"
+            v-if="row.asset_id === fileAssetId && correcting !== row.id"
             variant="ghost"
             size="sm"
             :aria-label="t('passages.correctNamed', { name: passageName(row) })"
@@ -784,7 +786,7 @@ async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
         </form>
         <PrksInlineMessage v-if="moved && moved.id === row.id" status>{{ moved.message }}</PrksInlineMessage>
         <div v-if="correcting === row.id" class="prks-work-passages__correction">
-          <PrksInlineMessage status>{{ t('passages.correcting') }}</PrksInlineMessage>
+          <PrksInlineMessage status>{{ t(book ? 'passages.correctingBook' : 'passages.correcting') }}</PrksInlineMessage>
           <PrksButton variant="ghost" size="sm" data-prks-role="work-passage-correction-cancel" :disabled="busy !== null" @click="correct(null, row)">
             {{ t('passages.cancel') }}
           </PrksButton>

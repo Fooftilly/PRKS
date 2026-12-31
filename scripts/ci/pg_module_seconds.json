@@ -26,6 +26,7 @@
  "tests.pg.test_db_transactions": 1.1,
  "tests.pg.test_e2e_library": 2.7,
  "tests.pg.test_embedded_worker": 5.7,
+ "tests.pg.test_epub_files": 5.0,
  "tests.pg.test_folders": 6.6,
  "tests.pg.test_folders_sync": 5.6,
  "tests.pg.test_harness": 2.0,

@@ -1,0 +1,104 @@
+/**
+ * The look of a book. The reader chooses font, size and line width; of the
+ * style of the book only what gives the text its form stays. No address in a
+ * style is ever loaded: only named properties are taken, and none with a `url()`.
+ */
+import { INLINE } from './section'
+
+const KEPT = new Set(('text-align text-indent text-transform text-decoration-line font-style font-weight font-variant-caps '
+  + 'font-variant-numeric vertical-align white-space white-space-collapse letter-spacing list-style-type float clear display '
+  + 'break-before break-after break-inside margin-top margin-right margin-bottom margin-left padding-top padding-right padding-bottom '
+  + 'padding-left border-top-style border-right-style border-bottom-style border-left-style border-top-width border-right-width '
+  + 'border-bottom-width border-left-width border-collapse caption-side width max-width hyphens').split(' '))
+const DISPLAYS = new Set(['none', 'block', 'inline', 'inline-block', 'list-item', 'table', 'table-row', 'table-cell', 'table-caption'])
+const HARMFUL = /url\(|var\(|image|attr\(|\\/i
+const OWN_SELECTOR = /:host|::part|::slotted|::highlight/i
+
+const FONTS = { serif: 'Georgia, "Noto Serif", "Times New Roman", serif', sans: 'var(--font-family, system-ui, sans-serif)' } as const
+export type BookFont = keyof typeof FONTS
+export const fontOf = (font: BookFont) => FONTS[font]
+
+/** Lengths in units of a page grow with the letters that the reader chose. */
+function relative(value: string): string {
+  return value.replace(/(-?[\d.]+)(px|pt)\b/g, (_whole, size: string, unit: string) => `${Number((Number(size) / (unit === 'pt' ? 12 : 16)).toFixed(4))}em`)
+}
+
+function declarations(style: CSSStyleDeclaration): [string, string][] {
+  const kept: [string, string][] = []
+  for (const name of style) {
+    const value = style.getPropertyValue(name).trim()
+    if (!value || HARMFUL.test(value)) continue
+    if (name === 'font-size') {
+      const size = relative(value)
+      // Letters of the book stay readable at the size that the reader chose.
+      if (/^[\d.]+(em|rem|%)$/.test(size)) kept.push([name, `max(0.7em, ${size.replace('rem', 'em')})`])
+    } else if (name === 'font-family') {
+      if (/monospace/i.test(value)) kept.push([name, 'var(--font-mono, monospace)'])
+    } else if (KEPT.has(name) && (name !== 'display' || DISPLAYS.has(value)) && !(name.startsWith('margin') && value.startsWith('-'))) {
+      kept.push([name, relative(value)])
+    }
+  }
+  return kept
+}
+
+function rulesOf(rules: CSSRuleList): string {
+  let text = ''
+  for (const rule of rules) {
+    if (rule instanceof CSSStyleRule) {
+      if (OWN_SELECTOR.test(rule.selectorText)) continue
+      const kept = declarations(rule.style)
+      if (kept.length) text += `${rule.selectorText}{${kept.map(([name, value]) => `${name}:${value}`).join(';')}}\n`
+    } else if (rule instanceof CSSMediaRule && /^(all|screen)$/.test(rule.media.mediaText)) text += rulesOf(rule.cssRules)
+  }
+  return text
+}
+
+function sheet(text: string): CSSStyleSheet {
+  const made = new CSSStyleSheet()
+  made.replaceSync(text)
+  return made
+}
+
+export function bookSheet(styles: readonly string[]): CSSStyleSheet {
+  return sheet(styles.map((text) => rulesOf(sheet(text).cssRules)).join(''))
+}
+
+export function applyInlineStyles(root: HTMLElement): void {
+  for (const element of root.querySelectorAll<HTMLElement>('*')) {
+    const written = INLINE.get(element)
+    const rule = written ? sheet(`x{${written}}`).cssRules[0] : null
+    if (rule instanceof CSSStyleRule) for (const [name, value] of declarations(rule.style)) element.style.setProperty(name, value)
+  }
+}
+
+let own: CSSStyleSheet | null = null
+/** The style of the reader. It stands after that of the book. */
+export function readerSheet(): CSSStyleSheet {
+  return own ??= sheet(`
+:host { display: block; position: absolute; inset: 0; overflow: hidden; color: var(--book-ink); background: var(--book-paper); }
+.scroller { position: relative; box-sizing: border-box; height: 100%; overflow: hidden auto; outline: none; }
+.scroller:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.book { box-sizing: content-box; max-width: calc(var(--book-width) * 1em); margin: 0 auto; padding: 32px 24px 48px;
+  font: var(--book-size)/1.6 var(--book-font); overflow-wrap: break-word; hyphens: auto; }
+:host([data-pages]) .scroller { width: var(--page-width); height: calc(100% - 48px); margin: 24px auto; overflow: hidden; }
+:host([data-pages]) .book { height: 100%; max-width: none; margin: 0; padding: 0; column-width: var(--page-width); column-gap: var(--page-gap); column-fill: auto; }
+:host([data-pages]) slot { display: none; }
+.section { min-height: 1px; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; break-after: avoid; hyphens: none; }
+p { margin: 0 0 .8em; orphans: 2; widows: 2; }
+img { max-width: 100%; height: auto; object-fit: contain; break-inside: avoid; }
+:host([data-pages]) img { max-height: calc(var(--page-height) - 2em); }
+img.missing { min-width: 4em; min-height: 1.5em; outline: 1px dashed currentColor; }
+figure { margin: 1em 0; }
+table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+td, th { padding: .2em .5em; border-color: var(--book-line); }
+pre { overflow-x: auto; white-space: pre-wrap; }
+pre, code, kbd, samp { font-family: var(--font-mono, monospace); font-size: .9em; }
+a { color: var(--book-link); }
+a:not([href]) { color: inherit; }
+a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+[role="doc-noteref"] { text-decoration: none; }
+[role="doc-pagebreak"] { display: none; }
+hr { border: 0; border-top: 1px solid var(--book-line); }
+`)
+}

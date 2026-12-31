@@ -117,7 +117,7 @@ describe('ProcessingQueueCard title', () => {
 })
 
 describe('ProcessingQueueCard beside its PDF', () => {
-  const PDF = { state: 'read' as const, page_count: 12, title: 'Harbour records', author_text: 'Ana Marin', year: '1998', doi: '', first_line: '', has_text: true }
+  const PDF = { state: 'read' as const, page_count: 12, title: 'Harbour records', author_text: 'Ana Marin', year: '1998', doi: '', isbn: '', publisher: '', first_line: '', has_text: true }
   const blank = processingItemRow({ id: 'a', revision: 0, draft: { ...processingItemRow().draft!, title: '' } })
   const filled = { ...blank, pdf: PDF, draft: { ...blank.draft!, title: PDF.title, author_text: PDF.author_text, year: PDF.year } }
   const props = { folders: [], docTypes: [], selected: null, active: true, error: '' }
@@ -148,6 +148,19 @@ describe('ProcessingQueueCard beside its PDF', () => {
     expect(view.get('.prks-processing-card__meta').text()).toContain('12 pages')
     await view.get('[data-field="title"]').setValue('Mine')
     expect(help('title')).not.toContain('Taken from the PDF')
+  })
+
+  it('names an e-book as such, fills its ISBN, and says when it is protected or has no cover', async () => {
+    const book = { ...blank, media_format: 'epub' as const, original_filename: 'letters.epub' }
+    const view = mount(ProcessingQueueCard, { props: { ...props, item: book, beside: true } })
+    const facts = { ...PDF, isbn: '9780306406157', page_count: null }
+    await view.setProps({ item: { ...book, pdf: facts, draft: { ...book.draft!, title: PDF.title, isbn: facts.isbn } } })
+    expect([value(view, 'title'), value(view, 'isbn')]).toEqual(['Harbour records', '9780306406157'])
+    expect(view.get('.prks-field:has([data-field="isbn"])').text()).toContain('Taken from the e-book. Check it.')
+    await view.get('[data-processing-picture]').trigger('error')
+    expect(view.get('[data-processing-book-problem]').text()).toBe('This e-book has no cover.')
+    await view.setProps({ item: { ...book, pdf: { ...facts, state: 'protected' as const } } })
+    expect(view.get('[data-processing-book-problem]').text()).toContain('protected by its shop')
   })
 
   it('takes marked text of the PDF as title and author, but not while an import runs', async () => {

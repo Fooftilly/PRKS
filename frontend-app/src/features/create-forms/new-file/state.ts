@@ -90,7 +90,7 @@ export function createNewFileState() {
   const inFlight = ref<string | null>(null)
 
   /** Fields that hold what the PDF says, until somebody edits them. */
-  const fromPdf = reactive({ title: false, year: false, people: false, doi: '' })
+  const fromPdf = reactive({ title: false, year: false, people: false, doi: '', isbn: '', publisher: '' })
   /** Why the chosen PDF says nothing. */
   const pdfProblem = ref<'protected' | 'unreadable' | ''>('')
 
@@ -155,7 +155,7 @@ export function createNewFileState() {
   }
 
   function clearFromPdf(): void {
-    Object.assign(fromPdf, { title: false, year: false, people: false, doi: '' })
+    Object.assign(fromPdf, { title: false, year: false, people: false, doi: '', isbn: '', publisher: '' })
     pdfProblem.value = ''
   }
 

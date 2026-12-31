@@ -72,7 +72,7 @@ describe('Research Project view helpers', () => {
         type: 'passage', id: 'PA-1', label: 'Quote', kind: null, project_id: null, project_title: null,
         passage: {
           work_id: 'W-1', work_title: 'Work', quote: 'Quote', page_index_start: 107, page_index_end: end,
-          page_label_start: labels[0], page_label_end: labels[1],
+          page_label_start: labels[0], page_label_end: labels[1], chapter: null,
         },
       },
     } as Partial<ProjectLink>)
@@ -129,7 +129,7 @@ describe('Research Project view helpers', () => {
         type: 'passage', id: 'PS-1', label: 'the quoted text', kind: null, project_id: null, project_title: null,
         passage: {
           title: '', quote: 'the quoted text', work_id: 'W 7', work_title: 'Prisms', asset_id: 'AS-1', asset_primary: true,
-          asset_state: 'active', source_sha256: 'hash-1', source_state: 'current', page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3',
+          asset_state: 'active', source_sha256: 'hash-1', source_state: 'current', page_index_start: 4, page_index_end: 4, page_label_start: '3', page_label_end: '3', chapter: null,
         },
       },
     })

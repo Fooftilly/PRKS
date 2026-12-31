@@ -58,6 +58,7 @@ function surface(ctx: WorkCtx, over: Partial<WorkMainSurfaceModel> = {}): WorkMa
     hasFile: false,
     sound: null,
     pictures: null,
+    book: null,
     dated: '',
     permission: '',
     paper: '',

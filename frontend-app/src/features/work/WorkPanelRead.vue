@@ -169,7 +169,8 @@ function publisherHref(value: string): string {
       :work-id="model.workId"
       :owner-tab-id="model.ownerTabId"
       :owner-generation="model.ownerGeneration"
-      :pdf-asset-id="assetIdOf(model.editor.filePath)"
+      :file-asset-id="assetIdOf(model.editor.book?.url ?? model.editor.filePath)"
+      :book="!!model.editor.book"
       :work-title="model.display.title"
     />
   </Teleport>

@@ -122,14 +122,14 @@ CREATE INDEX manifestations_work ON prks.manifestations (library_id, work_id);
 -- Catalogue only in L-W-1: bytes, cleanup claims and materialization belong
 -- to the objects lane (L-A-1, §11.2). A managed file names its immutable
 -- storage key and that key's hash: a PDF is a `managed_file`, a sound file a
--- `media_file`, a video a `video_file` and a picture a `picture_file`, all three with the format that their bytes have.
+-- `media_file`, a video a `video_file`, a picture a `picture_file` and an e-book a `book_file`, all four with the format that their bytes have.
 -- A stream names its provider's video and no stored bytes.
 CREATE TABLE prks.assets (
   library_id       text NOT NULL,
   id               text PRIMARY KEY CHECK (id ~ '^AS-[0-9A-F]{32}$'),
   manifestation_id text NOT NULL,
   work_id          text NOT NULL,          -- copy of the Manifestation's Work, kept by cascade
-  kind             text NOT NULL CHECK (kind IN ('managed_file', 'media_file', 'video_file', 'picture_file', 'other_file', 'external_stream')),
+  kind             text NOT NULL CHECK (kind IN ('managed_file', 'media_file', 'video_file', 'picture_file', 'book_file', 'other_file', 'external_stream')),
   role             text NOT NULL DEFAULT 'document'
                    CHECK (role IN ('document', 'snapshot', 'readable_text', 'attachment', 'other')),
   storage_locator  text CHECK (length(storage_locator) > 0),  -- working bytes; a key, never a path
@@ -140,6 +140,7 @@ CREATE TABLE prks.assets (
   media_type       text,
   media_format     text CHECK (CASE kind WHEN 'media_file' THEN media_format IN ('mp3', 'm4a', 'ogg', 'flac', 'wav')
                                         WHEN 'video_file' THEN media_format IN ('mp4', 'webm', 'mov', 'mkv')
+                                        WHEN 'book_file' THEN media_format IN ('epub')
                                         WHEN 'other_file' THEN media_format = 'bin'
                                         ELSE media_format IN ('jpg', 'png', 'webp', 'gif', 'bmp', 'tif', 'avif', 'heic') END),
   byte_size        bigint CHECK (byte_size >= 0),
@@ -185,7 +186,7 @@ CREATE TABLE prks.assets (
            AND origin IS NOT NULL AND source_locator IS NULL
            AND provider IS NULL AND provider_id IS NULL AND url IS NULL
     END),
-  CONSTRAINT assets_kind_format_check CHECK ((kind IN ('media_file', 'video_file', 'picture_file', 'other_file')) = (media_format IS NOT NULL)),
+  CONSTRAINT assets_kind_format_check CHECK ((kind IN ('media_file', 'video_file', 'picture_file', 'book_file', 'other_file')) = (media_format IS NOT NULL)),
   -- PRKS cannot show such a file, so a Work never opens at it
   CONSTRAINT assets_other_file_check CHECK (kind <> 'other_file' OR role = 'attachment'),
   CONSTRAINT assets_repaired_source_check CHECK (repaired_sha256 IS NULL OR source_locator IS NOT NULL),

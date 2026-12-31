@@ -286,7 +286,7 @@ export class ProcessingQueue {
   /** The rows whose PDF details are still to come, those asked least first. */
   private openFacts(): string[] {
     const times = (id: string) => this.factAsks.get(id) ?? 0
-    return this.state.items.filter((one) => !one.pdf && !one.media_format && times(one.id) < FACT_DELAYS_MS.length)
+    return this.state.items.filter((one) => !one.pdf && (!one.media_format || one.media_format === 'epub') && times(one.id) < FACT_DELAYS_MS.length)
       .map((one) => one.id).sort((a, b) => times(a) - times(b))
   }
 

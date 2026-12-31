@@ -28,6 +28,7 @@ of ``title``. An edit names the revision its form opened on; any other is
 
 from __future__ import annotations
 
+import sys
 from typing import Any, Callable, LiteralString, Optional
 
 from psycopg.types.json import Jsonb
@@ -198,11 +199,11 @@ def ids_of_work(scope: LibraryScope, work_id: str) -> Optional[list[str]]:
 
 
 def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
-           pages: Optional[tuple[int, Callable[[int], str]]], seen: Optional[Version],
+           pages: Optional[tuple[Optional[int], Callable[[int], str]]], seen: Optional[Version],
            version: Callable[[LibraryScope], Optional[Version]]) -> dict[str, Any]:
     """Capture a Passage on the Asset ``body`` names; the stored Passage.
 
-    ``pages`` is the Asset's page count and the label a page shows, and
+    ``pages`` is the Asset's page count (None for an e-book, whose sections only its reader counts) and the label a page shows, and
     ``seen`` the version that read named; both None when its file cannot be
     read. ``version`` names the Asset's version under its lock.
     :class:`SourceMoved` when only the page labels differ from ``seen``.
@@ -217,7 +218,7 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
     asset = _locked_asset(scope, asset_id)
     if asset is None:
         raise refuse(SOURCE_NOT_FOUND)
-    if asset["kind"] != "managed_file" or asset["state"] != "active":
+    if asset["kind"] != ("book_file" if method == "reader_text" else "managed_file") or asset["state"] != "active":
         raise refuse(SOURCE_UNAVAILABLE)
     now = version(scope)
     if now is None or now[1] != document:
@@ -227,8 +228,9 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
     if pages is None:
         raise refuse(SOURCE_UNREADABLE)
     page_count, label = pages
-    first, last = rules.pages(body.get("page_index_start"), body.get("page_index_end"), page_count)
-    geometry = rules.geometry(body.get("geometry"), first, last)
+    first, last = rules.pages(body.get("page_index_start"), body.get("page_index_end"), sys.maxsize if page_count is None else page_count)
+    geometry = rules.geometry(body.get("geometry"), first, last, method)
+    labels = rules.section(first, last, detail) if method == "reader_text" else (label(first), label(last))
     corrects, annotation = body.get("corrects_passage_id"), body.get("annotation_id")
     if corrects is not None and (not usable(corrects) or scope.execute(
             _ON_ASSET_SQL, {"passage_id": corrects, "asset_id": asset_id}).fetchone() is None):
@@ -243,7 +245,7 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
     made = scope.execute(_INSERT_SQL, {
         "passage_id": passage_id, "asset_id": asset_id, "work_id": asset["work_id"],
         "source_sha256": asset["document_sha256"], "page_index_start": first, "page_index_end": last,
-        "page_label_start": label(first), "page_label_end": label(last),
+        "page_label_start": labels[0], "page_label_end": labels[1],
         "quote": quote, "prefix": prefix, "suffix": suffix, "geometry": Jsonb(geometry),
         "capture_method": method, "capture_detail": Jsonb(detail), "annotation_id": annotation,
         "corrects_passage_id": corrects, "title": title,

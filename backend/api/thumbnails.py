@@ -1,6 +1,6 @@
 """Work card thumbnails: ``GET /api/works/:id/thumbnail?page=N`` (#1424).
 
-A page of the Work's managed PDF (``page``, else the Work's ``thumb_page``,
+A page of the Work's managed PDF, or the cover of its e-book (`backend.media.epub`). The page (``page``, else the Work's ``thumb_page``,
 else 1), rendered card-sized and encoded as lossy WebP (JPEG, then PNG when
 WebP encoding is unavailable; ``PRKS_THUMB_LOSSLESS=1`` keeps lossless
 WebP/PNG for debugging). The PDF is read through the Library's
@@ -26,7 +26,7 @@ from backend.media.derived_caches import (
     prks_prune_thumbnail_page,
     prks_thumb_cache_stem,
 )
-from backend.media import pdf_thumbnail, picture_cache, picture_tiles
+from backend.media import epub, pdf_thumbnail, picture_cache, picture_tiles
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.runtime.performance import record_counter, record_span
 from backend.storage.objects import (
@@ -145,7 +145,8 @@ def thumbnail(req: Request) -> Response:
     pdf_mtime = float(info.modified_at or 0.0)
     thumbs_root = req.app.thumbs_dir
     document = (thumbs_root, key.name, pdf_mtime)
-    page = _page(req, thumb)
+    book = thumb.get("source_kind") == "ebook"
+    page = 1 if book else _page(req, thumb)
     page_count = _PAGE_COUNTS.get(document)
     if page_count is not None:
         page = pdf_thumbnail.shown_page(page, page_count)
@@ -164,7 +165,7 @@ def thumbnail(req: Request) -> Response:
             pass
     try:
         with readable_path(store, key) as pdf_path:
-            found = pdf_thumbnail.render_bounded(pdf_path, page, _lossless())
+            found = _render(pdf_path, page, book)
     except (StorageObjectError, OSError):
         found = pdf_thumbnail.Thumbnail("failed")
     if found.status != "ok":
@@ -226,8 +227,13 @@ def small_picture(req: Request, key: StorageKey, turn: int = 0) -> Optional[Resp
         return image_answer(picture_tiles.small(tiles, turn), "image/jpeg")
 
 
-def first_page(req: Request, owner_id: str, key: StorageKey, still_there: Callable[[], bool]) -> Optional[Response]:
-    """A card-sized render of page 1 of the PDF at ``key``, cached under ``owner_id``; None when it cannot be made.
+def _render(path: str, page: int, book: bool) -> pdf_thumbnail.Thumbnail:
+    return epub.cover_bounded(path) if book else pdf_thumbnail.render_bounded(path, page, _lossless())
+
+
+def first_page(req: Request, owner_id: str, key: StorageKey, still_there: Callable[[], bool], *,
+               book: bool = False) -> Optional[Response]:
+    """A card-sized render of page 1 of the PDF, or of the cover of the e-book, at ``key``, cached under ``owner_id``; None when it cannot be made.
 
     ``still_there`` reads the owner again after a render: a copy published
     after its delete cleared the thumbnails is removed here.
@@ -244,7 +250,7 @@ def first_page(req: Request, owner_id: str, key: StorageKey, still_there: Callab
     _count("thumbnail_cache_misses")
     try:
         with readable_path(objects(req), key) as pdf_path:
-            found = pdf_thumbnail.render_bounded(pdf_path, 1, _lossless())
+            found = _render(pdf_path, 1, book)
     except (StorageObjectError, OSError):
         found = pdf_thumbnail.Thumbnail("failed")
     if found.status != "ok" or not found.image:
@@ -266,7 +272,7 @@ def image_answer(body: bytes, mime: str, name: str = "thumbnail") -> Response:
 
 ROUTES = (
     route("GET", "/api/works/{work_id}/thumbnail", thumbnail, cost=Cost.RENDER, contract=Operation(
-        "getWorkThumbnail", "A card-sized render of a page of the Work's PDF or pictures", "works",
+        "getWorkThumbnail", "A card-sized render of a page of the Work's PDF or pictures, or the cover of an e-book", "works",
         {200: ok(BINARY, "The page as WebP (JPEG or PNG when WebP encoding is unavailable).",
                  media_type=("image/webp", "image/jpeg", "image/png"), headers=ATTACHMENT),
          404: plain("No such Work, no stored PDF or pictures, or the page cannot be rendered.")},

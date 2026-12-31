@@ -1,0 +1,36 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { zipOf } from './test-files'
+import { Zip } from './zip'
+
+describe('Zip', () => {
+  const text = new TextEncoder().encode('harbour '.repeat(400))
+  let packed: Uint8Array<ArrayBuffer>
+  beforeAll(async () => {
+    // jsdom has no streams. The page is no Node program, so no types name its modules.
+    const node = (name: string) => import(/* @vite-ignore */ name)
+    vi.stubGlobal('Blob', (await node('node:buffer')).Blob)
+    vi.stubGlobal('DecompressionStream', (await node('node:stream/web')).DecompressionStream)
+    packed = new Uint8Array((await node('node:zlib')).deflateRawSync(text))
+  })
+  afterAll(() => vi.unstubAllGlobals())
+
+  it('reads stored and packed entries', async () => {
+    const zip = await Zip.open(zipOf([{ name: 'a', data: text }, { name: 'b', data: packed, method: 8, size: text.length }]))
+    expect(await zip.bytes('a', 5000)).toEqual(text)
+    expect(await zip.bytes('b', 5000)).toEqual(text)
+    expect(zip.has('c')).toBe(false)
+  })
+
+  it('stops at an entry that inflates past the limit, whatever size the archive names', async () => {
+    const zip = await Zip.open(zipOf([{ name: 'b', data: packed, method: 8, size: 10 }]))
+    await expect(zip.bytes('b', 1000)).rejects.toMatchObject({ fault: 'damaged' })
+  })
+
+  it('refuses a file that is no archive, a cut one, and an unknown packing', async () => {
+    await expect(Zip.open(new Blob(['no archive']))).rejects.toMatchObject({ fault: 'damaged' })
+    const whole = zipOf([{ name: 'a', data: text }])
+    await expect(Zip.open(whole.slice(100))).rejects.toMatchObject({ fault: 'damaged' })
+    const odd = await Zip.open(zipOf([{ name: 'a', data: text, method: 12 }]))
+    await expect(odd.bytes('a', 5000)).rejects.toMatchObject({ fault: 'damaged' })
+  })
+})

@@ -1,3 +1,4 @@
+import { bookType } from '../book/formats'
 import { pictureType } from '../pictures/formats'
 import { M4A_BRAND, soundOfName, soundType } from '../sound/formats'
 import { videoType } from '../video-file/formats'
@@ -120,6 +121,6 @@ export async function fileKind(file: File): Promise<KnownFile> {
 
 /** The file for the upload: PRKS says what it is, whatever the system calls it. A PDF stays as it is. */
 export function asKnown(file: File, { kind, format }: KnownFile): File {
-  const type = kind === 'audio' ? soundType(format) : kind === 'video' ? videoType(format) : kind === 'picture' ? pictureType(format) : null
+  const type = kind === 'audio' ? soundType(format) : kind === 'video' ? videoType(format) : kind === 'picture' ? pictureType(format) : kind === 'ebook' ? bookType(format) : null
   return type && file.type !== type ? new File([file], file.name, { type, lastModified: file.lastModified }) : file
 }

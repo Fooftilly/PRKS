@@ -1,0 +1,314 @@
+/**
+ * One section of a book, built anew for the page.
+ *
+ * The text of the book is parsed into a document that runs nothing and loads
+ * nothing. From it each allowed element is made again with its allowed
+ * attributes, so no markup of the book reaches the page. The parsed document
+ * stays: a CFI counts its elements.
+ */
+import { decoded, entryOf, isType, type Book, type Target } from './package'
+
+const HTML = 'http://www.w3.org/1999/xhtml'
+const MATH = 'http://www.w3.org/1998/Math/MathML'
+const SVG = 'http://www.w3.org/2000/svg'
+const XLINK = 'http://www.w3.org/1999/xlink'
+const MOST_TEXT = 32 * 1024 * 1024
+const MOST_PICTURE = 64 * 1024 * 1024
+
+const TAGS = new Set(('a abbr address article aside b bdi bdo blockquote br caption cite code col colgroup dd del dfn div dl dt em '
+  + 'figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark nav ol p pre q rp rt ruby s samp section small '
+  + 'span strong sub sup table tbody td tfoot th thead time tr u ul var wbr').split(' '))
+const MATH_TAGS = new Set(('math maction merror mfrac mi mmultiscripts mn mo mover mpadded mphantom mprescripts mroot mrow ms mspace '
+  + 'msqrt mstyle msub msubsup msup mtable mtd mtext mtr munder munderover none').split(' '))
+const MATH_ATTRIBUTES = ['mathvariant', 'display', 'stretchy', 'fence', 'separator', 'accent', 'accentunder', 'linethickness', 'columnspan', 'rowspan', 'open', 'close']
+/** Neither shown nor read as text. The server leaves out the same. */
+const HIDDEN = new Set(['head', 'script', 'style', 'template', 'noscript', 'iframe', 'object'])
+const ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
+  '*': ['class', 'lang', 'dir', 'title'], ol: ['start', 'reversed', 'type'], li: ['value'], img: ['alt'],
+  td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan', 'scope'], col: ['span'], colgroup: ['span'],
+}
+const BLOCKS = new Set(('address article aside blockquote dd div dl dt figcaption figure footer h1 h2 h3 h4 h5 h6 header hr li main '
+  + 'nav ol p pre section table td th tr ul').split(' '))
+const ROLES: readonly (readonly [string, string])[] = [
+  ['noteref', 'doc-noteref'], ['footnote', 'doc-footnote'], ['endnote', 'doc-endnote'], ['pagebreak', 'doc-pagebreak'],
+]
+const PICTURES = /^image\/(jpeg|png|gif|webp|avif|svg\+xml)$/
+
+export interface TextPiece {
+  readonly source: Text
+  readonly shown: Text
+  readonly start: number
+  readonly end: number
+  /** The paragraph or other block that the text stands in. */
+  readonly block: Element
+}
+
+export interface SectionPage {
+  readonly label: string
+  readonly at: number
+}
+
+export interface Section {
+  readonly number: number
+  readonly source: Document
+  readonly shown: HTMLElement
+  readonly pieces: readonly TextPiece[]
+  readonly text: string
+  /** Printed pages that start in this section, in order. */
+  readonly pages: readonly SectionPage[]
+  /** Where the element with this id stands in the text. */
+  readonly places: ReadonlyMap<string, number>
+  readonly links: WeakMap<Element, Target>
+  /** The style sheets that the section names, as text. */
+  readonly styles: readonly string[]
+  /** Lets go of the pictures. */
+  readonly close: () => void
+}
+
+/** What one parsed section says, before anything is built for the page. */
+export async function readSection(book: Book, number: number): Promise<Document> {
+  const text = decoded(await book.zip.bytes(book.sections[number]!.name, MOST_TEXT))
+  const read = new DOMParser().parseFromString(text, 'application/xhtml+xml')
+  // Old books hold HTML that is no XML.
+  return read.querySelector('parsererror') ? new DOMParser().parseFromString(text, 'text/html') : read
+}
+
+/** The text of a section and the places of its names as `openSection` counts them, without the page around it. */
+export function sectionText(source: Document): Pick<Section, 'text' | 'places'> & { readonly breaks: readonly number[] } {
+  const parts: string[] = []
+  const places = new Map<string, number>()
+  /** Where a paragraph, another block or a line starts or ends. */
+  const breaks: number[] = []
+  let at = 0
+  const walk = (from: Node): void => {
+    for (const node of from.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE || node.nodeType === Node.CDATA_SECTION_NODE) {
+        parts.push((node as Text).data)
+        at += (node as Text).data.length
+      }
+      else if (node instanceof Element && !HIDDEN.has(tagOf(node)) && node.namespaceURI !== SVG) {
+        if (node.id && !places.has(node.id)) places.set(node.id, at)
+        const breaking = tagOf(node) === 'br' || BLOCKS.has(tagOf(node))
+        if (breaking) breaks.push(at)
+        walk(node.namespaceURI === MATH && !MATH_TAGS.has(tagOf(node)) ? inMath(node) : node)
+        if (breaking) breaks.push(at)
+      }
+    }
+  }
+  walk(bodyOf(source))
+  return { text: parts.join(''), places, breaks }
+}
+
+const bodyOf = (source: Document) => source.getElementsByTagNameNS(HTML, 'body')[0] ?? source.documentElement
+/** Of a formula with several forms the first one is shown; another unknown element says nothing. */
+const inMath = (element: Element): Node => (tagOf(element) === 'semantics' && element.firstElementChild ? only(element.firstElementChild) : only())
+
+const tagOf = (element: Element) => element.localName.toLowerCase()
+const isBreak = (element: Element) => isType(element, 'pagebreak') || element.getAttribute('role') === 'doc-pagebreak'
+
+export async function openSection(book: Book, number: number): Promise<Section> {
+  const source = await readSection(book, number)
+  const { name } = book.sections[number]!
+  const pieces: TextPiece[] = []
+  const pages: SectionPage[] = []
+  const places = new Map<string, number>()
+  const links = new WeakMap<Element, Target>()
+  const pictures: Promise<string>[] = []
+  let at = 0
+  let closed = false
+
+  function picture(image: HTMLImageElement, bytes: Promise<BlobPart>, type: string): void {
+    const url = bytes.then((data) => {
+      const made = URL.createObjectURL(new Blob([data], { type }))
+      if (closed) URL.revokeObjectURL(made)
+      else image.src = made
+      return made
+    })
+    pictures.push(url)
+    url.catch(() => image.classList.add('missing'))
+  }
+  function pictureOf(address: string | null, alt: string): HTMLElement {
+    const image = document.createElement('img')
+    image.alt = alt
+    const entry = address ? entryOf(name, address) : null
+    const type = entry ? book.mediaType(entry.name) || guessed(entry.name) : ''
+    if (entry && PICTURES.test(type)) picture(image, book.zip.bytes(entry.name, MOST_PICTURE), type)
+    else image.classList.add('missing')
+    return image
+  }
+  /** A drawing becomes a picture: in a picture no script runs and nothing loads. */
+  function drawing(svg: Element): HTMLElement {
+    const inner = [...svg.getElementsByTagNameNS(SVG, 'image')]
+    const alt = svg.getAttribute('aria-label') ?? svg.getElementsByTagNameNS(SVG, 'title')[0]?.textContent ?? ''
+    if (inner.length === 1) return pictureOf(inner[0]!.getAttributeNS(XLINK, 'href') ?? inner[0]!.getAttribute('href'), alt)
+    const image = document.createElement('img')
+    image.alt = alt
+    picture(image, Promise.resolve(new XMLSerializer().serializeToString(svg)), 'image/svg+xml')
+    return image
+  }
+  function link(from: Element, to: HTMLAnchorElement): void {
+    const href = (from.getAttribute('href') ?? '').trim()
+    if (/^(https?|mailto):/i.test(href)) {
+      to.href = href
+      to.target = '_blank'
+      to.rel = 'noopener noreferrer'
+      return
+    }
+    const entry = href ? entryOf(name, href) : null
+    const section = entry ? book.sections.findIndex((one) => one.name === entry.name) : -1
+    if (section < 0) return
+    to.href = '#'
+    links.set(to, { section, id: entry!.id })
+  }
+
+  function build(from: Node, to: Element, block: Element): void {
+    for (const node of from.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE || node.nodeType === Node.CDATA_SECTION_NODE) {
+        const text = node as Text
+        if (!text.data) continue
+        const shown = document.createTextNode(text.data)
+        pieces.push({ source: text, shown, start: at, end: at += text.data.length, block })
+        to.append(shown)
+      } else if (node instanceof Element) element(node, to, block)
+    }
+  }
+  function element(from: Element, to: Element, block: Element): void {
+    const tag = tagOf(from)
+    if (HIDDEN.has(tag)) return
+    const id = from.id || from.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'id')
+    if (id && !places.has(id)) places.set(id, at)
+    if (isBreak(from)) {
+      const label = (from.getAttribute('title') ?? from.getAttribute('aria-label') ?? from.textContent ?? '').trim()
+      if (label) pages.push({ label, at })
+    }
+    if (from.namespaceURI === SVG) {
+      if (tag === 'svg') to.append(drawing(from))
+      return
+    }
+    if (from.namespaceURI === MATH) {
+      if (MATH_TAGS.has(tag)) {
+        const made = document.createElementNS(MATH, tag)
+        copy(from, made, MATH_ATTRIBUTES)
+        to.append(made)
+        build(from, made, block)
+      } else build(inMath(from), to, block)
+      return
+    }
+    if (!TAGS.has(tag)) return build(from, to, block)
+    if (tag === 'img') {
+      const image = pictureOf(from.getAttribute('src'), from.getAttribute('alt') ?? '')
+      copy(from, image, ATTRIBUTES['*']!)
+      to.append(image)
+      return
+    }
+    const made = document.createElement(tag)
+    copy(from, made, [...ATTRIBUTES['*']!, ...(ATTRIBUTES[tag] ?? [])])
+    const inline = from.getAttribute('style')
+    if (inline) inlineStyles.push([made, inline])
+    const role = ROLES.find(([type]) => isType(from, type))?.[1]
+    if (role) made.setAttribute('role', role)
+    if (made instanceof HTMLAnchorElement) link(from, made)
+    to.append(made)
+    build(from, made, BLOCKS.has(tag) ? made : block)
+  }
+
+  const inlineStyles: [HTMLElement, string][] = []
+  const shown = document.createElement('div')
+  shown.className = 'section'
+  const body = bodyOf(source)
+  const root = source.documentElement
+  shown.lang = body.getAttribute('lang') || root.getAttribute('lang') || root.getAttribute('xml:lang') || book.language
+  const direction = body.getAttribute('dir') || root.getAttribute('dir')
+  if (direction) shown.dir = direction
+  build(body, shown, shown)
+  for (const [made, style] of inlineStyles) INLINE.set(made, style)
+
+  const listed = book.pages.flatMap((page) => {
+    if (page.section !== number) return []
+    const place = page.id ? places.get(page.id) : 0
+    return place === undefined ? [] : [{ label: page.label, at: place }]
+  })
+  return {
+    number, source, shown, pieces, places, links,
+    text: pieces.map(({ source: { data } }) => data).join(''),
+    pages: (listed.length ? listed : pages).sort((one, two) => one.at - two.at),
+    styles: await stylesOf(book, name, source),
+    close() {
+      closed = true
+      for (const url of pictures) url.then((made) => URL.revokeObjectURL(made), () => {})
+    },
+  }
+}
+
+/** The `style` attribute that an element of the book had. `styles.ts` takes the harmless part of it. */
+export const INLINE = new WeakMap<HTMLElement, string>()
+
+const only = (...elements: Element[]) => ({ childNodes: elements as unknown as NodeListOf<ChildNode> }) as Node
+
+function copy(from: Element, to: Element, names: readonly string[]): void {
+  for (const name of names) {
+    const value = from.getAttribute(name) ?? (name === 'lang' ? from.getAttribute('xml:lang') : null)
+    if (value !== null) to.setAttribute(name, value)
+  }
+}
+
+function guessed(name: string): string {
+  const ending = /\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? ''
+  return { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }[ending] ?? ''
+}
+
+async function stylesOf(book: Book, name: string, source: Document): Promise<string[]> {
+  const found: string[] = []
+  for (const one of source.querySelectorAll('link[rel~="stylesheet"][href], style')) {
+    if (tagOf(one) === 'style') {
+      found.push(one.textContent ?? '')
+      continue
+    }
+    const entry = entryOf(name, one.getAttribute('href')!)
+    // A style sheet that is not there changes only the look.
+    if (entry) found.push(await book.zip.bytes(entry.name, MOST_TEXT).then(decoded, () => ''))
+  }
+  return found
+}
+
+// -- text and places --------------------------------------------------------------------------
+
+/** The piece that holds the character `at`; the last one for the end of the text. */
+export function pieceAt(section: Pick<Section, 'pieces'>, at: number): TextPiece | null {
+  const { pieces } = section
+  let low = 0
+  let high = pieces.length - 1
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (pieces[middle]!.end > at) high = middle
+    else low = middle + 1
+  }
+  return pieces[low] ?? null
+}
+
+/** The text as a person reads it: one space between words, and an empty line between paragraphs. */
+export function readable({ pieces, text }: Pick<Section, 'pieces' | 'text'>, start: number, end: number): string {
+  const parts: string[] = []
+  let block: Element | null = null
+  for (const piece of pieces) {
+    if (piece.end <= start || piece.start >= end) continue
+    const words = text.slice(Math.max(start, piece.start), Math.min(end, piece.end))
+    if (!words.trim() && piece.block !== block) continue
+    if (block && piece.block !== block) parts.push('\n\n')
+    block = piece.block
+    parts.push(words.replace(/\s+/g, ' '))
+  }
+  return parts.join('').replace(/ *\n\n */g, '\n\n').replace(/ {2,}/g, ' ').trim()
+}
+
+/** The printed page at a place in the section; empty when none started in it before. */
+export function pageAt(pages: readonly SectionPage[], at: number): string {
+  return [...pages].reverse().find((page) => page.at <= at)?.label ?? ''
+}
+
+/** Moves the ends of a marked text off the spaces beside it. Null when only spaces are marked. */
+export function trimmed(text: string, start: number, end: number): { start: number; end: number } | null {
+  while (start < end && !text[start]!.trim()) start += 1
+  while (end > start && !text[end - 1]!.trim()) end -= 1
+  return start < end ? { start, end } : null
+}

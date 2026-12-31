@@ -199,6 +199,7 @@
     "docTypeDefault": "Article",
     "year": "Year",
     "doiInPdf": "The PDF names the DOI {{doi}}.",
+    "doiInBook": "The e-book names the DOI {{doi}}.",
     "publication": "Publication details",
     "optional": "Optional",
     "publicationHint": "What is included in publication details",
@@ -277,6 +278,8 @@
   "source": {
     "protected": "This PDF asks for a password, so PRKS cannot read its title. You can still create the file.",
     "unreadable": "PRKS cannot read this PDF. You can still create the file.",
+    "bookProtected": "This book is protected by its shop (DRM). PRKS can keep it, but it cannot open it.",
+    "bookDamaged": "This e-book is damaged. PRKS can keep it, but it cannot open it.",
     "heading": "Source",
     "pdf": "PDF",
     "file": "Files",

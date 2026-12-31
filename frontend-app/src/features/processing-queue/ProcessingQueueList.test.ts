@@ -12,7 +12,7 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-const READ: ProcessingItemPdf = { state: 'read', page_count: 1, title: '', author_text: '', year: '', doi: '', first_line: '', has_text: true }
+const READ: ProcessingItemPdf = { state: 'read', page_count: 1, title: '', author_text: '', year: '', doi: '', isbn: '', publisher: '', first_line: '', has_text: true }
 
 function setup(pdfs: (ProcessingItemPdf | null)[]) {
   const state = reactive({

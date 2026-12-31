@@ -49,7 +49,7 @@ class _WorkCard(BaseModel):
     status: str
     doc_type: Optional[str]
     file_path: str = Field(description="``/api/assets/<id>/content?v=<version>`` for a managed PDF, else empty.")
-    source_kind: Optional[Literal["pdf", "video", "video_file", "audio", "pictures"]]
+    source_kind: Optional[Literal["pdf", "video", "video_file", "audio", "pictures", "ebook"]]
     source_url: Optional[str]
     thumb_url: Optional[str]
     thumb_page: Optional[int]
@@ -117,8 +117,8 @@ class SearchMatch(BaseModel):
     """A field that holds a word of the query."""
 
     field: Literal["journal", "tag", "subtitle", "publisher", "location", "year", "doi", "isbn", "abstract", "summary",
-                   "notes", "pdf", "transcript", "transcription", "copy_place", "archive", "place", "region"]
-    text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript`` and ``transcription``.")
+                   "notes", "pdf", "transcript", "transcription", "book", "copy_place", "archive", "place", "region"]
+    text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``summary``, ``notes``, ``pdf``, ``transcript``, ``transcription`` and ``book``.")
     alias: Optional[str] = Field(description="The aliases that hold a word, for a ``tag`` whose name does not hold it.")
 
 
@@ -205,6 +205,16 @@ class WorkByteLimitedRevisions(BaseModel):
     title: int
 
 
+class BookFile(BaseModel):
+    """The e-book of a Work. The browser reads it; the server reads its text for Search."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(description="Where its bytes are, with `Range` support. It changes with the bytes.")
+    format: Literal["epub"]
+    byte_size: int
+
+
 class WorkDetail(BaseModel):
     """``GET /api/works/:id``: the Work with its notes, credits, Tags and annotations."""
 
@@ -222,7 +232,7 @@ class WorkDetail(BaseModel):
     file_size_bytes: Optional[int]
     pdf_without_text: bool = Field(description=(
         "True when PRKS read the managed PDF and found no text, as in a scan; false until it was read."))
-    source_kind: Optional[Literal["pdf", "video", "video_file", "audio", "pictures"]]
+    source_kind: Optional[Literal["pdf", "video", "video_file", "audio", "pictures", "ebook"]]
     source_url: Optional[str]
     source_mime: Optional[str]
     thumb_url: Optional[str]
@@ -264,9 +274,10 @@ class WorkDetail(BaseModel):
     asset_count: int
     more_file_count: int = Field(description="How many files the Work has beside its main file.")
     reading_place: Optional[ReadingPlace] = Field(
-        description="Where the signed-in user stopped in the PDF, recording or pictures. Null when they opened no page yet, or without a stored file.")
+        description="Where the signed-in user stopped in the PDF, recording, pictures or e-book. Null when they opened no page yet, or without a stored file.")
     recording: Optional[Recording] = Field(description="The sound file or video of the Work, or null.")
     more_files: MoreFiles
+    book: Optional[BookFile] = Field(description="The e-book of the Work, or null.")
     pictures: Optional[list[PicturePage]] = Field(description="The pages of a source of pictures in their order, or null.")
     folder_id: Optional[str]
     folder_title: Optional[str]
@@ -339,7 +350,7 @@ class WorkSourceState(BaseModel):
 
     work_id: str
     revision: int
-    source_kind: Literal["pdf", "video", "video_file", "audio", "pictures", ""] = Field(description="Empty: the Work has no Asset.")
+    source_kind: Literal["pdf", "video", "video_file", "audio", "pictures", "ebook", ""] = Field(description="Empty: the Work has no Asset.")
     provider: str = Field(description="Empty unless a video.")
     provider_id: str = Field(description="Empty unless a video.")
     source_url: str = Field(description="Empty when unset.")
