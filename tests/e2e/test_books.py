@@ -143,8 +143,11 @@ class BookTests(unittest.TestCase):
         page = self.open()
         last = epub_files.page("The Mountain", f'{epub_files.SECOND}<p class="alternate">Another edition.</p><p>The very end.</p>\n\n  ')
         self.add(epub_files.book(files={
-            "OEBPS/text/two.xhtml": last.replace("<body>", '<body class="edition book">'),
-            "OEBPS/style/book.css": "body { margin: 9em; font-size: 40px } .edition .alternate { display: none } body.edition > p { font-style: italic }",
+            "OEBPS/text/two.xhtml": last.replace("<body>", '<body class="edition book" style="padding: 3em !important">'),
+            "OEBPS/style/book.css": (
+                "body { margin: 9em; font-size: 40px } body.edition { margin: 7em !important; font-size: 30px !important }"
+                " .edition .alternate { display: none !important } .edition.book .alternate { display: block }"
+                " body.edition > p { font-style: italic }"),
         }), "The Marmalade Letters")
         end = self.text.get_by_text("The very end.")
         self.text.get_by_role("document").focus()
