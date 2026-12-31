@@ -28,7 +28,7 @@ describe('Saved View dialog rules', () => {
     expect(stateFromOpening(undefined)).toEqual({
       viewId: '',
       baseRevision: null,
-      draft: { name: '', mode: 'advanced', q: '', tag: '', author: '', publisher: '' },
+      draft: { name: '', mode: 'advanced', q: '', tag: '', author: '', publisher: '', onPaper: false, place: '' },
     })
   })
 
@@ -47,10 +47,10 @@ describe('Saved View dialog rules', () => {
   })
 
   it('sends only the fields the mode shows, trimmed', () => {
-    const draft = { name: ' N ', q: ' q ', tag: ' t ', author: ' a ', publisher: ' p ' }
+    const draft = { name: ' N ', q: ' q ', tag: ' t ', author: ' a ', publisher: ' p ', onPaper: true, place: ' Home ' }
     expect(inputFromDraft({ ...draft, mode: 'all' })).toEqual({
       name: 'N',
-      search: { mode: 'all', q: 'q', tag: '', author: '', publisher: '' },
+      search: { mode: 'all', q: 'q', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' },
     })
     expect(inputFromDraft({ ...draft, mode: 'advanced' }).search).toEqual({
       mode: 'advanced',
@@ -58,6 +58,8 @@ describe('Saved View dialog rules', () => {
       tag: '',
       author: 'a',
       publisher: 'p',
+      copy_kind: 'paper',
+      copy_place: 'Home',
     })
     expect(inputFromDraft({ ...draft, mode: 'tag' }).search).toEqual({
       mode: 'tag',
@@ -65,13 +67,15 @@ describe('Saved View dialog rules', () => {
       tag: 't',
       author: 'a',
       publisher: 'p',
+      copy_kind: 'paper',
+      copy_place: 'Home',
     })
   })
 
   it('takes a Search hash through the route model and codec', () => {
     expect(openingFromSearchHash('#/search?q=owned&author=Benjamin')).toEqual({
       ok: true,
-      opening: { definition: { mode: 'advanced', q: 'owned', tag: '', author: 'Benjamin', publisher: '' } },
+      opening: { definition: { mode: 'advanced', q: 'owned', tag: '', author: 'Benjamin', publisher: '', copy_kind: '', copy_place: '' } },
     })
     expect(openingFromSearchHash('#/search?q=x&any=1')).toMatchObject({
       ok: true,
@@ -91,12 +95,12 @@ describe('Saved View dialog rules', () => {
     expect(openingFromView(null)).toBeNull()
     expect(openingFromView({ name: 'x' })).toBeNull()
     expect(
-      openingFromView({ id: 'SV-M', name: 'Main', search: { mode: 'tag', q: '', tag: 'T', author: '', publisher: '' }, revision: 7 }),
+      openingFromView({ id: 'SV-M', name: 'Main', search: { mode: 'tag', q: '', tag: 'T', author: '', publisher: '', copy_kind: '', copy_place: '' }, revision: 7 }),
     ).toEqual({
       viewId: 'SV-M',
       baseRevision: 7,
       name: 'Main',
-      definition: { mode: 'tag', q: '', tag: 'T', author: '', publisher: '' },
+      definition: { mode: 'tag', q: '', tag: 'T', author: '', publisher: '', copy_kind: '', copy_place: '' },
     })
   })
 
@@ -116,7 +120,7 @@ describe('Saved View dialog rules', () => {
     expect(outcome).toEqual({ status: 'created', id: 'SV-NEW' })
     expect(d.create).toHaveBeenCalledWith({
       name: 'Adorno',
-      search: { mode: 'all', q: 'critical theory', tag: '', author: '', publisher: '' },
+      search: { mode: 'all', q: 'critical theory', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' },
     }, 'K1')
   })
 

@@ -22,9 +22,9 @@ describe('search intents', () => {
     window.prksNavigate = navigate
     const state = { generation: 2 }
     const intents = browserSearchIntents(owner(state), 2, '#/search?q=a')
-    expect(intents.run({ any: false, q: ' a ', author: ' b ', publisher: '' })).toBe(true)
+    expect(intents.run({ any: false, q: ' a ', author: ' b ', publisher: '', copy_kind: '' as const, copy_place: '' })).toBe(true)
     expect(navigate).toHaveBeenLastCalledWith('#/search?q=a&author=b', { tabId: 'tab-main' })
-    expect(intents.run({ any: true, q: 'all', author: 'ignored', publisher: 'ignored' })).toBe(true)
+    expect(intents.run({ any: true, q: 'all', author: 'ignored', publisher: 'ignored', copy_kind: '' as const, copy_place: '' })).toBe(true)
     expect(navigate).toHaveBeenLastCalledWith('#/search?any=1&q=all', { tabId: 'tab-main' })
   })
 
@@ -45,7 +45,7 @@ describe('search intents', () => {
     window.prksNavigate = navigate
     const state = { generation: 2 }
     const intents = browserSearchIntents(owner(state), 2, '#/search?any=1&q=a&author=b')
-    const applied = { any: true, q: 'a', tag: '', author: 'b', publisher: '' }
+    const applied = { any: true, q: 'a', tag: '', author: 'b', publisher: '', copy_kind: '' as const, copy_place: '' }
     intents.removeCriterion(applied, 'q')
     expect(navigate).toHaveBeenLastCalledWith('#/search?author=b', { tabId: 'tab-main' })
     intents.removeCriterion({ ...applied, q: '' }, 'author')
@@ -59,8 +59,8 @@ describe('search intents', () => {
     const navigate = vi.fn()
     window.prksNavigate = navigate
     const intents = browserSearchIntents(owner({ generation: 1 }), 1, '#/search')
-    expect(intents.run({ any: true, q: '  ', author: 'a', publisher: '' })).toBe(false)
-    expect(intents.run({ any: false, q: '', author: ' ', publisher: '' })).toBe(false)
+    expect(intents.run({ any: true, q: '  ', author: 'a', publisher: '', copy_kind: '' as const, copy_place: '' })).toBe(false)
+    expect(intents.run({ any: false, q: '', author: ' ', publisher: '', copy_kind: '' as const, copy_place: '' })).toBe(false)
     expect(navigate).not.toHaveBeenCalled()
   })
 
@@ -71,10 +71,10 @@ describe('search intents', () => {
     window.prksOpenSavedViewModalFromCurrentSearch = save
     const state = { generation: 4 }
     const stale = browserSearchIntents(owner(state), 3, '#/search?q=old')
-    expect(stale.run({ any: false, q: 'x', author: '', publisher: '' })).toBe(false)
+    expect(stale.run({ any: false, q: 'x', author: '', publisher: '', copy_kind: '' as const, copy_place: '' })).toBe(false)
     stale.saveView()
     const elsewhere = browserSearchIntents(owner(state, 'recent'), 4, '#/search?q=old')
-    expect(elsewhere.run({ any: false, q: 'x', author: '', publisher: '' })).toBe(false)
+    expect(elsewhere.run({ any: false, q: 'x', author: '', publisher: '', copy_kind: '' as const, copy_place: '' })).toBe(false)
     elsewhere.saveView()
     expect(navigate).not.toHaveBeenCalled()
     expect(save).not.toHaveBeenCalled()
@@ -92,8 +92,8 @@ describe('search intents', () => {
     const navigate = vi.fn()
     window.prksNavigate = navigate
     const intents = browserSearchIntents(owner({ generation: 1 }), 1, '#/search?q=a&view=SV+1&rev=3', { id: 'SV 1', revision: 3 })
-    const applied = { any: false, q: 'a', tag: '', author: 'b', publisher: '' }
-    intents.run({ any: false, q: 'a', author: '', publisher: 'c' })
+    const applied = { any: false, q: 'a', tag: '', author: 'b', publisher: '', copy_kind: '' as const, copy_place: '' }
+    intents.run({ any: false, q: 'a', author: '', publisher: 'c', copy_kind: '' as const, copy_place: '' })
     intents.removeCriterion(applied, 'author')
     intents.clear()
     expect(navigate.mock.calls.map(([hash]) => hash)).toEqual([
@@ -104,10 +104,10 @@ describe('search intents', () => {
 
 describe('updating the Saved View of a search', () => {
   const view = {
-    id: 'SV 1', name: 'Theory', search: { mode: 'advanced' as const, q: 'a', tag: '', author: '', publisher: '' },
+    id: 'SV 1', name: 'Theory', search: { mode: 'advanced' as const, q: 'a', tag: '', author: '', publisher: '', copy_kind: '' as const, copy_place: '' },
     revision: 3, created_at: '', updated_at: '',
   }
-  const applied = { any: false, q: 'a', tag: '', author: 'b', publisher: '' }
+  const applied = { any: false, q: 'a', tag: '', author: 'b', publisher: '', copy_kind: '' as const, copy_place: '' }
   const conflict = new PrksApiError('Changed.', 409, 'revision_conflict')
 
   function setup(state = { generation: 1 }) {

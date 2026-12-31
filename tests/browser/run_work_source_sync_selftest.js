@@ -48,21 +48,22 @@ function canonicalIdentity() {
      * terminal result still has to fit the durable 2 KiB bound, and those two
      * promises only hold together if identity is bounded here, where an id
      * comes into existence. */
-    const max = globalThis.PRKS_MAX_PROVIDER_ID_CHARS;
-    assert.equal(globalThis.prksYoutubeVideoId(WATCH('B'.repeat(max))), 'B'.repeat(max));
-    assert.equal(globalThis.prksYoutubeVideoId(WATCH('dQw4-_9WgXcQ')), 'dQw4-_9WgXcQ',
+    const max = 512;
+    const videoId = (url) => (c(url) || { provider_id: '' }).provider_id;
+    assert.equal(videoId(WATCH('B'.repeat(max))), 'B'.repeat(max));
+    assert.equal(videoId(WATCH('dQw4-_9WgXcQ')), 'dQw4-_9WgXcQ',
         'the safe alphabet itself stays accepted');
     for (const bad of ['B'.repeat(max + 1), 'B'.repeat(3000), '%01'.repeat(400),
         'a%20b', 'ab%22cd', 'ab%5Ccd', 'a.b', 'a+b']) {
-        assert.equal(globalThis.prksYoutubeVideoId(WATCH(bad)), '',
+        assert.equal(videoId(WATCH(bad)), '',
             'an id that could not be reported back intact is no id: ' + bad.slice(0, 12));
         assert.equal(c(WATCH(bad)), null);
     }
     /* Every spelling is bounded, not only the query one -- `searchParams`
      * decodes percent-escapes and `pathname` does not, so a bound applied to
      * one and not the other would be two parsers again. */
-    assert.equal(globalThis.prksYoutubeVideoId(SHORT('B'.repeat(max + 1))), '');
-    assert.equal(globalThis.prksYoutubeVideoId(
+    assert.equal(videoId(SHORT('B'.repeat(max + 1))), '');
+    assert.equal(videoId(
         'https://www.youtube.com/embed/' + 'B'.repeat(max + 1)), '');
 
     // Identity ignores spelling entirely.
@@ -85,7 +86,7 @@ function effectiveSourceOverlay() {
     assert.equal(effective.source_kind, 'video');
     /* THE INVARIANT: never a URL naming one video beside an id naming
      * another. That contradiction is the entire reason this is an aggregate. */
-    assert.equal(globalThis.prksYoutubeVideoId(effective.source_url), effective.provider_id,
+    assert.equal(globalThis.prksCanonicalWorkSource(effective.source_url).provider_id, effective.provider_id,
         'the URL and the id always name the same video');
     assert.equal(effective.title, 'Clip', 'fields outside the aggregate are untouched');
     assert.equal(effective.thumb_url, 'https://img/AAA.jpg',
@@ -418,7 +419,7 @@ async function reconciliation() {
     const coherent = row => {
         assert.equal(row.provider_id, 'BBB');
         assert.equal(row.source_url, WATCH('BBB'));
-        assert.equal(globalThis.prksYoutubeVideoId(row.source_url), row.provider_id,
+        assert.equal(globalThis.prksCanonicalWorkSource(row.source_url).provider_id, row.provider_id,
             'no row ever names one video while identifying another');
         /* The PREVIOUS video's image is not presentation that may lag: a row
          * claiming video B while showing video A's picture is a lie the user

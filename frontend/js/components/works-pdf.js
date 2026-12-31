@@ -1329,6 +1329,20 @@ window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx, target = '
     await prksFollowAnnotationLink(owner, place, target);
 };
 
+/** The chapters of the pane's PDF, with the name of each page. Empty while it shows none or has no outline. */
+window.prksWorkPdfChapters = async function (ctx) {
+    const viewer = prksPdfViewer(ctx);
+    if (!viewer || typeof viewer.getChapters !== 'function') return [];
+    const chapters = await viewer.getChapters();
+    const runtime = prksPdfRuntime(ctx);
+    if (!runtime || runtime.viewer !== viewer) return [];
+    return chapters.map(({ title, pageIndex }) => ({
+        title,
+        page: pageIndex === null ? null : pageIndex + 1,
+        pageName: pageIndex === null ? '' : prksPdfPageReference(runtime.pageLabels, pageIndex + 1),
+    }));
+};
+
 /* The pane in which a tab opened its last highlight of another Work. */
 const prksHighlightPanes = new Map();
 
@@ -1393,9 +1407,6 @@ async function prksFollowAnnotationLink(owner, place, target) {
     }, target);
 }
 
-/* As many places of one annotation id as GET /api/annotations/{id} gives. */
-const PRKS_ANNOTATION_PLACES_LISTED = 20;
-
 /** Where an annotation is: this device's unsent changes first, then the server.
  * Copies of a file hold the same id: a link that names `workId` never leads to
  * another copy, except when `exact` is false. */
@@ -1416,15 +1427,17 @@ async function prksLocatePdfAnnotation(id, workId = '', exact = true) {
     const here = saved && { workId: String(saved.entity_id), pageIndex: prksPageIndexFromAnnotationObject(saved.payload.annotation) };
     if (here && (!workId || mine.has(workId))) return here;
     try {
-        const response = await prksRequest('/api/annotations/' + encodeURIComponent(id));
+        const response = await prksRequest('/api/annotations/' + encodeURIComponent(id) +
+            (workId ? '?work_id=' + encodeURIComponent(workId) : ''));
         if (response.status === 404) return here || { missing: true };
         if (!response.ok) return {};
         // Another file can hold the same id: a delete here is only for its own file.
-        const all = (await response.json()).locations;
-        const places = all.filter(row => !mine.has(String(row.work_id)));
-        const place = places.find(row => String(row.work_id) === workId) || (only ? null : places[0]);
-        // The server lists only the first ones, so the named Work can be one of the others.
-        if (!place && only && all.length >= PRKS_ANNOTATION_PLACES_LISTED) return {};
+        const { locations, named_work_id: named } = await response.json();
+        const moved = named && named !== workId && mine.get(named);
+        if (moved && moved.operation === 'DELETE_PDF_ANNOTATION') return { missing: true };
+        if (moved) return { workId: named, pageIndex: prksPageIndexFromAnnotationObject(moved.payload.annotation) };
+        const places = locations.filter(row => !mine.has(String(row.work_id)));
+        const place = places.find(row => String(row.work_id) === (named || workId)) || (only ? null : places[0]);
         if (!place) return here || { missing: true };
         return { workId: String(place.work_id), pageIndex: place.page_index === null ? Number.NaN : place.page_index };
     } catch (_e) {
@@ -2643,6 +2656,7 @@ function prksWatchPdfPageLabels(ctx, work, runtime) {
         runtime.pageLabels = Array.isArray(labels) ? labels : null;
         prksShowPdfPageLabels(runtime);
         prksSyncAnnotationDrawer(ctx);
+        ctx.query('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-pdf-page-labels'));
     });
 }
 
@@ -3297,6 +3311,7 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
     runtime.viewerStoredExport = null;
     prksShowPdfPageLabels(runtime);
     prksWatchPdfPageLabels(ctx, work, runtime);
+    ctx.query('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-pdf-shown'));
     prksReadPdfPassageSource(work.file_path, runtime);
     prksWatchPdfPassageMarkers(runtime, work.file_path);
     runtime.viewerSetupToken = (runtime.viewerSetupToken || 0) + 1;

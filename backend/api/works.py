@@ -24,21 +24,22 @@ in ``library_query`` and ``library_command``. The commands are imported
 when a route runs: the served app loads no PostgreSQL module at import time
 (``tests/test_e2e_policy.py``).
 
-A video Work is YouTube only: its URL is validated before any mutation, and
-its title, author and thumbnail are filled from YouTube's oEmbed answer
-(:func:`fetch_youtube_oembed`) when the request leaves them empty.
+A video Work names a video of a site PRKS knows
+(``backend/domain/works/video_sites``): its URL is validated before any
+mutation, and its title, author and thumbnail are filled from the site's
+oEmbed answer (``video_details``) when the request leaves them empty.
+``POST /api/works/video-details`` answers the same to New File.
 """
 
 from __future__ import annotations
 
-import json
+import base64
 import logging
 import time
 from typing import TYPE_CHECKING, Any, Optional
-from urllib.parse import quote, urlparse
 
 from backend.domain.objects.content_url import parse_content_url
-from backend.domain.works import source_rules
+from backend.domain.works import source_rules, video_details, video_sites
 from backend.api.common import objects, revalidated, text_field, typed_body
 from backend.api_contract.citations import CitationsRequest, CitationsResult
 from backend.api_contract.errors import NotPortedEnvelope
@@ -59,8 +60,11 @@ from backend.api_contract.works import (
     AlikeResult,
     BulkWorkRequest,
     BulkWorkResult,
+    CopyPlaces,
     RecentlyAddedWork,
     RecentWork,
+    VideoDetailsRequest,
+    VideoDetailsResult,
     WorkCatalog,
     WorkCreated,
     WorkCreateRequest,
@@ -81,9 +85,6 @@ from backend.api_contract.works import (
 from backend.domain.people.errors import MissingPersonError
 from backend.domain.works.rules import effective_source_kind
 from backend.runtime.log_safety import safe_error_type, safe_log_id, safe_log_label
-from backend.runtime import outbound, security_events
-from backend.runtime.security_events import Event, Outcome as SecurityOutcome
-from backend.runtime.socket_deadline import certificate_refused
 from backend.web.dispatch import not_ported
 from backend.web.http import Request, Response, bytes_response, error_response, json_response
 from backend.web.routing import Cost, Outcome, route
@@ -95,6 +96,8 @@ LOGGER = logging.getLogger("prks.server")
 
 COLLECTION = "/api/works"
 _ALIKE_CHARS = 1000
+#: The picture of a video in New File, in pixels.
+_PREVIEW_EDGE = 320
 
 
 # -- for other routes ---------------------------------------------------------------
@@ -198,39 +201,6 @@ def bibtex(req: Request) -> Response:
 # -- create -------------------------------------------------------------------------
 
 
-YOUTUBE_OEMBED = outbound.Service("YouTube oEmbed", hosts=("www.youtube.com",), timeout_seconds=6,
-                                  max_answer_bytes=64 * 1024, concurrency=4, accept="application/json",
-                                  user_agent="PRKS/1.0 (oEmbed metadata fetch)")
-
-
-def fetch_youtube_oembed(url: str) -> Optional[dict[str, Any]]:
-    """Best-effort metadata for a supported YouTube URL via oEmbed (no API key).
-
-    The outbound request is built from PRKS's validated provider identity, not
-    from the caller's URL spelling. This keeps the network boundary fixed even
-    when the source URL contains unrelated query parameters or malformed input.
-    """
-    if not url or not str(url).strip():
-        return None
-    try:
-        video_id = source_rules.validate_youtube_url(str(url).strip())
-        if not video_id:
-            return None
-        canonical_url = "https://www.youtube.com/watch?v=" + quote(video_id, safe="")
-        oembed_url = "https://www.youtube.com/oembed?format=json&url=" + quote(canonical_url, safe="")
-        body = outbound.fetch(YOUTUBE_OEMBED, oembed_url)
-        if body is None:
-            return None
-        data = json.loads(body.decode("utf-8", errors="replace"))
-        if not isinstance(data, dict):
-            return None
-        return data
-    except Exception as exc:
-        if certificate_refused(exc):
-            security_events.record(Event.CONTROL_REFUSED, SecurityOutcome.REFUSED, reason="oembed_tls")
-        return None
-
-
 def _new_work(req: Request, file_path: str, fields: dict[str, Any], filing: work_commands.Filing) -> str:
     """Create and file a Work from another Asset's managed PDF, a stream or no file; its id.
 
@@ -270,11 +240,10 @@ def create(req: Request) -> Response:
     source_kind = text_field(data, "source_kind").lower()
     source_url = text_field(data, "source_url")
 
-    # Video sources are currently supported for YouTube only. Validate
-    # authoritatively before any mutation so a malformed/non-YouTube URL can
-    # never create a broken Video Work.
-    if source_kind == "video" and not source_rules.validate_youtube_url(source_url):
-        return json_response(req, 400, {"error": "Invalid YouTube URL"})
+    # Before any mutation: an address that names no video never creates a broken video Work.
+    video = video_sites.read_video(source_url)
+    if source_kind == "video" and video is None:
+        return json_response(req, 400, {"error": "Invalid video URL"})
 
     # A named destination that does not exist is refused before a row is
     # created, matching the durable CREATE_WORK
@@ -314,24 +283,14 @@ def create(req: Request) -> Response:
     # titles, authors and thumbnails purely because one request said so
     # twice.
     if effective_source_kind(source_kind, source_url, file_path) == "video":
-        if not provider:
-            try:
-                host = (urlparse(source_url).netloc or "").lower()
-            except ValueError:
-                host = ""
-            if source_rules.is_youtube_host(host):
-                provider = "youtube"
-        if provider == "youtube" and not provider_id:
-            provider_id = source_rules.youtube_video_id(source_url) or ""
-        meta = fetch_youtube_oembed(source_url) if provider == "youtube" else None
-        if meta:
-            if not thumb_url and meta.get("thumbnail_url"):
-                thumb_url = str(meta.get("thumbnail_url") or "").strip()
+        details = video_details.video_details(source_url)
+        if details is not None:
+            thumb_url = thumb_url or details.picture_url
             # An empty title or author is filled from oEmbed.
-            if not text_field(data, "title") and meta.get("title"):
-                data["title"] = str(meta.get("title") or "").strip()
-            if not text_field(data, "author_text") and meta.get("author_name"):
-                data["author_text"] = str(meta.get("author_name") or "").strip()
+            if not text_field(data, "title") and details.title:
+                data["title"] = details.title
+            if not text_field(data, "author_text") and details.author:
+                data["author_text"] = details.author
         if not urldate:
             urldate = time.strftime("%Y-%m-%d")
 
@@ -545,6 +504,34 @@ def lookup(req: Request) -> Response:
     return json_response(req, 200, found)
 
 
+def describe_video(req: Request) -> Response:
+    """``POST /api/works/video-details``: what the site says about one video; changes nothing.
+
+    Admitted like an edit, as :func:`lookup` is. The picture comes with the
+    answer, because no Work names it yet and the page loads none from the site.
+    """
+    from backend.media.person_image import fetch_and_prepare
+
+    sent, refusal = typed_body(req, VideoDetailsRequest)
+    if refusal is not None:
+        return refusal
+    video = video_sites.read_video(sent["url"])
+    if video is None:
+        return json_response(req, 400, {"error": "Invalid video URL", "code": "VIDEO_URL_INVALID"})
+    details = video_details.video_details(sent["url"])
+    LOGGER.info("works_video_details provider=%s outcome=%s", video[0], "found" if details else "unavailable")
+    if details is None:
+        return json_response(req, 502, {"error": "The site says nothing about this video.",
+                                        "code": "VIDEO_DETAILS_UNAVAILABLE"})
+    picture = fetch_and_prepare(details.picture_url, _PREVIEW_EDGE) if details.picture_url else None
+    return json_response(req, 200, {
+        "title": details.title, "author": details.author, "seconds": details.seconds,
+        "picture_url": details.picture_url,
+        "picture": None if picture is None else
+        f"data:image/{picture.subtype};base64,{base64.b64encode(picture.body).decode('ascii')}",
+    })
+
+
 def alike(req: Request) -> Response:
     """``POST /api/works/alike``: the Works that look like the one being added; changes nothing."""
     from backend.domain.works import alike as alike_works
@@ -553,9 +540,18 @@ def alike(req: Request) -> Response:
     if refusal is not None:
         return refusal
     item_id = sent.pop("processing_item_id", None)
+    video_url = sent.pop("video_url", "")
     # The form refuses longer values itself; here they only bound the comparison.
-    probe = alike_works.Probe(**{name: value[:_ALIKE_CHARS] for name, value in sent.items()}, item_id=item_id)
+    probe = alike_works.Probe(**{name: value[:_ALIKE_CHARS] for name, value in sent.items()}, item_id=item_id,
+                              video_url=video_url)
     return json_response(req, 200, {"works": alike_works.read(*req.actor, probe)})
+
+
+def copy_places(req: Request) -> Response:
+    """``GET /api/works/copy-places``: where the paper copies are, the last used first."""
+    from backend.domain.search import search_commands
+
+    return json_response(req, 200, {"places": search_commands.copy_places(*req.actor)})
 
 
 def facts(req: Request) -> Response:
@@ -680,7 +676,7 @@ ROUTES = (
     route("POST", COLLECTION, create, outcome=Outcome.KEYED, contract=Operation(
         "createWork", "Create a Work from a managed PDF, a video URL or no file", _TAG,
         {200: ok(WorkCreated, "Created, filed and credited."),
-         400: error("An invalid YouTube URL, file_path or field value."),
+         400: error("An invalid video URL, file_path or field value."),
          404: error("The named Folder does not exist (FOLDER_NOT_FOUND)."),
          409: error("A credited Person is missing or not saved yet (PERSON_NOT_FOUND), or the file "
                     "cannot be filed.")},
@@ -717,6 +713,17 @@ ROUTES = (
          502: error("The service could not be reached or answered badly (LOOKUP_UNAVAILABLE).")},
         request=body(LookupRequest),
         description="Sends exactly one request from the server to the service. Needs the right to edit.")),
+    route("POST", COLLECTION + "/video-details", describe_video, outcome=Outcome.NO_EFFECT, fetches=True, cost=Cost.LOOKUP, contract=Operation(
+        "describeVideo", "What a video site says about one video", _TAG,
+        {200: ok(VideoDetailsResult, "The title, channel, length and picture. Nothing was saved."),
+         400: error("No address of a video on a site PRKS knows (VIDEO_URL_INVALID)."),
+         502: error("The site did not answer, or has no public video there (VIDEO_DETAILS_UNAVAILABLE).")},
+        request=body(VideoDetailsRequest),
+        description="Sends one request from the server to the site, and one for the picture. Needs the right to "
+                    "edit.")),
+    route("GET", COLLECTION + "/copy-places", copy_places, contract=Operation(
+        "listCopyPlaces", "The places of the Library's paper copies", "works",
+        {200: ok(CopyPlaces, "At most 200, the last used first.")})),
     route("POST", COLLECTION + "/alike", alike, outcome=Outcome.NO_EFFECT, cost=Cost.SEARCH, contract=Operation(
         "findAlikeWorks", "Works that look like the one being added", _TAG,
         {200: ok(AlikeResult, "The matches, for the person to judge. Nothing was saved."),

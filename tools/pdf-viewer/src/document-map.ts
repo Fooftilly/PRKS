@@ -7,12 +7,14 @@ export const MARK_STEP = 6;
 /** The heights that the style sheet gives a mark and a result of Find. */
 export const MARK_PX = 5;
 export const RESULT_PX = 2;
+/** The least height that the style sheet gives the frame of the view. */
+export const VIEW_PX = 8;
 
 export type Chapter = { title: string; from: number; to: number };
 export type Joined<Item> = { at: number; items: readonly Item[] };
 
 /**
- * The blocks of the first outline level, by the place in the file and not by
+ * The blocks of one outline level, by the place in the file and not by
  * their order in the outline. `placeOf` gives a place from 0 to 1.
  */
 export function chaptersOf(nodes: readonly OutlineNode[], placeOf: (pageIndex: number, top: number) => number | null): Chapter[] {
@@ -29,11 +31,31 @@ export function chapterAt(chapters: readonly Chapter[], place: number): Chapter 
     return chapters.filter(({ from }) => from <= place).at(-1) ?? null;
 }
 
-/** Joins what stands at the same place of a map that is `height` pixels high. `at` of the result is in pixels. */
-export function joinMarks<Item extends { at: number }>(marks: readonly Item[], height: number): Joined<Item>[] {
+/**
+ * The page at a height of the file. Pages of a spread can end at different
+ * heights: the one that reaches the place counts. Below them all it is the longest.
+ */
+export function pageAt(boxes: readonly ({ y: number; height: number } | null)[], y: number): number {
+    let found = 0;
+    let least = Infinity;
+    boxes.forEach((box, index) => {
+        if (!box || box.y > y) return;
+        const missing = Math.max(0, y - box.y - box.height);
+        if (missing > least) return;
+        least = missing;
+        found = index;
+    });
+    return found;
+}
+
+/**
+ * Joins what stands at the same place of a map that is `height` pixels high.
+ * `at` of the result is in pixels, and a mark `thick` pixels high ends inside the map.
+ */
+export function joinMarks<Item extends { at: number }>(marks: readonly Item[], height: number, thick: number): Joined<Item>[] {
     const joined: { at: number; items: Item[] }[] = [];
     for (const mark of [...marks].sort((a, b) => a.at - b.at)) {
-        const at = mark.at * height;
+        const at = Math.max(0, Math.min(mark.at * height, height - thick));
         const last = joined.at(-1);
         if (last && at - last.at < MARK_STEP) last.items.push(mark);
         else joined.push({ at, items: [mark] });

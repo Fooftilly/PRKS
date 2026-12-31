@@ -44,7 +44,7 @@ const pdf = () => new File(['%PDF-1.7'], 'a.pdf', { type: 'application/pdf' })
 const button = (name: string) => wrapper!.findAll('button').find((one) => one.text() === name)!
 
 async function empty() {
-  wrapper = mount(WorkPdfEmpty, { props: { workId: 'W1' }, attachTo: document.body })
+  wrapper = mount(WorkPdfEmpty, { props: { workId: 'W1', paper: '' }, attachTo: document.body })
   await flushPromises()
 }
 

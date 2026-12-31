@@ -38,23 +38,17 @@ export interface PlaylistRow {
   [key: string]: unknown
 }
 
-export interface VideoMeta {
-  title?: string
-  author_name?: string
-  thumbnail_url?: string
-  [key: string]: unknown
-}
-
 export interface RoleLink {
   person_id: string
   role_type: string
   credit_name: string
 }
 
+export const PUBLICATION_FIELDS = ['publisher', 'location', 'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi'] as const
 /** What `CREATE_WORK` takes only for a file without a PDF or video. */
-export const REFERENCE_FIELDS = ['publisher', 'location', 'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi'] as const
+type ReferenceField = (typeof PUBLICATION_FIELDS)[number] | 'source_url' | 'copy_kind' | 'copy_place' | 'borrowed_until'
 
-export interface DurableWorkFields extends Partial<Record<(typeof REFERENCE_FIELDS)[number], string>> {
+export interface DurableWorkFields extends Partial<Record<ReferenceField, string>> {
   title: string
   status: string
   doc_type: string
@@ -104,7 +98,6 @@ export interface NewFileWindow {
   // Form widgets
   initPrksDocTypeMenu?: (hiddenId: string, options: { selectedValue: string; disabled: boolean }) => void
   prksParsePublishedDateInput?: (raw: string) => string
-  prksExtractYoutubeVideoId?: (url: string) => string
   prksRefreshIcons?: (root: Element) => void
   prksIcon?: (name: string, options?: { size?: string }) => string
   // Dialog, routing and messages

@@ -69,6 +69,8 @@ class MetadataSyncTestCase(SyncTestCase):
 
     def sample(self, field: str, index: int) -> str:
         """A value the field accepts and the Work does not already hold."""
+        if field == "borrowed_until":
+            return "2027-01-%02d" % index
         if field in rules.FIELD_CODECS:
             current = self.wire_value(field)
             return str((int(current) if current else 0) + 1 + index)
@@ -647,7 +649,7 @@ class ProjectionTests(MetadataSyncTestCase):
 
 class SearchTests(MetadataSyncTestCase):
     def found(self, term: str) -> list[str]:
-        return [row["id"] for row in works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, term, '', ''))]
+        return [row["id"] for row in works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, term))]
 
     def test_search_finds_a_synchronized_title_and_author_text(self) -> None:
         for field, old, new in (("title", "Alpha Treatise", "Beta Treatise"),

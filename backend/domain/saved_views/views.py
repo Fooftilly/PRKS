@@ -59,7 +59,8 @@ _LOCK_SQL: LiteralString = (
     "SELECT pg_advisory_xact_lock(hashtextextended('prks.saved_views:' || %(library_id)s, 0))"
 )
 _COLUMNS: LiteralString = """
-v.id, v.name, v.mode, v.search_q, v.search_tag, v.search_author, v.search_publisher, v.revision,
+v.id, v.name, v.mode, v.search_q, v.search_tag, v.search_author, v.search_publisher,
+v.search_copy_kind, v.search_copy_place, v.revision,
 to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
 to_char(v.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at
 """
@@ -81,8 +82,9 @@ WHERE library_id = %(library_id)s AND name_key = prks.identity_key(%(name)s) AND
 """
 _INSERT_SQL: LiteralString = """
 INSERT INTO prks.saved_views (library_id, id, name, mode, search_q, search_tag, search_author,
-                              search_publisher)
-VALUES (%(library_id)s, %(view_id)s, %(name)s, %(mode)s, %(q)s, %(tag)s, %(author)s, %(publisher)s)
+                              search_publisher, search_copy_kind, search_copy_place)
+VALUES (%(library_id)s, %(view_id)s, %(name)s, %(mode)s, %(q)s, %(tag)s, %(author)s, %(publisher)s,
+        %(copy_kind)s, %(copy_place)s)
 """
 _SET_NAME_SQL: LiteralString = """
 UPDATE prks.saved_views SET name = %(name)s, revision = revision + 1, updated_at = now()
@@ -90,14 +92,16 @@ WHERE library_id = %(library_id)s AND id = %(view_id)s
 """
 _SET_SEARCH_SQL: LiteralString = """
 UPDATE prks.saved_views SET mode = %(mode)s, search_q = %(q)s, search_tag = %(tag)s,
-       search_author = %(author)s, search_publisher = %(publisher)s, revision = revision + 1,
-       updated_at = now()
+       search_author = %(author)s, search_publisher = %(publisher)s,
+       search_copy_kind = %(copy_kind)s, search_copy_place = %(copy_place)s,
+       revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(view_id)s
 """
 _SET_BOTH_SQL: LiteralString = """
 UPDATE prks.saved_views SET name = %(name)s, mode = %(mode)s, search_q = %(q)s, search_tag = %(tag)s,
-       search_author = %(author)s, search_publisher = %(publisher)s, revision = revision + 1,
-       updated_at = now()
+       search_author = %(author)s, search_publisher = %(publisher)s,
+       search_copy_kind = %(copy_kind)s, search_copy_place = %(copy_place)s,
+       revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(view_id)s
 """
 _DELETE_SQL: LiteralString = """

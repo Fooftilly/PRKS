@@ -1170,19 +1170,20 @@ class BrowserScopeTests(_AccountPages):
         self.expire_session()
         # The stale tab's session read is refused, but the refusal reaches the
         # page only after another account has signed in and been confirmed.
-        # Only that first read is held; the page's next read goes through.
+        # Every refused read is held: one that got through would open the
+        # sign-in, and the page would reload once the reader is signed in.
         # A read the page began before the session ended still carries the
-        # old cookie (a 200); only the refused read is held.
+        # old cookie (a 200).
         held = []
 
-        def hold_first(route):
+        def hold_refused(route):
             response = route.fetch()
-            if held or response.status != 401:
+            if response.status != 401:
                 route.fulfill(response=response)
                 return
             held.append((route, response))
 
-        stale.route("**/api/session", hold_first)
+        stale.route("**/api/session", hold_refused)
         stale.evaluate("() => { window.__verdict = prksBrowserScope.verify(); }")
         deadline = time.time() + 10
         while time.time() < deadline and not held:
@@ -1195,8 +1196,8 @@ class BrowserScopeTests(_AccountPages):
         reader = self.open_page()
         self.assertEqual(self.scope_user(reader), reader_id)
 
-        route, response = held[0]
-        route.fulfill(response=response)
+        for route, response in held:
+            route.fulfill(response=response)
         # The older refusal is not acted on: the page reads again and finds
         # the reader's session.
         self.assertEqual(stale.evaluate("() => window.__verdict"), "changed")

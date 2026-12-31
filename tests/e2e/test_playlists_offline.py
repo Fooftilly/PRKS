@@ -15,7 +15,7 @@ from tests.e2e.fixtures import (
     StorageConfig,
     seed_playlists_library,
 )
-from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.harness import AppServer, choose_video, describe_videos, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
 from tests.e2e.fixtures import open_library
 from tests.acting_context import current_context
@@ -147,19 +147,10 @@ class PlaylistsOfflineTests(unittest.TestCase):
     def create_video_work_through_the_modal(self, page, title, playlist_title=None):
         """Drives the real New File modal, so the create handler's own hooks are
         what is under test -- not a helper called by the test itself."""
-        # YouTube oEmbed is a real outbound request the handler makes for title/
-        # channel prefill; stub it so this stays offline-clean and deterministic.
-        def stub_oembed(route):
-            route.fulfill(status=200, content_type='application/json',
-                          body=json.dumps({'title': title, 'author_name': PLAYLIST_CHANNEL}))
-
-        page.route('**/youtube.com/oembed**', stub_oembed)
-        self.addCleanup(lambda: o._safe_unroute(page, '**/youtube.com/oembed**', stub_oembed))
+        describe_videos(page, title, PLAYLIST_CHANNEL)
         page.locator('#prks-ribbon-new-file').click()
         page.wait_for_selector('#work-modal:not(.hidden):not([inert])')
-        page.locator('.prks-kind-toggle__btn[data-kind="video"]').click()
-        page.wait_for_selector('#work-video-url-row:not(.hidden)')
-        page.locator('#work-video-url').fill('https://www.youtube.com/watch?v=e2e0000009')
+        choose_video(page, 'https://www.youtube.com/watch?v=e2e0000009')
         page.locator('#work-title').fill(title)
         if playlist_title:
             # Picked through the Playlist combobox like a user.

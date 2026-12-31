@@ -665,7 +665,7 @@ assertEq('before typing, every sidebar destination in sidebar order',
     '#/recent #/progress?status=Not%20Started #/progress?status=Planned #/progress?status=In%20Progress ' +
     '#/progress?status=Completed #/progress?status=Paused ' +
     '#/processing-files #/projects #/concepts #/positions #/arguments #/graph ' +
-    '#/folders #/people #/playlists #/tags #/publishers #/types #/views');
+    '#/folders #/notes #/people #/playlists #/tags #/publishers #/types #/views');
 root.prksCommandPaletteHandleKey(keyEvent('ArrowDown'));
 assertEq('arrow down', root.prksCommandPaletteGetActiveIndex(), 1);
 root.prksCommandPaletteHandleKey(keyEvent('ArrowUp'));
@@ -892,7 +892,7 @@ Promise.resolve()
                 {
                     id: 'SV-1',
                     name: 'Culture Industry',
-                    search: { mode: 'all', q: 'PRIVATE_SAVED_QUERY_X9Q7', tag: '', author: '', publisher: '' },
+                    search: { mode: 'all', q: 'PRIVATE_SAVED_QUERY_X9Q7', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' },
                 },
             ]);
         };
@@ -1266,7 +1266,7 @@ Promise.resolve()
                 const records = root.prksSavedViewRecords;
                 const previousList = records.list;
                 const row = function (name) {
-                    return { id: 'SV-1', name: name, search: { mode: 'all', q: '', tag: '', author: '', publisher: '' } };
+                    return { id: 'SV-1', name: name, search: { mode: 'all', q: '', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' } };
                 };
                 let calls = 0;
                 let releaseHeld = function () {};

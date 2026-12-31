@@ -32,6 +32,9 @@ from tests.e2e.harness import (
     AppServer,
     FixtureServer,
     PageCollector,
+    choose_entry,
+    choose_video,
+    describe_videos,
     open_app_page,
     profile_e2e_phase,
     require_chromium,
@@ -414,7 +417,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
             prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.options.extraKeys
         ).filter((key) => !key.includes('+') && !['Enter', 'Tab', 'Shift-Tab', 'Esc'].includes(key))""")
         page.evaluate("() => openModal('shortcuts-modal')")
-        group = page.locator("#shortcuts-modal section", has=page.get_by_role("heading", name="In Research Notes"))
+        group = page.locator("#shortcuts-modal section", has=page.get_by_role("heading", name="In notes"))
         group.wait_for()
         listed = group.locator(".shortcuts__combo").evaluate_all(
             "combos => combos.map((combo) => [...combo.children].map((key) => key.textContent).join('-'))"
@@ -433,7 +436,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         page.evaluate("""async () => prksRequest('/api/saved-views', {
             method: 'POST', headers: {'Content-Type': 'application/json', 'PRKS-Request-Key': crypto.randomUUID()},
-            body: JSON.stringify({name: 'Focus', search: {mode: 'all', q: 'E2E', tag: '', author: '', publisher: ''}}),
+            body: JSON.stringify({name: 'Focus', search: {mode: 'all', q: 'E2E', tag: '', author: '', publisher: '', copy_kind: '', copy_place: ''}}),
         })""")
         concept = page.evaluate("async () => (await (await prksRequest('/api/concepts')).json())[0].id")
         openers = {
@@ -450,7 +453,9 @@ class AppShellAndNavigationTests(_BrowserE2E):
             page.evaluate("hash => void prksNavigate(hash)", route)
             page.wait_for_function("hash => location.hash === hash", arg=route)
             for label in labels:
-                buttons = page.get_by_role("button", name=label, exact=True).filter(visible=True)
+                # The Definition of a Concept is edited in its page.
+                buttons = page.get_by_role("button", name=label, exact=True).filter(visible=True).and_(
+                    page.locator(":not(#prks-concept-edit-def)"))
                 buttons.first.wait_for()
                 for index in range(buttons.count()):
                     with self.subTest(route=route, label=label, index=index):
@@ -551,7 +556,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
                 };
             }"""
         )
-        self.assertEqual(grid["rows"], 15)
+        self.assertEqual(grid["rows"], 16)
         for part in ("icons", "labels", "heights", "chevrons"):
             self.assertEqual(len(grid[part]), 1, grid)
         self.assertLessEqual(grid["overflow"], 0, grid)
@@ -574,7 +579,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.locator(".prks-quick-nav--compact").wait_for()
         self.assertEqual(page.evaluate(surface, ".prks-quick-nav"), sidebar)
         for size, names in (
-            ({"width": 820, "height": 1180}, ["Recent", "Files for Processing", "Projects", "Graph", "Folders", "People", "Tags", "Saved Views"]),
+            ({"width": 820, "height": 1180}, ["Recent", "Files for Processing", "Projects", "Graph", "Folders", "Notes", "People", "Tags", "Saved Views"]),
             ({"width": 390, "height": 844}, ["Library", "Projects"]),
         ):
             page.set_viewport_size(size)
@@ -4492,7 +4497,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
         _server, page, _collector = self._start_app()
         _open_work_from_home(page, WORK_A_TITLE)
         page.locator("#panel-content .card-title", has_text=WORK_A_TITLE).wait_for()
-        self.assertFalse(page.locator("#right-panel .tabs").is_visible())
+        self.assertEqual(page.locator("#right-panel .tabs button:visible").all_inner_texts(), ["Details", "Highlights"])
         self.assertEqual(page.locator(".right-panel-work-actions").count(), 0)
         self.assertGreaterEqual(page.locator("#panel-content", has_text="Status").count(), 1)
         self.assertGreaterEqual(page.locator("#panel-content", has_text="Document type").count(), 1)
@@ -5104,7 +5109,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertFalse(page.locator(".work-notes-more-tools").is_visible())
 
         more.focus()
-        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '720px'; }")
+        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '800px'; }")
         page.wait_for_selector(".editor-toolbar > .heading")
         self.assertTrue(more.is_hidden())
         # The tools stay one Tab stop, and focus does not fall to the page.
@@ -6088,9 +6093,9 @@ class ResearchGraphContextTests(_BrowserE2E):
             """(eid) => { window.selectGraphEdge(eid); }""",
             arg=hover["labeled"][0]["id"],
         )
-        page.locator("#prks-graph-inspector-title", has_text="Mentioned in research notes").wait_for()
+        page.locator("#prks-graph-inspector-title", has_text="Mentioned in notes").wait_for()
         inspector = page.locator("#prks-graph-inspector").inner_text()
-        self.assertIn("Mentioned in research notes", inspector)
+        self.assertIn("Mentioned in notes", inspector)
         self.assertIn(WORK_A_TITLE, inspector)
         self.assertTrue("Culture" in inspector or "Philosophy" in inspector)
         page.evaluate("() => window.clearGraphSelection()")
@@ -6896,7 +6901,7 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
             "Search keys / aliases",
             "Parent concepts",
             "Subconcepts",
-            "Mentioned in research notes",
+            "Mentioned in notes",
         ):
             page.locator(".research-entity__section h2", has_text=heading).wait_for()
         self.assertIn("Adorno and Horkheimer coinage.", page.locator(".research-entity").inner_text())
@@ -19512,17 +19517,20 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         self.assertEqual(page.locator(".top-ribbon__center .ribbon-btn__label", has_text="New…").count(), 0)
         page.locator("#prks-ribbon-new-file").click()
         page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
-        self.assertTrue(page.locator("#work-create-source-heading").is_visible())
-        self.assertTrue(page.locator("#save-work-btn").is_visible())
+        self.assertTrue(page.locator("#upload-drop-zone").is_visible())
+        # Without a source there is nothing to create.
+        self.assertFalse(page.locator("#save-work-btn").is_visible())
         page.locator("#work-modal-cancel").click()
         page.locator("#work-modal").wait_for(state="hidden")
         page.locator("#prks-ribbon-new-more").click()
         page.wait_for_selector("#prks-create-menu:not([hidden])")
         labels = [t.strip() for t in page.locator("#prks-create-menu [role='menuitem']").all_text_contents()]
         self.assertEqual(labels, [
-            "New File", "New Folder", "New Playlist", "New Person", "New Group", "New Project", "New Concept",
+            "New File", "Book on paper", "New Note", "New Folder", "New Playlist", "New Person", "New Group", "New Project", "New Concept",
             "New Position", "New Argument", "Import PDFs or citations",
         ])
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
         page.wait_for_selector("#folder-modal:not(.hidden)")
@@ -19556,6 +19564,10 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         _server, page, _collector = self._start_app()
         page.locator("#prks-ribbon-new-file").click()
         page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
+        self.assertFalse(page.locator("#work-title").is_visible())
+        self.assertFalse(page.locator("#work-upload-biblio-details").is_visible())
+        page.set_input_files("#work-file", str(MINIMAL_PDF))
+        page.locator("#upload-selected-file-name").wait_for(state="visible")
         self.assertTrue(page.locator("#work-title").is_visible())
         self.assertTrue(page.locator("#work-folder-search").is_visible())
         self.assertFalse(page.locator("#work-doi").is_visible())
@@ -19571,11 +19583,8 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             True,
         )
         page.fill("#work-title", "Kept Title")
-        page.set_input_files("#work-file", str(MINIMAL_PDF))
-        page.locator("#upload-selected-file-name").wait_for(state="visible")
         self.assertIn("minimal.pdf", page.locator("#upload-selected-file-name").inner_text())
-        self.assertFalse(page.locator("#drop-zone-prompt").is_visible())
-        self.assertTrue(page.locator("#upload-drop-zone").evaluate("el => el.classList.contains('preview-pane--compact')"))
+        self.assertFalse(page.locator("#upload-drop-zone").is_visible())
         page.evaluate(
             """() => {
                 const d = document.getElementById('work-upload-biblio-details');
@@ -19628,7 +19637,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         )
         self.assertEqual(page.locator("#work-doi").input_value(), "10.1000/e2e")
         page.locator("#upload-pdf-change-btn").click()
-        page.locator("#drop-zone-prompt").wait_for(state="visible")
+        page.locator("#upload-drop-zone").wait_for(state="visible")
         self.assertEqual(page.locator("#work-title").input_value(), "Kept Title")
         self.assertEqual(
             page.locator("#upload-selected-file").is_visible(),
@@ -19637,73 +19646,71 @@ class WorkCreateWorkflowTests(_BrowserE2E):
 
     def test_kind_switch_clears_stale_source(self):
         _server, page, _collector = self._start_app()
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         page.locator("#prks-ribbon-new-file").click()
         page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
-        page.fill("#work-title", "Switch Title")
         page.set_input_files("#work-file", str(MINIMAL_PDF))
         page.locator("#upload-selected-file").wait_for(state="visible")
-        page.locator(".prks-kind-toggle__btn[data-kind='video']").click()
-        page.locator("#work-video-url").wait_for(state="visible")
-        self.assertFalse(page.locator("#upload-source-pdf").is_visible())
+        page.fill("#work-title", "Switch Title")
+        page.locator("#upload-pdf-change-btn").click()
+        page.locator("#upload-drop-zone").wait_for(state="visible")
+        choose_video(page, "https://youtu.be/dQw4w9WgXcQ")
+        self.assertNotIn("minimal.pdf", page.locator("#upload-selected-file").inner_text())
+        page.locator("#upload-pdf-change-btn").click()
+        page.locator("#upload-drop-zone").wait_for(state="visible")
+        # Neither the file nor the video of the earlier choices is left.
         self.assertFalse(page.locator("#upload-selected-file").is_visible())
-        page.evaluate(
-            "() => { document.getElementById('work-video-url').value = 'https://example.com/watch?v=stale'; }"
-        )
-        page.locator(".prks-kind-toggle__btn[data-kind='pdf']").click()
-        page.locator("#upload-source-pdf").wait_for(state="visible")
-        # Back on PDF: the file chosen before the switch is gone, not hidden.
-        self.assertFalse(page.locator("#upload-selected-file").is_visible())
-        self.assertTrue(page.locator("#drop-zone-prompt").is_visible())
         self.assertEqual(page.locator("#work-video-url").input_value(), "")
+        self.assertEqual(page.locator("#work-source-address").input_value(), "")
         self.assertEqual(page.locator("#work-title").input_value(), "Switch Title")
 
     def test_validation_keeps_input_then_create_navigates(self):
         _server, page, _collector = self._start_app()
         page.locator("#prks-ribbon-new-file").click()
         page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
-        page.fill("#work-title", "E2E Created Work")
+        choose_entry(page)
+        page.fill("#work-year", "1998")
         page.locator("#save-work-btn").click()
-        page.locator("#work-file-error", has_text="Choose a PDF file.").wait_for()
+        page.locator("#work-title-error", has_text="Enter a title.").wait_for()
         self.assertFalse(page.locator("#work-modal").evaluate("el => el.classList.contains('hidden')"))
-        self.assertEqual(page.locator("#work-title").input_value(), "E2E Created Work")
+        self.assertEqual(page.locator("#work-year").input_value(), "1998")
         focused = page.evaluate("() => document.activeElement && document.activeElement.id")
-        self.assertEqual(focused, "upload-drop-zone")
+        self.assertEqual(focused, "work-title")
+        page.locator("#upload-pdf-change-btn").click()
         page.set_input_files("#work-file", str(MINIMAL_PDF))
         page.locator("#upload-selected-file-name").wait_for(state="visible")
+        page.fill("#work-title", "E2E Created Work")
         page.locator("#save-work-btn").click()
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
         page.locator(".prks-pdf-toolbar__title, h1.page-header--work-title", has_text="E2E Created Work").first.wait_for()
         self.assertTrue(page.locator("#work-modal").evaluate("el => el.classList.contains('hidden')"))
 
-    def test_an_empty_or_non_pdf_file_is_refused_when_chosen(self):
-        """#772: the dialog says why before Create File, and keeps what was typed."""
+    def test_a_file_that_prks_cannot_take_is_refused_when_chosen(self):
+        """#772, #2365: the first step says what the file is and what to do with it."""
         _server, page, _collector = self._start_app()
-        page.locator("#prks-ribbon-new-file").click()
-        page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
-        page.fill("#work-title", "Kept Title")
-        page.set_input_files("#work-file", {"name": "zero.pdf", "mimeType": "application/pdf", "buffer": b""})
-        page.locator("#work-file-error", has_text="This file is empty. Choose another PDF.").wait_for()
-        self.assertFalse(page.locator("#upload-selected-file").is_visible())
-        page.set_input_files("#work-file", {"name": "notapdf.pdf", "mimeType": "application/pdf",
-                                            "buffer": b"This is not a PDF at all"})
-        page.locator("#work-file-error", has_text="This file doesn't look like a PDF. Choose another file.").wait_for()
-        self.assertFalse(page.locator("#upload-selected-file").is_visible())
-        self.assertEqual(page.locator("#work-title").input_value(), "Kept Title")
+        self._open_new_file_ready(page)
+        for file, message in (
+            ({"name": "zero.pdf", "mimeType": "application/pdf", "buffer": b""}, "This file is empty."),
+            ({"name": "notapdf.pdf", "mimeType": "application/pdf", "buffer": b"This is not a PDF at all"}, "This file is not a readable PDF."),
+            ({"name": "talk.mp4", "mimeType": "video/mp4", "buffer": b"\0\0\0\x18ftypmp42"}, "This is a video (MP4)."),
+        ):
+            with self.subTest(file=file["name"]):
+                page.set_input_files("#work-file", file)
+                page.locator("#work-file-error", has_text=message).wait_for()
+                self.assertEqual(page.evaluate("() => document.activeElement.id"), "upload-drop-zone")
+                self.assertEqual(page.locator("#upload-drop-zone").get_attribute("aria-invalid"), "true")
+                self.assertFalse(page.locator("#work-title").is_visible())
         page.set_input_files("#work-file", str(MINIMAL_PDF))
         page.locator("#upload-selected-file-name").wait_for(state="visible")
         self.assertEqual(page.locator("#work-file-error").inner_text().strip(), "")
-        # A refused replacement does not leave the earlier PDF chosen under the refusal.
-        page.set_input_files("#work-file", {"name": "zero.pdf", "mimeType": "application/pdf", "buffer": b""})
-        page.locator("#work-file-error", has_text="This file is empty. Choose another PDF.").wait_for()
-        page.locator("#upload-selected-file").wait_for(state="hidden")
 
     def test_create_button_blocks_duplicate_post(self):
         _server, page, _collector = self._start_app()
         page.locator("#prks-ribbon-new-file").click()
         page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
-        page.fill("#work-title", "E2E Once")
         page.set_input_files("#work-file", str(MINIMAL_PDF))
         page.locator("#upload-selected-file-name").wait_for(state="visible")
+        page.fill("#work-title", "E2E Once")
         held = []
 
         def hold_create(route):
@@ -19831,6 +19838,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
 
         page.locator("#prks-ribbon-new-file").click()
         self._wait_work_modal_uncategorized(page)
+        choose_entry(page)
         page.locator("#work-folder-search").fill("unc")
         page.wait_for_selector("#folder-results.is-open .result-item")
         with self._phone_keyboard(page):
@@ -19848,11 +19856,11 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.locator("#prks-ribbon-new-file").click()
         page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
         self._wait_work_modal_uncategorized(page)
+        page.set_input_files("#work-file", str(MINIMAL_PDF))
+        page.locator("#upload-selected-file-name").wait_for(state="visible")
         self.assertEqual(page.locator("#work-folder-search").input_value(), "Uncategorized")
         self.assertEqual(page.locator("#work-folder-id").input_value(), "")
         page.fill("#work-title", "Default Folder E2E Work")
-        page.set_input_files("#work-file", str(MINIMAL_PDF))
-        page.locator("#upload-selected-file-name").wait_for(state="visible")
         page.locator("#save-work-btn").click()
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
         work_id = unquote(page.evaluate("() => location.hash")).split("/")[-1]
@@ -19864,6 +19872,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         folder_id = self._create_folder_via_api(page, "Survey methods")
         page.locator("#prks-ribbon-new-file").click()
         self._wait_work_modal_uncategorized(page)
+        choose_entry(page)
         search = page.locator("#work-folder-search")
         search.fill("survey")
         row = page.locator("#folder-results.is-open .result-item", has_text="Survey methods")
@@ -19885,9 +19894,9 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.locator("#prks-ribbon-new-file").click()
         page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
         self._wait_work_modal_uncategorized(page)
-        page.fill("#work-title", "Typed Folder E2E Work")
         page.set_input_files("#work-file", str(MINIMAL_PDF))
         page.locator("#upload-selected-file-name").wait_for(state="visible")
+        page.fill("#work-title", "Typed Folder E2E Work")
         page.fill("#work-folder-search", "Philosophy")
         self.assertEqual(page.locator("#work-folder-id").input_value(), "")
         page.locator("#save-work-btn").click()
@@ -19915,9 +19924,9 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.locator("#prks-ribbon-new-file").click()
         page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
         self._wait_work_modal_uncategorized(page)
-        page.fill("#work-title", "Explicit Default E2E Work")
         page.set_input_files("#work-file", str(MINIMAL_PDF))
         page.locator("#upload-selected-file-name").wait_for(state="visible")
+        page.fill("#work-title", "Explicit Default E2E Work")
         page.click("#work-folder-search")
         page.fill("#work-folder-search", "unc")
         page.locator("#folder-results .result-item", has_text="Uncategorized").first.click()
@@ -20008,71 +20017,54 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         self.assertEqual(page.locator("#work-folder-id").input_value(), folder_id)
         self.assertEqual(page.locator("#work-folder-search").input_value(), "Single Pane Folder")
 
-    # -- Video (YouTube-only) source validation ------------------------------
+    # -- Video source validation --------------------------------------------
 
-    def _open_video_mode(self, page):
+    def _open_video_mode(self, page, url="https://youtu.be/dQw4w9WgXcQ"):
         page.locator("#prks-ribbon-new-file").click()
         page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
-        page.locator(".prks-kind-toggle__btn[data-kind='video']").click()
-        page.locator("#work-video-url").wait_for(state="visible")
+        choose_video(page, url)
 
     def test_video_blank_url_shows_inline_error(self):
         _server, page, _collector = self._start_app()
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         self._open_video_mode(page)
         page.fill("#work-title", "Video Blank URL Work")
+        page.fill("#work-video-url", "")
         page.locator("#save-work-btn").click()
-        page.locator("#work-video-url-error", has_text="valid YouTube URL").wait_for()
+        page.locator("#work-video-url-error", has_text="Enter the address of a video").wait_for()
         self.assertFalse(page.locator("#work-modal").evaluate("el => el.classList.contains('hidden')"))
 
     def test_video_malformed_url_shows_inline_error_and_retains_input(self):
         _server, page, _collector = self._start_app()
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         self._open_video_mode(page)
         page.fill("#work-title", "Video Malformed URL Work")
         page.fill("#work-video-url", "javascript:alert(1)")
         page.locator("#save-work-btn").click()
-        page.locator("#work-video-url-error", has_text="valid YouTube URL").wait_for()
+        page.locator("#work-video-url-error", has_text="Enter the address of a video").wait_for()
         self.assertEqual(page.locator("#work-video-url").input_value(), "javascript:alert(1)")
         self.assertEqual(page.locator("#work-title").input_value(), "Video Malformed URL Work")
 
-    def test_video_non_youtube_url_shows_inline_error(self):
+    def test_an_address_without_a_video_shows_inline_error(self):
         _server, page, _collector = self._start_app()
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         self._open_video_mode(page)
-        page.fill("#work-title", "Video Non YouTube URL Work")
+        page.fill("#work-title", "Video Other URL Work")
         page.fill("#work-video-url", "https://example.com/video")
         page.locator("#save-work-btn").click()
-        page.locator("#work-video-url-error", has_text="valid YouTube URL").wait_for()
+        page.locator("#work-video-url-error", has_text="Enter the address of a video").wait_for()
         titles = page.evaluate("""async () => (await fetchWorks()).map(w => w.title)""")
-        self.assertNotIn("Video Non YouTube URL Work", titles)
+        self.assertNotIn("Video Other URL Work", titles)
 
     def test_video_valid_watch_and_short_urls_accepted(self):
         _server, page, _collector = self._start_app()
-
-        # Stub youtube.com network (oEmbed metadata + iframe embed) so this
-        # regression exercises URL/creation validation without depending on
-        # (or being flagged for) real external network access.
-        def _stub_youtube(route):
-            url = route.request.url
-            if "oembed" in url:
-                route.fulfill(
-                    status=200,
-                    content_type="application/json",
-                    body=json.dumps({"title": "Stub Video", "author_name": "Stub Channel"}),
-                )
-            else:
-                route.fulfill(status=200, content_type="text/html", body="<html></html>")
-
-        # Keep the stub for the page's whole life: the last Work's embed
-        # iframe can still load after the loop, and an unrouted request
-        # would reach the context's external-network block.
-        page.route("https://www.youtube.com/**", _stub_youtube)
-
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         for url, title in (
             ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "Video Watch URL Work"),
             ("https://youtu.be/dQw4w9WgXcQ", "Video Short URL Work"),
         ):
-            self._open_video_mode(page)
+            self._open_video_mode(page, url)
             page.fill("#work-title", title)
-            page.fill("#work-video-url", url)
             page.locator("#save-work-btn").click()
             page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
             page.wait_for_selector("#work-modal", state="hidden")
@@ -20083,8 +20075,8 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         _server, page, _collector = self._start_app()
         page.locator("#prks-ribbon-new-file").click()
         page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
-        page.locator("#save-work-btn").click()
-        page.locator("#work-file-error", has_text="Choose a PDF file.").wait_for()
+        page.set_input_files("#work-file", {"name": "zero.pdf", "mimeType": "application/pdf", "buffer": b""})
+        page.locator("#work-file-error", has_text="This file is empty.").wait_for()
         self.assertIn(
             "work-file-error",
             page.locator("#upload-drop-zone").get_attribute("aria-describedby") or "",
@@ -20160,6 +20152,8 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.set_viewport_size({"width": 1280, "height": 800})
         folder_id = self._create_folder_via_api(page, "E2E Daily Reading")
         self._open_new_file_ready(page)
+        page.set_input_files("#work-file", str(MINIMAL_PDF))
+        page.locator("#upload-selected-file-name").wait_for(state="visible")
 
         # Essentials and Create are all on screen; enrichment is collapsed and
         # no role surface exists before there is a person.
@@ -20167,7 +20161,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         for sel in ("#work-title", "#work-folder-search", "#work-doc-type-trigger",
                     "#upload-person-search", "#save-work-btn"):
             self.assertTrue(page.locator(sel).is_visible(), sel)
-        self.assertEqual(page.locator("#work-modal .prks-field__required").count() >= 2, True)
+        self.assertEqual(page.locator("#work-modal .prks-field__required").count() >= 1, True)
         self.assertFalse(page.locator("#upload-roles-list").is_visible())
         self.assertFalse(page.locator("#upload-role-credit-wrap").is_visible())
         self.assertEqual(page.locator("#work-modal select").count(), 0)
@@ -20175,8 +20169,6 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             self.assertFalse(page.evaluate("id => document.getElementById(id).open", details_id))
 
         # Daily ingestion: file, title, folder (keyboard), Enter to create.
-        page.set_input_files("#work-file", str(MINIMAL_PDF))
-        page.locator("#upload-selected-file-name").wait_for(state="visible")
         self.assertEqual(page.locator("#work-title").input_value(), "minimal")
         self._assert_modal_fits_without_scrolling(page)
         page.locator("#work-folder-search").click()
@@ -20202,6 +20194,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         _server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 320, "height": 720})
         self._open_new_file_ready(page)
+        choose_entry(page)
         self._open_disclosure(page, "work-upload-more-details")
         buttons = page.locator("#work-modal .prks-segmented--status button")
         self.assertEqual(buttons.count(), 5)
@@ -20316,6 +20309,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
     def test_new_file_status_is_one_tab_stop_that_arrow_keys_move(self):
         server, page, _collector = self._start_app()
         self._open_new_file_ready(page)
+        choose_entry(page)
         self._open_disclosure(page, "work-upload-more-details")
         buttons = page.locator("#work-upload-more-details .prks-segmented--status .prks-segmented__btn")
 
@@ -20346,6 +20340,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
     def test_state_survives_disclosures_validation_and_opens_hidden_errors(self):
         server, page, _collector = self._start_app()
         self._open_new_file_ready(page)
+        choose_entry(page)
         page.fill("#work-title", "E2E Kept State")
         page.fill("#upload-person-search", "E2E Auth")
         page.locator("#person-results .result-item--person-pick", has_text=PERSON_DISPLAY).click()
@@ -20357,9 +20352,9 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.locator("#work-date-error", has_text="dd/mm/yyyy").wait_for()
         self._close_disclosure(page, "work-upload-biblio-details")
 
-        # Missing source: nothing is cleared.
-        page.locator("#save-work-btn").click()
-        page.locator("#work-file-error", has_text="Choose a PDF file.").wait_for()
+        # Another source: nothing is cleared.
+        page.locator("#upload-pdf-change-btn").click()
+        page.locator("#upload-drop-zone").wait_for(state="visible")
         self.assertEqual(page.locator("#work-title").input_value(), "E2E Kept State")
         self.assertEqual(page.locator("#work-publisher").input_value(), "E2E Press")
         self.assertEqual(page.locator("#upload-roles-list .prks-upload-person-row").count(), 1)
@@ -20367,7 +20362,6 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         # With a source, the error inside the collapsed disclosure opens it and is focused.
         page.set_input_files("#work-file", str(MINIMAL_PDF))
         page.locator("#upload-selected-file-name").wait_for(state="visible")
-        page.fill("#work-title", "E2E Kept State")
         page.locator("#save-work-btn").click()
         page.wait_for_function("() => document.getElementById('work-upload-biblio-details').open")
         page.wait_for_function("() => document.activeElement && document.activeElement.id === 'work-date'")
@@ -20383,6 +20377,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
     def test_a_folder_query_is_no_choice_and_stale_folder_creates_nothing(self):
         server, page, collector = self._start_app()
         self._open_new_file_ready(page)
+        choose_entry(page)
         page.fill("#work-folder-search", "No Such Folder zz")
         page.locator("#work-title").click()
         self._wait_work_modal_uncategorized(page)
@@ -20444,6 +20439,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
     def test_escape_layers_cancel_and_fresh_reopen(self):
         server, page, _collector = self._start_app()
         self._open_new_file_ready(page)
+        choose_entry(page)
         # An open result list is its own Escape layer.
         page.locator("#upload-person-search").click()
         page.wait_for_selector("#person-results.is-open")
@@ -20496,21 +20492,9 @@ class WorkCreateWorkflowTests(_BrowserE2E):
 
     def test_youtube_source_details_and_playlist_live_in_disclosures(self):
         server, page, _collector = self._start_app()
-
-        def _stub_youtube(route):
-            if "oembed" in route.request.url:
-                route.fulfill(status=200, content_type="application/json",
-                              body=json.dumps({"title": "Stub Lecture", "author_name": "Stub Channel"}))
-            else:
-                route.fulfill(status=200, content_type="text/html", body="<html></html>")
-
-        # Keep the stub for the page's whole life: the last Work's embed
-        # iframe can still load after the loop, and an unrouted request
-        # would reach the context's external-network block.
-        page.route("https://www.youtube.com/**", _stub_youtube)
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         self._open_new_file_ready(page)
-        page.locator(".prks-kind-toggle__btn[data-kind='video']").click()
-        page.locator("#work-video-url").wait_for(state="visible")
+        choose_video(page, "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         self._assert_modal_fits_without_scrolling(page)
         self.assertFalse(page.locator("#work-video-channel").is_visible())
         self.assertFalse(page.locator("#work-video-playlist-search").is_visible())
@@ -20518,7 +20502,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
 
         page.fill("#work-video-url", "https://example.com/not-youtube")
         page.locator("#work-title").click()
-        page.locator("#work-video-url-error", has_text="valid YouTube URL").wait_for()
+        page.locator("#work-video-url-error", has_text="Enter the address of a video").wait_for()
         page.fill("#work-video-url", "https://youtu.be/dQw4w9WgXcQ")
         page.locator("#work-video-url-error").wait_for(state="hidden")
         page.locator("#work-title").click()  # blur fetches oEmbed metadata
@@ -20549,6 +20533,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         """Codex review on #151: Enter must not pick a row left over from the previous query."""
         _server, page, _collector = self._start_app()
         self._open_new_file_ready(page)
+        choose_entry(page)
         self._open_disclosure(page, "work-upload-more-details")
         page.evaluate(
             """() => {
@@ -20592,24 +20577,19 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         )
 
     def _hold_youtube_oembed(self, page):
-        """Route the preview iframe; hold every oEmbed fetch until released."""
-        def _stub_youtube(route):
-            route.fulfill(status=200, content_type="text/html", body="<html></html>")
-
-        page.route("https://www.youtube.com/embed/**", _stub_youtube)
-        self.addCleanup(lambda: page.unroute("https://www.youtube.com/embed/**", _stub_youtube))
+        """Hold every question about a video until released."""
         page.evaluate(
             """() => {
                 const realFetch = window.fetch;
                 window.__e2eOembedWaiters = [];
                 window.__e2eReleaseOembed = () => {
-                    const body = JSON.stringify({ title: 'Late Title', author_name: 'Late Channel' });
+                    const body = JSON.stringify({ title: 'Late Title', author: 'Late Channel', seconds: null, picture_url: '', picture: null });
                     window.__e2eOembedWaiters.splice(0).forEach((resolve) =>
                         resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } })));
                 };
                 window.fetch = (input, init) => {
                     const url = typeof input === 'string' ? input : (input && input.url) || '';
-                    if (url.indexOf('youtube.com/oembed') >= 0) {
+                    if (url.indexOf('/api/works/video-details') >= 0) {
                         return new Promise((resolve) => { window.__e2eOembedWaiters.push(resolve); });
                     }
                     return realFetch(input, init);
@@ -20630,9 +20610,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         self._open_new_file_ready(page)
         self._hold_youtube_oembed(page)
-        page.locator(".prks-kind-toggle__btn[data-kind='video']").click()
-        page.locator("#work-video-url").wait_for(state="visible")
-        page.fill("#work-video-url", "https://youtu.be/dQw4w9WgXcQ")
+        choose_video(page, "https://youtu.be/dQw4w9WgXcQ")
         page.fill("#work-title", "E2E Discarded Video")
         page.locator("#save-work-btn").click()
         page.wait_for_function("() => document.getElementById('save-work-btn').disabled === true")
@@ -20644,7 +20622,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             """() => ({
                 title: document.getElementById('work-title').value,
                 channel: (document.getElementById('work-video-channel') || {}).value || '',
-                preview: !document.getElementById('upload-viewer').classList.contains('hidden'),
+                preview: !!document.querySelector('[data-prks-video-details]'),
                 statusHidden: document.getElementById('upload-status-msg').classList.contains('hidden'),
             })"""
         )
@@ -20660,9 +20638,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         self._open_new_file_ready(page)
         self._hold_youtube_oembed(page)
-        page.locator(".prks-kind-toggle__btn[data-kind='video']").click()
-        page.locator("#work-video-url").wait_for(state="visible")
-        page.fill("#work-video-url", "https://youtu.be/dQw4w9WgXcQ")
+        choose_video(page, "https://youtu.be/dQw4w9WgXcQ")
         page.locator("#work-title").click()  # blur: details fetch starts
         page.wait_for_function("() => window.__e2eOembedWaiters.length > 0")
         page.evaluate("() => window.__e2eReleaseOembed()")
@@ -20671,7 +20647,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             """() => {
                 window.__e2eRejectCreate = null;
                 window.prksCreateWorkDurably = () => new Promise((_resolve, reject) => {
-                    window.__e2eRejectCreate = () => reject(new Error('Enter a valid YouTube URL'));
+                    window.__e2eRejectCreate = () => reject(new Error('Enter the address of a video.'));
                 });
             }"""
         )
@@ -20695,23 +20671,18 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         self._open_new_file_ready(page)
 
-        def _stub_youtube(route):
-            route.fulfill(status=200, content_type="text/html", body="<html></html>")
-
-        page.route("https://www.youtube.com/embed/**", _stub_youtube)
-        self.addCleanup(lambda: page.unroute("https://www.youtube.com/embed/**", _stub_youtube))
         page.evaluate(
             """() => {
                 const realFetch = window.fetch;
                 window.__e2eOembed = [];
                 window.__e2eResolveOembed = (i, title, author) => {
-                    const body = JSON.stringify({ title, author_name: author });
+                    const body = JSON.stringify({ title, author, seconds: null, picture_url: '', picture: null });
                     window.__e2eOembed[i].resolve(
                         new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } }));
                 };
                 window.fetch = (input, init) => {
                     const url = typeof input === 'string' ? input : (input && input.url) || '';
-                    if (url.indexOf('youtube.com/oembed') >= 0) {
+                    if (url.indexOf('/api/works/video-details') >= 0) {
                         return new Promise((resolve) => { window.__e2eOembed.push({ url, resolve }); });
                     }
                     return realFetch(input, init);
@@ -20720,10 +20691,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         )
         url_a = "https://youtu.be/dQw4w9WgXcQ"
         url_b = "https://youtu.be/9bZkp7q19f0"
-        page.locator(".prks-kind-toggle__btn[data-kind='video']").click()
-        page.locator("#work-video-url").wait_for(state="visible")
-        page.fill("#work-video-url", url_a)
-        page.locator("#work-title").click()  # blur: fetch A starts
+        choose_video(page, url_a)  # fetch A starts
         page.wait_for_function("() => window.__e2eOembed.length === 1")
         page.fill("#work-video-url", url_b)
         page.locator("#work-title").click()  # blur: fetch B starts
@@ -20736,11 +20704,11 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             """() => ({
                 title: document.getElementById('work-title').value,
                 channel: document.getElementById('work-video-channel').value,
-                embed: (document.querySelector('#upload-viewer iframe') || {}).src || '',
+                shown: document.querySelector('[data-prks-video-details]').textContent.trim(),
             })"""
         )
         self.assertEqual(state, {
-            "title": "Title B", "channel": "Channel B", "embed": "https://www.youtube.com/embed/9bZkp7q19f0",
+            "title": "Title B", "channel": "Channel B", "shown": "Title BChannel BVideo from YouTube. It can be played in PRKS.",
         })
 
     def _hold_same_name_check(self, page):
@@ -20788,6 +20756,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
     def test_people_enter_quick_creates_only_without_a_match(self):
         server, page, _collector = self._start_app()
         self._open_new_file_ready(page)
+        choose_entry(page)
         # A matching person: Enter picks them, never a duplicate.
         page.fill("#upload-person-search", "E2E Auth")
         page.wait_for_selector("#person-results.is-open .result-item--person-pick")
@@ -20805,20 +20774,52 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         )
         self.assertIn("Novel Enterperson", rows.nth(1).inner_text())
 
-    def test_source_switch_is_a_keyboard_radio_group(self):
+    def test_the_first_step_works_with_the_keyboard(self):
+        """#2365: the files, then the field, then a file without a source."""
         server, page, _collector = self._start_app()
+        # `expect_file_chooser` alone does not wait until the browser reports choosers, so a fast one is lost.
+        page.on("filechooser", lambda _chooser: None)
+        describe_videos(page, "Stub Lecture", "Stub Channel")
         self._open_new_file_ready(page)
-        self.assertEqual(page.get_attribute(".prks-kind-toggle", "role"), "radiogroup")
-        self.assertEqual(page.get_attribute("[data-kind='pdf']", "aria-checked"), "true")
-        self.assertEqual(page.get_attribute("[data-kind='video']", "tabindex"), "-1")
-        page.focus("[data-kind='pdf']")
-        page.keyboard.press("ArrowRight")
-        page.locator("#work-video-url").wait_for(state="visible")
-        self.assertEqual(page.get_attribute("[data-kind='video']", "aria-checked"), "true")
-        self.assertEqual(page.evaluate("() => document.activeElement.dataset.kind"), "video")
-        page.keyboard.press("Home")
-        page.locator("#drop-zone-prompt").wait_for(state="visible")
-        self.assertEqual(page.evaluate("() => document.activeElement.dataset.kind"), "pdf")
+        focused = "() => document.activeElement.id"
+        self.assertEqual(page.evaluate(focused), "upload-drop-zone")
+        with page.expect_file_chooser():
+            page.keyboard.press("Enter")
+        page.keyboard.press("Tab")
+        self.assertEqual(page.evaluate(focused), "work-source-address")
+        page.keyboard.type("not a source")
+        page.keyboard.press("Enter")
+        page.locator("#work-source-address-error", has_text="This is not an address").wait_for()
+        page.locator("#work-source-address").fill("https://youtu.be/dQw4w9WgXcQ")
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => document.activeElement.id === 'work-title'")
+        page.wait_for_function("() => document.getElementById('work-title').value === 'Stub Lecture'")
+        page.locator("#upload-pdf-change-btn").press("Enter")
+        page.wait_for_function("() => document.activeElement.id === 'upload-drop-zone'")
+        self.assertEqual(page.locator("#work-title").input_value(), "")
+        page.locator("[data-new-paper]").press("Enter")
+        page.wait_for_function("() => document.activeElement.id === 'work-identifier'")
+
+    def test_an_entry_keeps_the_link_of_a_page_prks_cannot_show(self):
+        """#2365: nobody is asked about an unknown address, and its link opens from the new file."""
+        _server, page, _collector = self._start_app()
+        self._open_new_file_ready(page)
+        page.locator("#work-source-address").fill("https://example.org/essay?p=1")
+        page.keyboard.press("Enter")
+        page.locator("[data-unknown-address]", has_text="example.org").wait_for()
+        page.locator("[data-entry-with-link]").click()
+        page.fill("#work-title", "An essay online")
+        page.locator("#save-work-btn").click()
+        work_id = self._created_work_id(page)
+        link = page.locator("[data-prks-web-page]")
+        link.wait_for()
+        self.assertEqual(link.get_attribute("href"), "https://example.org/essay?p=1")
+        self.assertEqual(link.get_attribute("rel"), "noopener noreferrer")
+        wait_for_async(page, "async () => !(await prksSync.store.listOperations()).length")
+        wait_for_async(page, """async id => {
+            const res = await prksRequest('/api/works/' + id);
+            return res.ok && (await res.json()).source_url === 'https://example.org/essay?p=1';
+        }""", work_id)
 
     def test_a_typed_person_never_picked_blocks_create(self):
         """Like the Folder field, typed People text is a choice not yet made:
@@ -20853,6 +20854,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         neither locks, fills nor refuses the freshly reopened one."""
         server, page, _collector = self._start_app()
         self._open_new_file_ready(page)
+        choose_entry(page)
         self._hold_same_name_check(page)
         page.fill("#upload-person-search", "Old Leftover")
         page.locator("#person-results .result-item--create").click()
@@ -21061,6 +21063,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             rows.filter(has_text=name).locator(".prks-badge").wait_for()
 
         self._open_new_file_ready(page)
+        choose_entry(page)
         type_person("Nora Unsaved")
         page.locator("#work-modal-cancel").click()
         page.locator("#prks-modal-unsaved-confirm:not(.hidden)").wait_for()
@@ -21088,6 +21091,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         first, last = PERSON_DISPLAY.split(" ", 1)
         self._open_new_file_ready(page)
+        choose_entry(page)
         rows = page.locator("#upload-roles-list .prks-upload-person-row")
         for typed in ("%s, %s" % (last, first), "%s %s" % (last.lower(), first), first + " " + last[:-3] + last[-2] + last[-3] + last[-1]):
             with self.subTest(typed=typed):
@@ -21121,6 +21125,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 900, "height": 560})
         self._open_new_file_ready(page)
+        choose_entry(page)
         geo = page.evaluate(
             """() => {
                 const body = document.querySelector('#work-modal .modal-body--scroll');

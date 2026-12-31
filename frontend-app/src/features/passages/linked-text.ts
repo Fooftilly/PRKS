@@ -1,14 +1,16 @@
 import { h, type FunctionalComponent, type VNodeChild } from 'vue'
 
-const LINK = /\[\[pdf:([^\]|]+)\|([^\]]+)\]\]/g
+const LINK = /\[\[pdf:([^\]|]+)(?:\|([^\]]*))?\]\]/g
 
 /** Plain text of the reader in which a link to a place in a PDF works. */
 export const LinkedText: FunctionalComponent<{ text: string }> = ({ text }) => {
   const parts: VNodeChild[] = []
   let from = 0
   for (const link of text.matchAll(LINK)) {
-    const [mark, id = '', label = ''] = link
-    parts.push(text.slice(from, link.index), h('a', { href: '#', class: 'wiki-link-pdf-ann', 'data-pdf-ann-id': id.trim() }, label))
+    const [mark, target = '', named = ''] = link
+    const id = target.trim()
+    const label = named.trim() || (window.prksDefaultLabelForPdfAnnId?.(id) ?? id)
+    parts.push(text.slice(from, link.index), h('a', { href: '#', class: 'wiki-link-pdf-ann', 'data-pdf-ann-id': id }, label))
     from = link.index + mark.length
   }
   parts.push(text.slice(from))

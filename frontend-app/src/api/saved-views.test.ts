@@ -44,7 +44,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const SEARCH = { mode: 'advanced', q: 'culture', tag: '', author: 'Adorno', publisher: '' }
+const SEARCH = { mode: 'advanced', q: 'culture', tag: '', author: 'Adorno', publisher: '', copy_kind: '', copy_place: '' }
 const ROW = { id: 'SV-1', name: 'Adorno', search: SEARCH, revision: 2, created_at: '2026-10-03 10:00:00', updated_at: null }
 
 function stub(status: number, body: unknown) {

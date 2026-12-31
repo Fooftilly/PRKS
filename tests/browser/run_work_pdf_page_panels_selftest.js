@@ -116,8 +116,8 @@ async function follow(world, id, located, target) {
     const lookup = global.prksRequest;
     global.prksRequest = async (url, init) => {
         if (!url.startsWith('/api/annotations/')) return lookup(url, init);
-        led.push('asked ' + url.slice('/api/annotations/'.length));
-        return located();
+        led.push('asked ' + url.slice('/api/annotations/'.length).split('?')[0]);
+        return located(url);
     };
     global.prksAlertMessage = async (message) => { led.push(message); };
     global.prksNavigate = async (hash, options) => { led.push('went ' + hash + ' in ' + options.tabId); };
@@ -227,9 +227,15 @@ async function aLinkThatNamesItsWorkNeverOpensAnotherCopy() {
     const link = 'copied@W-3';
     assert.deepEqual(await follow(world, link, at('W-2', 'W-3')), ['asked copied', 'went #/works/W-3 in t']);
     assert.deepEqual(await follow(world, link, at('W-2')), ['asked copied', 'work.annotations.linkMissing']);
-    const many = Array.from({ length: 20 }, (_each, i) => 'W-other-' + i);
-    assert.deepEqual(await follow(world, link, at(...many)), ['asked copied', 'went #/works/W-3 in t'],
-        'the server lists only the first places');
+    const kept = (url) => ok({
+        locations: [{ work_id: 'W-4', page_index: 1 }], named_work_id: url.endsWith('?work_id=W-3') ? 'W-4' : null,
+    });
+    assert.deepEqual(await follow(world, link, kept), ['asked copied', 'went #/works/W-4 in t'], 'W-3 was merged into W-4');
+    await world.store.savePdfAnnotation('W-4', { annotation_id: 'copied', annotation: highlight('copied', 'new') },
+        { present: true, revision: 1 });
+    assert.deepEqual(await follow(world, link, kept), ['asked copied', 'went #/works/W-4 in t'], 'changed there, not sent yet');
+    await world.store.savePdfAnnotation('W-4', null, { annotation_id: 'copied', present: true, revision: 1 });
+    assert.deepEqual(await follow(world, link, kept), ['asked copied', 'work.annotations.linkMissing'], 'deleted there, not sent yet');
     await world.store.savePdfAnnotation('W-2', { annotation_id: 'copied', annotation: highlight('copied', 'new') },
         { present: false, revision: 0 });
     assert.deepEqual(await follow(world, link, () => refused(404)), ['asked copied', 'work.annotations.linkMissing'],

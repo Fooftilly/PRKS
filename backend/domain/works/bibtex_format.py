@@ -238,6 +238,15 @@ def _bibtex_note(parts: List[str]) -> str:
     return _bibtex_text(joined)
 
 
+def _paper_copy(work: dict) -> str:
+    """Where the paper copy is and until when it is borrowed, for BibLaTeX's ``library``; "" for none."""
+    if not work.get("copy_kind"):
+        return ""
+    until = work.get("borrowed_until")
+    return ", ".join(part for part in (str(work.get("copy_place") or "").strip(),
+                                       f"borrowed until {until}" if until else "") if part)
+
+
 def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
                   *, video: bool) -> str:
     """One BibLaTeX entry from a citation record, its credits and the export profile.
@@ -365,6 +374,9 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         bibtex += f"  pages = {{{number(work['pages'])}}},\n"
     if work.get('isbn') and _export("isbn"):
         bibtex += f"  isbn = {{{number(work['isbn'])}}},\n"
+    shelf = _paper_copy(work)
+    if shelf and _export("library"):
+        bibtex += f"  library = {{{esc(shelf)}}},\n"
     notes: List[str] = []
     if _export("doi"):
         doi, invalid_doi = _bibtex_doi(work.get("doi"))

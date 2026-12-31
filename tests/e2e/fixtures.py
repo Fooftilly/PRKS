@@ -342,7 +342,7 @@ MAPPED_BOOK_CHAPTERS = (("First part", 1), ("Second part", 11), ("Third part", 3
 
 
 def _mapped_book_pdf(pdf_path: str) -> None:
-    """A book with three chapters, highlights on the pages 21 and 36, and one word on the pages 6 and 26."""
+    """A book with three chapters under its title, highlights on the pages 21 and 36, and one word on the pages 6 and 26."""
     import pymupdf
 
     doc = pymupdf.open()
@@ -356,7 +356,7 @@ def _mapped_book_pdf(pdf_path: str) -> None:
                 mark = page.add_highlight_annot(page.search_for("Sentence of page", quads=True))
                 mark.set_colors(stroke=(0, 0.5, 0) if number == 21 else (0.5, 0, 0))
                 mark.update()
-        doc.set_toc([[1, title, number] for title, number in MAPPED_BOOK_CHAPTERS])
+        doc.set_toc([[1, "The whole book", 1], *([2, title, number] for title, number in MAPPED_BOOK_CHAPTERS)])
         doc.save(pdf_path)
     finally:
         doc.close()

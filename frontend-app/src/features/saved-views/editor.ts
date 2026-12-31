@@ -26,6 +26,8 @@ export interface SavedViewDefinitionInput {
   tag?: string
   author?: string
   publisher?: string
+  copy_kind?: string
+  copy_place?: string
 }
 
 /** What an opener hands the dialog. A `viewId` makes it an edit. */
@@ -49,6 +51,8 @@ export interface SavedViewDraft {
   tag: string
   author: string
   publisher: string
+  onPaper: boolean
+  place: string
 }
 
 /** A create PRKS did not answer. Sent again with its key and input, it creates nothing twice. */
@@ -88,6 +92,8 @@ export function stateFromOpening(opening: SavedViewOpening | null | undefined): 
       tag: text(def.tag),
       author: text(def.author),
       publisher: text(def.publisher),
+      onPaper: def.copy_kind === 'paper',
+      place: text(def.copy_place),
     },
   }
 }
@@ -100,6 +106,7 @@ export function stateFromOpening(opening: SavedViewOpening | null | undefined): 
  */
 export function inputFromDraft(draft: SavedViewDraft): SavedViewInput {
   const { mode } = draft
+  const onPaper = mode !== 'all' && draft.onPaper
   return {
     name: draft.name.trim(),
     search: {
@@ -108,14 +115,16 @@ export function inputFromDraft(draft: SavedViewDraft): SavedViewInput {
       tag: mode === 'tag' ? draft.tag.trim() : '',
       author: mode === 'all' ? '' : draft.author.trim(),
       publisher: mode === 'all' ? '' : draft.publisher.trim(),
+      copy_kind: onPaper ? 'paper' : '',
+      copy_place: onPaper ? draft.place.trim() : '',
     },
   }
 }
 
 /** The draft that shows a sent input again. */
 export function draftFromInput(input: SavedViewInput): SavedViewDraft {
-  const { mode, q, tag, author, publisher } = input.search
-  return { name: input.name, mode, q, tag, author, publisher }
+  const { mode, q, tag, author, publisher, copy_kind: copy, copy_place: place } = input.search
+  return { name: input.name, mode, q, tag, author, publisher, onPaper: copy === 'paper', place }
 }
 
 export type SearchOpening = { ok: true; opening: SavedViewOpening } | { ok: false; message: string }

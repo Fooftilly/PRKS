@@ -1,4 +1,5 @@
 import '../../../../frontend/js/research-links.js'
+import { sendToProcessing } from '../add-source/to-processing'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PrksApiError } from '../../api/http'
@@ -56,7 +57,8 @@ describe('Processing queue page', () => {
       readOnly.value = true
       await flushPromises()
       expect(title().element.value).toBe('Typed title')
-      await wrapper.get('[data-processing-drop]').trigger('drop', { dataTransfer: { files: [new File(['%PDF'], 'b.pdf')] } })
+      sendToProcessing([new File(['%PDF-'], 'b.pdf')], '')
+      await flushPromises()
       expect(api.upload).not.toHaveBeenCalled()
       await wrapper.get('[data-processing-item-id="a"] form').trigger('submit')
       expect(api.update).not.toHaveBeenCalled()
@@ -374,7 +376,7 @@ describe('Processing queue page', () => {
     queue.toggle('b', true)
     await flushPromises()
     await view.get('[data-processing-import-selected]').trigger('click')
-    const upload = queue.upload([new File(['%PDF'], 'c.pdf', { type: 'application/pdf' })])
+    const upload = queue.upload([new File(['%PDF-'], 'c.pdf', { type: 'application/pdf' })])
     await flushPromises()
     view.get<HTMLButtonElement>('[data-processing-next]').element.focus()
     finish()
@@ -631,7 +633,7 @@ describe('Processing queue page', () => {
       attachTo: document.body,
     })
     await flushPromises()
-    await queue.upload([new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })])
+    await queue.upload([new File(['%PDF-'], 'a.pdf', { type: 'application/pdf' })])
     await flushPromises()
     const note = () => wrapper.find('[data-processing-upload-state="done"]')
     expect(note().find('a[href="#/works/W-OLD"]').text()).toBe('Old copy')

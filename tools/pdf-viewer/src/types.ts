@@ -3,6 +3,7 @@ export type InteractionMode = 'pointer' | 'pan';
 export type MarkupTool = 'highlight' | 'underline';
 
 import type { CaptureNotice, CaptureStart, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
+import type { OutlineChapter } from './outline';
 import type { PageSpread } from './page-width';
 import type { PageColor, ToolbarLabels } from './toolbar-labels';
 import type { HighlightChoice } from './markup';
@@ -194,6 +195,8 @@ export interface PrksPdfViewerHandle {
     goToPage(pageNumber: number, options?: { jump?: boolean; rect?: readonly number[] }): void;
     getCurrentPage(): number;
     getPageCount(): number;
+    /** The chapters that the outline of the PDF names. Empty when the PDF has no outline. */
+    getChapters(): Promise<OutlineChapter[]>;
     setInteractionMode(mode: InteractionMode): void;
     activateMarkupTool(tool: MarkupTool): void;
     clearActiveTool(): void;

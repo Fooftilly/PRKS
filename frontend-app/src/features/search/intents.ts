@@ -2,9 +2,9 @@ import { PrksApiError } from '../../api/http'
 import { SAVED_VIEW_REVISION_CONFLICT, type SavedView } from '../../api/saved-views'
 import { t, type LiveText } from '../../i18n'
 import { savedViewRecords, SavedViewOfflineRefusal, type SavedViewRecords } from '../saved-views/records'
-import { definitionFromRoute, hashFromDefinition, setSource } from './codec'
+import { definitionFromRoute, hashFromDefinition, setFilters, setSource, type SearchDefinition } from './codec'
 import { sameSearch } from './projection'
-import type { SearchFormDraft, SearchRequest, SearchSource } from './types'
+import type { SearchCriterion, SearchFormDraft, SearchRequest, SearchSource } from './types'
 
 /** Owning TabContext fields Search intents need. Not a second route model. */
 export interface SearchIntentOwner {
@@ -27,7 +27,7 @@ export interface SearchIntents {
   /** Navigate this owner to the submitted search. False when stale or empty. */
   run(draft: SearchFormDraft): boolean
   /** Drop one criterion from the submitted search and keep the others. */
-  removeCriterion(applied: SearchRequest, field: 'q' | 'author' | 'publisher'): void
+  removeCriterion(applied: SearchRequest, field: SearchCriterion): void
   /** Remove every applied criterion, leaving an empty Search route. */
   clear(): void
   /** Run the submitted search again. */
@@ -44,16 +44,17 @@ function ownsSearch(owner: SearchIntentOwner | null | undefined, generation: num
   return !!route && route.name === 'search'
 }
 
-function definitionOf(draft: SearchFormDraft): Record<string, string> | null {
+function definitionOf(draft: SearchFormDraft): SearchDefinition | null {
   const q = draft.q.trim()
   if (draft.any) {
     if (!q) return null
-    return { mode: 'all', q, tag: '', author: '', publisher: '' }
+    return { mode: 'all', q, tag: '', author: '', publisher: '', copy_kind: '', copy_place: '' }
   }
   const author = draft.author.trim()
   const publisher = draft.publisher.trim()
-  if (!q && !author && !publisher) return null
-  return { mode: 'advanced', q, tag: '', author, publisher }
+  const paper = draft.copy_kind
+  if (!q && !author && !publisher && !paper) return null
+  return { mode: 'advanced', q, tag: '', author, publisher, copy_kind: paper, copy_place: paper ? draft.copy_place.trim() : '' }
 }
 
 /**
@@ -92,13 +93,13 @@ export function browserSearchIntents(
     },
     removeCriterion(applied, field) {
       if (!ownsSearch(owner, generation)) return
-      const kept = { q: applied.q, author: applied.author, publisher: applied.publisher, [field]: '' }
+      const kept = { q: applied.q, author: applied.author, publisher: applied.publisher,
+        copy_kind: applied.copy_kind, copy_place: applied.copy_place, [field]: '' }
+      if (!kept.copy_kind) kept.copy_place = ''
       const params = new URLSearchParams()
       if (applied.any && kept.q.trim()) params.set('any', '1')
-      for (const name of ['q', 'author', 'publisher'] as const) {
-        const value = kept[name].trim()
-        if (value) params.set(name, value)
-      }
+      if (kept.q.trim()) params.set('q', kept.q.trim())
+      setFilters(params, { ...kept, author: kept.author.trim(), publisher: kept.publisher.trim() })
       go(params)
     },
     clear() {

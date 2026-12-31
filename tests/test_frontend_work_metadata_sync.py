@@ -6,7 +6,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SYNCED = ('title', 'status', 'doc_type', 'thumb_page', 'author_text', 'year',
           'published_date', 'abstract', 'publisher', 'location', 'edition', 'journal',
           'volume', 'issue', 'pages', 'isbn', 'doi', 'source_url', 'citation_style',
-          'language', 'my_summary')
+          'language', 'my_summary', 'copy_kind', 'copy_place', 'borrowed_until')
 # Nothing user-editable remains outside the registry. `provider`, `provider_id`
 # and `source_kind` are canonical VIDEO IDENTITY, which is an aggregate rather
 # than a set of field-scoped scalars -- see work-source-identity.md.
@@ -99,13 +99,13 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
         # Status additionally decides Progress group membership -- so all four
         # reach every browse catalog.
         for field in ('year', 'published_date', 'status', 'author_text', 'thumb_page',
-                      'doc_type', 'title', 'source_url'):
+                      'doc_type', 'title', 'source_url', 'copy_kind'):
             self.assertEqual(server[field], ('works-browse', 'recent', 'recently-added'), field)
         # And nothing else claims a projection on either side.
         for field in SYNCED:
             if field not in ('publisher', 'abstract', 'year', 'published_date',
                              'status', 'author_text', 'thumb_page', 'doc_type', 'title',
-                             'source_url'):
+                             'source_url', 'copy_kind'):
                 self.assertNotIn(field, client['projections'], field)
                 self.assertNotIn(field, server, field)
 
@@ -191,7 +191,7 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
         self.assertEqual(sorted(client_registries()['summary']),
                          sorted(metadata_rules.SUMMARY_FIELDS))
         self.assertEqual(sorted(metadata_rules.SUMMARY_FIELDS),
-                         ['author_text', 'doc_type', 'published_date', 'publisher',
+                         ['author_text', 'copy_kind', 'doc_type', 'published_date', 'publisher',
                           'source_url', 'status', 'thumb_page', 'title', 'year'])
         for field in metadata_rules.SUMMARY_FIELDS:
             self.assertIn(field, metadata_rules.SYNCED_FIELDS, field)

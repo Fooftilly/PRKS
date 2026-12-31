@@ -6,11 +6,7 @@ afterEach(() => {
 })
 import {
   BAD_DATE,
-  BAD_YOUTUBE_URL,
-  CHOOSE_PDF,
-  EMPTY_PDF,
-  NOT_A_PDF,
-  pdfFileProblem,
+  BAD_VIDEO_URL,
   ENRICHMENT_NOT_ADDED,
   NOTHING_SAVED,
   PDF_CREATED_WITH_OTHER_DETAILS,
@@ -20,6 +16,7 @@ import {
   PERSON_GONE,
   PERSON_NOT_ADDED,
   PERSON_NOT_PICKED,
+  SOURCE_MISSING,
   TAGS_STILL_SAVING,
   saveNewFile,
   validateDraft,
@@ -58,6 +55,8 @@ function draft(overrides: Partial<NewFileDraft> = {}): NewFileDraft {
     pages: '',
     isbn: '',
     doi: '',
+    copyPlace: '',
+    borrowedUntil: '',
     roles: [],
     tags: [],
     ...overrides,
@@ -213,9 +212,8 @@ function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft 
     focusField: (field) => r.focused.push(field),
     setPeopleError: (message) => r.peopleErrors.push(message),
     setStatus: (message) => r.status.push(message),
-    isValidYoutubeUrl: (url) => /youtube\.com\/watch\?v=/.test(url),
     parseDate: (raw) => (/^\d\d\/\d\d\/\d{4}$/.test(raw) ? `${raw.slice(6)}-${raw.slice(3, 5)}-${raw.slice(0, 2)}` : ''),
-    videoMeta: async () => ({ title: 'Lecture', author_name: 'Channel', thumbnail_url: 'https://i.ytimg.com/t.jpg' }),
+    videoMeta: async () => ({ title: 'Lecture', author: 'Channel', seconds: null, picture_url: 'https://i.ytimg.com/t.jpg', picture: null }),
     today: () => '2026-11-17',
     createDurably: async (fields, tags, people) => {
       r.durable.push({ fields: fields as unknown as Record<string, unknown>, tags, people })
@@ -236,15 +234,20 @@ function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft 
 }
 
 describe('validateDraft', () => {
-  const rules = { isValidYoutubeUrl: (url: string) => url.includes('watch?v='), parseDate: () => '' }
+  const rules = { parseDate: () => '' }
 
-  it('needs a PDF, a picked Folder, a picked person and readable dates, in reading order', () => {
+  it('asks for the source before anything else', () => {
+    const empty = { folderCommitted: false, title: '' }
+    expect(validateDraft(draft({ ...empty, kind: null, pdf: null }), rules)).toEqual([['file', SOURCE_MISSING()]])
+    expect(validateDraft(draft({ ...empty, pdf: null }), rules)).toEqual([['file', SOURCE_MISSING()]])
+  })
+
+  it('needs a picked Folder, a picked person and readable dates, in reading order', () => {
     const errors = validateDraft(
-      draft({ pdf: null, folderCommitted: false, personSearch: 'Typed Name', pdfPublished: '2020' }),
+      draft({ folderCommitted: false, personSearch: 'Typed Name', pdfPublished: '2020' }),
       rules,
     )
     expect(errors).toEqual([
-      ['file', CHOOSE_PDF()],
       ['folder', FOLDER_NOT_PICKED()],
       ['people', PERSON_NOT_PICKED()],
       ['date', BAD_DATE()],
@@ -263,13 +266,13 @@ describe('validateDraft', () => {
     expect(validateDraft(draft({ kind: 'reference', pdf: null, title: ' ', pdfPublished: 'bad' }), rules).map(([field]) => field)).toEqual(['title', 'date'])
   })
 
-  it('needs a YouTube URL for a video and ignores the PDF fields', () => {
+  it('needs the address of a video and ignores the PDF fields', () => {
     const errors = validateDraft(
       draft({ kind: 'video', pdf: null, videoUrl: 'https://example.com', pdfPublished: 'bad', videoPublished: 'bad' }),
       rules,
     )
     expect(errors).toEqual([
-      ['videoUrl', BAD_YOUTUBE_URL()],
+      ['videoUrl', BAD_VIDEO_URL()],
       ['videoDate', BAD_DATE()],
     ])
   })
@@ -394,10 +397,10 @@ describe('saveNewFile', () => {
   })
 
   it('stops on validation and focuses the first invalid field', async () => {
-    const r = recorder({}, draft({ pdf: null, folderCommitted: false }))
+    const r = recorder({}, draft({ folderCommitted: false, personSearch: 'Typed' }))
     await saveNewFile(r.deps)
-    expect(r.errors.map(([field]) => field)).toEqual(['file', 'folder'])
-    expect(r.focused).toEqual(['file'])
+    expect(r.errors.map(([field]) => field)).toEqual(['folder', 'people'])
+    expect(r.focused).toEqual(['folder'])
     expect(r.requests).toHaveLength(0)
     expect(r.busy).toEqual([])
   })
@@ -809,14 +812,5 @@ describe('pdfUploadKeys', () => {
     expect(second.current()).toBe('key-2')
     expect(second.drafted()).toEqual({ wanted: '{}', revision: 2 })
     expect(keysFor('2', other).current()).toBe('key-2')
-  })
-})
-
-describe('pdfFileProblem', () => {
-  it('refuses an empty file and one without a PDF header, as the server does (#772)', async () => {
-    expect(await pdfFileProblem(new Blob([]))).toBe(EMPTY_PDF())
-    expect(await pdfFileProblem(new Blob(['This is not a PDF at all']))).toBe(NOT_A_PDF())
-    expect(await pdfFileProblem(new Blob([' %PDF-1.7']))).toBe(NOT_A_PDF())
-    expect(await pdfFileProblem(new Blob(['%PDF-1.7\n%…']))).toBe('')
   })
 })

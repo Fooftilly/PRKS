@@ -852,8 +852,8 @@ async function run() {
 
     /* ---- CREATE_WORK + selected Tags: one local decision ---- */
     {
-        globalThis.prksIsValidYoutubeUrl = function (u) {
-            return typeof u === 'string' && u.indexOf('youtube.com/watch') !== -1;
+        globalThis.prksCanonicalWorkSource = function (u) {
+            return { source_url: u };
         };
 
         function videoFields() {
@@ -1028,8 +1028,8 @@ async function run() {
 
     /* ---- Work CREATE/DELETE lifecycle markers (targeted tombstone) ---- */
     {
-        globalThis.prksIsValidYoutubeUrl = function (u) {
-            return typeof u === 'string' && u.indexOf('youtube.com/watch') !== -1;
+        globalThis.prksCanonicalWorkSource = function (u) {
+            return { source_url: u };
         };
         const idb = createFakeIndexedDBFactory();
         const store = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: idb, uuid: seqUuid });
@@ -1095,8 +1095,8 @@ async function run() {
 
     /* ---- CREATE ACK must not clear a later DELETE lifecycle marker ---- */
     {
-        globalThis.prksIsValidYoutubeUrl = function (u) {
-            return typeof u === 'string' && u.indexOf('youtube.com/watch') !== -1;
+        globalThis.prksCanonicalWorkSource = function (u) {
+            return { source_url: u };
         };
         const idb = createFakeIndexedDBFactory();
         const store = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: idb, uuid: seqUuid });

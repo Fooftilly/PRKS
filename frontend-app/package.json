@@ -26,6 +26,7 @@
     "build:owner-resource": "node scripts/build-owner-resource.mjs",
     "build:editor-recovery": "node scripts/build-editor-recovery.mjs",
     "build:route-model": "node scripts/build-route-model.mjs",
+    "build:video-sites": "node scripts/build-video-sites.mjs",
     "build:sync-reconcile": "node scripts/build-sync-reconcile.mjs",
     "build:note-save": "node scripts/build-note-save.mjs",
     "build:i18n": "node scripts/build-i18n.mjs",

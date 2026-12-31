@@ -1,5 +1,6 @@
 import { readReferences } from './references'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { noteMarkup, type Highlight } from '../highlights/model'
 import citeprocSource from '../../../../frontend/vendor/citeproc/citeproc.js?raw'
 import apaStyle from '../../../../frontend/vendor/csl/apa.csl?raw'
 import chicagoNotes from '../../../../frontend/vendor/csl/chicago-notes-bibliography.csl?raw'
@@ -147,6 +148,30 @@ describe('citations', () => {
     expect(text[1]).toContain('(Čolić, 1999, p. iii)')
   })
 
+  it('cites the file that was kept when the named one was merged', async () => {
+    vi.stubGlobal('prksLocatePdfAnnotation', async () => ({}))
+    vi.mocked(fetch).mockImplementationOnce(async () => json({ locations: [{ work_id: 'W-1', page_index: 2 }], named_work_id: 'W-1' }))
+    LINKS['pdf:AN-8@W-0|Low water'] = { text: 'Low water', annotation: 'AN-8', file: 'W-0' }
+    const text = paragraphs(part(await save('[[pdf:AN-8@W-0|Low water]]', 'docx'), 'word/document.xml'))
+    expect(text[1]).toContain('(Čolić, 1999, p. iii)')
+  })
+
+  it('replaces the citation of an inserted highlight with that of the style', async () => {
+    window.prksLocatePdfAnnotation = async (id) => (id === 'AN-gone' ? { missing: true } : { workId: 'W-1', pageIndex: 2 })
+    const row = (id: string): Highlight => ({
+      id, work_id: 'W-1', type: '9', page_index: 2, page_label: 'iii', color: '', meaning: '', comment: '', text: 'Low water', text_state: 'read', revision: 0,
+    })
+    const lines = async (id: string, style: string) => {
+      const markup = noteMarkup(row(id), undefined, false)
+      LINKS[`pdf:${id}@W-1`] = { text: '', annotation: id, file: 'W-1' }
+      return paragraphs(part(await save(`${markup}\n\nMine ([[pdf:AN-1|The sea rises]])`, 'docx', style), 'word/document.xml')).slice(1, 4)
+    }
+    expect(await lines('AN-q', 'apa')).toEqual(['Low water', '(Čolić, 1999, p. iii)', 'Mine (The sea rises (Čolić, 1999, p. iii))'])
+    expect(await lines('AN-q', 'ieee')).toEqual(['Low water', '[1, p. iii]', 'Mine (The sea rises [1, p. iii])'])
+    expect((await lines('AN-gone', 'apa'))[1]).toBe('p. iii')
+    delete window.prksLocatePdfAnnotation
+  })
+
   it('names a file that is gone as the note does', async () => {
     expect(paragraphs(part(await save('See [[work:W-9|A lost book]].', 'docx'), 'word/document.xml'))).toEqual(['Tides: a/b', 'See A lost book.'])
   })
@@ -155,6 +180,12 @@ describe('citations', () => {
     const xml = part(await save('## About [[work:W-1|x]]\n\n[[pdf:AN-2]]', 'docx', 'ieee'), 'word/document.xml')
     expect(paragraphs(xml).slice(1)).toEqual(['About Shores & Tides', '[1, p. 5]', 'Bibliography', '[1] No Date.', '[2] A. Čolić, Shores & Tides. Press, 1999.'])
     expect(Array.from(xml.getElementsByTagName('w:pStyle'), (el) => el.getAttribute('w:val')).slice(0, 4)).toEqual(['Title', 'Heading2', 'Heading2', 'Bibliography'])
+  })
+
+  it('keeps the page or the moment of a link as the text in a heading', async () => {
+    const text = '## Ebb [[work:W-1#page=12|p]]\n\n## Flood [[work:W-1#t=754|12:34]]'
+    expect(paragraphs(part(await save(text, 'docx'), 'word/document.xml')).slice(1))
+      .toEqual(['Ebb p', 'Flood 12:34', 'Bibliography', 'Čolić, A. (1999). Shores & Tides. Press.'])
   })
 
   it('cites the page or the moment that a link names', async () => {

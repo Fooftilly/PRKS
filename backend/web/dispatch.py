@@ -33,6 +33,7 @@ import re
 from typing import TYPE_CHECKING, Any, NoReturn, Optional, Union
 from urllib.parse import unquote
 
+from backend.domain.works.video_sites import SITES
 from backend.runtime import security_events
 from backend.runtime.log_safety import safe_error_type, safe_log_id, safe_log_label, safe_route
 from backend.runtime.performance import (
@@ -65,8 +66,8 @@ HSTS_VALUE = "max-age=31536000; includeSubDomains"
 # go through CSSOM (prksCssVarClass), and the Vue bundle adopts its CSS as a
 # constructable stylesheet. Images are PRKS's own too: a video thumbnail or a
 # note figure on another site is served as a saved copy (/api/remote-images,
-# #1351). The only other site PRKS talks to is YouTube: its player frame and
-# the oEmbed lookup behind New File's autofill.
+# #1351). The only other sites a page loads are the players of the video
+# sites (backend/domain/works/video_sites.py).
 # Nothing may frame PRKS, and no page URL leaves in Referer.
 CONTENT_SECURITY_POLICY = "; ".join((
     "default-src 'self'",
@@ -74,10 +75,10 @@ CONTENT_SECURITY_POLICY = "; ".join((
     "style-src 'self'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    "connect-src 'self' data: blob: https://www.youtube.com",
+    "connect-src 'self' data: blob:",
     "worker-src 'self' blob:",
     "media-src 'self' blob:",
-    "frame-src https://www.youtube.com",
+    "frame-src " + " ".join(site.player for site in SITES.values()),
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",

@@ -103,9 +103,7 @@ workspace "PRKS" "Current implemented architecture - Personal Research Knowledge
         openlibrary = softwareSystem "Open Library" "Returns bibliographic metadata for an ISBN." "External" {
             url "https://openlibrary.org/dev/docs/api/books"
         }
-        youtube = softwareSystem "YouTube" "External video playback and oEmbed metadata." "External" {
-            url "https://www.youtube.com/"
-        }
+        videoSites = softwareSystem "Video sites" "YouTube, Vimeo, Dailymotion and TED: video playback and oEmbed metadata." "External"
         images = softwareSystem "Public image hosts" "User-selected public sources for remote image references." "External"
         logCollector = softwareSystem "Log collector" "Optional operator-run syslog server that receives service output when forwarding is enabled." "External" {
             url "https://github.com/Fooftilly/PRKS/blob/@REVISION@/docs/security-events.md"
@@ -115,17 +113,17 @@ workspace "PRKS" "Current implemented architecture - Personal Research Knowledge
         operator -> prks "Installs and administers the instance" "CLI / Web browser"
         prks -> crossref "Looks up a DOI on explicit request" "HTTPS"
         prks -> openlibrary "Looks up an ISBN on explicit request" "HTTPS"
-        prks -> youtube "Uses video playback and metadata" "HTTPS"
+        prks -> videoSites "Uses video playback and metadata" "HTTPS"
         prks -> images "Fetches supported public image references" "HTTPS"
         prks -> logCollector "Service output sent by Docker's syslog driver when forwarding is enabled" "Syslog over TLS"
         researcher -> browser "Uses research views" "Web browser"
         operator -> web "Configures and administers the instance" "HTTP/HTTPS"
         operator -> migrate "Runs the schema migration role" "CLI"
         browser -> web "Loads frontend assets and calls the API" "HTTP/HTTPS"
-        browser -> youtube "Loads video player when requested" "HTTPS"
+        browser -> videoSites "Loads a video player after Play" "HTTPS"
         web -> crossref "Looks up DOI metadata" "HTTPS"
         web -> openlibrary "Looks up ISBN metadata" "HTTPS"
-        web -> youtube "Looks up oEmbed metadata" "HTTPS"
+        web -> videoSites "Looks up oEmbed metadata" "HTTPS"
         web -> images "Fetches supported public images" "HTTPS"
         web -> db "Reads and writes admitted canonical state" "PostgreSQL protocol / SQL"
         web -> files "Reads and writes managed objects via storage owners" "Filesystem I/O"

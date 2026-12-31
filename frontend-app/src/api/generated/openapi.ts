@@ -1391,6 +1391,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/note-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the note templates of the signed-in user */
+        get: operations["listNoteTemplates"];
+        put?: never;
+        /** Save a note template */
+        post: operations["createNoteTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/note-templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a note template
+         * @description Notes that started from the template do not change.
+         */
+        delete: operations["deleteNoteTemplate"];
+        options?: never;
+        head?: never;
+        /** Change the name and the text of a note template */
+        patch: operations["updateNoteTemplate"];
+        trace?: never;
+    };
     "/api/notes": {
         parameters: {
             query?: never;
@@ -1760,6 +1801,27 @@ export interface paths {
          */
         get: operations["getPersonProfileImage"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the signed-in user pinned to the sidebar */
+        get: operations["getPins"];
+        /**
+         * Pin, unpin or move places of the signed-in user
+         * @description Every member may keep their own, also a reader. The changes apply in their order. A record that is gone is left out, and so is a place that does not fit any more.
+         */
+        put: operations["updatePins"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3322,6 +3384,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/copy-places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The places of the Library's paper copies */
+        get: operations["listCopyPlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/facts": {
         parameters: {
             query?: never;
@@ -3430,6 +3509,26 @@ export interface paths {
         put?: never;
         /** Queue the rebuild of the PDF text index */
         post: operations["queuePdfTextRebuild"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/video-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a video site says about one video
+         * @description Sends one request from the server to the site, and one for the picture. Needs the right to edit.
+         */
+        post: operations["describeVideo"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3744,6 +3843,12 @@ export interface components {
              */
             title?: string;
             /**
+             * Video Url
+             * @description The address of a video, to find a Work with the same video.
+             * @default
+             */
+            video_url?: string;
+            /**
              * Volume
              * @default
              */
@@ -3769,7 +3874,7 @@ export interface components {
             id: string;
             /**
              * Match
-             * @description ``file``: the same bytes. ``same``: the same DOI or ISBN, or the same title and first author or year. ``similar``: a title a few letters away and the same first author or year.
+             * @description ``file``: the same bytes. ``same``: the same DOI, ISBN or video, or the same title and first author or year. ``similar``: a title a few letters away and the same first author or year.
              * @enum {string}
              */
             match: "file" | "same" | "similar";
@@ -3796,8 +3901,16 @@ export interface components {
         };
         /** @description ``GET /api/annotations/{id}``: where the annotations with one id are. */
         AnnotationLocations: {
-            /** Locations */
+            /**
+             * Locations
+             * @description Empty only when ``work_id`` names a merged Work and no Work has the annotation.
+             */
             locations: components["schemas"]["AnnotationLocation"][];
+            /**
+             * Named Work Id
+             * @description The Work that ``work_id`` names now: after a merge, the Work that was kept. Null when the Library has no such Work, or none was named.
+             */
+            named_work_id: string | null;
         };
         AnnotationRevision: {
             /** Annotation Id */
@@ -4342,6 +4455,8 @@ export interface components {
             isbn: boolean;
             /** Journal */
             journal: boolean;
+            /** Library */
+            library: boolean;
             /** Location */
             location: boolean;
             /** Number */
@@ -4383,6 +4498,8 @@ export interface components {
             isbn?: boolean;
             /** Journal */
             journal?: boolean;
+            /** Library */
+            library?: boolean;
             /** Location */
             location?: boolean;
             /** Number */
@@ -4827,6 +4944,10 @@ export interface components {
              * @description The staged archive's token.
              */
             token: string;
+        };
+        CopyPlaces: {
+            /** Places */
+            places: string[];
         };
         Created: {
             /** Id */
@@ -5474,6 +5595,11 @@ export interface components {
              * @description The label the page shows; empty when it has none or PRKS has not read it.
              */
             page_label: string;
+            /**
+             * Revision
+             * @description The revision of the annotation that this row shows.
+             */
+            revision: number;
             /**
              * Text
              * @description The marked text; empty when the PDF has no text there, as in a scan.
@@ -6307,6 +6433,11 @@ export interface components {
         };
         /** @description A Note that names the record, with each occurrence in text order. */
         MentionInNote: {
+            /**
+             * Excerpt
+             * @description The start of the text, as written.
+             */
+            excerpt: string;
             /** Note Id */
             note_id: string;
             /** Occurrences */
@@ -6456,6 +6587,17 @@ export interface components {
         MergeNotes: {
             source: components["schemas"]["MergeNote"];
             target: components["schemas"]["MergeNote"];
+        };
+        /** @description The paper copy of each Work; null for a Work that has none. */
+        MergePaper: {
+            source: components["schemas"]["MergePaperCopy"] | null;
+            target: components["schemas"]["MergePaperCopy"] | null;
+        };
+        MergePaperCopy: {
+            /** Borrowed Until */
+            borrowed_until: string;
+            /** Copy Place */
+            copy_place: string;
         };
         MergePersonRef: {
             /** Aliases */
@@ -6684,6 +6826,49 @@ export interface components {
             title: string;
             /** Updated At */
             updated_at: string;
+        };
+        /** @description One template of the signed-in user. */
+        NoteTemplate: {
+            /**
+             * Body
+             * @description Markdown. The browser fills `{{title}}`, `{{author}}`, `{{year}}` and `{{date}}`.
+             */
+            body: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Revision
+             * @description Advanced by every update; an edit sends it back as `base_revision`.
+             */
+            revision: number;
+            /** Updated At */
+            updated_at: string;
+        };
+        NoteTemplateCreateRequest: {
+            /** Body */
+            body: string;
+            /** Name */
+            name: string;
+        };
+        NoteTemplateDeleted: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "deleted";
+        };
+        NoteTemplateUpdateRequest: {
+            /**
+             * Base Revision
+             * @description The `revision` the edit was opened on.
+             */
+            base_revision: number;
+            /** Body */
+            body: string;
+            /** Name */
+            name: string;
         };
         NoticesDismissed: {
             /** Dismissed */
@@ -7863,10 +8048,20 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /** Borrowed Until */
+            borrowed_until: string;
             /** Canonical Annotation Set Revision */
             canonical_annotation_set_revision: number;
             /** Citation Style */
             citation_style: string;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
+            /** Copy Place */
+            copy_place: string;
             /** Created At */
             created_at: string;
             /** Credit Name */
@@ -7972,6 +8167,93 @@ export interface components {
             /** Year */
             year: string | null;
         };
+        Pin: {
+            /** Id */
+            id: string;
+            /**
+             * Title
+             * @description Empty for a record without a name.
+             */
+            title: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "folder" | "project" | "saved_view" | "person" | "playlist" | "work";
+        };
+        PinChange: {
+            /**
+             * @description The place it goes before, or null for the end. Without it, a pinned place stays where it is.
+             * @default null
+             */
+            before?: components["schemas"]["PinnedRecord"] | null;
+            /** Id */
+            id: string;
+            /**
+             * Key
+             * @description The name of this one change, never used again. A change that comes twice counts once.
+             */
+            key: string;
+            /** Pinned */
+            pinned: boolean;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "folder" | "project" | "saved_view" | "person" | "playlist" | "work";
+        };
+        PinnedRecord: {
+            /** Id */
+            id: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "folder" | "project" | "saved_view" | "person" | "playlist" | "work";
+        };
+        /** @description What the signed-in user pinned, in the order of the sidebar. */
+        Pins: {
+            /**
+             * Changed At
+             * @description The last change of the list, UTC with a fixed width. Of two answers, the later one is current.
+             */
+            changed_at: string;
+            /** Pins */
+            pins: components["schemas"]["Pin"][];
+            /**
+             * User Id
+             * @description The account that pinned it.
+             */
+            user_id: string;
+        };
+        PinsUpdated: {
+            /**
+             * Changed At
+             * @description The last change of the list, UTC with a fixed width. Of two answers, the later one is current.
+             */
+            changed_at: string;
+            /**
+             * Full
+             * @description The places that a full list did not take.
+             */
+            full: components["schemas"]["PinnedRecord"][];
+            /** Pins */
+            pins: components["schemas"]["Pin"][];
+            /**
+             * User Id
+             * @description The account that pinned it.
+             */
+            user_id: string;
+        };
+        PinsUpdateRequest: {
+            /** Changes */
+            changes: components["schemas"]["PinChange"][];
+            /**
+             * User Id
+             * @description The account that made the change. The server refuses it for another one.
+             */
+            user_id: string;
+        };
         /** @description ``GET /api/playlists``: a Playlist with its item count, last changed first. */
         PlaylistCard: {
             /** Created At */
@@ -8041,6 +8323,12 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -9266,6 +9554,12 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -9332,6 +9626,12 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -9582,10 +9882,21 @@ export interface components {
             /** Status */
             status: string;
         };
-        /** @description A saved search definition. All five keys are always present. */
+        /** @description A saved search definition. All seven keys are always present. */
         SavedViewSearch: {
             /** Author */
             author: string;
+            /**
+             * Copy Kind
+             * @description `paper`: only the Works on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
+            /**
+             * Copy Place
+             * @description Where the paper copy is; needs `copy_kind`.
+             */
+            copy_place: string;
             /**
              * Mode
              * @enum {string}
@@ -9601,7 +9912,7 @@ export interface components {
         /**
          * @description A search definition as the endpoint accepts it.
          *
-         *     All five keys are required strings. Extra keys are ignored. ``mode`` is
+         *     All seven keys are required strings. Extra keys are ignored. ``mode`` is
          *     trimmed by the domain before it must be ``all``, ``advanced``, or ``tag``,
          *     so the schema types it as a string; the allowed values, field lengths,
          *     and mode/field combinations are domain refusals (400).
@@ -9609,6 +9920,10 @@ export interface components {
         SavedViewSearchInput: {
             /** Author */
             author: string;
+            /** Copy Kind */
+            copy_kind: string;
+            /** Copy Place */
+            copy_place: string;
             /**
              * Mode
              * @description `all`, `advanced`, or `tag` after trimming (domain-checked).
@@ -9654,7 +9969,7 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf";
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "summary" | "notes" | "pdf" | "copy_place";
             /**
              * Text
              * @description The value of the field; null for ``abstract``, ``summary``, ``notes`` and ``pdf``.
@@ -9669,6 +9984,12 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -10424,6 +10745,37 @@ export interface components {
             /** Sort Order */
             sort_order: number;
         };
+        VideoDetailsRequest: {
+            /**
+             * Url
+             * @description The address of a video on a site PRKS knows.
+             */
+            url: string;
+        };
+        VideoDetailsResult: {
+            /**
+             * Author
+             * @description The channel or the speaker.
+             */
+            author: string;
+            /**
+             * Picture
+             * @description A small copy of the picture as a ``data:`` URL.
+             */
+            picture: string | null;
+            /**
+             * Picture Url
+             * @description The picture's address, for ``thumb_url``, or empty.
+             */
+            picture_url: string;
+            /**
+             * Seconds
+             * @description The length, where the site gives it.
+             */
+            seconds: number | null;
+            /** Title */
+            title: string;
+        };
         /** @description ``GET /api/works?projection=browse``: the compact card row. */
         WorkBrowseRow: {
             /**
@@ -10435,6 +10787,12 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -10513,7 +10871,7 @@ export interface components {
         /**
          * @description ``POST /api/works``: an upload, an existing managed PDF, a video URL or no file.
          *
-         *     Every field may be left out; an empty title or author of a YouTube video is
+         *     Every field may be left out; an empty title or author of a video is
          *     filled from its oEmbed answer.
          */
         WorkCreateRequest: {
@@ -10577,7 +10935,7 @@ export interface components {
             source_mime?: string;
             /**
              * Source Url
-             * @description A YouTube URL for a video Work, else the citation URL.
+             * @description The address of a video on a site PRKS knows for a video Work, else the citation URL.
              */
             source_url?: string;
             /** Status */
@@ -10618,6 +10976,11 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Borrowed Until
+             * @description `YYYY-MM-DD`, or empty.
+             */
+            borrowed_until: string;
             /** Canonical Annotation Set Revision */
             canonical_annotation_set_revision: number;
             /**
@@ -10625,6 +10988,17 @@ export interface components {
              * @description The Work's citation style id; empty for the Library's.
              */
             citation_style: string;
+            /**
+             * Copy Kind
+             * @description `paper`: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
+            /**
+             * Copy Place
+             * @description Where the paper copy is; empty when not said.
+             */
+            copy_place: string;
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -10826,7 +11200,7 @@ export interface components {
              * Choices
              * @description The decisions the merge needs an answer for.
              */
-            choices: ("folder" | "playlist" | "status" | "author_text" | "note:research" | "note:private")[];
+            choices: ("folder" | "playlist" | "status" | "author_text" | "paper" | "note:research" | "note:private")[];
             citations: components["schemas"]["MergeCitations"];
             /** Declined Duplicates */
             declined_duplicates: number;
@@ -10837,6 +11211,7 @@ export interface components {
             notes: {
                 [key: string]: components["schemas"]["MergeNotes"];
             };
+            paper: components["schemas"]["MergePaper"];
             /** Plan Token */
             plan_token: string;
             playlist: components["schemas"]["MergePlaces"];
@@ -10891,7 +11266,10 @@ export interface components {
         };
         /** @description Every synchronized field but the byte-limited ones, which the Work detail carries. */
         WorkMetadataFields: {
+            borrowed_until: components["schemas"]["MetadataFieldValue"];
             citation_style: components["schemas"]["MetadataFieldValue"];
+            copy_kind: components["schemas"]["MetadataFieldValue"];
+            copy_place: components["schemas"]["MetadataFieldValue"];
             doc_type: components["schemas"]["MetadataFieldValue"];
             doi: components["schemas"]["MetadataFieldValue"];
             edition: components["schemas"]["MetadataFieldValue"];
@@ -10941,10 +11319,25 @@ export interface components {
             /** Author Text */
             author_text?: string | null;
             /**
+             * Borrowed Until
+             * @description `YYYY-MM-DD`, or empty.
+             */
+            borrowed_until?: string;
+            /**
              * Citation Style
              * @description A style id, or empty for the Library's.
              */
             citation_style?: string;
+            /**
+             * Copy Kind
+             * @description `paper`, or empty: there is no copy on paper.
+             */
+            copy_kind?: string;
+            /**
+             * Copy Place
+             * @description Where the paper copy is: at most 200 characters.
+             */
+            copy_place?: string;
             /** Doc Type */
             doc_type?: string | null;
             /** Doi */
@@ -11135,6 +11528,12 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /**
+             * Copy Kind
+             * @description ``paper``: there is a copy on paper.
+             * @enum {string}
+             */
+            copy_kind: "" | "paper";
             /** Created At */
             created_at: string;
             /** Doc Type */
@@ -11448,6 +11847,7 @@ export type ConceptRead = components['schemas']['ConceptRead'];
 export type ConceptRef = components['schemas']['ConceptRef'];
 export type ConceptState = components['schemas']['ConceptState'];
 export type ContentsRequest = components['schemas']['ContentsRequest'];
+export type CopyPlaces = components['schemas']['CopyPlaces'];
 export type Created = components['schemas']['Created'];
 export type CreateMemberRequest = components['schemas']['CreateMemberRequest'];
 export type CslDate = components['schemas']['CslDate'];
@@ -11550,6 +11950,8 @@ export type MergeGroups = components['schemas']['MergeGroups'];
 export type MergeNamed = components['schemas']['MergeNamed'];
 export type MergeNote = components['schemas']['MergeNote'];
 export type MergeNotes = components['schemas']['MergeNotes'];
+export type MergePaper = components['schemas']['MergePaper'];
+export type MergePaperCopy = components['schemas']['MergePaperCopy'];
 export type MergePersonRef = components['schemas']['MergePersonRef'];
 export type MergePlace = components['schemas']['MergePlace'];
 export type MergePlaces = components['schemas']['MergePlaces'];
@@ -11572,6 +11974,10 @@ export type NoteDetail = components['schemas']['NoteDetail'];
 export type NoteImage = components['schemas']['NoteImage'];
 export type NoteMentions = components['schemas']['NoteMentions'];
 export type NoteSummary = components['schemas']['NoteSummary'];
+export type NoteTemplate = components['schemas']['NoteTemplate'];
+export type NoteTemplateCreateRequest = components['schemas']['NoteTemplateCreateRequest'];
+export type NoteTemplateDeleted = components['schemas']['NoteTemplateDeleted'];
+export type NoteTemplateUpdateRequest = components['schemas']['NoteTemplateUpdateRequest'];
 export type NoticesDismissed = components['schemas']['NoticesDismissed'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type OpenedRecord = components['schemas']['OpenedRecord'];
@@ -11633,6 +12039,12 @@ export type PersonMergeRequest = components['schemas']['PersonMergeRequest'];
 export type PersonPatch = components['schemas']['PersonPatch'];
 export type PersonPortraitStored = components['schemas']['PersonPortraitStored'];
 export type PersonWork = components['schemas']['PersonWork'];
+export type Pin = components['schemas']['Pin'];
+export type PinChange = components['schemas']['PinChange'];
+export type PinnedRecord = components['schemas']['PinnedRecord'];
+export type Pins = components['schemas']['Pins'];
+export type PinsUpdated = components['schemas']['PinsUpdated'];
+export type PinsUpdateRequest = components['schemas']['PinsUpdateRequest'];
 export type PlaylistCard = components['schemas']['PlaylistCard'];
 export type PlaylistCreateRequest = components['schemas']['PlaylistCreateRequest'];
 export type PlaylistDetail = components['schemas']['PlaylistDetail'];
@@ -11763,6 +12175,8 @@ export type TargetInput = components['schemas']['TargetInput'];
 export type TextRebuildQueued = components['schemas']['TextRebuildQueued'];
 export type TextRebuildRequest = components['schemas']['TextRebuildRequest'];
 export type Verdict = components['schemas']['Verdict'];
+export type VideoDetailsRequest = components['schemas']['VideoDetailsRequest'];
+export type VideoDetailsResult = components['schemas']['VideoDetailsResult'];
 export type WorkBrowseRow = components['schemas']['WorkBrowseRow'];
 export type WorkByteLimitedRevisions = components['schemas']['WorkByteLimitedRevisions'];
 export type WorkCreated = components['schemas']['WorkCreated'];
@@ -13029,7 +13443,10 @@ export interface operations {
     };
     getAnnotationLocations: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The Work that the link names. It comes first; an id that was merged away means the Work that was kept. */
+                work_id?: string;
+            };
             header?: never;
             path: {
                 annotation_id: string;
@@ -16444,6 +16861,192 @@ export interface operations {
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
+    listNoteTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ordered by name, with their texts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteTemplate"][];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createNoteTemplate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on. A request without it, or with another epoch, is refused unless its key has a recorded outcome, which is answered in any epoch. */
+                "PRKS-Library-Epoch"?: string;
+                /** @description A UUID the client makes for this request and keeps across retries. The same key and body answer the recorded outcome and change nothing; another body is refused REQUEST_KEY_REUSED; a closed key is refused REQUEST_CLOSED (POST /api/request-outcomes/{request_key}/close). */
+                "PRKS-Request-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteTemplateCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The same request key and body again: the recorded template; nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteTemplate"];
+                };
+            };
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteTemplate"];
+                };
+            };
+            /** @description Missing or invalid PRKS-Request-Key, or a refused name or text. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Request key already used for another request (REQUEST_KEY_REUSED), or the user has the maximum number of templates. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    deleteNoteTemplate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteTemplateDeleted"];
+                };
+            };
+            400: components["responses"]["EpochRequired"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The signed-in user has no such template. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    updateNoteTemplate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteTemplateUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteTemplate"];
+                };
+            };
+            /** @description A refused name or text. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The signed-in user has no such template. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The template changed since `base_revision` (code `revision_conflict`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
     listNotes: {
         parameters: {
             query?: {
@@ -17775,6 +18378,80 @@ export interface operations {
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
+    getPins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description In the order of the sidebar, with the names the records have now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pins"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updatePins: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The list as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinsUpdated"];
+                };
+            };
+            /** @description A value that PRKS cannot keep. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Another account than the signed-in one made the change. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
     listPlaylists: {
         parameters: {
             query?: never;
@@ -18439,6 +19116,8 @@ export interface operations {
                 "Idempotency-Key": string;
                 /** @description The original filename, percent-encoded UTF-8; display only. */
                 "PRKS-Filename"?: string;
+                /** @description The Folder the new draft starts with. A Folder this Library does not have is left out, and the item is registered without one. */
+                "PRKS-Folder-Id"?: string;
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
             };
@@ -20421,10 +21100,14 @@ export interface operations {
     searchWorks: {
         parameters: {
             query?: {
-                /** @description ``1``, ``true`` or ``yes``: OR one term across the filters and add the Works whose PDF text matches ``q`` and the author and publisher filters. Ignored with ``tag``: the Tag filter wins. */
+                /** @description ``1``, ``true`` or ``yes``: OR one term across the filters and add the Works whose PDF text matches ``q`` and the filters. Ignored with ``tag``: the Tag filter wins. */
                 any?: string;
                 /** @description An author name. */
                 author?: string;
+                /** @description ``paper``: only the Works with a copy on paper. */
+                copy_kind?: string;
+                /** @description Where the paper copy is. Ignored without ``copy_kind``. */
+                copy_place?: string;
                 /** @description A publisher name. */
                 publisher?: string;
                 /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``"…"``, ``“…”``, ``„…“``, ``«…»``) are found only as this phrase. A bang limits the search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, ``!j`` journal, ``!t`` tag, ``!n`` notes, ``!pdf`` text of the PDF, ``!s`` status, ``!type`` document type. */
@@ -21258,7 +21941,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkCreated"];
                 };
             };
-            /** @description An invalid YouTube URL, file_path or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description An invalid video URL, file_path or field value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -23106,6 +23789,29 @@ export interface operations {
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
+    listCopyPlaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description At most 200, the last used first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyPlaces"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     readWorkFacts: {
         parameters: {
             query?: never;
@@ -23391,6 +24097,58 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    describeVideo: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VideoDetailsRequest"];
+            };
+        };
+        responses: {
+            /** @description The title, channel, length and picture. Nothing was saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoDetailsResult"];
+                };
+            };
+            /** @description No address of a video on a site PRKS knows (VIDEO_URL_INVALID). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The site did not answer, or has no public video there (VIDEO_DETAILS_UNAVAILABLE). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };

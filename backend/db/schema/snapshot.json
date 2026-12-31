@@ -176,6 +176,7 @@
     "140_annotations.sql",
     "145_page_labels.sql",
     "147_reading_places.sql",
+    "148_pins.sql",
     "150_objects.sql",
     "160_processing.sql",
     "170_backup.sql",
@@ -185,7 +186,8 @@
     "196_recent_activity.sql",
     "200_derived_search.sql",
     "210_notes.sql",
-    "220_dictionaries.sql",
+    "220_note_templates.sql",
+    "221_dictionaries.sql",
     "800_library_isolation.sql",
     "850_runtime_privileges.sql"
   ],
@@ -3432,6 +3434,85 @@
       },
       "row_security": true
     },
+    "prks.note_templates": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "body",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "0",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "note_templates_body_check": "CHECK (octet_length(body) >= 1 AND octet_length(body) <= 65536)",
+        "note_templates_body_not_null": "NOT NULL body",
+        "note_templates_created_at_not_null": "NOT NULL created_at",
+        "note_templates_id_check": "CHECK (id ~ '^NT-[0-9A-F]{32}$'::text)",
+        "note_templates_id_not_null": "NOT NULL id",
+        "note_templates_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "note_templates_library_id_not_null": "NOT NULL library_id",
+        "note_templates_name_check": "CHECK (name <> ''::text AND name = btrim(name) AND char_length(name) <= 80 AND name !~ '[\\x01-\\x1f\\x7f]'::text)",
+        "note_templates_name_not_null": "NOT NULL name",
+        "note_templates_pkey": "PRIMARY KEY (id)",
+        "note_templates_revision_check": "CHECK (revision >= 0)",
+        "note_templates_revision_not_null": "NOT NULL revision",
+        "note_templates_updated_at_not_null": "NOT NULL updated_at",
+        "note_templates_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
+        "note_templates_user_id_not_null": "NOT NULL user_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "note_templates_pkey": "CREATE UNIQUE INDEX note_templates_pkey ON prks.note_templates USING btree (id)",
+        "note_templates_user": "CREATE INDEX note_templates_user ON prks.note_templates USING btree (library_id, user_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
     "prks.notes": {
       "columns": [
         {
@@ -4238,6 +4319,71 @@
         "persons_library_last_name": "CREATE INDEX persons_library_last_name ON prks.persons USING btree (library_id, last_name, id)",
         "persons_pkey": "CREATE UNIQUE INDEX persons_pkey ON prks.persons USING btree (id)",
         "persons_portrait_locator": "CREATE INDEX persons_portrait_locator ON prks.persons USING btree (portrait_locator) WHERE (portrait_locator IS NOT NULL)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.pin_lists": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "'[]'::jsonb",
+          "name": "pins",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "default": "'[]'::jsonb",
+          "name": "applied",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "default": "'[]'::jsonb",
+          "name": "refused",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "name": "changed_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "pin_lists_applied_check": "CHECK (jsonb_typeof(applied) = 'array'::text)",
+        "pin_lists_applied_not_null": "NOT NULL applied",
+        "pin_lists_changed_at_not_null": "NOT NULL changed_at",
+        "pin_lists_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "pin_lists_library_id_not_null": "NOT NULL library_id",
+        "pin_lists_pins_check": "CHECK (jsonb_typeof(pins) = 'array'::text)",
+        "pin_lists_pins_not_null": "NOT NULL pins",
+        "pin_lists_pkey": "PRIMARY KEY (library_id, user_id)",
+        "pin_lists_refused_check": "CHECK (jsonb_typeof(refused) = 'array'::text)",
+        "pin_lists_refused_not_null": "NOT NULL refused",
+        "pin_lists_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
+        "pin_lists_user_id_not_null": "NOT NULL user_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "pin_lists_pkey": "CREATE UNIQUE INDEX pin_lists_pkey ON prks.pin_lists USING btree (library_id, user_id)"
       },
       "policies": {
         "library_isolation": [
@@ -5285,6 +5431,16 @@
           "type": "text"
         },
         {
+          "name": "copy_kind",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "copy_place",
+          "not_null": true,
+          "type": "text"
+        },
+        {
           "name": "results",
           "not_null": true,
           "type": "integer"
@@ -5295,7 +5451,7 @@
           "type": "timestamp with time zone"
         },
         {
-          "generated": "md5(((((((((mode || '\n'::text) || q) || '\n'::text) || tag) || '\n'::text) || author) || '\n'::text) || publisher))",
+          "generated": "md5(((((((((((((mode || '\n'::text) || q) || '\n'::text) || tag) || '\n'::text) || author) || '\n'::text) || publisher) || '\n'::text) || copy_kind) || '\n'::text) || copy_place))",
           "name": "search_md5",
           "not_null": true,
           "type": "text"
@@ -5303,6 +5459,8 @@
       ],
       "constraints": {
         "recent_searches_author_not_null": "NOT NULL author",
+        "recent_searches_copy_kind_not_null": "NOT NULL copy_kind",
+        "recent_searches_copy_place_not_null": "NOT NULL copy_place",
         "recent_searches_library_id_not_null": "NOT NULL library_id",
         "recent_searches_member_fkey": "FOREIGN KEY (library_id, user_id) REFERENCES prks.library_memberships(library_id, user_id) ON DELETE CASCADE",
         "recent_searches_mode_check": "CHECK (mode = ANY (ARRAY['all'::text, 'advanced'::text, 'tag'::text]))",
@@ -6169,6 +6327,18 @@
           "type": "text"
         },
         {
+          "default": "''::text",
+          "name": "search_copy_kind",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "search_copy_place",
+          "not_null": true,
+          "type": "text"
+        },
+        {
           "default": "0",
           "name": "revision",
           "not_null": true,
@@ -6189,7 +6359,7 @@
       ],
       "constraints": {
         "saved_views_created_at_not_null": "NOT NULL created_at",
-        "saved_views_definition_check": "CHECK (mode = 'all'::text AND search_q <> ''::text AND search_tag = ''::text AND search_author = ''::text AND search_publisher = ''::text OR mode = 'advanced'::text AND search_tag = ''::text AND (search_q <> ''::text OR search_author <> ''::text OR search_publisher <> ''::text) OR mode = 'tag'::text AND search_tag <> ''::text AND search_q = ''::text)",
+        "saved_views_definition_check": "CHECK (mode = 'all'::text AND search_q <> ''::text AND search_tag = ''::text AND search_author = ''::text AND search_publisher = ''::text AND search_copy_kind = ''::text OR mode = 'advanced'::text AND search_tag = ''::text AND (search_q <> ''::text OR search_author <> ''::text OR search_publisher <> ''::text OR search_copy_kind <> ''::text) OR mode = 'tag'::text AND search_tag <> ''::text AND search_q = ''::text)",
         "saved_views_id_check": "CHECK (id ~ '^SV-[0-9A-F]{32}$'::text)",
         "saved_views_id_not_null": "NOT NULL id",
         "saved_views_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
@@ -6206,7 +6376,11 @@
         "saved_views_revision_not_null": "NOT NULL revision",
         "saved_views_search_author_check": "CHECK (char_length(search_author) <= 200)",
         "saved_views_search_author_not_null": "NOT NULL search_author",
-        "saved_views_search_check": "CHECK ((((search_q || search_tag) || search_author) || search_publisher) !~ '[\\x01-\\x1f\\x7f]'::text AND search_q = btrim(search_q) AND search_tag = btrim(search_tag) AND search_author = btrim(search_author) AND search_publisher = btrim(search_publisher))",
+        "saved_views_search_check": "CHECK (((((search_q || search_tag) || search_author) || search_publisher) || search_copy_place) !~ '[\\x01-\\x1f\\x7f]'::text AND search_q = btrim(search_q) AND search_tag = btrim(search_tag) AND search_author = btrim(search_author) AND search_publisher = btrim(search_publisher) AND search_copy_place = btrim(search_copy_place) AND (search_copy_place = ''::text OR search_copy_kind = 'paper'::text))",
+        "saved_views_search_copy_kind_check": "CHECK (search_copy_kind = ANY (ARRAY[''::text, 'paper'::text]))",
+        "saved_views_search_copy_kind_not_null": "NOT NULL search_copy_kind",
+        "saved_views_search_copy_place_check": "CHECK (char_length(search_copy_place) <= 200)",
+        "saved_views_search_copy_place_not_null": "NOT NULL search_copy_place",
         "saved_views_search_publisher_check": "CHECK (char_length(search_publisher) <= 200)",
         "saved_views_search_publisher_not_null": "NOT NULL search_publisher",
         "saved_views_search_q_check": "CHECK (char_length(search_q) <= 500)",
@@ -7047,6 +7221,24 @@
           "type": "text"
         },
         {
+          "default": "''::text",
+          "name": "copy_kind",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "copy_place",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "''::text",
+          "name": "borrowed_until",
+          "not_null": true,
+          "type": "text"
+        },
+        {
           "name": "last_opened_at",
           "not_null": false,
           "type": "timestamp with time zone"
@@ -7075,8 +7267,14 @@
         }
       ],
       "constraints": {
+        "works_borrowed_until_check": "CHECK (borrowed_until ~ '^(\\d{4}-\\d{2}-\\d{2})?$'::text)",
+        "works_borrowed_until_not_null": "NOT NULL borrowed_until",
         "works_citation_manifestation_fkey": "FOREIGN KEY (library_id, citation_manifestation_id, id) REFERENCES prks.manifestations(library_id, id, work_id) DEFERRABLE INITIALLY DEFERRED",
         "works_citation_style_not_null": "NOT NULL citation_style",
+        "works_copy_kind_check": "CHECK (copy_kind = ANY (ARRAY[''::text, 'paper'::text]))",
+        "works_copy_kind_not_null": "NOT NULL copy_kind",
+        "works_copy_place_check": "CHECK (char_length(copy_place) <= 200)",
+        "works_copy_place_not_null": "NOT NULL copy_place",
         "works_created_at_not_null": "NOT NULL created_at",
         "works_hide_pdf_link_annotations_not_null": "NOT NULL hide_pdf_link_annotations",
         "works_id_check": "CHECK (id ~ '^W-[0-9A-F]{32}$'::text)",

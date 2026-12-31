@@ -1,40 +1,21 @@
 import { t } from '../../../i18n'
-import { REFERENCE_FIELDS, type DurableWorkFields, type RoleLink, type VideoMeta } from './runtime'
+import { PUBLICATION_FIELDS, type DurableWorkFields, type RoleLink } from './runtime'
 import type { NewPerson } from '../person-options'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 import { PrksApiError } from '../../../api/http'
+import { readVideo } from '../../../domain/video-sites'
+import type { VideoDetailsResult } from '../../../api/video-details'
 import { PdfCreatedWithOtherDetails, pdfKeptAfter, type PdfUploadKeys } from '../../../api/works-create'
 import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
-/** `reference`: a file known by its DOI or ISBN, without a PDF. */
-export type SourceKind = 'pdf' | 'video' | 'reference'
+/** `reference`: a file known by its DOI or ISBN, without a PDF. `paper`: one that stands on a shelf. */
+export type SourceKind = 'pdf' | 'video' | 'reference' | 'paper'
 
 /** Fields with an inline error under them. */
-export type NewFileField = 'file' | 'videoUrl' | 'title' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist'
+export type NewFileField = 'file' | 'videoUrl' | 'title' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist' | 'borrowed'
 
-export const CHOOSE_PDF = (): string => t('createForms.newFile.error.choosePdf')
-export const BAD_PDF_READ = (): string => t('createForms.newFile.error.badPdfRead')
-export const EMPTY_PDF = (): string => t('createForms.newFile.error.emptyPdf')
-export const NOT_A_PDF = (): string => t('createForms.newFile.error.notPdf')
-
-/** The bytes every PDF starts with; PRKS refuses an upload without them (#772). */
-const PDF_MAGIC = '%PDF-'
-
-/**
- * Why a picked file cannot be this Work's PDF, or '' when it can: the same
- * rule the server applies to the upload (`backend/api/works.py`), checked
- * when the file is chosen so the dialog says so before Create File.
- */
-export async function pdfFileProblem(file: Blob): Promise<string> {
-  if (file.size === 0) return EMPTY_PDF()
-  try {
-    const head = new Uint8Array(await file.slice(0, PDF_MAGIC.length).arrayBuffer())
-    return String.fromCharCode(...head) === PDF_MAGIC ? '' : NOT_A_PDF()
-  } catch {
-    return BAD_PDF_READ()
-  }
-}
-export const BAD_YOUTUBE_URL = (): string => t('createForms.newFile.error.badYoutubeUrl')
+export const SOURCE_MISSING = (): string => t('addSource.missing')
+export const BAD_VIDEO_URL = (): string => t('createForms.newFile.error.badVideoUrl')
 export const BAD_DATE = (): string => t('createForms.newFile.error.badDate')
 export const TITLE_MISSING = (): string => t('createForms.newFile.error.titleMissing')
 export const NOTHING_SAVED = (): string => t('createForms.newFile.error.nothingSaved')
@@ -56,7 +37,7 @@ export interface DraftRole extends RoleLink {
 }
 
 export interface NewFileDraft {
-  kind: SourceKind
+  kind: SourceKind | null
   pdf: File | null
   title: string
   status: string
@@ -86,6 +67,9 @@ export interface NewFileDraft {
   pages: string
   isbn: string
   doi: string
+  /** Read for `paper` only. */
+  copyPlace: string
+  borrowedUntil: string
   roles: DraftRole[]
   tags: Array<{ id: string; name: string }>
 }
@@ -109,11 +93,10 @@ export interface NewFileSaveDeps {
   focusField: (field: NewFileField) => void
   setPeopleError: (message: string) => void
   setStatus: (message: string) => void
-  isValidYoutubeUrl: (url: string) => boolean
   /** The ISO date for a dd/mm/yyyy entry, '' when it does not parse. */
   parseDate: (raw: string) => string
-  /** The oEmbed details for a URL, fetching them when this opening has none yet. */
-  videoMeta: (url: string) => Promise<VideoMeta | null>
+  /** What the site says about a video, fetching them when this opening has none yet. */
+  videoMeta: (url: string) => Promise<VideoDetailsResult | null>
   today: () => string
   createDurably: (
     fields: DurableWorkFields,
@@ -139,14 +122,16 @@ export interface NewFileSaveDeps {
 /** Validation for the fields Create checks, in reading order. */
 export function validateDraft(
   draft: NewFileDraft,
-  deps: Pick<NewFileSaveDeps, 'isValidYoutubeUrl' | 'parseDate'>,
+  deps: Pick<NewFileSaveDeps, 'parseDate'>,
 ): Array<[NewFileField, string]> {
   const errors: Array<[NewFileField, string]> = []
-  if (draft.kind === 'pdf' && !draft.pdf) errors.push(['file', CHOOSE_PDF()])
-  if (draft.kind === 'video' && !deps.isValidYoutubeUrl(draft.videoUrl.trim())) {
-    errors.push(['videoUrl', BAD_YOUTUBE_URL()])
+  if (!draft.kind || (draft.kind === 'pdf' && !draft.pdf)) return [['file', SOURCE_MISSING()]]
+  if (draft.kind === 'video' && !readVideo(draft.videoUrl)) {
+    errors.push(['videoUrl', BAD_VIDEO_URL()])
   }
-  if (draft.kind === 'reference' && !draft.title.trim()) errors.push(['title', TITLE_MISSING()])
+  const borrowed = draft.borrowedUntil.trim()
+  if (draft.kind === 'paper' && borrowed && !deps.parseDate(borrowed)) errors.push(['borrowed', BAD_DATE()])
+  if ((draft.kind === 'reference' || draft.kind === 'paper') && !draft.title.trim()) errors.push(['title', TITLE_MISSING()])
   if (!draft.folderCommitted) errors.push(['folder', FOLDER_NOT_PICKED()])
   // Like the Folder field: a typed person is a choice not yet made.
   if (draft.personSearch.trim()) errors.push(['people', PERSON_NOT_PICKED()])
@@ -273,7 +258,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
   const { stillOpening } = deps
   const isVideo = draft.kind === 'video'
   const sourceUrl = (isVideo ? draft.videoUrl : draft.pdfSourceUrl).trim()
-  let meta: VideoMeta | null = null
+  let meta: VideoDetailsResult | null = null
   if (isVideo && sourceUrl) {
     meta = await deps.videoMeta(sourceUrl)
     // Discarded or reopened during the details fetch: void.
@@ -303,13 +288,13 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
           ...shared,
           // Submitted before the preview filled Title: the fetched title, as
           // the input would now show it. A typed title always wins.
-          title: draft.title.trim() ? draft.title : (meta && meta.title ? String(meta.title).trim() : ''),
+          title: draft.title.trim() ? draft.title : meta?.title ?? '',
           doc_type: 'online',
-          author_text: channel || (meta && meta.author_name ? String(meta.author_name) : ''),
-          // A YouTube Work is accessed now. The durable CREATE_WORK path stores
+          author_text: channel || (meta?.author ?? ''),
+          // A video is accessed now. The durable CREATE_WORK path stores
           // what it is given, so supply the date the HTTP path would set.
           urldate: deps.today(),
-          thumb_url: meta && meta.thumbnail_url ? String(meta.thumbnail_url) : '',
+          thumb_url: meta?.picture_url ?? '',
           source: { kind: 'video', url: sourceUrl },
           playlist_id: draft.playlistId.trim(),
         }
@@ -322,7 +307,11 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
           thumb_url: '',
           source: null,
           playlist_id: '',
-          ...Object.fromEntries(REFERENCE_FIELDS.map((field) => [field, draft[field]])),
+          source_url: sourceUrl,
+          ...Object.fromEntries(PUBLICATION_FIELDS.map((field) => [field, draft[field]])),
+          ...(draft.kind === 'paper'
+            ? { copy_kind: 'paper', copy_place: draft.copyPlace.trim(), borrowed_until: deps.parseDate(draft.borrowedUntil.trim()) }
+            : {}),
         }
     const tags = draft.tags.filter((tag) => tag.id).map((tag) => ({ id: tag.id, name: tag.name || '' }))
     try {
@@ -336,8 +325,8 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
       if (!stillOpening()) return
       const errText = (error instanceof Error && error.message) || t('createForms.newFile.createFailed')
       deps.setStatus(deps.failureText(errText))
-      if (isVideo && /url|youtube/i.test(errText)) {
-        deps.setFieldError('videoUrl', BAD_YOUTUBE_URL())
+      if (isVideo && /url|address of a video/i.test(errText)) {
+        deps.setFieldError('videoUrl', BAD_VIDEO_URL())
         deps.focusField('videoUrl')
       }
     }

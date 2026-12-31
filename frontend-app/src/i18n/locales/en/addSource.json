@@ -1,0 +1,62 @@
+{
+  "drop": "Drop files here, or {{choose}}",
+  "choose": "choose them",
+  "dropHint": "PRKS sees what it is and shows the right fields",
+  "or": "or",
+  "address": "Address, DOI or ISBN",
+  "addressPlaceholder": "Paste an address, a DOI or an ISBN",
+  "canAdd": "PRKS can add",
+  "kind": {
+    "pdf": "PDF",
+    "video": "Video",
+    "identifier": "DOI, ISBN"
+  },
+  "withoutFile": "Nothing to choose?",
+  "paper": "Book on paper",
+  "entry": "Only the entry",
+  "entryWithLink": "Only the entry with the link",
+  "missing": "Choose a file, or enter an address, a DOI or an ISBN.",
+  "notRead": "This is not an address, a DOI or an ISBN. Check it for typing mistakes.",
+  "unknownAddress": "PRKS cannot show pages from {{host}} yet. You can keep an entry with the link, and open the page from there.",
+  "onPaper": "I have it on paper",
+  "chosen": {
+    "video": "Video from {{site}}. It can be played in PRKS.",
+    "reference": "Without a file",
+    "paper": "On paper"
+  },
+  "change": "Change",
+  "changeTitle": "Choose another source. The fields below stay.",
+  "refused": {
+    "video": "This is a video{{format}}. PRKS cannot keep videos from your device yet. If it is on YouTube, Vimeo, Dailymotion or TED, enter its address.",
+    "audio": "This is a sound recording{{format}}. PRKS cannot play it yet. You can add only the entry for now.",
+    "picture": "This is a picture{{format}}. PRKS cannot show it as a file yet. Save it as a PDF and add that.",
+    "ebook": "This is an e-book{{format}}. PRKS cannot open it yet. Save it as a PDF, or enter its ISBN.",
+    "document": "This is a document{{format}}. PRKS cannot open it. Save it as a PDF and add that.",
+    "text": "This is a text{{format}}. PRKS cannot open it yet. Save it as a PDF and add that.",
+    "webPage": "This is a saved web page{{format}}. PRKS cannot open it yet. Print it as a PDF and add that.",
+    "archive": "This is an archive{{format}}. Unpack it and add the files in it.",
+    "empty": "This file is empty. Choose another file.",
+    "brokenPdf": "This file is not a readable PDF. It may be damaged. Download or save it again.",
+    "unreadable": "PRKS cannot read this. If it is a folder, open it and drop the files in it.",
+    "unknown": "PRKS does not know this kind of file. Open it in its own program, save it as a PDF, and add that."
+  },
+  "drag": {
+    "pdf_one": "Drop to add {{count}} PDF",
+    "pdf_other": "Drop to add {{count}} PDFs",
+    "file_one": "Drop to add {{count}} file",
+    "file_other": "Drop to add {{count}} files",
+    "any": "Drop to add files",
+    "form": "New File opens for it.",
+    "formFolder": "New File opens for it with the folder “{{folder}}” filled in.",
+    "queue": "They go to Files for Processing.",
+    "queueFolder": "They go to Files for Processing with the folder “{{folder}}” filled in.",
+    "offline": "PRKS has no connection",
+    "offlineHint": "Files can be added when the connection is back."
+  },
+  "folderNotSet": "The PDF is in the queue, but PRKS could not fill in the folder. Choose it below.",
+  "leave": {
+    "title": "Add several files?",
+    "message": "They go to Files for Processing. The details in this form are not kept.",
+    "confirm": "Add files"
+  }
+}

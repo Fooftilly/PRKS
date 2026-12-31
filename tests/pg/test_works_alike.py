@@ -105,6 +105,19 @@ class AlikeWorkTests(AlikeTestCase):
         found = self.find(item_id=self.item(data), title=_TITLE, year="1995")
         self.assertEqual(found, [(holder, "file"), (others[0], "same"), (others[1], "same")])
 
+    def test_another_address_of_the_same_video_is_found_in_this_library_only(self) -> None:
+        def video(ctx: Any, url: str) -> str:
+            return works_fixtures.add_work(self.db, ctx, self.storage, "Clocks", source_kind="video", source_url=url)
+
+        other = self.other_actor().context
+        theirs = video(other, "https://vimeo.com/12")
+        self.without_row_security()
+        self.assertEqual(self.find(video_url="https://player.vimeo.com/video/12"), [])
+        ours = video(self.ctx, "https://vimeo.com/12?share=copy")
+        self.assertEqual(self.find(video_url="https://player.vimeo.com/video/12"), [(ours, "same")])
+        self.assertEqual(self.find(ctx=other, video_url="https://vimeo.com/12"), [(theirs, "same")])
+        self.assertEqual(self.find(video_url="https://vimeo.com/12/abcdef"), [])
+
     def test_another_library_is_never_searched(self) -> None:
         other = self.other_actor().context
         data = pdf(1)

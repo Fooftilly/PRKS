@@ -55,6 +55,7 @@ class _WorkCard(BaseModel):
     published_date: Optional[str]
     provider: Optional[str]
     provider_id: Optional[str]
+    copy_kind: Literal["", "paper"] = Field(description="``paper``: there is a copy on paper.")
     primary_manifestation_id: str
     primary_asset_id: Optional[str]
     manifestation_count: int
@@ -112,7 +113,7 @@ class SearchMatch(BaseModel):
     """A field that holds a word of the query."""
 
     field: Literal["journal", "tag", "subtitle", "publisher", "location", "year", "doi", "isbn", "abstract", "summary",
-                   "notes", "pdf"]
+                   "notes", "pdf", "copy_place"]
     text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``summary``, ``notes`` and ``pdf``.")
     alias: Optional[str] = Field(description="The aliases that hold a word, for a ``tag`` whose name does not hold it.")
 
@@ -241,6 +242,9 @@ class WorkDetail(BaseModel):
     hide_pdf_link_annotations: Literal[0, 1]
     citation_style: str = Field(description="The Work's citation style id; empty for the Library's.")
     language: str = Field(description="The ISO 639 code of the language it is written in; empty when not set.")
+    copy_kind: Literal["", "paper"] = Field(description="`paper`: there is a copy on paper.")
+    copy_place: str = Field(description="Where the paper copy is; empty when not said.")
+    borrowed_until: str = Field(description="`YYYY-MM-DD`, or empty.")
     canonical_annotation_set_revision: int
     materialized_pdf_annotation_revision: int
     last_opened_at: Optional[str]
@@ -282,7 +286,10 @@ class WorkMetadataFields(BaseModel):
 
     model_config = _FORBID
 
+    borrowed_until: MetadataFieldValue
     citation_style: MetadataFieldValue
+    copy_kind: MetadataFieldValue
+    copy_place: MetadataFieldValue
     doc_type: MetadataFieldValue
     doi: MetadataFieldValue
     edition: MetadataFieldValue
@@ -347,7 +354,7 @@ class InitialRole(BaseModel):
 class WorkCreateRequest(BaseModel):
     """``POST /api/works``: an upload, an existing managed PDF, a video URL or no file.
 
-    Every field may be left out; an empty title or author of a YouTube video is
+    Every field may be left out; an empty title or author of a video is
     filled from its oEmbed answer.
     """
 
@@ -373,7 +380,7 @@ class WorkCreateRequest(BaseModel):
     doi: str = omittable()
     file_path: str = omittable("A managed PDF (its ``/api/assets/<id>/content?v=<version>`` URL) the new Work adopts.")
     source_kind: str = omittable("``pdf`` or ``video``; inferred when left out.")
-    source_url: str = omittable("A YouTube URL for a video Work, else the citation URL.")
+    source_url: str = omittable("The address of a video on a site PRKS knows for a video Work, else the citation URL.")
     source_mime: str = omittable()
     provider: str = omittable()
     provider_id: str = omittable()
@@ -428,6 +435,9 @@ class WorkPatch(BaseModel):
     hide_pdf_link_annotations: Union[bool, int, str] = omittable("true, 1 or \"1\"/\"true\"/\"yes\" hide them.")
     citation_style: str = omittable("A style id, or empty for the Library's.")
     language: str = omittable("An ISO 639 code of the list that PRKS offers, or empty.")
+    copy_kind: str = omittable("`paper`, or empty: there is no copy on paper.")
+    copy_place: str = omittable("Where the paper copy is: at most 200 characters.")
+    borrowed_until: str = omittable("`YYYY-MM-DD`, or empty.")
     folder_id: Optional[str] = Field(default=None, description="Move to this Folder; null: Uncategorized.")
     file_path: Optional[str] = omittable("Only the stored path, echoed.")
 
@@ -529,7 +539,8 @@ class MergePlace(BaseModel):
     title: str
 
 
-MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "note:research", "note:private"]
+MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "paper", "note:research",
+                          "note:private"]
 
 
 class WorkMergePreviewRequest(BaseModel):
@@ -579,6 +590,28 @@ class WorkFactsList(BaseModel):
     works: list[WorkFacts] = Field(description="In the order asked; a Work that is not in this Library is left out.")
 
 
+class CopyPlaces(BaseModel):
+    model_config = _FORBID
+
+    places: list[str]
+
+
+class VideoDetailsRequest(BaseModel):
+    model_config = _IGNORE
+
+    url: str = Field(description="The address of a video on a site PRKS knows.")
+
+
+class VideoDetailsResult(BaseModel):
+    model_config = _FORBID
+
+    title: str
+    author: str = Field(description="The channel or the speaker.")
+    seconds: Optional[int] = Field(description="The length, where the site gives it.")
+    picture_url: str = Field(description="The picture's address, for ``thumb_url``, or empty.")
+    picture: Optional[str] = Field(description="A small copy of the picture as a ``data:`` URL.")
+
+
 class AlikeRequest(BaseModel):
     """The form so far. An empty field is not compared."""
 
@@ -593,6 +626,7 @@ class AlikeRequest(BaseModel):
     volume: str = ""
     issue: str = ""
     processing_item_id: Optional[str] = Field(None, description="The uploaded PDF, to find a Work with the same bytes.")
+    video_url: str = Field("", description="The address of a video, to find a Work with the same video.")
 
 
 class AlikeWork(BaseModel):
@@ -604,8 +638,8 @@ class AlikeWork(BaseModel):
     year: str
     folder: Optional[MergePlace]
     match: Literal["file", "same", "similar"] = Field(
-        description="``file``: the same bytes. ``same``: the same DOI or ISBN, or the same title and first author "
-                    "or year. ``similar``: a title a few letters away and the same first author or year.")
+        description="``file``: the same bytes. ``same``: the same DOI, ISBN or video, or the same title and first "
+                    "author or year. ``similar``: a title a few letters away and the same first author or year.")
 
 
 class AlikeResult(BaseModel):
@@ -724,6 +758,22 @@ class MergeSides(BaseModel):
     target: str
 
 
+class MergePaperCopy(BaseModel):
+    model_config = _FORBID
+
+    copy_place: str
+    borrowed_until: str
+
+
+class MergePaper(BaseModel):
+    """The paper copy of each Work; null for a Work that has none."""
+
+    model_config = _FORBID
+
+    source: Optional[MergePaperCopy]
+    target: Optional[MergePaperCopy]
+
+
 class WorkMergePreview(BaseModel):
     """What merging the source into the target changes, as the user confirms it."""
 
@@ -743,6 +793,7 @@ class WorkMergePreview(BaseModel):
     notes: dict[Literal["research", "private"], MergeNotes]
     status: MergeSides
     author_text: MergeSides
+    paper: MergePaper
     declined_duplicates: int
     imported_items: int
 

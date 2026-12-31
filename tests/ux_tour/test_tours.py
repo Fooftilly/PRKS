@@ -27,7 +27,7 @@ import unittest
 from urllib.parse import urlparse
 
 from tests.e2e.fixtures import MINIMAL_PDF, PERSON_DISPLAY, WORK_A_TITLE, WORK_B_TITLE
-from tests.e2e.harness import require_chromium, wait_for_async
+from tests.e2e.harness import choose_video, describe_videos, require_chromium, wait_for_async
 from tests.e2e.test_app import (
     _click_graph_node,
     _click_workspace_menu,
@@ -529,7 +529,7 @@ class WorkPdfTourTest(_UXTour):
             _wait_pdf_viewer(page)
             tour.checkpoint(page, "pdf-open")
 
-            tour.step("Edit Research Notes")
+            tour.step("Edit file notes")
             page.wait_for_selector(".CodeMirror")
             page.locator(".CodeMirror").click()
             page.keyboard.press("Control+A")
@@ -698,22 +698,7 @@ class LibraryCreationTourTest(_UXTour):
         with self.open_tour(
             "library", extra_env={"HTTPS_PROXY": "http://127.0.0.1:1", "HTTP_PROXY": "http://127.0.0.1:1"}
         ) as (page, _collector, tour):
-            # The browser also fetches YouTube's oEmbed endpoint and an embed iframe
-            # directly (independent of the server-side fetch the HTTPS_PROXY above
-            # denies); stub both so the tour never depends on the public network.
-            def _stub_youtube(route):
-                url = route.request.url
-                if "/oembed" in url:
-                    route.fulfill(
-                        status=200,
-                        content_type="application/json",
-                        body='{"title": "UX Tour Stub Video", "author_name": "UX Tour", "thumbnail_url": ""}',
-                    )
-                else:
-                    route.fulfill(status=200, content_type="text/html", body="<!doctype html><title>stub</title>")
-
-            page.route("**://*.youtube.com/**", _stub_youtube)
-            page.route("**://youtube.com/**", _stub_youtube)
+            describe_videos(page, "UX Tour Stub Video", "UX Tour")
 
             tour.step("Open the Folder library")
             page.locator('#sidebar a.nav-link[href="#/folders"]').click()
@@ -747,9 +732,9 @@ class LibraryCreationTourTest(_UXTour):
             tour.step("Create a new PDF Work")
             page.locator("#prks-ribbon-new-file").click()
             page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
-            page.fill("#work-title", "UX Tour Created PDF Work")
             page.set_input_files("#work-file", str(MINIMAL_PDF))
             page.locator("#upload-selected-file-name").wait_for(state="visible")
+            page.fill("#work-title", "UX Tour Created PDF Work")
             tour.checkpoint(page, "new-pdf-modal")
             page.locator("#save-work-btn").click()
             page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
@@ -763,10 +748,8 @@ class LibraryCreationTourTest(_UXTour):
             page.wait_for_function("() => location.hash === '#/folders'")
             page.locator("#prks-ribbon-new-file").click()
             page.wait_for_selector("#work-modal:not(.hidden):not([inert])")
-            page.locator(".prks-kind-toggle__btn[data-kind='video']").click()
-            page.locator("#work-video-url").wait_for(state="visible")
+            choose_video(page, "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
             page.fill("#work-title", "UX Tour Created YouTube Work")
-            page.fill("#work-video-url", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
             tour.checkpoint(page, "new-youtube-modal")
             page.locator("#save-work-btn").click()
             page.wait_for_function("() => location.hash.indexOf('#/works/') === 0", timeout=15000)

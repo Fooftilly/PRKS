@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { useCapability } from '@embedpdf/react/runtime';
 import { copySelection, useSelection } from '@embedpdf/react/selection';
 import { useStage } from '@embedpdf/react/stage';
@@ -67,6 +67,16 @@ function keepWhole(
         stops.forEach((stop) => stop?.());
         cancelAnimationFrame(frame);
     };
+}
+
+/** Enter during the sentence mode asks for the menu: the focus goes into it. */
+function useFocusWhenAsked(bar: RefObject<HTMLDivElement | null>, asked: boolean) {
+    useEffect(() => {
+        const pages = bar.current?.closest('.prks-pdf-viewport');
+        if (asked && (document.activeElement === document.body || document.activeElement === pages)) {
+            bar.current?.querySelector('button')?.focus();
+        }
+    }, [bar, asked]);
 }
 
 export function SelectionActions({
@@ -203,13 +213,7 @@ export function SelectionActions({
     const reads = !editing && (resting || !!readOnly?.());
 
     // The page can show the menu anew after each change that PRKS stores.
-    const opened = sentences.menu && (editing || !!notice || (reads && !!word));
-    useEffect(() => {
-        const pages = bar.current?.closest('.prks-pdf-viewport');
-        if (opened && (document.activeElement === document.body || document.activeElement === pages)) {
-            bar.current?.querySelector('button')?.focus();
-        }
-    }, [opened]);
+    useFocusWhenAsked(bar, sentences.menu && (editing || !!notice || (reads && !!word)));
 
     if ((!editing && !notice && !looked && !(reads && word)) || (sentences.on && !sentences.menu)) return null;
 
@@ -336,16 +340,26 @@ export function SelectionActions({
 export function SelectionUses({ uses, controller }: { uses: SelectionUse[]; controller: ViewerController }) {
     const selection = useSelection();
     const reading = useReadingSelection();
+    const sentences = useSentenceMode();
+    const bar = useRef<HTMLDivElement>(null);
+    useFocusWhenAsked(bar, sentences.menu);
 
     const take = async (use: SelectionUse) => {
         const text = (await reading.readText()).replace(/\s+/g, ' ').trim();
         if (!text) return;
         use.take(text);
-        selection.clear();
+        if (sentences.on) sentences.mode.resume();
+        else selection.clear();
     };
 
+    if (sentences.on && !sentences.menu) return null;
+
     return (
-        <MenuBar className="prks-pdf-selection-popup" onEscape={() => selection.clear()}>
+        <MenuBar
+            className="prks-pdf-selection-popup"
+            menuRef={bar}
+            onEscape={() => (sentences.on ? sentences.mode.resume() : selection.clear())}
+        >
             {uses.map((use) => (
                 <MenuButton
                     key={use.label}

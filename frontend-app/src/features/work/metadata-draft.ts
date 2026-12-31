@@ -29,6 +29,9 @@ export const WORK_META_FIELDS = [
   'author_text',
   'citation_style',
   'language',
+  'copy_kind',
+  'copy_place',
+  'borrowed_until',
   'my_summary',
 ] as const
 
@@ -55,6 +58,9 @@ const PDF_BIB_FIELDS: readonly WorkMetaField[] = [
   'thumb_page',
   'citation_style',
   'language',
+  'copy_kind',
+  'copy_place',
+  'borrowed_until',
   'my_summary',
 ]
 

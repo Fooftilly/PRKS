@@ -64,6 +64,7 @@ FRONTEND_APP_JS = tuple(
         "owner-resource",
         "editor-recovery",
         "route-model",
+        "video-sites",
         "sync-reconcile",
         "note-save",
         "i18n",
@@ -86,7 +87,8 @@ ISLANDS = (
         "tools/frontend-vendor",
         tuple(
             f"frontend/vendor/{name}"
-            for name in ("dompurify", "easymde", "katex", "codemirror", "lucide", "citeproc", "idb", "swagger-ui")
+            for name in ("dompurify", "easymde", "katex", "codemirror", "lucide", "citeproc", "idb", "swagger-ui",
+                         "barcode-detector")
         ),
     ),
     Island("research-graph", "tools/research-graph", ("frontend/vendor/cytoscape",)),

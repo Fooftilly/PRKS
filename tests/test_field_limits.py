@@ -26,6 +26,10 @@ process.stdout.write(JSON.stringify(store.PRKS_LOCAL_FIELD_LIMITS));
 """
 
 
+# The other fields of a paper copy are held by an allowlist and a date codec.
+LIMITED_REFERENCE_FIELDS = tuple(field for field in lifecycle_rules.REFERENCE_FIELDS
+                                 if metadata_rules.SYNCED_FIELDS[field] is not None)
+
 _REFUSALS_JS = """
 const store = require(process.argv[1] + '/frontend/js/local-store.js');
 const cases = JSON.parse(require('fs').readFileSync(0).toString('utf8'));
@@ -169,7 +173,7 @@ OPERATIONS = [
      {"thumb_url": lifecycle_rules.MAX_THUMB_URL_BYTES}, "bytes"),
     (create(lambda op: lifecycle_rules.canonical_create_payload(op["payload"]), "CREATE_WORK", "W",
             dict(WORK_CREATE, source=None)),
-     {field: metadata_rules.SYNCED_FIELDS[field] for field in lifecycle_rules.REFERENCE_FIELDS}, "chars"),
+     {field: metadata_rules.SYNCED_FIELDS[field] for field in LIMITED_REFERENCE_FIELDS}, "chars"),
     (credit(), {"credit_name": role_rules.MAX_CREDIT_NAME_BYTES}, "bytes"),
 ]
 
@@ -249,7 +253,7 @@ class FieldLimitsTests(unittest.TestCase):
             "work": {field: rule(metadata_rules.SYNCED_FIELDS[field],
                                  "bytes" if field in metadata_rules.BYTE_LIMITED_FIELDS else "chars", "strip")
                      for field in ("title", "abstract", "author_text", "year", "published_date",
-                                   *lifecycle_rules.REFERENCE_FIELDS)}
+                                   *LIMITED_REFERENCE_FIELDS)}
             | {"thumb_url": rule(lifecycle_rules.MAX_THUMB_URL_BYTES, "bytes", "raw"),
                "credit_name": rule(role_rules.MAX_CREDIT_NAME_BYTES, "bytes", "raw"),
                "private_notes": rule(note_rules.MAX_PRIVATE_NOTE_UTF8_BYTES, "bytes", "strip")},

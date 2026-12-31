@@ -46,6 +46,7 @@ frontend-app/debug-storybook.log
 /frontend/vendor/dompurify/
 /frontend/vendor/easymde/
 /frontend/vendor/idb/
+/frontend/vendor/barcode-detector/
 /frontend/vendor/katex/
 /frontend/vendor/lucide/
 /frontend/vendor/prks-pdf-viewer/
@@ -59,6 +60,7 @@ frontend-app/debug-storybook.log
 /frontend/js/search-query-codec.js
 /frontend/js/sync-reconcile.js
 /frontend/js/tab-leave.js
+/frontend/js/video-sites.js
 /frontend/js/work-route-projection.js
 /frontend/js/workspace-model.js
 

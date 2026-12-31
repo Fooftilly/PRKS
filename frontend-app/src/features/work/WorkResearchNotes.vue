@@ -6,6 +6,7 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import NoteExport from '../note-export/NoteExport.vue'
 import type { NoteSource } from '../note-export/source'
+import NoteTemplates from '../note-templates/NoteTemplates.vue'
 import NotesLookMenu from './NotesLookMenu.vue'
 import NotesPlaceMenu from './NotesPlaceMenu.vue'
 import NotesOpening from './NotesOpening.vue'
@@ -13,7 +14,7 @@ import WorkPdfComments from './WorkPdfComments.vue'
 import { commentMargin, setWorkNotesView, workNotesView } from './comment-margin'
 import WorkNotesFind from './WorkNotesFind.vue'
 import type { NoteEditor } from './note-find'
-import type { NotesOpeningState } from './research-note-session'
+import type { NotesOpeningState, NoteTemplateSource } from './research-note-session'
 import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ShallowRef } from 'vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
@@ -27,8 +28,11 @@ const props = defineProps<{
   currentEditor: () => NoteEditor | null
   noteForDocument: () => NoteSource | null
   opening: NotesOpeningState
+  templates?: NoteTemplateSource
   editorRegionId: string
   tabId?: string
+  /** A free Note: the pane is the page, so it does not close. */
+  freeNote?: boolean
   /** Unsaved drafts left for review and the unprotected warning (#466). */
   recovery?: ShallowRef<RecoveryNoticeView | null> | null
 }>()
@@ -70,13 +74,14 @@ function paste(event: ClipboardEvent) {
   event.stopPropagation()
   if (pictures.length) void addPictures(cm, pictures)
 }
+const editorName = computed(() => props.freeNote ? t('notes.detail.text') : t('work.surface.researchNotes'))
 const pictureMessage = shallowRef<PictureMessage | null>(null)
 let gone = false
 async function addPictures(cm: PictureEditor, files: File[]) {
   pictureMessage.value = null
   const message = await pastePictures(cm, files, () => (props.currentEditor()?.codemirror as unknown) === cm)
   if (!gone) pictureMessage.value = message
-  else if (message) void window.prksAlertMessage?.(message.text, t('work.surface.researchNotes'))
+  else if (message) void window.prksAlertMessage?.(message.text, editorName.value)
 }
 const findStart = ref<'field' | 'outline' | 'text'>('field')
 /** What the search found, when the file was opened from its results. */
@@ -425,7 +430,7 @@ onBeforeUnmount(() => {
   >
     <div class="work-notes-pane-header">
       <h2 class="work-notes-title">
-        <label v-show="!comments" :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
+        <label v-show="!comments" :for="notesEditorId">{{ editorName }}</label>
         <template v-if="comments">
           {{ t('work.comments.title') }}
           <span v-if="onThisPage" class="work-notes-title__count">{{ t('work.comments.onPage', { count: onThisPage }) }}</span>
@@ -480,6 +485,7 @@ onBeforeUnmount(() => {
           <span class="work-notes-toggle-btn__label">{{ writingLabel }}</span>
         </button>
         <button
+          v-if="!freeNote"
           type="button"
           class="work-notes-toggle-btn"
           data-prks-role="work-notes-collapse-btn"
@@ -502,7 +508,7 @@ onBeforeUnmount(() => {
     </div>
     <EditorRecoveryNotice
       :view="recoveryView"
-      subject="researchNotes"
+      :subject="freeNote ? 'note' : 'researchNotes'"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
     <PrksInlineMessage v-if="atEnd && !comments" status class="work-notes-at-end" data-prks-role="notes-at-end">
@@ -517,7 +523,7 @@ onBeforeUnmount(() => {
     <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :start="findStart" :browse-first="browseFirst" :texts="findTexts" @close="finding = null" />
     <WorkPdfComments v-if="comments" :margin="margin" :tab-id="tabId ?? ''" />
     <div v-show="!comments" ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
-      <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" />
+      <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" :label="editorName" />
       <textarea
         v-show="opening.phase !== 'failed'"
         ref="field"
@@ -531,6 +537,7 @@ onBeforeUnmount(() => {
     <NotesLookMenu v-show="!comments" />
     <NotesPlaceMenu ref="placeMenu" :current-editor="currentEditor" />
     <NoteExport v-show="!comments" :source="noteForDocument" />
+    <NoteTemplates v-if="templates" v-show="!comments" :source="templates" :editor="opening.editor ?? null" :free-note="freeNote" />
   </div>
 </template>
 

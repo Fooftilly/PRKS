@@ -102,6 +102,8 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.asset_page_labels",
     # Reading places (147_reading_places.sql).
     "prks.reading_places",
+    # Pinned places (148_pins.sql).
+    "prks.pin_lists",
     # Research Projects (180_research_projects.sql).
     "prks.research_projects",
     "prks.research_questions",
@@ -110,6 +112,7 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.argument_sources",
     # Notes (210_notes.sql).
     "prks.notes",
+    "prks.note_templates",
     "prks.research_project_links",
     # Processing queue (160_processing.sql, §11.5): ordinary content rows.
     "prks.processing_items",
@@ -137,7 +140,7 @@ BACKUP_EXCLUDED_TABLES: frozenset[str] = frozenset({
     "prks.backup_runs",
     "prks.restore_runs",
     "prks.restore_run_objects",
-    # Public data that its owner downloads again (220_dictionaries.sql).
+    # Public data that its owner downloads again (221_dictionaries.sql).
     "prks.library_dictionaries",
 })
 

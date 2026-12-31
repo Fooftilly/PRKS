@@ -42,11 +42,11 @@ async function placeOfAnnotation(id: string, file: string | undefined, signal: A
     return { work: here.workId, ...(Number.isInteger(here.pageIndex) ? { pageIndex: here.pageIndex } : {}) }
   }
   // This read says why the place is not known.
-  const answer = await orNothing(prksApiRequest(`/api/annotations/${encodeURIComponent(id)}`, { signal }))
-  const locations = (answer as { locations?: { work_id?: unknown, page_index?: unknown }[] } | null)?.locations
-  const found = file ? locations?.find((row) => row.work_id === file) : locations?.[0]
-  // The server lists only the first files, so the named one can be another.
-  if (file && !found && locations?.length) return { work: file }
+  const answer = await orNothing(prksApiRequest(
+    `/api/annotations/${encodeURIComponent(id)}`, { signal, ...(file ? { query: { work_id: file } } : {}) }))
+  const { locations, named_work_id: named } = (answer ?? {}) as
+    { locations?: { work_id?: unknown, page_index?: unknown }[], named_work_id?: unknown }
+  const found = file ? locations?.find((row) => row.work_id === (named || file)) : locations?.[0]
   if (typeof found?.work_id !== 'string') return null
   return { work: found.work_id, ...(typeof found.page_index === 'number' ? { pageIndex: found.page_index } : {}) }
 }

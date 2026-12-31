@@ -6,7 +6,7 @@ a note names refuses deletion even before its reindex ran. A missing
 Argument is left out of the references. A Work created with roles keeps the
 order given and starts at revision 0; the role API refuses roles outside the
 domain and oversized credit names and advances the relationship revision. A
-video Work needs a YouTube URL, is enriched whether or not ``video`` was
+video Work needs the address of a video, is enriched whether or not ``video`` was
 declared, and a file-backed Work never is. A replayed sync operation answers
 its first result; a Research Note acknowledgement never carries the body,
 and its references are pending until the reindex ran. These replace the matching ``tests/test_server_api.py`` cases.
@@ -19,7 +19,8 @@ import uuid
 from typing import Any
 from unittest import mock
 
-from backend.api import works as works_api
+from backend.domain.works import video_details
+from backend.domain.works.video_details import VideoDetails
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
 VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
@@ -167,12 +168,11 @@ class VideoSourceTests(ServerApiTestCase):
     def test_an_inferred_video_is_enriched_like_a_declared_one(self) -> None:
         seen: list[str] = []
 
-        def oembed(requested: str) -> dict[str, str]:
+        def oembed(requested: str) -> VideoDetails:
             seen.append(requested)
-            return {"title": "Enriched Title", "author_name": "Enriched Channel",
-                    "thumbnail_url": "https://img.example/thumb.jpg"}
+            return VideoDetails("Enriched Title", "Enriched Channel", "https://img.example/thumb.jpg")
 
-        with mock.patch.object(works_api, "fetch_youtube_oembed", oembed):
+        with mock.patch.object(video_details, "video_details", oembed):
             declared = self.create_work("", source_kind="video", source_url=VIDEO)
             inferred = self.ok(self.send("POST", "/api/works", {"source_url": VIDEO}))
         self.assertEqual(seen, [VIDEO, VIDEO], "the same enrichment boundary, twice")
@@ -185,7 +185,7 @@ class VideoSourceTests(ServerApiTestCase):
 
     def test_a_file_backed_work_is_never_enriched(self) -> None:
         seen: list[str] = []
-        with mock.patch.object(works_api, "fetch_youtube_oembed", seen.append):
+        with mock.patch.object(video_details, "video_details", seen.append):
             created = self.create_work("Paper", file_path=self.managed_pdf(), source_url=VIDEO)
         self.assertEqual(seen, [], "no video enrichment for a file-backed Work")
         row = self.work(created["id"])
@@ -204,7 +204,7 @@ class VideoSourceTests(ServerApiTestCase):
         self.assertIn("not a source kind", body.get("error", ""))
         self.assertEqual(self.titles(), before)
 
-    def test_a_video_needs_a_youtube_url_and_a_refusal_creates_nothing(self) -> None:
+    def test_a_video_needs_a_known_address_and_a_refusal_creates_nothing(self) -> None:
         before = self.titles()
         for url in ("not a url", "https://example.com/video", "https://notyoutube.com/watch?v=dQw4w9WgXcQ",
                     "https://youtube.com.evil.example/watch?v=dQw4w9WgXcQ",
@@ -212,16 +212,20 @@ class VideoSourceTests(ServerApiTestCase):
             with self.subTest(url=url):
                 body = self.refused(self.send("POST", "/api/works", {"title": "Bad Video", "source_kind": "video",
                                                                      "source_url": url}), 400)
-                self.assertEqual(body.get("error"), "Invalid YouTube URL")
+                self.assertEqual(body.get("error"), "Invalid video URL")
         self.assertEqual(self.titles(), before)
 
     def test_a_watch_or_short_url_is_accepted(self) -> None:
-        for title, url in (("Valid Watch URL Work", VIDEO), ("Valid Short URL Work", "https://youtu.be/dQw4w9WgXcQ")):
+        for title, url, video in (("Valid Watch URL Work", VIDEO, ("youtube", "dQw4w9WgXcQ")),
+                                  ("Valid Short URL Work", "https://youtu.be/dQw4w9WgXcQ", ("youtube", "dQw4w9WgXcQ")),
+                                  ("Unlisted Work", "https://vimeo.com/12/abcdef0123", ("vimeo", "12-abcdef0123")),
+                                  ("Lecture Work", "https://dai.ly/x8abc", ("dailymotion", "x8abc")),
+                                  ("Talk Work", "https://www.ted.com/talks/a_b", ("ted", "a_b"))):
             with self.subTest(url=url):
                 created = self.create_work(title, source_kind="video", source_url=url)
                 self.assertIn(title, self.titles())
                 row = self.work(created["id"])
-                self.assertEqual((row.get("provider"), row.get("provider_id")), ("youtube", "dQw4w9WgXcQ"))
+                self.assertEqual((row.get("provider"), row.get("provider_id")), video)
 
     def test_a_numeric_year_is_stored_as_its_text(self) -> None:
         work_id = self.create_work("Dated")["id"]
@@ -234,7 +238,7 @@ class VideoSourceTests(ServerApiTestCase):
         paper = self.create_pdf_work("Paper", "")["id"]
         self.ok(self.send("PATCH", f"/api/works/{paper}", {"source_url": "https://example.org/paper"}))
         self.assertEqual(self.work(paper)["source_url"], "https://example.org/paper")
-        with mock.patch.object(works_api, "fetch_youtube_oembed", lambda _url: None):
+        with mock.patch.object(video_details, "video_details", lambda _url: None):
             video = self.create_work("Clip", source_kind="video", source_url=VIDEO)["id"]
             for url in ("https://example.org/x", "https://www.youtube.com/watch?v=aaaaaaaaaaa"):
                 self.refused(self.send("PATCH", f"/api/works/{video}", {"source_url": url}), 400)

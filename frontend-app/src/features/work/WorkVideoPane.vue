@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { newDomId } from '../../components/dom-id'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import { useConnected } from '../../components/use-connected'
-import { sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
+import { videoPlayer, videoSiteHost, videoSiteName, videoTakesStart } from '../../domain/video-sites'
+import { saySiteHasNoStart, sayVideoShorter, shownVideo, type TimePlace } from '../places/open'
 import type { SourcePlace } from '../places/place'
-import { youtubePlayer, type VideoPlayer } from '../places/video-player'
+import { listening, youtubePlayer, type VideoPlayer } from '../places/video-player'
+import { allowPlayer, playerAllowed } from './allowed-players'
 import {
-  playerSrc,
   resolveWorkVideoEmbed,
   VIDEO_IFRAME_ALLOW,
   VIDEO_IFRAME_REFERRER_POLICY,
@@ -25,67 +28,129 @@ const props = defineProps<{
 const presentation = computed(() =>
   resolveWorkVideoEmbed(props.source ?? { provider: '', providerId: '', sourceUrl: '' }),
 )
-const embedSrc = computed(() => (presentation.value.state === 'embed' ? presentation.value.src : ''))
+const video = computed(() => (presentation.value.state === 'embed' ? presentation.value.video : null))
 const linkHref = computed(() => (presentation.value.state === 'link' ? presentation.value.href : ''))
-// PRKS can lose its own server while YouTube still answers, so a player that is there stays.
+const site = computed(() => (video.value ? videoSiteName(video.value.provider) : ''))
+const host = computed(() => (video.value ? videoSiteHost(video.value.provider) : ''))
+
+const key = computed(() => (video.value ? `${video.value.provider} ${video.value.id}` : ''))
+/** The video a person asked for here; another one waits for its own Play. */
+const askedFor = ref('')
+const autoplayFor = ref('')
+const start = ref<number>()
+/** A followed link loads the frame again: a new `#t=` in the address of a Vimeo player does not move it. */
+const turn = ref(0)
+const allowed = computed(() => !!video.value && playerAllowed(video.value.provider))
+const playerSrc = computed(() => {
+  if (!video.value || !(allowed.value || askedFor.value === key.value)) return ''
+  const src = videoPlayer(video.value, autoplayFor.value === key.value, start.value)
+  return video.value.provider === 'youtube' ? listening(src) : src
+})
+function play(): void {
+  askedFor.value = autoplayFor.value = key.value
+}
+function setAlways(event: Event): void {
+  if (!video.value) return
+  allowPlayer(video.value.provider, (event.target as HTMLInputElement).checked)
+}
+
+const picture = computed(() => (props.source?.picture && window.prksSafeWorkThumbSrc?.(props.source.picture)) || '')
+const brokenPicture = ref('')
+
+// PRKS can lose its own server while the site still answers, so a player that is there stays.
 const connected = useConnected()
-const loaded = ref(connected.value)
-watch(connected, (now) => { if (now) loaded.value = true })
+const loadedFor = ref('')
+// Clearing the permission, here, in another pane or in another tab, keeps a player that is there.
+watch(allowed, (now) => { if (!now && loadedFor.value === key.value) askedFor.value = key.value })
+watch([connected, playerSrc], ([now, src]) => { if (now && src) loadedFor.value = key.value }, { immediate: true })
+const offline = computed(() => !connected.value && loadedFor.value !== key.value)
+function retry(): void {
+  loadedFor.value = key.value
+}
+const noticeId = newDomId()
 const lead = computed(() => t('work.surface.noEmbed'))
 
 const pane = ref<HTMLElement | null>(null)
 const frame = ref<HTMLIFrameElement | null>(null)
-let player: VideoPlayer | null = null
+let live: VideoPlayer | null = null
 /** The time that the frame opens with. A later one goes to the player that is there. */
-let asked: TimePlace | undefined = props.place?.kind === 'time' ? props.place : undefined
-const start = ref(asked?.from)
+let asked: TimePlace | undefined
 /** The end of a span is a whole second, so it can be after the last part of one. */
 const has = (length: number, place: TimePlace) => place.from < length && (place.to ?? 0) <= Math.ceil(length)
 function checkLength(length: number): void {
   if (!asked || has(length, asked)) return
-  player?.seek(0)
+  live?.seek(0)
   sayVideoShorter(asked, length)
   asked = undefined
 }
+/** A link to a time is a Play for that video. */
+function playAt(place: TimePlace): void {
+  if (video.value && place.from && !videoTakesStart(video.value.provider)) {
+    saySiteHasNoStart(place, site.value)
+    if (frame.value) return
+  }
+  asked = place
+  start.value = place.from
+  turn.value += 1
+  play()
+}
 watch(frame, (element) => {
-  player?.stop()
-  player = element && youtubePlayer(element, checkLength)
+  live?.stop()
+  live = element && video.value?.provider === 'youtube' ? youtubePlayer(element, checkLength) : null
 }, { flush: 'sync' })
-watch(embedSrc, () => {
+watch(key, () => {
   start.value = undefined
   asked = undefined
 }, { flush: 'sync' })
+if (props.place?.kind === 'time') playAt(props.place)
 onMounted(() => {
   if (!pane.value) return
   shownVideo(pane.value, {
-    time: () => player?.time() ?? null,
+    time: () => live?.time() ?? null,
+    silentSite: () => (video.value?.provider === 'youtube' ? '' : site.value),
     show(place) {
+      if (!live) return playAt(place)
       asked = place
-      const length = player?.length()
-      if (!player) start.value = place.from
-      else if (length && !has(length, place)) checkLength(length)
-      else player.seek(place.from)
+      const length = live.length()
+      if (length && !has(length, place)) checkLength(length)
+      else live.seek(place.from)
     },
   })
 })
-onBeforeUnmount(() => { player?.stop() })
+onBeforeUnmount(() => { live?.stop() })
 </script>
 
 <template>
-  <div v-if="embedSrc" ref="pane" class="work-pdf-pane work-video-pane">
-    <PrksPictureState v-if="!loaded" class="work-video-pane__offline" picture="plug" :heading="t('work.surface.videoOffline')" :message="t('work.surface.videoOfflineText')">
-      <PrksButton @click="loaded = true">{{ t('work.surface.videoRetry') }}</PrksButton>
+  <div v-if="video" ref="pane" class="work-pdf-pane work-video-pane">
+    <PrksPictureState v-if="offline" class="work-video-pane__offline" picture="plug" :heading="t('work.surface.videoOffline')" :message="t('work.surface.videoOfflineText')">
+      <PrksButton @click="retry">{{ t('work.surface.videoRetry') }}</PrksButton>
     </PrksPictureState>
-    <div v-else class="prks-work-video-frame">
-      <iframe
-        ref="frame"
-        :src="playerSrc(embedSrc, start)"
-        :allow="VIDEO_IFRAME_ALLOW"
-        :referrerpolicy="VIDEO_IFRAME_REFERRER_POLICY"
-        :title="VIDEO_IFRAME_TITLE()"
-        allowfullscreen
-      ></iframe>
-    </div>
+    <template v-else>
+      <div class="prks-work-video-frame">
+        <iframe
+          v-if="playerSrc"
+          :key="turn"
+          ref="frame"
+          :src="playerSrc"
+          :allow="VIDEO_IFRAME_ALLOW"
+          :referrerpolicy="VIDEO_IFRAME_REFERRER_POLICY"
+          :title="VIDEO_IFRAME_TITLE()"
+          allowfullscreen
+        ></iframe>
+        <div v-else class="work-video-poster">
+          <img v-if="picture && picture !== brokenPicture" :src="picture" alt="" @error="brokenPicture = picture">
+          <button type="button" class="work-video-poster__play" data-prks-video-play :aria-describedby="noticeId" @click="play">
+            <span class="work-video-poster__symbol" aria-hidden="true"><PrksIcon name="play" /></span>
+            {{ t('work.surface.playFrom', { host }) }}
+          </button>
+          <p :id="noticeId" class="work-video-poster__notice">{{ t('work.surface.playNotice', { site }) }}</p>
+        </div>
+      </div>
+      <label class="work-video-always">
+        <input type="checkbox" :checked="allowed" @change="setAlways">
+        {{ t('work.surface.alwaysPlay', { site }) }}
+      </label>
+    </template>
   </div>
   <div v-else class="work-pdf-pane work-pdf-pane--empty">
     <p class="work-pdf-empty">
@@ -93,3 +158,73 @@ onBeforeUnmount(() => { player?.stop() })
     </p>
   </div>
 </template>
+
+<style scoped>
+.work-video-poster {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  width: 100%;
+  max-height: 100%;
+  aspect-ratio: 16 / 9;
+  padding: var(--space-md);
+  overflow: hidden;
+  background: #14181f;
+  color: #fff;
+  text-align: center;
+}
+.work-video-poster > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.3;
+}
+.work-video-poster__play {
+  display: inline-flex;
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.work-video-poster__play:focus-visible { outline-color: currentColor; }
+.work-video-poster__symbol {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  background: var(--accent);
+}
+.work-video-poster__notice {
+  position: relative;
+  max-width: 34rem;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.work-video-always {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: flex-end;
+  gap: var(--space-xs);
+  margin: 0 var(--space-md) var(--space-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.work-video-always > input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); }
+@media (any-pointer: coarse) {
+  .work-video-always { min-height: 44px; margin-bottom: 0; }
+}
+</style>

@@ -102,6 +102,12 @@ class MaintenanceApiTests(unittest.TestCase):
                     sql.Identifier(table), sql.Identifier(title)), (f"{prefix}-{uuid.uuid4().hex.upper()}", ctx.library_id, moment))
                 changed = library_overview(self.db, ctx)["library"]["changed_at"]
                 self.assertTrue(changed.startswith(moment), (table, changed))
+            for owner, moment in ((other, "2026-12-30"), (ctx, "2026-12-29")):
+                conn.execute("INSERT INTO prks.note_templates (id, library_id, user_id, name, body, updated_at)"
+                             " VALUES (%s, %s, %s, 'Later', 'Text', %s)",
+                             (f"NT-{uuid.uuid4().hex.upper()}", owner.library_id, owner.user_id, moment))
+        for owner, moment in ((other, "2026-12-30"), (ctx, "2026-12-29")):
+            self.assertEqual(library_overview(self.db, owner)["library"]["changed_at"], f"{moment}T00:00:00+00:00")
 
     def test_a_staged_token_is_bound_to_the_user_who_uploaded_it(self) -> None:
         token = "a" * 32
