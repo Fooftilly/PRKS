@@ -12,6 +12,19 @@ export interface WorkPictures {
 const open = new Map<string, PicturePage[]>()
 /** The time of the newest list of pages that each file has shown. A page can keep an older time, that of its regions. */
 const shownAt = new Map<string, number>()
+/** The last answer of each file, when it was too old. */
+const tooOld = new Map<string, readonly AnsweredPage[]>()
+
+// A restored backup can be older than what is shown: its pages count whatever their time.
+window.prksBrowserScope?.subscribe?.((event) => {
+  if (event.type !== 'epoch') return
+  for (const workId of open.keys()) {
+    shownAt.set(workId, 0)
+    const pages = tooOld.get(workId)
+    if (pages) putPages(workId, pages)
+    shownAt.set(workId, 0)
+  }
+})
 
 const newest = (pages: readonly AnsweredPage[]) => pages.reduce((time, { changed }) => Math.max(time, changed), 0)
 
@@ -28,8 +41,10 @@ export function putPages(workId: string, pages: readonly AnsweredPage[]): Pictur
       const { regions, changed } = late.get(page.asset_id) ?? page
       if (regions && changed > page.changed) held![at] = { ...page, regions, changed }
     })
+    tooOld.set(workId, pages)
     return held
   }
+  tooOld.delete(workId)
   shownAt.set(workId, newest(pages))
   const shown = new Map(held.map((page) => [page.asset_id, page]))
   let complete = true

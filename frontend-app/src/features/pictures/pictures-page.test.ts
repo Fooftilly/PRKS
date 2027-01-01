@@ -13,6 +13,13 @@ import WorkPicturesPane from './WorkPicturesPane.vue'
 
 enableAutoUnmount(afterEach)
 
+/** What the page's sign-in scope tells its listeners; set before the import that listens. */
+const scope = vi.hoisted(() => {
+  const listeners: ((event: { type?: string }) => void)[] = []
+  window.prksBrowserScope = { subscribe: (listener) => { listeners.push(listener); return () => {} } }
+  return { tell: (type: string) => { for (const listener of listeners) listener({ type }) } }
+})
+
 const view = { open: vi.fn(), clear: vi.fn(), turn: vi.fn(), zoomBy: vi.fn(), fullSize: vi.fn(), fit: vi.fn(), move: vi.fn(), show: vi.fn(), destroy: vi.fn() }
 let tell: PictureViewEvents
 vi.mock('./viewer', () => ({ pictureView: async (_host: HTMLElement, on: PictureViewEvents) => { tell = on; return view } }))
@@ -141,6 +148,20 @@ describe('the page of a source of pictures', () => {
     await row('C').trigger('drop', { dataTransfer })
     await flushPromises()
     expect([order(pane), arranged()]).toEqual([['B', 'A', 'C'], []])
+  })
+
+  it('shows the pages of a restored backup, although they are older', async () => {
+    const backup = ['A', 'B'].map((id) => page(id))
+    const pane = await show()
+    const { workId, pictures } = pane.props()
+    const shown = () => pictures.pages.map((one) => one.asset_id)
+    putPages(workId, backup)
+    scope.tell('role')
+    expect(shown()).toEqual(['A', 'B', 'C'])
+    scope.tell('epoch')
+    expect(shown()).toEqual(['A', 'B'])
+    putPages(workId, backup.slice(0, 1))
+    expect(shown()).toEqual(['A'])
   })
 
   it('orders, turns and deletes pages', async () => {
