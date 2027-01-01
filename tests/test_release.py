@@ -235,7 +235,13 @@ class ListTests(unittest.TestCase):
         digest = release.make_list(self.folder, self.images)
         with tarfile.open(self.folder / release.LIST_ARCHIVE) as tar:
             files = {}
+            folders = {""}
             for member in tar:
+                # skopeo, run by a normal user, unpacks only files whose folder has an entry before them.
+                self.assertIn(member.name.rpartition("/")[0], folders)
+                if member.isdir():
+                    folders.add(member.name)
+                    continue
                 handle = tar.extractfile(member)
                 assert handle is not None
                 self.assertNotIn(member.name, files)

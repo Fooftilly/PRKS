@@ -242,6 +242,11 @@ def make_list(folder: Path, images: dict[str, str]) -> str:
     written: set[str] = set()
     entries, labels = [], []
     with tarfile.open(output, "w") as tar:
+        # skopeo creates a folder that has no entry as root's, which only root can do.
+        for name in ("blobs", "blobs/sha256"):
+            folder_entry = tarfile.TarInfo(name)
+            folder_entry.type, folder_entry.mode = tarfile.DIRTYPE, 0o755
+            tar.addfile(folder_entry)
         for processor, digest in images.items():
             archive = folder / image_archive(processor)
             if oci_digests(archive)["manifest"] != digest:
