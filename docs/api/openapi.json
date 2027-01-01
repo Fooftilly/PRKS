@@ -34520,6 +34520,11 @@
             "title": "Page",
             "type": "integer"
           },
+          "number": {
+            "description": "The number of the place on its page.",
+            "title": "Number",
+            "type": "integer"
+          },
           "comment": {
             "title": "Comment",
             "type": "string"
@@ -34531,6 +34536,7 @@
           "work_id",
           "title",
           "page",
+          "number",
           "comment"
         ],
         "type": "object"

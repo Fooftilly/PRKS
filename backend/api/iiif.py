@@ -231,15 +231,17 @@ def keep(req: Request) -> Response:
     except malware_scan.MalwareRefused as refused:
         iiif_sources.release(database, ctx, refused.key)
         return json_response(req, refused.status, {"error": refused.message, "code": refused.code})
-    made = picture_cache.make_tiles(store, stored.key, req.app.thumbs_dir)
-    if made != picture_tiles.OK:
-        iiif_sources.release(database, ctx, stored.key)
-        return json_response(req, 422, {"error": "PRKS cannot store this picture.", "code": "PROCESSING_PICTURE_UNREADABLE"})
+    kept = False
     try:
+        if picture_cache.make_tiles(store, stored.key, req.app.thumbs_dir) != picture_tiles.OK:
+            return json_response(req, 422, {"error": "PRKS cannot store this picture.", "code": "PROCESSING_PICTURE_UNREADABLE"})
         work_id = iiif_sources.keep(database, ctx, store, asset_id, stored, media_format)
+        kept = True
     except (iiif_sources.NoSuchPage, ObjectMissing):
-        iiif_sources.release(database, ctx, stored.key)
         return _not_found(req)
+    finally:
+        if not kept:
+            iiif_sources.release(database, ctx, stored.key)
     return _pages(req, work_id)
 
 

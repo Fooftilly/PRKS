@@ -829,12 +829,17 @@ describe('New File sources', () => {
   })
 
   it('asks a library when the address does not look like one of a IIIF manifest', async () => {
-    const asked = vi.fn(async () => new Response(JSON.stringify({ error: 'No', code: 'IIIF_NOT_A_MANIFEST' }), { status: 422 }))
+    let respond = (_response: Response) => {}
+    const asked = vi.fn(() => new Promise<Response>((resolve) => { respond = resolve }))
     await enter('https://library.example/records/123.json')
     vi.stubGlobal('fetch', asked)
     await press('[data-address-as-library]')
     expect(byId('work-source-kind').value).toBe('library')
     expect(JSON.parse((asked.mock.calls as unknown as [string, RequestInit][])[0]![1].body as string)).toEqual({ url: 'https://library.example/records/123.json' })
+    expect(byId('save-work-btn').disabled).toBe(true)
+    respond(new Response(JSON.stringify({ error: 'No', code: 'IIIF_NOT_A_MANIFEST' }), { status: 422 }))
+    await flushPromises()
+    expect(byId('save-work-btn').disabled).toBe(false)
   })
 
   it('has no second address beside the player of the Internet Archive', async () => {

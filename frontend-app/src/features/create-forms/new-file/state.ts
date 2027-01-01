@@ -91,7 +91,7 @@ export function createNewFileState() {
   /** The identifier of one part of the item, or '' for all of it. */
   const part = ref('')
   /** A source at a library, `asking` while the library is asked, or why there is none. */
-  const library = shallowRef<LibrarySource | 'asking' | 'missing' | 'several' | 'silent' | null>(null)
+  const library = shallowRef<LibrarySource | 'asking' | 'missing' | 'several' | 'tooMany' | 'silent' | null>(null)
   /** Whether the browser still tries the chosen video. */
   const triesFilm = ref(false)
   const counts = reactive({ biblio: 0, more: 0 })
