@@ -1,5 +1,6 @@
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
+import { PrksApiError } from '../../api/http'
 import { deleteTour, newTourId, saveTour, ToursChanged, type PictureTour, type PictureTours, type TourStep } from '../../api/pictures'
 import { t, type LiveText } from '../../i18n'
 import { useDetailEditLeave } from '../detail-edit-leave'
@@ -58,11 +59,13 @@ export function useTours(workId: string, tours: PictureTours) {
     names: [] as string[],
     /** The server has or had the tour, so it is a deleted one when the list does not show it. */
     existed: false,
+    /** A save got no answer, so the server may have something else than what the form started from. */
+    unsure: false,
   })
   const find = (id: string) => tours.tours.find((one) => one.id === id)
   watch(() => !!edit.kind && !!find(edit.tour), (there) => { if (there) edit.existed = true }, { flush: 'sync' })
 
-  const typed = () => edit.title.trim() !== edit.wasTitle || edit.note.trim() !== edit.wasNote || edit.view !== edit.wasView
+  const typed = () => edit.unsure || edit.title.trim() !== edit.wasTitle || edit.note.trim() !== edit.wasNote || edit.view !== edit.wasView
   const leave = useDetailEditLeave(null, () => !!edit.kind && typed(), () => t('pictures.tour.discard'))
   watch(edit, leave.sync)
   /** The tour of the form was deleted meanwhile. What the user typed stays to be copied. */
@@ -72,10 +75,11 @@ export function useTours(workId: string, tours: PictureTours) {
     takeTours(workId, next)
     window.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
   }
-  /** The server did not take the last request. Without an answer, nobody knows. */
-  let refused = false
+  /** What became of the last request that failed. Without an answer, nobody knows. */
+  let failed: '' | 'refused' | 'unknown' = ''
+  const unanswered = () => failed === 'unknown'
   async function write(id: string, run: () => Promise<PictureTours>): Promise<boolean> {
-    refused = false
+    failed = ''
     if (busy.value) return false
     busy.value = true
     problem.value = null
@@ -83,8 +87,8 @@ export function useTours(workId: string, tours: PictureTours) {
       take(await run())
       return true
     } catch (error) {
+      failed = error instanceof ToursChanged || (error instanceof PrksApiError && error.status >= 400 && error.status < 500) ? 'refused' : 'unknown'
       if (error instanceof ToursChanged) {
-        refused = true
         take(error.now)
         // The server refuses a new tour only when it knows its id.
         if (id === edit.tour) edit.existed = true
@@ -100,7 +104,7 @@ export function useTours(workId: string, tours: PictureTours) {
   function openForm(next: Partial<typeof edit>): void {
     problem.value = null
     const { title = '', note = '', view = null } = next
-    Object.assign(edit, { note, wasTitle: title, wasNote: note, wasView: view, step: null, sent: [], names: [title], existed: !!find(next.tour ?? ''), view, title }, next)
+    Object.assign(edit, { note, wasTitle: title, wasNote: note, wasView: view, step: null, sent: [], names: [title], existed: !!find(next.tour ?? ''), unsure: false, view, title }, next)
   }
   /** False: the user goes on with the form that is open. */
   const leaves = async () => !edit.kind || !typed() || await window.prksConfirmUnsavedRouteLeave?.({ message: t('pictures.tour.discard') }) === true
@@ -177,11 +181,15 @@ export function useTours(workId: string, tours: PictureTours) {
     sent.unshift(known(step, tour.steps, at))
     if (await put(tour, { steps: at < 0 ? [...tour.steps, step] : tour.steps.map((one, place) => (place === at ? step : one)) })) return true
     // An equal step in the list is then the one of somebody else.
-    if (refused) sent.shift()
+    if (failed === 'refused') sent.shift()
     return false
   }
   async function submit(): Promise<boolean> {
-    if (!(await (edit.kind === 'tour' ? saveTitle() : saveStep()))) return false
+    failed = ''
+    if (!(await (edit.kind === 'tour' ? saveTitle() : saveStep()))) {
+      if (unanswered()) edit.unsure = true
+      return false
+    }
     close()
     return true
   }
