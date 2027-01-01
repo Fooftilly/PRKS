@@ -83,6 +83,7 @@ class UploadProgress(BaseModel):
 
     received: int = Field(..., ge=0, description="The first bytes that are safely stored: the next part starts there.")
     busy: bool = Field(..., description="Another request adds a part now, or makes the item of the complete file.")
+    generation: Optional[str] = Field(..., description="What the client that sent these bytes chose for its file.")
     crc32: Optional[int] = Field(..., description="The CRC-32 of these bytes, when the request asks for it.")
 
 
@@ -94,6 +95,7 @@ class UploadFinishRequest(BaseModel):
     size: int = Field(..., ge=1, description="The size of the whole file.")
     media_type: str = Field(..., description="The content type of the file, as for one upload.")
     filename: str = Field("", max_length=1024)
+    generation: str = Field(..., description="The one of the complete bytes.")
 
 
 class StorageRoot(BaseModel):
