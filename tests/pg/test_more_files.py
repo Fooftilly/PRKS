@@ -324,7 +324,7 @@ class MoreFilesTests(ServerApiTestCase):
         self.assertGreater(now["changed"], before)
         self.ok(self.remove(moved["asset_id"]))
 
-    def test_a_pdf_that_took_the_place_of_a_player_becomes_the_main_file_after_a_merge(self) -> None:
+    def test_a_cited_pdf_that_took_the_place_of_a_player_becomes_the_main_file_after_a_merge(self) -> None:
         other = self.create_pdf_work("The same book", "", "harbour copy.pdf", data=pdf_bytes("A copy"))["id"]
         saved, player = self.shown(other)["primary_asset_id"], f"AS-{uuid.uuid4().hex.upper()}"
         self.sql("INSERT INTO prks.assets (library_id, id, work_id, manifestation_id, kind, provider, provider_id, url) "
@@ -337,8 +337,17 @@ class MoreFilesTests(ServerApiTestCase):
             plan = work_commands.merge_preview(self.db, ctx, other, self.work)
             work_commands.merge_works(self.db, ctx, other, self.work, plan["plan_token"],
                                       {name: "target" for name in plan["choices"]}, key("POST /api/works/{work_id}/merge"))
+        passage, argument = f"PS-{1:032X}", "A-" + "A" * 32
+        self.run_sql("INSERT INTO prks.passages (library_id, id, asset_id, work_id, page_index_start, page_index_end, quote, geometry, capture_method)"
+                     " SELECT library_id, %s, id, work_id, 0, 0, 'x', '[]', 'pdf_text' FROM prks.assets WHERE id = %s", (passage, saved))
+        self.run_sql("INSERT INTO prks.arguments (library_id, id, name, kind) SELECT library_id, %s, 'x', 'argument' FROM prks.works", (argument,))
+        self.run_sql("INSERT INTO prks.argument_sources (library_id, argument_id, order_index, work_id, manifestation_id, pages, passage_id)"
+                     " SELECT library_id, %s, 0, work_id, manifestation_id, '7', %s FROM prks.assets WHERE id = %s", (argument, passage, saved))
         self.ok(self.main_file(saved, self.main))
         self.assertEqual(self.shown()["primary_asset_id"], saved)
+        cited = self.sql("SELECT s.manifestation_id AS cited, a.manifestation_id AS held FROM prks.argument_sources s, prks.assets a WHERE a.id = %s", (saved,))
+        self.assertEqual(cited[0]["cited"], cited[0]["held"])
+        self.assertEqual(len(self.run_sql("SELECT 1 FROM prks.entity_revisions WHERE scope_type = 'argument-sources'")), 1)
         self.assertEqual(self.sql("SELECT supersedes_asset_id FROM prks.assets WHERE id = %s", (saved,)),
                          [{"supersedes_asset_id": player}])
 

@@ -144,6 +144,28 @@ describe('Processing queue', () => {
     expect(queue.state.items.map(({ id, revision, draft }) => [id, revision, draft?.title])).toEqual([['new0', 2, 'Atlas']])
   })
 
+  it.each([
+    ['imported it', async () => item('new', { status: 'imported', draft: null }), []],
+    ['deleted it', async () => { throw new PrksApiError('Gone.', 404) }, []],
+    ['left it on a later page', async () => item('new', { revision: 3 }), [['new', 3]]],
+  ])('asks for an item that left the list before the answer of its upload came: another tab %s', async (_name, ask, left) => {
+    let finish!: () => void
+    const upload = vi.fn(() => new Promise<never>((resolve) => { finish = () => resolve({ item: item('new'), created: true, duplicates: NO_DUPLICATES } as never) }))
+    const list = vi.fn(async () => ({ items: [item('new')], nextCursor: null as string | null }))
+    const queue = new ProcessingQueue(fakeApi({ upload, list, item: vi.fn(ask) }))
+    const large = new File(['%PDF-'], 'atlas.pdf', { type: 'application/pdf' })
+    Object.defineProperty(large, 'size', { value: 17 * 1024 ** 2 })
+    const sent = queue.upload([large])
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled())
+    await queue.load()
+    list.mockResolvedValue({ items: [], nextCursor: null })
+    await queue.load()
+    finish()
+    await sent
+    expect(queue.state.items.map(({ id, revision }) => [id, revision])).toEqual(left)
+    expect(queue.state.uploads.map(({ state }) => state)).toEqual(['done'])
+  })
+
   it('tells why a file was not added after its page was closed', async () => {
     let refuse!: () => void
     const upload = vi.fn(() => new Promise<never>((_resolve, reject) => { refuse = () => reject(new PrksApiError('The disk is full.', 507, 'STORAGE_FULL', { message: 'The disk is full.', item: null })) }))

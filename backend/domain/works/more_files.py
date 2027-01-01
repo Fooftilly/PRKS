@@ -22,6 +22,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import lifecycle, media_files
 from backend.domain.objects.content_url import asset_content_url
 from backend.domain.passages import passages
+from backend.domain.research import arguments
 from backend.domain.search import text as search_text
 from backend.domain.works import metadata, recordings, revisions, source_rules
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey
@@ -280,6 +281,7 @@ def use_as_main(db: Database, ctx: RequestContext, work_id: str, asset_id: str, 
             scope.execute(_ROLE_SQL, {**ids, "asset_id": row["asset_id"], "role": "attachment"})
         scope.execute(_ROLE_SQL, {**ids, "asset_id": asset_id, "role": "document"})
         scope.execute(_REPLACED_SQL, {**ids, "asset_id": asset_id})
+        arguments.move_quotes(scope, asset_id, str(row["manifestation_id"]))
         scope.execute(_MAIN_SQL, {**ids, "asset_id": asset_id})
         key = source_rules.scope_key(work_id)
         revisions.lock(scope, source_rules.SCOPE_TYPE, key)
