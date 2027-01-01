@@ -34,7 +34,7 @@
         'author_text', 'year', 'published_date', 'abstract', 'publisher', 'location',
         'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi', 'source_url',
         'citation_style', 'language', 'my_summary', 'copy_kind', 'copy_place', 'borrowed_until',
-        'quote_permission']);
+        'quote_permission', 'archive_name', 'archive_collection', 'archive_box', 'archive_folder']);
     const FIELD_SET = new Set(FIELDS);
     /* Mirrors `backend/domain/works/citation_styles.CITATION_STYLES`: the
      * styles PRKS ships. A Work's `citation_style` is one of them, '' for
@@ -99,6 +99,8 @@
         language: 'fieldLabel.work.language',
         copy_kind: 'fieldLabel.work.copyKind', copy_place: 'fieldLabel.work.copyPlace',
         borrowed_until: 'fieldLabel.work.borrowedUntil', quote_permission: 'fieldLabel.work.quotePermission',
+        archive_name: 'fieldLabel.work.archiveName', archive_collection: 'fieldLabel.work.archiveCollection',
+        archive_box: 'fieldLabel.work.archiveBox', archive_folder: 'fieldLabel.work.archiveFolder',
     });
     /* Field names in the reader's language, read when shown. */
     const LABEL_TEXT = Object.freeze(Object.defineProperties({}, Object.fromEntries(Object.keys(LABELS).map(
@@ -251,9 +253,14 @@
     // The column is a PostgreSQL integer (`metadata_rules.MAX_THUMB_PAGE`).
     const MAX_THUMB_PAGE = 2147483647;
     const isPage = page => Number.isInteger(page) && page >= 1 && page <= MAX_THUMB_PAGE;
+    const TRIMMED = { toDisplay: value => canonical(value), toCanonical: draft => canonical(draft).trim() };
     const CODECS = {
-        copy_place: { toDisplay: value => canonical(value), toCanonical: draft => canonical(draft).trim() },
-        quote_permission: { toDisplay: value => canonical(value), toCanonical: draft => canonical(draft).trim() },
+        copy_place: TRIMMED,
+        quote_permission: TRIMMED,
+        archive_name: TRIMMED,
+        archive_collection: TRIMMED,
+        archive_box: TRIMMED,
+        archive_folder: TRIMMED,
         /* The editor has always trimmed this before sending it to the ordinary
          * PATCH, so the durable path must trim identically -- otherwise moving
          * the field to local-first would silently start storing the leading

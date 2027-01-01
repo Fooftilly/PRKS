@@ -388,6 +388,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         path={"asset_id": "@recording.asset", "transcript_id": "@recording.transcript"}, query={"revision": "1"}),
     "GET /api/assets/{asset_id}/picture": Case(path={"asset_id": "@picture"}),
     "GET /api/assets/{asset_id}/picture/small": Case(path={"asset_id": "@picture"}),
+    "GET /api/assets/{asset_id}/picture/copy": Case(path={"asset_id": "@picture"}),
     "GET /api/assets/{asset_id}/picture/{level}/{column}/{row}": Case(
         path={"asset_id": "@picture", "level": "0", "column": "0", "row": "0"}),
     "PUT /api/assets/{asset_id}/regions/{region_id}": Case(
@@ -816,6 +817,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.asset_id": (404, "Recording not found"), "path.transcript_id": (200, None)},
     "GET /api/assets/{asset_id}/picture": {"path.asset_id": (404, "Picture not found")},
     "GET /api/assets/{asset_id}/picture/small": {"path.asset_id": (404, "Picture not found")},
+    "GET /api/assets/{asset_id}/picture/copy": {"path.asset_id": (404, "Picture not found")},
     "GET /api/assets/{asset_id}/picture/{level}/{column}/{row}": {"path.asset_id": (404, "Picture not found")},
     "PUT /api/assets/{asset_id}/regions/{region_id}": {
         "path.asset_id": (404, "Picture not found"), "path.region_id": (409, "REGION_CHANGED")},
@@ -1279,9 +1281,11 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
     def _make_picture(self, side: str, made: dict[str, Any]) -> None:
         """The page of a new Work with a region and a text, and two pictures that wait."""
         ids = []
+        exif = Image.Exif()
+        exif.get_ifd(0x8825).update({1: "N", 2: (45.0, 19.0, 37.0), 3: "E", 4: (14.0, 26.0, 32.0)})
         for _ in range(3):
             out = io.BytesIO()
-            Image.new("RGB", (40, 30), (next(_SHADES), 0, 0)).save(out, format="PNG")
+            Image.new("RGB", (40, 30), (next(_SHADES), 0, 0)).save(out, format="PNG", exif=exif.tobytes())
             with self.on(side):
                 ids.append(self.upload_pdf(out.getvalue(), f"{made['name']}.png", "image/png")["id"])
         made["work"] = self.ok(side, "POST", f"/api/processing-items/{ids[0]}/import", {})["work_id"]

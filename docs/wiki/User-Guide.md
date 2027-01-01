@@ -216,7 +216,9 @@ Zoom with the wheel, with two fingers, or with plus and minus. **0** shows the w
 
 **Mark a region** marks a part of the page: drag a rectangle over it, or choose **Free shape** and draw around it. Each region has a number, a color and a comment. The link button beside a region puts a link to it into the notes, and a click on that link shows the part again. **Transcribe** opens a field beside the picture for the text of the page. Search finds that text and opens the page. It does not look in the comments of regions.
 
-**Download the original** gives you the file as you added it, byte for byte. A photo can hold the place where it was taken, and the original keeps it.
+**Download the original** gives you the file as you added it, byte for byte. A photo can hold the place where it was taken, and the original keeps it. The "…" menu then says so, and **Download without the place** gives you a JPEG to share: it has the full size and none of the data of the camera.
+
+**Cite a letter or another archive document.** In **Edit metadata**, choose the document type **Archive document**. Fill in the date, the archive, the collection, the box and the folder. Link the sender as **Author** and the person who got the letter as **Recipient**. A number or a code alone in Box and Folder is cited as "Box 4, Folder B12"; write "Carton 4" when the archive uses another word. Harvard and IEEE have no place for an archive and leave it out. APA cites a letter with no archive only in the text. In BibTeX the entry is `@misc` with `type = {Letter}`, and the archive is in `howpublished`. Search finds the archive and the collection.
 
 PRKS shows the first picture of a TIFF with several. Pictures need a connection to the server.
 

@@ -138,8 +138,8 @@
       "strict": true,
       "volatility": "i"
     },
-    "prks.work_details(text,text,text,text,text,text,text,text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.work_details(subtitle text, journal text, publisher text, location text, year text, isbn text, doi text, tags text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE\nBEGIN ATOMIC\n SELECT \"left\"(concat_ws('\n'::text, NULLIF(work_details.subtitle, ''::text), NULLIF(work_details.journal, ''::text), NULLIF(work_details.publisher, ''::text), NULLIF(work_details.location, ''::text), NULLIF(work_details.year, ''::text), NULLIF(work_details.isbn, ''::text), NULLIF(NULLIF(replace(work_details.isbn, '-'::text, ''::text), work_details.isbn), ''::text), NULLIF(bare.name, ''::text), NULLIF(NULLIF(translate(bare.name, '-_'::text, '  '::text), bare.name), ''::text), NULLIF(work_details.tags, ''::text)), 50000) AS \"left\"\n    FROM ( SELECT regexp_replace(work_details.doi, '^\\s*(https?://(dx\\.)?doi\\.org/|doi:\\s*)'::text, ''::text, 'i'::text) AS name) bare;\nEND\n",
+    "prks.work_details(text,text,text,text,text,text,text,text,text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_details(subtitle text, journal text, publisher text, location text, year text, isbn text, doi text, archive text, tags text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE\nBEGIN ATOMIC\n SELECT \"left\"(concat_ws('\n'::text, NULLIF(work_details.subtitle, ''::text), NULLIF(work_details.journal, ''::text), NULLIF(work_details.publisher, ''::text), NULLIF(work_details.location, ''::text), NULLIF(work_details.year, ''::text), NULLIF(work_details.isbn, ''::text), NULLIF(NULLIF(replace(work_details.isbn, '-'::text, ''::text), work_details.isbn), ''::text), NULLIF(bare.name, ''::text), NULLIF(NULLIF(translate(bare.name, '-_'::text, '  '::text), bare.name), ''::text), NULLIF(work_details.archive, ''::text), NULLIF(work_details.tags, ''::text)), 50000) AS \"left\"\n    FROM ( SELECT regexp_replace(work_details.doi, '^\\s*(https?://(dx\\.)?doi\\.org/|doi:\\s*)'::text, ''::text, 'i'::text) AS name) bare;\nEND\n",
       "parallel": "s",
       "strict": false,
       "volatility": "i"
@@ -3509,6 +3509,26 @@
           "type": "text"
         },
         {
+          "name": "archive_name",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "archive_collection",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "archive_box",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "archive_folder",
+          "not_null": false,
+          "type": "text"
+        },
+        {
           "name": "primary_asset_id",
           "not_null": false,
           "type": "text"
@@ -5340,7 +5360,7 @@
         "processing_item_roles_person_fkey": "FOREIGN KEY (library_id, person_id) REFERENCES prks.persons(library_id, id) ON DELETE CASCADE",
         "processing_item_roles_person_id_not_null": "NOT NULL person_id",
         "processing_item_roles_pkey": "PRIMARY KEY (item_id, person_id, role_type)",
-        "processing_item_roles_role_type_check": "CHECK (role_type = ANY (ARRAY['Author'::text, 'Editor'::text, 'Reviewer'::text, 'Translator'::text, 'Introduction'::text, 'Foreword'::text, 'Afterword'::text, 'Interviewee'::text, 'Interviewer'::text]))",
+        "processing_item_roles_role_type_check": "CHECK (role_type = ANY (ARRAY['Author'::text, 'Editor'::text, 'Reviewer'::text, 'Translator'::text, 'Introduction'::text, 'Foreword'::text, 'Afterword'::text, 'Interviewee'::text, 'Interviewer'::text, 'Recipient'::text]))",
         "processing_item_roles_role_type_not_null": "NOT NULL role_type",
         "processing_item_roles_seq_key": "UNIQUE (seq)",
         "processing_item_roles_seq_not_null": "NOT NULL seq"
@@ -6822,7 +6842,7 @@
         "roles_order_index_not_null": "NOT NULL order_index",
         "roles_person_fkey": "FOREIGN KEY (library_id, person_id) REFERENCES prks.persons(library_id, id)",
         "roles_person_id_not_null": "NOT NULL person_id",
-        "roles_role_type_check": "CHECK (role_type = ANY (ARRAY['Author'::text, 'Editor'::text, 'Reviewer'::text, 'Mentioned'::text, 'Translator'::text, 'Introduction'::text, 'Foreword'::text, 'Afterword'::text, 'Interviewee'::text, 'Interviewer'::text]))",
+        "roles_role_type_check": "CHECK (role_type = ANY (ARRAY['Author'::text, 'Editor'::text, 'Reviewer'::text, 'Mentioned'::text, 'Translator'::text, 'Introduction'::text, 'Foreword'::text, 'Afterword'::text, 'Interviewee'::text, 'Interviewer'::text, 'Recipient'::text]))",
         "roles_role_type_not_null": "NOT NULL role_type",
         "roles_seq_key": "UNIQUE (seq)",
         "roles_seq_not_null": "NOT NULL seq",

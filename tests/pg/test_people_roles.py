@@ -349,7 +349,7 @@ class ConcurrencyTests(RoleTestCase):
 
 _MISSING_WORK = "W-" + "0" * 32
 _NOT_A_ROLE = ("'Producer' is not a Work role; use one of Author, Editor, Reviewer, Mentioned, Translator,"
-               " Introduction, Foreword, Afterword, Interviewee, Interviewer")
+               " Introduction, Foreword, Afterword, Interviewee, Interviewer, Recipient")
 _PERSON = {"about": "", "aliases": "", "birth_date": "", "created_at": "<s>", "death_date": "", "image_url": "",
            "link_iep": "", "link_stanford_encyclopedia": "", "link_wikipedia": "", "links_other": "",
            "updated_at": "<s>"}

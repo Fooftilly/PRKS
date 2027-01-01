@@ -85,6 +85,10 @@ export interface WorkPanelDisplay {
   readonly paperPlace: string
   readonly borrowedUntil: string
   readonly quotePermission: string
+  readonly archiveName: string
+  readonly archiveCollection: string
+  readonly archiveBox: string
+  readonly archiveFolder: string
   readonly showOriginalUrl: boolean
   readonly hasBibliographicText: boolean
   readonly people: readonly WorkPanelPerson[]
@@ -142,6 +146,10 @@ export const WORK_PANEL_EDITOR_FIELDS = [
   'copy_place',
   'borrowed_until',
   'quote_permission',
+  'archive_name',
+  'archive_collection',
+  'archive_box',
+  'archive_folder',
   'my_summary',
 ] as const
 
@@ -309,8 +317,15 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
   const language = text(effective?.language)
   const thumbPage = text(effective?.thumb_page).trim()
   const paper = paperCopy(effective)
+  const archive = {
+    archiveName: text(effective?.archive_name).trim(),
+    archiveCollection: text(effective?.archive_collection).trim(),
+    archiveBox: text(effective?.archive_box).trim(),
+    archiveFolder: text(effective?.archive_folder).trim(),
+  }
+  const docType = docTypeOf(input, text(effective?.doc_type))
   const showOriginalUrl = sourceKind === 'pdf' && !!sourceUrl
-  const showPublishedDate = !year
+  const showPublishedDate = !year || docType.value === 'archival'
   const publishedDisplay = text(input.publishedDisplay).trim()
   const hasBibliographicText = !!(
     year ||
@@ -327,6 +342,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     abstract ||
     authorText ||
     paper.onPaper ||
+    Object.values(archive).some(Boolean) ||
     thumbPage ||
     language ||
     text(effective?.quote_permission).trim() ||
@@ -336,7 +352,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
   const display: WorkPanelDisplay = Object.freeze({
     title: text(effective?.title),
     status,
-    docType: docTypeOf(input, text(effective?.doc_type)),
+    docType,
     year,
     publishedDisplay,
     showPublishedDate,
@@ -358,6 +374,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     citationStyle: text(effective?.citation_style).trim(),
     quotePermission: text(effective?.quote_permission).trim(),
     language,
+    ...archive,
     ...paper,
     showOriginalUrl,
     hasBibliographicText,
@@ -414,6 +431,14 @@ export function workPanelBibFields(display: WorkPanelDisplay): readonly { field:
     if (value) rows.push(Object.freeze({ field, label: labels[field], value }))
   }
   if (display.language) rows.push(Object.freeze({ field: 'language', label: t('work.meta.language'), value: languageName(display.language) }))
+  for (const [field, label, value] of [
+    ['archive_name', t('fieldLabel.work.archiveName'), display.archiveName],
+    ['archive_collection', t('fieldLabel.work.archiveCollection'), display.archiveCollection],
+    ['archive_box', t('fieldLabel.work.archiveBox'), display.archiveBox],
+    ['archive_folder', t('fieldLabel.work.archiveFolder'), display.archiveFolder],
+  ] as const) {
+    if (value) rows.push(Object.freeze({ field, label, value }))
+  }
   if (display.onPaper) {
     rows.push(Object.freeze({ field: 'copy_kind', label: t('fieldLabel.work.copyKind'), value: display.paperPlace || t('work.paper.yes') }))
     if (display.borrowedUntil) {
@@ -462,6 +487,10 @@ function displayRecord(current: WorkPanelReadModel): Record<string, unknown> {
     citation_style: display.citationStyle,
     quote_permission: display.quotePermission,
     language: display.language,
+    archive_name: display.archiveName,
+    archive_collection: display.archiveCollection,
+    archive_box: display.archiveBox,
+    archive_folder: display.archiveFolder,
     copy_kind: display.onPaper ? 'paper' : '',
     copy_place: display.paperPlace,
     borrowed_until: window.prksParsePublishedDateInput?.(display.borrowedUntil) ?? '',

@@ -84,6 +84,7 @@ WORK_DETAIL_COLUMNS: tuple[str, ...] = (
     "urldate", "thumb_page", "author_text", "year", "publisher", "location", "edition",
     "journal", "volume", "issue", "pages", "isbn", "doi", "doc_type", "private_notes",
     "hide_pdf_link_annotations", "citation_style", "language", "copy_kind", "copy_place", "borrowed_until", "quote_permission",
+    "archive_name", "archive_collection", "archive_box", "archive_folder",
     "canonical_annotation_set_revision",
     "materialized_pdf_annotation_revision", "last_opened_at", "created_at", "updated_at",
     "primary_manifestation_id",
@@ -96,6 +97,7 @@ PROJECTION_EXTRAS: tuple[str, ...] = (
 MANIFESTATION_FIELDS: tuple[str, ...] = (
     "doc_type", "year", "published_date", "edition", "publisher", "location", "journal",
     "volume", "issue", "pages", "isbn", "doi", "urldate",
+    "archive_name", "archive_collection", "archive_box", "archive_folder",
 )
 ABSTRACT_EXCERPT_LEN = 100
 
@@ -123,6 +125,7 @@ SELECT
   m.abstract AS manifestation_abstract,
   m.doc_type, m.year, m.published_date, m.edition, m.publisher, m.location, m.journal,
   m.volume, m.issue, m.pages, m.isbn, m.doi, m.urldate, m.language,
+  m.archive_name, m.archive_collection, m.archive_box, m.archive_folder,
   m.url AS manifestation_url,
   m.primary_asset_id,
   a.kind AS asset_kind,

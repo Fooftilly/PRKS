@@ -4772,6 +4772,8 @@ function prksWorkMetaDraftFromWork(rawWork) {
         borrowed_until: (typeof prksWorkFieldToDisplay === 'function'
             ? prksWorkFieldToDisplay('borrowed_until', work.borrowed_until) : work.borrowed_until) || '',
         quote_permission: work.quote_permission || '',
+        archive_name: work.archive_name || '', archive_collection: work.archive_collection || '',
+        archive_box: work.archive_box || '', archive_folder: work.archive_folder || '',
     };
 }
 
@@ -4900,6 +4902,8 @@ function prksCaptureWorkMetaDraft(ownerCtx) {
         abstract: 'meta-abstract', my_summary: 'meta-my-summary', thumb_page: 'meta-thumb-page', author_text: 'meta-author-text',
         copy_place: 'meta-copy-place', borrowed_until: 'meta-borrowed-until',
         quote_permission: 'meta-quote-permission',
+        archive_name: 'meta-archive-name', archive_collection: 'meta-archive-collection',
+        archive_box: 'meta-archive-box', archive_folder: 'meta-archive-folder',
     };
     Object.keys(fields).forEach((key) => {
         const el = panel.querySelector('#' + fields[key]);
@@ -5322,7 +5326,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
         ? `<p class="meta-row"><strong>${escapeHtml(prksI18n.t('work.panel.year'))}</strong> ${escapeHtml(work.year)}</p>`
         : '';
     const publishedRow = parts && parts.showPublishedDate && work.published_date
-        ? `<p class="meta-row"><strong>${escapeHtml(prksI18n.t('work.panel.published'))}</strong> ${escapeHtml(typeof prksFormatPublishedForDisplay === 'function' ? prksFormatPublishedForDisplay(work.published_date) : work.published_date)}</p>`
+        ? `<p class="meta-row"><strong>${escapeHtml(prksI18n.t(work.doc_type === 'archival' ? 'work.panel.date' : 'work.panel.published'))}</strong> ${escapeHtml(typeof prksFormatPublishedForDisplay === 'function' ? prksFormatPublishedForDisplay(work.published_date) : work.published_date)}</p>`
         : '';
     const originalUrl = parts && parts.originalUrlPdf
         ? prksExternalUrlRowHtml(prksI18n.t('work.panel.sourceUrl'), parts.originalUrlPdf)
@@ -5436,7 +5440,7 @@ function renderWorkMetaTab(work, ownerCtx) {
      * same answer. */
     if (typeof prksEffectiveWorkSync === 'function') work = prksEffectiveWorkSync(work);
 
-    const showPublishedDate = !(work.year && String(work.year).trim());
+    const showPublishedDate = work.doc_type === 'archival' || !(work.year && String(work.year).trim());
     const inferredKindView = typeof prksInferWorkSourceKind === 'function' ? prksInferWorkSourceKind(work) : '';
     const originalUrlPdf = inferredKindView === 'pdf' ? String(work.source_url || '').trim() : '';
     const statusRaw = String(work.status || '').trim();
@@ -5453,6 +5457,10 @@ function renderWorkMetaTab(work, ownerCtx) {
         work.pages ||
         work.isbn ||
         work.doi ||
+        work.archive_name ||
+        work.archive_collection ||
+        work.archive_box ||
+        work.archive_folder ||
         work.abstract ||
         originalUrlPdf;
 

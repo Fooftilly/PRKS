@@ -1,9 +1,10 @@
 """Copies of a picture for the screen: tiles of every size, and a small whole one (#2371).
 
 :func:`build_bounded` decodes the picture once, in a restricted child, and writes one
-file: the JPEG tiles, then an index of their places, then the length of the
-index in :data:`TRAILER_BYTES` bytes. Level 0 has the full size and each next
+file: the JPEG tiles, a copy to share when the file holds the place where a picture
+of it was taken or may hold it, then an index of their places, then the length of the index in :data:`TRAILER_BYTES` bytes. Level 0 has the full size and each next
 level half of it, down to one tile, so a browser loads only the tiles in view.
+The copy to share has the full size and nothing but the picture.
 The small picture is kept in all four turns, because a browser cannot turn an
 image that it only names by its address.
 
@@ -15,15 +16,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import resource
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, BinaryIO, Final, Optional, cast
+from typing import TYPE_CHECKING, Any, BinaryIO, Final, Literal, Optional, cast, get_args
 
 from backend.runtime import restricted_process
 
 if TYPE_CHECKING:
     from PIL.Image import Image as Picture
+    from PIL.ImageFile import ImageFile
 
 TILE: Final = 512
 SMALL: Final = (560, 1120)
@@ -36,6 +39,20 @@ _MAX_INDEX_BYTES: Final = 4 * 1024 * 1024
 _MAX_TILES_BYTES: Final = 1024 * 1024 * 1024
 _FORMATS: Final = ("JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF", "AVIF", "HEIF")
 _QUALITY: Final = 86
+_COPY_QUALITY: Final = 95
+#: The JPEG encoder of Pillow takes no longer side.
+_MAX_COPY_SIDE: Final = 65_500
+#: These formats describe the file once. In the others each frame can have a place of its own.
+_ONE_DESCRIPTION: Final = ("GIF", "PNG", "WEBP", "AVIF")
+_MAX_FRAMES_CHECKED: Final = 2000
+_MAX_CHUNKS_CHECKED: Final = 1_000_000
+
+#: Whether any picture of the original holds the place where it was taken. ``unknown``: PRKS could not check all of them.
+PlaceState = Literal["none", "held", "unknown"]
+_XMP_PLACE = re.compile(
+    rb"GPSLatitude|:(?:City|Location|Sublocation|LocationCreated|LocationShown|State|ProvinceState|Country|CountryName)\b")
+#: City, sublocation, state and country.
+_IPTC_PLACE = {(2, 90), (2, 92), (2, 95), (2, 101)}
 #: What decoding needs at least for a pixel: the copy of the codec and that of Pillow.
 _DECODE_BYTES: Final = 8
 
@@ -47,13 +64,16 @@ OK, FAILED, TOO_LARGE, NO_MEMORY, UNAVAILABLE = "ok", "failed", "too_large", "no
 
 @dataclass(frozen=True)
 class Index:
-    """The size of the picture as it is shown, its frames, and the tile lengths of each level in rows."""
+    """The size of the picture as it is shown, its frames, and the lengths of the parts of the file."""
 
     width: int
     height: int
     frames: int
     levels: tuple[tuple[int, ...], ...]
     small: tuple[int, ...]
+    place: PlaceState
+    #: The length of the copy without the place; 0 when there is none.
+    copy: int
 
     def size(self, level: int) -> tuple[int, int]:
         width, height = self.width, self.height
@@ -88,15 +108,15 @@ def _index(raw: Any, tiles_bytes: int) -> Index:
             raise ValueError("a level of the tile index is not a list")
         return tuple(whole(one, 1, tiles_bytes) for one in value)
 
-    if not isinstance(raw, dict) or not isinstance(raw.get("levels"), list):
+    if not isinstance(raw, dict) or not isinstance(raw.get("levels"), list) or raw.get("place") not in get_args(PlaceState):
         raise ValueError("the tile index is not an object")
     found = Index(whole(raw.get("width"), 1, MAX_SIDE), whole(raw.get("height"), 1, MAX_SIDE),
                   whole(raw.get("frames"), 1, 2**31), tuple(lengths(level) for level in raw["levels"]),
-                  lengths(raw.get("small")))
+                  lengths(raw.get("small")), raw["place"], whole(raw.get("copy"), 0, tiles_bytes))
     grids = [found.grid(level) for level in range(len(found.levels))]
     if (len(found.levels) != level_count(found.width, found.height) or len(found.small) != len(TURNS)
             or any(len(level) != columns * rows for level, (columns, rows) in zip(found.levels, grids))
-            or sum(map(sum, found.levels)) + sum(found.small) != tiles_bytes):
+            or sum(map(sum, found.levels)) + sum(found.small) + found.copy != tiles_bytes):
         raise ValueError("the tile index does not fit the tiles")
     return found
 
@@ -135,6 +155,14 @@ def small(tiles: BinaryIO, turn: int) -> bytes:
     place = TURNS.index(turn)
     tiles.seek(sum(map(sum, index.levels)) + sum(index.small[:place]))
     return tiles.read(index.small[place])
+
+
+def seek_copy(tiles: BinaryIO) -> int:
+    """Stand before the shown picture as a JPEG that says nothing about where it was taken, and answer its length.
+    0 when the original does not say it either, or is too long for a JPEG."""
+    index = read_index(tiles)
+    tiles.seek(sum(map(sum, index.levels)) + sum(index.small))
+    return index.copy
 
 
 def build_bounded(picture_path: str, target: str) -> str:
@@ -197,13 +225,75 @@ def _for_screen(picture: Picture) -> Picture:
     return picture if picture.mode == "RGB" else picture.convert("RGB")
 
 
-def _write_jpeg(picture: Picture, out: BinaryIO) -> int:
+def _own_place(picture: Picture) -> PlaceState:
+    """Whether the picture holds a latitude, as Exif or as XMP, or the name of a place, as XMP or as IPTC."""
+    from PIL import ExifTags, IptcImagePlugin
+
+    xmp = picture.info.get("xmp") or b""
+    if isinstance(xmp, str):
+        xmp = xmp.encode()
+    if ExifTags.GPS.GPSLatitude in picture.getexif().get_ifd(ExifTags.IFD.GPSInfo) or _XMP_PLACE.search(xmp):
+        return "held"
+    if _IPTC_PLACE & (IptcImagePlugin.getiptcinfo(cast("ImageFile", picture)) or {}).keys():
+        return "held"
+    # A JPEG can hold more XMP in parts that Pillow does not read.
+    return "unknown" if b"HasExtendedXMP" in xmp else "none"
+
+
+def _describes_after_first_frame(path: str) -> bool:
+    """Whether the PNG at ``path`` can hold a place behind the first frame of its animation, where Pillow does not read it."""
+    shown = framed = False
+    with open(path, "rb") as file:
+        file.seek(8)
+        for _ in range(_MAX_CHUNKS_CHECKED):
+            head = file.read(8)
+            if len(head) < 8 or head[4:] == b"IEND":
+                return False
+            length, kind = int.from_bytes(head[:4], "big"), head[4:]
+            if framed and kind == b"eXIf":
+                return True
+            if framed and kind in (b"iTXt", b"tEXt", b"zTXt"):
+                keyword = file.read(min(length, 80))
+                if keyword.startswith((b"XML:com.adobe.xmp\0", b"Raw profile type ")):
+                    return True
+                length -= len(keyword)
+            shown = shown or kind == b"IDAT"
+            framed = framed or (shown and kind == b"fcTL")
+            file.seek(length + 4, os.SEEK_CUR)
+    return True
+
+
+def _place(picture: Picture, path: str, frames: int) -> PlaceState:
+    """Whether any frame of the file at ``path``, whose loaded one is ``picture``, holds a place."""
+    from PIL import Image
+
+    try:
+        own = _own_place(picture)
+        if own == "held" or frames == 1:
+            return own
+        if picture.format in _ONE_DESCRIPTION:
+            return "unknown" if picture.format == "PNG" and _describes_after_first_frame(path) else own
+        # The shown picture stays at its own frame.
+        with Image.open(path, formats=_FORMATS) as again:
+            for frame in range(min(frames, _MAX_FRAMES_CHECKED)):
+                again.seek(frame)
+                found = _own_place(again)
+                if found == "held":
+                    return found
+                own = found if found == "unknown" else own
+    except Exception:
+        return "unknown"
+    return own if frames <= _MAX_FRAMES_CHECKED else "unknown"
+
+
+def _write_jpeg(picture: Picture, out: BinaryIO, quality: int = _QUALITY) -> int:
     before = out.tell()
-    picture.save(out, format="JPEG", quality=_QUALITY, subsampling=0)
+    picture.info = {}  # Pillow writes a comment that it finds here.
+    picture.save(out, format="JPEG", quality=quality, subsampling=0)
     return out.tell() - before
 
 
-def write_tiles(picture: Picture, frames: int, out: BinaryIO) -> None:
+def write_tiles(picture: Picture, frames: int, out: BinaryIO, *, place: PlaceState = "none") -> None:
     from PIL import Image
 
     width, height = picture.size
@@ -226,7 +316,8 @@ def write_tiles(picture: Picture, frames: int, out: BinaryIO) -> None:
         view = (whole or level).copy() if way is None else (whole or level).transpose(way)
         view.thumbnail(SMALL, Image.Resampling.LANCZOS)
         lengths.append(_write_jpeg(view, out))
-    index = json.dumps({"width": width, "height": height, "frames": frames, "levels": levels, "small": lengths},
+    copy = _write_jpeg(picture, out, _COPY_QUALITY) if place != "none" and max(picture.size) <= _MAX_COPY_SIDE else 0
+    index = json.dumps({"width": width, "height": height, "frames": frames, "levels": levels, "small": lengths, "place": place, "copy": copy},
                        separators=(",", ":")).encode("ascii")
     out.write(index + len(index).to_bytes(TRAILER_BYTES, "big"))
 
@@ -260,9 +351,10 @@ def _child_main(argv: list[str]) -> None:
             restricted_process.write_result(broken)
             frames = int(getattr(picture, "n_frames", 1) or 1)
             picture.load()
+            place = _place(picture, argv[0], frames)
             shown = _for_screen(picture)
         with open(restricted_process.OUTPUT_NAME, "wb") as out:
-            write_tiles(shown, frames, out)
+            write_tiles(shown, frames, out, place=place)
         result: dict[str, Any] = {"ok": True}
     except MemoryError:
         result = {"no_memory": True}

@@ -110,6 +110,7 @@ ROWS: tuple[Row, ...] = (
     # The seeded file is a PDF, so an editor is told that no recording is there.
     Row("pictures", READ, "GET", "/api/assets/{asset}/picture", allowed=(404,)),
     Row("pictures", READ, "GET", "/api/assets/{asset}/picture/small", allowed=(404,)),
+    Row("pictures", READ, "GET", "/api/assets/{asset}/picture/copy", allowed=(404,)),
     Row("pictures", READ, "GET", "/api/assets/{asset}/picture/0/0/0", allowed=(404,)),
     Row("pictures", EDIT, "PUT", "/api/assets/{asset}/regions/RG-" + "0" * 32, {
         "shape": "rect", "points": [0, 0, 1, 1], "color": "#ffcd45", "comment": "", "revision": None}, allowed=(404,)),

@@ -18,6 +18,7 @@ import unicodedata
 from typing import Any, Dict, List, Optional
 
 from backend.domain.people import role_rules
+from backend.domain.works.archive_place import archive_place
 from backend.domain.works.credits import whole_author_list
 from backend.domain.works.identifiers import DOI_RE, doi_name
 from backend.domain.works.rules import normalize_doc_type
@@ -280,6 +281,7 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
     forewords = _biblatex_names_for_role(roles, "Foreword")
     afterwords = _biblatex_names_for_role(roles, "Afterword")
     interviewers = _biblatex_names_for_role(roles, "Interviewer")
+    recipients = _biblatex_names_for_role(roles, "Recipient")
 
     # The visible Work credit line falls back to Author (text) when no
     # linked Author exists, and takes the authors who are not linked from it.
@@ -330,9 +332,9 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
             else "misc"
         )
 
-    # BibLaTeX has no entry type and no name field for an interview.
-    interview = entry_type == "interview"
-    if interview:
+    # BibLaTeX has no entry type and no name field for these.
+    written_type = {"interview": "Interview", "archival": "Letter" if recipients else "Archive document"}.get(entry_type)
+    if written_type:
         entry_type = "misc"
 
     esc = _bibtex_text
@@ -351,11 +353,12 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
 
     bibtex = f"@{entry_type}{{{cite_key},\n"
     bibtex += f"  title = {{{esc(work['title'])}}},\n"
-    if interview:
-        bibtex += "  type = {Interview},\n"
-    if interviewers and _export("interviewer"):
-        people = " and ".join(_natural_name(name) for name in interviewers)
-        bibtex += f"  titleaddon = {{{esc('Interview by ' + people)}}},\n"
+    if written_type:
+        bibtex += f"  type = {{{written_type}}},\n"
+    additions = [f"{words} {' and '.join(map(_natural_name, people))}" for words, field, people in (
+        ("Interview by", "interviewer", interviewers), ("Letter to" if written_type == "Letter" else "Addressed to", "recipient", recipients)) if people and _export(field)]
+    if additions:
+        bibtex += f"  titleaddon = {{{esc('. '.join(additions))}}},\n"
     if author_names and _export("author"):
         if corporate_credit:
             author_value = "{" + esc(text_credit) + "}"  # BibLaTeX corporate name
@@ -372,11 +375,14 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         bibtex += f"  foreword = {{{names(forewords)}}},\n"
     if afterwords and _export("afterword"):
         bibtex += f"  afterword = {{{names(afterwords)}}},\n"
-    if year and _export("year"):
-        bibtex += f"  year = {{{number(year)}}},\n"
-        # Styles cite an interview by its day. Biber takes the date before the year, and BibTeX reads only the year.
-        day = _bibtex_whole_date(work.get("published_date")) if interview else ""
-        if day.startswith(f"{year}-"):
+    # Styles cite an interview or a letter by its day. The day of an archive document stands before its Year field, as in CSL.
+    day = _bibtex_whole_date(work.get("published_date")) if written_type else ""
+    if written_type == "Interview" and year and not day.startswith(f"{year}-"):
+        day = ""
+    if (day or year) and _export("year"):
+        # Biber takes the date before the year, and BibTeX reads only the year.
+        bibtex += f"  year = {{{day[:4] or number(year)}}},\n"
+        if day:
             bibtex += f"  date = {{{day}}},\n"
     if work.get('publisher') and _export("publisher"):
         issuer_field = "institution" if entry_type in INSTITUTION_TYPES else "publisher"
@@ -397,6 +403,9 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         bibtex += f"  pages = {{{number(work['pages'])}}},\n"
     if work.get('isbn') and _export("isbn"):
         bibtex += f"  isbn = {{{number(work['isbn'])}}},\n"
+    place = ", ".join(filter(None, archive_place(work)))
+    if place and _export("archive"):
+        bibtex += f"  howpublished = {{{esc(place)}}},\n"
     shelf = _paper_copy(work)
     if shelf and _export("library"):
         bibtex += f"  library = {{{esc(shelf)}}},\n"

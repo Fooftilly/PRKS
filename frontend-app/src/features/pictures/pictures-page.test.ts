@@ -30,12 +30,14 @@ interface Asked { method: string; path: string; query: string; body: Record<stri
 let asked: Asked[]
 let answer: (one: Asked) => Response | null
 let frames = 1
+let photo: { place: 'none' | 'held' | 'unknown'; has_copy: boolean }
 let number = 0
 let time = 0
 
 beforeEach(() => {
   asked = []
   frames = 1
+  photo = { place: 'none', has_copy: false }
   readOnly.value = false
   Object.values(view).forEach((one) => one.mockClear())
   answer = () => null
@@ -45,7 +47,7 @@ beforeEach(() => {
       body: typeof init.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {},
     }
     asked.push(one)
-    return answer(one) ?? (one.path.endsWith('/picture') ? json({ width: 1800, height: 2400, tile: 512, levels: 4, frames })
+    return answer(one) ?? (one.path.endsWith('/picture') ? json({ width: 1800, height: 2400, tile: 512, levels: 4, frames, ...photo })
       : one.path.endsWith('/pages') ? json({ pages: (one.body.pages as { asset_id: string; turn: 0 }[]).map((row) => page(row.asset_id, { turn: row.turn })) })
         : json({}))
   })
@@ -230,6 +232,83 @@ describe('the page of a source of pictures', () => {
     pane.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await flushPromises()
     expect([...document.querySelectorAll('[data-page-action]')].map((one) => one.textContent)).toEqual(['Download the original'])
+  })
+
+  const openMenu = async (pane: Pane) => {
+    pane.get('[data-page-menu]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+  }
+  const placeNote = () => document.querySelector('[data-place]')?.textContent
+  const item = (id: string) => document.querySelector<HTMLButtonElement>(`[data-page-action="${id}"]`)
+
+  it('holds the original back until PRKS knows if it holds its place', async () => {
+    let reply = (_one: Response) => {}
+    const usual = window.fetch
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (String(url).endsWith('/picture') ? new Promise<Response>((resolve) => { reply = resolve }) : usual(url, init)))
+    const pane = await show(['P'])
+    await openMenu(pane)
+    expect([placeNote(), item('download')!.hasAttribute('data-disabled')]).toEqual(['PRKS checks if this photo holds the place where it was taken.', true])
+    reply(json({ width: 1800, height: 2400, tile: 512, levels: 4, frames: 1, place: 'held', has_copy: true }))
+    await flushPromises()
+    expect([placeNote(), item('download')!.hasAttribute('data-disabled'), !!item('copy')]).toEqual(['This photo holds the place where it was taken.', false, true])
+  })
+
+  it('warns before a download when it could not check, and for a file with several pictures', async () => {
+    answer = ({ path }) => (path.endsWith('/picture') ? json({ error: 'No' }, 503) : null)
+    const lost = await show(['P'])
+    await openMenu(lost)
+    expect([placeNote(), item('download')!.hasAttribute('data-disabled'), item('copy')]).toEqual(['PRKS cannot tell if this file holds the place where it was taken.', false, null])
+    lost.unmount()
+    answer = () => null
+    frames = 2
+    photo = { place: 'held', has_copy: true }
+    const scan = await show(['Q'])
+    await openMenu(scan)
+    expect([placeNote(), item('copy')!.textContent]).toEqual(['This file holds the place where a picture in it was taken.', 'Download the first picture without the place'])
+    scan.unmount()
+    frames = 1
+    photo = { place: 'held', has_copy: false }
+    await openMenu(await show(['R']))
+    expect([placeNote(), item('copy')]).toEqual(['This photo holds the place where it was taken. The picture is too long for a copy without the place.', null])
+  })
+
+  it('says that a photo holds its place, and gives a copy without it', async () => {
+    photo = { place: 'held', has_copy: true }
+    const pane = await show(['P'])
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    await openMenu(pane)
+    expect(placeNote()).toBe('This photo holds the place where it was taken.')
+    document.querySelector<HTMLElement>('[data-page-action="copy"]')!.click()
+    await vi.waitFor(() => { expect(clicked).toHaveBeenCalledOnce() })
+    const link = clicked.mock.contexts[0] as HTMLAnchorElement
+    expect([link.getAttribute('href'), link.download]).toEqual(['/api/assets/P/picture/copy', 'P.jpg'])
+    clicked.mockRestore()
+  })
+
+  it.each([['download', '/api/assets/A/content?v=1', 'A.jpg'], ['copy', '/api/assets/A/picture/copy', 'A.jpg']])(
+    'keeps to the page of the menu for %s when that page goes before the menu has closed', async (action, href, name) => {
+      photo = { place: 'held', has_copy: true }
+      const pane = await show(['A', 'B'])
+      const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+      await openMenu(pane)
+      document.querySelector<HTMLElement>(`[data-page-action="${action}"]`)!.click()
+      putPages(pane.props('workId'), [page('B')])
+      await vi.waitFor(() => { expect(clicked).toHaveBeenCalledOnce() })
+      const link = clicked.mock.contexts[0] as HTMLAnchorElement
+      expect([now(pane), link.getAttribute('href'), link.download]).toEqual(['B', href, name])
+      clicked.mockRestore()
+    })
+
+  it('deletes no other page when that of the menu goes before the menu has closed', async () => {
+    const ask = vi.fn(async () => true)
+    vi.stubGlobal('prksConfirmDestructive', ask)
+    const pane = await show(['A', 'B', 'C'])
+    await openMenu(pane)
+    document.querySelector<HTMLElement>('[data-page-action="delete"]')!.click()
+    putPages(pane.props('workId'), [page('B'), page('C')])
+    await vi.waitFor(() => { if (document.querySelector('[data-page-action]')) throw new Error('open') })
+    await flushPromises()
+    expect([ask.mock.calls.length, arranged()]).toEqual([0, []])
   })
 
   it('says that a file holds more pictures, and that a picture did not come', async () => {
@@ -625,7 +704,7 @@ describe('marked regions', () => {
     await placed()
     await new Promise(requestAnimationFrame)
     expect([view.show.mock.calls.length, pane.find('[data-region-shape]').exists()]).toEqual([0, false])
-    reply(json({ width: 1800, height: 2400, tile: 512, levels: 4, frames: 1, has_place: false }))
+    reply(json({ width: 1800, height: 2400, tile: 512, levels: 4, frames: 1, place: 'none', has_copy: false }))
     await flushPromises()
     await placed()
     await new Promise(requestAnimationFrame)

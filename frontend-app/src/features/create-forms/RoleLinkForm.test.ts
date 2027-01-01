@@ -416,6 +416,7 @@ describe('Link Person to Work form', () => {
       'Afterword',
       'Interviewee',
       'Interviewer',
+      'Recipient',
     ])
     group.querySelector<HTMLButtonElement>('[data-value="Reviewer"]')!.click()
     await nextTick()

@@ -165,13 +165,14 @@ END;
 -- spaces for "-" and "_", because a query breaks there. A DOI is stored as
 -- typed, so its label or address goes first.
 CREATE FUNCTION prks.work_details(subtitle text, journal text, publisher text, location text, year text,
-                                  isbn text, doi text, tags text) RETURNS text
+                                  isbn text, doi text, archive text, tags text) RETURNS text
   LANGUAGE sql IMMUTABLE PARALLEL SAFE
 BEGIN ATOMIC
   SELECT left(concat_ws(E'\n', nullif(subtitle, ''), nullif(journal, ''), nullif(publisher, ''),
                         nullif(location, ''), nullif(year, ''), nullif(isbn, ''),
                         nullif(nullif(replace(isbn, '-', ''), isbn), ''), nullif(name, ''),
-                        nullif(nullif(translate(name, '-_', '  '), name), ''), nullif(tags, '')), 50000)
+                        nullif(nullif(translate(name, '-_', '  '), name), ''), nullif(archive, ''),
+                        nullif(tags, '')), 50000)
   FROM (SELECT regexp_replace(doi, '^\s*(https?://(dx\.)?doi\.org/|doi:\s*)', '', 'i') AS name) bare;
 END;
 

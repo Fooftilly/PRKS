@@ -5,7 +5,9 @@ import io
 import os
 import re
 import unittest
+from typing import Any
 
+from backend.domain.people import person_commands, role_commands
 from tests.e2e.fixtures import seed_playlists_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
@@ -35,11 +37,11 @@ _MIDDLE = """() => {
 }"""
 
 
-def _picture(color: str, size: tuple[int, int] = (1200, 1600), format: str = "JPEG") -> bytes:
+def _picture(color: str, size: tuple[int, int] = (1200, 1600), format: str = "JPEG", **options: Any) -> bytes:
     from PIL import Image
 
     out = io.BytesIO()
-    Image.new("RGB", size, COLORS[color]).save(out, format=format)
+    Image.new("RGB", size, COLORS[color]).save(out, format=format, **options)
     return out.getvalue()
 
 
@@ -322,6 +324,43 @@ class PictureTests(unittest.TestCase):
         page.locator("[data-region]", has_text="A seal").click()
         self.assertEqual(page.locator(".work-pictures [data-prks-edit]:visible").count(), 0)
 
+
+    def test_a_letter_is_cited_with_its_archive_and_leaves_without_its_place(self) -> None:
+        from PIL import Image
+        from playwright.sync_api import expect
+
+        page = self.page
+        exif = Image.Exif()
+        exif.get_ifd(0x8825).update({1: "N", 2: (45.0, 19.0, 37.0), 3: "E", 4: (14.0, 26.0, 32.0)})
+        self.choose([{"name": "letter.jpeg", "mimeType": "image/jpeg", "buffer": _picture("red", exif=exif)}])
+        work = self.create()
+        self.shows("red")
+        library = library_for(self.server)
+        for role, first, last in (("Author", "Milena", "Petrović"), ("Recipient", "Luka", "Horvat")):
+            person = library.run(person_commands.create, {"first_name": first, "last_name": last})
+            library.run(role_commands.add, person, work, role)
+        page.reload()
+        self.shows("red")
+        with page.expect_download() as download:
+            self.menu("Download without the place")
+        self.assertEqual(download.value.suggested_filename, "picture.jpeg")
+        with Image.open(download.value.path()) as copy:
+            self.assertEqual((copy.size, dict(copy.getexif())), ((1200, 1600), {}))
+
+        panel = page.locator("#panel-content")
+        panel.get_by_role("button", name="Edit metadata", exact=True).click()
+        page.locator("#meta-doc-type-trigger").click()
+        panel.locator('.prks-doc-type-menu__option[data-value="archival"]').click()
+        page.locator("#meta-date").fill("14/03/1891")
+        for field, text in (("name", "State Archive"), ("collection", "Harbour Office Papers"), ("box", "4"), ("folder", "12")):
+            page.locator(f"#meta-archive-{field}").fill(text)
+        page.locator("#save-work-metadata-btn").click()
+        expect(panel).to_contain_text("All changes synced")
+        panel.get_by_role("button", name="Close", exact=True).click()
+        page.locator("details:has([data-prks-role='work-citation']) > summary").click()
+        expect(page.locator('[data-prks-role="work-citation-text"]')).to_have_text(
+            "Petrović, M. (1891, March 14). letter [Letter to Luka Horvat]. Harbour Office Papers (Box 4, Folder 12), State Archive.")
+        wait_for_async(page, "async () => (await window.prksRequest('/api/search?any=1&q=harbour').then(r => r.json())).length === 1")
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, BinaryIO, Optional
 
 from backend.api.common import objects
+from backend.api.pdfs import file_answer
 from backend.api.thumbnails import image_answer
 from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, Param, body, error, ok
 from backend.api_contract.pictures import (
@@ -46,15 +47,22 @@ def _shown(req: Request, answer: "Callable[[BinaryIO], Optional[Response]]") -> 
     tiles = picture_cache.open_tiles(objects(req), StorageKey(NAMESPACE_ASSET_OBJECTS, name), req.app.thumbs_dir)
     if tiles is None:
         return json_response(req, 503, {"error": "PRKS cannot show this picture now."})
-    with tiles:
-        return answer(tiles) or missing
+    try:
+        found = answer(tiles) or missing
+    except BaseException:
+        tiles.close()
+        raise
+    if found.cleanup is None:
+        tiles.close()
+    return found
 
 
 def size(req: Request) -> Response:
     def answer(tiles: BinaryIO) -> Response:
         index = picture_tiles.read_index(tiles)
         return json_response(req, 200, {"width": index.width, "height": index.height, "tile": picture_tiles.TILE,
-                                        "levels": len(index.levels), "frames": index.frames})
+                                        "levels": len(index.levels), "frames": index.frames,
+                                        "place": index.place, "has_copy": index.copy > 0})
 
     return _shown(req, answer)
 
@@ -78,6 +86,14 @@ def small(req: Request) -> Response:
     if turn not in picture_tiles.TURNS:
         return json_response(req, 400, {"error": "turn must be 0, 90, 180 or 270."})
     return _shown(req, lambda tiles: image_answer(picture_tiles.small(tiles, turn), JPEG))
+
+
+def copy(req: Request) -> Response:
+    def answer(tiles: BinaryIO) -> Optional[Response]:
+        length = picture_tiles.seek_copy(tiles)
+        return file_answer(tiles, length, JPEG, "picture.jpeg") if length else None
+
+    return _shown(req, answer)
 
 
 def arrange(req: Request) -> Response:
@@ -160,6 +176,10 @@ ROUTES = (
         "getSmallPicture", "A small copy of a whole picture", "works",
         {**_JPEG, 400: error("A turn that is not 0, 90, 180 or 270.")},
         params=(Param("turn", description="Degrees to the right."),))),
+    route("GET", _PICTURE + "/copy", copy, cost=Cost.RENDER, contract=Operation(
+        "getPictureCopy", "A copy of a picture without the place where it was taken", "works",
+        {**_JPEG, 404: error("The Library has no such picture, or the picture does not hold a place.")},
+        description="A JPEG of the full size. It has none of the other data of the camera either.")),
     route("GET", _PICTURE + "/{level}/{column}/{row}", tile, cost=Cost.RENDER, contract=Operation(
         "getPictureTile", "One tile of a picture", "works", _JPEG)),
     route("PUT", "/api/works/{work_id}/pages", arrange, outcome=Outcome.IDEMPOTENT, contract=Operation(

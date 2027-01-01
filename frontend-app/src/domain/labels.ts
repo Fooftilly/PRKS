@@ -42,6 +42,7 @@ const ROLE_KEYS: Record<string, PlainMessageKey> = {
   Afterword: 'common.role.afterword',
   Interviewee: 'common.role.interviewee',
   Interviewer: 'common.role.interviewer',
+  Recipient: 'common.role.recipient',
   Linked: 'common.role.linked',
 }
 

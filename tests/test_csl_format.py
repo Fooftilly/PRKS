@@ -59,6 +59,22 @@ class CslFormatTests(unittest.TestCase):
         written = item({"doc_type": "article"}, [*credits, role("Author", "Ada", "Byron")])
         self.assertEqual(written["author"], [{"family": "Byron", "given": "Ada"}])
 
+    def test_a_letter_is_cited_with_its_archive_and_its_recipient(self):
+        letter = {"doc_type": "archival", "title": "On the ships", "published_date": "1891-03-14", "archive_name": " State  Archive ",
+                  "archive_collection": "Harbour Office", "archive_box": "4", "archive_folder": "Fascicle 12"}
+        cited = item(letter, [role("Author", "Milena", "Kova\u010d"), role("Recipient", "Luka", "Horvat")])
+        self.assertEqual((cited["type"], cited["recipient"], cited["archive"], cited["archive_collection"], cited["archive_location"]),
+                         ("personal_communication", [{"family": "Horvat", "given": "Luka"}], "State Archive", "Harbour Office",
+                          "Box 4, Fascicle 12"))
+        alone = item({"doc_type": "archival", "archive_folder": "7b"})
+        self.assertEqual((alone["type"], alone["archive_location"]), ("manuscript", "Folder 7b"))
+        self.assertFalse({"archive", "archive_collection", "recipient"} & set(alone))
+        for box, folder, location in (("A", "B12", "Box A, Folder B12"), ("IV", "c", "Box IV, Folder c"),
+                                      ("Box4", "Letters", "Box4, Letters"), ("Carton 4", "Map B", "Carton 4, Map B")):
+            cited = item({"doc_type": "archival", "archive_box": box, "archive_folder": folder})
+            self.assertEqual(cited["archive_location"], location)
+        self.assertEqual(item({"doc_type": "unpublished"}, [role("Recipient", "Luka", "Horvat")])["type"], "manuscript")
+
     def test_a_suffix_is_its_own_part_of_a_name(self):
         smith = {"family": "Smith", "given": "John", "suffix": "Jr."}
         cited = item({"doc_type": "interview"}, [role("Interviewer", credit="Smith, Jr., John"),
