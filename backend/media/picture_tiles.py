@@ -193,6 +193,12 @@ def build_bounded(picture_path: str, target: str) -> str:
 # -- the child ----------------------------------------------------------------------
 
 
+def _white(picture: Picture) -> int:
+    """The value of white in a gray picture with more than 8 bits: a TIFF can use fewer than 16."""
+    bits = getattr(picture, "tag_v2", {}).get(258, (16,))[0]
+    return (1 << bits) - 1 if 8 < bits < 16 else 65535
+
+
 def _for_screen(picture: Picture) -> Picture:
     """The picture upright, in sRGB, and on white where it is transparent."""
     from io import BytesIO
@@ -200,11 +206,11 @@ def _for_screen(picture: Picture) -> Picture:
     from PIL import Image, ImageCms, ImageOps
 
     profile = picture.info.get("icc_profile")
+    white = _white(picture) if picture.mode.startswith("I;16") else 0
     ImageOps.exif_transpose(picture, in_place=True)
     if picture.mode.startswith("I;16") or picture.mode in ("I", "F"):
         low, high = cast(tuple[float, float], picture.getextrema())
-        whole = 255 < high <= 65535
-        scale, base = (255 / 65535, 0) if whole else (255 / max(high - low, 1), low)
+        scale, base = (255 / white, 0) if 255 < high <= white else (255 / max(high - low, 1), low)
         return picture.convert("F").point(lambda value: value * scale - base * scale).convert("RGB")
     if picture.mode in ("RGBA", "LA", "PA") or "transparency" in picture.info:
         clear = picture.convert("RGBA")
