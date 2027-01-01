@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /** "On maps" on the page of a file, a person, a concept or a project: the places that lead to it. Without one there is no section. */
-import { computed, ref, watch } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
+import { computed } from 'vue'
+import { useInfiniteQuery } from '@tanstack/vue-query'
 import { readPlacesOf, type PlaceLink } from '../../api/pictures'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import { newDomId } from '../../components/dom-id'
 import { useConnected } from '../../components/use-connected'
@@ -23,37 +24,36 @@ const props = defineProps<{
 // The query reads again by itself when it is enabled again.
 const connected = useConnected()
 const PAGE = 100
-/** The server answers no more. */
-const MOST = 2000
-const limit = ref(PAGE)
-const target = computed(() => `${props.kind}:${props.id}`)
-watch(target, () => { limit.value = PAGE }, { flush: 'sync' })
-const query = useQuery({
-  queryKey: computed(() => prksQueryKeys.mapPlaces.of(target.value, limit.value)),
-  queryFn: ({ signal }) => readPlacesOf(props, limit.value, signal),
+const query = useInfiniteQuery({
+  queryKey: computed(() => prksQueryKeys.mapPlaces.of(`${props.kind}:${props.id}`)),
+  queryFn: ({ pageParam, signal }) => readPlacesOf(props, PAGE, pageParam, signal),
+  initialPageParam: 0,
+  getNextPageParam: ({ places, total }, _pages, offset) => (places.length && offset + places.length < total ? offset + places.length : undefined),
   enabled: computed(() => !!props.id && connected.value),
   // Another member can have changed a map since the last read.
   staleTime: 0,
-  placeholderData: (shown, before) => (before?.queryKey[2] === target.value ? shown : undefined),
   retry: false,
 }, prksQueryClient())
 
-const places = computed(() => (!connected.value || query.isError.value ? [] : query.data.value?.places ?? []))
-const total = computed(() => query.data.value?.total ?? 0)
+const places = computed(() => (!connected.value ? []
+  : [...new Map((query.data.value?.pages ?? []).flatMap((page) => page.places).map((place) => [place.region_id, place])).values()]))
+const total = computed(() => query.data.value?.pages.at(-1)?.total ?? 0)
+const failed = computed(() => connected.value && query.isError.value)
+const again = () => (query.isFetchNextPageError.value ? query.fetchNextPage() : query.refetch())
 const headingId = newDomId()
 </script>
 
 <template>
   <component
-    :is="variant === 'card' ? 'div' : 'section'" v-if="places.length" :class="variant === 'card' ? 'doc-meta-card' : 'research-entity__section'"
+    :is="variant === 'card' ? 'div' : 'section'" v-if="places.length || failed" :class="variant === 'card' ? 'doc-meta-card' : 'research-entity__section'"
     :role="variant === 'card' ? 'group' : undefined" :aria-labelledby="headingId" data-prks-on-maps
   >
     <div v-if="variant === 'card'" class="card-heading-row card-heading-row--wrap">
       <h3 :id="headingId">{{ t('pictures.place.onMaps') }}</h3>
-      <span class="research-entity__section-count">{{ total }}</span>
+      <span v-if="places.length" class="research-entity__section-count">{{ total }}</span>
     </div>
-    <PrksResearchSectionHead v-else :title="t('pictures.place.onMaps')" :heading-id="headingId" :count="total" />
-    <ul class="on-maps">
+    <PrksResearchSectionHead v-else :title="t('pictures.place.onMaps')" :heading-id="headingId" :count="places.length ? total : undefined" />
+    <ul v-if="places.length" class="on-maps">
       <li v-for="place in places" :key="place.region_id">
         <a class="on-maps__place" v-bind="placeLinkOf(place)">
           <PrksIcon name="map-pin" size="nav" />
@@ -65,7 +65,11 @@ const headingId = newDomId()
         </a>
       </li>
     </ul>
-    <PrksButton v-if="places.length < total && limit < MOST" class="on-maps__more" size="sm" :busy="query.isPlaceholderData.value" @click="limit += PAGE">{{ t('common.action.loadMore') }}</PrksButton>
+    <PrksInlineMessage v-if="failed" tone="error" status>
+      {{ t('pictures.place.notRead') }}
+      <PrksButton size="sm" :busy="query.isFetching.value" data-on-maps-retry @click="again">{{ t('common.action.retry') }}</PrksButton>
+    </PrksInlineMessage>
+    <PrksButton v-else-if="query.hasNextPage.value" class="on-maps__more" size="sm" :busy="query.isFetchingNextPage.value" @click="query.fetchNextPage()">{{ t('common.action.loadMore') }}</PrksButton>
   </component>
 </template>
 

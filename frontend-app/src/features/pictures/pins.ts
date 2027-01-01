@@ -2,16 +2,20 @@ import { onScreen, pointsOf, type Matrix, type Point, type RegionShape } from '.
 
 /** Pixels: pins that stand closer than this would hide each other's numbers. */
 const NEAR = 28
-/** From the point up to the upper edge of its pin. */
+/** From the point to the far edge of its pin. */
 const HIGH = 34
 /** The digits and the dots of a label. */
 const LETTER = 7
+
+export const hangs = ({ y }: Point): boolean => y >= 0 && y < HIGH
 
 /** The points of a map that one pin shows. */
 export interface Pin<T extends RegionShape> {
   readonly at: Point
   readonly label: string
   readonly width: number
+  /** It hangs under its point, because above there is no room. */
+  readonly down: boolean
   readonly regions: readonly [T, ...T[]]
 }
 
@@ -36,14 +40,17 @@ export function pinsOf<T extends Numbered>(m: Matrix, regions: readonly T[], sel
   if (chosen) groups.push({ at: onScreen(m, pointsOf(chosen)[0]!), regions: [chosen] })
   return groups.map((group) => {
     const label = labelOf(group.regions.map(({ number }) => number))
-    return { ...group, label, width: Math.max(24, label.length * LETTER + 14) }
+    return { ...group, label, down: hangs(group.at), width: Math.max(24, label.length * LETTER + 14) }
   })
 }
 
-/** The pin at a point of the screen. Where the selected one covers others, a click means those. */
+/** The pin at a point of the screen, the upper one of two. Where the selected one covers others, a click means those. */
 export function pinAt<T extends Numbered>(pins: readonly Pin<T>[], selected: string, point: Point): Pin<T> | null {
-  const there = pins.filter(({ at, width }) => Math.abs(point.x - at.x) <= width / 2 && point.y >= at.y - HIGH && point.y <= at.y + 2)
-  return there.find(({ regions }) => regions[0].id !== selected) ?? there[0] ?? null
+  const there = pins.filter(({ at, width, down }) => {
+    const up = down ? point.y - at.y : at.y - point.y
+    return Math.abs(point.x - at.x) <= width / 2 && up >= -2 && up <= HIGH
+  })
+  return there.filter(({ regions }) => regions[0].id !== selected).at(-1) ?? there.at(-1) ?? null
 }
 
 /** Whether a zoom to the size `ratio` (now 1) parts the points of a pin. */
