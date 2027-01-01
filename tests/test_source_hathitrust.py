@@ -110,6 +110,15 @@ class ItemTests(unittest.TestCase):
         # The same record, as an old address writes it.
         self.assertEqual(known("1509778", "copies", "recordnumber/1509778").id, COPIES)
 
+    def test_a_name_keeps_the_number_of_a_ruler_and_the_offices_of_a_government(self) -> None:
+        old = '<subfield code="a">Wiley, Richard Taylor,</subfield>'
+        king = '<subfield code="a">Frederick</subfield><subfield code="b">II,</subfield><subfield code="c">King of Prussia,</subfield>'
+        self.assertEqual(known(BOOK, marc(old, king)).fields["author_text"], "Frederick II")
+        office = ('<datafield tag="110" ind1="1" ind2=" "><subfield code="a">United States.</subfield>'
+                  '<subfield code="b">Department of State.</subfield><subfield code="b">Historical Office.</subfield></datafield>')
+        found = known(BOOK, marc('<datafield tag="100"', office + '<datafield tag="199"'))
+        self.assertEqual(found.fields["author_text"], "United States. Department of State. Historical Office")
+
     def test_a_manuscript_is_unpublished(self) -> None:
         found = known(BOOK, marc("<leader>00697nam", "<leader>00697ntm"))
         self.assertEqual((found.medium, found.fields["doc_type"]), ("other", "unpublished"))

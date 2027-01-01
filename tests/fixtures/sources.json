@@ -215,7 +215,9 @@
   "https://catalog.hathitrust.org/Search/Home?lookfor=ice",
   "https://www.hathitrust.org/",
   "https://hdl.handle.net/1813/12345",
-  "https://babel.hathitrust.org.example/cgi/pt?id=mdp.39015067258833"
+  "https://babel.hathitrust.org.example/cgi/pt?id=mdp.39015067258833",
+  "http://hdl.handle.net/2027/heb.01234.0001.001",
+  "https://hdl.handle.net/2027/fulcrum.kk91fm144"
  ],
  "not_written": [
   "2410.111",

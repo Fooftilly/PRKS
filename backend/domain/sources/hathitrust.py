@@ -66,11 +66,17 @@ def _ended(text: str) -> str:
     return re.sub(r"(?<=[^ .]{3})\.$", "", _bare(text))
 
 
+def _names(record: Element, tag: str) -> list[str]:
+    """The name of each field ``tag``, with the number of a ruler or the offices below a government, which stand in ``b``."""
+    return [_ended(" ".join(" ".join((part.text or "").split()) for part in one.findall(_MARC + "subfield") if part.get("code") in ("a", "b")))
+            for one in record.findall(f"{_MARC}datafield[@tag='{tag}']")]
+
+
 def _authors(record: Element) -> str:
-    names = [_ended(one.get("a", "")) for one in _parts(record, "100")]
-    names += [_ended(one.get("a", "")) for one in _parts(record, "700") if one.get("4") == "aut" or re.match(r"(?:joint )?author\b", one.get("e", ""))]
+    names = _names(record, "100")
+    names += [name for name, one in zip(_names(record, "700"), _parts(record, "700"), strict=True) if one.get("4") == "aut" or re.match(r"(?:joint )?author\b", one.get("e", ""))]
     if not any(names):
-        names = [_ended(one.get("a", "")) for one in _parts(record, "110")]
+        names = _names(record, "110")
     return "" if any(";" in name for name in names) else "; ".join(dict.fromkeys(filter(None, names)))
 
 
@@ -158,6 +164,8 @@ def describe(identifier: str) -> Optional[Item]:
 
 #: The library that a volume is from: ``mdp`` is the University of Michigan.
 _FROM = r"[a-z][a-z0-9]{1,9}"
+#: The University of Michigan gives its own books handles under 2027 too.
+_LINK = rf"2027/(?!(?:heb|fulcrum|spo)\.)({_FROM})"
 
 SOURCE = Source(
     id="hathitrust", name="HathiTrust", hosts=("babel.hathitrust.org", "catalog.hathitrust.org", "hdl.handle.net"),
@@ -166,9 +174,9 @@ SOURCE = Source(
         AddressRule(r"(?:cgi|[Ss]hcgi)/(?:pt|ssd)(?:/search)?", "{query}", query="id"),
         AddressRule(r"Record/([0-9]{6,9})(?:\.[a-z]+)?", "{1}"),
         # The permanent links.
-        AddressRule(rf"2027/({_FROM})\.ark%3A/([0-9]{{5}}/[A-Za-z0-9]+)", "{1}.ark:/{2}"),
-        AddressRule(rf"2027/({_FROM})\.%24([A-Za-z0-9]+)", "{1}.${2}"),
-        AddressRule(rf"2027/({_FROM}\.[A-Za-z0-9._-]+)", "{1}"),
+        AddressRule(rf"{_LINK}\.ark%3A/([0-9]{{5}}/[A-Za-z0-9]+)", "{1}.ark:/{2}"),
+        AddressRule(rf"{_LINK}\.%24([A-Za-z0-9]+)", "{1}.${2}"),
+        AddressRule(rf"{_LINK}\.([A-Za-z0-9._-]+)", "{1}.{2}"),
     ),
     pattern=rf"{_FROM}\.(?:ark:/[0-9]{{5}}/[A-Za-z0-9]{{1,40}}|[$]?[A-Za-z0-9._-]{{1,64}})|[0-9]{{6,9}}",
     page="https://babel.hathitrust.org/cgi/pt?id={id}",

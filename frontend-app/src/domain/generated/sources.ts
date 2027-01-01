@@ -147,18 +147,18 @@ export const SOURCES: readonly SourceRules[] = [
         "query": ""
       },
       {
-        "path": "2027/([a-z][a-z0-9]{1,9})\\.ark%3A/([0-9]{5}/[A-Za-z0-9]+)",
+        "path": "2027/(?!(?:heb|fulcrum|spo)\\.)([a-z][a-z0-9]{1,9})\\.ark%3A/([0-9]{5}/[A-Za-z0-9]+)",
         "id": "{1}.ark:/{2}",
         "query": ""
       },
       {
-        "path": "2027/([a-z][a-z0-9]{1,9})\\.%24([A-Za-z0-9]+)",
+        "path": "2027/(?!(?:heb|fulcrum|spo)\\.)([a-z][a-z0-9]{1,9})\\.%24([A-Za-z0-9]+)",
         "id": "{1}.${2}",
         "query": ""
       },
       {
-        "path": "2027/([a-z][a-z0-9]{1,9}\\.[A-Za-z0-9._-]+)",
-        "id": "{1}",
+        "path": "2027/(?!(?:heb|fulcrum|spo)\\.)([a-z][a-z0-9]{1,9})\\.([A-Za-z0-9._-]+)",
+        "id": "{1}.{2}",
         "query": ""
       }
     ],
