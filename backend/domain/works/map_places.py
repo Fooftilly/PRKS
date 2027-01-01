@@ -55,7 +55,7 @@ ORDER BY title COLLATE prks.name_order, id COLLATE "C"
 """
 _WHERE_COLUMNS: LiteralString = """
 WITH found AS (
-SELECT r.id AS region_id, r.name, r.comment, r.asset_id, m.work_id, m.id AS manifestation_id, coalesce(m.title, w.title) AS title
+SELECT r.id AS region_id, r.name, r.comment, r.number, r.asset_id, m.work_id, m.id AS manifestation_id, coalesce(m.title, w.title) AS title
 """
 _WHERE_JOINS: LiteralString = """
 JOIN prks.assets a ON a.library_id = r.library_id AND a.id = r.asset_id
@@ -241,7 +241,7 @@ _ELSEWHERE = ("region_id", "name", "work_id", "title", "page")
 
 
 def _shown(row: Any) -> dict[str, Any]:
-    return {name: row[name] for name in (*_ELSEWHERE, "comment")}
+    return {name: row[name] for name in (*_ELSEWHERE, "number", "comment")}
 
 
 def of_manifestation(scope: LibraryScope, manifestation_id: str, shown: Optional[list[str]]) -> dict[str, dict[str, Any]]:
