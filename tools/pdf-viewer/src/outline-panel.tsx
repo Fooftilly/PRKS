@@ -1,10 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
-import { useDocuments, type PageRef } from '@embedpdf/react/runtime';
-import { useOutline } from '@embedpdf/react/outline';
+import type { PageRef } from '@embedpdf/react/runtime';
 import { useStage } from '@embedpdf/react/stage';
 import {
-    buildOutline,
     markedEntry,
     outlineAt,
     outlineKey,
@@ -16,16 +14,11 @@ import { useReadingPlaces } from './reading-places';
 import { Icon, ICONS } from './icons';
 import { pageName, pageText } from './page-labels';
 import { usePageLabels } from './page-labels-context';
+import { useOutlineNodes } from './use-outline';
 
 export const NARROW_VIEWER_PX = 640;
 /** The line of the view, from its top, that says which entry the reader is in. */
 const READING_LINE = 0.2;
-
-type LoadState =
-    | { status: 'idle' }
-    | { status: 'loading' }
-    | { status: 'error' }
-    | { status: 'ready'; nodes: OutlineNode[] };
 
 function OutlineItem({
     node,
@@ -140,12 +133,9 @@ export function OutlinePanel({
     onClose: () => void;
     returnFocusRef: RefObject<HTMLButtonElement | null>;
 }) {
-    const outline = useOutline();
-    const documents = useDocuments();
     const stage = useStage();
     const places = useReadingPlaces();
-    const [load, setLoad] = useState<LoadState>({ status: 'idle' });
-    const wanted = open || load.status !== 'idle';
+    const load = useOutlineNodes(open);
     const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
     const [focusId, setFocusId] = useState('');
     const [currentId, setCurrentId] = useState('');
@@ -158,29 +148,6 @@ export function OutlinePanel({
     const panelRef = useRef<HTMLElement | null>(null);
     const treeRef = useRef<HTMLUListElement | null>(null);
     const headingId = useId();
-
-    useEffect(() => {
-        if (!wanted) return;
-        let alive = true;
-        setLoad({ status: 'loading' });
-        outline.ensureLoaded().then(
-            () => {
-                if (!alive) return;
-                const nodes = buildOutline(
-                    outline.getChildren(null),
-                    (item) => outline.getChildren(item.ref),
-                    (page) => documents.getPageIndex(page as PageRef),
-                );
-                setLoad({ status: 'ready', nodes });
-            },
-            () => {
-                if (alive) setLoad({ status: 'error' });
-            },
-        );
-        return () => {
-            alive = false;
-        };
-    }, [wanted, outline, documents]);
 
     useEffect(() => {
         if (open) panelRef.current?.focus();

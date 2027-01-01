@@ -525,6 +525,12 @@ class FakeCI(FakeGitHub):
         return [call for call in self.calls if call[0] in ("POST", "PATCH")]
 
 
+# A second public scan whose workflow holds no other scan.
+PAGES = report.Advisory("pages", "pages.yml", "pages-summary", "pages.json",
+                        lambda raw: {("rule", str(page)) for page in json.loads(raw)})
+with_pages = mock.patch.object(report, "ADVISORIES", (*report.ADVISORIES, PAGES))
+
+
 def _knip(*names: str) -> str:
     return json.dumps({"issues": [{"file": "src/a.ts", "exports": [{"name": name, "line": 1} for name in names],
                                    "types": []}] if names else []})
@@ -673,7 +679,7 @@ class CIReportTests(unittest.TestCase):
         ]
         self.assertTrue(self._cost(gh).regressing)
         # Nor is a fork's run read as an advisory baseline.
-        gh.runs["runtime-sbom-pilot.yml"] = [_run(5, "success", branch="master", event="workflow_dispatch",
+        gh.runs["runtime-sbom.yml"] = [_run(5, "success", branch="master", event="workflow_dispatch",
                                                   head="fork/r")]
         self.assertEqual(_read(gh, "grype").state, "missing")
 
@@ -969,7 +975,7 @@ class CIReportTests(unittest.TestCase):
         for run, planted in ((100, False), (101, True), (102, True)):
             outcome = "failure" if planted else "success"
             gh.publish("grype", run, grype if planted else clean_grype, job_conclusion=outcome)
-            gh.runs["schemathesis-readonly-pilot.yml"] = [_run(run + 10, outcome, branch="master")]
+            gh.runs["schemathesis-readonly.yml"] = [_run(run + 10, outcome, branch="master")]
             gh.run_jobs[run + 10] = [_job(1, outcome, name="scan")]
             gh.artifacts[run + 10] = [{"id": run + 10, "name": "schemathesis-readonly-summary", "size_in_bytes": 1,
                                        "expired": False}]
@@ -1018,9 +1024,10 @@ class CIReportTests(unittest.TestCase):
         with mock.patch.object(report, "MAX_COMMENT", 500), self.assertRaisesRegex(ValueError, "a comment holds"):
             _ci(gh)  # too long even with every scan's state left out
 
+    @with_pages
     def test_a_state_too_large_drops_that_scans_lifecycle_and_keeps_the_rest(self):
         gh = FakeCI()
-        gh.publish("axe", 300, json.dumps({"surfaces": [{"surface": "shell", "violations": [{"rule": "region"}]}]}))
+        gh.publish("pages", 300, '["shell"]')
         gh.publish("knip", 200, _knip("a"))
         _ci(gh)
         gh.publish("knip", 201, _knip(*(f"e{i}" for i in range(5000))))
@@ -1029,11 +1036,11 @@ class CIReportTests(unittest.TestCase):
         self.assertLessEqual(len(body), report.MAX_COMMENT)
         self.assertIn("| knip | failed (lifecycle unavailable: state too large) | "
                       "[run](https://github.com/o/r/actions/runs/201) | 5 | 5000 | - | - | - |", body)
-        self.assertIn("| persistent | axe | `region` | `shell` |", body)
+        self.assertIn("| persistent | pages | `rule` | `shell` |", body)
         state = report.ci_state(body)
         assert state is not None
         self.assertNotIn("knip", state["findings"])
-        self.assertIn("axe", state["findings"])
+        self.assertIn("pages", state["findings"])
         # The next report takes a fresh baseline: what was left out never counts as resolved.
         gh.publish("knip", 202, _knip("a", "b"))
         self.assertEqual(_ci(gh), "#2: nothing new")
@@ -1115,15 +1122,15 @@ class CIReportTests(unittest.TestCase):
         self.assertEqual(sum("| new finding | knip |" in body for body in notices), 2)
         self.assertEqual(sum("| fails on master | e2e-gate.yml |" in body for body in notices), 2)
 
+    @with_pages
     def test_a_missing_scans_kept_state_dropped_for_size_says_so(self):
         gh = FakeCI()
         gh.publish("knip", 200, _knip(*(f"k{i}" for i in range(3000))))
-        gh.publish("axe", 300, json.dumps({"surfaces": [{"surface": "shell", "violations": [{"rule": "region"}]}]}))
+        gh.publish("pages", 300, '["shell"]')
         _ci(gh)
         self.assertIn("knip", report.ci_state(_sticky(gh))["findings"])  # type: ignore[index]
         gh.runs.pop("static-analysis.yml")  # Knip now has no master run: its state is only kept
-        gh.publish("axe", 301, json.dumps({"surfaces": [{"surface": f"s{i}", "violations": [{"rule": "region"}]}
-                                                        for i in range(2500)]}))
+        gh.publish("pages", 301, json.dumps([f"s{i}" for i in range(2500)]))
         self.assertEqual(_ci(gh), "#2: 2500 new")
         body = _sticky(gh)
         self.assertIn("| knip | missing (no master run; lifecycle unavailable: state too large) | - | - |", body)
@@ -1131,7 +1138,7 @@ class CIReportTests(unittest.TestCase):
         state = report.ci_state(body)
         assert state is not None
         self.assertNotIn("knip", state["findings"])
-        self.assertEqual(len(state["findings"]["axe"]), 2500)
+        self.assertEqual(len(state["findings"]["pages"]), 2500)
 
     def test_a_notice_marker_in_someone_elses_comment_does_not_stop_the_notice(self):
         gh = FakeCI()
@@ -1184,12 +1191,13 @@ class CIReportTests(unittest.TestCase):
                 read = _read(gh, "schemathesis")
                 self.assertEqual((read.state, read.note, read.findings), ("incomplete", "the scan did not run", None))
 
+    @with_pages
     def test_a_tool_read_for_the_first_time_sets_its_baseline_without_notice(self):
         gh = FakeCI()
         _ci(gh)
-        gh.publish("axe", 100, json.dumps({"surfaces": [{"surface": "shell", "violations": [{"rule": "region"}]}]}))
+        gh.publish("pages", 100, '["shell"]')
         self.assertEqual(_ci(gh), "#2: nothing new")
-        self.assertIn("| new | axe | `region` | `shell` |", _sticky(gh))
+        self.assertIn("| new | pages | `rule` | `shell` |", _sticky(gh))
 
     def test_a_new_master_failure_notifies_once(self):
         gh = FakeCI()
@@ -1253,9 +1261,6 @@ class CIReportTests(unittest.TestCase):
             "schemathesis": (json.dumps({"format": "prks-schemathesis-summary-v1", "complete": True, "findings": [
                 {"rule": "unexpected_status", "location": "GET /api/publishers"}]}),
                 {("unexpected_status", "GET /api/publishers")}),
-            "axe": (json.dumps({"surfaces": [{"surface": "shell", "violations": [{"rule": "region"}]},
-                                             {"surface": "settings-dialog", "violations": []}]}),
-                    {("region", "shell")}),
             "knip": (json.dumps({"issues": [{"file": "src/a.ts", "owners": [], "exports": [{"name": "x"}],
                                              "enumMembers": [{"namespace": "E", "name": "A"}],
                                              "files": [{"name": "src/a.ts"}], "duplicates": [[{"name": "a"},
@@ -1377,12 +1382,12 @@ class CIReportTests(unittest.TestCase):
         self.assertEqual(sleep.call_count, 4)
 
     def test_the_schemathesis_scans_write_what_the_report_reads(self):
-        from scripts.ci import schemathesis_pilot
+        from scripts.ci import schemathesis_readonly
 
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "summary.json"
             with mock.patch.dict(os.environ, {"PRKS_SCHEMATHESIS_SUMMARY": str(path)}):
-                schemathesis_pilot.write_summary([("unexpected_status", "positions"),
+                schemathesis_readonly.write_summary([("unexpected_status", "positions"),
                                                   ("unexpected_status", "positions")])
             self.assertEqual(report.parse_schemathesis(path.read_bytes()), {("unexpected_status", "positions")})
 
@@ -1556,10 +1561,9 @@ class WorkflowWiringTests(unittest.TestCase):
     def test_the_advisory_scans_keep_their_triggers_concurrency_and_job_names(self):
         """The weekly master run adds no trigger: pull request paths, cancellation and check names stay."""
         frozen = {
-            "runtime-sbom-pilot.yml": "03a8eb20f73fda73",
-            "schemathesis-readonly-pilot.yml": "282bbe46bc787654",
-            "schemathesis-mutations.yml": "03ad31022bd2fee8",
-            "axe-playwright-advisory.yml": "80bf868d1d51bbd9",
+            "runtime-sbom.yml": "a3051202d518b13a",
+            "schemathesis-readonly.yml": "b381568f2db4ab3c",
+            "schemathesis-mutations.yml": "ac130b03f7be830b",
             "static-analysis.yml": "adb2a74a12191981",
         }
         self.assertEqual(sorted(frozen), sorted({advisory.workflow for advisory in report.ADVISORIES}))
@@ -1578,7 +1582,7 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertEqual(digest.hexdigest()[:16], expected)
 
     def test_a_dispatched_schemathesis_scan_runs_on_a_disposable_test_instance(self):
-        for workflow in ("schemathesis-readonly-pilot.yml", "schemathesis-mutations.yml"):
+        for workflow in ("schemathesis-readonly.yml", "schemathesis-mutations.yml"):
             with self.subTest(workflow=workflow):
                 text = same_for_every_event(self._text(workflow))
                 job = text.split("\njobs:\n", 1)[1]
@@ -1589,7 +1593,7 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertTrue(0 <= setup < scan, "PostgreSQL MUST start before the scan")
                 self.assertIn("PRKS_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres", job)
                 self.assertRegex(job, r"env:\n          PRKS_TESTING: \"1\"\n(?:.*\n)?        run: python "
-                                      r"scripts/ci/schemathesis_(pilot|mutations)\.py\n")
+                                      r"scripts/ci/schemathesis_(readonly|mutations)\.py\n")
 
     def test_the_workflow_token_is_the_only_trusted_commenter(self):
         self.assertEqual(report.REPORTER_LOGIN, "github-actions[bot]")

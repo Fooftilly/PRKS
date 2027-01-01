@@ -132,16 +132,21 @@ def of_work(scope: LibraryScope, core: Mapping[str, Any]) -> Optional[dict[str, 
 def measures(scope: LibraryScope, asset: Mapping[str, Any]) -> dict[str, Any]:
     """The recording of the row of a sound file or video."""
     asset_id, media_format = asset["id"], asset["media_format"]
-    bars = scope.execute(_BARS_SQL, {"asset_id": asset_id}).fetchone()
+    bars = _bars(scope, asset_id)
     return {
         "url": asset_content_url(asset_id, asset["content_sha256"]),
         "format": media_format,
         "content_type": media_files.CONTENT_TYPES[media_format],
         "byte_size": int(asset["byte_size"]),
         "left_out": scope.execute(_LEFT_OUT_SQL, {"asset_id": asset_id}).fetchone() is not None,
-        "bars": list(bytes(bars["bars"])) if bars and bars["bars"] is not None else None,
+        "bars": None if bars is None else list(bars),
         **state(scope, asset_id),
     }
+
+
+def _bars(scope: LibraryScope, asset_id: str) -> Optional[bytes]:
+    row = scope.execute(_BARS_SQL, {"asset_id": asset_id}).fetchone()
+    return None if row is None or row["bars"] is None else bytes(row["bars"])
 
 
 def _whole(value: Any, name: str, least: int, most: int) -> int:
@@ -189,6 +194,9 @@ def measure(db: Database, ctx: RequestContext, asset_id: str, duration_ms: Any, 
 
     def run(scope: LibraryScope) -> dict[str, Any]:
         work_id = hold(scope, asset_id)
+        now = state(scope, asset_id)
+        if now["duration_ms"] == length and (shape is None or _bars(scope, asset_id) == shape):
+            return now
         scope.execute(_MEASURE_SQL, {"asset_id": asset_id, "duration_ms": length, "bars": shape})
         return changed(scope, work_id, asset_id)
 

@@ -1,7 +1,6 @@
-name: Advisory Dafny pilot
+name: Advisory Dafny proofs
 
-# The #1472 research pilot: proofs of the reconcile model (formal/dafny),
-# the required-theorem manifest and the mutant set. Advisory: not a required
+# Proofs of the reconcile model (formal/dafny), the required-theorem manifest and the mutant set. Advisory: not a required
 # check. scheduled-report.yml opens an issue when a scheduled run fails.
 on:
   workflow_dispatch:

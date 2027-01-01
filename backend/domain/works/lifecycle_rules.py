@@ -25,7 +25,7 @@ from backend.domain.works.rules import normalize_doc_type
 from backend.domain.entity_ids import is_distributed
 from backend.domain.works import metadata_rules, new_work
 from backend.domain.people import role_rules
-from backend.domain.works import source_rules
+from backend.domain.works import source_rules, video_sites
 
 
 # Construction payload: these keys, all of them. Source is INTENT form {kind, url};
@@ -50,7 +50,7 @@ CREATE_FIELD_SET = frozenset(CREATE_FIELDS)
 #: What only a Work without a file may name as well.
 REFERENCE_FIELDS = ("publisher", "location", "edition", "journal", "volume", "issue", "pages", "isbn", "doi",
                     "copy_kind", "copy_place", "borrowed_until", "source_url")
-#: Of these, what a Work played from the Internet Archive may name too: it can be a book.
+#: Of these, what a Work played by an outside source may name too, when the source has books.
 PUBLICATION_FIELDS = REFERENCE_FIELDS[:9]
 
 # Scalar fields stored as strings (empty allowed).
@@ -89,9 +89,9 @@ def canonical_create_payload(payload: object) -> dict[str, Any]:
     source = None if without_file else source_rules.canonical_source(payload["source"])
     if source is None and not without_file:
         raise ValueError("INVALID_ENVELOPE")
-    archived = source is not None and source["provider"] == "archive"
+    own_type = source is not None and video_sites.keeps_doc_type(source["provider"])
     if not set(payload) - CREATE_FIELD_SET <= set(
-            REFERENCE_FIELDS if without_file else PUBLICATION_FIELDS if archived else ()):
+            REFERENCE_FIELDS if without_file else PUBLICATION_FIELDS if own_type else ()):
         raise ValueError("INVALID_ENVELOPE")
     out: dict[str, Any] = {}
     strings = (*_STRING_FIELDS, *(name for name in REFERENCE_FIELDS if name in payload))

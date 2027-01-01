@@ -667,15 +667,15 @@ class ConceptDefinitionTwoTabTests(unittest.TestCase):
 
     def open_definition(self, page):
         page.locator('#prks-concept-edit-def:visible').click()
-        return self.dialog_field(page)
+        return self.edit_field(page)
 
-    def dialog_field(self, page):
-        field = page.locator('#prks-modal-confirm .prks-modal-prompt__input')
+    def edit_field(self, page):
+        field = page.locator('[data-prks-role="research-text-form"] textarea')
         field.wait_for(state='visible')
         return field
 
-    def save_dialog(self, page):
-        page.locator('#prks-modal-confirm-ok').click()
+    def save_edit(self, page):
+        page.locator('[data-prks-role="research-text-save"]').click()
 
     def server_json(self, server, path):
         """What the server holds, over HTTP: polling the database file from the
@@ -737,20 +737,20 @@ class ConceptDefinitionTwoTabTests(unittest.TestCase):
         field_b.fill('Def B')
 
         # Tab A saves first, and lands.
-        self.save_dialog(page_a)
+        self.save_edit(page_a)
         self.wait_for_definition(server, concept_id, 'Def A')
         after_a = self.revision_in_db(server, concept_id)
         self.assertGreater(after_a, opened_on)
 
         # Tab B saves its older draft: refused here, not sent, draft kept.
-        self.save_dialog(page_b)
+        self.save_edit(page_b)
         page_b.wait_for_function("""() => {
-            const hint = document.querySelector('#prks-modal-confirm .prks-modal-prompt__hint');
+            const hint = document.querySelector('[data-prks-role="research-text-message"]');
             return !!hint && hint.textContent.indexOf('changed in another tab') !== -1;
         }""")
-        hint = page_b.locator('#prks-modal-confirm .prks-modal-prompt__hint').inner_text()
+        hint = page_b.locator('[data-prks-role="research-text-message"]').inner_text()
         self.assertIn('Def A', hint, 'the stale notice shows what PRKS has now')
-        self.assertEqual(self.dialog_field(page_b).input_value(), 'Def B',
+        self.assertEqual(self.edit_field(page_b).input_value(), 'Def B',
                          "B's draft is still in the editor")
         self.assertEqual(self.queued_definitions(page_b), [])
         self.assertEqual(sent_b, [], "B's older draft never reaches the server")
@@ -758,7 +758,7 @@ class ConceptDefinitionTwoTabTests(unittest.TestCase):
 
         # Recovery: B saves again with A's text in view, a deliberate replace,
         # measured against the revision A's save produced.
-        self.save_dialog(page_b)
+        self.save_edit(page_b)
         self.wait_for_definition(server, concept_id, 'Def B')
         self.assertEqual(len(sent_b), 1)
         self.assertEqual(sent_b[0]['base_revision'], after_a)
@@ -780,17 +780,17 @@ class ConceptDefinitionTwoTabTests(unittest.TestCase):
 
         field_a = self.open_definition(page_a)
         field_a.fill('Def A')
-        self.save_dialog(page_a)
+        self.save_edit(page_a)
         self.wait_for_definition(server, concept_id, 'Def A')
 
-        self.save_dialog(page_b)
-        self.dialog_field(page_b)
+        self.save_edit(page_b)
+        self.edit_field(page_b)
         page_b.wait_for_function("""() => {
-            const hint = document.querySelector('#prks-modal-confirm .prks-modal-prompt__hint');
+            const hint = document.querySelector('[data-prks-role="research-text-message"]');
             return !!hint && hint.textContent.indexOf('changed in another tab') !== -1;
         }""")
-        page_b.locator('#prks-modal-confirm-cancel').click()
-        page_b.locator('#prks-modal-unsaved-confirm-discard').click()
+        page_b.locator('[data-prks-role="research-text-cancel"]').click()
+        page_b.get_by_role('button', name='Discard changes', exact=True).click()
         # B now shows A's text rather than the original it was painting.
         o._wait_content_contains(page_b, 'Def A')
         self.assertEqual(self.queued_definitions(page_b), [])
@@ -804,7 +804,7 @@ class ConceptDefinitionTwoTabTests(unittest.TestCase):
         self.open_concept(page_b, concept_id, original)
 
         self.open_definition(page_a).fill('Def A')
-        self.save_dialog(page_a)
+        self.save_edit(page_a)
         self.wait_for_definition(server, concept_id, 'Def A')
 
         # B still paints the original text, but its editor opens on Def A and
@@ -814,7 +814,7 @@ class ConceptDefinitionTwoTabTests(unittest.TestCase):
         field_b = self.open_definition(page_b)
         self.assertEqual(field_b.input_value(), 'Def A')
         field_b.fill('Def A, extended by B')
-        self.save_dialog(page_b)
+        self.save_edit(page_b)
         self.wait_for_definition(server, concept_id, 'Def A, extended by B')
         self.assertEqual(sent_b[0]['base_revision'], after_a)
 
@@ -832,7 +832,7 @@ class ConceptDefinitionTwoTabTests(unittest.TestCase):
         page_a.evaluate('() => prksOfflineNoteRequestFailure()')
         page_a.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
         self.open_definition(page_a).fill('Edited offline in one tab.')
-        self.save_dialog(page_a)
+        self.save_edit(page_a)
         wait_for_async(page_a, """() => prksSync.store.listOperations().then(rows =>
             rows.some(r => r.operation === 'SET_CONCEPT_FIELD'))""", timeout=60000,
             message='the offline Definition edit was never queued')
@@ -843,7 +843,7 @@ class ConceptDefinitionTwoTabTests(unittest.TestCase):
 
         # Editing again before it is sent coalesces into the same row.
         self.open_definition(page_a).fill('Edited offline twice.')
-        self.save_dialog(page_a)
+        self.save_edit(page_a)
         wait_for_async(page_a, """() => prksSync.store.listOperations().then(rows =>
             rows.some(r => r.operation === 'SET_CONCEPT_FIELD' &&
                            r.payload.value === 'Edited offline twice.'))""", timeout=60000)

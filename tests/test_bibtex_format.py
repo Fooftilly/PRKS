@@ -57,6 +57,9 @@ class InterviewTests(unittest.TestCase):
             dated = format_bibtex({**work, "year": year, "published_date": day}, self.CREDITS, {}, video=False)
             self.assertEqual(field_lines(dated, "date"), line, (day, year))
         self.assertNotIn("titleaddon", format_bibtex(work, self.CREDITS, {"interviewer": False}, video=False))
+        for credit, reads in (("Smith, Jr., John", "John Smith Jr."), ("John Smith", "John Smith"), ("A, B, C, D", "A, B, C, D")):
+            text = format_bibtex(work, [{**self.CREDITS[0], "credit_name": credit}], {}, video=False)
+            self.assertEqual(field_lines(text, "titleaddon"), [f"  titleaddon = {{Interview by {reads}}},"])
         self.assertTrue(format_bibtex({**work, "doc_type": "audio"}, [], {}, video=False).startswith("@audio{"))
 
 

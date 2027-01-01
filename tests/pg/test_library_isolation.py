@@ -53,6 +53,7 @@ SELECT p.polname, p.polcmd, p.polpermissive, p.polroles = '{0}'::oid[] AS public
 # Every module that enters instance scope, with the reasons it gives. A new
 # caller or reason is a reviewed change to this list (§9.4).
 INSTANCE_SCOPE_CALLERS: dict[str, set[InstanceScope]] = {
+    "backend/domain/dictionaries/library.py": {InstanceScope.DICTIONARIES},
     "backend/domain/identity/authorization.py": {InstanceScope.JOB_QUEUE},
     "backend/domain/identity/account_factors.py": {InstanceScope.SESSION},
     "backend/domain/identity/credentials.py": {InstanceScope.SESSION},

@@ -26,12 +26,6 @@ export function readPlayerSites(): Promise<void> {
   return read
 }
 
-/** After a change whose answer has no list: a read that started before it is not taken. */
-export function readChangedPlayerSites(): Promise<void> {
-  reading = null
-  return readPlayerSites()
-}
-
 const READ_AGAIN_MS = 60_000
 
 /** The sites, read again when a file opens, when the person comes back and each minute: another tab or person can change them. */

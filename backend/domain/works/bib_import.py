@@ -37,6 +37,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.request_outcomes import RequestKey
 from backend.domain.works import bib_import_parse as parse
 from backend.domain.works import import_links
+from backend.domain.works.alike import LINKED_CREATORS
 from backend.domain.works.import_links import AuthorUse, TagUse
 from backend.domain.works.publication import Citation, identifier_keys
 from backend.domain.works.rules import PRKS_BULK_WORK_MAX
@@ -63,14 +64,7 @@ SELECT w.id AS work_id, w.title, w.author_text, m.title AS version_title,
        m.year, m.published_date, m.doi, m.volume, m.issue, a.names AS linked_authors
 FROM prks.works w
 JOIN prks.manifestations m ON m.library_id = w.library_id AND m.work_id = w.id
-LEFT JOIN LATERAL (
-  SELECT array_agg(coalesce(r.credit_name, concat_ws(' ', p.first_name, p.last_name)) ORDER BY r.order_index, r.seq) AS names
-  FROM prks.roles r
-  JOIN prks.persons p ON p.library_id = r.library_id AND p.id = r.person_id
-  WHERE r.library_id = w.library_id AND r.work_id = w.id AND r.role_type = 'Author'
-    AND (r.manifestation_id IS NULL OR r.manifestation_id = m.id)
-) a ON true
-WHERE w.library_id = %(library_id)s
+""" + LINKED_CREATORS + """WHERE w.library_id = %(library_id)s
 ORDER BY w.created_at, w.id
 """
 

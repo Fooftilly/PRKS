@@ -113,7 +113,7 @@ describe('Argument projections', () => {
       kind: '',
       verdict_id: 'supports',
     })
-    expect(durable.sources[0]).toEqual({ work_id: 'W1', work_title: 'Work', pages: '2' })
+    expect(durable.sources[0]).toEqual({ work_id: 'W1', work_title: 'Work', pages: '2', passage_id: '', quote: '' })
     expect(durable.targets.some((row) => 'rowKey' in row)).toBe(false)
     expect(durable.sources.some((row) => 'rowKey' in row)).toBe(false)
   })

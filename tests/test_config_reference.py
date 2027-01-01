@@ -13,13 +13,15 @@ import contextlib
 import io
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
 
 import prks_app
-from backend.runtime import config_reference
+from backend.runtime import config_reference, switches
 from backend.runtime.config_reference import BY_KEY, Scope, effective, problems, render_reference
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,6 +112,12 @@ class ValidationTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertTrue(any(message.startswith(key + " ") for message in found))
                 self.assertFalse(any(value in message for message in found if value not in ("0", "2", "-1")))
+
+    def test_an_unknown_testing_value_is_refused(self) -> None:
+        for word in ("1", "true", "YES", " on ", "0", "false", "no", "off", "", " "):
+            with self.subTest(word=word):
+                self.assertEqual(problems({"PRKS_TESTING": word}), [])
+        self.assertEqual(problems({"PRKS_TESTING": "ture"}), [f"PRKS_TESTING {switches.RULE}."])
 
     def test_a_retired_key_is_refused_whatever_its_value(self) -> None:
         for value in ("postgres", ""):
@@ -423,6 +431,35 @@ class AppTests(unittest.TestCase):
         self.assertEqual(code, 0, text)
         code, text = self.run_check({**url, "PRKS_TESTING_OWNER_DATABASE_URL": bad})
         self.assertEqual(code, 0, text)  # only --testing reads it
+
+    def test_config_check_reports_an_unknown_testing_value_once(self) -> None:
+        for flags in ((), ("--testing",)):
+            with self.subTest(flags=flags):
+                code, text = self.run_check(
+                    {"PRKS_DATABASE_URL": "postgresql://u:pw@db/prks", "PRKS_TESTING": "ture"}, *flags)
+                self.assertEqual(code, 2)
+                self.assertEqual(text.count("problem: "), 1, text)
+                self.assertIn(f"problem: PRKS_TESTING {switches.RULE}.", text)
+                self.assertNotIn("ture", text)
+
+    def test_every_command_stops_on_an_unknown_testing_value(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "library"
+            env = {key: value for key, value in os.environ.items() if not key.startswith("PRKS_")}
+            env |= {"PRKS_TESTING": "ture", "PRKS_STORAGE": str(root),
+                    # Nothing listens here: a command that reached the database would say so instead.
+                    "PRKS_DATABASE_URL": "postgresql://u:pw@127.0.0.1:1/prks"}
+            commands = (["serve"], ["migrate"], ["worker"], ["admin", "issue-bootstrap-token"],
+                        ["storage", "choose", str(root)])
+            started = [subprocess.Popen([sys.executable, "prks_app.py", *command], cwd=ROOT, env=env, text=True,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE) for command in commands]
+            for command, process in zip(commands, started, strict=True):
+                with self.subTest(command=command[0]):
+                    out, err = process.communicate(timeout=60)
+                    self.assertEqual(process.returncode, 2, err)
+                    self.assertIn(f"PRKS_TESTING {switches.RULE}", err)
+                    self.assertNotIn("ture", out + err)
+            self.assertFalse(root.exists())
 
     def test_every_role_refuses_an_invalid_environment(self) -> None:
         stderr = io.StringIO()

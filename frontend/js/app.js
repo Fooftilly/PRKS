@@ -144,7 +144,10 @@ function prksWatchFirstServiceWorker(registration) {
 }
 
 window.addEventListener('load', () => {
-    if ('serviceWorker' in navigator) {
+    // Browsers have no service worker on such a page, so one notice names the cause and the effects.
+    if (window.isSecureContext === false) {
+        prksNoteMissingBrowserFeature('secure-context');
+    } else if ('serviceWorker' in navigator) {
         Promise.resolve().then(() => navigator.serviceWorker.register('/sw.js')).then((registration) => {
             prksWatchFirstServiceWorker(registration);
             prksNudgeWaitingServiceWorker(registration);
@@ -1844,9 +1847,16 @@ async function prksNameArgumentRows(rows, ops) {
     });
 }
 
-/** The same for source rows: an unsent citation carries only its Work's id. */
-async function prksNameArgumentSources(sources) {
-    if (!Array.isArray(sources) || sources.every(row => !row || row.work_title)) return sources;
+/** The same for source rows: an unsent citation carries only the ids of its Work and its Passage. */
+async function prksNameArgumentSources(rows, ops) {
+    if (!Array.isArray(rows)) return rows;
+    const listed = window.prksSourcesWithPendingPassageTitles(rows, ops);
+    const sources = await Promise.all(listed.map(async row => {
+        if (!row || !row.passage_id || row.passage) return row;
+        const found = await window.prksLocatePassage(String(row.passage_id), String(row.work_id));
+        return found.row ? Object.assign({}, row, { passage: found.row }) : row;
+    }));
+    if (sources.every(row => !row || row.work_title)) return sources;
     let works = [];
     try {
         await prksHydratePendingWorkMetadata();
@@ -1871,7 +1881,7 @@ async function prksNameArgumentTargets(targets, ops) {
 async function prksNameArgumentLinks(rows, ops) {
     return await Promise.all(rows.map(async row => Object.assign({}, row, {
         targets: await prksNameArgumentTargets(row.targets, ops),
-        sources: await prksNameArgumentSources(row.sources),
+        sources: await prksNameArgumentSources(row.sources, ops),
     })));
 }
 
@@ -2835,7 +2845,7 @@ function prksOfflineRouteToRefresh(ctx, lacksReads) {
 /** A cached copy is replaced only in the focused pane. A page that has nothing to show loads in every pane. */
 function prksOfflineRouteIsRefreshable(ctx, lacksReads) {
     if (!ctx || !ctx.root || ctx.destroyed || !prksOfflineRouteToRefresh(ctx, lacksReads) || typeof prksRenderTabRoute !== 'function') return false;
-    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.folderEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return false;
+    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.conceptEditing || ctx.ui.folderEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return false;
     if (window.prksTabHasUnsavedEdit?.(String(ctx.tabId))) return false;
     if ((lacksReads && lacksReads()) || ctx.root.querySelector('[data-prks-role="offline-unavailable"]')) return true;
     return prksGetFocusedTabContext() === ctx && !!ctx.root.querySelector('[data-prks-role="offline-provenance-banner"]');
@@ -2910,14 +2920,15 @@ async function prksLoadOfflineCacheStatus() {
     await prksCheckIndexedDB();
     if (!active()) return;
     // The same sentences as the top bar notices, so both say what this browser cannot do.
-    const workerNote = __prksMissingBrowserFeatures.has('service-worker')
-        ? ' ' + prksI18n.t('shell.ribbon.noServiceWorkerDetail')
-        : '';
+    const pageNote = [
+        ['secure-context', 'shell.ribbon.notSecureDetail'],
+        ['service-worker', 'shell.ribbon.noServiceWorkerDetail'],
+    ].filter(([feature]) => __prksMissingBrowserFeatures.has(feature)).map(([, key]) => ' ' + prksI18n.t(key)).join('');
     if (__prksMissingBrowserFeatures.has('indexeddb')) {
-        summaryEl.textContent = prksI18n.t('shell.ribbon.noIndexedDBDetail') + workerNote;
+        summaryEl.textContent = prksI18n.t('shell.ribbon.noIndexedDBDetail') + pageNote;
         return;
     }
-    summaryEl.textContent = cache + workerNote;
+    summaryEl.textContent = cache + pageNote;
     // Unsynced changes live in the durable queue, not in the disposable
     // cache, so they are listed whatever happened to the cache read.
     if (typeof prksSyncDiagnostics !== 'function') return;
@@ -4310,6 +4321,32 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 }
                 break;
             }
+            case 'notes': {
+                prksPresentVueRoute(ctx, contentDiv, 'notes', { generation: generation });
+                break;
+            }
+            case 'note-detail': {
+                const noteId = route.params.noteId;
+                let noteRead = null;
+                let noteReadFailed = false;
+                try {
+                    noteRead = await window.prksReadNoteForPage(noteId, routeSignal);
+                } catch (err) {
+                    if (stale() || (typeof prksIsAbortError === 'function' && prksIsAbortError(err))) return;
+                    noteReadFailed = true;
+                }
+                if (stale()) return;
+                prksPresentVueRoute(ctx, contentDiv, 'note-detail', {
+                    noteId: noteId, read: noteRead, readFailed: noteReadFailed, signal: routeSignal, generation: generation,
+                });
+                const noteOffline = typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online';
+                titleOpts = noteRead ? { entityTitle: noteRead.name } : {
+                    notFound: true,
+                    notFoundTitle: prksI18n.t(!noteReadFailed ? 'notes.detail.notFound'
+                        : noteOffline ? 'notes.detail.unavailable' : 'notes.detail.loadFailed'),
+                };
+                break;
+            }
             case 'progress': {
                 const status = route.params.status;
                 const offlineBrowse = await prksOfflineWorksBrowseFetch(routeSignal, { routeDisplay: true });
@@ -5265,7 +5302,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         targets: await prksNameArgumentRows(effectiveArgument.targets, argumentOps),
                         responses: await prksNameArgumentRows(prksEffectiveTargetingRows(
                             effectiveArgument.responses, argumentOps, 'argument', argumentId), argumentOps),
-                        sources: await prksNameArgumentSources(effectiveArgument.sources),
+                        sources: await prksNameArgumentSources(effectiveArgument.sources, argumentOps),
                     });
                     if (stale()) return;
                     effectiveArgument = typeof prksEffectiveWorkReferences === 'function'
@@ -5534,7 +5571,6 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
     const onWorkDetailPage = route.name === 'work' && ctx.getEntity('work');
     if (isFocused) {
         const tab = (ctx.ui && ctx.ui.rightPanelTab) || 'details';
-        if (typeof prksSyncRightPanelTabStrip === 'function') prksSyncRightPanelTabStrip(tab);
         if (!onWorkDetailPage) {
             updatePanelContent(tab);
         }
