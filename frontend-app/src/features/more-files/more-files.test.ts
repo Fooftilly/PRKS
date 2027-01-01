@@ -145,6 +145,18 @@ it.each([
   expect([shownFile('T1', other)?.asset_id, navigate.mock.calls.length]).toEqual([kept ? id(kept) : undefined, shownAgain])
 })
 
+it('shows the source again in the other panes that have it', async () => {
+  const navigate = vi.fn()
+  const pane = (tabId: string, id: string, mounted = true) => ({ tabId, mounted, getEntity: () => ({ id }), lastResolvedRoute: { canonicalHash: `#/works/${id}` } })
+  const panes = [pane('T1', work), pane('T2', work), pane('T3', 'W-other'), pane('T4', work, false)]
+  vi.stubGlobal('prksGetTabContext', () => panes[0])
+  vi.stubGlobal('prksForEachLiveTabContext', (run: (one: unknown) => void) => { panes.forEach(run) })
+  vi.stubGlobal('prksNavigate', navigate)
+  answer = () => json({ changed: 2, files: [file(99)] })
+  await choose(show([file(1)]), 'file 1.pdf', 'main')
+  expect(navigate.mock.calls.map(([hash, { tabId }]) => [hash, tabId])).toEqual([[`#/works/${work}`, 'T2'], [`#/works/${work}`, 'T1']])
+})
+
 it('reads the main file again after another member replaced it, so that the next try works', async () => {
   let first = true
   answer = (method) => {
