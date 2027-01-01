@@ -35,18 +35,23 @@ async function orNothing<T>(read: Promise<T>): Promise<T | null> {
   }
 }
 
-async function placeOfAnnotation(id: string, signal: AbortSignal): Promise<Place | null> {
-  const here = await window.prksLocatePdfAnnotation?.(id)
+async function placeOfAnnotation(id: string, file: string | undefined, signal: AbortSignal): Promise<Place | null> {
+  const here = await window.prksLocatePdfAnnotation?.(id, file)
   if (here?.missing) return null
   if (here?.workId) {
     return { work: here.workId, ...(Number.isInteger(here.pageIndex) ? { pageIndex: here.pageIndex } : {}) }
   }
   // This read says why the place is not known.
-  const answer = await orNothing(prksApiRequest(`/api/annotations/${encodeURIComponent(id)}`, { signal }))
-  const found = (answer as { locations?: { work_id?: unknown, page_index?: unknown }[] } | null)?.locations?.[0]
+  const answer = await orNothing(prksApiRequest(
+    `/api/annotations/${encodeURIComponent(id)}`, { signal, ...(file ? { query: { work_id: file } } : {}) }))
+  const { locations, named_work_id: named } = (answer ?? {}) as
+    { locations?: { work_id?: unknown, page_index?: unknown }[], named_work_id?: unknown }
+  const found = file ? locations?.find((row) => row.work_id === (named || file)) : locations?.[0]
   if (typeof found?.work_id !== 'string') return null
   return { work: found.work_id, ...(typeof found.page_index === 'number' ? { pageIndex: found.page_index } : {}) }
 }
+
+const placeKey = ({ annotation, file }: NoteLink) => `${annotation ?? ''}@${file ?? ''}`
 
 /** One answer for each key, read once. */
 async function readEach<T>(keys: Iterable<string>, signal: AbortSignal, read: (key: string) => Promise<T>): Promise<Map<string, T>> {
@@ -63,10 +68,12 @@ async function readEach<T>(keys: Iterable<string>, signal: AbortSignal, read: (k
 
 /** Reads what the links of a note cite. Only a note without files and highlights needs no connection. */
 export async function readReferences(links: readonly NoteLink[], signal: AbortSignal): Promise<References> {
-  const found = await readEach(
-    links.flatMap(({ annotation, work }) => (annotation && !work ? [annotation] : [])), signal, (id) => placeOfAnnotation(id, signal))
-  const places = links.map(({ work, annotation, pageIndex, time }): Place | null =>
-    work ? { work, ...(pageIndex == null ? {} : { pageIndex }), ...(time ? { time } : {}) } : annotation ? found.get(annotation) ?? null : null)
+  const open = new Map(links.flatMap((link) => (link.annotation && !link.work ? [[placeKey(link), link] as const] : [])))
+  const found = await readEach(open.keys(), signal, (key) => placeOfAnnotation(open.get(key)!.annotation!, open.get(key)!.file, signal))
+  const places = links.map((link): Place | null => {
+    const { work, pageIndex, time } = link
+    return work ? { work, ...(pageIndex == null ? {} : { pageIndex }), ...(time ? { time } : {}) } : found.get(placeKey(link)) ?? null
+  })
   const ids = [...new Set(places.flatMap((place) => (place ? [place.work] : [])))]
   const items = new Map<string, CslItem>()
   for (let at = 0; at < ids.length; at += CITATION_EXPORT_MAX) {

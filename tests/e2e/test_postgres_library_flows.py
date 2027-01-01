@@ -669,6 +669,22 @@ class PdfDetailsTests(unittest.TestCase):
         use.click()
         expect(card.locator('[data-field="title"]')).to_have_value("Harbour")
 
+        # The keyboard takes a whole sentence, and Escape leaves that mode.
+        reader = host.locator(".prks-pdf-viewport")
+        reader.focus()
+        page.keyboard.press("s")
+        band = host.locator(".prks-pdf-sentence").first
+        expect(band).to_be_visible()
+        expect(use).to_have_count(0)
+        page.keyboard.press("Enter")
+        expect(use).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(use).to_have_count(0)
+        expect(band).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(band).to_have_count(0)
+        expect(use).to_have_count(0)
+
         card.locator("[data-processing-import]").click()
         after = page.locator("[data-processing-item-id]", has_text="scan_2.pdf")
         expect(after.locator('[data-field="title"]')).to_be_focused()

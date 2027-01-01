@@ -196,12 +196,12 @@ async function onMerge(): Promise<void> {
   if (openerMovedOn()) return
   const mine = opening
   const owner = opener
-  busy.value = true
-  targets.hideNow()
-  error.value = ''
   const attempt: PersonMergeAttempt = {
     person_id: from.id, target_person_id: plan.target.id, attempt_id: newRequestId(),
   }
+  busy.value = true
+  targets.hideNow()
+  error.value = ''
   if (!await (runtime().prksOfflineBeginMerge?.(attempt) ?? Promise.resolve(true)).catch(() => false)) {
     if (mine === opening) {
       busy.value = false
@@ -212,6 +212,8 @@ async function onMerge(): Promise<void> {
   const finished = async (merged: { person_id: string, target_person_id: string }, ours: boolean): Promise<void> => {
     await (ours ? runtime().prksOfflineCommitMerge?.(attempt) : runtime().prksOfflineSettleMergedPerson?.(merged))
       ?.catch(() => false)
+    // A pin of the source names the target now.
+    void window.prksPins?.refresh()
     if (merged.person_id !== from.id || merged.target_person_id !== plan.target.id) return
     // Closing runs `closed()`, which starts a new opening: read it first.
     const current = mine === opening

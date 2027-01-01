@@ -3,4 +3,4 @@
  * as the global `prksVideoSites`, which `work-source-state.js` reads. The Vue
  * application imports `./video-sites` and does not import this entry.
  */
-export { isVideoId, readVideo } from './video-sites'
+export { isVideoId, readVideo, videoKeepsDocType } from './video-sites'

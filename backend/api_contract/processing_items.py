@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.api_contract.pictures import PictureFormat
 from backend.api_contract.recordings import MediaFormat
+from backend.api_contract.sources import SourceItemRequest
 
 ProcessingDraftStatus = Literal["Planned", "In Progress", "Completed", "Paused", "Not Started"]
 
@@ -248,6 +249,11 @@ class ProcessingItemImported(BaseModel):
     created: bool
 
 
+class ProcessingSavedFrom(SourceItemRequest):
+    version: str = Field(default="", max_length=100)
+    rights: str = Field(default="", max_length=500, description="As the source stated them.")
+
+
 class ProcessingNewCredit(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -292,16 +298,20 @@ class ProcessingItemImportRequest(BaseModel):
         "imported, or none."))
     work_id: str | None = Field(default=None, description=(
         "Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft "
-        "is dropped."))
+        "is dropped. A Work that plays an item of an outside source takes a PDF of that item in place of the player."))
+    saved_from: ProcessingSavedFrom | None = Field(default=None, description=(
+        "Where the person got this PDF, for a source that lets no program take it. A PDF that PRKS downloaded keeps "
+        "what PRKS wrote down."))
 
 
-class ProcessingArchiveRequest(BaseModel):
-    """POST /api/processing-items/from-archive: one PDF of an item of the Internet Archive."""
+class ProcessingSourceRequest(SourceItemRequest):
+    """POST /api/processing-items/from-source: one PDF of an item of an outside source."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    identifier: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", description="The item, as in its address.")
     file: str = Field(min_length=1, max_length=1000, description="The PDF's name inside the item.")
+
+
+# The browser sends a longer list in parts of this size (tests/test_contract_parity.py compares its copy).
+IMPORT_BATCH_MAX = 500
 
 
 class ProcessingImportRequest(BaseModel):
@@ -309,7 +319,7 @@ class ProcessingImportRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    item_ids: list[str] = Field(min_length=1, max_length=500)
+    item_ids: list[str] = Field(min_length=1, max_length=IMPORT_BATCH_MAX)
 
 
 class ProcessingImportResult(BaseModel):

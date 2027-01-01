@@ -5,7 +5,8 @@
     document the selection was made on. The server derives the Work, the
     source hash and the page labels when it records the capture.
   * ``SET_PASSAGE_FIELDS`` changes ``title`` on the Passage's one revision.
-  * ``DELETE_PASSAGE`` is destruction and carries no base revision.
+  * ``DELETE_PASSAGE`` is destruction and carries no base revision. A
+    citation that quotes the Passage keeps its Work and its pages.
 
 A recorded capture answers with the Passage as stored (``passage``), so a
 device shows what the server derived without a second read. A create of an
@@ -132,7 +133,7 @@ def apply_create(scope: LibraryScope, passage_id: str, payload: dict[str, Any],
 
 def apply_fields(scope: LibraryScope, passage_id: str, fields: dict[str, Any], base_revision: int) -> Result:
     result: dict[str, Any] = {"passage_id": passage_id}
-    held = passages.held(scope, passage_id, write=True)
+    held = passages.held(scope, passage_id, lock="edit")
     if held is None:
         result["code"] = "ENTITY_NOT_FOUND"
         return 404, result
@@ -151,7 +152,7 @@ def apply_fields(scope: LibraryScope, passage_id: str, fields: dict[str, Any], b
 
 
 def apply_delete(scope: LibraryScope, passage_id: str) -> Result:
-    if passages.held(scope, passage_id, write=True) is None:
+    if passages.held(scope, passage_id, lock="delete") is None:
         return _acknowledged(passage_id, False)
     passages.remove(scope, passage_id)
     return _acknowledged(passage_id, True)

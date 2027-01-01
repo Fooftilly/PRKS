@@ -2,6 +2,7 @@ import { vi } from 'vitest'
 
 /** Stands in for the browser's audio element: it plays when it is told to, and tells its length on `load`. */
 export class FakeAudio extends EventTarget {
+  /** The one that was made or played last. */
   static last: FakeAudio
   preload = ''
   duration = Number.NaN
@@ -10,7 +11,7 @@ export class FakeAudio extends EventTarget {
   paused = true
   error: { code: number } | null = null
   currentTime = 0
-  src = ''
+  private file = ''
   onloadedmetadata: (() => void) | null = null
   onerror: (() => void) | null = null
 
@@ -18,10 +19,16 @@ export class FakeAudio extends EventTarget {
     super()
     FakeAudio.last = this
   }
+  get src(): string { return this.file }
+  /** Another file is not known yet. */
+  set src(file: string) {
+    Object.assign(this, { file, readyState: 0, duration: Number.NaN })
+  }
   tell(name: string): void { this.dispatchEvent(new Event(name)) }
   load(): void { this.error = null }
   removeAttribute(): void { this.src = '' }
   async play(): Promise<void> {
+    FakeAudio.last = this
     if (this.error) throw new DOMException('', 'NotSupportedError')
     this.paused = false
     this.tell('playing')

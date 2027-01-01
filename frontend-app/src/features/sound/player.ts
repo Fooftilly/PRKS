@@ -35,17 +35,18 @@ let preview: HTMLMediaElement | null = null
 let startAt = 0
 let savedAt = 0
 
-/** A reading place counts from 1, and this one counts seconds. */
-function savePlace(assetId: string, seconds: number): void {
-  savedAt = Date.now()
+/** Saves where the user stopped. A reading place counts from 1, and this one counts seconds. */
+export function savePlace(assetId: string, seconds: number, length: number): void {
   if (window.prksGetPdfRememberLastPageEnabled?.() === false) return
-  window.prksReadingPlaces?.save(assetId, { page: Math.floor(seconds) + 1 }, savedAt)
+  const ended = length > 0 && seconds >= length - 1
+  window.prksReadingPlaces?.save(assetId, { page: Math.floor(ended ? 0 : seconds) + 1 }, Date.now())
 }
 
 function keepPlace(): void {
-  if (!state.sound || state.problem) return
-  const ended = state.length > 0 && state.time >= state.length - 1
-  savePlace(state.sound.assetId, ended ? 0 : state.time)
+  // Until the browser knows the file, the time can be one that the file does not have.
+  if (!state.sound || state.problem || element().readyState < HTMLMediaElement.HAVE_METADATA) return
+  savedAt = Date.now()
+  savePlace(state.sound.assetId, state.time, state.length)
 }
 
 function element(): HTMLAudioElement {

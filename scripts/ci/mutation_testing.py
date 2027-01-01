@@ -185,6 +185,8 @@ TARGETS: dict[str, Target] = {
         tests=(
             "frontend-app/src/sync/reconcile.test.ts",
             "frontend-app/src/sync/reconcile.order.test.ts",
+            "frontend-app/src/sync/reconcile.annotations.test.ts",
+            "frontend-app/src/sync/reconcile.corrections.test.ts",
             "frontend-app/src/sync/reconcile.property.test.ts",
         ),
         frontend_build=True,

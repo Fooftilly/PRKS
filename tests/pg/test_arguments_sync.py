@@ -242,7 +242,7 @@ class ArgumentEnvelopeAndFieldTests(ResearchSyncTestCase):
                 ("INVALID_BASE_REVISION", self.field_op(a, "name", "After", None)),
                 ("INVALID_ENVELOPE", self.field_op(a, "colour", "red", 0)),
                 ("INVALID_ENVELOPE", self.field_op(a, "kind", "opinion", 0)),
-                ("INVALID_ENVELOPE", self.sources_op(a, [source(work), source(work, "2")], 0)),
+                ("INVALID_ENVELOPE", self.sources_op(a, [source(work, "2"), source(work, "2")], 0)),
                 ("INVALID_ENVELOPE", self.targets_op(a, [{"type": "concept", "id": "C-1", "verdict_id": "supports"}],
                                                      0)),
                 ("INVALID_ENVELOPE", self.targets_op(a, [target("position", claim),

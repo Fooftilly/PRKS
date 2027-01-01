@@ -761,7 +761,7 @@ def java_command(root, env):
 # The catalog is the checked-in normalized PostgreSQL schema, not a live DB.
 # Sequences appear in its tables map too; they are not entities.
 SCHEMA_GROUPS = {
-    "identity": r"^(instance|users$|libraries$|library_|recent_|sessions$|devices$|login_|bootstrap_)",
+    "identity": r"^(instance|users$|libraries$|library_|recent_|pin_lists$|sessions$|devices$|login_|bootstrap_)",
     "works-assets": r"^(works$|assets$|manifestation|duplicate_|publisher|citation_style)",
     "people": r"^(person|roles$)",
     "organization": r"^(folder|tag|playlist|saved_view|work_tags$)",

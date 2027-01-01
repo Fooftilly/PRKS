@@ -70,6 +70,7 @@ from backend.db.errors import DatabaseConfigError, DatabaseError, unreachable_re
 from backend.db.migrate import SCHEMA_DIR, MigrationError, verify_schema
 from backend.db.role_expiry import LOGIN_HINTS, RoleExpiry, read_role_expiries
 from backend.runtime.credential_expiry import CredentialWatch, process_certificates
+from backend.domain.dictionaries import load as _dictionaries  # noqa: F401  registers dictionaries.load
 from backend.domain.identity import cleanup as identity_cleanup  # importing it registers sessions.prune
 from backend.domain.identity import root_pairing
 from backend.domain.identity.authorization import privilege_refusals_once, record_privilege_refusal
@@ -82,13 +83,15 @@ from backend.domain.page_labels import materialize as page_labels
 from backend.domain.processing import facts as processing_facts
 from backend.domain.search import rebuild as search_rebuild
 from backend.domain.search import text as search_text
+from backend.domain.sources.ledger import DatabaseLedger
+from backend.domain.annotations import marked_text
 from backend.jobs import queue
 from backend.jobs.diagnostics import WorkerStats
 from backend.jobs.handlers import REGISTRY, HandlerRegistry
 from backend.jobs.prune import PRUNE_KIND  # importing it registers jobs.prune
 from backend.jobs.queue import DEFAULT_BACKOFF, DEFAULT_LEASE, Backoff, ClaimedJob
 from backend.jobs.runner import MAINTENANCE_DELAY, JobRun, Outcome, run_job
-from backend.runtime import security_events
+from backend.runtime import outbound, security_events
 from backend.storage.errors import StorageRootError
 from backend.storage.file_lock import SharedFileLock
 from backend.storage.root_binding import acquire_shared_root_lease
@@ -528,7 +531,7 @@ def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: Joine
     """``check``, then (once, before the first claim) the lanes that read the paired root.
 
     The objects lane (cleanup and sweep), and ``text.extract``,
-    ``derived.rebuild`` and ``search.repair``, which read the managed PDFs
+    ``annotations.read_text``, ``derived.rebuild`` and ``search.repair``, which read the managed PDFs
     through the objects lane's storage (none is attached when the root is
     refused).
     """
@@ -544,6 +547,7 @@ def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: Joine
             maintenance = object_jobs.attach(registry, root.path)
             if maintenance is not None:
                 search_text.attach(registry, maintenance.storage)
+                marked_text.attach(registry, maintenance.storage)
                 search_rebuild.attach(registry, maintenance.storage)
                 page_labels.attach(registry, maintenance.storage)
                 processing_facts.attach(registry, maintenance.storage)
@@ -704,6 +708,7 @@ def main(
         return EXIT_REFUSED
     try:
         with db:
+            outbound.use_ledger(DatabaseLedger(db))
             worker = Worker(
                 db,
                 registry=worker_registry,

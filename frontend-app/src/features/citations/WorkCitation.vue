@@ -74,10 +74,12 @@ async function load(): Promise<void> {
 }
 
 /** PRKS cites the saved record, and the shown one does not change again when a waiting edit is saved. */
-const CHANGES_CITATION = /^SET_WORK_|PERSON/
+const changesCitation = (operation: string) => operation.startsWith('SET_WORK_') || operation.includes('PERSON')
 const stopFollowing = window.prksSync?.subscribe?.((event) => {
-  if (!CHANGES_CITATION.test(String(acknowledgedOperation(event) ?? ''))) return
+  if (!changesCitation(String(acknowledgedOperation(event) ?? ''))) return
   loaded = ''
+  resetFeedback()
+  controller?.abort()
   void load()
 })
 
