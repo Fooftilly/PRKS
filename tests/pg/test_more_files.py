@@ -14,7 +14,7 @@ from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import library_command
 from backend.domain.maintenance import bring_back
 from backend.domain.processing import commands as processing
-from backend.domain.works import metadata, more_files, work_commands
+from backend.domain.works import merge, metadata, more_files, work_commands
 from tests.pg.http_fixtures import Response
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from tests.pg.test_pictures import BLUE, picture
@@ -56,13 +56,15 @@ class MoreFilesTests(ServerApiTestCase):
         return self.send("PUT", f"/api/works/{work or self.work}/main-file",
                          {"asset_id": asset_id, "instead_of": instead_of, "changed": seen})
 
-    def remove(self, asset_id: str, changed: Optional[int] = None, made: Optional[tuple[int, int]] = None) -> Response:
+    def remove(self, asset_id: str, changed: Optional[int] = None, made: Optional[str] = None) -> Response:
         now = self.shown()["more_files"]
         seen = now["changed"] if changed is None else changed
-        highlights, passages = made or next(
-            ((one["highlights"], one["passages"]) for one in now["files"] if one["asset_id"] == asset_id), (0, 0))
-        return self.send("DELETE", f"/api/works/{self.work}/files/{asset_id}?changed={seen}"
-                                   f"&highlights={highlights}&passages={passages}")
+        made = made or next((one["made"] for one in now["files"] if one["asset_id"] == asset_id), "none")
+        return self.send("DELETE", f"/api/works/{self.work}/files/{asset_id}?changed={seen}&made={made}")
+
+    def rename(self, asset_id: str, name: Any, changed: Optional[int] = None) -> Response:
+        seen = self.shown()["more_files"]["changed"] if changed is None else changed
+        return self.send("PUT", f"/api/works/{self.work}/files/{asset_id}", {"name": name, "changed": seen})
 
     def test_an_added_file_belongs_to_its_source_and_never_waits(self) -> None:
         first = self.shown()["more_files"]["changed"]
@@ -110,31 +112,63 @@ class MoreFilesTests(ServerApiTestCase):
 
     def test_a_large_file_goes_up_in_parts(self) -> None:
         data = b"x" * 1000
-        where = f"/api/file-uploads/one?offset=0&size={len(data)}&type={ANY}"
+        where = f"/api/file-uploads/one?offset=0&size={len(data)}&type={ANY}&generation={'a' * 32}"
         self.ok(self.call("PUT", where, body=data, content_type=ANY, cookies=self.cookies, epoch=self.library_epoch()))
-        finish = {"size": len(data), "media_type": ANY, "filename": "data.sqlite"}
+        finish = {"size": len(data), "media_type": ANY, "filename": "data.sqlite", "generation": "a" * 32}
         self.ok(self.send("POST", "/api/file-uploads/one/finish", finish,
                           headers=[("Idempotency-Key", "large"), ("PRKS-Work-Id", self.work)]), 201)
         self.assertEqual([(one["name"], one["byte_size"]) for one in self.files()], [("data.sqlite", 1000)])
 
     def test_a_name_is_changed_and_a_file_deleted(self) -> None:
         file = self.added()
-        where = f"/api/works/{self.work}/files/{file['asset_id']}"
-        renamed = self.ok(self.send("PUT", where, {"name": "  Ships \n of 1891.csv "}))
+        renamed = self.ok(self.rename(file["asset_id"], "  Ships \n of 1891.csv "))
         self.assertEqual(renamed["files"][0]["name"], "Ships of 1891.csv")
         for name in (" ", "x" * 1025, 5):
-            self.assertEqual(self.send("PUT", where, {"name": name}).status, 400)
-        self.assertEqual(self.send("PUT", f"/api/works/{self.work}/files/{self.main}", {"name": "a"}).status, 404)
+            self.assertEqual(self.rename(file["asset_id"], name).status, 400)
+        self.assertEqual(self.rename(self.main, "a").status, 404)
         stale = self.remove(file["asset_id"], changed=renamed["changed"] - 1)
         self.assertEqual((stale.status, stale.body["code"], len(stale.body["more_files"]["files"])), (409, "FILES_CHANGED", 1))
-        # A Passage that was made after the question is not deleted without one.
-        self.assertEqual(self.remove(file["asset_id"], made=(0, 1)).body["code"], "FILES_CHANGED")
         gone = self.ok(self.remove(file["asset_id"]))
         self.assertEqual(gone["files"], [])
         self.assertEqual(self.ok(self.remove(file["asset_id"], changed=0)), gone)
         self.assertEqual(self.get(file["url"]).status, 404)
-        self.assertEqual(self.ok(self.remove(self.main))["files"], [])
+        # The file whose deletion was confirmed became the main one.
+        self.assertEqual(self.refused(self.remove(self.main), 409)["code"], "FILES_CHANGED")
         self.assertEqual(self.shown()["primary_asset_id"], self.main)
+
+    def test_a_rename_that_is_sent_again_never_undoes_a_later_name(self) -> None:
+        file = self.added()["asset_id"]
+        before = self.shown()["more_files"]["changed"]
+        first = self.ok(self.rename(file, "first.csv"))
+        self.assertEqual(self.ok(self.rename(file, "first.csv", before)), first)
+        later = self.ok(self.rename(file, "later.csv"))
+        refused = self.refused(self.rename(file, "first.csv", before), 409)
+        self.assertEqual((refused["code"], refused["more_files"]), ("FILES_CHANGED", later))
+
+    def test_a_delete_takes_only_the_highlights_and_passages_that_the_user_was_told_of(self) -> None:
+        better = self.added(pdf_bytes("The better scan"), "better.pdf", PDF)["asset_id"]
+
+        def mark(name: str) -> None:
+            self.run_sql("INSERT INTO prks.annotations (library_id, asset_id, id, work_id, type)"
+                         " SELECT library_id, id, %s, work_id, 'highlight' FROM prks.assets WHERE id = %s", (name, self.main))
+
+        def capture(number: int) -> None:
+            self.run_sql("INSERT INTO prks.passages (library_id, id, asset_id, work_id, page_index_start,"
+                         " page_index_end, quote, geometry, capture_method)"
+                         " SELECT library_id, %s, id, work_id, 0, 0, 'x', '[]', 'pdf_text' FROM prks.assets WHERE id = %s", (f"PS-{number:032X}", self.main))
+
+        mark("one")
+        capture(1)
+        self.ok(self.main_file(better, self.main))
+        for table, other in (("annotations", lambda: mark("two")), ("passages", lambda: capture(2))):
+            with self.subTest(table=table):
+                (seen,) = self.files()
+                self.run_sql(f"DELETE FROM prks.{table}")
+                other()
+                (now,) = self.files()
+                self.assertEqual((now["highlights"], now["passages"]), (seen["highlights"], seen["passages"]))
+                self.assertEqual(self.refused(self.remove(self.main, made=seen["made"]), 409)["code"], "FILES_CHANGED")
+        self.assertEqual(self.ok(self.remove(self.main))["files"], [])
 
     def test_a_better_scan_takes_the_place_of_the_file_and_the_highlights_stay_with_the_old_one(self) -> None:
         self.run_sql("INSERT INTO prks.annotations (library_id, asset_id, id, work_id, type, content, page_index, color, geometry)"
@@ -250,8 +284,7 @@ class MoreFilesTests(ServerApiTestCase):
         self.user("Reader", library=self.lib, role="reader")
         self.cookies = self.session_cookie("Reader")
         self.assertEqual(self.get(self.files()[0]["url"]).raw, TABLE)
-        where = f"/api/works/{self.work}/files/{file['asset_id']}"
-        for answer in (self.add(), self.send("PUT", where, {"name": "a"}), self.remove(file["asset_id"]),
+        for answer in (self.add(), self.rename(file["asset_id"], "a"), self.remove(file["asset_id"]),
                        self.main_file(file["asset_id"], self.main)):
             self.assertEqual(answer.status, 403)
 
@@ -274,6 +307,21 @@ class MoreFilesTests(ServerApiTestCase):
         self.assertEqual([one["name"] for one in now["files"]], ["table-of-ships.csv", "slides.pptx"])
         self.assertGreater(now["changed"], before)
         self.ok(self.remove(moved["asset_id"]))
+
+    def test_a_merge_never_makes_more_files_than_a_source_holds(self) -> None:
+        self.added()
+        other = self.create_work("The same book")["id"]
+        self.added(name="slides.pptx", work=other)
+        with self.acting() as ctx, mock.patch.object(more_files, "FILES_MAX", 2):
+            plan = work_commands.merge_preview(self.db, ctx, other, self.work)
+            self.assertEqual(plan["blocked"], [])
+        with self.acting() as ctx, mock.patch.object(more_files, "FILES_MAX", 1):
+            self.assertEqual(work_commands.merge_preview(self.db, ctx, other, self.work)["blocked"], ["TOO_MANY_FILES"])
+            with self.assertRaises(merge.MergeRefused) as caught:
+                work_commands.merge_works(self.db, ctx, other, self.work, plan["plan_token"],
+                                          {name: "target" for name in plan["choices"]}, key("POST /api/works/{work_id}/merge"))
+        self.assertEqual(caught.exception.result["code"], "MERGE_BLOCKED")
+        self.assertEqual((len(self.files()), len(self.files(other))), (1, 1))
 
 
 class SavedMoreFilesTests(RestoreTestCase):

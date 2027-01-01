@@ -25,6 +25,8 @@ from backend.domain.works import revisions
 
 LINKS_MAX = 200
 LISTED_MAX = 2000
+# An answer about a picture names this many others of each place. The rest comes from :func:`listed`.
+SAME_SHOWN = 20
 _LINK_PREFIX = "PK"
 _PLACE_PREFIX = "PL"
 
@@ -35,19 +37,19 @@ LEFT JOIN prks.persons p ON p.library_id = l.library_id AND p.id = l.person_id
 LEFT JOIN prks.concepts c ON c.library_id = l.library_id AND c.id = l.concept_id
 LEFT JOIN prks.research_projects rp ON rp.library_id = l.library_id AND rp.id = l.project_id
 """
+# The regions of one place have equal links, so each one's own are all.
 _LINKS_SQL: LiteralString = """
 SELECT region_id, kind, id, title FROM (
-  SELECT DISTINCT r.id AS region_id,
+  SELECT l.region_id,
          CASE WHEN l.work_id IS NOT NULL THEN 'work' WHEN l.person_id IS NOT NULL THEN 'person'
               WHEN l.concept_id IS NOT NULL THEN 'concept' ELSE 'project' END AS kind,
          coalesce(l.work_id, l.person_id, l.concept_id, l.project_id) AS id,
          coalesce(wm.title, w.title, btrim(p.first_name || ' ' || p.last_name), c.name, rp.title, '') AS title
   FROM prks.assets a
   JOIN prks.picture_regions r ON r.library_id = a.library_id AND r.asset_id = a.id
-  JOIN prks.picture_regions g ON g.library_id = r.library_id AND g.place_id = r.place_id
-  JOIN prks.place_links l ON l.library_id = g.library_id AND l.region_id = g.id
+  JOIN prks.place_links l ON l.library_id = r.library_id AND l.region_id = r.id
 """ + _TITLES + """
-  WHERE a.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s
+  WHERE a.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s AND (%(shown)s::text[] IS NULL OR a.id = ANY (%(shown)s))
 ) found
 ORDER BY title COLLATE prks.name_order, id COLLATE "C"
 """
@@ -70,14 +72,25 @@ _WHERE_PAGES: LiteralString = """
 )
 SELECT f.*, n.page, count(*) OVER ()::int AS total FROM found f JOIN numbered n ON n.asset_id = f.asset_id
 """
-_SAME_SQL: LiteralString = _WHERE_COLUMNS + """, mine.id AS mine
-FROM prks.assets ma
-JOIN prks.picture_regions mine ON mine.library_id = ma.library_id AND mine.asset_id = ma.id
-JOIN prks.picture_regions r ON r.library_id = mine.library_id AND r.place_id = mine.place_id AND r.id <> mine.id
+_MINE_SQL: LiteralString = """
+SELECT r.id, r.place_id FROM prks.assets a
+JOIN prks.picture_regions r ON r.library_id = a.library_id AND r.asset_id = a.id
+WHERE a.library_id = %(library_id)s AND a.manifestation_id = %(manifestation_id)s AND r.place_id IS NOT NULL
+  AND (%(shown)s::text[] IS NULL OR a.id = ANY (%(shown)s))
+"""
+# The first regions of each place, once for all of its regions on the map: of each pair of them it would be a square.
+_SAME_SQL: LiteralString = """
+WITH ranked AS (
+  SELECT r.id AS region_id, r.name, r.asset_id, r.place_id, m.work_id, m.id AS manifestation_id, coalesce(m.title, w.title) AS title,
+         count(*) OVER (PARTITION BY r.place_id)::int AS regions,
+         row_number() OVER (PARTITION BY r.place_id ORDER BY coalesce(m.title, w.title) COLLATE prks.name_order, r.id COLLATE "C") AS nth
+  FROM prks.picture_regions r
 """ + _WHERE_JOINS + """
-WHERE ma.library_id = %(library_id)s AND ma.manifestation_id = %(manifestation_id)s
+  WHERE r.library_id = %(library_id)s AND r.place_id = ANY (%(place_ids)s)
+), found AS (
+  SELECT * FROM ranked WHERE regions > 1 AND nth <= %(most)s
 """ + _WHERE_PAGES + """
-ORDER BY f.title COLLATE prks.name_order, f.region_id COLLATE "C"
+ORDER BY f.place_id COLLATE "C", f.nth
 """
 KINDS: Final[dict[str, LiteralString]] = {
     "work": "work_id", "person": "person_id", "concept": "concept_id", "project": "project_id"}
@@ -95,6 +108,15 @@ LIMIT %(most)s OFFSET %(after)s
 """
     for kind, column in KINDS.items()
 }
+_ELSEWHERE_SQL: LiteralString = _WHERE_COLUMNS + """
+FROM prks.picture_regions o
+JOIN prks.picture_regions r ON r.library_id = o.library_id AND r.place_id = o.place_id AND r.id <> o.id
+""" + _WHERE_JOINS + """
+WHERE o.library_id = %(library_id)s AND o.id = %(target_id)s
+""" + _WHERE_PAGES + """
+ORDER BY f.title COLLATE prks.name_order, f.region_id COLLATE "C"
+LIMIT %(most)s OFFSET %(after)s
+"""
 _ALL_SQL: LiteralString = _WHERE_COLUMNS + """
 FROM prks.picture_regions r
 """ + _WHERE_JOINS + """
@@ -103,6 +125,9 @@ WHERE r.library_id = %(library_id)s AND r.place_id IS NOT NULL
 ORDER BY f.name COLLATE prks.name_order, f.title COLLATE prks.name_order, f.region_id COLLATE "C"
 LIMIT %(most)s OFFSET %(after)s
 """
+
+_LISTED_SQL: Final[dict[str, LiteralString]] = {**_OF_RECORD_SQL, "place": _ELSEWHERE_SQL}
+LISTED_KINDS: Final[frozenset[str]] = frozenset(_LISTED_SQL)
 
 # Every region of the places that the named ones belong to.
 _REGIONS_SQL: LiteralString = """
@@ -198,25 +223,40 @@ class TooManyLinks(Exception):
     """The place has :data:`LINKS_MAX` links."""
 
 
+_ELSEWHERE = ("region_id", "name", "work_id", "title", "page")
+
+
 def _shown(row: Any) -> dict[str, Any]:
-    return {name: row[name] for name in ("region_id", "name", "comment", "work_id", "title", "page")}
+    return {name: row[name] for name in (*_ELSEWHERE, "comment")}
 
 
-def of_manifestation(scope: LibraryScope, manifestation_id: str) -> tuple[dict[str, list[Any]], dict[str, list[Any]]]:
-    """Per region of the pictures: its links, and where else the same place is."""
+def of_manifestation(scope: LibraryScope, manifestation_id: str, shown: Optional[list[str]]) -> dict[str, dict[str, Any]]:
+    """Per place on the pictures ``shown``, or on all: its links, the first :data:`SAME_SHOWN` of the regions that are
+    the same place, and how many of these there are."""
+    values = {"manifestation_id": manifestation_id, "shown": shown}
+    mine = {row["id"]: row["place_id"] for row in scope.execute(_MINE_SQL, values)}
+    if not mine:
+        return {}
     links: dict[str, list[Any]] = {}
-    same: dict[str, list[Any]] = {}
-    values = {"manifestation_id": manifestation_id}
     for row in scope.execute(_LINKS_SQL, values):
         links.setdefault(row["region_id"], []).append({name: row[name] for name in ("kind", "id", "title")})
-    for row in scope.execute(_SAME_SQL, values):
-        same.setdefault(row["mine"], []).append(_shown(row))
-    return links, same
+    places: dict[str, list[Any]] = {}
+    # One more, because a region does not name itself.
+    for row in scope.execute(_SAME_SQL, {"place_ids": sorted(set(mine.values())), "most": SAME_SHOWN + 1}):
+        places.setdefault(row["place_id"], []).append(row)
+    found: dict[str, dict[str, Any]] = {}
+    for region_id, place_id in mine.items():
+        regions = places.get(place_id, [])
+        others = [{name: row[name] for name in _ELSEWHERE} for row in regions if row["region_id"] != region_id]
+        found[region_id] = {"links": links.get(region_id, []), "same": others[:SAME_SHOWN],
+                            "same_total": regions[0]["regions"] - 1 if regions else 0}
+    return found
 
 
 def listed(db: Database, ctx: RequestContext, of: Optional[tuple[str, str]], most: int, after: int = 0) -> dict[str, Any]:
-    """At most ``most`` places that lead to a record (``of``, its kind and id), or of the Library by name, behind the first ``after``, and how many there are."""
-    query, values = (_ALL_SQL, {}) if of is None else (_OF_RECORD_SQL[of[0]], {"target_id": of[1]})
+    """At most ``most`` places behind the first ``after``, and how many there are: those that lead to a record (``of``,
+    its kind and id), the others that are the same as a place (``place`` and the id of its region), or all by name."""
+    query, values = (_ALL_SQL, {}) if of is None else (_LISTED_SQL[of[0]], {"target_id": of[1]})
 
     def read(scope: LibraryScope) -> dict[str, Any]:
         rows = scope.execute(query, {**values, "most": most, "after": after}).fetchall()
@@ -225,6 +265,12 @@ def listed(db: Database, ctx: RequestContext, of: Optional[tuple[str, str]], mos
         return {"places": [_shown(row) for row in rows], "total": first[0]["total"] if first else 0}
 
     return library_query(db, ctx, read)
+
+
+def lock_maps(scope: LibraryScope, region_id: str) -> None:
+    """Lock the Works of every map that has the place, in the order of every command here."""
+    rows = scope.execute(_REGIONS_SQL, {"region_ids": [region_id]}).fetchall()
+    scope.execute(_LOCK_SQL, {"work_ids": sorted({row["work_id"] for row in rows})}).fetchall()
 
 
 def _hold(scope: LibraryScope, asset_id: str, region_id: str, other: Optional[str] = None) -> tuple[Any, list[Any]]:
@@ -238,26 +284,25 @@ def _hold(scope: LibraryScope, asset_id: str, region_id: str, other: Optional[st
     return own, rows
 
 
-def _tell(scope: LibraryScope, region_ids: list[str]) -> None:
+def renew(scope: LibraryScope, region_ids: Collection[str]) -> None:
+    """The links of the regions changed, or where else their place is."""
+    if region_ids:
+        ids = sorted(region_ids)
+        tell(scope, ids)
+        scope.execute(_NEXT_SQL, {"region_ids": ids})
+
+
+def peers_of(scope: LibraryScope, region_id: str) -> list[str]:
+    """The regions of the same place on other pictures, which show its name."""
+    return [row["id"] for row in scope.execute(_PEERS_SQL, {"region_id": region_id})]
+
+
+def tell(scope: LibraryScope, region_ids: list[str]) -> None:
     """The pages and Works of the regions are newer than what was answered before."""
     maps = scope.execute(_MAPS_SQL, {"region_ids": region_ids}).fetchall()
     # It locks the Works, and the later change then has the later time.
     revisions.touch_works(scope, [row["work_id"] for row in maps])
     scope.execute(_CHANGED_SQL, {"asset_ids": sorted({row["asset_id"] for row in maps})})
-
-
-def renew(scope: LibraryScope, region_ids: Collection[str]) -> None:
-    """The links of the regions changed, or where else their place is."""
-    if region_ids:
-        ids = sorted(region_ids)
-        _tell(scope, ids)
-        scope.execute(_NEXT_SQL, {"region_ids": ids})
-
-
-def tell_peers(scope: LibraryScope, region_id: str) -> None:
-    """The other maps of the place show its name and comment, which the caller changes now."""
-    if peers := [row["id"] for row in scope.execute(_PEERS_SQL, {"region_id": region_id})]:
-        _tell(scope, peers)
 
 
 def _changed(scope: LibraryScope, own: Any, regions: list[Any]) -> list[dict[str, Any]]:

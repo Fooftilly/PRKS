@@ -3,13 +3,13 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { requestFailureText } from '../../api/failure-text'
 import { PrksApiError } from '../../api/http'
-import { PagesChanged, readPages, readTranscriptions, saveTranscription, TranscriptionChanged, type PicturePage } from '../../api/pictures'
+import { PagesChanged, readPages, readTranscriptions, saveTranscription, TranscriptionChanged, TRANSCRIPTIONS_AT_ONCE, type PageTranscription, type PicturePage } from '../../api/pictures'
 import PrksButton from '../../components/PrksButton.vue'
 import { useConnected } from '../../components/use-connected'
 import { newDomId } from '../../components/dom-id'
 import { t, type LiveText } from '../../i18n'
 import { useDetailEditLeave } from '../detail-edit-leave'
-import { foundOn } from '../search/found-place'
+import { rankOn } from '../search/found-place'
 import { matchParts } from '../search/result-matches'
 import { putPages } from './pages'
 
@@ -64,53 +64,89 @@ function forget(id: string): void {
 // Reading
 
 const notRead = shallowRef<LiveText | null>(null)
+const notFound = shallowRef<LiveText | null>(null)
 const query = ref('')
 const wanted = shallowRef(props.found ?? null)
 const end = new AbortController()
 let reading: Promise<void> | null = null
-const revisions = () => props.pages.map((page) => `${page.asset_id} ${page.transcription_revision}`).join()
+let finding: Promise<void> | null = null
+const state = () => `${id.value} ${props.page.transcription_revision}`
+const failure = (error: unknown) => (end.signal.aborted ? null : requestFailureText(error, () => t('pictures.text.notRead')))
 
 function read(): Promise<void> {
   reading ??= readMissing().finally(() => { reading = null })
   return reading
 }
+/** The text of the page that is shown, which can change meanwhile. */
 async function readMissing(): Promise<void> {
   notRead.value = null
   try {
-    await readUntilSame()
-    if (props.pages.some(missing)) {
-      // A page of this list can be gone from the file.
-      putPages(props.workId, await readPages(props.workId))
-      await readUntilSame()
+    for (let asked = '', again = false; missing(props.page);) {
+      const now = state()
+      if (now !== asked) {
+        again &&= asked === ''
+        asked = now
+        for (const row of await readTranscriptions(props.workId, [id.value], end.signal)) keep(row)
+      } else if (!again) {
+        // This page can be gone from the file.
+        putPages(props.workId, await readPages(props.workId))
+        await nextTick()
+        again = true
+        asked = ''
+      } else {
+        notRead.value = () => t('pictures.text.notRead')
+        return
+      }
     }
-    showFound()
-    if (props.pages.some(missing)) notRead.value = () => t('pictures.text.notRead')
   } catch (error) {
-    if (!end.signal.aborted) notRead.value = requestFailureText(error, () => t('pictures.text.notRead'))
+    notRead.value = failure(error)
   }
 }
-async function readUntilSame(): Promise<void> {
-  for (let before = ''; props.pages.some(missing) && before !== revisions();) {
-    before = revisions()
-    for (const { asset_id: assetId, text: own, revision } of await readTranscriptions(props.workId, end.signal)) {
-      if (revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: own, revision })
-    }
-  }
+function keep({ asset_id: assetId, text: own, revision }: PageTranscription): void {
+  if (revision >= (texts.get(assetId)?.revision ?? 0)) texts.set(assetId, { text: own, revision })
 }
-watch([() => props.shown, revisions], ([shown]) => {
-  if (shown) void read()
-}, { immediate: true })
-watch(connected, (now) => { if (now && notRead.value) void read() })
-onBeforeUnmount(() => end.abort())
 
-function showFound(): void {
-  const hit = wanted.value && foundOn(props.pages.map((page) => texts.get(page.asset_id)?.text ?? ''), wanted.value)
-  if (hit || !props.pages.some(missing)) wanted.value = null
-  if (!hit) return
-  query.value = hit.text
-  emit('open', props.pages[hit.at]!.asset_id)
+function find(): Promise<void> {
+  finding ??= findWanted().finally(() => { finding = null })
+  return finding
+}
+/** Keeps only the text that it opens: all of them together can be very long. */
+async function findWanted(): Promise<void> {
+  notFound.value = null
+  let best: { readonly row: PageTranscription; readonly rank: number; readonly text: string } | null = null
+  try {
+    for (let rest = props.pages.filter((page) => page.transcription_revision).map((page) => page.asset_id); rest.length && best?.rank !== 0;) {
+      const asked = rest.slice(0, TRANSCRIPTIONS_AT_ONCE)
+      const rows = await readTranscriptions(props.workId, asked, end.signal)
+      for (const row of rows) {
+        const found = rankOn(row.text, wanted.value!)
+        if (found && (!best || found.rank < best.rank)) best = { row, ...found }
+      }
+      rest = rest.slice(rows.length ? rest.indexOf(rows.at(-1)!.asset_id) + 1 : asked.length)
+    }
+  } catch (error) {
+    notFound.value = failure(error)
+    return
+  }
+  wanted.value = null
+  if (!best) return
+  keep(best.row)
+  query.value = best.text
+  emit('open', best.row.asset_id)
   void nextTick(() => root.value?.querySelector('mark')?.scrollIntoView?.({ block: 'center' }))
 }
+function load(): void {
+  void read()
+  if (wanted.value) void find()
+}
+watch([() => props.shown, state], ([shown]) => {
+  if (shown) load()
+}, { immediate: true })
+watch(connected, (now) => { if (now && (notRead.value || notFound.value)) load() })
+onBeforeUnmount(() => end.abort())
+/** What could not be read, while it is still of use. */
+const unread = computed(() => (missing(props.page) ? notRead.value : null) ?? notFound.value)
+
 const parts = computed(() => (query.value ? matchParts(text.value, query.value, true) : [{ text: text.value, hit: false }]))
 
 // Writing
@@ -209,9 +245,9 @@ defineExpose({ write })
       </div>
     </form>
     <template v-else>
-      <p v-if="notRead && (missing(page) || wanted)" class="prks-status prks-status--danger page-text__actions" role="alert">
-        {{ notRead() }}
-        <PrksButton size="sm" @click="read">{{ t('common.action.retry') }}</PrksButton>
+      <p v-if="unread" class="prks-status prks-status--danger page-text__actions" role="alert">
+        {{ unread() }}
+        <PrksButton size="sm" @click="load">{{ t('common.action.retry') }}</PrksButton>
       </p>
       <p v-else-if="missing(page)" class="meta-row" role="status">{{ t('common.status.loading') }}</p>
       <p v-else-if="!text" class="meta-row">{{ t('pictures.text.none') }}</p>

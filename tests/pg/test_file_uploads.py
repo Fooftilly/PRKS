@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import uuid
 import zlib
@@ -17,6 +18,7 @@ from tests.pg.test_pictures import BLUE, GREEN, picture
 from tests.pg.test_search_text import pdf_bytes
 
 PART = 4096
+MINE, THEIRS = "1" * 32, "2" * 32
 MP3 = b"ID3" + b"\0" * 5000
 
 
@@ -32,18 +34,20 @@ class PartsTestCase(ServerApiTestCase):
         self.data = pdf_bytes("A long lecture") + b"\n%" + b"x" * (3 * PART)
 
     def part(self, offset: int, data: Optional[bytes] = None, *, name: str = "one", size: Optional[int] = None,
-             kind: str = "application/pdf", cookies: Any = None) -> Response:
+             kind: str = "application/pdf", cookies: Any = None, generation: str = MINE, takes: str = "") -> Response:
         payload = self.data[offset:offset + PART] if data is None else data
-        return self.call("PUT", f"/api/file-uploads/{name}?offset={offset}&size={size or len(self.data)}&type={kind}",
+        return self.call("PUT", f"/api/file-uploads/{name}?offset={offset}&size={size or len(self.data)}&type={kind}"
+                         f"&generation={generation}" + (f"&takes={takes}" if takes else ""),
                          body=payload, content_type="application/octet-stream", cookies=cookies or self.cookies,
                          epoch=self.library_epoch())
 
     def received(self, name: str = "one", cookies: Any = None) -> int:
         return self.ok(self.call("GET", f"/api/file-uploads/{name}", cookies=cookies or self.cookies))["received"]
 
-    def finish(self, key: str, *, name: str = "one", size: Optional[int] = None, kind: str = "application/pdf") -> Response:
+    def finish(self, key: str, *, name: str = "one", size: Optional[int] = None, kind: str = "application/pdf",
+               generation: str = MINE) -> Response:
         return self.send("POST", f"/api/file-uploads/{name}/finish",
-                         {"size": size or len(self.data), "media_type": kind, "filename": "lecture.pdf"},
+                         {"size": size or len(self.data), "media_type": kind, "filename": "lecture.pdf", "generation": generation},
                          headers=[("Idempotency-Key", key)])
 
     def stored(self) -> list[str]:
@@ -63,7 +67,7 @@ class PartsTests(PartsTestCase):
         at, key = self.received(), uuid.uuid4().hex
         self.assertEqual(at, 2 * PART)
         self.assertEqual(self.ok(self.get("/api/file-uploads/one?check=1")),
-                         {"received": at, "busy": False, "crc32": zlib.crc32(self.data[:at])})
+                         {"received": at, "busy": False, "generation": MINE, "crc32": zlib.crc32(self.data[:at])})
         self.assertEqual(self.refused(self.finish(key), 409)["code"], "UPLOAD_NOT_THERE")
         while at < len(self.data):
             at = self.ok(self.part(at))["received"]
@@ -76,6 +80,32 @@ class PartsTests(PartsTestCase):
         same = self.upload_pdf(self.data)
         self.assertEqual(same["sha256"], done["item"]["sha256"])
 
+    def test_two_files_with_one_upload_name_do_not_mix(self) -> None:
+        self.ok(self.part(0))
+        other = self.data[:-1] + b"y"
+        self.ok(self.part(0, other[:PART], generation=THEIRS))
+        self.assertEqual(self.refused(self.part(PART), 409)["code"], "UPLOAD_NOT_THERE")
+        self.ok(self.send("DELETE", f"/api/file-uploads/one?generation={MINE}"))
+        for at in range(PART, len(other), PART):
+            self.ok(self.part(at, other[at:at + PART], generation=THEIRS))
+        self.assertEqual(self.refused(self.finish(uuid.uuid4().hex), 409)["code"], "UPLOAD_NOT_THERE")
+        # The same bytes so far: the client compared them, and they are its own from now on.
+        self.ok(self.part(0, generation=THEIRS))
+        self.ok(self.part(PART, takes=THEIRS))
+        self.assertEqual(self.ok(self.get("/api/file-uploads/one"))["generation"], MINE)
+        self.refused(self.part(2 * PART, generation=THEIRS), 409)
+        for bad in ("", "x" * 32):
+            self.refused(self.part(0, generation=bad), 400)
+
+    def test_a_finish_without_room_can_be_sent_again(self) -> None:
+        for at in range(0, len(self.data), PART):
+            self.ok(self.part(at))
+        key = uuid.uuid4().hex
+        with mock.patch.object(LocalFilesystemStorage, "_publish_exclusive", side_effect=OSError(errno.ENOSPC, "full")):
+            self.assertEqual(self.refused(self.finish(key), 507)["code"], "STORAGE_FULL")
+        self.assertEqual(self.received(), len(self.data))
+        self.assertEqual(self.ok(self.finish(key), 201)["item"]["byte_size"], len(self.data))
+
     def test_the_parts_belong_to_one_account(self) -> None:
         self.ok(self.part(0))
         self.user("Editor", library=self.lib, role="editor")
@@ -85,7 +115,7 @@ class PartsTests(PartsTestCase):
         self.refused(self.part(PART, cookies=editor), 409)
         self.refused(self.part(0, cookies=reader), 403)
         self.assertEqual(self.received(), PART)
-        self.assertEqual(self.ok(self.send("DELETE", "/api/file-uploads/one"))["received"], 0)
+        self.assertEqual(self.ok(self.send("DELETE", f"/api/file-uploads/one?generation={MINE}"))["received"], 0)
         self.assertEqual((self.received(), self.stored()), (0, []))
 
     def test_a_file_that_prks_does_not_take_is_refused_with_its_first_part(self) -> None:
