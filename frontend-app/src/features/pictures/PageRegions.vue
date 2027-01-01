@@ -9,7 +9,8 @@ import PrksTileChoice from '../../components/PrksTileChoice.vue'
 import { newDomId } from '../../components/dom-id'
 import { t } from '../../i18n'
 import { HIGHLIGHT_COLORS, type HighlightColor } from '../work/highlight-meanings'
-import { placeLinkOf, recordOf } from './map-places'
+import { recordOf } from './map-places'
+import PlacesElsewhere from './PlacesElsewhere.vue'
 import { pickPlaceTarget, pickSamePlace } from './place-pickers'
 import { REGION_INKS } from './region-colors'
 import type { Regions } from './regions'
@@ -189,9 +190,7 @@ defineExpose({ focusForm, focusRetry })
                   :label="t('pictures.place.unlink', { record: link.title || link.id, name: region.name })" :title="t('pictures.place.unlinkTitle')" @click="removeLink(region, link)"
                 ><PrksIcon name="x" size="sm" /></PrksIconButton>
               </li>
-              <li v-for="other in region.same" :key="other.region_id">
-                <a class="page-regions__link" v-bind="placeLinkOf(other)" data-place-other><PrksIcon name="map-pin" size="sm" /><span dir="auto">{{ t('pictures.place.alsoOn', { map: other.title, place: other.name }) }}</span></a>
-              </li>
+              <PlacesElsewhere :region="region" />
             </ul>
             <div v-if="editable && region.name && region.id === selected" class="page-regions__actions page-regions__more" data-prks-edit>
               <PrksButton size="sm" :disabled="busy || locked" :busy="picking === 'link'" data-place-link @click="addLink(region)">{{ t('pictures.place.link') }}</PrksButton>
@@ -252,9 +251,9 @@ defineExpose({ focusForm, focusRetry })
 .page-regions__comment--none { color: var(--text-secondary); }
 .page-regions section + section { margin-block-start: var(--space-lg); }
 .page-regions__links { flex: 1 1 100%; margin: 0; padding: 0 var(--space-sm) var(--space-xs) calc(var(--space-sm) * 2 + 22px); font-size: var(--text-sm); list-style: none; }
-.page-regions__links > li { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; }
-.page-regions__link { display: inline-flex; align-items: baseline; gap: var(--space-xs); min-width: 0; padding-block: var(--space-xs); color: var(--accent-text); overflow-wrap: anywhere; }
-.page-regions__link > :first-child { flex: none; align-self: center; }
+.page-regions__links > :deep(li) { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; }
+.page-regions__links :deep(.page-regions__link) { display: inline-flex; align-items: baseline; gap: var(--space-xs); min-width: 0; padding-block: var(--space-xs); color: var(--accent-text); overflow-wrap: anywhere; }
+.page-regions__links :deep(.page-regions__link > :first-child) { flex: none; align-self: center; }
 .page-regions__more { flex: 1 1 100%; padding: 0 var(--space-sm) var(--space-sm) calc(var(--space-sm) * 2 + 22px); }
 .page-regions__tools { display: inline-flex; flex: none; margin-inline-start: auto; }
 .page-regions__form { display: grid; flex: 1 1 100%; gap: var(--space-sm); min-width: 0; padding: var(--space-sm); }
@@ -265,7 +264,7 @@ defineExpose({ focusForm, focusRetry })
 .page-regions__problem > p { flex: 1 1 100%; margin: 0; }
 .page-regions__orphan { flex: 1 1 100%; margin: 0; padding: var(--space-xs) var(--space-sm); border-inline-start: 2px solid var(--border-strong); color: var(--text-secondary); overflow-wrap: anywhere; white-space: pre-wrap; }
 @media (any-pointer: coarse) {
-  .page-regions__show, .page-regions__link { min-height: 44px; }
-  .page-regions__link { align-items: center; }
+  .page-regions__show, .page-regions__links :deep(.page-regions__link) { min-height: 44px; }
+  .page-regions__links :deep(.page-regions__link) { align-items: center; }
 }
 </style>

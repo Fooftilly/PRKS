@@ -23,13 +23,14 @@ async function change(url: string, init: { method: string; body?: string; query?
   }
 }
 
-export function renameFile(workId: string, assetId: string, name: string): Promise<MoreFiles> {
-  return change(path(workId, `files/${assetId}`), { method: 'PUT', body: JSON.stringify({ name }) })
+/** `changed` is of the files that the user saw. */
+export function renameFile(workId: string, assetId: string, name: string, changed: number): Promise<MoreFiles> {
+  return change(path(workId, `files/${assetId}`), { method: 'PUT', body: JSON.stringify({ name, changed }) })
 }
 
 /** `changed` is of the files that the user saw, and `file` tells what they were told goes with it. */
 export function deleteFile(workId: string, file: MoreFile, changed: number): Promise<MoreFiles> {
-  const query = { changed: String(changed), highlights: String(file.highlights), passages: String(file.passages) }
+  const query = { changed: String(changed), made: file.made }
   return change(path(workId, `files/${file.asset_id}`), { method: 'DELETE', query })
 }
 

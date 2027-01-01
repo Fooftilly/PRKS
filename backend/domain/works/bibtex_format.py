@@ -376,11 +376,14 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         bibtex += f"  foreword = {{{names(forewords)}}},\n"
     if afterwords and _export("afterword"):
         bibtex += f"  afterword = {{{names(afterwords)}}},\n"
-    if year and _export("year"):
-        bibtex += f"  year = {{{number(year)}}},\n"
-        # Styles cite an interview, a letter or a lecture by its day. Biber takes the date before the year, and BibTeX reads only the year.
-        day = _bibtex_whole_date(work.get("published_date")) if written_type else ""
-        if day.startswith(f"{year}-"):
+    # Styles cite an interview, a letter or a lecture by its day. The day of an archive document stands before its Year field, as in CSL.
+    day = _bibtex_whole_date(work.get("published_date")) if written_type else ""
+    if written_type not in ("Letter", "Archive document") and year and not day.startswith(f"{year}-"):
+        day = ""
+    if (day or year) and _export("year"):
+        # Biber takes the date before the year, and BibTeX reads only the year.
+        bibtex += f"  year = {{{day[:4] or number(year)}}},\n"
+        if day:
             bibtex += f"  date = {{{day}}},\n"
     if work.get('publisher') and _export("publisher"):
         issuer_field = "institution" if entry_type in INSTITUTION_TYPES else "publisher"
