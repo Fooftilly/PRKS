@@ -1,3 +1,4 @@
+import { prksApiRequest } from '../../api/http'
 import type { ProjectDetail, ProjectLink } from '../../api/projects'
 import { t } from '../../i18n'
 import { noteLines } from '../../note-markdown/code-blocks'
@@ -23,11 +24,28 @@ const oneLine = (text: string) => escapeMarkdown(text.replace(/\s+/g, ' ').trim(
 const heading = (level: number, text: string) => `${'#'.repeat(Math.min(level, DEEPEST))} ${oneLine(text)}`
 const label = (text: string) => `**${oneLine(text)}**`
 
-const FOOTNOTE = /(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[^])*?(?<!`)\1(?!`)|\[\^([^\]\s]+)\]/g
+/** What comes before the text of a line in quotes, lists and footnotes. */
+const BOXES = /^(?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[\^[^\]\s]+\]:))*[ \t]*/
+const SPAN = '(?<!`)(`+)(?!`)(?:(?!\\n[ \\t]*\\n)[^])*?(?<!`)\\1(?!`)'
+const FOOTNOTE = new RegExp(`${SPAN}|\\[\\^([^\\]\\s]+)\\]`, 'g')
+const LABEL = '\\[((?:\\\\[^]|[^\\[\\]\\\\^])(?:\\\\[^]|[^\\[\\]\\\\])*)\\]'
+const DEFINED = new RegExp(`^${LABEL}:`)
+/** A short name of an address, `[name]`, `[text][name]` or `[name]: address`, but not a link of PRKS. */
+const NAMED = new RegExp(`${SPAN}|\\[\\[[^\\]]*\\]\\]|(?<!\\\\)${LABEL}(\\[\\]|:)?`, 'g')
+const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase()
+
+/** The text of the heading that `line` underlines, with the boxes around it. */
+function underlined(paragraph: readonly string[], line: string): [boxes: string, words: string] | null {
+  const boxes = BOXES.exec(paragraph[0] ?? '')![0]
+  const before = BOXES.exec(line)![0]
+  const marked = /[^\s>]/.test(boxes)
+  if (boxes.split('>').length !== before.split('>').length || before.length < (marked ? boxes.length : boxes.length - 3)) return null
+  return [boxes, paragraph.map((part, at) => (at ? part.replace(/^[ \t>]+/, '') : part.slice(boxes.length)).trim()).join(' ')]
+}
 
 /**
  * The text of a note for a place under a heading of `level`: its headings go below that one, and its
- * footnotes get names that no other note of the document has.
+ * footnotes and short names of addresses are its own in the whole document.
  */
 export function noteUnder(text: string, level: number, name: string): string {
   const lines = text.replace(/\r\n?/g, '\n').split('\n')
@@ -35,14 +53,21 @@ export function noteUnder(text: string, level: number, name: string): string {
   const { code, continued } = noteLines((at) => (at < lines.length ? lines[at] : at === lines.length ? '' : 'x'), lines.length + 1)
   const deeper = (signs: number) => '#'.repeat(Math.min(signs + level, DEEPEST))
   const out: string[] = []
+  const names = new Set<string>()
   let paragraph = 0
   lines.forEach((line, at) => {
+    const boxes = code[at] ? '' : BOXES.exec(line)![0]
+    const rest = line.slice(boxes.length)
     if (!continued[at]) paragraph = out.length
-    const underline = !code[at] && continued[at] ? /^ {0,3}(=+|-+)[ \t]*$/.exec(line)?.[1] : undefined
-    if (underline && !/^[ \t]*(?:>|[-+*][ \t]|\d{1,9}[.)][ \t])/.test(out[paragraph]!)) {
-      const words = out.splice(paragraph).map((part) => part.trim()).join(' ')
-      out.push(`${deeper(underline[0] === '=' ? 1 : 2)} ${words}`)
-    } else out.push(code[at] ? line : line.replace(/^((?: {0,3}> ?)* {0,3})(#{1,6})(?=[ \t]|$)/, (_all, space: string, signs: string) => space + deeper(signs.length)))
+    const signs = continued[at] ? /^(=+|-+)[ \t]*$/.exec(rest)?.[1] : undefined
+    const title = signs ? underlined(out.slice(paragraph), line) : null
+    if (title) out.splice(paragraph, out.length, `${title[0]}${deeper(signs!.startsWith('=') ? 1 : 2)} ${title[1]}`)
+    else if (code[at] || continued[at]) out.push(line)
+    else {
+      const defined = DEFINED.exec(rest)?.[1]
+      if (defined) names.add(nameKey(defined))
+      out.push(boxes + rest.replace(/^#{1,6}(?=[ \t]|$)/, (found) => deeper(found.length)))
+    }
   })
   if (code[lines.length + 1]) {
     let inside = lines.length
@@ -52,14 +77,22 @@ export function noteUnder(text: string, level: number, name: string): string {
     const tag = /^[ \t]*<(pre|script|style|textarea)\b/i.exec(opening)?.[1]
     out.push(fence ?? (tag ? `</${tag}>` : '-->'))
   }
-  let line = 0
-  let from = 0
-  const all = out.join('\n')
   const inCode = noteLines((at) => out[at], out.length - 1).code
-  return all.replace(FOOTNOTE, (found: string, _ticks: string | undefined, id: string | undefined, at: number) => {
-    line += all.slice(from, at).split('\n').length - 1
-    from = at
-    return id && !inCode[line] ? `[^${name}-${id}]` : found
+  const outsideCode = (all: string, pattern: RegExp, write: (...found: string[]) => string) => {
+    let line = 0
+    let from = 0
+    return all.replace(pattern, (...found) => {
+      const at = found.findIndex((part) => typeof part === 'number')
+      line += all.slice(from, found[at]).split('\n').length - 1
+      from = found[at]
+      return inCode[line] ? found[0] : write(...found.slice(0, at), all[found[at] - 1] ?? '', all[found[at] + found[0].length] ?? '')
+    })
+  }
+  const noted = outsideCode(out.join('\n'), FOOTNOTE, (found, _ticks, id) => (id ? `[^${name}-${id}]` : found))
+  return names.size === 0 ? noted : outsideCode(noted, NAMED, (found, _ticks, label, after = '', before, next) => {
+    if (!label || !names.has(nameKey(label))) return found
+    if (after === ':' || before === ']') return `[${name}-${label}]${after}`
+    return !after && (next === '(' || next === '[') ? found : `[${label}][${name}-${label}]`
   })
 }
 
@@ -67,8 +100,10 @@ type LinkReader = (inner: string) => NoteLink
 
 /** Reads what the links in the notes name. */
 async function linkReader(withNames: boolean, signal: AbortSignal): Promise<LinkReader> {
+  // A list that cannot be read must stop the document: its links would silently lose their citations.
+  const list = (path: string) => prksApiRequest(path, { signal }) as Promise<readonly unknown[]>
   const [works, people, notes, known] = withNames ? await Promise.all([
-    window.fetchWorks?.({ signal }), window.fetchPersons?.(), window.prksNoteRecords?.list(), window.fetchArguments?.(),
+    list('/api/works'), list('/api/persons'), window.prksNoteRecords?.list(), window.fetchArguments?.(),
   ]) : []
   signal.throwIfAborted()
   return window.prksNoteLinkReader?.(works ?? [], people ?? [], notes ?? [], known ?? []) ?? ((inner) => ({ text: inner }))
@@ -90,7 +125,7 @@ async function readNotes(ids: Iterable<string>, signal: AbortSignal): Promise<Ma
 /** The whole project as one text: its questions are the headings, with their files, quotes and notes below. */
 export async function projectDocument(project: ProjectDetail, signal: AbortSignal): Promise<PartedSource> {
   const notes = await readNotes(project.links.flatMap(({ target }) => (target.type === 'note' ? [target.id] : [])), signal)
-  const read = await linkReader(notes.size > 0, signal)
+  const read = await linkReader([...notes.values()].some(({ text }) => text.includes('[[')), signal)
   const parts: NotePart[] = []
   const cited: NoteLink[] = []
   const placed = new Set<string>()

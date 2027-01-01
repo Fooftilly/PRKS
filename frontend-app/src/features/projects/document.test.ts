@@ -13,6 +13,7 @@ vi.mock('../notes/records', async (original) => ({
 const signal = new AbortController().signal
 afterEach(() => {
   notes.clear()
+  vi.unstubAllGlobals()
   delete window.prksNoteLinkReader
 })
 
@@ -84,7 +85,14 @@ describe('projectDocument', () => {
     expect(written).toContain('The text of this note stands above.')
   })
 
+  it('stops when the files cannot be read, so that no citation is lost', async () => {
+    notes.set('N-1', { name: 'N', text: '[[Shores]]' })
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')))
+    await expect(projectDocument(project({ links: [link('note', 'N-1', 'N')] }), signal)).rejects.toThrow()
+  })
+
   it('reads the links of a note, but not what only looks like a citation of the project', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('[]', { headers: { 'Content-Type': 'application/json' } })))
     window.prksNoteLinkReader = () => (inner) => ({ text: `read ${inner}` })
     notes.set('N-1', { name: 'N', text: '[[@0]] [[concept:A]]' })
     const source = await projectDocument(project({
@@ -106,12 +114,25 @@ describe('noteUnder', () => {
     ['text\n\n---', 'text\n\n---'],
     ['#tag', '#tag'],
     ['> # A', '> ### A'],
+    ['- # A\n  ## B\n\n      # code', '- ### A\n  #### B\n\n      # code'],
+    ['1. > # A', '1. > ### A'],
+    ['[^1]: # A', '[^n1-1]: ### A'],
+    ['- A\n  ===', '- ### A'],
+    ['- a\n===', '- a\n==='],
+    ['> A\n> b\n> ---', '> #### A b'],
+    ['text\n    # A', 'text\n    # A'],
   ])('puts the headings below the one of the note: %j', (from, to) => {
     expect(noteUnder(from, 2, 'n1')).toBe(to)
   })
 
   it('gives footnotes names of their own, outside code', () => {
     expect(noteUnder('a[^1] `b[^1]`\n\n```\n[^1]\n```\n\n[^1]: c', 2, 'n2')).toBe('a[^n2-1] `b[^1]`\n\n```\n[^1]\n```\n\n[^n2-1]: c')
+  })
+
+  it('gives short names of addresses names of their own', () => {
+    const written = '![Chart][Fig] [fig] [Fig][] [x](y) [fig](z) [[fig]] `[fig]` [other]\n\n[fig]: /a.png\n\n    [fig]: code'
+    expect(noteUnder(written, 2, 'n2')).toBe(
+      '![Chart][n2-Fig] [fig][n2-fig] [Fig][n2-Fig] [x](y) [fig](z) [[fig]] `[fig]` [other]\n\n[n2-fig]: /a.png\n\n    [fig]: code')
   })
 
   it.each([
