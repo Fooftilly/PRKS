@@ -11,6 +11,7 @@ import type { SourcePlace } from '../places/place'
 import { PAGES_MAX, picturesOf } from './add'
 import { foundRegion, registerMapPlaces } from './map-places'
 import OnMapsSection from './OnMapsSection.vue'
+import { rightsName } from './rights'
 import { picturesOfWork, putPages, recordsBroughtBack } from './pages'
 import type { PictureViewEvents } from './viewer'
 import WorkPicturesPane from './WorkPicturesPane.vue'
@@ -1756,11 +1757,25 @@ describe('pages that stay at a library', () => {
   })
 
   it('keeps regions and transcription readable when the library does not answer', async () => {
-    answer = ({ path }) => (path.endsWith('/iiif-picture') ? json({ error: 'The library did not answer.', code: 'IIIF_UNAVAILABLE' }, 502) : null)
-    const pane = await show(['A'], null, library)
+    answer = ({ path }) => (path.endsWith('/iiif-picture') ? json({ error: 'The library did not answer.', code: 'IIIF_UNAVAILABLE' }, 502)
+      : path.endsWith('/transcriptions') ? json({ transcriptions: [{ asset_id: 'A', text: 'Domine labia mea', revision: 1 }] }) : null)
+    const pictures = picturesOfWork({ id: 'W-silent', pictures_from: library, pictures: [page('A', { url: null, transcription_revision: 1, regions: [region('A', { comment: 'A gilded letter' })] })] })!
+    const pane = mount(WorkPicturesPane, { attachTo: document.body, props: { workId: 'W-silent', pictures, place: null } })
+    await flushPromises()
     expect(pane.get('.work-pictures__problem').text()).toContain('can still be read')
-    await press(pane, '[data-panel]')
-    expect(pane.get('[data-picture-panel]').isVisible()).toBe(true)
+    const panel = pane.get('[data-picture-panel]')
+    expect([panel.isVisible(), pane.get('[data-transcription]').text()]).toEqual([true, 'Domine labia mea'])
+    expect(panel.text()).toContain('A gilded letter')
+  })
+
+  it.each([
+    ['http://creativecommons.org/licenses/by-nc/4.0/', 'CC BY-NC 4.0'],
+    ['https://www.creativecommons.org/publicdomain/zero/1.0/', 'CC0'],
+    ['http://rightsstatements.org/vocab/InC/1.0/', 'In copyright'],
+    ['https://library.example/terms/creativecommons.org/publicdomain/mark/1.0/', ''],
+    ['https://library.example/?of=http://rightsstatements.org/vocab/NoC/1.0/', ''],
+  ])('names the terms only at their own address: %s', (address, name) => {
+    expect(rightsName(address)).toBe(name)
   })
 
   it('finds words in the text of the library, and opens the page at the place', async () => {
@@ -1786,5 +1801,31 @@ describe('pages that stay at a library', () => {
     await search.get('form').trigger('submit')
     await flushPromises()
     expect(search.text()).toContain('found nothing')
+    expect(pane.find('[data-region-draft]').exists()).toBe(false)
+  })
+
+  it('shows no place of an earlier result on the page of a later one', async () => {
+    const hit = { asset_id: 'B', before: '', match: 'arca', after: '' }
+    answer = ({ path }) => (path.endsWith('/iiif-picture') ? json(size) : path.endsWith('/iiif-search') ? json({ hits: [{ ...hit, box: [0.1, 0.2, 0.3, 0.25] }, { ...hit, box: null }], more: false }) : null)
+    const pane = await show(['A', 'B'], null, library)
+    await press(pane, '[data-panel]')
+    const search = pane.get('[data-library-search]')
+    await search.get('input').setValue('arca')
+    await search.get('form').trigger('submit')
+    await flushPromises()
+    const [boxed, whole] = search.findAll('li button')
+    await boxed!.trigger('click')
+    await flushPromises()
+    view.show.mockClear()
+    await whole!.trigger('click')
+    tell.placed({ a: 100, b: 0, c: 0, d: 150, e: 0, f: 0 })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    await pane.get('[data-page="A"]').trigger('click')
+    await boxed!.trigger('click')
+    await flushPromises()
+    tell.placed({ a: 100, b: 0, c: 0, d: 150, e: 0, f: 0 })
+    await whole!.trigger('click')
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(view.show).not.toHaveBeenCalled()
   })
 })

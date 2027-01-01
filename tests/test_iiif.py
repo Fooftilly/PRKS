@@ -59,6 +59,25 @@ class ManifestTests(unittest.TestCase):
         (page,) = iiif_manifest.read(manifest).pages
         self.assertEqual((page.version, page.image), (0, HOST + "/image/1/full/max/0/default.jpg"))
 
+    def test_the_size_of_a_page_is_not_taken_for_the_one_of_its_picture(self) -> None:
+        manifest = manifest3(1)
+        del manifest["items"][0]["items"][0]["items"][0]["body"]["height"]
+        (page,) = iiif_manifest.read(manifest).pages
+        self.assertEqual((page.width, page.height, page.canvas_width, page.canvas_height), (0, 0, 5200, 7800))
+        other = Library()
+        other.info = {**INFO, "width": 400, "height": 600}
+        with library(other):
+            found = iiif_images.small(iiif_images.Picture(page.image, page.version, page.width, page.height), 0)
+        self.assertTrue(found.original)
+
+    def test_a_text_that_postgresql_cannot_store_is_left_out(self) -> None:
+        manifest = manifest3(1)
+        manifest["provider"][0]["label"] = {"en": ["Example\0Library"]}
+        manifest["requiredStatement"]["value"] = {"@value": "Terms\0"}
+        manifest["items"][0]["label"] = "1\0r"
+        found = iiif_manifest.read(manifest)
+        self.assertEqual((found.holder, found.rights_note, found.pages[0].name), ("", "", "1"))
+
     def test_a_place_without_a_picture_is_counted_and_the_other_pages_keep_their_numbers(self) -> None:
         manifest = manifest3(3)
         for item in manifest["items"]:
@@ -75,7 +94,8 @@ class ManifestTests(unittest.TestCase):
                 ({"type": "SpecificResource", "source": canvas}, 1),
                 ({"source": canvas, "selector": {"type": "FragmentSelector", "value": "xywh=0,0,2600,7800"}}, 0),
                 ({"source": canvas, "selector": {"type": "SvgSelector", "value": "<svg/>"}}, 0),
-                (canvas + "#xywh=0,0,2600,7800", 0), (canvas + "#xywh=percent:50,0,50,100", 0), (canvas + "#t=1", 0)):
+                (canvas + "#xywh=0,0,2600,7800", 0), (canvas + "#xywh=0,0,10400,7800", 0), (canvas + "#xywh=percent:0,0,100,150", 0),
+                (canvas + "#xywh=0,0,5250,7850", 1), (canvas + "#xywh=percent:50,0,50,100", 0), (canvas + "#t=1", 0)):
             manifest = manifest3(2)
             manifest["items"][0]["items"][0]["items"][0]["target"] = target
             with self.subTest(target=target):

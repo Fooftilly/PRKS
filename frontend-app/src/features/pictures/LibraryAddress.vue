@@ -26,6 +26,7 @@ const problem = shallowRef<LiveText | null>(null)
 
 const PROBLEMS: Record<string, LiveText> = {
   IIIF_COLLECTION: () => t('pictures.library.several'),
+  IIIF_TOO_MANY_PAGES: () => t('pictures.library.tooMany'),
   IIIF_UNAVAILABLE: () => t('pictures.library.silent'),
   WORK_HAS_FILE: () => t('work.pdfFile.hasFile'),
 }
@@ -44,6 +45,8 @@ async function add(): Promise<void> {
   busy.value = true
   problem.value = null
   notKnown = ''
+  // This form can be closed before the answer.
+  triedManifests.set(workId, url)
   try {
     await giveLibraryPages(workId, url)
     added(workId)

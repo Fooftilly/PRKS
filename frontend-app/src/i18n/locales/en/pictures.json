@@ -171,6 +171,7 @@
     "addPages": "Add the pages",
     "adding": "Asking the library…",
     "several": "This address lists several sources. Open one of them at the library and paste its address.",
+    "tooMany": "This source has more than 2,000 pages, and PRKS cannot show so many.",
     "noManifest": "There is no list of pages (IIIF manifest) that PRKS can read at this address."
   }
 }

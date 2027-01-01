@@ -245,17 +245,25 @@ function placed(next: Matrix): void {
   if (opening.value) return
   matrix.value = next
   if (!wanted) return
-  const { on, box } = wanted
-  wanted = null
+  const now = wanted
   // The viewer is still at work on the picture that it opened.
-  requestAnimationFrame(() => { if (current.value === on) view.value?.show(box) })
+  requestAnimationFrame(() => {
+    if (wanted !== now || current.value !== now.on) return
+    wanted = null
+    view.value?.show(now.box)
+  })
 }
 function showBox(box: Box): void {
-  if (matrix.value) view.value?.show(box)
-  else wanted = { on: current.value, box }
+  wanted = matrix.value ? null : { on: current.value, box }
+  if (!wanted) view.value?.show(box)
+}
+function forgetHit(): void {
+  if (!foundBox.value) return
+  foundBox.value = wanted = null
 }
 function showHit({ asset_id: id, box }: LibraryHit): void {
   open(id)
+  wanted = null
   regions.selected.value = ''
   foundBox.value = box ? { id, shape: { shape: 'rect', points: box } } : null
   if (!box) return view.value?.fit()
@@ -587,7 +595,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-show="panel" :id="panelId" class="work-pictures__panel" role="region" :aria-label="t('pictures.panel')" data-picture-panel>
-        <LibrarySearch v-if="from?.may_search" :work-id="workId" :pages="pages" @show="showHit" />
+        <LibrarySearch v-if="from?.may_search" :work-id="workId" :pages="pages" @show="showHit" @forget="forgetHit" />
         <PageRegions ref="regionList" :work-id="workId" :page="page" :regions="regions" :editable="canEdit" :locked="!connected" @show="showRegion" @insert="insert" @again="mark" />
         <PageTranscription ref="transcription" :work-id="workId" :pages="pages" :page="page" :number="at + 1" :editable="canEdit" :shown="panel" :found="found" @open="open" />
       </div>

@@ -145,6 +145,7 @@
     "leftOut_other": "{{count}} pages of the list have no picture that PRKS can show, and are left out.",
     "missing": "There is no list of pages (IIIF manifest) that PRKS can read at this address. You can keep an entry with the link.",
     "several": "This address lists several sources. Open one of them at the library and paste its address, or keep an entry with the link.",
+    "tooMany": "This source has more than 2,000 pages, and PRKS cannot show so many. You can keep an entry with the link.",
     "silent": "The library does not answer. Try again, or keep an entry with the link.",
     "needsConnection": "Pages from a library can only be added while PRKS is connected.",
     "getting": "Getting the list of the pages from the library…",
