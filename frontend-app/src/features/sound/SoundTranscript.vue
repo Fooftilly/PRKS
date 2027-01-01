@@ -126,9 +126,11 @@ async function open(): Promise<void> {
     const listed = names.value.find(({ id }) => id === answer.id)
     if (listed && listed.revision < answer.revision) Object.assign(listed, { name: answer.name, revision: answer.revision })
     if (!words) return
+    // The new choice calls `open` again, which must not end this one.
+    reading = new AbortController()
     await nextTick()
     // Many marks can stand above it.
-    if (!signal.aborted) root.value?.scrollIntoView?.({ block: 'nearest' })
+    root.value?.scrollIntoView?.({ block: 'nearest' })
   } catch (error) {
     if (!signal.aborted) notRead.value = requestFailureText(error, () => t('sound.transcript.notRead'))
   }

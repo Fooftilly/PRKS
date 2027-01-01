@@ -178,7 +178,10 @@ describe('the transcript of a recording', () => {
 
   it('opens the transcript that has the words of the search', async () => {
     held.set('TR-B', { id: 'TR-B', name: 'talk.en.srt', revision: 1, cues: [{ at_ms: 0, end_ms: null, text: 'Many brigantines' }] })
+    const into = HTMLElement.prototype.scrollIntoView = vi.fn()
     const page = await show({ found: ['brigantines'] })
+    expect(into.mock.contexts).toEqual([page.element])
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView
     expect(texts(page)).toEqual(['Many brigantines'])
     expect((page.get('select').element as HTMLSelectElement).value).toBe('TR-B')
     expect((page.get('input[type="search"], .sound-transcript__find input').element as HTMLInputElement).value).toBe('brigantines')
