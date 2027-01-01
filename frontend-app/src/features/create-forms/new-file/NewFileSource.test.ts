@@ -6,7 +6,7 @@ import NewFileSource from './NewFileSource.vue'
 
 const VAULT = vi.hoisted(() => ({
   id: 'vault', name: 'Paper Vault', nameInText: 'Paper Vault', hosts: ['vault.example'], addresses: [{ path: 'id/([^/]+)', id: '{1}', query: '' }],
-  written: [], pattern: '[a-z]+\\.[0-9]+', page: 'https://vault.example/id/{id}', saving: 'by_hand', hasParts: false, keepsDocType: false, player: null,
+  written: [], pattern: '[a-z]+\\.[0-9]+', page: 'https://vault.example/id/{id}', otherPages: [], saving: 'by_hand', hasParts: false, keepsDocType: false, player: null,
 }))
 
 vi.mock('../../../domain/generated/sources', async (original) => {
@@ -153,6 +153,18 @@ describe('an item that only a person may download', () => {
     expect(onItem).toHaveBeenCalledOnce()
     await wrapper.get('#upload-pdf-change-btn').trigger('click')
     expect(state.itemFile.value).toBeNull()
+  })
+
+  it.each([
+    ['members', 'by_hand', 'us', 'Full view only in the United States', 'everybody else gets single pages', 2],
+    ['search_only', 'none', 'search', 'Search only', 'search in this volume but not read it', 1],
+    ['volume', 'none', '', '', 'several volumes or copies', 1],
+  ])('says who can read it and why it has no whole PDF: %s', async (why_not, saving, view, fact, why, count) => {
+    const { wrapper, choices } = await chooseItem('https://vault.example/id/abc.12',
+      () => new Response(JSON.stringify({ ...book, why_not, saving, view })))
+    expect(wrapper.get('[data-prks-source-details]').text()).toContain(fact)
+    expect(wrapper.text()).toContain(why)
+    expect(choices()).toHaveLength(count)
   })
 
   it('refuses a file that is no PDF and keeps the item', async () => {

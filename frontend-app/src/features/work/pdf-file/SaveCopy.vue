@@ -6,7 +6,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { PrksApiError } from '../../../api/http'
 import { newRequestId } from '../../../api/request-id'
-import { readSourceItem, rightsText, savedFrom, whyNotSaved, type SourceItem, type SourcePdf } from '../../../api/sources'
+import { readSourceItem, rightsText, savedFrom, viewText, whyNotSaved, type SourceItem, type SourcePdf } from '../../../api/sources'
 import { dropCopy, saveOwnCopy, saveSourceCopy, type CopyAttempt } from '../../../api/work-pdf'
 import PrksButton from '../../../components/PrksButton.vue'
 import PrksField from '../../../components/PrksField.vue'
@@ -103,7 +103,7 @@ function dropped(event: DragEvent): void {
 }
 
 const facts = computed(() => (item.value ? joinFacts([
-  item.value.fields.title ?? '', item.value.version ? t('addSource.item.version', { version: item.value.version }) : '', rightsText(item.value.rights),
+  item.value.fields.title ?? '', item.value.version ? t('addSource.item.version', { version: item.value.version }) : '', rightsText(item.value.rights), viewText(item.value),
 ]) : ''))
 const size = (bytes: number) => (bytes ? formatByteSize(bytes) : '')
 const problem = computed(() => {
@@ -146,7 +146,7 @@ defineExpose({ take })
         >{{ pdf.size ? t('work.saveCopy.saveSize', { size: formatByteSize(pdf.size) }) : t('work.saveCopy.save') }}</PrksButton>
       </template>
       <div v-else-if="item.saving === 'by_hand'" class="work-save-copy__own">
-        <a class="prks-btn prks-btn--secondary" :href="item.url" target="_blank" rel="noopener noreferrer">{{ t('addSource.item.openPage', { host: named ? sourceHost(named.source) : '' }) }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
+        <a class="prks-btn prks-btn--secondary" :href="item.url" target="_blank" rel="noopener noreferrer">{{ t('addSource.item.openPage', { host: named ? sourceHost(named.source, item.url) : '' }) }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
         <PrksButton
           variant="primary" :busy="!!working" :busy-label="t('work.saveCopy.saving')" data-prks-save-copy-file @click="picker?.click()"
         >{{ t('addSource.item.chooseFile') }}</PrksButton>
