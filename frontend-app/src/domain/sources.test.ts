@@ -9,12 +9,12 @@ import { isPlayerAddress, readVideo, videoKeepsDocType, videoPage, videoPlayer, 
 const LANTERN = vi.hoisted(() => ({
   id: 'lantern', name: 'Lantern Library', nameInText: 'Lantern Library', hosts: ['lantern.example'],
   addresses: [{ path: 'read', id: '{query}', query: 'book' }, { path: 'b/([^/]+)', id: '{1}', query: '' }],
-  written: [], pattern: '[a-z]{3,20}', page: 'https://lantern.example/b/{id}', saving: 'none', hasParts: false, keepsDocType: false,
+  written: [], pattern: '[a-z]{3,20}', page: 'https://lantern.example/b/{id}', otherPages: [], saving: 'none', hasParts: false, keepsDocType: false,
   player: { address: 'https://view.lantern.example/{id}', whole: '', autoplay: '', start: '' },
 }))
 const VAULT = vi.hoisted(() => ({
   id: 'vault', name: 'Paper Vault', nameInText: 'Paper Vault', hosts: ['vault.example'], addresses: [{ path: 'id/(.+)', id: '{1}', query: '' }],
-  written: [], pattern: '[a-z]+/[0-9]+', page: 'https://vault.example/id/{id}', saving: 'by_hand', hasParts: false, keepsDocType: false, player: null,
+  written: [], pattern: '[a-z]+/[0-9]+', page: 'https://vault.example/id/{id}', otherPages: [], saving: 'by_hand', hasParts: false, keepsDocType: false, player: null,
 }))
 vi.mock('./generated/sources', async (original) => ({
   SOURCES: [...(await original<typeof import('./generated/sources')>()).SOURCES, LANTERN, VAULT],

@@ -61,6 +61,8 @@ describe('a typed source', () => {
     ['https://archive.org/search?query=x', { kind: 'address', url: 'https://archive.org/search?query=x', host: 'archive.org' }],
     ['arXiv:hep-th/9901001v3', { kind: 'source', url: 'https://arxiv.org/abs/hep-th/9901001v3', item: { source: sourceOf('arxiv'), id: 'hep-th/9901001v3' } }],
     ['ark:/12148/bpt6k70861t', { kind: 'source', url: 'https://gallica.bnf.fr/ark:/12148/bpt6k70861t', item: { source: sourceOf('gallica'), id: 'bpt6k70861t' } }],
+    ['hdl.handle.net/2027/uc1.$b33751', { kind: 'source', url: 'https://hdl.handle.net/2027/uc1.$b33751', item: { source: sourceOf('hathitrust'), id: 'uc1.$b33751' } }],
+    ['https://hdl.handle.net/1813/12345', { kind: 'address', url: 'https://hdl.handle.net/1813/12345', host: 'hdl.handle.net' }],
     ['https://doi.org/10.48550/arXiv.2410.11112', { kind: 'source', url: 'https://arxiv.org/abs/2410.11112', item: { source: sourceOf('arxiv'), id: '2410.11112' } }],
     ['www.example.org/essay', { kind: 'address', url: 'https://www.example.org/essay', host: 'example.org' }],
     ['https://me:secret@example.org/', { kind: 'address', url: 'https://example.org/', host: 'example.org' }],

@@ -7,7 +7,7 @@ import WorkPdfEmpty from './WorkPdfEmpty.vue'
 
 const VAULT = vi.hoisted(() => ({
   id: 'vault', name: 'Paper Vault', nameInText: 'Paper Vault', hosts: ['vault.example'], addresses: [{ path: 'id/([^/]+)', id: '{1}', query: '' }],
-  written: [], pattern: '[a-z.0-9]+', page: 'https://vault.example/id/{id}', saving: 'by_hand', hasParts: false, keepsDocType: false, player: null,
+  written: [], pattern: '[a-z.0-9]+', page: 'https://vault.example/id/{id}', otherPages: [], saving: 'by_hand', hasParts: false, keepsDocType: false, player: null,
 }))
 vi.mock('../../../domain/generated/sources', async (original) => ({
   SOURCES: [...(await original<typeof import('../../../domain/generated/sources')>()).SOURCES, VAULT],

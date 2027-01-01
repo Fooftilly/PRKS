@@ -230,6 +230,12 @@ _ISSUE = {
     "fields": {"title": "Harbour paper, 1 January 1900", "doc_type": "misc", "publisher": "Coast Press", "year": "1900", "published_date": "1900-01-01"},
     "pdfs": [], "parts": [], "saving": "by_hand", "why_not": "not_by_program", "playable": False, "picture_url": "", "picture": None,
 }
+_VOLUME = {
+    "source": "hathitrust", "id": "uc1.$b33751", "url": "https://babel.hathitrust.org/cgi/pt?id=uc1.$b33751", "medium": "book",
+    "rights": "public", "version": "", "pages": 462, "view": "full",
+    "fields": {"title": "Harbour winter", "doc_type": "book", "author_text": "Ada Harbour", "year": "1925"},
+    "pdfs": [], "parts": [], "saving": "by_hand", "why_not": "members", "playable": False, "picture_url": "", "picture": None,
+}
 # The seeded library has the file without the last line.
 _PDF = MINIMAL_PDF.read_bytes() + b"%harbour\n"
 _ITEM = {
@@ -438,6 +444,26 @@ class OutsideSourceTests(unittest.TestCase):
         self.page.locator("#save-work-btn").click()
         self.page.wait_for_function("() => prksFocusedEntity('work')?.title === 'Harbour paper'")
         self.assertEqual(self._work("source_url"), [title["url"]])
+
+    def test_a_volume_says_who_can_read_it_and_who_gets_its_pdf(self):
+        from playwright.sync_api import expect
+
+        self._choose(_VOLUME, "https://hdl.handle.net/2027/uc1.%24b33751")
+        expect(self.page.locator("[data-prks-source-details]")).to_contain_text("Full view")
+        expect(self.page.locator("[data-source-why]")).to_contain_text("everybody else gets single pages")
+        self.page.get_by_role("radio", name="Save a PDF that you download yourself").check()
+        expect(self.page.get_by_role("link", name="Open the page at babel.hathitrust.org")).to_have_attribute("href", _VOLUME["url"])
+
+    def test_a_volume_that_can_only_be_searched_is_an_entry(self):
+        from playwright.sync_api import expect
+
+        self._choose({**_VOLUME, "rights": "In copyright", "view": "search", "saving": "none", "why_not": "search_only"}, _VOLUME["url"])
+        expect(self.page.locator("[data-prks-source-details]")).to_contain_text("Search only")
+        expect(self.page.locator("[data-source-why]")).to_contain_text("there is no PDF to save")
+        expect(self.page.locator(".new-file-item input[type=radio]")).to_have_count(1)
+        self.page.locator("#save-work-btn").click()
+        self.page.wait_for_function("() => prksFocusedEntity('work')?.title === 'Harbour winter'")
+        self.assertEqual(self._work("source_url"), [_VOLUME["url"]])
 
     def test_a_book_is_read_at_the_archive_only_after_it_is_opened(self):
         from playwright.sync_api import expect

@@ -127,6 +127,55 @@
    "addresses": [
     "https://gallica.bnf.fr/ark:/12148/cb34355551z/date19000101.item"
    ]
+  },
+  {
+   "source": "hathitrust",
+   "id": "mdp.39015067258833",
+   "page": "https://babel.hathitrust.org/cgi/pt?id=mdp.39015067258833",
+   "player": null,
+   "addresses": [
+    "https://babel.hathitrust.org/cgi/pt?id=mdp.39015067258833&seq=7",
+    "https://babel.hathitrust.org/cgi/pt?seq=5;view=1up;id=mdp.39015067258833;size=100",
+    "https://babel.hathitrust.org/cgi/pt/search?q1=ice&id=mdp.39015067258833",
+    "https://babel.hathitrust.org/Shcgi/pt?id=mdp.39015067258833",
+    "https://hdl.handle.net/2027/mdp.39015067258833",
+    "http://hdl.handle.net/2027/mdp.39015067258833?urlappend=%3Bseq=9"
+   ],
+   "written": []
+  },
+  {
+   "source": "hathitrust",
+   "id": "loc.ark:/13960/t8z89nm2r",
+   "page": "https://babel.hathitrust.org/cgi/pt?id=loc.ark:/13960/t8z89nm2r",
+   "player": null,
+   "addresses": [
+    "https://babel.hathitrust.org/cgi/pt?id=loc.ark%3A%2F13960%2Ft8z89nm2r&seq=5",
+    "https://hdl.handle.net/2027/loc.ark:/13960/t8z89nm2r"
+   ],
+   "written": []
+  },
+  {
+   "source": "hathitrust",
+   "id": "uc1.$b33751",
+   "page": "https://babel.hathitrust.org/cgi/pt?id=uc1.$b33751",
+   "player": null,
+   "addresses": [
+    "https://babel.hathitrust.org/cgi/pt?id=uc1.%24b33751",
+    "https://hdl.handle.net/2027/uc1.$b33751",
+    "https://hdl.handle.net/2027/uc1.%24b33751"
+   ],
+   "written": []
+  },
+  {
+   "source": "hathitrust",
+   "id": "001509778",
+   "page": "https://catalog.hathitrust.org/Record/001509778",
+   "player": null,
+   "addresses": [
+    "https://catalog.hathitrust.org/Record/001509778?type%5B%5D=all&lookfor%5B%5D=nansen",
+    "https://catalog.hathitrust.org/Record/001509778.html"
+   ],
+   "written": []
   }
  ],
  "others": [
@@ -156,7 +205,17 @@
   "https://gallica.bnf.fr/ark:/99999/bpt6k70861t",
   "https://catalogue.bnf.fr/ark:/12148/cb37367035f",
   "https://openapi.bnf.fr/document/oaidc/gallica/1.0.0/OAIRecord?ark=bpt6k70861t",
-  "https://gallica.bnf.fr.example/ark:/12148/bpt6k70861t"
+  "https://gallica.bnf.fr.example/ark:/12148/bpt6k70861t",
+  "https://babel.hathitrust.org/",
+  "https://babel.hathitrust.org/cgi/pt",
+  "https://babel.hathitrust.org/cgi/pt?id=mdp",
+  "https://babel.hathitrust.org/cgi/pt?id=mdp.1/../2",
+  "https://babel.hathitrust.org/cgi/ls?q1=ice&id=mdp.39015067258833",
+  "https://babel.hathitrust.org/cgi/imgsrv/download/pdf?id=mdp.39015067258833&seq=1",
+  "https://catalog.hathitrust.org/Search/Home?lookfor=ice",
+  "https://www.hathitrust.org/",
+  "https://hdl.handle.net/1813/12345",
+  "https://babel.hathitrust.org.example/cgi/pt?id=mdp.39015067258833"
  ],
  "not_written": [
   "2410.111",
