@@ -23309,6 +23309,8 @@ export interface operations {
             query?: {
                 /** @description The mode of the search, as for ``/api/search``. */
                 any?: string;
+                /** @description ``note``: only free Notes. */
+                kind?: string;
                 /** @description The text of a search with its bangs, as for ``/api/search``. The notes hold the words of ``!n``, else those of the text. The other parts limit the files, and leave the free Notes out. */
                 q?: string;
             };
@@ -23327,7 +23329,7 @@ export interface operations {
                     "application/json": components["schemas"]["FoundNotes"];
                 };
             };
-            /** @description The search is past a limit of ``/api/search`` (QUERY_TOO_LONG, QUERY_TOO_COMPLEX). */
+            /** @description The search is past a limit of ``/api/search`` (QUERY_TOO_LONG, QUERY_TOO_COMPLEX), or an unknown kind (INVALID_FILTER). */
             400: {
                 headers: {
                     [name: string]: unknown;

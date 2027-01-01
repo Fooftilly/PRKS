@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import '../../../../frontend/js/research-links.js'
 import '../../../../frontend/js/passage-state.js'
+import { t } from '../../i18n'
 import type { Highlight, HighlightList } from '../highlights/model'
 
 const request = vi.hoisted(() => vi.fn())
@@ -23,7 +24,7 @@ let queue: unknown[]
 const count = vi.fn()
 
 async function open() {
-  page = mount(SearchHighlights, { props: { search: 'sand', any: true, count: null, 'onUpdate:count': (now) => { count(now); void page?.setProps({ count: now }) }, open: () => undefined } })
+  page = mount(SearchHighlights, { props: { search: 'sand', any: true, generation: 1, count: null, 'onUpdate:count': (now) => { count(now); void page?.setProps({ count: now }) }, open: () => undefined } })
   await flushPromises()
   return page
 }
@@ -125,6 +126,15 @@ it('says that the list is not whole without a connection: the device has no save
   expect(wrapper.text()).toContain('stores only a part of these highlights')
 })
 
+it('reads the same search again after a repaint', async () => {
+  request.mockResolvedValue(answer(row('a')))
+  const wrapper = await open()
+  await vi.waitFor(() => expect(wrapper.findAll('.search-highlight')).toHaveLength(1))
+  request.mockResolvedValue(answer(row('a'), row('b')))
+  await wrapper.setProps({ generation: 2 })
+  await vi.waitFor(() => expect(wrapper.findAll('.search-highlight')).toHaveLength(2))
+})
+
 it('reads the words after !h, and lets the server read a search that also names files', async () => {
   request.mockResolvedValue(answer(row('a')))
   const wrapper = await open()
@@ -143,5 +153,6 @@ it('reads the words after !h, and lets the server read a search that also names 
   request.mockRejectedValue(new TypeError('offline'))
   window.prksOfflinePeekEntity = async () => answer(row('a'))
   await wrapper.setProps({ search: '!h sand !a nobody' })
-  await vi.waitFor(() => expect(wrapper.findAll('.search-highlight')).toHaveLength(0))
+  await vi.waitFor(() => expect(wrapper.text()).toContain(t('highlights.panel.unavailable')))
+  expect(wrapper.findAll('.search-highlight')).toHaveLength(0)
 })

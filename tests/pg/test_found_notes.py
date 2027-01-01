@@ -53,8 +53,10 @@ class FoundNotesTests(SearchFieldsTestCase):
         self.note("", "First line\r\nthe moon\r\nThe moon and the SEA")
         (row,) = self.read("!n sea moon")["notes"]
         self.assertEqual((row["kind"], row["title"], row["text"]), ("note", "", "The moon and the SEA"))
-        self.note("Only the title says ebb", "Other text")
-        self.assertEqual([row["text"] for row in self.read("!n ebb")["notes"]], [""])
+        self.note("", "ebb\nlow flood")
+        self.assertEqual([row["text"] for row in self.read('!n "low flood" ebb')["notes"]], ["low flood"])
+        self.note("Only the title says flow", "Other text")
+        self.assertEqual([row["text"] for row in self.read("!n flow")["notes"]], [""])
 
     def test_a_row_shows_words_of_the_notes_and_not_of_the_text_before_them(self) -> None:
         self.note("", "blue sky\nthe tide")
@@ -112,6 +114,15 @@ class FoundNotesTests(SearchFieldsTestCase):
         self.addCleanup(setattr, found_notes, "LIMIT", whole)
         found = self.read("gap")
         self.assertEqual(([row["id"] for row in found["notes"]], found["total"]), ([ids[2], ids[1]], 3))
+
+    def test_free_notes_alone_are_not_hidden_by_newer_file_notes(self) -> None:
+        free = self.note("Old", "gap")
+        self.file("New", "gap")
+        self.file("Newer", "gap")
+        whole, found_notes.LIMIT = found_notes.LIMIT, 1
+        self.addCleanup(setattr, found_notes, "LIMIT", whole)
+        found = found_notes.found_notes(self.db, self.ctx, "!n gap", free=True)
+        self.assertEqual(([row["id"] for row in found["notes"]], found["total"]), ([free], 1))
 
     def test_another_library_has_none_of_them(self) -> None:
         self.note("A", "gap")

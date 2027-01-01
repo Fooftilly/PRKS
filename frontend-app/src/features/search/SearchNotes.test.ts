@@ -12,7 +12,7 @@ let page: VueWrapper | null = null
 const count = vi.fn()
 
 async function open(search = '!n sand', any = false) {
-  page = mount(SearchNotes, { props: { search, any, count: null, 'onUpdate:count': count } })
+  page = mount(SearchNotes, { props: { search, any, generation: 1, count: null, 'onUpdate:count': count } })
   await flushPromises()
   return page
 }
@@ -53,6 +53,20 @@ it.each([{ total: 1, notes: [null] }, { total: '1', notes: [] }, { total: 0, not
   const wrapper = await open()
   expect(wrapper.text()).toContain('could not be searched')
   expect(count.mock.calls.flat().filter((each) => each !== null)).toEqual([])
+})
+
+it('reads the same search again after a repaint, and keeps the rows until then', async () => {
+  request.mockResolvedValue({ total: 1, notes: [note('N-1')] })
+  const wrapper = await open()
+  request.mockResolvedValue({ total: 2, notes: [note('N-2'), note('N-1')] })
+  await wrapper.setProps({ generation: 2 })
+  expect(wrapper.findAll('li')).toHaveLength(1)
+  await flushPromises()
+  expect(wrapper.findAll('li')).toHaveLength(2)
+  expect(count).toHaveBeenLastCalledWith(2)
+  await wrapper.setProps({ generation: 3, search: '!n mud' })
+  await flushPromises()
+  expect(request).toHaveBeenCalledTimes(3)
 })
 
 it('draws the rows in steps and says when the server has more', async () => {

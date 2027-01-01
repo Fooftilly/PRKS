@@ -1,3 +1,5 @@
+import { prksApiRequest, PrksApiError } from './http'
+
 export interface FoundNote {
   readonly kind: 'note' | 'work'
   readonly id: string
@@ -20,8 +22,15 @@ function isFoundNote(value: unknown): value is FoundNote {
     typeof note.title === 'string' && typeof note.excerpt === 'string' && typeof note.text === 'string' && typeof note.in_text === 'boolean'
 }
 
-export function isFoundNotes(value: unknown): value is FoundNotes {
+function isFoundNotes(value: unknown): value is FoundNotes {
   const found = value as Partial<FoundNotes> | null
   return !!found && typeof found === 'object' && Array.isArray(found.notes) && found.notes.every(isFoundNote) &&
     Number.isSafeInteger(found.total) && found.total! >= found.notes.length
+}
+
+/** The free Notes and the notes of files that a search with bangs finds. `any`: it is a search in all fields. */
+export async function fetchFoundNotes(search: string, any: boolean, signal: AbortSignal): Promise<FoundNotes> {
+  const answer = await prksApiRequest('/api/search/notes', { query: { q: search, ...(any ? { any: '1' } : {}) }, signal })
+  if (!isFoundNotes(answer)) throw new PrksApiError('The notes could not be read.', 200, 'invalid_response')
+  return answer
 }

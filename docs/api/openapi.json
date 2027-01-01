@@ -18024,6 +18024,15 @@
               "type": "string"
             },
             "description": "The mode of the search, as for ``/api/search``."
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "``note``: only free Notes."
           }
         ],
         "responses": {
@@ -18038,7 +18047,7 @@
             }
           },
           "400": {
-            "description": "The search is past a limit of ``/api/search`` (QUERY_TOO_LONG, QUERY_TOO_COMPLEX).",
+            "description": "The search is past a limit of ``/api/search`` (QUERY_TOO_LONG, QUERY_TOO_COMPLEX), or an unknown kind (INVALID_FILTER).",
             "content": {
               "application/json": {
                 "schema": {

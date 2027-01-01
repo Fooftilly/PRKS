@@ -52,7 +52,7 @@ LEFT JOIN LATERAL (
   CROSS JOIN LATERAL (SELECT substr(l.line, start, %(line)s) AS line) piece
   JOIN part ON prks.search_holds(prks.search_spellings(piece.line), part.needle, part.tq, part.phrase)
   GROUP BY l.at, start, piece.line
-  ORDER BY count(*) DESC, l.at, start
+  ORDER BY sum(coalesce(cardinality(string_to_array(btrim(part.phrase[1], '%% '), ' ')), 1)) DESC, l.at, start
   LIMIT 1
 ) best ON true
 ORDER BY page.updated_at DESC, page.kind, page.id COLLATE "C"
@@ -64,11 +64,11 @@ def _words(query: queries.Query) -> list[str]:
     return query.words + [word for phrase in query.phrases for word in re.split(r"[\W_]+", phrase) if word]
 
 
-def _read(scope: LibraryScope, search: str, any_mode: bool) -> dict[str, Any]:
+def _read(scope: LibraryScope, search: str, any_mode: bool, free: bool) -> dict[str, Any]:
     words, allowed = search_commands.part_of(scope, search, "notes", any_mode)
     parsed = bangs.parse(search)
     query = queries.parse_query(words)
-    works = bangs.work_ids(scope, [bangs.Clause("notes", words)]) if query.tokens else set()
+    works = bangs.work_ids(scope, [bangs.Clause("notes", words)]) if query.tokens and not free else set()
     everywhere = queries.parse_query(words if words == parsed.text else f"{parsed.text} {words}".strip())
     only_notes = all(clause.kind == "notes" for clause in parsed.clauses)
     rows = scope.execute(_PAGE_SQL, {
@@ -81,10 +81,11 @@ def _read(scope: LibraryScope, search: str, any_mode: bool) -> dict[str, Any]:
             "notes": [{name: row[name] for name in ("kind", "id", "title", "excerpt", "text", "in_text")} for row in rows]}
 
 
-def found_notes(db: Database, ctx: RequestContext, search: str, any_mode: bool = False) -> dict[str, Any]:
+def found_notes(db: Database, ctx: RequestContext, search: str, any_mode: bool = False, *,
+                free: bool = False) -> dict[str, Any]:
     """The first :data:`LIMIT` notes of a search with bangs, the one changed last first, and how many there are.
 
-    Raises :class:`~backend.domain.search.queries.QueryRefused` for a search past a limit.
+    ``free``: only free Notes. Raises :class:`~backend.domain.search.queries.QueryRefused` for a search past a limit.
     """
     queries.split_query(search)
-    return library_query(db, ctx, lambda scope: _read(scope, search, any_mode))
+    return library_query(db, ctx, lambda scope: _read(scope, search, any_mode, free))

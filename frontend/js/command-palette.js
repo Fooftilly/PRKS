@@ -2078,7 +2078,7 @@
     }
 
     function noteRows(notes) {
-        return notes.filter(function (note) { return note && note.kind === 'note' && note.id; }).slice(0, MAX_NOTES).map(function (note) {
+        return notes.filter(function (note) { return note && note.id; }).slice(0, MAX_NOTES).map(function (note) {
             return {
                 id: 'open-note-' + note.id,
                 kind: 'open',
@@ -2113,7 +2113,7 @@
         const errorOwner = {};
         Promise.all([
             fetchSearch(q, null, { any: '1', errorOwner: errorOwner }),
-            searchesNotes(q) && root.fetchFoundNotes ? root.fetchFoundNotes(q, { errorOwner: errorOwner }) : [],
+            searchesNotes(q) && root.fetchFoundFreeNotes ? root.fetchFoundFreeNotes(q, { errorOwner: errorOwner }) : [],
         ])
             .then(function ([data, notes]) {
                 if (gen !== state.queryGen) return;

@@ -479,6 +479,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
       :aria-labelledby="`${domId}-highlights`"
       :search="request.q"
       :any="request.any"
+      :generation="projection.generation"
       :open="intents.openHighlight"
     />
     <SearchNotes
@@ -490,6 +491,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
       :aria-labelledby="`${domId}-notes`"
       :search="request.q"
       :any="request.any"
+      :generation="projection.generation"
     />
     <div
       v-if="submitted"

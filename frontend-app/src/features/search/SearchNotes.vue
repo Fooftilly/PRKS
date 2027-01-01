@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { isAbortError, noteFinalPrksTransportFailure, prksApiRequest, PrksApiError } from '../../api/http'
+import { fetchFoundNotes, type FoundNotes } from '../../api/found-notes'
+import { isAbortError, noteFinalPrksTransportFailure, PrksApiError } from '../../api/http'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -11,10 +12,10 @@ import { noteName } from '../notes/view'
 import { textToFindIn } from './bangs'
 import { textsToFind, type FoundPlace } from './found-place'
 import { foundExcerpt, matchParts } from './found-text'
-import { isFoundNotes, type FoundNotes } from './found-notes'
 
-/** The free Notes and the notes of files that hold the words of a search. `search` can have bangs. `any`: it is a search in all fields. */
-const props = defineProps<{ search: string; any: boolean }>()
+/** The free Notes and the notes of files that hold the words of a search. `search` can have bangs. `any`: it is a search in all fields.
+ * A new `generation` reads the same search again. */
+const props = defineProps<{ search: string; any: boolean; generation: number }>()
 /** How many the search finds; null while that is not known. */
 const count = defineModel<number | null>('count', { required: true })
 
@@ -29,9 +30,8 @@ async function read(): Promise<void> {
   reading?.abort()
   const mine = (reading = new AbortController())
   try {
-    const answer = await prksApiRequest('/api/search/notes', { query: { q: props.search, ...(props.any ? { any: '1' } : {}) }, signal: mine.signal })
+    const answer = await fetchFoundNotes(props.search, props.any, mine.signal)
     if (reading !== mine) return
-    if (!isFoundNotes(answer)) throw new PrksApiError('The notes could not be read.', 200, 'invalid_response')
     found.value = answer
     count.value = answer.total
     phase.value = 'ready'
@@ -44,10 +44,12 @@ async function read(): Promise<void> {
   }
 }
 
-watch([() => props.search, () => props.any], () => {
-  phase.value = 'loading'
-  count.value = null
-  drawn.value = STEP
+watch([() => props.search, () => props.any, () => props.generation], ([search, any], [searchBefore, anyBefore]) => {
+  if (search !== searchBefore || any !== anyBefore) {
+    phase.value = 'loading'
+    count.value = null
+    drawn.value = STEP
+  }
   void read()
 }, { immediate: true })
 useConnected(() => void read())

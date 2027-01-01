@@ -14,8 +14,8 @@ import HighlightChip from '../work/HighlightChip.vue'
 import { highlightMeanings, meaningById } from '../work/highlight-meanings'
 
 /** The highlights and the saved Passages of the Library that hold the words of a search. */
-/** `search` can have bangs. `any`: it is a search in all fields. */
-const props = defineProps<{ search: string; any: boolean; open: (row: Highlight, event: MouseEvent) => void }>()
+/** `search` can have bangs. `any`: it is a search in all fields. A new `generation` reads the same search again. */
+const props = defineProps<{ search: string; any: boolean; generation: number; open: (row: Highlight, event: MouseEvent) => void }>()
 /** How many the search finds with any meaning; null while that is not known. */
 const count = defineModel<number | null>('count', { required: true })
 
@@ -35,6 +35,9 @@ watch([() => props.search, () => props.any, meaning], ([search, any, meaning]) =
 }, { immediate: true })
 const { phase, visible, works, count: found, stored, hasMore, more, showMore, read } = useHighlights(query, ref(true))
 useConnected(() => void read())
+watch([() => props.generation, () => props.search, () => props.any], ([, search, any], [, searchBefore, anyBefore]) => {
+  if (search === searchBefore && any === anyBefore) void read()
+})
 watch(() => props.search, () => { count.value = null }, { flush: 'sync' })
 watchEffect(() => {
   if (!meaning.value) count.value = phase.value === 'ready' ? found.value : null
