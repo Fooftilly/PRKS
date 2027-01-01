@@ -118,6 +118,32 @@ describe('Processing queue', () => {
     expect(arrived.value).toBe(before + 1)
   })
 
+  it('keeps what became of a large file when the answer of its upload comes late', async () => {
+    const finish: (() => void)[] = []
+    const upload = vi.fn(() => new Promise<never>((resolve) => {
+      const id = `new${finish.length}`
+      finish.push(() => resolve({ item: item(id), created: true, duplicates: NO_DUPLICATES } as never))
+    }))
+    const queue = new ProcessingQueue(fakeApi({
+      upload,
+      list: vi.fn(async () => ({ items: [item('new0'), item('new1')], nextCursor: null })),
+      update: vi.fn(async () => item('new0', { revision: 1 })),
+      remove: vi.fn(async () => item('new1', { status: 'deleted' })),
+    }))
+    const files = ['atlas', 'map'].map((name) => {
+      const large = new File(['%PDF-'], `${name}.pdf`, { type: 'application/pdf' })
+      Object.defineProperty(large, 'size', { value: 17 * 1024 ** 2 })
+      return queue.upload([large])
+    })
+    await vi.waitFor(() => expect(finish).toHaveLength(2))
+    await queue.load()
+    await queue.save('new0', { title: 'Atlas' } as never)
+    await queue.remove('new1')
+    finish.forEach((one) => one())
+    await Promise.all(files)
+    expect(queue.state.items.map(({ id, revision }) => [id, revision])).toEqual([['new0', 1]])
+  })
+
   it('tells why a file was not added after its page was closed', async () => {
     let refuse!: () => void
     const upload = vi.fn(() => new Promise<never>((_resolve, reject) => { refuse = () => reject(new PrksApiError('The disk is full.', 507, 'STORAGE_FULL', { message: 'The disk is full.', item: null })) }))
