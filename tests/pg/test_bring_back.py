@@ -448,11 +448,12 @@ class BringBackTests(round_trip.EveryTableRoundTripTests):
     def test_the_member_of_another_library_brings_nothing_back_here(self) -> None:
         ids = self.populate()
         archive = self.backup()
-        before = self.sql("SELECT * FROM prks.time_marks")
-        self.assertTrue(before)
+        tables = ("time_marks", "picture_regions", "picture_texts")
+        before = {table: self.sql(f"SELECT * FROM prks.{table}") for table in tables}
+        self.assertTrue(all(before.values()))
         other = self.other_actor().context
         with self.assertRaises(RestoreFailed) as caught:
             bring_back.bring_back(self.db, other, self.objects, archive.path, [("work", ids["recorded"])],
                                   staging_dir=self.staging_dir)
         self.assertEqual(caught.exception.reason, "other_library")
-        self.assertEqual(self.sql("SELECT * FROM prks.time_marks"), before)
+        self.assertEqual({table: self.sql(f"SELECT * FROM prks.{table}") for table in tables}, before)
