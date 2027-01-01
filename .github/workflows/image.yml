@@ -249,6 +249,7 @@ jobs:
 
       - name: Upgrade from the latest published release
         env:
+          RELEASE: ${{ inputs.release }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -270,7 +271,16 @@ jobs:
             exit 0
           fi
           docker pull "$old"
-          bash scripts/release/upgrade_check.sh "$old" "$new"
+          expect=()
+          # Before 1.0 a schema file of a release can change on master. The
+          # nightly image must then refuse the database and leave it intact.
+          if [[ "$RELEASE" == "false" && "$previous" == v0.* ]]; then
+            schema() { docker run --rm --entrypoint sh "$1" -c 'cd /app/backend/db/schema && sha256sum -- *.sql'; }
+            schema "$old" | LC_ALL=C sort > "$RUNNER_TEMP/schema-old"
+            schema "$new" | LC_ALL=C sort > "$RUNNER_TEMP/schema-new"
+            [[ -z "$(LC_ALL=C comm -23 "$RUNNER_TEMP/schema-old" "$RUNNER_TEMP/schema-new")" ]] || expect=(--expect-recreate)
+          fi
+          bash scripts/release/upgrade_check.sh "${expect[@]}" "$old" "$new"
 
       # Exported here, from the archive the tests verified, so no SBOM job downloads it again.
       - name: Export the SPDX SBOM of the image archive

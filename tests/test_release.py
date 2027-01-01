@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -18,6 +19,7 @@ from unittest import mock
 
 import yaml
 
+from backend.db import migrate
 from backend.runtime import frontend_inventory
 from scripts.ci import master_ci
 from scripts.ci.scheduled_report import ApiError
@@ -757,15 +759,16 @@ class WorkflowTests(unittest.TestCase):
                 with self.subTest(step):
                     self.assertEqual(run_step("test", step, {}, Path(tmp), TAG="1.0.0"), (0, [call]))
 
-    def _upgrade(self, processor: str, manifest: str) -> subprocess.CompletedProcess[str]:
-        """Run the upgrade step; the published version 1.0.0 has ``manifest``."""
+    def _upgrade(self, processor: str, manifest: str, *, version: str = "1.0.0", nightly: bool = False,
+                 schemas: tuple[str, str] = ("", "")) -> subprocess.CompletedProcess[str]:
+        """Run the upgrade step; the published ``version`` has ``manifest``, and ``schemas`` are its files and the new ones."""
         step = next(s for s in self.jobs["test"]["steps"] if s["name"] == "Upgrade from the latest published release")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             bin_dir = root / "bin"
             bin_dir.mkdir()
-            (root / "ids").write_text("ghcr.io/fooftilly/prks:1.0.0 sha256:candidate\n", encoding="utf-8")
-            (bin_dir / "gh").write_text("#!/bin/sh\necho v1.0.0\n", encoding="utf-8")
+            (root / "ids").write_text(f"ghcr.io/fooftilly/prks:{version} sha256:candidate\n", encoding="utf-8")
+            (bin_dir / "gh").write_text(f"#!/bin/sh\necho v{version}\n", encoding="utf-8")
             (bin_dir / "docker").write_text(
                 "#!/bin/sh\n"
                 "case \"$1\" in\n"
@@ -773,14 +776,16 @@ class WorkflowTests(unittest.TestCase):
                 "  pull) echo \"$2 sha256:published\" > \"$IDS\" ;;\n"
                 "  login) cat > /dev/null ;;\n"
                 '  manifest) printf %s "$PUBLISHED" ;;\n'
+                '  run) case "$5" in sha256:candidate) printf %s "$NEW_SCHEMA" ;; *) printf %s "$OLD_SCHEMA" ;; esac ;;\n'
                 "esac\n", encoding="utf-8")
             for tool in ("gh", "docker"):
                 (bin_dir / tool).chmod(0o755)
             check = root / "scripts/release/upgrade_check.sh"
             check.parent.mkdir(parents=True)
-            check.write_text('echo "$1 -> $2"\n', encoding="utf-8")
+            check.write_text('echo "${@: -2:1} -> ${@: -1}${3:+ $1}"\n', encoding="utf-8")
             env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", IDS=str(root / "ids"),
-                       IMAGE="ghcr.io/fooftilly/prks", TAG="1.0.0", MANIFEST="sha256:manifest",
+                       IMAGE="ghcr.io/fooftilly/prks", TAG=version, RUNNER_TEMP=tmp,
+                       RELEASE=str(not nightly).lower(), OLD_SCHEMA=schemas[0], NEW_SCHEMA=schemas[1], MANIFEST="sha256:manifest",
                        CONFIG="sha256:candidate", GH_TOKEN="t", GITHUB_ACTOR="a", GITHUB_REPOSITORY="o/r",
                        PROCESSOR=processor, PUBLISHED=manifest)
             return subprocess.run(["bash", "-c", step["run"]], cwd=root, env=env, capture_output=True, text=True,
@@ -793,6 +798,37 @@ class WorkflowTests(unittest.TestCase):
                 result = self._upgrade(processor, manifest)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.strip(), "ghcr.io/fooftilly/prks:1.0.0 -> sha256:candidate")
+
+    def test_only_a_nightly_image_may_refuse_a_release_before_1_0_whose_schema_file_changed(self):
+        old, changed, added = "a  001.sql\nb  002.sql\n", "a  001.sql\nc  002.sql\n", "a  001.sql\nb  002.sql\nc  003.sql\n"
+        both = json.dumps({"manifests": [{"platform": {"architecture": name}} for name in release.PROCESSORS]})
+        for new, version, nightly, refuses in (
+                (changed, "0.8.0", True, True), ("a  001.sql\n", "0.8.0", True, True), (added, "0.8.0", True, False),
+                (old, "0.8.0", True, False), (changed, "1.0.0", True, False), (changed, "0.8.0", False, False)):
+            with self.subTest(new=new, version=version, nightly=nightly):
+                result = self._upgrade("amd64", both, version=version, nightly=nightly, schemas=(old, new))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), f"ghcr.io/fooftilly/prks:{version} -> sha256:candidate"
+                                 + (" --expect-recreate" if refuses else ""))
+
+    def test_the_upgrade_check_knows_each_schema_refusal_of_migrate(self):
+        function = re.search(r"^is_schema_refusal\(\) \{.*?^\}$", (ROOT / "scripts/release/upgrade_check.sh").read_text(
+            encoding="utf-8"), re.DOTALL | re.MULTILINE)
+        assert function is not None
+
+        def accepted(text: str) -> bool:
+            return subprocess.run(["bash", "-c", f'{function[0]}\nis_schema_refusal "$1"', "bash", text],
+                                  check=False).returncode == 0
+
+        files = [migrate.SchemaFile(2, "two", "sha", b"")]
+        for reason, applied in (("newer_schema", (3, "three", "sha")), ("unknown_schema_file", (1, "one", "sha")),
+                                ("schema_file_changed", (2, "two", "other"))):
+            with self.subTest(reason):
+                with self.assertRaises(migrate.MigrationError) as raised:
+                    migrate.plan(files, [migrate.AppliedFile(*applied)])
+                self.assertEqual(raised.exception.reason, reason)
+                self.assertTrue(accepted(f"PRKS cannot start: {raised.exception.message}"))
+        self.assertFalse(accepted("PRKS cannot start: Cannot connect to the database."))
 
     def test_the_upgrade_is_left_out_while_the_last_release_has_no_image_for_the_processor(self):
         result = self._upgrade("arm64", '{"layers": []}')

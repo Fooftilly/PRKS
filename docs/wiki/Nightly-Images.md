@@ -56,7 +56,8 @@ This is the safe way. Your own PRKS does not change.
 ## Switch your PRKS to it
 
 1. Back up each Library, and copy the whole instance: [releases, "Upgrade"](https://github.com/Fooftilly/PRKS/blob/master/docs/releases.md#upgrade), steps 1 and 2. Without a backup and that copy, there is no way back.
-2. Pin the digest as above and start.
+2. Do step 3 of "Upgrade" with the files of the commit that `nightly.json` names. A nightly image can need a new setting, secret or database role, and then it does not start with the older Compose file.
+3. Pin the digest as above and start.
 
 ## Go back to a release
 
