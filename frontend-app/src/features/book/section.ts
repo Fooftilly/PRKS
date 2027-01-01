@@ -55,6 +55,18 @@ export interface TextPiece {
   readonly afterBreak: boolean
 }
 
+/** A bracket or a comma of a formula that is on the page, but not in the text of the book. */
+interface Sign {
+  readonly text: string
+  readonly shown: Node
+  readonly block: Element
+  /** A bracket is a part of the words that hold all of this text, and a comma of those on both sides of it. */
+  readonly from: number
+  to: number
+  /** The piece that comes after it. */
+  readonly next: number
+}
+
 export interface SectionPage {
   readonly label: string
   readonly at: number
@@ -65,6 +77,7 @@ export interface Section {
   readonly source: Document
   readonly shown: HTMLElement
   readonly pieces: readonly TextPiece[]
+  readonly signs: readonly Sign[]
   readonly text: string
   /** Printed pages that start in this section, in order. */
   readonly pages: readonly SectionPage[]
@@ -140,6 +153,7 @@ export async function openSection(book: Book, number: number, pictures = true): 
   const source = await readSection(book, number)
   const { name } = book.sections[number]!
   const pieces: TextPiece[] = []
+  const signs: Sign[] = []
   const pages: SectionPage[] = []
   const places = new Map<string, number>()
   const links = new WeakMap<Element, Target>()
@@ -238,17 +252,26 @@ export async function openSection(book: Book, number: number, pictures = true): 
   }
   /** Its brackets and commas stand in attributes, so they are no text of the book. */
   function fenced(from: Element, row: Element, block: Element): void {
-    const sign = (text: string) => {
-      if (text) row.append(Object.assign(document.createElementNS(MATH, 'mo'), { textContent: text }))
+    const start = at
+    const sign = (text: string, from = at) => {
+      if (!text) return null
+      const shown = document.createTextNode(text)
+      const made = document.createElementNS(MATH, 'mo')
+      made.append(shown)
+      row.append(made)
+      const one: Sign = { text, shown, block, from, to: at, next: pieces.length }
+      signs.push(one)
+      return one
     }
     const between = [...(from.getAttribute('separators') ?? ',').replace(/\s/g, '')]
-    sign(from.getAttribute('open') ?? '(')
+    const open = sign(from.getAttribute('open') ?? '(')
     let count = 0
     for (const node of from.childNodes) {
       if (node instanceof Element && count++) sign(between[Math.min(count - 1, between.length) - 1] ?? '')
       build(only(node), row, block)
     }
-    sign(from.getAttribute('close') ?? ')')
+    sign(from.getAttribute('close') ?? ')', start)
+    if (open) open.to = at
   }
   function element(from: Element, to: Element, block: Element): void {
     const tag = tagOf(from)
@@ -323,7 +346,7 @@ export async function openSection(book: Book, number: number, pictures = true): 
     return place === undefined ? [] : [{ label: page.label, at: place }]
   })
   return {
-    number, source, shown, pieces, places, links,
+    number, source, shown, pieces, signs, places, links,
     text: pieces.map(({ source: { data } }) => data).join(''),
     pages: (listed.length ? listed : pages).sort((one, two) => one.at - two.at),
     styles: await stylesOf(book, name, source),
@@ -391,24 +414,35 @@ export function pieceAt(section: Pick<Section, 'pieces'>, at: number): TextPiece
 }
 
 /** Whether the styles of the book hide the piece. A section that is not on the page yet hides nothing. */
-export function isHidden({ shown }: TextPiece): boolean {
+export function isHidden({ shown }: { readonly shown: Node }): boolean {
   for (let element = shown.parentElement; element; element = element.parentElement) if (getComputedStyle(element).display === 'none') return true
   return false
 }
 
 /** The text as a person reads it: without what the book hides, one space between words, and an empty line between paragraphs. */
-export function readable({ pieces, text }: Pick<Section, 'pieces' | 'text'>, start: number, end: number): string {
+export function readable({ pieces, signs, text }: Pick<Section, 'pieces' | 'signs' | 'text'>, start: number, end: number): string {
   const parts: string[] = []
   let block: Element | null = null
-  for (const piece of pieces) {
+  const words = (from: number, to: number) => text.slice(from, to).trim() !== ''
+  const within = signs.filter((sign) => (sign.from < sign.to
+    ? start < sign.to && end > sign.from && !words(sign.from, start) && !words(end, sign.to)
+    : start < sign.to && end > sign.to && words(start, sign.to) && words(sign.to, end)) && !isHidden(sign))
+  let given = 0
+  const give = (next: number, of: Element | null) => {
+    for (; within[given] && within[given]!.next <= next && (!of || within[given]!.block === of); given += 1) parts.push(within[given]!.text)
+  }
+  for (const [index, piece] of pieces.entries()) {
     if (piece.end <= start || piece.start >= end) continue
     const words = text.slice(Math.max(start, piece.start), Math.min(end, piece.end))
     if ((!words.trim() && piece.block !== block) || isHidden(piece)) continue
+    if (block) give(index, block)
     if (block && piece.block !== block) parts.push('\n\n')
     else if (piece.afterBreak) parts.push(' ')
     block = piece.block
+    give(index, null)
     parts.push(words.replace(/\s+/g, ' '))
   }
+  give(pieces.length, null)
   return parts.join('').replace(/ *\n\n */g, '\n\n').replace(/ {2,}/g, ' ').trim()
 }
 
