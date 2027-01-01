@@ -100,8 +100,8 @@ export function editNote(save: NoteSave, text: string): number {
 export function restoreNote(save: NoteSave, text: string, generation: number, state: 'drafting' | 'blocked'): void {
   check(save)
   if (state !== 'drafting' && state !== 'blocked') throw new TypeError('a restored note is drafting or blocked')
-  save.text = noteText(text)
   save.editGeneration = Math.max(count(generation, 'generation'), save.editGeneration)
+  save.text = noteText(text)
   save.state = state
 }
 

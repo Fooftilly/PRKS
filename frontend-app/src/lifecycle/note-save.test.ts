@@ -208,9 +208,8 @@ describe('what a wrong call may do to a note', () => {
   it('a wrong edit number never restores a text', () => {
     const save = createNoteSave('typed')
     expect(() => restoreNote(save, 'older', -1, 'drafting')).toThrow(TypeError)
-    expect(save.state).toBe('committed')
     expect(() => continueEdits(save, Number.NaN)).toThrow(TypeError)
-    expect(save.editGeneration).toBe(0)
+    expect(save).toEqual(createNoteSave('typed'))
   })
 })
 
