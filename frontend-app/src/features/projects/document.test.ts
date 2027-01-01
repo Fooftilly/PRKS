@@ -166,6 +166,16 @@ describe('noteUnder', () => {
     expect(noteUnder('a[^1] `b[^1]`\n\n```\n[^1]\n```\n\n[^1]: c', 2, 'n2')).toBe('a[^n2-1] `b[^1]`\n\n```\n[^1]\n```\n\n[^n2-1]: c')
   })
 
+  it('tells which names belong together', () => {
+    expect(noteUnder('] [a] ][a] [x][a][a] [a][x][a] [![i][a]][a] [^1][a]\n\n[a]: /a\n\n[^1]: n', 2, 'n2')).toBe(
+      '] [a][n2-a] ][a][n2-a] [x][n2-a][a][n2-a] [a][x][n2-a] [![i][n2-a]][n2-a] [^n2-1][a][n2-a]\n\n[n2-a]: /a\n\n[^n2-1]: n')
+  })
+
+  it('keeps the words of a text that only looks like an address of a short name', () => {
+    expect(noteUnder('The [year]: this. [x][year]:\n\n[Note]: this is long\n\n[Other]:\nthis is long\n\n[year]: /year', 2, 'n2')).toBe(
+      'The [year][n2-year]: this. [x][n2-year]:\n\n[Note]: this is long\n\n[Other]:\nthis is long\n\n[n2-year]: /year')
+  })
+
   it('leaves what only looks like a footnote', () => {
     expect(noteUnder('\\[^1] [^2] \\\\[^1]\n\n> [^1]: c', 2, 'n2')).toBe('\\[^1] [^2] \\\\[^n2-1]\n\n> [^n2-1]: c')
   })

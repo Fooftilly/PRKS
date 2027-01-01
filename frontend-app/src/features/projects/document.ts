@@ -40,16 +40,19 @@ const LITERAL = [
   /\\[^\n]/.source,
   SPAN,
   /https?:\/\/(?:[^\s<>[\]]|\[[^\s<>[\]]*\])*/.source,
-  /(?:(?<=\]\()|(?<=\]:)(?=\s*[^\s[]))\s*(?:<[^<>\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)(?:\s+(?:"[^"]*"|'[^']*'))?/.source,
+  /(?:(?<=\]\()|(?<=^[ \t>*+\-\d.)]*\[(?:\\[^]|[^[\]\\])*\]:)(?=\s*[^\s[]))\s*(?:<[^<>\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)(?:\s+(?:"[^"]*"|'[^']*'))?/.source,
   /<[a-z/!][^<>]*>/.source,
 ].join('|')
-const FOOTNOTE = new RegExp(`${LITERAL}|\\[\\^([^\\]\\s]+)\\]`, 'gi')
+const FOOTNOTE = new RegExp(`${LITERAL}|\\[\\^([^\\]\\s]+)\\]`, 'gim')
 const LABEL = '\\[((?:\\\\[^]|[^\\[\\]\\\\^])(?:\\\\[^]|[^\\[\\]\\\\])*)\\]'
-const DEFINED = new RegExp(`^${LABEL}:`)
+const TITLE = /(?:"[^"]*"|'[^']*'|\([^()]*\))/.source
+const TARGET = `(?:<[^<>]*>|[^\\s<]\\S*)(?:[ \\t]+${TITLE})?[ \\t]*$`
+/** A line that gives an address, or only the name for the one on the next line. */
+const DEFINED = new RegExp(`^${LABEL}:[ \\t]*(?:$|(${TARGET}))`)
 /** The address or the title of a short name, on a line after the name. */
-const GOES_ON = /^(?:<[^<>]*>|[^\s<]\S*)?[ \t]*(?:"[^"]*"|'[^']*'|\([^()]*\))?[ \t]*$/
+const GOES_ON = new RegExp(`^(?:${TARGET}|${TITLE}[ \\t]*$)`)
 /** A short name of an address, `[name]`, `[text][name]` or `[name]: address`, but not a link of PRKS. */
-const NAMED = new RegExp(`${LITERAL}|\\[\\[[^\\]]*\\]\\]|${LABEL}(\\[\\]|:)?`, 'gi')
+const NAMED = new RegExp(`${LITERAL}|\\[\\[[^\\]]*\\]\\]|\\[\\^[^\\]\\s]+\\]|${LABEL}(\\[\\]|:)?`, 'gim')
 const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase()
 
 /** The text of the heading that `line` underlines, with the boxes around it. */
@@ -72,6 +75,7 @@ export function noteUnder(text: string, level: number, name: string): string {
   const out: string[] = []
   const names = new Set<string>()
   const footnotes = new Set<string>()
+  const definitions = new Set<number>()
   let paragraph = 0
   /** Whether all lines of the paragraph so far give addresses for short names. */
   let defining = false
@@ -81,9 +85,13 @@ export function noteUnder(text: string, level: number, name: string): string {
     for (const [, id] of boxes.matchAll(/\[\^([^\]\s]+)\]:/g)) footnotes.add(id!)
     if (!continued[at]) paragraph = out.length
     const signs = continued[at] ? /^(=+|-+)[ \t]*$/.exec(rest)?.[1] : undefined
-    const defined = code[at] || (continued[at] && !defining) ? undefined : DEFINED.exec(rest)?.[1]
-    if (defined) names.add(nameKey(defined))
-    defining = !!defined || (!!continued[at] && defining && GOES_ON.test(rest))
+    const [, label, target] = (code[at] || (continued[at] && !defining) ? null : DEFINED.exec(rest)) ?? []
+    const defined = !!label && (!!target || (!!continued[at + 1] && GOES_ON.test(lines[at + 1]!.replace(/^[ \t>]+/, ''))))
+    if (defined) {
+      names.add(nameKey(label))
+      definitions.add(out.length)
+    }
+    defining = defined || (!!continued[at] && defining && GOES_ON.test(rest))
     const title = signs ? underlined(out.slice(paragraph), line) : null
     if (title) out.splice(paragraph, out.length, `${title[0]}${deeper(signs!.startsWith('=') ? 1 : 2)} ${title[1]}`)
     else if (code[at] || continued[at]) out.push(line)
@@ -92,22 +100,49 @@ export function noteUnder(text: string, level: number, name: string): string {
     }
   })
   const inCode = noteLines((at) => out[at], out.length - 1).code
-  const outsideCode = (all: string, pattern: RegExp, write: (...found: string[]) => string) => {
+  /** Writes each match outside code again. `write` gets the line, where it starts, and its parts. */
+  const outsideCode = (all: string, pattern: RegExp, write: (line: number, at: number, found: string, ...parts: (string | undefined)[]) => string) => {
     let line = 0
     let from = 0
     return all.replace(pattern, (...found) => {
       const at = found.findIndex((part) => typeof part === 'number')
       line += all.slice(from, found[at]).split('\n').length - 1
       from = found[at]
-      return inCode[line] ? found[0] : write(...found.slice(0, at), all[found[at] - 1] ?? '', all[found[at] + found[0].length] ?? '')
+      return inCode[line] ? found[0] : write(line, from, found[0], ...found.slice(1, at))
     })
   }
-  const noted = outsideCode(out.join('\n'), FOOTNOTE, (found, _ticks, id) => (id && footnotes.has(id) ? `[^${name}-${id}]` : found))
-  return names.size === 0 ? noted : outsideCode(noted, NAMED, (found, _ticks, label, after = '', before, next) => {
+  const noted = outsideCode(out.join('\n'), FOOTNOTE, (_line, _at, found, _ticks, id) => (id && footnotes.has(id) ? `[^${name}-${id}]` : found))
+  if (names.size === 0) return noted
+  /** Where the last link or footnote ends: a name after it is a link of its own. */
+  let ended = 0
+  return outsideCode(noted, NAMED, (line, at, found, _ticks, label, after = '') => {
+    const end = at + found.length
+    if (found.startsWith(`[^${name}-`)) ended = end
     if (!label || !names.has(nameKey(label))) return found
-    if (after === ':' || before === ']') return `[${name}-${label}]${after}`
-    return !after && (next === '(' || next === '[') ? found : `[${label}][${name}-${label}]`
+    const colon = after === ':' ? after : ''
+    if (colon && definitions.has(line)) return `[${name}-${label}]${colon}`
+    const next = noted[end] ?? ''
+    if (at !== ended && closesText(noted, at - 1)) {
+      ended = end - colon.length
+      return `[${name}-${label}]${after}`
+    }
+    if (!after && (next === '(' || next === '[')) return found
+    ended = end - colon.length
+    return `[${label}][${name}-${label}]${colon}`
   })
+}
+
+/** Whether the sign at `end` closes a text in brackets, which can be the text of a link. */
+function closesText(text: string, end: number): boolean {
+  if (text[end] !== ']') return false
+  let depth = 0
+  for (let at = end; at >= 0; at -= 1) {
+    if (text[at - 1] === '\\') continue
+    if (text[at] === ']') depth += 1
+    else if (text[at] === '[' && (depth -= 1) === 0) return true
+    else if (text[at] === '\n' && text[at - 1] === '\n') return false
+  }
+  return false
 }
 
 type LinkReader = (inner: string) => NoteLink
