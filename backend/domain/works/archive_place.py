@@ -14,8 +14,10 @@ class ArchivePlace(NamedTuple):
 
 
 def _part(label: str, value: str) -> str:
-    """``4`` as ``Box 4``; ``Carton 4`` has its own word."""
-    return f"{label} {value}" if value[:1].isdigit() else value
+    """``4``, ``A`` or ``B12`` as ``Box 4``; ``Carton 4`` and ``Letters`` have a word of their own."""
+    named = value.casefold().startswith(label.casefold())
+    code = " " not in value and (len(value) == 1 or value.isupper() or any(sign.isdigit() for sign in value))
+    return f"{label} {value}" if value[:1].isdigit() or (code and not named) else value
 
 
 def archive_place(work: Mapping[str, Any]) -> ArchivePlace:
