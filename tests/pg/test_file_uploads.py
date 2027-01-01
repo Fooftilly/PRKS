@@ -205,7 +205,7 @@ class SpaceTests(PartsTestCase):
         waiting = self.upload_pdf(MP3, "talk.mp3", "audio/mpeg")
         items = [self.upload_pdf(picture(color), f"{n}.jpg", "image/jpeg") for n, color in enumerate((GREEN, BLUE))]
         album = self.ok(self.send("POST", f"/api/processing-items/{items[0]['id']}/import",
-                                  {"page_item_ids": [items[1]["id"]]}), 201)["work_id"]
+                                  {"page_items": [{"id": items[1]["id"], "revision": items[1]["revision"]}]}), 201)["work_id"]
         pictures = sum(item["byte_size"] for item in items)
         use = self.ok(self.get("/api/storage-use"))
         self.assertEqual(use["kinds"], [
