@@ -7187,7 +7187,7 @@ export interface components {
         PageTranscriptions: {
             /**
              * Transcriptions
-             * @description In the order of the pages. A page without a text has none.
+             * @description In the order of `pages`. A page without a text has none. A long answer ends early: ask again for the pages after its last one.
              */
             transcriptions: components["schemas"]["PageTranscription"][];
         };
@@ -25295,7 +25295,10 @@ export interface operations {
     };
     listPictureTranscriptions: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The Asset ids of at most 100 pages, with commas. */
+                pages: string;
+            };
             header?: never;
             path: {
                 work_id: string;
@@ -25311,6 +25314,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageTranscriptions"];
+                };
+            };
+            /** @description No pages, or too many. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
             401: components["responses"]["NotAuthenticated"];

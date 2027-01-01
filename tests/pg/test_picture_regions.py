@@ -49,8 +49,9 @@ class RegionsTestCase(PicturesTestCase):
     def write(self, asset: str, text: Any, revision: Any = 0):
         return self.send("PUT", f"/api/assets/{asset}/transcription", {"text": text, "revision": revision})
 
-    def texts(self) -> list[tuple[str, str, int]]:
-        rows = self.ok(self.get(f"/api/works/{self.work}/transcriptions"))["transcriptions"]
+    def texts(self, *pages: str) -> list[tuple[str, str, int]]:
+        asked = ",".join(pages or [page["asset_id"] for page in self.pages(self.work)])
+        rows = self.ok(self.get(f"/api/works/{self.work}/transcriptions?pages={asked}"))["transcriptions"]
         return [(row["asset_id"], row["text"], row["revision"]) for row in rows]
 
     def found(self, query: str) -> list[Any]:
@@ -167,7 +168,7 @@ class RegionTests(RegionsTestCase):
         for run in (lambda: picture_regions.put_region(self.db, other, self.first, one["id"], draft),
                     lambda: picture_regions.delete_region(self.db, other, self.first, one["id"], 1),
                     lambda: picture_regions.write_text(self.db, other, self.first, "Theirs", 1),
-                    lambda: picture_regions.texts(self.db, other, self.work)):
+                    lambda: picture_regions.texts(self.db, other, self.work, [self.first])):
             with self.assertRaises(picture_regions.NoSuchPictures):
                 run()
         self.assertEqual(self.regions(self.first), [one])
@@ -201,7 +202,20 @@ class TranscriptionTests(RegionsTestCase):
             with self.subTest(text=str(text)[:5], revision=revision):
                 self.refused(self.write(self.first, text, revision), 400)
         self.refused(self.write(self.work, "a"), 404)
-        self.refused(self.get("/api/works/W-0/transcriptions"), 404)
+        self.refused(self.get(f"/api/works/W-0/transcriptions?pages={self.first}"), 404)
+
+    def test_the_texts_of_the_asked_pages_come_in_a_bounded_answer(self) -> None:
+        for asset, text in ((self.first, "a" * 60), (self.second, "b" * 60), (self.third, "c" * 60)):
+            self.ok(self.write(asset, text))
+        other = self.pages(self.add(RED))[0]["asset_id"]
+        self.assertEqual([row[0] for row in self.texts(self.third, other, self.first)], [self.third, self.first])
+        with mock.patch.object(picture_regions, "TEXTS_CHARS", 100):
+            self.assertEqual([row[0] for row in self.texts(self.second, self.first, self.third)], [self.second, self.first])
+        with mock.patch.object(picture_regions, "TEXTS_CHARS", 1):
+            self.assertEqual([row[0] for row in self.texts(self.second, self.first)], [self.second])
+        many = ",".join(generate("AS") for _ in range(101))
+        for asked in ("", "?pages=", f"?pages={self.first},{self.first}", f"?pages={many}"):
+            self.refused(self.get(f"/api/works/{self.work}/transcriptions{asked}"), 400)
 
     def test_the_search_finds_the_text_of_every_page_with_the_first_one(self) -> None:
         self.ok(self.write(self.third, "Twenty ships"))

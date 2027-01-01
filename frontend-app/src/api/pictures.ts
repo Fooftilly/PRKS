@@ -80,8 +80,11 @@ export function saveTranscription(assetId: string, text: string, revision: numbe
   return change(`${asset(assetId)}/transcription`, { method: 'PUT', body: JSON.stringify({ text, revision }) })
 }
 
-export async function readTranscriptions(workId: string, signal: AbortSignal): Promise<PageTranscription[]> {
-  return (await prksApiRequest(`/api/works/${encodeURIComponent(workId)}/transcriptions`, { signal }) as { transcriptions: PageTranscription[] }).transcriptions
+export const TRANSCRIPTIONS_AT_ONCE = 100
+
+/** In the order of `pages`. An answer can end early: the pages after its last one are then asked for again. */
+export async function readTranscriptions(workId: string, pages: readonly string[], signal: AbortSignal): Promise<PageTranscription[]> {
+  return (await prksApiRequest(`/api/works/${encodeURIComponent(workId)}/transcriptions`, { signal, query: { pages: pages.join() } }) as { transcriptions: PageTranscription[] }).transcriptions
 }
 
 export async function readPages(workId: string): Promise<PicturePage[]> {

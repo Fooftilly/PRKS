@@ -158,7 +158,8 @@ def write_transcription(req: Request) -> Response:
 def read_transcriptions(req: Request) -> Response:
     from backend.domain.works import picture_regions as regions
 
-    return _answer(req, lambda: {"transcriptions": regions.texts(*req.actor, req.params["work_id"])})
+    return _answer(req, lambda: {"transcriptions": regions.texts(
+        *req.actor, req.params["work_id"], [one for one in (req.query_value("pages") or "").split(",") if one])})
 
 
 _PICTURE = "/api/assets/{asset_id}/picture"
@@ -206,5 +207,6 @@ ROUTES = (
         request=body(TranscriptionDraft))),
     route("GET", "/api/works/{work_id}/transcriptions", read_transcriptions, contract=Operation(
         "listPictureTranscriptions", "The texts that users typed from the pages of a source of pictures", "works",
-        {200: ok(PageTranscriptions, "The texts."), 404: error("The Library has no such Work.")})),
+        {200: ok(PageTranscriptions, "The texts."), 400: error("No pages, or too many."), 404: error("The Library has no such Work.")},
+        params=(Param("pages", required=True, description="The Asset ids of at most 100 pages, with commas."),))),
 )

@@ -148,7 +148,8 @@ class PageTranscription(BaseModel):
 class PageTranscriptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    transcriptions: list[PageTranscription] = Field(description="In the order of the pages. A page without a text has none.")
+    transcriptions: list[PageTranscription] = Field(description=(
+        "In the order of `pages`. A page without a text has none. A long answer ends early: ask again for the pages after its last one."))
 
 
 class TranscriptionConflict(BaseModel):

@@ -395,7 +395,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "DELETE /api/assets/{asset_id}/regions/{region_id}": Case(
         path={"asset_id": "@picture", "region_id": "@picture.region"}, query={"revision": "1"}),
     "PUT /api/assets/{asset_id}/transcription": Case(path={"asset_id": "@picture"}, body={"text": "Other", "revision": 1}),
-    "GET /api/works/{work_id}/transcriptions": Case(path={"work_id": "@picture.work"}, shows="@picture.name"),
+    "GET /api/works/{work_id}/transcriptions": Case(path={"work_id": "@picture.work"}, query={"pages": "@picture"}, shows="@picture.name"),
     "PUT /api/works/{work_id}/pages": Case(path={"work_id": "@picture.work"}, body={
         "base": [{"asset_id": "@picture", "turn": 0}], "pages": [{"asset_id": "@picture", "turn": 90}]}),
     "PUT /api/activity": Case(body={"user_id": "@account", "opened": [
@@ -786,7 +786,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "DELETE /api/assets/{asset_id}/regions/{region_id}": {
         "path.asset_id": (404, "Picture not found"), "path.region_id": (200, None)},
     "PUT /api/assets/{asset_id}/transcription": {"path.asset_id": (404, "Picture not found")},
-    "GET /api/works/{work_id}/transcriptions": {"path.work_id": (404, "Picture not found")},
+    "GET /api/works/{work_id}/transcriptions": {"path.work_id": (404, "Picture not found"), "query.pages": (200, None)},
     "PUT /api/works/{work_id}/pages": {"path.work_id": (404, "The Library has no such source of pictures."),
                                        "body.base[].asset_id": (400, _OTHER_PAGE), "body.pages[].asset_id": (400, _OTHER_PAGE)},
     "PUT /api/activity": {

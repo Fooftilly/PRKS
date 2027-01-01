@@ -653,6 +653,13 @@ describe('marked regions', () => {
   })
 })
 
+it('keeps a page that an answer without its regions brought, when an older answer comes late', () => {
+  const [first, second] = [page('A', { changed: 100 }), page('B', { changed: 90 })]
+  putPages('W-late', [first, second])
+  putPages('W-late', [first, second, { ...page('C', { changed: 200 }), regions: null }])
+  expect(putPages('W-late', [first, second]).map((one) => one.asset_id)).toEqual(['A', 'B', 'C'])
+})
+
 describe('the transcription', () => {
   const texts = (...rows: [string, string, number][]) => json({ transcriptions: rows.map(([asset_id, text, revision]) => ({ asset_id, text, revision })) })
   const field = (pane: Pane) => pane.get('.page-text textarea')
@@ -831,6 +838,34 @@ describe('the transcription', () => {
     there = [page('B', left)]
     await press(pane, '.page-text [role="alert"] button')
     expect([order(pane), pane.get('[data-transcription]').text()]).toEqual([['B'], 'Second page'])
+  })
+
+  it('reads only the text of the page that is shown', async () => {
+    const left = { transcription_revision: 1 }
+    answer = ({ path, query }) => (path.endsWith('/transcriptions') ? texts([query.slice('pages='.length), `Text ${query}`, 9]) : null)
+    const pages = ['A', 'B', 'C'].map((id) => page(id, left))
+    const pane = await open(pages)
+    putPages(pane.props('workId'), [pages[0]!, page('B', { transcription_revision: 2 }), pages[2]!])
+    await flushPromises()
+    await press(pane, '[data-page="C"]')
+    await press(pane, '[data-page="A"]')
+    expect(asked.filter(({ path }) => path.endsWith('/transcriptions')).map(({ query }) => query)).toEqual(['pages=A', 'pages=C'])
+  })
+
+  it('looks for what the search found in parts, until a page holds it as it was typed', async () => {
+    const ids = Array.from({ length: 250 }, (_, at) => `P${at}`)
+    const hunts: string[][] = []
+    answer = ({ path, query }) => {
+      if (!path.endsWith('/transcriptions')) return null
+      const asked = decodeURIComponent(query.slice('pages='.length)).split(',')
+      if (asked.length > 1) hunts.push(asked)
+      const long = asked.slice(0, 60).filter((id) => id !== 'P10')
+      return texts(...long.map((id): [string, string, number] => [id, id === 'P3' ? 'The listing' : id === 'P130' ? 'The list' : id, 1]))
+    }
+    const pane = await open(ids.map((id) => page(id, { transcription_revision: 1 })), { found: ['list'] })
+    await vi.waitFor(() => expect(now(pane)).toBe('P130'))
+    expect(pane.get('[data-transcription] mark').text()).toBe('list')
+    expect(hunts.map((asked) => [asked[0], asked.length])).toEqual([['P0', 100], ['P60', 100], ['P120', 100]])
   })
 
   it('offers Retry when the page that the search found did not come', async () => {
