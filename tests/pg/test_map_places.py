@@ -245,6 +245,17 @@ class MapPlaceTests(RegionsTestCase):
             self.ok(change())
             self.assertGreater(other(), before)
 
+    def test_a_new_order_of_the_pages_makes_the_other_maps_newer(self) -> None:
+        here, there = self.place(self.second), self.place(self.there, "Zollturm")
+        self.ok(self.same(self.second, here["id"], there["id"]))
+        same = lambda page: [one["page"] for one in page["regions"][0]["same"]]
+        for order, numbers in ((self.second, self.first, self.third), [1]), ((self.first, self.third), []):
+            [before] = self.pages(self.other)
+            self.put_pages(*order)
+            [after] = self.pages(self.other)
+            self.assertEqual(same(after), numbers)
+            self.assertGreater(after["changed"], before["changed"])
+
     def test_a_link_that_is_there_changes_nothing_also_past_the_limit(self) -> None:
         tower = self.place(self.first)
         for target in (self.person, self.made("persons", first_name="Ana", last_name="Horvat")):

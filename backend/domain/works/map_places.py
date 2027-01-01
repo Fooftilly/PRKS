@@ -13,8 +13,8 @@ merge of Works or People reads the links as a set.
 
 from __future__ import annotations
 
-from collections.abc import Collection
-from typing import Any, Final, LiteralString, Optional
+from collections.abc import Callable, Collection
+from typing import Any, Final, LiteralString, Optional, TypeVar
 
 from backend.db.database import Database, Isolation
 from backend.domain.entity_ids import generate
@@ -173,6 +173,15 @@ SELECT o.id FROM prks.picture_regions r
 JOIN prks.picture_regions o ON o.library_id = r.library_id AND o.place_id = r.place_id AND o.asset_id <> r.asset_id
 WHERE r.library_id = %(library_id)s AND r.id = %(region_id)s
 """
+# The places of one map that other maps have too: its own regions of them, and those of the others.
+_SHARED_SQL: LiteralString = """
+SELECT r.id AS own, o.id AS other FROM prks.assets a
+JOIN prks.picture_regions r ON r.library_id = a.library_id AND r.asset_id = a.id
+JOIN prks.picture_regions o ON o.library_id = r.library_id AND o.place_id = r.place_id AND o.id <> r.id
+JOIN prks.assets oa ON oa.library_id = o.library_id AND oa.id = o.asset_id AND oa.manifestation_id <> a.manifestation_id
+JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id
+WHERE a.library_id = %(library_id)s AND m.work_id = %(work_id)s
+"""
 _TARGET_SQL: dict[str, LiteralString] = {
     "work": "SELECT 1 FROM prks.works WHERE library_id = %(library_id)s AND id = %(target_id)s FOR KEY SHARE",
     "person": "SELECT 1 FROM prks.persons WHERE library_id = %(library_id)s AND id = %(target_id)s FOR KEY SHARE",
@@ -208,6 +217,7 @@ _MOVE_SQL: dict[str, LiteralString] = {
     for kind, column in KINDS.items()
 }
 
+_T = TypeVar("_T")
 _Target = tuple[Optional[str], Optional[str], Optional[str], Optional[str]]
 
 
@@ -217,6 +227,10 @@ class NoSuchPlace(LookupError):
 
 class NoSuchTarget(LookupError):
     """The Library does not have the record or the other place."""
+
+
+class OnOtherMaps(Exception):
+    """The change reaches other maps, and their Works are not locked."""
 
 
 class TooManyLinks(Exception):
@@ -267,10 +281,28 @@ def listed(db: Database, ctx: RequestContext, of: Optional[tuple[str, str]], mos
     return library_query(db, ctx, read)
 
 
-def lock_maps(scope: LibraryScope, region_id: str) -> None:
-    """Lock the Works of every map that has the place, in the order of every command here."""
-    rows = scope.execute(_REGIONS_SQL, {"region_ids": [region_id]}).fetchall()
-    scope.execute(_LOCK_SQL, {"work_ids": sorted({row["work_id"] for row in rows})}).fetchall()
+def on_all_maps(db: Database, ctx: RequestContext, region_ids: Callable[[LibraryScope], Collection[str]],
+                run: Callable[[LibraryScope, bool], _T]) -> _T:
+    """Run a change of a map. ``run`` gets False first, and raises :class:`OnOtherMaps` when other maps show what it
+    changes. It then runs again with the Works of every map that has one of the places locked, in the order of every
+    command here. SERIALIZABLE runs it once more when a map joined meanwhile; most changes are on one map, and their
+    writers wait for each other instead.
+    """
+    try:
+        return library_command(db, ctx, Capability.EDIT_LIBRARY, lambda scope: run(scope, False))
+    except OnOtherMaps:
+        def together(scope: LibraryScope) -> _T:
+            rows = scope.execute(_REGIONS_SQL, {"region_ids": sorted(region_ids(scope))}).fetchall()
+            scope.execute(_LOCK_SQL, {"work_ids": sorted({row["work_id"] for row in rows})}).fetchall()
+            return run(scope, True)
+
+        return library_command(db, ctx, Capability.EDIT_LIBRARY, together, isolation=Isolation.SERIALIZABLE)
+
+
+def shared(scope: LibraryScope, work_id: str) -> tuple[set[str], set[str]]:
+    """The regions of the Work whose place is on other maps too, and the regions there."""
+    rows = scope.execute(_SHARED_SQL, {"work_id": work_id}).fetchall()
+    return {row["own"] for row in rows}, {row["other"] for row in rows}
 
 
 def _hold(scope: LibraryScope, asset_id: str, region_id: str, other: Optional[str] = None) -> tuple[Any, list[Any]]:

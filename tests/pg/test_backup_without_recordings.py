@@ -290,12 +290,30 @@ class WithoutRecordingsTests(RestoreTestCase):
             result = self.restore(small.path, hooks={restore.HOOK_DRAINED: lambda: store(data)})
             self.assertEqual(result.objects_left_out, 0)
 
-        for run in (bring, whole):
+        def early(data: bytes) -> None:
+            self.restore(small.path, hooks={restore.HOOK_STAGED: lambda: store(data)})
+
+        def late(data: bytes) -> None:
+            """Another run stores it while the commit waits for its lock, and the lease has to be renewed now."""
+            waits, stored = restore.still_absent, []
+
+            def comes(*args: Any) -> None:
+                if not stored:
+                    store(data)
+                    stored.append(data)
+                waits(*args)
+
+            with mock.patch.object(restore, "still_absent", comes), \
+                    mock.patch.object(restore.Lease, "tick", restore.Lease._renew):
+                self.restore(small.path)
+
+        for run in (bring, whole, early, late):
             with self.subTest(run=run.__name__):
-                work_commands.delete(self.db, self.ctx, self.talk)
+                if run is bring:
+                    work_commands.delete(self.db, self.ctx, self.talk)
                 self.objects.delete(self.key)
                 with self.assertRaises(restore.RestoreFailed) as caught:
-                    run(SOUND + b"another")
+                    run(SOUND[:-1] + b"?")
                 self.assertEqual(caught.exception.reason, "object_conflict")
                 self.objects.delete(self.key)
                 run(SOUND)

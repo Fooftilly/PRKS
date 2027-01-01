@@ -18,6 +18,13 @@ import MoreFilesCard from './MoreFilesCard.vue'
 
 enableAutoUnmount(afterEach)
 
+/** What the page's sign-in scope tells its listeners; set before the import that listens. */
+const scope = vi.hoisted(() => {
+  const listeners: ((event: { type?: string }) => void)[] = []
+  window.prksBrowserScope = { subscribe: (listener) => { listeners.push(listener); return () => {} } }
+  return { tell: (type: string) => { for (const listener of listeners) listener({ type }) } }
+})
+
 const id = (number: number) => `AS-${String(number).padStart(32, '0')}`
 const file = (number: number, over: Partial<MoreFile> = {}): MoreFile => ({
   asset_id: id(number), name: `file ${number}.pdf`, kind: 'pdf', format: 'pdf', byte_size: 2048, url: `/api/assets/${id(number)}/content?v=1`,
@@ -269,12 +276,8 @@ it('does not offer the place of a main file that cannot leave it', async () => {
   expect([...document.querySelectorAll<HTMLElement>('[data-file-action]')].map((entry) => entry.dataset.fileAction)).toEqual(['download', 'rename', 'delete'])
 })
 
-it('adds several files, one after the other, and keeps the one that was refused', async () => {
-  answer = (method, path) => {
-    if (method === 'GET') return json({ id: work, primary_asset_id: id(99), more_files: { changed: 3, files: [file(1, { name: 'data.xyz', kind: 'file' })] } })
-    if (requests.filter((one) => one.path === path).length === 1) return json({ error: { code: 'MALWARE_FOUND', message: 'The file is not safe.' } }, 422)
-    return json({ created: true, duplicates: {}, item: { ...processingItemRow(), status: 'imported', draft: null, imported_work_id: work } }, 201)
-  }
+/** Answers what goes up, which the page sends with XMLHttpRequest. */
+function uploads() {
   const post = async (path: string, headers: Headers) => {
     requests.push({ method: 'POST', path, body: null, headers })
     return answer('POST', path)
@@ -296,11 +299,24 @@ it('adds several files, one after the other, and keeps the one that was refused'
       this.onload()
     }
   })
-  const wrapper = show([])
+}
+
+async function pick(wrapper: ReturnType<typeof show>, ...files: File[]) {
   const picker = wrapper.get<HTMLInputElement>('[data-file-picker]')
-  Object.defineProperty(picker.element, 'files', { value: [new File(['bad'], 'bad.xyz'), new File(['FLV\x01 good'], 'data.xyz', { type: 'video/mp4' })] })
+  Object.defineProperty(picker.element, 'files', { value: files })
   Object.defineProperty(picker.element, 'value', { value: '', writable: true })
   await picker.trigger('change')
+}
+
+it('adds several files, one after the other, and keeps the one that was refused', async () => {
+  answer = (method, path) => {
+    if (method === 'GET') return json({ id: work, primary_asset_id: id(99), more_files: { changed: 3, files: [file(1, { name: 'data.xyz', kind: 'file' })] } })
+    if (requests.filter((one) => one.path === path).length === 1) return json({ error: { code: 'MALWARE_FOUND', message: 'The file is not safe.' } }, 422)
+    return json({ created: true, duplicates: {}, item: { ...processingItemRow(), status: 'imported', draft: null, imported_work_id: work } }, 201)
+  }
+  uploads()
+  const wrapper = show([])
+  await pick(wrapper, new File(['bad'], 'bad.xyz'), new File(['FLV\x01 good'], 'data.xyz', { type: 'video/mp4' }))
   await vi.waitFor(() => expect(wrapper.find('[data-file]').exists()).toBe(true))
   const sent = requests.filter((one) => one.method === 'POST')
   expect(sent).toHaveLength(2)
@@ -309,6 +325,26 @@ it('adds several files, one after the other, and keeps the one that was refused'
   expect(wrapper.get('[role="alert"]').text()).toContain('bad.xyz')
   await wrapper.get('[data-files-adding]').findAll('button').find((one) => one.text() === 'Leave out')!.trigger('click')
   expect(wrapper.find('[data-files-adding]').exists()).toBe(false)
+})
+
+it('keeps a picture that the server cannot read as a file, also after a lost answer', async () => {
+  let posts = 0
+  answer = (method) => {
+    if (method === 'GET') return json({ id: work, primary_asset_id: id(99), more_files: { changed: 3, files: [file(1, { name: 'depth.tif', kind: 'file' })] } })
+    posts += 1
+    if (posts === 1) return json({ error: 'PROCESSING_PICTURE_UNREADABLE', code: 'PROCESSING_PICTURE_UNREADABLE', message: 'PRKS cannot read this picture.' }, 422)
+    if (posts === 2) return json({ error: { code: 'INTERNAL', message: 'The server has a problem.' } }, 500)
+    return json({ created: false, duplicates: {}, item: { ...processingItemRow(), status: 'imported', draft: null, imported_work_id: work } }, 200)
+  }
+  uploads()
+  const wrapper = show([])
+  await pick(wrapper, new File(['II*\0 three floats'], 'depth.tif'))
+  await vi.waitFor(() => expect(wrapper.find('[role="alert"]').exists()).toBe(true))
+  await wrapper.get('[data-files-adding]').findAll('button').find((one) => one.text() === 'Retry')!.trigger('click')
+  await vi.waitFor(() => expect(wrapper.find('[data-file]').exists()).toBe(true))
+  const sent = requests.filter((one) => one.method === 'POST')
+  expect(sent.map((one) => one.headers.get('Content-Type'))).toEqual(['image/tiff', 'application/octet-stream', 'application/octet-stream'])
+  expect(new Set(sent.map((one) => one.headers.get('Idempotency-Key'))).size).toBe(1)
 })
 
 it('lets a Reader open and download, and hides an empty card', async () => {
@@ -321,6 +357,18 @@ it('lets a Reader open and download, and hides an empty card', async () => {
   putFiles(work, { changed: 2, files: [] })
   await flushPromises()
   expect(wrapper.find('[data-more-files]').exists()).toBe(false)
+})
+
+it('shows the list of a restored backup, although it is older', () => {
+  const shown = () => [heldFiles(work)!.files.map((one) => one.asset_id), heldFiles(work)!.main]
+  putFiles(work, { changed: 5, files: [file(1)] }, id(99))
+  putFiles(work, { changed: 4, files: [file(2)] }, id(98))
+  scope.tell('role')
+  expect(shown()).toEqual([[id(1)], id(99)])
+  scope.tell('epoch')
+  expect(shown()).toEqual([[id(2)], id(98)])
+  putFiles(work, { changed: 3, files: [] }, id(97))
+  expect(shown()).toEqual([[], id(97)])
 })
 
 it('keeps the newer list when an older record arrives after it', () => {
