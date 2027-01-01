@@ -625,7 +625,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_the_site_is_built_without_write_access(self):
         site = self.flow["jobs"]["site"]
-        self.assertEqual(site["permissions"], {"contents": "read"})
+        self.assertEqual(site["permissions"], {"contents": "read", "packages": "read"})
         self.assertEqual(site["needs"], ["collect", "store"])
         # A night with no new day skips store and still publishes.
         self.assertEqual(site["if"], "${{ !cancelled() && needs.collect.result == 'success' && needs.store.result != 'failure' }}")

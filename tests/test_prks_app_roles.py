@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import prks_app
+from backend.version import PRKS_VERSION
 from tests.install_tree import install_tree
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -103,6 +104,16 @@ class SplitRoleTests(unittest.TestCase):
             self.assertIn("PRKS_TLS_KEY_FILE", proc.stderr)
             self.assertNotIn("hidden-name", proc.stderr)
             self.assertEqual(os.listdir(root), [])
+
+
+class VersionLogTests(unittest.TestCase):
+    def test_each_role_of_an_installation_names_its_version_and_a_command_does_not(self):
+        for role in ("serve", "worker", "migrate"):
+            with self.subTest(role), self.assertLogs("prks", "INFO") as logged:
+                prks_app.log_version(role)
+            self.assertEqual(logged.records[0].getMessage(), f"prks_starting role={role} version={PRKS_VERSION}")
+        with self.assertNoLogs("prks"):
+            prks_app.log_version("admin")
 
 
 class SourceCheckoutTests(unittest.TestCase):
