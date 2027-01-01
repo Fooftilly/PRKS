@@ -22,8 +22,9 @@ USER_AGENT = "PRKS (outside sources; https://github.com/Fooftilly/PRKS)"
 Medium = Literal["book", "video", "audio", "other"]
 #: ``automatic``: PRKS may download the PDF. ``by_hand``: a person may, and gives it to PRKS.
 Saving = Literal["automatic", "by_hand", "none"]
-#: Why PRKS does not save the PDF: the source lends it, keeps it closed, has none, or permits no program to take it.
-WhyNot = Literal["", "lent", "closed", "no_pdf", "not_by_program"]
+#: Why PRKS does not save the PDF: the source lends it, keeps it closed, has none, or permits no program to take it;
+#: the source does not call it public domain; or the item is a whole periodical, and one issue has to be named.
+WhyNot = Literal["", "lent", "closed", "no_pdf", "not_by_program", "not_public", "issue"]
 
 
 class Unavailable(Exception):

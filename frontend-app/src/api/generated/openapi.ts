@@ -10706,7 +10706,7 @@ export interface components {
              * @description Why PRKS does not save it by itself; empty when it does.
              * @enum {string}
              */
-            why_not: "" | "lent" | "closed" | "no_pdf" | "not_by_program";
+            why_not: "" | "lent" | "closed" | "no_pdf" | "not_by_program" | "not_public" | "issue";
         };
         SourceItemRequest: {
             /**

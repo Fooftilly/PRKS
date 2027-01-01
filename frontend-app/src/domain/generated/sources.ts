@@ -85,5 +85,42 @@ export const SOURCES: readonly SourceRules[] = [
     "hasParts": false,
     "keepsDocType": false,
     "player": null
+  },
+  {
+    "id": "gallica",
+    "name": "Gallica",
+    "nameInText": "Gallica",
+    "hosts": [
+      "gallica.bnf.fr",
+      "openapi.bnf.fr"
+    ],
+    "addresses": [
+      {
+        "path": "ark%3A/?12148/([a-z][a-z0-9]{5,39}/date[0-9]{0,8})(?:[^0-9].*)?",
+        "id": "{1}",
+        "query": ""
+      },
+      {
+        "path": "ark%3A/?12148/([a-z][a-z0-9]{5,39})(?:[./].*)?",
+        "id": "{1}",
+        "query": ""
+      }
+    ],
+    "written": [
+      {
+        "path": "ark:/?12148/([a-z][a-z0-9]{5,39}/date[0-9]{0,8})(?:[^0-9 ][^ ]*)?",
+        "id": "{1}"
+      },
+      {
+        "path": "ark:/?12148/(b[a-z0-9]{5,39})(?:[./][^ ]*)?",
+        "id": "{1}"
+      }
+    ],
+    "pattern": "[a-z][a-z0-9]{5,39}(?:/date[0-9]{0,8})?",
+    "page": "https://gallica.bnf.fr/ark:/12148/{id}",
+    "saving": "by_hand",
+    "hasParts": false,
+    "keepsDocType": false,
+    "player": null
   }
 ]
