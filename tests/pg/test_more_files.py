@@ -295,6 +295,16 @@ class MoreFilesTests(ServerApiTestCase):
         shown = self.shown(entry)
         self.assertEqual((shown["source_kind"], shown["more_files"]["files"]), ("audio", []))
 
+    def test_each_member_goes_on_where_they_stopped_in_a_further_recording(self) -> None:
+        sound = self.added(b"ID3\x04" + b"\0" * 60, "talk.mp3", "audio/mpeg")["asset_id"]
+        self.assertIsNone(self.files()[0]["reading_place"])
+        me = self.ok(self.get("/api/session"))["user"]["id"]
+        kept = self.ok(self.send("PUT", f"/api/assets/{sound}/reading-place", {"page": 121, "age_ms": 0, "user_id": me}))
+        self.assertEqual((kept["page"], self.files()[0]["reading_place"]), (121, kept))
+        self.user("Reader", library=self.lib, role="reader")
+        self.cookies = self.session_cookie("Reader")
+        self.assertIsNone(self.files()[0]["reading_place"])
+
     def test_a_reader_sees_and_saves_and_changes_nothing(self) -> None:
         file = self.added()
         self.user("Reader", library=self.lib, role="reader")
