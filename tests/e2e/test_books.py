@@ -197,6 +197,22 @@ class BookTests(unittest.TestCase):
         page.keyboard.press("End")
         expect(end).to_be_in_viewport()
 
+    def test_search_finds_a_book_by_the_words_that_it_shows(self):
+        from playwright.sync_api import expect
+
+        page = self.open()
+        work = self.add(epub_files.book(sections={
+            "one": epub_files.FIRST,
+            "two": '<h1>Gulls</h1><p>The white <span hidden="hidden">alternate </span><span style="display: none">omitted </span>gull sleeps.</p>'}),
+            "The Marmalade Letters")
+        wait_for_async(page, "async () => (await (await fetch('/api/search?any=1&q=gull')).json()).length === 1")
+        for word in ("alternate", "omitted"):
+            self.assertEqual(page.evaluate("async word => (await (await fetch('/api/search?any=1&q=' + word)).json()).length", word), 0)
+        page.evaluate("() => { location.hash = '#/search?any=1&q=' + encodeURIComponent('\"white gull\"') }")
+        page.locator(f".prks-tile--main [data-prks-search-results] [data-work-id='{work}'] a.work-card__link").click()
+        expect(self.text.get_by_text("gull sleeps.")).to_be_in_viewport()
+        expect(page.locator("[data-book-hit]")).to_have_count(1)
+
     def test_words_are_marked_commented_and_cited(self):
         from playwright.sync_api import expect
 
