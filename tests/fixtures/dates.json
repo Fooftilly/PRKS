@@ -2157,6 +2157,62 @@
   {
    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
    "edtf": null
+  },
+  {
+   "text": "-0-05",
+   "edtf": null
+  },
+  {
+   "text": "-0000-05",
+   "edtf": null
+  },
+  {
+   "text": "-00-05-01",
+   "edtf": null
+  },
+  {
+   "text": "-0000-05-01",
+   "edtf": null
+  },
+  {
+   "text": "\t\u20131850",
+   "edtf": null
+  },
+  {
+   "text": "\n\u20131850",
+   "edtf": null
+  },
+  {
+   "text": "\r\n \u20131850",
+   "edtf": null
+  },
+  {
+   "text": "0000-05",
+   "edtf": "0000-05",
+   "words": "May 1 BC",
+   "first": "0000-05-01",
+   "last": "0000-05-31"
+  },
+  {
+   "text": "\t-1850",
+   "edtf": "-1849",
+   "words": "1850 BC",
+   "first": "-1849-01-01",
+   "last": "-1849-12-31"
+  },
+  {
+   "text": "after around the 19th century",
+   "edtf": "[1900~..]",
+   "words": "after around 1899",
+   "first": "1895-01-01",
+   "last": null
+  },
+  {
+   "text": "before around the 19th century",
+   "edtf": "[..1799~]",
+   "words": "before around 1800",
+   "first": null,
+   "last": "1804-12-31"
   }
  ],
  "works": [

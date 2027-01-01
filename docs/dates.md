@@ -70,7 +70,9 @@ more than four digits, and no list of dates.
 ## Rules
 
 - **Around.** It reaches 10 days to each side of a day, 3 months of a month, 5
-  years of a year or a decade, and 25 years of a century.
+  years of a year or a decade, and 25 years of a century. "Before", "after",
+  "early", "middle" and "late" turn a decade or a century into years, so "after
+  around the 19th century" reaches 5 years: `[1900~..]`.
 - **A question mark** does not change the days. The source is in doubt, not the
   size of the time.
 - **Early, middle and late** are the three thirds.

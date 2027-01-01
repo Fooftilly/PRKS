@@ -66,7 +66,7 @@ const DAY_MONTH = new RegExp(`^(?:the )?([0-9]{1,2})(?:${NTH})?(?: of)? (${MONTH
 const MONTH_DAY = new RegExp(`^(${MONTH})\\.? ([0-9]{1,2})(?:${NTH})?,? (.+)$`)
 const NUMERIC = /^([0-9]{1,2})([/.-])([0-9]{1,2})\2(-[0-9]{1,4}|[0-9]{3,4})$/
 const COMPACT = /^([0-9]{2})([0-9]{2})([1-9][0-9]{3})$/
-const ISO = /^([0-9]{4}|-[0-9]{1,4})-(?:([0-9]{2})|([0-9]{1,2})-([0-9]{1,2}))$/
+const ISO = /^([0-9]{4}|-(?!0+-)[0-9]{1,4})-(?:([0-9]{2})|([0-9]{1,2})-([0-9]{1,2}))$/
 const MINUS_YEAR = /^-([1-9][0-9]{0,3})$/
 const SHORT_END = /^(.*?)([0-9]{3,4}) ?[-/] ?([0-9]{1,2})$/
 const SLASH = /([0-9]{3,4})\/([0-9]{3,4})/g
@@ -430,7 +430,7 @@ function readText(text: string, calendar: Calendar): Parts | null {
 
 /** What the user means with `text`; null when PRKS does not understand it. */
 export function readDate(text: string): ScholarlyDate | null {
-  if (text.length > MAX_CHARS || /^[ \u00a0]*[\u2010-\u2015]/.test(text)) return null
+  if (text.length > MAX_CHARS || /^[ \t\r\n\u00a0]*[\u2010-\u2015]/.test(text)) return null
   let plain = text.replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[ \t\r\n\u00a0]+/g, ' ').replace(/^ | $/g, '')
   if (/[^\x00-\x7f]/.test(plain)) return null
   plain = plain.toLowerCase().replace(DOTTED_ERA, (_, before?: string, e?: string, ad?: string) =>

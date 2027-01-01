@@ -42,7 +42,7 @@ _DAY_MONTH = re.compile(rf"(?:the )?([0-9]{{1,2}})(?:{_NTH})?(?: of)? ({_MONTH})
 _MONTH_DAY = re.compile(rf"({_MONTH})\.? ([0-9]{{1,2}})(?:{_NTH})?,? (.+)")
 _NUMERIC = re.compile(r"([0-9]{1,2})([/.-])([0-9]{1,2})\2(-[0-9]{1,4}|[0-9]{3,4})")
 _COMPACT = re.compile("([0-9]{2})([0-9]{2})([1-9][0-9]{3})")
-_ISO = re.compile("([0-9]{4}|-[0-9]{1,4})-(?:([0-9]{2})|([0-9]{1,2})-([0-9]{1,2}))")
+_ISO = re.compile("([0-9]{4}|-(?!0+-)[0-9]{1,4})-(?:([0-9]{2})|([0-9]{1,2})-([0-9]{1,2}))")
 _MINUS_YEAR = re.compile("-([1-9][0-9]{0,3})")
 _SMALL = re.compile("[0-9]{1,2}")
 _ERA_END = re.compile(rf"(?:{_ERA})$")
@@ -503,7 +503,7 @@ def _read_text(text: str, calendar: Calendar) -> Optional[_Parts]:
 
 def read(text: str) -> Optional[ScholarlyDate]:
     """What the user means with ``text``; None when PRKS does not understand it."""
-    if len(text) > MAX_CHARS or re.match("[ \u00a0]*[\u2010-\u2015]", text):
+    if len(text) > MAX_CHARS or re.match("[ \t\r\n\u00a0]*[\u2010-\u2015]", text):
         return None
     plain = _SPACES.sub(" ", _DASHES.sub("-", text)).strip(" ")
     if not plain.isascii():
