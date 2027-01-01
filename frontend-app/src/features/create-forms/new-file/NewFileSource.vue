@@ -223,7 +223,7 @@ function takeFile(file: File): void {
   state.pdf.value = file
   const name = kind === 'sound' ? soundTitle(file.name) : kind === 'film' ? videoTitle(file.name) : file.name.replace(/\.pdf$/i, '')
   fillTitle(name.replace(/_/g, ' '))
-  props.onPdf(file)
+  if (kind !== 'film') props.onPdf(file)
 }
 
 const plays = ref<Plays | null>(null)
@@ -235,6 +235,7 @@ watch(() => state.kind.value === 'film' && state.pdf.value instanceof File ? sta
   if (state.pdf.value !== film) return
   plays.value = found
   state.triesFilm.value = false
+  props.onPdf(film)
 })
 const filmProblem = computed(() => {
   if (plays.value === 'no') return t('addSource.film.unplayable')

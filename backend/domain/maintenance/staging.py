@@ -247,8 +247,6 @@ _IMAGE_SUFFIXES = {
     NAMESPACE_PORTRAITS: {suffix: subtype for subtype, suffix in portraits.SUFFIXES.items()},
     NAMESPACE_REMOTE_IMAGES: {suffix: subtype for subtype, suffix in remote_images.SUFFIXES.items()},
 }
-# Long enough for every signature below: WebP's is the longest (bytes 8 to 12).
-_HEAD_BYTES = 12
 
 
 def _declared_type_holds(obj_key: StorageKey, head: bytes) -> bool:
@@ -269,8 +267,8 @@ def _check_object_types(archive: Archive, renew: Callable[[], None]) -> None:
     for obj_key, member in archive.objects.items():
         head = b""
         with archive.open_member(member) as handle:
-            while len(head) < min(_HEAD_BYTES, member.size):
-                head += handle.read(_HEAD_BYTES - len(head))
+            while len(head) < min(media_files.HEAD_BYTES, member.size):
+                head += handle.read(media_files.HEAD_BYTES - len(head))
         if not _declared_type_holds(obj_key, head):
             wrong += 1
         renew()

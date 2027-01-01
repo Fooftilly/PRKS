@@ -38,6 +38,18 @@ class MediaFileTests(unittest.TestCase):
             self.assertEqual([name for name in media_files.CONTENT_TYPES if media_files.holds(name, head)], [], head)
         self.assertFalse(media_files.holds("exe", HEADS["wav"][0]))
 
+    def test_an_mp4_is_known_by_its_main_brand_or_by_one_that_fits(self):
+        def box(main: bytes, *others: bytes, size: int = 0) -> bytes:
+            return (size or 16 + 4 * len(others)).to_bytes(4) + b"ftyp" + main + bytes(4) + b"".join(others) + b"\0\0\0\x08free"
+
+        for head, taken in ((box(b"avc1", b"isom"), True), (box(b"avc1"), True), (box(b"XYZ1", b"abcd", b"mp42"), True),
+                            (box(b"XYZ1", b"abcd"), False), (box(b"XYZ1", b"mp42", size=16), False),
+                            (box(b"XYZ1", *[b"abcd"] * 40, b"mp42"), False),
+                            (box(b"crx ", b"isom"), False), (box(b"heic", b"mif1", b"isom"), False),
+                            (box(b"qt  ", b"mp42"), False)):
+            with self.subTest(head=head):
+                self.assertEqual(media_files.holds("mp4", head), taken)
+
     def test_the_ending_of_a_stored_name_is_its_format(self):
         self.assertEqual(media_files.format_of_name("1_ab_talk.mp3"), "mp3")
         for name in ("1_ab_talk.pdf", "mp3", "1_ab_talk.MP3", ""):
