@@ -16,6 +16,13 @@ import MoreFilesCard from './MoreFilesCard.vue'
 
 enableAutoUnmount(afterEach)
 
+/** What the page's sign-in scope tells its listeners; set before the import that listens. */
+const scope = vi.hoisted(() => {
+  const listeners: ((event: { type?: string }) => void)[] = []
+  window.prksBrowserScope = { subscribe: (listener) => { listeners.push(listener); return () => {} } }
+  return { tell: (type: string) => { for (const listener of listeners) listener({ type }) } }
+})
+
 const id = (number: number) => `AS-${String(number).padStart(32, '0')}`
 const file = (number: number, over: Partial<MoreFile> = {}): MoreFile => ({
   asset_id: id(number), name: `file ${number}.pdf`, kind: 'pdf', format: 'pdf', byte_size: 2048, url: `/api/assets/${id(number)}/content?v=1`,
@@ -335,6 +342,18 @@ it('lets a Reader open and download, and hides an empty card', async () => {
   putFiles(work, { changed: 2, files: [] })
   await flushPromises()
   expect(wrapper.find('[data-more-files]').exists()).toBe(false)
+})
+
+it('shows the list of a restored backup, although it is older', () => {
+  const shown = () => [heldFiles(work)!.files.map((one) => one.asset_id), heldFiles(work)!.main]
+  putFiles(work, { changed: 5, files: [file(1)] }, id(99))
+  putFiles(work, { changed: 4, files: [file(2)] }, id(98))
+  scope.tell('role')
+  expect(shown()).toEqual([[id(1)], id(99)])
+  scope.tell('epoch')
+  expect(shown()).toEqual([[id(2)], id(98)])
+  putFiles(work, { changed: 3, files: [] }, id(97))
+  expect(shown()).toEqual([[], id(97)])
 })
 
 it('keeps the newer list when an older record arrives after it', () => {
