@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { flushPromises, mount } from '@vue/test-utils'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import purifySource from '../../../../frontend/vendor/dompurify/purify.min.js?raw'
 import katexSource from '../../../../frontend/vendor/katex/katex.min.js?raw'
@@ -11,6 +12,7 @@ import { renderNoteMarkdown } from '../../note-markdown/render'
 import { copyIntoNote, fitsNote } from './copy-into-note'
 import { decodeText } from './decode'
 import { textTitle } from './formats'
+import TextPreview from './TextPreview.vue'
 import { markdownParts, openText, plainParts } from './text-book'
 
 const blob = (text: string | Uint8Array<ArrayBuffer>) => {
@@ -396,5 +398,40 @@ describe('a note from the text', () => {
   it('has a limit in bytes', () => {
     expect(fitsNote('a'.repeat(20_000_000))).toBe(true)
     expect(fitsNote('ш'.repeat(17_000_000))).toBe(false)
+  })
+})
+
+describe('the start of a text before it is saved', () => {
+  const preview = async (source: File | string) => {
+    const wrapper = mount(TextPreview, { props: { source } })
+    await vi.waitFor(() => expect(wrapper.find('pre').exists()).toBe(true))
+    await flushPromises()
+    return wrapper
+  }
+
+  it.each([['utf-16le', [0xff, 0xfe, 0x68, 0, 0x69, 0], 'UTF-16LE'], ['utf-16be', [0xfe, 0xff, 0, 0x68, 0, 0x69], 'UTF-16BE'], ['windows-1250', [0x68, 0x69, 0x20, 0x9a, 0xe8], 'Windows-1250']])('names the encoding %s', async (_, bytes, name) => {
+    const wrapper = await preview(new File([new Uint8Array(bytes)], 'a.txt'))
+    expect(wrapper.get('pre').text()).toContain('hi')
+    expect(wrapper.get('[data-text-encoding]').text()).toContain(name)
+    expect(wrapper.find('[data-text-sample]').exists()).toBe(false)
+  })
+
+  it('reads only the first part of a file that is too large, and says so', async () => {
+    // The sample ends inside a letter.
+    const file = new File(['a', 'č'.repeat(1_000_000)], 'log.txt')
+    const whole = vi.spyOn(file, 'arrayBuffer')
+    const slice = vi.spyOn(file, 'slice')
+    const wrapper = await preview(file)
+    expect([whole.mock.calls.length, slice.mock.calls]).toEqual([0, [[0, 1024 * 1024 + 1]]])
+    expect(wrapper.find('[data-text-sample]').exists()).toBe(true)
+    expect(wrapper.find('[data-text-encoding]').exists()).toBe(false)
+  })
+
+  it('asks the server only for the first part', async () => {
+    const ask = vi.fn<typeof fetch>(async () => new Response('Tide\n', { status: 206 }))
+    vi.stubGlobal('fetch', ask)
+    await preview('/api/processing-items/a/sound')
+    expect(new Headers(ask.mock.calls[0]![1]!.headers).get('Range')).toBe('bytes=0-1048576')
+    vi.unstubAllGlobals()
   })
 })
