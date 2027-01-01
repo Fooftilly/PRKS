@@ -6,7 +6,7 @@ import unittest
 
 from tests.e2e.fixtures import PAGE_LABELS, WORK_A_TITLE, WORK_B_TITLE, seed_page_labels_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
-from tests.e2e.pdf_readiness import _wait_pdf_viewer
+from tests.e2e.pdf_readiness import _wait_pdf_markup_tools_settled, _wait_pdf_viewer
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -245,7 +245,7 @@ class PdfPageLabelTests(unittest.TestCase):
                 viewer = self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
                 self._wait_box(viewer, "i", "PDF 1 / 5")
                 # A reader opens in preview mode, whose toolbar has other controls.
-                viewer.get_by_role("button", name="More tools").wait_for()
+                _wait_pdf_markup_tools_settled(page)
                 cut = viewer.locator(".prks-pdf-toolbar").evaluate("""bar => {
                     const box = bar.getBoundingClientRect();
                     return [...bar.querySelectorAll('button, input')].filter(el => {
@@ -274,7 +274,7 @@ class PdfPageLabelTests(unittest.TestCase):
                 page.set_viewport_size({"width": width, "height": 844})
                 above.wait_for()
                 # A reader opens in preview mode, whose toolbar has other controls.
-                viewer.get_by_role("button", name="More tools").wait_for()
+                _wait_pdf_markup_tools_settled(page)
                 self.assertEqual((above.inner_text(), inside.is_visible()), (WORK_B_TITLE, False))
                 controls = viewer.locator(".prks-pdf-toolbar").evaluate(
                     "bar => [...bar.querySelectorAll('button, input')].filter(el => el.offsetParent)"

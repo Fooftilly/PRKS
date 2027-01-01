@@ -1,5 +1,5 @@
 {
- "accepted": "2026-12-08",
+ "accepted": "2026-12-31",
  "configuration": {
   "browser": true,
   "cache": "warm server process after restart; first call of each scenario dropped",
@@ -22,485 +22,560 @@
  },
  "identity": {
   "dependencies": {
-   "requirements-dev.txt": "47403f6974b80550",
-   "requirements.txt": "d16c0806a826663b"
+   "requirements-dev.txt": "26b8a814c96034ef",
+   "requirements.txt": "16e74188fb830737"
   },
-  "python": "3.14.10",
+  "python": "3.14.11",
   "runner": {
    "ci": true,
    "cores": 4,
-   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
    "image": "ubuntu26",
-   "image_version": "20261129.15.1",
-   "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43"
+   "image_version": "20261220.41.1",
+   "os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43"
   },
-  "sha": "114d70bea2e2b29ff53bbbadafc7a05c6bae5286"
+  "sha": "b662779f4fc290523dafdceefe1568f8b5a2c4ac"
  },
  "metrics": {
   "medium:api:folder_detail:db_ms": {
-   "mad": 0.013,
-   "median": 1.287,
-   "n": 7
+   "mad": 0.066,
+   "median": 1.237,
+   "n": 21,
+   "p90": 1.446
   },
   "medium:api:folder_detail:ms": {
-   "mad": 0.168,
-   "median": 15.023,
-   "n": 7
+   "mad": 0.719,
+   "median": 15.908,
+   "n": 21,
+   "p90": 17.818
   },
   "medium:api:folder_detail:sql_calls": {
    "mad": 0.0,
    "median": 23.0,
-   "n": 7
+   "n": 21,
+   "p90": 23.0
   },
   "medium:api:folders_tree:db_ms": {
-   "mad": 0.002,
-   "median": 0.488,
-   "n": 7
+   "mad": 0.059,
+   "median": 0.37,
+   "n": 21,
+   "p90": 0.483
   },
   "medium:api:folders_tree:ms": {
-   "mad": 0.225,
-   "median": 6.139,
-   "n": 7
+   "mad": 0.545,
+   "median": 6.585,
+   "n": 21,
+   "p90": 7.323
   },
   "medium:api:folders_tree:sql_calls": {
    "mad": 0.0,
    "median": 18.0,
-   "n": 7
+   "n": 21,
+   "p90": 18.0
   },
   "medium:api:project_detail:db_ms": {
-   "mad": 0.006,
-   "median": 0.425,
-   "n": 7
+   "mad": 0.038,
+   "median": 0.286,
+   "n": 21,
+   "p90": 0.476
   },
   "medium:api:project_detail:ms": {
-   "mad": 0.317,
-   "median": 8.854,
-   "n": 7
+   "mad": 0.723,
+   "median": 9.979,
+   "n": 21,
+   "p90": 11.49
   },
   "medium:api:project_detail:sql_calls": {
    "mad": 0.0,
    "median": 20.0,
-   "n": 7
+   "n": 21,
+   "p90": 20.0
   },
   "medium:api:projects:db_ms": {
-   "mad": 0.02,
+   "mad": 0.014,
    "median": 0.151,
-   "n": 7
+   "n": 21,
+   "p90": 0.191
   },
   "medium:api:projects:ms": {
-   "mad": 0.191,
-   "median": 5.837,
-   "n": 7
+   "mad": 0.481,
+   "median": 5.96,
+   "n": 21,
+   "p90": 6.62
   },
   "medium:api:projects:sql_calls": {
    "mad": 0.0,
    "median": 18.0,
-   "n": 7
+   "n": 21,
+   "p90": 18.0
   },
   "medium:api:recent:db_ms": {
-   "mad": 0.004,
-   "median": 0.095,
-   "n": 7
+   "mad": 0.012,
+   "median": 0.097,
+   "n": 21,
+   "p90": 0.124
   },
   "medium:api:recent:ms": {
-   "mad": 0.233,
-   "median": 11.898,
-   "n": 7
+   "mad": 0.673,
+   "median": 13.241,
+   "n": 21,
+   "p90": 15.036
   },
   "medium:api:recent:sql_calls": {
    "mad": 0.0,
    "median": 18.0,
-   "n": 7
+   "n": 21,
+   "p90": 18.0
   },
   "medium:api:research_graph:db_ms": {
-   "mad": 0.011,
-   "median": 0.692,
-   "n": 7
+   "mad": 0.03,
+   "median": 0.695,
+   "n": 21,
+   "p90": 0.837
   },
   "medium:api:research_graph:ms": {
-   "mad": 0.404,
-   "median": 10.37,
-   "n": 7
+   "mad": 0.7,
+   "median": 9.88,
+   "n": 21,
+   "p90": 12.322
   },
   "medium:api:research_graph:sql_calls": {
    "mad": 0.0,
    "median": 27.0,
-   "n": 7
+   "n": 21,
+   "p90": 27.0
   },
   "medium:api:search_any:db_ms": {
-   "mad": 0.065,
-   "median": 8.358,
-   "n": 7
+   "mad": 3.154,
+   "median": 73.35,
+   "n": 21,
+   "p90": 76.791
   },
   "medium:api:search_any:ms": {
-   "mad": 0.315,
-   "median": 21.356,
-   "n": 7
+   "mad": 5.977,
+   "median": 89.808,
+   "n": 21,
+   "p90": 101.229
   },
   "medium:api:search_any:sql_calls": {
    "mad": 0.0,
-   "median": 23.0,
-   "n": 7
+   "median": 25.0,
+   "n": 21,
+   "p90": 25.0
   },
   "medium:api:search_author:db_ms": {
-   "mad": 0.043,
-   "median": 5.534,
-   "n": 7
+   "mad": 1.104,
+   "median": 35.552,
+   "n": 21,
+   "p90": 36.693
   },
   "medium:api:search_author:ms": {
-   "mad": 0.128,
-   "median": 14.554,
-   "n": 7
+   "mad": 3.175,
+   "median": 44.952,
+   "n": 21,
+   "p90": 50.694
   },
   "medium:api:search_author:sql_calls": {
    "mad": 0.0,
    "median": 21.0,
-   "n": 7
+   "n": 21,
+   "p90": 21.0
   },
   "medium:api:search_keyword:db_ms": {
-   "mad": 0.024,
-   "median": 2.633,
-   "n": 7
+   "mad": 1.728,
+   "median": 31.712,
+   "n": 21,
+   "p90": 33.587
   },
   "medium:api:search_keyword:ms": {
-   "mad": 0.202,
-   "median": 16.267,
-   "n": 7
+   "mad": 2.9,
+   "median": 52.105,
+   "n": 21,
+   "p90": 57.414
   },
   "medium:api:search_keyword:sql_calls": {
    "mad": 0.0,
-   "median": 20.0,
-   "n": 7
+   "median": 21.0,
+   "n": 21,
+   "p90": 21.0
   },
   "medium:api:tags:db_ms": {
-   "mad": 0.023,
-   "median": 0.139,
-   "n": 7
+   "mad": 0.015,
+   "median": 0.16,
+   "n": 21,
+   "p90": 0.212
   },
   "medium:api:tags:ms": {
-   "mad": 0.157,
-   "median": 5.422,
-   "n": 7
+   "mad": 0.469,
+   "median": 6.325,
+   "n": 21,
+   "p90": 7.547
   },
   "medium:api:tags:sql_calls": {
    "mad": 0.0,
-   "median": 19.0,
-   "n": 7
+   "median": 20.0,
+   "n": 21,
+   "p90": 20.0
   },
   "medium:api:work_detail:db_ms": {
-   "mad": 0.011,
-   "median": 0.384,
-   "n": 7
+   "mad": 0.021,
+   "median": 0.365,
+   "n": 21,
+   "p90": 0.479
   },
   "medium:api:work_detail:ms": {
-   "mad": 0.802,
-   "median": 12.8,
-   "n": 7
+   "mad": 1.305,
+   "median": 13.247,
+   "n": 21,
+   "p90": 14.972
   },
   "medium:api:work_detail:sql_calls": {
    "mad": 0.0,
    "median": 28.0,
-   "n": 7
+   "n": 21,
+   "p90": 30.0
   },
   "medium:api:works_browse:db_ms": {
-   "mad": 0.221,
-   "median": 13.742,
-   "n": 7
+   "mad": 0.224,
+   "median": 9.192,
+   "n": 21,
+   "p90": 10.042
   },
   "medium:api:works_browse:ms": {
-   "mad": 0.225,
-   "median": 43.251,
-   "n": 7
+   "mad": 1.001,
+   "median": 40.126,
+   "n": 21,
+   "p90": 44.827
   },
   "medium:api:works_browse:sql_calls": {
    "mad": 0.0,
    "median": 19.0,
-   "n": 7
+   "n": 21,
+   "p90": 19.0
   },
   "medium:api:works_catalog:db_ms": {
-   "mad": 0.145,
-   "median": 7.403,
-   "n": 7
+   "mad": 0.197,
+   "median": 7.61,
+   "n": 21,
+   "p90": 7.976
   },
   "medium:api:works_catalog:ms": {
-   "mad": 0.764,
-   "median": 44.559,
-   "n": 7
+   "mad": 3.099,
+   "median": 44.283,
+   "n": 21,
+   "p90": 48.722
   },
   "medium:api:works_catalog:sql_calls": {
    "mad": 0.0,
    "median": 19.0,
-   "n": 7
+   "n": 21,
+   "p90": 19.0
   },
   "medium:browser:js_heap_growth:mb": {
    "mad": 0.0,
-   "median": 12.363,
+   "median": 12.784,
    "n": 1
   },
   "medium:browser:largeFolderCollection:ms": {
-   "mad": 8.2,
-   "median": 137.7,
-   "n": 5
+   "mad": 26.0,
+   "median": 260.1,
+   "n": 15,
+   "p90": 296.9
   },
   "medium:browser:pdfClose:ms": {
-   "mad": 1.1,
-   "median": 68.1,
-   "n": 3
+   "mad": 7.6,
+   "median": 100.4,
+   "n": 9
   },
   "medium:browser:pdfColdReopenAfterFolders:ms": {
-   "mad": 0.2,
-   "median": 564.8,
-   "n": 3
+   "mad": 24.6,
+   "median": 513.8,
+   "n": 9
   },
   "medium:browser:pdfOpenCold:ms": {
    "mad": 0.0,
-   "median": 698.3,
+   "median": 988.0,
    "n": 1
   },
   "medium:browser:pdfWarmResume:ms": {
-   "mad": 1.3,
-   "median": 32.8,
-   "n": 5
+   "mad": 5.5,
+   "median": 78.2,
+   "n": 15,
+   "p90": 85.8
   },
   "medium:browser:researchGraphMount:ms": {
-   "mad": 10.6,
-   "median": 344.7,
-   "n": 5
+   "mad": 18.7,
+   "median": 369.5,
+   "n": 15,
+   "p90": 438.7
   },
   "medium:browser:researchNotesMount:ms": {
-   "mad": 5.7,
-   "median": 563.3,
-   "n": 3
+   "mad": 43.3,
+   "median": 531.1,
+   "n": 9
   },
   "medium:browser:routeConcepts:ms": {
-   "mad": 0.8,
-   "median": 45.4,
-   "n": 5
+   "mad": 6.2,
+   "median": 73.1,
+   "n": 15,
+   "p90": 97.7
   },
   "medium:browser:routeFolderDetail:ms": {
-   "mad": 6.6,
-   "median": 78.6,
-   "n": 5
+   "mad": 6.0,
+   "median": 112.1,
+   "n": 15,
+   "p90": 123.1
   },
   "medium:browser:routeFolderLibrary:ms": {
-   "mad": 17.2,
-   "median": 80.7,
-   "n": 5
+   "mad": 5.3,
+   "median": 76.5,
+   "n": 15,
+   "p90": 98.6
   },
   "medium:browser:routeGraphChrome:ms": {
-   "mad": 1.5,
-   "median": 23.7,
-   "n": 5
+   "mad": 2.7,
+   "median": 35.9,
+   "n": 15,
+   "p90": 41.2
   },
   "medium:browser:routePeople:ms": {
-   "mad": 0.3,
-   "median": 35.6,
-   "n": 5
+   "mad": 4.0,
+   "median": 61.8,
+   "n": 15,
+   "p90": 80.6
   },
   "medium:browser:routeProgress:ms": {
-   "mad": 4.0,
-   "median": 336.2,
-   "n": 5
+   "mad": 31.6,
+   "median": 247.8,
+   "n": 15,
+   "p90": 4616.7
   },
   "medium:browser:routeRecent:ms": {
-   "mad": 0.2,
-   "median": 40.5,
-   "n": 5
+   "mad": 2.1,
+   "median": 52.6,
+   "n": 15,
+   "p90": 59.7
   },
   "medium:browser:searchBatch:ms": {
-   "mad": 14.4,
-   "median": 107.6,
-   "n": 5
+   "mad": 12.0,
+   "median": 205.4,
+   "n": 15,
+   "p90": 230.1
   },
   "medium:browser:secondaryNavWhileSplit:ms": {
-   "mad": 3.5,
-   "median": 50.7,
-   "n": 3
+   "mad": 4.0,
+   "median": 78.2,
+   "n": 9
   },
   "medium:browser:splitOpen:ms": {
    "mad": 0.0,
-   "median": 125.5,
+   "median": 169.0,
    "n": 1
   },
   "medium:browser:tabSwitch:ms": {
-   "mad": 2.9,
-   "median": 42.15,
-   "n": 6
+   "mad": 10.75,
+   "median": 62.45,
+   "n": 18,
+   "p90": 78.9
   },
   "medium:browser:workAToB:ms": {
-   "mad": 10.2,
-   "median": 572.8,
-   "n": 6
+   "mad": 35.25,
+   "median": 524.0,
+   "n": 18,
+   "p90": 586.2
   },
   "medium:calibration:cpu:ms": {
-   "mad": 0.316,
-   "median": 82.159,
-   "n": 5
+   "mad": 1.854,
+   "median": 78.186,
+   "n": 15,
+   "p90": 86.462
   },
   "medium:calibration:sql:ms": {
-   "mad": 0.886,
-   "median": 223.638,
-   "n": 5
+   "mad": 4.503,
+   "median": 217.006,
+   "n": 15,
+   "p90": 225.884
   },
   "medium:jobs:backup:ms": {
-   "mad": 0.323,
-   "median": 1033.805,
-   "n": 3
+   "mad": 2.422,
+   "median": 1030.655,
+   "n": 9
   },
   "medium:jobs:backup_download:ms": {
-   "mad": 1.181,
-   "median": 18.899,
-   "n": 3
+   "mad": 1.17,
+   "median": 14.834,
+   "n": 9
   },
   "medium:jobs:backup_size:kb": {
-   "mad": 0.0,
-   "median": 1529.835,
-   "n": 3
+   "mad": 0.057,
+   "median": 1550.597,
+   "n": 9
   },
   "medium:jobs:import_500:ms": {
-   "mad": 249.913,
-   "median": 1557.093,
-   "n": 2
+   "mad": 34.943,
+   "median": 2056.411,
+   "n": 9
   },
   "medium:jobs:restore:ms": {
-   "mad": 32.828,
-   "median": 1122.042,
-   "n": 3
+   "mad": 96.58,
+   "median": 1206.746,
+   "n": 9
   },
   "medium:jobs:restore_backlog:ms": {
-   "mad": 1.157,
-   "median": 19027.677,
-   "n": 3
+   "mad": 517.764,
+   "median": 9571.726,
+   "n": 9
   },
   "medium:jobs:restore_stage:ms": {
-   "mad": 1.584,
-   "median": 77.491,
-   "n": 3
+   "mad": 4.884,
+   "median": 87.439,
+   "n": 9
   },
   "medium:jobs:seed_backlog:ms": {
    "mad": 0.0,
-   "median": 6.178,
+   "median": 6.589,
    "n": 1
   },
   "medium:memory:server_rss_after_api:mb": {
    "mad": 0.0,
-   "median": 78.387,
+   "median": 87.863,
    "n": 1
   },
   "medium:memory:server_rss_growth:mb": {
    "mad": 0.0,
-   "median": 0.059,
+   "median": 0.152,
    "n": 1
   },
   "medium:memory:server_rss_peak:mb": {
    "mad": 0.0,
-   "median": 182.98,
+   "median": 144.215,
    "n": 1
   },
   "medium:memory:server_rss_start:mb": {
    "mad": 0.0,
-   "median": 77.152,
+   "median": 83.707,
    "n": 1
   },
   "medium:notes:autosave:db_ms": {
-   "mad": 0.1,
-   "median": 1.989,
-   "n": 7
+   "mad": 0.282,
+   "median": 2.895,
+   "n": 21,
+   "p90": 3.28
   },
   "medium:notes:autosave:ms": {
-   "mad": 1.14,
-   "median": 25.209,
-   "n": 7
+   "mad": 2.935,
+   "median": 28.371,
+   "n": 21,
+   "p90": 34.312
   },
   "medium:notes:autosave:sql_calls": {
-   "mad": 5.0,
+   "mad": 2.0,
    "median": 94.0,
-   "n": 7
+   "n": 21,
+   "p90": 105.0
   },
   "medium:offline:drain_10_ops:db_ms": {
-   "mad": 0.039,
-   "median": 5.483,
-   "n": 7
+   "mad": 0.35,
+   "median": 11.526,
+   "n": 21,
+   "p90": 13.212
   },
   "medium:offline:drain_10_ops:ms": {
-   "mad": 0.837,
-   "median": 94.603,
-   "n": 7
+   "mad": 6.891,
+   "median": 156.423,
+   "n": 21,
+   "p90": 173.609
   },
   "medium:offline:drain_10_ops:sql_calls": {
    "mad": 0.0,
-   "median": 400.0,
-   "n": 7
+   "median": 450.0,
+   "n": 21,
+   "p90": 450.0
   },
   "medium:pdf:annotations:db_ms": {
-   "mad": 0.003,
-   "median": 0.142,
-   "n": 7
+   "mad": 0.023,
+   "median": 0.167,
+   "n": 21,
+   "p90": 0.2
   },
   "medium:pdf:annotations:ms": {
-   "mad": 0.13,
-   "median": 6.258,
-   "n": 7
+   "mad": 0.365,
+   "median": 6.97,
+   "n": 21,
+   "p90": 7.949
   },
   "medium:pdf:annotations:sql_calls": {
    "mad": 0.0,
    "median": 23.0,
-   "n": 7
+   "n": 21,
+   "p90": 23.0
   },
   "medium:pdf:content:db_ms": {
-   "mad": 0.004,
-   "median": 0.092,
-   "n": 7
+   "mad": 0.007,
+   "median": 0.096,
+   "n": 21,
+   "p90": 0.118
   },
   "medium:pdf:content:ms": {
-   "mad": 0.067,
-   "median": 5.403,
-   "n": 7
+   "mad": 0.378,
+   "median": 5.797,
+   "n": 21,
+   "p90": 6.574
   },
   "medium:pdf:content:sql_calls": {
    "mad": 0.0,
    "median": 18.0,
-   "n": 7
+   "n": 21,
+   "p90": 18.0
   },
   "medium:pdf:page_labels:db_ms": {
-   "mad": 0.004,
-   "median": 0.145,
-   "n": 7
+   "mad": 0.016,
+   "median": 0.163,
+   "n": 21,
+   "p90": 0.18
   },
   "medium:pdf:page_labels:ms": {
-   "mad": 0.371,
-   "median": 6.642,
-   "n": 7
+   "mad": 0.677,
+   "median": 7.569,
+   "n": 21,
+   "p90": 8.478
   },
   "medium:pdf:page_labels:sql_calls": {
    "mad": 0.0,
    "median": 22.0,
-   "n": 7
+   "n": 21,
+   "p90": 22.0
   },
   "medium:pdf:range:db_ms": {
-   "mad": 0.012,
-   "median": 0.101,
-   "n": 7
+   "mad": 0.011,
+   "median": 0.09,
+   "n": 21,
+   "p90": 0.103
   },
   "medium:pdf:range:ms": {
-   "mad": 0.228,
-   "median": 5.49,
-   "n": 7
+   "mad": 0.253,
+   "median": 5.277,
+   "n": 21,
+   "p90": 6.503
   },
   "medium:pdf:range:sql_calls": {
    "mad": 0.0,
    "median": 18.0,
-   "n": 7
+   "n": 21,
+   "p90": 18.0
   },
   "medium:startup:ready:ms": {
-   "mad": 1.295,
-   "median": 679.761,
-   "n": 3
+   "mad": 7.095,
+   "median": 340.138,
+   "n": 9
   }
  },
- "note": "PROVISIONAL: one CI run (47975272213, Intel Xeon 8573C) at 114d70b, after ANALYZE was added. Refresh from 3 master runs of one runner class.",
+ "note": "Three complete master runs after #2923. The search numbers are from before #2829, which stores the names that search compares, so they are too slow and must be replaced after it. The pages in the browser take about 1.6 to 2.1 times as long as on 8 December, not explained. Saved changes (offline:drain_10_ops) need 450 statements instead of 400 and about twice the database time: a changed publisher also refreshes the search row, since search reads that field.",
  "runs": [
-  "114d70bea2e2"
+  "abef2f02ba75",
+  "abef2f02ba75",
+  "b662779f4fc2"
  ],
- "schema": "prks-perf-baseline/v1"
+ "schema": "prks-perf-baseline/v1",
+ "workload": "c86cc56b99de"
 }
