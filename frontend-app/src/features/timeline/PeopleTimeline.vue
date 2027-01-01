@@ -16,6 +16,7 @@ import { useConnected } from '../../components/use-connected'
 import { roleLabel, workStatusLabel } from '../../domain/labels'
 import { isWorkStatus } from '../../domain/work-status'
 import { formatters, t } from '../../i18n'
+import { reportFinalPrksQueryFailure } from '../../query/client'
 import {
   ageAt, buildTimeline, hasPlace, lanesOf, lifetimeOf, sortTimeline, yearsOf,
   type TimelineMark, type TimelineRow, type TimelineSort,
@@ -43,8 +44,8 @@ async function read(): Promise<void> {
   let answer: typeof records.value = null
   try {
     answer = await window.prksPeopleAndWorks?.() ?? null
-  } catch {
-    // The message says it.
+  } catch (error) {
+    reportFinalPrksQueryFailure(error, { clientErrorSource: 'timeline.fetch' })
   }
   if (answer && own > answered) {
     answered = own

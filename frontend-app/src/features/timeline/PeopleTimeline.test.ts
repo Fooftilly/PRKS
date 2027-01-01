@@ -105,8 +105,11 @@ describe('PeopleTimeline', () => {
   })
 
   it('says when it cannot read the people, and reads again', async () => {
-    window.prksPeopleAndWorks = async () => null
+    const report = vi.fn()
+    vi.stubGlobal('prksReportClientError', report)
+    window.prksPeopleAndWorks = async () => { throw new Error('down') }
     const wrapper = await open()
+    expect(report.mock.calls).toEqual([[{ kind: 'api_client_error', source: 'timeline.fetch' }]])
     expect(wrapper.text()).toContain('PRKS could not load the timeline.')
     window.prksPeopleAndWorks = async () => records
     await wrapper.get('button').trigger('click')
