@@ -188,6 +188,8 @@ describe('a folder', () => {
   })
 
   it('gives its look to every folder below it when asked to', async () => {
+    const changed = vi.fn()
+    vi.stubGlobal('prksPins', { changed })
     await openFolderLook(folder, () => true)
     await flush()
     expect(host.textContent).toContain('Use for 2 subfolders too')
@@ -198,6 +200,7 @@ describe('a folder', () => {
     await flush()
     expect(ids()).toEqual(['A', 'B', 'C'])
     expect(patch.mock.calls[1]![1]).toEqual({ color: 'violet', symbol: '' })
+    expect(changed.mock.calls).toEqual([[{ type: 'folder', id: 'B', color: 'violet', symbol: '' }]])
     expect(patch.mock.calls[1]![2]).toEqual({ shown: { color: 'blue', symbol: '' } })
     expect(host.textContent).toContain('1 subfolder could not be changed.')
     expect(closeModals).not.toHaveBeenCalled()

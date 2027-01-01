@@ -6,6 +6,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend.api_contract.looks import LookColor, LookSymbol
+
 PinType = Literal["folder", "project", "saved_view", "person", "playlist", "work"]
 
 
@@ -15,6 +17,8 @@ class Pin(BaseModel):
     type: PinType
     id: str
     title: str = Field(..., description="Empty for a record without a name.")
+    color: LookColor
+    symbol: LookSymbol
 
 
 class Pins(BaseModel):

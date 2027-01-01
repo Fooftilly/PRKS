@@ -53,11 +53,16 @@ class PinTests(ServerApiTestCase):
         self.assertEqual(set(records), set(pins.TYPES))
         for kind, record in records.items():
             self.pin(kind, record)
-        self.ok(self.send("PATCH", f"/api/folders/{self.folder}", {"title": "Harbours"}))
+        self.ok(self.send("PATCH", f"/api/folders/{self.folder}", {
+            "title": "Harbours", "color": "green", "symbol": "globe"}))
+        self.ok(self.send("PATCH", f"/api/projects/{records['project']}", {
+            "base_revision": 0, "color": "crimson"}))
         listed = self.ok(self.get("/api/pins"))["pins"]
         self.assertEqual([(row["type"], row["title"]) for row in listed], [
             ("folder", "Harbours"), ("work", "Book"), ("project", "Thesis"), ("person", "Ada Byron"),
             ("playlist", "Talks"), ("saved_view", "To read")])
+        self.assertEqual([(row["color"], row["symbol"]) for row in listed],
+                         [("green", "globe"), ("", ""), ("crimson", ""), ("", ""), ("", ""), ("", "")])
 
     def test_a_place_moves_before_another_or_to_the_end(self) -> None:
         self.pin("folder", self.folder)
@@ -163,12 +168,19 @@ class PinTests(ServerApiTestCase):
         self.assertEqual(self.ok(self.get("/api/pins")), mine)
 
     def test_another_library_neither_reads_nor_changes_them(self) -> None:
-        self.pin("work", self.work)
+        project = self.ok(self.send("POST", "/api/projects", {"title": "Thesis"}), 201)["id"]
+        self.ok(self.send("PATCH", f"/api/projects/{project}", {"base_revision": 0, "symbol": "map"}))
+        self.ok(self.send("PATCH", f"/api/folders/{self.folder}", {"color": "green"}))
+        records = (("work", self.work), ("folder", self.folder), ("project", project))
+        for kind, record in records:
+            self.pin(kind, record)
         mine = self.ok(self.get("/api/pins"))
+        self.assertEqual([(row["color"], row["symbol"]) for row in mine["pins"]], [("", ""), ("green", ""), ("", "map")])
         foreign = provision_actor(self.db).context
         assert foreign.user_id is not None
         self.assertEqual(pins.listed(self.db, foreign), _nothing(foreign.user_id))
-        theirs = pins.update(self.db, foreign, foreign.user_id, [{"key": "k", "type": "work", "id": self.work, "pinned": True}])
+        theirs = pins.update(self.db, foreign, foreign.user_id, [
+            {"key": kind, "type": kind, "id": record, "pinned": True} for kind, record in records])
         self.assertEqual(theirs["pins"], [])
         self.assertEqual(self.ok(self.get("/api/pins")), mine)
 
