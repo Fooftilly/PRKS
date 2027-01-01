@@ -119,7 +119,7 @@
     "address": "https://plato.stanford.edu/entries/{0}/",
     "addresses": [
       {
-        "at": "plato\\.stanford\\.edu/(?:archives/[a-z]{3}[0-9]{4}/)?entries/([^/]+)(?:/.*)?",
+        "at": "plato\\.stanford\\.edu/(?:archives/[A-Za-z]{3,4}[0-9]{4}/)?entries/([^/]+)(?:/.*)?",
         "id": "{1}",
         "query": ""
       }
