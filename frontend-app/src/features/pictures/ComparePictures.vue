@@ -28,13 +28,12 @@ const root = ref<HTMLElement | null>(null)
 const hosts = ref<HTMLElement[]>([])
 const mode = ref<'slider' | 'beside'>('slider')
 const split = ref(50)
-const zoom = ref(0)
-const percent = computed(() => (zoom.value ? formatters().number(zoom.value, { style: 'percent', maximumFractionDigits: 0 }) : ''))
 
 interface Side {
   /** The page on the screen, and where it stood last. */
   page: string
   at: number
+  zoom: number
   view: PictureView | null
   size: ShownPicture | null
   /** Where the picture stands in its half. Null until it does. */
@@ -45,8 +44,17 @@ interface Side {
   asked: AbortController
 }
 const sides = files.map(({ page, pages }) => shallowReactive<Side>({
-  page, at: Math.max(0, pages.findIndex((one) => one.asset_id === page)), view: null, size: null, matrix: null, problem: null, wanted: null, asked: new AbortController(),
+  page, at: Math.max(0, pages.findIndex((one) => one.asset_id === page)), zoom: 0, view: null, size: null, matrix: null, problem: null, wanted: null, asked: new AbortController(),
 })) as [Side, Side]
+/** The side that the buttons for both are about: `side`, unless only the other one shows its picture. */
+const shownSide = (side: Which): Which => {
+  const other = side ? 0 : 1
+  return sides[side].problem && !sides[other].problem ? other : side
+}
+const percent = computed(() => {
+  const { zoom } = sides[shownSide(0)]
+  return zoom ? formatters().number(zoom, { style: 'percent', maximumFractionDigits: 0 }) : ''
+})
 /** A page that somebody deleted gives way to the one that stands in its place. */
 function pageOf(side: Which): PicturePage {
   const { pages } = files[side]
@@ -86,6 +94,12 @@ function startFit(): void {
   const [first, second] = sides
   if (first.size && second.size) fit.value = inside({ ...first.size, turn: pageOf(0).turn }, { ...second.size, turn: pageOf(1).turn })
 }
+/** An alignment that ended leaves the picture turned, and a new page beside it would turn with it. */
+function straighten(side: Which): void {
+  const { matrix, view } = sides[side]
+  const { turn } = pageOf(side)
+  if (matrix && Math.cos(Math.atan2(matrix.b, matrix.a) - turn * Math.PI / 180) < 1 - 1e-9) view?.turn(turn)
+}
 
 async function show(side: Which): Promise<void> {
   const own = sides[side]
@@ -101,7 +115,7 @@ async function show(side: Which): Promise<void> {
     if (signal.aborted) return
     const view = own.view ?? await pictureView(hosts.value[side]!, {
       // Without a size, the viewer still has the picture of the page before.
-      zoomed: (ratio) => { if (side === 0 && own.size) zoom.value = ratio },
+      zoomed: (ratio) => { if (own.size) own.zoom = ratio },
       failed: () => { if (own.size) own.problem = () => t('pictures.offline') },
       placed: (matrix) => {
         if (!own.size) return
@@ -126,6 +140,7 @@ async function show(side: Which): Promise<void> {
     own.view = view
     own.size = size
     startFit()
+    straighten(side ? 0 : 1)
     view.open(page.asset_id, size, page.turn)
   } catch (error) {
     if (!signal.aborted) own.problem = requestFailureText(error, () => t('pictures.offline'))
@@ -263,6 +278,7 @@ function onEscape(): void {
   else emit('close')
 }
 function both(run: (view: PictureView) => void): void {
+  lead(shownSide(leader))
   const { view } = sides[leader]
   if (view) run(view)
 }
@@ -373,7 +389,7 @@ onBeforeUnmount(() => {
 .compare__align > p:first-child { flex: 1 1 18rem; }
 .compare__stage { position: relative; flex: 1 1 0; min-height: 120px; background: var(--surface-muted); }
 .compare__stage--beside { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border-strong); }
-.compare__side { position: relative; min-width: 0; min-height: 0; background: var(--surface-muted); }
+.compare__side { position: relative; min-width: 0; min-height: 0; overflow: clip; background: var(--surface-muted); }
 .compare__stage--slider > .compare__side { position: absolute; inset: 0; }
 .compare__stage--slider > .compare__side--second { background: none; pointer-events: none; }
 .compare__stage--slider > .compare__side--second > * { pointer-events: auto; }
