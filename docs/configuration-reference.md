@@ -6,6 +6,8 @@ Every setting PRKS knows, by where it lives (#612). Browser-local preferences (t
 
 Check a deployment before starting it with `python prks_app.py config check`: it validates every setting the way a start does and prints the effective values and where each comes from, with secrets hidden. It checks the data root read-only (its path and placement) without leasing, marking or creating it: a start can still refuse a root for its filesystem or its contents.
 
+A small computer needs 2 GB of memory for the Compose stack (database, web and worker). With 100 PDFs added at once (20 to 1,000 pages each, 108 MB together), then searched and backed up, the three services held at most 320 MB beside the file cache. The document parsers of web and of worker can each hold more for a harder PDF, by default up to a quarter of the memory (`PRKS_DOCUMENT_MEMORY_BYTES`).
+
 ## Deployment (environment)
 
 Set in the host's environment, Compose `.env` or a secret file, by whoever runs PRKS. Read once at start: a change needs a restart. The browser can never change them. An invalid value stops the process with exit status 2; nothing falls back to a default.
