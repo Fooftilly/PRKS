@@ -23,6 +23,9 @@ const COLUMNS = /^ {0,3}(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|
 const BOXES = /^(?: *>[ \t]?| *(?:[-+*]|\d{1,9}[.)])[ \t]+)*/
 const QUOTES = /^(?: {0,3}>[ \t]?)*/
 const LIST = /[-+*.)][ \t]/
+const quotesOf = (line: string) => QUOTES.exec(line)![0].length
+/** The spaces before the first word, after the signs of a quotation. */
+const indentOf = (line: string) => Math.max(0, line.slice(quotesOf(line)).search(/\S/))
 /** The start of a block of code; words between two such signs are code inside a line. */
 const FENCE = /^( *)(`{3,}(?!`)(?!.*`)|~{3,})/
 
@@ -133,6 +136,14 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
   let columns: string[] = []
   /** The line of this part where they stand. */
   let named = 0
+  /** How far the list entry of that table moves its lines to the right. */
+  let inset = 0
+  /** This part goes on with the table, without the list entry. */
+  let goesOn = false
+  const withoutInset = (line: string) => {
+    const quoted = quotesOf(line)
+    return line.slice(0, quoted) + line.slice(quoted + Math.min(indentOf(line), inset))
+  }
   const cut = () => {
     if (lines.length) parts.push(lines.join('\n'))
     lines = []
@@ -161,7 +172,7 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
   }
   const cutAnywhere = (next: string) => {
     // A quotation, a list and some others end a table without an empty line.
-    if (columns.length && blocksOf(noteBlocks().lexer.blockTokens([...lines.slice(named), next].join('\n'))).at(-1)?.type !== 'table') columns = []
+    if (columns.length && blocksOf(noteBlocks().lexer.blockTokens([...columns, ...[...lines.slice(named + columns.length), next].map((line) => (goesOn ? line : withoutInset(line)))].join('\n'))).at(-1)?.type !== 'table') columns = []
     if (fence) {
       lines.push((bare ? fence.quoted : fence.pad) + fence.signs)
       bare = true
@@ -170,6 +181,7 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
     if (fence) lines.push(fence.opened)
     named = lines.length
     lines.push(...columns)
+    goesOn = columns.length > 0
     long = columns.join('\n').length
   }
   for (const whole of text.split('\n')) {
@@ -196,16 +208,20 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
       mark = Boolean(fence)
       const boxes = BOXES.exec(whole)![0]
       if (LIST.test(boxes)) deep = boxes.length
-      else if (whole.trim()) deep = Math.min(deep, whole.search(/\S/))
+      else if (whole.trim()) deep = Math.min(deep, quotesOf(whole) + indentOf(whole))
     }
     const heading = !fence && !mark && HEADING.test(line)
-    const quoted = QUOTES.exec(line)![0].length
-    if (fence || mark || heading || !line.slice(quoted).trim()) columns = []
+    const quoted = quotesOf(line)
+    if (fence || mark || heading || !line.slice(quoted).trim() || indentOf(line) < inset) columns = []
+    goesOn &&= columns.length > 0
+    const inNext = goesOn
+    if (inNext) line = withoutInset(line)
     if (!fence && !mark && long > size && (heading || (long > size * 2 && !line.trim()))) {
       if (heading || !cutList()) cut()
     } else if (!mark && lines.length && long + line.length > most) {
       if (fence || columns.length || !cutList()) cutAnywhere(line)
       if (fence) line = fence.quoted + own
+      if (goesOn && !inNext) line = withoutInset(line)
     }
     const [first, ...rest] = line.length > most / 2 ? pieces(line, Math.floor(most / 3)) : [line]
     lines.push(first!)
@@ -215,9 +231,11 @@ export function markdownParts(text: string, size = PART, most = MOST): { parts: 
     }
     long += (rest.at(-1) ?? line).length + 1
     const names = lines.at(-2)
-    if (!fence && !columns.length && names?.includes('|') && COLUMNS.test(line.slice(quoted)) && names.length + line.length < most / 3) {
+    if (fence || columns.length || !names?.includes('|') || names.length + line.length >= most / 3) continue
+    inset = Math.max(0, Math.min(indentOf(line), deep - quoted))
+    if (COLUMNS.test(withoutInset(line).slice(quoted))) {
       // The next part has the table without the sign of its list entry.
-      columns = [names.replace(BOXES, (boxes) => boxes.replace(/[^>\s]/g, ' ')), line]
+      columns = [names.replace(BOXES, (boxes) => boxes.replace(/[^>\s]/g, ' ')), line].map(withoutInset)
       named = lines.length - 2
     }
   }
