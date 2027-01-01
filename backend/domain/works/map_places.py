@@ -90,7 +90,7 @@ WHERE r.library_id = %(library_id)s AND r.place_id IN (
   WHERE l.library_id = %(library_id)s AND l.""" + column + """ = %(target_id)s)
 """ + _WHERE_PAGES + """
 ORDER BY f.title COLLATE prks.name_order, f.name COLLATE prks.name_order, f.region_id COLLATE "C"
-LIMIT %(most)s
+LIMIT %(most)s OFFSET %(after)s
 """
     for kind, column in KINDS.items()
 }
@@ -100,7 +100,7 @@ FROM prks.picture_regions r
 WHERE r.library_id = %(library_id)s AND r.place_id IS NOT NULL
 """ + _WHERE_PAGES + """
 ORDER BY f.name COLLATE prks.name_order, f.title COLLATE prks.name_order, f.region_id COLLATE "C"
-LIMIT %(most)s
+LIMIT %(most)s OFFSET %(after)s
 """
 
 # Every region of the places that the named ones belong to.
@@ -201,10 +201,10 @@ def of_manifestation(scope: LibraryScope, manifestation_id: str) -> tuple[dict[s
     return links, same
 
 
-def listed(db: Database, ctx: RequestContext, of: Optional[tuple[str, str]], most: int) -> dict[str, Any]:
-    """The first ``most`` places that lead to a record (``of``, its kind and id), or of the Library by name, and how many there are."""
+def listed(db: Database, ctx: RequestContext, of: Optional[tuple[str, str]], most: int, after: int = 0) -> dict[str, Any]:
+    """At most ``most`` places that lead to a record (``of``, its kind and id), or of the Library by name, behind the first ``after``, and how many there are."""
     query, values = (_ALL_SQL, {}) if of is None else (_OF_RECORD_SQL[of[0]], {"target_id": of[1]})
-    rows = library_query(db, ctx, lambda scope: scope.execute(query, {**values, "most": most}).fetchall())
+    rows = library_query(db, ctx, lambda scope: scope.execute(query, {**values, "most": most, "after": after}).fetchall())
     return {"places": [_shown(row) for row in rows], "total": rows[0]["total"] if rows else 0}
 
 
