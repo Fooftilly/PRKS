@@ -362,7 +362,7 @@ watch(
               <span style="display: contents" v-html="headerIcon"></span>
               {{ title }}
             </h1>
-            <PinButton v-if="folder" type="folder" :id="folder.id" :title="title" />
+            <PinButton v-if="folder" type="folder" :id="folder.id" :title="title" :record="folder.source" />
           </div>
           <PrksButton
             ref="editButton"

@@ -5,6 +5,7 @@ import { nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { t } from '../../i18n'
+import LookIcon from '../looks/LookIcon.vue'
 import { pinHash, pinIcon, pinKey, pinned, samePin, type Pin } from './pins'
 
 defineProps<{ currentHref: string | null }>()
@@ -150,7 +151,7 @@ onUnmounted(() => unbind.forEach((stop) => stop()))
           @contextmenu="onContextMenu($event, pin)"
           @keydown="onKey($event, pin)"
         >
-          <PrksIcon class="nav-link__icon" :name="pinIcon(pin)" size="nav" />
+          <LookIcon class="nav-link__icon" :color="pin.color" :symbol="pin.symbol" :fallback="pinIcon(pin)" size="nav" />
           <span class="nav-link__label">{{ name(pin) }}</span>
         </a>
         <PrksIconButton
