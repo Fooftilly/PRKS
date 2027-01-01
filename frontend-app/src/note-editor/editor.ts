@@ -6,11 +6,12 @@ import { t, type PlainMessageKey } from '../i18n'
 import {
   changeHeading, clearLines, continueList, setHeading, toggleCode, toggleLines, toggleLink, toggleMark,
 } from './formatting'
+import { saveMode, savedMode } from './mode'
 import { adoptEditorStyles } from './styles'
 import { noteSuggestions } from './suggestions'
 import { noteSyntax } from './syntax'
 import { EditorText } from './text'
-import type { BuiltInTool, NoteEditor, NoteEditorOptions, NoteTool } from './types'
+import type { BuiltInTool, NoteEditor, NoteEditorOptions, NoteMode, NoteTool } from './types'
 
 const TAB_SIZE = 2
 
@@ -22,6 +23,12 @@ function shown(key: string): string {
   return onMac()
     ? key.replace('Mod-', '⌘').replace('Alt-', '⌥').replace('Shift-', '⇧').toUpperCase()
     : key.replace('Mod-', 'Ctrl+').replace('Alt-', 'Alt+').replace('Shift-', 'Shift+').replace(/[a-z]$/, (letter) => letter.toUpperCase())
+}
+
+/** The mode of this note, and of the next ones on this device. */
+function choose(editor: NoteEditor, mode: NoteMode): void {
+  editor.setMode(mode)
+  saveMode(mode)
 }
 
 interface BuiltIn { icon: string; title: PlainMessageKey; key?: string; always?: boolean; action: (editor: NoteEditor) => void }
@@ -40,8 +47,15 @@ const TOOLS: Readonly<Record<BuiltInTool, BuiltIn>> = {
   },
   link: { icon: 'link', title: 'work.notes.tools.link', action: ({ codemirror }) => toggleLink(codemirror, 'link') },
   image: { icon: 'image', title: 'work.notes.tools.image', key: 'Mod-Alt-i', action: ({ codemirror }) => toggleLink(codemirror, 'image') },
+  live: { icon: 'pen-line', title: 'work.notes.tools.live', always: true, action: (editor) => choose(editor, 'live') },
+  source: { icon: 'code-xml', title: 'work.notes.tools.source', always: true, action: (editor) => choose(editor, 'source') },
   preview: {
-    icon: 'eye', title: 'work.notes.tools.preview', key: 'Mod-p', always: true, action: (editor) => editor.togglePreview(),
+    icon: 'eye', title: 'work.notes.tools.preview', key: 'Mod-p', always: true,
+    action: (editor) => {
+      if (editor.isPreviewActive()) editor.togglePreview()
+      else editor.setMode('preview')
+      saveMode(editor.mode())
+    },
   },
   'side-by-side': {
     icon: 'columns-2', title: 'work.notes.tools.sideBySide', key: 'F9', always: true, action: (editor) => editor.toggleSideBySide(),
@@ -111,16 +125,25 @@ export function createNoteEditor(options: NoteEditorOptions): NoteEditor {
 
   const text = new EditorText()
   let fullScreen = false
+  let writes: 'live' | 'source' = 'live'
 
   const showPreview = (place: HTMLElement) => options.showPreview(place, text.getValue())
   const active = (tool: BuiltInTool, on: boolean) => toolbar.querySelector(`button.${tool}`)?.classList.toggle('active', on)
   const previewing = () => preview.classList.contains('editor-preview-active')
   const besideText = () => side.classList.contains('editor-preview-active-side')
 
+  const showMode = () => {
+    for (const mode of ['live', 'source', 'preview'] as const) {
+      const button = toolbar.querySelector(`button.${mode}`)
+      button?.classList.toggle('active', mode === editor.mode())
+      button?.setAttribute('aria-pressed', String(mode === editor.mode()))
+    }
+  }
+
   const closePreview = () => {
     preview.classList.remove('editor-preview-active')
     text.setCovered(false)
-    active('preview', false)
+    showMode()
     toolbar.classList.remove('disabled-for-preview')
   }
 
@@ -149,6 +172,17 @@ export function createNoteEditor(options: NoteEditorOptions): NoteEditor {
       return undefined
     }) as NoteEditor['value'],
     previewHtml: options.previewHtml,
+    mode: () => previewing() ? 'preview' : writes,
+    setMode(mode) {
+      if (previewing() !== (mode === 'preview')) editor.togglePreview()
+      if (mode === 'preview' || mode === writes) return
+      writes = mode
+      text.setLive(writes === 'live' ? options.showPreview : null)
+      showMode()
+    },
+    refreshNames() {
+      if (writes === 'live') text.refreshNames()
+    },
     isPreviewActive: previewing,
     togglePreview() {
       if (besideText()) editor.toggleSideBySide()
@@ -159,7 +193,7 @@ export function createNoteEditor(options: NoteEditorOptions): NoteEditor {
       showPreview(preview)
       preview.classList.add('editor-preview-active')
       text.setCovered(true)
-      active('preview', true)
+      showMode()
       toolbar.classList.add('disabled-for-preview')
     },
     isSideBySideActive: besideText,
@@ -252,6 +286,11 @@ export function createNoteEditor(options: NoteEditorOptions): NoteEditor {
       active(format, formats.has(format))
     }
   }
+  text.setLive(options.showPreview)
+  const saved = savedMode()
+  // An empty note is opened to write in it.
+  if (saved !== 'preview' || text.getValue().trim()) editor.setMode(saved)
+  showMode()
   showCounts()
   showCursor()
   text.on('change', showCounts)

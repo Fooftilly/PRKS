@@ -329,6 +329,8 @@
       "numbers": "Numbered list",
       "link": "Link",
       "image": "Picture",
+      "live": "Live: formatted while you write",
+      "source": "Source: Markdown with all marks",
       "preview": "Preview",
       "sideBySide": "Text and preview side by side",
       "fullscreen": "Full screen"
@@ -443,7 +445,7 @@
     "helpTooltip": "PRKS Notes Help",
     "moreTools": "More tools",
     "look": {
-      "title": "Text of the preview",
+      "title": "Text of Live and the preview",
       "font": "Font",
       "inter": "Inter",
       "serif": "Serif",

@@ -168,8 +168,116 @@ class NoteMarkdownTests(unittest.TestCase):
         self.assertEqual(page.evaluate(VALUE), nested)
         self.assertEqual(self.preview(page).locator("ol ol li").inner_text(), "Second")
 
+    def caret(self, page, line, ch):
+        page.evaluate("""([line, ch]) => {
+            const { codemirror } = prksGetFocusedTabContext().getResource('workNotes').editor;
+            codemirror.focus();
+            codemirror.setCursor({ line, ch });
+        }""", [line, ch])
+
+    def test_live_hides_the_marks_until_the_caret_comes_and_writes_the_same_markdown(self):
+        server, page = self.start("# Tides\n\nThe **moon** pulls.\n\n- one\n- two")
+        line = page.locator(".cm-line").nth(2)
+        bullet = page.locator(".cm-line").nth(4)
+        self.assertEqual(page.locator(".cm-line").first.inner_text(), "Tides")
+        self.assertEqual(line.inner_text(), "The moon pulls.")
+        before = [page.locator(".cm-line").nth(at).bounding_box() for at in range(6)]
+        self.caret(page, 2, 3)
+        page.keyboard.press("ArrowRight")
+        self.assertEqual(line.inner_text(), "The **moon** pulls.")
+        self.caret(page, 4, 2)
+        self.assertEqual(bullet.inner_text(), "•one")
+        page.keyboard.press("ArrowLeft")
+        self.assertEqual(bullet.inner_text(), "- one")
+        self.assertEqual([page.locator(".cm-line").nth(at).bounding_box() for at in range(6)], before)
+        self.caret(page, 2, 10)
+        page.keyboard.type("light")
+        self.assertEqual(line.inner_text(), "The **moonlight** pulls.")
+        page.keyboard.press("End")
+        self.assertEqual(line.inner_text(), "The moonlight pulls.")
+        page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
+        wait_for_async(
+            page, "(id) => fetch('/api/works/' + id).then(r => r.json()).then(w => w.text_content.includes('moonlight'))",
+            arg=server.ids["work_a"], timeout=20000, message="the note was not saved")
+        self.assertEqual(self.server_note(server), "# Tides\n\nThe **moonlight** pulls.\n\n- one\n- two")
+
+    def test_live_moves_nothing_under_a_pressed_pointer(self):
+        _server, page = self.start("The **moon** pulls the sea")
+        line = page.locator(".cm-line").first
+        bold = page.locator(".cm-line .cm-strong").bounding_box()
+        x, y = bold["x"] + bold["width"] - 1, bold["y"] + bold["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.locator(".cm-editor.cm-focused").wait_for()
+        self.assertEqual(line.inner_text(), "The moon pulls the sea")
+        page.mouse.up()
+        page.wait_for_function("() => document.querySelector('.cm-line').innerText === 'The **moon** pulls the sea'")
+        page.keyboard.type("s")
+        self.assertEqual(page.evaluate(VALUE), "The **moons** pulls the sea")
+
+    def test_live_opens_a_link_ticks_a_task_and_keeps_the_chosen_mode(self):
+        server, page = self.start(TASKS)
+        link = "[[work:%s|The other file]]" % server.ids["work_b"]
+        box = page.locator(".cm-content").get_by_role("checkbox", name="Check page 214", exact=True)
+        box.click()
+        done = TASKS.replace("[ ] Check", "[x] Check")
+        self.assertEqual(page.evaluate(VALUE), done)
+        page.evaluate("link => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.replaceRange(link, { line: 4, ch: 3 })", " " + link)
+        page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
+        wait_for_async(
+            page, "([id, text]) => fetch('/api/works/' + id).then(r => r.json()).then(w => w.text_content === text)",
+            arg=[server.ids["work_a"], done + " " + link], timeout=20000, message="the note was not saved")
+        self.assertEqual(page.locator(".cm-content a").get_attribute("tabindex"), "-1")
+        page.locator(".cm-content a").click()
+        page.wait_for_url("**/works/" + server.ids["work_b"])
+
+        for mode, seen in (("source", "- [x] Read chapter 2"), ("live", "Read chapter 2")):
+            page.locator(".editor-toolbar button." + mode).click()
+            page.reload()
+            self.open_work(page, server)
+            page.wait_for_function("seen => document.querySelector('.cm-line')?.innerText === seen", arg=seen)
+        self.preview(page)
+        page.reload()
+        self.open_work(page, server)
+        self.box(page, "Check page 214").wait_for()
+        self.assertEqual(self.server_note(server), done + " " + link)
+
+    def test_side_by_side_covers_the_page_beside_it(self):
+        _server, page = self.start("one")
+        page.locator(".prks-pdf-toolbar").wait_for()
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.toggleSideBySide()")
+        outside = page.evaluate("""() => {
+            const found = [];
+            for (let x = 5; x < innerWidth; x += 20) for (let y = 5; y < innerHeight; y += 20) {
+                const at = document.elementFromPoint(x, y);
+                if (!at.closest('.note-editor')) found.push([x, y, at.className]);
+            }
+            return found;
+        }""")
+        self.assertEqual(outside, [])
+
+    def test_find_shows_a_place_that_live_hides(self):
+        _server, page = self.start("See [the survey](https://example.org/kelp) now")
+        self.assertEqual(page.locator(".cm-line").first.inner_text(), "See the survey now")
+        page.locator("[data-notes-find-open]").click()
+        page.get_by_role("searchbox").or_(page.locator(".work-notes-find input")).first.fill("kelp")
+        page.locator(".cm-line .notes-find-hit").wait_for()
+        self.assertEqual(page.locator(".notes-find-hit").inner_text(), "kelp")
+
+    def test_an_input_method_writes_into_formatted_text(self):
+        _server, page = self.start("**one** two")
+        self.caret(page, 0, 5)
+        keys = page.context.new_cdp_session(page)
+        for typed in ("に", "にほ"):
+            keys.send("Input.imeSetComposition", {"text": typed, "selectionStart": len(typed), "selectionEnd": len(typed)})
+        keys.send("Input.insertText", {"text": "日本"})
+        page.wait_for_function(f"() => ({VALUE})() === '**one日本** two'")
+        page.keyboard.press("End")
+        page.wait_for_function("() => document.querySelector('.cm-line').innerText === 'one日本 two'")
+
     def test_links_and_quotes_of_the_source_can_be_read_in_both_themes(self):
         _server, page = self.start("See [words](https://example.org)\n\n> A quote")
+        page.locator(".editor-toolbar button.source").click()
         for theme in ("light", "dark"):
             page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
             for part in (".cm-link", ".cm-url", ".cm-quote"):

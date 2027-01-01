@@ -603,6 +603,7 @@ const prksNotesPreviewHtml = new WeakMap();
  * the selection and the card of a link, unless `always`.
  */
 function prksRefreshResearchNotesPreview(wrap, notes, always = false) {
+    notes.editor.refreshNames();
     const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
     if (!preview) return;
     const html = notes.editor.previewHtml(notes.editor.value());
@@ -2069,6 +2070,7 @@ function prksNotesHelpHtml() {
 function prksNotesTools(ctx, work) {
     const held = () => prksWorkNotesEditor(ctx)?.codemirror;
     return [
+        'live', 'source', 'preview',
         'bold', 'italic', 'heading', 'quote', 'unordered-list', 'ordered-list',
         {
             name: 'prks-task-list', icon: 'list-checks', title: prksI18n.t('work.notes.taskList'),
@@ -2108,7 +2110,7 @@ function prksNotesTools(ctx, work) {
             title: prksI18n.t('places.insert', { keys: prksNoteLevelKey(prksI18n.t('shortcuts.key.enter')) }),
             action: (editor) => prksInsertPlace(ctx, editor),
         },
-        'preview', 'side-by-side', 'fullscreen',
+        'side-by-side', 'fullscreen',
         // The list is `WorkNotesFind.vue`.
         { name: 'prks-notes-outline', icon: 'list-tree', title: prksI18n.t('work.notes.outline'), always: true },
         // The menu is `NotesLookMenu.vue`.
