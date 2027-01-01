@@ -195,7 +195,7 @@ def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], 
         names = [name for name in map(_role_name, rows) if name]
         if names:
             item[variable] = names
-    if item["type"] == "manuscript" and "recipient" in item:
+    if doc_type == "archival" and not video and "recipient" in item:
         item["type"] = "personal_communication"
     text_credit = _text(work.get("author_text"))
     if "author" in item and not video:
