@@ -170,7 +170,8 @@ def _check_applied(row: AppliedFile, current: SchemaFile | None, newest: int) ->
         raise MigrationError(
             "newer_schema",
             f"The database has schema version {row.version:03d}, newer than this "
-            f"PRKS ({newest:03d}). Run the PRKS release that migrated it.",
+            f"PRKS ({newest:03d}). Run the PRKS version that migrated it, or a newer one. "
+            "To go back to this version, restore the copy that you made before the upgrade.",
         )
     if current is None:
         raise MigrationError(
