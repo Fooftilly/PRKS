@@ -44,7 +44,7 @@ def describe(req: Request) -> Response:
         "fields": found.fields, "rights": found.rights, "version": found.version, "pages": found.pages,
         "parts": [{"id": one.id, "name": one.name, "title": one.title, "seconds": one.seconds} for one in found.parts],
         "pdfs": [{"name": one.name, "title": one.title, "size": one.size} for one in found.pdfs],
-        "saving": found.saving, "why_not": found.why_not, "playable": found.playable and source.player is not None,
+        "saving": found.saving, "why_not": found.why_not, "view": found.view, "playable": found.playable and source.player is not None,
         "picture_url": found.picture_url, "picture": picture_preview(found.picture_url),
     })
 

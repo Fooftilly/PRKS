@@ -279,6 +279,15 @@ class ProcessingNewPerson(BaseModel):
         return self
 
 
+class ProcessingPageItem(BaseModel):
+    """An item whose picture becomes a further page."""
+
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+    id: str
+    revision: int = Field(ge=0, description="The revision the caller knows; refused when the item was edited since.")
+
+
 class ProcessingItemImportRequest(BaseModel):
     """POST /api/processing-items/{id}/import: what a form chose. The body may be left out."""
 
@@ -296,7 +305,7 @@ class ProcessingItemImportRequest(BaseModel):
     revision: int | None = Field(default=None, ge=0, description=(
         "The draft revision the caller wrote; refused when the draft changed since, also for an item imported "
         "from another revision."))
-    page_item_ids: list[str] = Field(default=[], max_length=500, description=(
+    page_items: list[ProcessingPageItem] = Field(default=[], max_length=1999, description=(
         "Items whose pictures follow the picture of this one as further pages, in this order. All of them are "
         "imported, or none."))
     work_id: str | None = Field(default=None, description=(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import struct
 import threading
 import time
 import zlib
@@ -20,6 +21,7 @@ from backend.domain.identity.library_scope import (
     library_command,
     library_query,
 )
+from backend.domain.maintenance.overview import library_overview
 from backend.domain.objects import lifecycle, media_files
 from backend.domain.works import pictures, reading_places
 from backend.media import picture_cache, picture_tiles
@@ -56,7 +58,7 @@ class PicturesTestCase(ServerApiTestCase):
     def add(self, *colors: tuple[int, int, int], work_id: Optional[str] = None) -> str:
         items = [self.upload_pdf(picture(color), f"IMG {n}.jpeg", "image/jpeg") for n, color in enumerate(colors, 1)]
         done = self.send("POST", f"/api/processing-items/{items[0]['id']}/import",
-                         {"page_item_ids": [item["id"] for item in items[1:]], "work_id": work_id})
+                         {"page_items": [{"id": item["id"], "revision": item["revision"]} for item in items[1:]], "work_id": work_id})
         self.assertIn(done.status, (200, 201), done.raw)
         return done.body["work_id"]
 
@@ -124,18 +126,28 @@ class PagesTests(PicturesTestCase):
         self.ok(self.call("DELETE", f"/api/processing-items/{gone}", cookies=self.cookies, epoch=self.library_epoch()))
         for further, status in (([pdf], 400), ([first], 400), ([gone], 409), (["PI-" + "0" * 32], 404)):
             with self.subTest(status=status):
-                self.refused(self.send("POST", f"/api/processing-items/{first}/import", {"page_item_ids": further}), status)
+                self.refused(self.send("POST", f"/api/processing-items/{first}/import",
+                                       {"page_items": [{"id": one, "revision": 0} for one in further]}), status)
         self.assertEqual(self.ok(self.get("/api/works")), [])
 
     def test_a_repeated_import_answers_only_for_all_its_pages(self) -> None:
         work = self.add(RED)
         first, second = (self.upload_pdf(picture(color), "a.jpg", "image/jpeg")["id"] for color in (GREEN, BLUE))
-        both = lambda: self.send("POST", f"/api/processing-items/{first}/import", {"work_id": work, "page_item_ids": [second]})
+        both = lambda: self.send("POST", f"/api/processing-items/{first}/import", {"work_id": work, "page_items": [{"id": second, "revision": 0}]})
         self.ok(self.send("POST", f"/api/processing-items/{first}/import", {"work_id": work}))
         self.assertEqual(self.refused(both(), 409)["code"], "PROCESSING_ITEM_IMPORTED")
         self.ok(self.send("POST", f"/api/processing-items/{second}/import", {"work_id": work}))
         self.assertFalse(self.ok(both())["created"])
         self.assertEqual(len(self.pages(work)), 3)
+
+    def test_the_work_of_another_member_on_a_further_page_is_kept(self) -> None:
+        first, second = (self.upload_pdf(picture(color), "a.jpg", "image/jpeg")["id"] for color in (GREEN, BLUE))
+        path = f"/api/processing-items/{second}"
+        self.ok(self.send("PATCH", path, {"revision": 0, "title": "Letter of 1912"}))
+        refused = self.refused(self.send("POST", f"/api/processing-items/{first}/import", {"page_items": [{"id": second, "revision": 0}]}), 409)
+        self.assertEqual(refused["code"], "PROCESSING_PAGE_CHANGED")
+        self.assertEqual(self.ok(self.get(path))["draft"]["title"], "Letter of 1912")
+        self.assertEqual(self.ok(self.get("/api/works")), [])
 
     def test_a_source_has_a_limited_number_of_pages(self) -> None:
         work = self.add(RED, GREEN)
@@ -143,7 +155,7 @@ class PagesTests(PicturesTestCase):
         more = self.upload_pdf(picture(RED), "d.jpg", "image/jpeg")["id"]
         with mock.patch.object(pictures, "PAGES_MAX", 3):
             refused = self.refused(self.send("POST", f"/api/processing-items/{item}/import",
-                                             {"work_id": work, "page_item_ids": [more]}), 409)
+                                             {"work_id": work, "page_items": [{"id": more, "revision": 0}]}), 409)
             self.assertEqual(refused["code"], "WORK_PAGES_FULL")
             self.assertEqual(len(self.pages(work)), 2)
             self.ok(self.send("POST", f"/api/processing-items/{item}/import", {"work_id": work}))
@@ -237,12 +249,15 @@ class PagesTests(PicturesTestCase):
         other = provision_actor(self.db, name="Other").context
         self.assertIsNone(pictures.stored_name(self.db, other, base[0]["asset_id"]))
         self.assertIsNone(pictures.cover(self.db, other, work))
+        there = self.sql("SELECT id FROM prks.manifestations")[0]["id"]
+        self.assertEqual(library_query(self.db, other, lambda scope: pictures.pages_of(scope, there)), [])
+        self.sql("UPDATE prks.picture_pages SET updated_at = '2099-01-01'")
+        self.assertFalse(str(library_overview(self.db, other)["library"]["changed_at"]).startswith("2099"))
         ids = [page["asset_id"] for page in base]
         held = self.sql("SELECT id FROM prks.manifestations")[0]["id"]
         self.sql("INSERT INTO prks.reading_places (library_id, asset_id, user_id, page, read_at)"
                  " SELECT library_id, id, %s, 2, now() FROM prks.assets", (self.owner,))
-        with mock.patch.object(pictures, "PAGES_MAX", 1):
-            self.assertFalse(library_query(self.db, other, lambda scope: pictures.full(scope, held)))
+        self.assertEqual(library_query(self.db, other, lambda scope: pictures.room(scope, held, 1)), 0)
         library_command(self.db, other, Capability.EDIT_LIBRARY, lambda scope: reading_places.follow(scope, ids[0], ids[1], [1, 1]))
         self.assertEqual(self.sql("SELECT DISTINCT page, count(*) OVER () AS n FROM prks.reading_places"), [{"page": 2, "n": 2}])
         with self.assertRaises(pictures.NoSuchPictures):
@@ -416,6 +431,17 @@ class CopiesTests(PicturesTestCase):
         plain = self.asset(self.upload_pdf(picture(), "plain.jpg", "image/jpeg"))
         self.assertEqual(self.place(plain), ("none", False))
         self.refused(self.get(f"/api/assets/{plain}/picture/copy"), 404)
+
+    def test_a_gray_scan_keeps_its_contrast(self) -> None:
+        for mode, dark, light in (("I;16", 100, 200), ("I;16", 0, 65535), ("F", -2, 3), ("F", 70000, 90000)):
+            with self.subTest(mode=mode, dark=dark):
+                row = struct.pack("<60H" if mode == "I;16" else "<60f", *[dark] * 30, *[light] * 30)
+                scan = Image.frombytes(mode, (60, 40), row * 40)
+                out = io.BytesIO()
+                scan.save(out, format="TIFF")
+                item = self.upload_pdf(out.getvalue(), "scan.tif", "image/tiff")
+                shown = self.image(f"/api/processing-items/{item['id']}/thumbnail").convert("RGB")
+                self.assertTrue(near(shown.getpixel((5, 20)), (0, 0, 0)) and near(shown.getpixel((shown.width - 5, 20)), WHITE))
 
     def test_a_file_with_several_pictures_says_so(self) -> None:
         more = [Image.new("RGB", (60, 40)) for _ in range(2)]
