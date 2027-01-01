@@ -100,8 +100,8 @@
     }
 
     function fieldsFor(group, work) {
-        const kind = work && typeof root.prksInferWorkSourceKind === 'function'
-            ? root.prksInferWorkSourceKind(work) : '';
+        const kind = work && typeof root.prksWorkFormKind === 'function'
+            ? root.prksWorkFormKind(work) : '';
         if (typeof root.prksWorkMetadataGroupFields === 'function') {
             return root.prksWorkMetadataGroupFields(group.name, kind);
         }

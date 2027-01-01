@@ -87,6 +87,8 @@
     "messageLinked_one": "PRKS deletes the Passage “{{quote}}” and its links in {{count}} Research Project. The file and its annotations do not change.",
     "messageLinked_other": "PRKS deletes the Passage “{{quote}}” and its links in {{count}} Research Projects. The file and its annotations do not change.",
     "messageLinksUnknown": "PRKS deletes the Passage “{{quote}}” and any link to it in a Research Project. The file and its annotations do not change.",
+    "quotedBy_one": "{{count}} Argument or Stance quotes it: that source keeps its file and pages, without the quote.",
+    "quotedBy_other": "{{count}} Arguments and Stances quote it: those sources keep their file and pages, without the quote.",
     "confirm": "Delete Passage"
   },
   "link": {
@@ -100,6 +102,9 @@
   "saved": {
     "message": "Passage saved",
     "insert": "Insert in notes",
+    "useInArgument": "Use in an argument",
+    "used": "Passage is now a source of “{{name}}”",
+    "usedBefore": "“{{name}}” already has this passage as a source",
     "inserted": "Passage added to your notes",
     "appended": "Passage added at the end of your notes",
     "notReady": "Your notes are not open yet. Try again in a moment.",

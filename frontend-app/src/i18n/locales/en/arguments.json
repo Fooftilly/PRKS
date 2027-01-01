@@ -53,7 +53,7 @@
     "responses": "Responses",
     "noResponses": "No responses.",
     "mentions": "Mentioned in notes",
-    "noMentions": "Not mentioned in research notes.",
+    "noMentions": "Not mentioned in notes.",
     "pagesShort": "pp. {{pages}}"
   },
   "work": {
@@ -68,6 +68,7 @@
     "addTarget": "Add target",
     "chooseWork": "Choose a work…",
     "pages": "Pages",
+    "citePassage": "Use passage",
     "addSource": "Add source"
   },
   "dialog": {
@@ -81,11 +82,11 @@
       "argument": "Delete Argument",
       "stance": "Delete Stance"
     },
-    "deleteMessage": "No other Argument or Stance responds to it, and no research note mentions it.",
+    "deleteMessage": "No other Argument or Stance responds to it, and no note mentions it.",
     "hasResponses_one": "{{count}} Argument or Stance responds to “{{name}}”. Remove it from “Responds to” there first.",
     "hasResponses_other": "{{count}} Arguments or Stances respond to “{{name}}”. Remove it from “Responds to” in each one first.",
-    "hasMentions_one": "{{count}} research note mentions “{{name}}”. Remove that mention first.",
-    "hasMentions_other": "{{count}} research notes mention “{{name}}”. Remove those mentions first.",
+    "hasMentions_one": "{{count}} note mentions “{{name}}”. Remove that mention first.",
+    "hasMentions_other": "{{count}} notes mention “{{name}}”. Remove those mentions first.",
     "blockersListed": "This page lists them.",
     "couldNotCreate": {
       "argument": "Could not create Argument",
@@ -101,6 +102,7 @@
     "couldNotDelete": "Could not delete Argument.",
     "pickTarget": "Responds to",
     "pickSource": "Source work",
+    "pickForPassage": "Use the passage in an Argument or Stance",
     "couldNotCreateAny": "Could not create",
     "sameNameTitle": "This name is already used",
     "sameNameMessage": "An Argument or Stance named “{{name}}” already exists."

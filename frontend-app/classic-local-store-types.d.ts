@@ -79,6 +79,8 @@ interface PrksIntentRequest extends PrksEpochRequest {
 
 /** What the server stores for one Argument source row. */
 interface PrksArgumentSourceRow {
+  /** The Passage of that Work the citation quotes. */
+  passage_id?: string
   work_id: string
   pages: string
 }

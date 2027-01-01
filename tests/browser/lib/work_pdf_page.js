@@ -41,9 +41,10 @@ const element = () => {
 global.document = { visibilityState: 'visible', getElementById: () => null, createElement: element };
 global.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 global.addEventListener = () => {};
-// Without Web Crypto the page hashes on its own thread, so `settle()` is enough to see the result.
-const { crypto: webCrypto } = globalThis;
-Object.defineProperty(globalThis, 'crypto', { value: { randomUUID: () => webCrypto.randomUUID() } });
+// Hashes on this thread, so `settle()` is enough to see the result.
+const { createHash, randomUUID } = require('crypto');
+const digest = async (_name, bytes) => new Uint8Array(createHash('sha256').update(Buffer.from(bytes)).digest()).buffer;
+Object.defineProperty(globalThis, 'crypto', { value: { randomUUID, subtle: { digest } } });
 global.prksI18n = { t: (key) => key };
 global.prksOwnerResource = require(js('owner-resource.js'));
 require(js('pdf-work-runtime.js'));

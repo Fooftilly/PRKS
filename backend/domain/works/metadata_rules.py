@@ -39,6 +39,7 @@ import json
 from typing import Any
 from backend.domain.works import paper
 from backend.domain.works.citation_styles import WORK_CITATION_STYLE_VALUES
+from backend.domain.works.languages import WORK_LANGUAGE_VALUES
 
 
 # Field -> maximum accepted length. The bound is the only validation this layer
@@ -153,6 +154,7 @@ FIELD_ALLOWLISTS = {
     # A Work's own citation style; the empty string means the Library's default.
     # An imported style's id is checked by shape only (citation_styles).
     "citation_style": WORK_CITATION_STYLE_VALUES,
+    "language": WORK_LANGUAGE_VALUES,
     "copy_kind": paper.COPY_KINDS,
 }
 
@@ -195,6 +197,7 @@ SYNCED_FIELDS = {
     "archive_folder": 100,
     # Validated by allowlist (FIELD_ALLOWLISTS), like `status`.
     "citation_style": None,
+    "language": None,
     "copy_kind": None,
     "copy_place": paper.MAX_PLACE,
     # Validated by its codec, like `thumb_page`.

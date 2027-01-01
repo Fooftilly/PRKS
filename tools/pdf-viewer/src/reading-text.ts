@@ -344,6 +344,31 @@ function across(from: Page, at: number, to: Page, next: number): Separator {
     return goesOn ? join(line, after, `${from.text}\n${to.text}`) : '\n';
 }
 
+/** The text of a page in blocks that are read as one line, with the place on the page of each character. */
+export function textBlocks(chars: PageChars): { text: string; at: number[] }[] {
+    const { lines, separators } = readPage(chars);
+    const blocks: { text: string; at: number[] }[] = [];
+    let block: { text: string; at: number[] } | null = null;
+    lines.forEach((line, index) => {
+        const separator = index ? separators[index - 1] : '\n';
+        if (!block || separator === '\n' || separator === '\n\n') {
+            block = { text: '', at: [] };
+            blocks.push(block);
+        } else {
+            const cut = separator !== ' ' && /[-\u2010\u00ad]$/.test(block.text) ? 1 : 0;
+            block.text = block.text.slice(0, block.text.length - cut) + separator;
+            block.at.length -= cut;
+            if (separator) block.at.push(block.at[block.at.length - 1] ?? line.from);
+        }
+        for (let place = line.from; place < line.to; place += 1) {
+            const char = chars.charText(place);
+            block.text += char;
+            for (let unit = 0; unit < char.length; unit += 1) block.at.push(place);
+        }
+    });
+    return blocks;
+}
+
 /** The chosen characters of the pages, in order, as one text. */
 export function readingText(parts: readonly { page: PageChars; ranges: readonly CharRange[] }[]): string {
     let out = '';

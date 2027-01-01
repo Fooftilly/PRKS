@@ -247,7 +247,9 @@
     /** The author line of a file that credits some authors only as text; else "". */
     function wholeAuthors(work) {
         if (work.source_kind === 'video' || !Array.isArray(work.linked_people)) return '';
-        const linked = work.linked_people.filter(function (person) { return person.role_type === 'Author' && person.display_name; });
+        const of = function (role) { return work.linked_people.filter(function (person) { return person.role_type === role; }); };
+        const authors = of('Author');
+        const linked = (authors.length ? authors : of('Interviewee')).filter(function (person) { return person.display_name; });
         const list = wholeAuthorList(work.author_text, linked.map(function (person) { return person.display_name; }));
         return list ? list.join(', ') : '';
     }

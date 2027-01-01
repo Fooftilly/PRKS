@@ -594,7 +594,7 @@ METADATA_FIELDS = frozenset({
     "edition", "journal", "volume", "issue", "pages", "isbn", "doi", "text_content", "doc_type",
     "private_notes", "thumb_page", "source_kind", "source_url", "source_mime", "thumb_url", "provider",
     "provider_id", "urldate", "file_path", "hide_pdf_link_annotations", "citation_style",
-    "copy_kind", "copy_place", "borrowed_until", "quote_permission",
+    "language", "copy_kind", "copy_place", "borrowed_until", "quote_permission",
     "archive_name", "archive_collection", "archive_box", "archive_folder",
     "my_summary",
 })

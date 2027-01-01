@@ -767,6 +767,18 @@ class NewInstanceTests(StagingTestCase):
         self.assertEqual([(op["user_id"], op["device_id"]) for op in self.staged(staged, "sync_operations", target_db)],
                          [(target.user_id, self.actor.device_id)] * 2)
 
+    def test_archive_users_mapped_to_one_user_keep_the_newest_list_of_pins(self) -> None:
+        for record, actor, day in (("W-1", self.actor, 1), ("W-2", self.other_actor(), 3), ("W-3", self.other_actor(), 2)):
+            self.sql("INSERT INTO prks.pin_lists (library_id, user_id, pins, changed_at) VALUES (%s, %s, "
+                     "jsonb_build_array(jsonb_build_object('type', 'work', 'id', %s::text)), make_timestamptz(2026, 5, %s, 0, 0, 0))",
+                     (self.actor.library_id, actor.user_id, record, day))
+        result = self.backup()
+        target_db, target, target_objects, name = self.target()
+        staged = self.stage(result.path, conninfo=self.harness.conninfo(name), library_id=target.library_id,
+                            owner=target.user_id, db=target_db, storage=target_objects)
+        self.assertEqual([(row["user_id"], row["pins"]) for row in self.staged(staged, "pin_lists", target_db)],
+                         [(target.user_id, [{"type": "work", "id": "W-2"}])])
+
     def test_archive_users_mapped_to_one_user_keep_the_newest_place_in_a_file(self) -> None:
         self.create(self.put(b"%PDF-read"))
         others = [self.other_actor(), self.other_actor()]

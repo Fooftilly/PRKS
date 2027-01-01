@@ -5,6 +5,7 @@ import shutil
 from backend.runtime import restricted_process
 from backend.runtime.log_safety import safe_error_type, safe_log_label
 from backend.runtime.performance import span as perf_span
+from backend.runtime.switches import read_switch
 
 
 LOGGER = logging.getLogger("prks.pdf")
@@ -24,20 +25,8 @@ QPDF_WARNINGS_EXIT = 3
 REPAIRED_CHECK_SECONDS = 30.0
 
 
-def _env_truthy(name: str) -> bool | None:
-    raw = os.environ.get(name)
-    if raw is None:
-        return None
-    v = str(raw).strip().lower()
-    if v in ("1", "true", "yes", "on"):
-        return True
-    if v in ("0", "false", "no", "off"):
-        return False
-    return None
-
-
 def _linearize_enabled() -> bool:
-    explicit = _env_truthy("PRKS_PDF_LINEARIZE")
+    explicit = read_switch(os.environ.get("PRKS_PDF_LINEARIZE"))
     if explicit is not None:
         return explicit
     return shutil.which("qpdf") is not None

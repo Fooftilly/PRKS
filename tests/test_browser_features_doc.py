@@ -55,10 +55,10 @@ class BrowserFeatureInventoryTests(unittest.TestCase):
                 self.assertTrue(used_for, "no use given")
                 self.assertTrue(without, "no behaviour without it given")
 
-    def test_the_storage_rows_name_the_notice_the_page_shows(self):
+    def test_the_checked_rows_name_the_notice_the_page_shows(self):
         ribbon = json.loads(SHELL_TEXT.read_text(encoding="utf-8"))["ribbon"]
         rows = feature_rows()
-        for feature, key in (("Service worker", "noServiceWorker"), ("IndexedDB", "noIndexedDB")):
+        for feature, key in (("Secure context (HTTPS, or `localhost`)", "notSecure"), ("Service worker", "noServiceWorker"), ("IndexedDB", "noIndexedDB")):
             with self.subTest(feature=feature):
                 self.assertIn("**%s**" % ribbon[key], rows[feature][1])
 

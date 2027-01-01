@@ -31,7 +31,6 @@ NAME_MAX = 255
 TEXT_MAX = search_text.MAX_CHARS
 
 _CONTROL = re.compile("[\x00-\x1f\x7f\ud800-\udfff]")
-_CONTROL_IN_TEXT = re.compile("[\x00-\x09\x0b-\x1f\x7f\ud800-\udfff]")
 
 _READ_SQL: LiteralString = """
 SELECT id, name, revision, cues FROM prks.transcripts
@@ -90,7 +89,7 @@ def _cues(value: Any) -> str:
     out, size, last = [], 0, 0
     for cue in value:
         said = cue.get("text") if isinstance(cue, dict) else None
-        if not isinstance(said, str) or not said.strip() or _CONTROL_IN_TEXT.search(said):
+        if not isinstance(said, str) or not said.strip() or _CONTROL.search(said.replace("\n", "")):
             raise Invalid("Each part of a transcript needs text without control characters.")
         at = _time(cue.get("at_ms"), last)
         end = None if at is None else _time(cue.get("end_ms"), at)

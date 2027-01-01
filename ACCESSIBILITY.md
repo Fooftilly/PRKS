@@ -18,7 +18,7 @@ Only the checks below run as tests. Anything not listed here has not been verifi
 | --- | --- | --- |
 | Keyboard behavior of specific features | The required Chromium end-to-end (E2E) gate (Playwright, run on every pull request that changes the app) includes keyboard tests. Examples: Escape closing a pristine modal and returning focus to the control that opened it; a dirty modal asking before it closes; the workspace split dividers resizing with arrow keys, Home and End while keeping `aria-valuenow` current; tab actions and the tab overflow menu operated by keyboard only; focus moving back to Main when a split pane closes; the folder navigation opened, used and closed by keyboard. | These cover the features they name. They do not show that the whole app is usable by keyboard. Known keyboard gaps are listed below. |
 | Component names, labels and states | Vitest contract tests for the shared Vue components (`frontend-app`) check accessible names, label/`for` pairing, error live regions, disclosure `aria-expanded`/`aria-controls`, and disabled/busy states. See [frontend-app/README.md](frontend-app/README.md#accessibility-coverage). | They cover the shared Vue components, not every screen. Much of the interface is still the classic JavaScript UI. |
-| Automated rule scan | An **advisory** [axe-core](https://github.com/dequelabs/axe-core) scan ([#856](https://github.com/Fooftilly/PRKS/issues/856)) runs WCAG 2.0/2.1 A and AA rules in Chromium over five synthetic screens: app shell, Folder library, Work detail, PDF viewer and Settings. It also checks that Enter opens Settings and Escape restores focus. Details are in [Testing](docs/wiki/Testing.md#advisory-axe-core-browser-accessibility-smoke-856). | It runs on demand, not on every change, and it does not block merges. It reports violations as debt and does not fail on them. Automated rules find only part of the possible problems. |
+| Automated rule scan | A required browser test runs the WCAG 2.0 and 2.1 A and AA rules of [axe-core](https://github.com/dequelabs/axe-core) in Chromium on the app shell, the Folder library, a Work with its PDF viewer and Settings. A finding fails the pull request. The test also checks that Enter opens Settings and Escape restores focus. Details are in [Testing](docs/wiki/Testing.md#accessibility-scan-856). | It covers these pages, in one theme. Automated rules find only part of the possible problems. |
 | Other browser engines | An optional Firefox and WebKit smoke test includes opening and closing Settings by keyboard with focus restored. | It is manual and is not part of the required gate. |
 
 **Browsers.** Chromium is the only browser engine with a required test gate. Firefox and WebKit have an optional smoke test only. No browser or operating system is formally supported yet.
@@ -65,9 +65,9 @@ PRKS is maintained on a best-effort basis. There is no guaranteed response time 
 This statement is reviewed when any of these changes:
 
 - an accessibility issue listed above is fixed, or a new one is confirmed;
-- accessibility testing changes (for example the axe-core scan becomes required, or a browser or assistive technology is tested);
+- accessibility testing changes (for example the axe-core scan covers another page, or a browser or assistive technology is tested);
 - the supported browsers or the v1.0 release criteria in [#616](https://github.com/Fooftilly/PRKS/issues/616) change.
 
 Changes to this file go through ordinary pull requests, so its history shows each revision.
 
-_Last reviewed: 2026-11-21._
+_Last reviewed: 2026-12-31._

@@ -4,11 +4,17 @@ import { t, type LiveText } from '../../i18n'
 import { savedViewRecords, SavedViewOfflineRefusal, type SavedViewRecords } from '../saved-views/records'
 import { definitionFromRoute, hashFromDefinition, setFilters, setSource, type SearchDefinition } from './codec'
 import { sameSearch } from './projection'
+import { linkTarget, type Highlight } from '../highlights/model'
 import type { SearchCriterion, SearchFormDraft, SearchRequest, SearchSource } from './types'
 
 /** Owning TabContext fields Search intents need. Not a second route model. */
+export type SearchTab = 'files' | 'highlights'
+
 export interface SearchIntentOwner {
   tabId?: string
+  /** This visit of the page, and the place that the classic navigation keeps for each. */
+  visit?: string
+  navigation?: { routeStates?: ReadonlyMap<string, { tab?: string }> }
   isCurrent?: (generation: number) => boolean
   lastResolvedRoute?: { name?: string } | null
   route?: { name?: string } | null
@@ -24,6 +30,10 @@ export type UpdateViewOutcome =
   | { status: 'error'; message: LiveText }
 
 export interface SearchIntents {
+  /** Open the PDF at a highlight or a Passage that the search found. */
+  openHighlight(row: Highlight, event: MouseEvent): void
+  /** The results on show, kept while the user comes back to this search. */
+  readonly tab: SearchTab
   /** Navigate this owner to the submitted search. False when stale or empty. */
   run(draft: SearchFormDraft): boolean
   /** Drop one criterion from the submitted search and keep the others. */
@@ -82,6 +92,15 @@ export function browserSearchIntents(
   }
 
   return {
+    tab: owner?.navigation?.routeStates?.get(owner.visit ?? '')?.tab === 'highlights' ? 'highlights' : 'files',
+    openHighlight(row, event) {
+      const intent = window.prksWorkspaceNavigationIntent?.(event) ?? 'current'
+      if (intent === 'ignore') return
+      event.preventDefault()
+      if (!ownsSearch(owner, generation)) return
+      if (row.type === 'passage') void window.prksOpenPassageFromNotes?.(row.id, owner, intent)
+      else void window.prksJumpToPdfAnnotationFromNotes?.(linkTarget(row), owner, intent)
+    },
     run(draft) {
       if (!ownsSearch(owner, generation)) return false
       const definition = definitionOf(draft)
