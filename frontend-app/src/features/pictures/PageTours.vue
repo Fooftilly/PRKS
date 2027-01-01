@@ -34,6 +34,12 @@ const pageName = (id: string) => (numbers.value.has(id) ? t('pictures.tour.page'
 const isNew = computed(() => edit.kind === 'tour' && !lost.value && !props.tours.find(edit.tour))
 const inForm = (tour: PictureTour, at: number) => edit.kind === 'step' && edit.tour === tour.id && formAt.value === at
 
+const formHidden = computed(() => edit.kind === 'step' && !lost.value && opened.value !== edit.tour)
+function toggle({ id }: PictureTour): void {
+  opened.value = opened.value === id ? '' : id
+  problem.value = null
+}
+
 async function focus(selector: string): Promise<void> {
   await nextTick()
   root.value?.querySelector<HTMLElement>(selector)?.focus()
@@ -92,7 +98,7 @@ defineExpose({ focusStart })
       <li v-for="tour in list" :key="tour.id" class="page-tours__tour" :data-tour-row="tour.id">
         <TourForm v-if="editable && edit.kind === 'tour' && edit.tour === tour.id" :tours="tours" @submit="submit" @cancel="cancel" />
         <div v-else class="page-tours__line">
-          <button type="button" class="page-tours__open" :aria-expanded="opened === tour.id" :data-tour="tour.id" @click="opened = opened === tour.id ? '' : tour.id">
+          <button type="button" class="page-tours__open" :aria-expanded="opened === tour.id" :data-tour="tour.id" @click="toggle(tour)">
             <PrksIcon :name="opened === tour.id ? 'chevron-down' : 'chevron-right'" size="sm" />
             <span class="page-tours__words"><strong dir="auto">{{ tour.title }}</strong><span class="page-tours__quiet">{{ t('pictures.tour.steps', { count: tour.steps.length }) }}</span></span>
           </button>
@@ -133,7 +139,7 @@ defineExpose({ focusStart })
     </ul>
     <TourForm v-if="editable && (isNew || lost)" :tours="tours" @submit="submit" @cancel="cancel" />
     <PrksButton v-else-if="editable" size="sm" icon="plus" :disabled="busy || locked" data-tour-new data-prks-edit @click="changeTour(null)">{{ t('pictures.tour.new') }}</PrksButton>
-    <p v-if="problem && !edit.kind" class="prks-status prks-status--danger page-tours__none" role="alert">{{ problem() }}</p>
+    <p v-if="problem && (!edit.kind || formHidden)" class="prks-status prks-status--danger page-tours__none" role="alert">{{ problem() }}</p>
   </section>
 </template>
 
