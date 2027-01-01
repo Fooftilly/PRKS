@@ -15,5 +15,8 @@
   "shortPdf_other": "The PDF has {{count}} pages. PRKS opened its start.",
   "shortTime": "The file is {{length}} long. It starts from the beginning.",
   "titlePage": "Page in {{title}}",
-  "titleTime": "Moment in {{title}}"
+  "titleTime": "Moment in {{title}}",
+  "region": "page {{page}}, region {{number}}",
+  "someRegion": "region on page {{page}}",
+  "titleRegion": "Region in {{title}}"
 }

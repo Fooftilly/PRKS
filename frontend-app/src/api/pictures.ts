@@ -1,15 +1,22 @@
 import { PrksApiError, prksApiRequest } from './http'
+import { newRequestId } from './request-id'
 import type { components } from './generated/openapi'
 
 export type PicturePage = components['schemas']['PicturePage']
+/** What a write answers. A page without `regions` is as the client has it, unless its `changed` differs. */
+export type AnsweredPage = components['schemas']['AnsweredPage']
 export type PictureSize = components['schemas']['PictureSize']
 export type PageTurn = PicturePage['turn']
+export type PictureRegion = components['schemas']['PictureRegion']
+export type RegionDraft = components['schemas']['RegionDraft']
+export type PageTranscription = components['schemas']['PageTranscription']
 
-const path = (assetId: string) => `/api/assets/${encodeURIComponent(assetId)}/picture`
+const asset = (assetId: string) => `/api/assets/${encodeURIComponent(assetId)}`
+const path = (assetId: string) => `${asset(assetId)}/picture`
 
-/** Another tab or member changed the pages first; `now` is what they are. */
+/** Another tab or member changed the pages, or the region, first; `now` is what the pages are. */
 export class PagesChanged extends Error {
-  constructor(readonly now: PicturePage[]) {
+  constructor(readonly now: AnsweredPage[]) {
     super('The pages changed.')
   }
 }
@@ -21,23 +28,75 @@ export async function pictureSize(assetId: string, signal?: AbortSignal): Promis
   return await prksApiRequest(path(assetId), { signal }) as PictureSize
 }
 
-const arrangement = (pages: readonly PicturePage[]) => pages.map(({ asset_id, turn }) => ({ asset_id, turn }))
+/** Another transcription came first: `text` at `revision`. */
+export class TranscriptionChanged extends PagesChanged {
+  constructor(now: AnsweredPage[], readonly text: string, readonly revision: number) {
+    super(now)
+  }
+}
 
-/** Order, turn and delete pages. The same request can be sent again. */
-export async function arrangePages(workId: string, base: readonly PicturePage[], pages: readonly PicturePage[]): Promise<PicturePage[]> {
+let restores = 0
+window.prksBrowserScope?.subscribe?.((event) => { if (event.type === 'epoch') restores += 1 })
+
+/** The answer of a write. When a backup was restored before it came, nobody knows whether the library has the change, and what it says is of the old one. */
+async function answerOf<T>(url: string, init: { method: string; body?: string; query?: Record<string, string> }): Promise<T> {
+  const before = restores
+  const answer = await prksApiRequest(url, { ...init, readError: (payload) => payload }).then((kept) => () => kept as T, (error: unknown) => () => { throw error })
+  if (before !== restores) throw new Error('A backup was restored before the answer.')
+  return answer()
+}
+
+type Conflict = { pages?: AnsweredPage[]; text?: string; revision?: number } | null
+
+/** A write that answers all pages. The same request can be sent again. */
+async function change(url: string, init: { method: string; body?: string; query?: Record<string, string> }): Promise<AnsweredPage[]> {
   try {
-    const answer = await prksApiRequest(`/api/works/${encodeURIComponent(workId)}/pages`, {
-      method: 'PUT', body: JSON.stringify({ base: arrangement(base), pages: arrangement(pages) }),
-      readError: (payload) => (payload as { pages?: PicturePage[] } | null)?.pages ?? null,
-    }) as { pages: PicturePage[] }
-    return answer.pages
+    return (await answerOf<{ pages: AnsweredPage[] }>(url, init)).pages
   } catch (error) {
-    if (error instanceof PrksApiError && error.code === 'PAGES_CHANGED') throw new PagesChanged(error.detail as PicturePage[])
+    const now = error instanceof PrksApiError ? error.detail as Conflict : null
+    if (!(error instanceof PrksApiError) || !now?.pages) throw error
+    if (error.code === 'TRANSCRIPTION_CHANGED') throw new TranscriptionChanged(now.pages, now.text ?? '', now.revision ?? 0)
+    if (error.code === 'PAGES_CHANGED' || error.code === 'REGION_CHANGED') throw new PagesChanged(now.pages)
     throw error
   }
 }
 
+const arrangement = (pages: readonly PicturePage[]) => pages.map(({ asset_id, turn }) => ({ asset_id, turn }))
+
+/** Order, turn and delete pages. */
+export function arrangePages(workId: string, base: readonly PicturePage[], pages: readonly PicturePage[]): Promise<AnsweredPage[]> {
+  return change(`/api/works/${encodeURIComponent(workId)}/pages`, {
+    method: 'PUT', body: JSON.stringify({ base: base.map(({ asset_id, turn, changed }) => ({ asset_id, turn, changed })), pages: arrangement(pages) }),
+  })
+}
+
+export const newRegionId = (): string => `RG-${newRequestId().replace(/-/g, '').toUpperCase()}`
+
+/** `revision` is null for a new region. */
+export function saveRegion(assetId: string, { id, shape, points, color, comment, revision }: RegionDraft & { id: string }): Promise<AnsweredPage[]> {
+  return change(`${asset(assetId)}/regions/${id}`, { method: 'PUT', body: JSON.stringify({ shape, points, color, comment, revision }) })
+}
+
+export function deleteRegion(assetId: string, { id, revision }: PictureRegion): Promise<AnsweredPage[]> {
+  return change(`${asset(assetId)}/regions/${id}`, { method: 'DELETE', query: { revision: String(revision) } })
+}
+
+/** `revision` is 0 for the first text of a page. */
+export function saveTranscription(assetId: string, text: string, revision: number): Promise<AnsweredPage[]> {
+  return change(`${asset(assetId)}/transcription`, { method: 'PUT', body: JSON.stringify({ text, revision }) })
+}
+
+export const TRANSCRIPTIONS_AT_ONCE = 100
+
+/** In the order of `pages`. An answer can end early: the pages after its last one are then asked for again. */
+export async function readTranscriptions(workId: string, pages: readonly string[], signal: AbortSignal): Promise<PageTranscription[]> {
+  return (await prksApiRequest(`/api/works/${encodeURIComponent(workId)}/transcriptions`, { signal, query: { pages: pages.join() } }) as { transcriptions: PageTranscription[] }).transcriptions
+}
+
 export async function readPages(workId: string): Promise<PicturePage[]> {
-  const work = await prksApiRequest(`/api/works/${encodeURIComponent(workId)}`) as { pictures?: PicturePage[] | null }
-  return work.pictures ?? []
+  for (;;) {
+    const before = restores
+    const work = await prksApiRequest(`/api/works/${encodeURIComponent(workId)}`) as { pictures?: PicturePage[] | null }
+    if (before === restores) return work.pictures ?? []
+  }
 }

@@ -2,16 +2,49 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from backend.domain.settings.highlight_meanings import Color
 
 PictureFormat = Literal["jpg", "png", "webp", "gif", "bmp", "tif", "avif", "heic"]
 Turn = Literal[0, 90, 180, 270]
 
 
-class PicturePage(BaseModel):
-    """One page: a stored picture, which never changes, and how it is shown."""
+RegionShape = Literal["rect", "free"]
+Points = Annotated[list[Annotated[float, Field(ge=0, le=1)]], Field(min_length=4, max_length=1000)]
+_POINTS = ("x and y in turn, as parts of the width and the height of the upright picture before the turn of its page. A "
+           "``rect`` has its upper left and its lower right corner, a ``free`` shape at least three points.")
+
+
+class RegionDraft(BaseModel):
+    """PUT /api/assets/{id}/regions/{id}."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    shape: RegionShape
+    points: Points = Field(description=_POINTS)
+    color: Color
+    comment: str = Field(max_length=5000)
+    revision: Optional[int] = Field(description="The revision of the region that this one replaces, or null for a new region.")
+
+
+class PictureRegion(BaseModel):
+    """A marked part of a picture."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    number: int = Field(description="The number on the page. It never changes.")
+    shape: RegionShape
+    points: Points = Field(description=_POINTS)
+    color: Color
+    comment: str
+    revision: int
+
+
+class _Page(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
@@ -21,8 +54,22 @@ class PicturePage(BaseModel):
     format: PictureFormat
     byte_size: int
     turn: Turn = Field(description="Degrees to the right, after what the file itself says.")
-    placed: int = Field(description="When the page got its place, in microseconds. Of two answers for one Work, the one "
-                                    "with the newest page is the newer one.")
+    changed: int = Field(description="When the page got its place, or something on it changed, in microseconds. Of two "
+                                     "answers for one Work, the one with the newest page is the newer one.")
+    transcription_revision: int = Field(description="The revision of the text that a user typed from the page; 0 before the first.")
+
+
+class PicturePage(_Page):
+    """One page: a stored picture, which never changes, and how it is shown."""
+
+    regions: list[PictureRegion]
+
+
+class AnsweredPage(_Page):
+    """A page in the answer of a write. Only the pages that the write concerns have their regions."""
+
+    regions: Optional[list[PictureRegion]] = Field(
+        description="Null for a page that the write does not concern. The client has its regions, unless ``changed`` is another one.")
 
 
 class PageArrangement(BaseModel):
@@ -32,12 +79,17 @@ class PageArrangement(BaseModel):
     turn: Turn
 
 
+class ShownPage(PageArrangement):
+    changed: Optional[int] = Field(
+        default=None, description="As the page had it. A page that is deleted needs it: a change that the client did not show keeps the page.")
+
+
 class PicturePagesRequest(BaseModel):
     """PUT /api/works/{id}/pages."""
 
     model_config = ConfigDict(extra="ignore")
 
-    base: list[PageArrangement] = Field(min_length=1, description="The pages as the client shows them.")
+    base: list[ShownPage] = Field(min_length=1, description="The pages as the client shows them.")
     pages: list[PageArrangement] = Field(
         min_length=1, description="The pages in their new order. A page of ``base`` that is not here is deleted with its file.")
 
@@ -48,6 +100,12 @@ class PicturePages(BaseModel):
     pages: list[PicturePage]
 
 
+class PageAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pages: list[AnsweredPage]
+
+
 class PicturePagesConflict(BaseModel):
     """Another write came first. ``pages`` is what the source has now."""
 
@@ -56,6 +114,54 @@ class PicturePagesConflict(BaseModel):
     error: str
     code: Literal["PAGES_CHANGED"]
     pages: list[PicturePage]
+
+
+class RegionConflict(BaseModel):
+    """The region is not at that revision, or the picture has no room for it. ``pages`` is what the source has now."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    error: str
+    code: Literal["REGION_CHANGED", "TOO_MANY_REGIONS"]
+    pages: Optional[list[AnsweredPage]] = Field(default=None, description="Left out for `TOO_MANY_REGIONS`.")
+
+
+class TranscriptionDraft(BaseModel):
+    """PUT /api/assets/{id}/transcription."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    text: str = Field(max_length=100_000)
+    revision: int = Field(ge=0, description="The revision of the text that this one replaces; 0 before the first.")
+
+
+class PageTranscription(BaseModel):
+    """What a user typed from one page."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    asset_id: str
+    text: str
+    revision: int
+
+
+class PageTranscriptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    transcriptions: list[PageTranscription] = Field(description=(
+        "In the order of `pages`. A page without a text has none. A long answer ends early: ask again for the pages after its last one."))
+
+
+class TranscriptionConflict(BaseModel):
+    """Another text came first. ``text`` and ``revision`` are that one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    error: str
+    code: Literal["TRANSCRIPTION_CHANGED"]
+    text: str
+    revision: int
+    pages: list[AnsweredPage]
 
 
 class PictureSize(BaseModel):

@@ -214,6 +214,8 @@ PRKS takes photos and scans as sources: JPEG, PNG, WebP, AVIF, GIF, BMP, TIFF an
 
 Zoom with the wheel, with two fingers, or with plus and minus. **0** shows the whole picture, **1** the full size, the arrow keys move it, and Page Up and Page Down change the page. Drag a page in the row below to move it. The "…" menu moves, downloads or deletes the page. **Turn left** and **Turn right** change how PRKS shows the page, not the file.
 
+**Mark a region** marks a part of the page: drag a rectangle over it, or choose **Free shape** and draw around it. Each region has a number, a color and a comment. The link button beside a region puts a link to it into the notes, and a click on that link shows the part again. **Transcribe** opens a field beside the picture for the text of the page. Search finds that text and opens the page. It does not look in the comments of regions.
+
 **Download the original** gives you the file as you added it, byte for byte. A photo can hold the place where it was taken, and the original keeps it.
 
 PRKS shows the first picture of a TIFF with several. Pictures need a connection to the server.

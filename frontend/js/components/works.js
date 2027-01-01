@@ -1034,6 +1034,11 @@ function prksWikiLinkTarget(target, works, persons, notes) {
         : prksI18n.t('work.notes.unresolvedLink') };
 }
 
+function prksPlaceHint(kind, title) {
+    if (kind === 'time') return prksI18n.t('places.titleTime', { title });
+    return kind === 'region' ? prksI18n.t('places.titleRegion', { title }) : prksI18n.t('places.titlePage', { title });
+}
+
 /** [[target|label]] / [[target]] → internal links. */
 function prksReplaceWikiMarkersWithLinks(plainText, works, persons, notes) {
     return plainText.replace(/\[\[([^\]]+)\]\]/g, (full, inner) => {
@@ -1057,7 +1062,7 @@ function prksReplaceWikiMarkersWithLinks(plainText, works, persons, notes) {
             );
         }
         if (named.place) {
-            const hint = named.name && prksI18n.t(named.place.kind === 'page' ? 'places.titlePage' : 'places.titleTime', { title: named.name });
+            const hint = named.name && prksPlaceHint(named.place.kind, named.name);
             return '<a href="' + prksEscapeAttr(named.href) + '" class="wiki-link-internal prks-place prks-place--' + named.place.kind +
                 '" data-prks-place="' + prksEscapeAttr(named.place.fragment) + '"' + (hint ? ' title="' + prksEscapeAttr(hint) + '"' : '') + '>' +
                 prksEscapeHtmlLite(pipe >= 0 ? label : named.place.label) + '</a>';

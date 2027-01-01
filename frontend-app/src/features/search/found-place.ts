@@ -1,9 +1,11 @@
 import type { SearchMatch } from '../../api/generated/openapi'
+import { keyIs, keyStarts, nameFilterKey } from '../name-filter'
 import { serbianCyrillic, serbianLatin } from '../../serbian-script'
+import { withBrokenWords } from './broken-words'
 import { PHRASE, textToFindIn } from './bangs'
 import type { SearchResultRow } from './types'
 
-export const FOUND_FIELDS = ['pdf', 'transcript', 'notes'] as const
+export const FOUND_FIELDS = ['pdf', 'transcript', 'transcription', 'notes'] as const
 export type FoundField = (typeof FOUND_FIELDS)[number]
 
 /** Where the page of a file shows what the search found: the first of `texts` that this field holds. */
@@ -44,4 +46,25 @@ export function foundPlace(work: SearchResultRow, query: string): string | undef
   const texts = field ? textsToFind(textToFindIn(query, field)) : []
   if (!field || !texts.length || typeof work.id !== 'string') return undefined
   return JSON.stringify({ ownerId: work.id, field, texts } satisfies FoundPlace)
+}
+
+const keysOf = (text: string) => text.split(/[^\p{L}\p{N}\p{M}]+/u).map(nameFilterKey).filter(Boolean)
+
+/**
+ * How well a page holds what the search found, 0 for best: by the first of `wanted` that it holds, its words
+ * one after the other, then with the last one as the start of a word, then anywhere. A phrase in quotes ends
+ * with a whole word for the server; every other word is found by its start.
+ */
+export function rankOn(page: string, wanted: readonly string[]): { readonly rank: number; readonly text: string } | null {
+  const ways = withBrokenWords(page).map(keysOf)
+  for (const [nth, text] of wanted.entries()) {
+    const words = keysOf(text)
+    if (!words.length) continue
+    const together = (last: typeof keyIs) => (page: string[]) => page.some((_, from) => words.every((word, nth) =>
+      page[from + nth] !== undefined && (nth < words.length - 1 ? keyIs : last)(page[from + nth]!, word)))
+    const apart = (page: string[]) => words.every((word) => page.some((key) => keyStarts(key, word)))
+    const way = [together(keyIs), together(keyStarts), apart].findIndex((holds) => ways.some(holds))
+    if (way >= 0) return { rank: 3 * nth + way, text }
+  }
+  return null
 }

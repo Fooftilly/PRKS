@@ -2380,6 +2380,7 @@ export interface MessageParams {
   'pictures.keys': never
   'pictures.later': never
   'pictures.leaveOut': never
+  'pictures.mark': never
   'pictures.menu': never
   'pictures.moveEarlier': never
   'pictures.moveLater': never
@@ -2392,12 +2393,57 @@ export interface MessageParams {
   'pictures.pageNamed': { name: string | number; page: string | number }
   'pictures.pageOf': { count: string | number; page: string | number }
   'pictures.pages': never
+  'pictures.panel': never
   'pictures.previous': never
   'pictures.refused': { name: string | number; reason: string | number }
+  'pictures.region.again': never
+  'pictures.region.changed': never
+  'pictures.region.color': never
+  'pictures.region.commentLost': never
+  'pictures.region.commentOf': { number: string | number }
+  'pictures.region.delete': never
+  'pictures.region.deleteMessage': never
+  'pictures.region.deleteOf': { number: string | number }
+  'pictures.region.deleteTitle': { number: string | number }
+  'pictures.region.discard': never
+  'pictures.region.edit': { number: string | number }
+  'pictures.region.forget': never
+  'pictures.region.free': never
+  'pictures.region.gone': never
+  'pictures.region.goneFromFile': never
+  'pictures.region.hintFree': never
+  'pictures.region.hintKeys': never
+  'pictures.region.hintRect': never
+  'pictures.region.insert': { number: string | number }
+  'pictures.region.insertTitle': never
+  'pictures.region.named': { comment: string | number; number: string | number }
+  'pictures.region.noComment': never
+  'pictures.region.none': never
+  'pictures.region.notDeleted': never
+  'pictures.region.notSaved': never
+  'pictures.region.now': { height: string | number; left: string | number; top: string | number; width: string | number }
+  'pictures.region.number': { number: string | number }
+  'pictures.region.pageGone': never
+  'pictures.region.rect': never
+  'pictures.region.shape': never
+  'pictures.region.title': never
   'pictures.sending': { count: string | number; number: string | number }
   'pictures.short': { count: number }
+  'pictures.text.changed': never
+  'pictures.text.discard': never
+  'pictures.text.edit': never
+  'pictures.text.empty': never
+  'pictures.text.keepMine': never
+  'pictures.text.none': never
+  'pictures.text.notRead': never
+  'pictures.text.notSaved': never
+  'pictures.text.pageGone': never
+  'pictures.text.takeTheirs': never
+  'pictures.text.title': { page: string | number }
+  'pictures.text.write': never
   'pictures.tooMany': { count: number }
   'pictures.toolbar': never
+  'pictures.transcribe': never
   'pictures.turnLeft': never
   'pictures.turnRight': never
   'pictures.unsure': never
@@ -2423,13 +2469,16 @@ export interface MessageParams {
   'places.noVideo': never
   'places.none': never
   'places.page': { page: string | number }
+  'places.region': { number: string | number; page: string | number }
   'places.shortPdf': { count: number }
   'places.shortTime': { length: string | number }
   'places.siteStart': { place: string | number; site: string | number }
   'places.siteStartTitle': { place: string | number }
   'places.siteTime': { site: string | number }
+  'places.someRegion': { page: string | number }
   'places.thisFile': never
   'places.titlePage': { title: string | number }
+  'places.titleRegion': { title: string | number }
   'places.titleTime': { title: string | number }
   'playlists.attach.current': { title: string | number }
   'playlists.attach.hint': never
@@ -3059,6 +3108,7 @@ export interface MessageParams {
   'search.match.summary': never
   'search.match.tag': never
   'search.match.transcript': never
+  'search.match.transcription': never
   'search.match.year': never
   'search.noMatch.all': never
   'search.noMatch.heading': { query: string | number }

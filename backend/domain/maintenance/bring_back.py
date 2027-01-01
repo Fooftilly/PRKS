@@ -258,6 +258,8 @@ _ROWS: tuple[_Copy, ...] = (
     _Copy("prks.time_marks", _WORK_ASSET, _NEXT_REVISION),
     _Copy("prks.transcripts", _WORK_ASSET, _NEXT_REVISION),
     _Copy("prks.picture_pages", _WORK_ASSET, {"updated_at": "clock_timestamp()"}),
+    _Copy("prks.picture_regions", _WORK_ASSET, _NEXT_REVISION),
+    _Copy("prks.picture_texts", _WORK_ASSET, _NEXT_REVISION),
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),
     _own("prks.research_questions", "project", "project_id", _NEXT_REVISION),
     _own("prks.passages", "work", "work_id", _NEXT_REVISION),
@@ -463,8 +465,8 @@ class _Rows:
             if asset["kind"] == "managed_file":
                 search_text.content_changed(self._scope, str(asset["id"]), asset["content_sha256"])
                 marked_text.queue_unread(self._scope, str(asset["id"]))
-            elif asset["kind"] == "media_file":
-                search_text.transcripts_changed(self._scope, str(asset["id"]))
+            elif asset["kind"] in ("media_file", "picture_file"):
+                search_text.written_text_changed(self._scope, str(asset["id"]))
             if asset["labels_wait"]:
                 page_labels.enqueue(self._scope, str(asset["id"]))
 

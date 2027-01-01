@@ -94,7 +94,7 @@ function showProblem(event: Event): void {
           </div>
           <WorkVideoPane v-else-if="kind === 'video' || added" :work-id="workId" :doc-type="docType" :source="added ? { provider: '', providerId: '', sourceUrl: webPage } : video" :place="place" />
           <WorkSoundPane v-else-if="kind === 'audio' && sound" :key="sound.assetId" :work-id="workId" :title="title" :sound="sound" :dated="dated" :permission="permission" :place="place" :found="found" />
-          <WorkPicturesPane v-else-if="kind === 'pictures' && pictures" :key="workId" :work-id="workId" :pictures="pictures" :place="place" />
+          <WorkPicturesPane v-else-if="kind === 'pictures' && pictures" :key="workId" :work-id="workId" :pictures="pictures" :place="place" :found="found" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
             <WorkPdfEmpty :work-id="workId" :paper="paper" :web-page="webPage" />
           </div>

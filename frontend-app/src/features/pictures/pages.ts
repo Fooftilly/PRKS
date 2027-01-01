@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import type { ReadingPlace } from '../../api/generated/openapi'
-import type { PicturePage } from '../../api/pictures'
+import { readPages, type AnsweredPage, type PicturePage } from '../../api/pictures'
 
 export interface WorkPictures {
   readonly pages: PicturePage[]
@@ -8,36 +8,56 @@ export interface WorkPictures {
   readonly left: ReadingPlace | null
 }
 
-/** One list for each file, so that two panes with the same file show the same pages. `read`: the last answer, also one that was too old. */
-const open = new Map<string, { readonly pages: PicturePage[]; read: readonly PicturePage[]; time: number }>()
-
-const replace = (pages: PicturePage[], by: readonly PicturePage[]) => pages.splice(0, pages.length, ...by)
+/** One list for each file, so that two panes with the same file show the same pages. */
+const open = new Map<string, PicturePage[]>()
+/** The time of the newest list of pages that each file has shown. A page can keep an older time, that of its regions. */
+const shownAt = new Map<string, number>()
+/** The last answer of each file, when it was too old. */
+const tooOld = new Map<string, readonly AnsweredPage[]>()
 
 // A restored backup can be older than what is shown: its pages count whatever their time.
 window.prksBrowserScope?.subscribe?.((event) => {
   if (event.type !== 'epoch') return
-  for (const held of open.values()) {
-    replace(held.pages, held.read)
-    held.time = 0
+  for (const workId of open.keys()) {
+    shownAt.set(workId, 0)
+    const pages = tooOld.get(workId)
+    if (pages) putPages(workId, pages)
+    shownAt.set(workId, 0)
   }
 })
 
-const newest = (pages: readonly PicturePage[]) => pages.reduce((time, { placed }) => Math.max(time, placed), 0)
+const newest = (pages: readonly AnsweredPage[]) => pages.reduce((time, { changed }) => Math.max(time, changed), 0)
 
 /** Takes what the server answered, unless a newer answer is shown: the file can be read before a change and arrive after it. */
-export function putPages(workId: string, pages: readonly PicturePage[]): PicturePage[] {
-  const held = open.get(workId)
-  const time = newest(pages)
+export function putPages(workId: string, pages: readonly AnsweredPage[]): PicturePage[] {
+  let held = open.get(workId)
   if (!held) {
-    const list = reactive([...pages])
-    open.set(workId, { pages: list, read: pages, time })
-    return list
+    held = reactive([])
+    open.set(workId, held)
+  } else if (newest(pages) < shownAt.get(workId)!) {
+    // Its regions can still be newer: the later answer said nothing about them.
+    const late = new Map(pages.map((page) => [page.asset_id, page]))
+    held.forEach((page, at) => {
+      const { regions, changed } = late.get(page.asset_id) ?? page
+      if (regions && changed > page.changed) held![at] = { ...page, regions, changed }
+    })
+    tooOld.set(workId, pages)
+    return held
   }
-  held.read = pages
-  if (time < held.time) return held.pages
-  held.time = time
-  replace(held.pages, pages)
-  return held.pages
+  tooOld.delete(workId)
+  shownAt.set(workId, newest(pages))
+  const shown = new Map(held.map((page) => [page.asset_id, page]))
+  let complete = true
+  const list = pages.map((page): PicturePage => {
+    if (page.regions) return { ...page, regions: page.regions }
+    const { regions, changed } = shown.get(page.asset_id) ?? { regions: [], changed: 0 }
+    if (changed !== page.changed) complete = false
+    // The time stays that of the regions: a page with regions that the user did not see cannot be deleted.
+    return { ...page, regions, changed }
+  })
+  held.splice(0, held.length, ...list)
+  if (!complete) void readPages(workId).then((all) => { if (all.length) putPages(workId, all) }, () => {})
+  return held
 }
 
 /** The pages as the file's record brought them just now. */

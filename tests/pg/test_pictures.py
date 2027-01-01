@@ -80,7 +80,11 @@ class PicturesTestCase(ServerApiTestCase):
         return self.shown(work)["pictures"]
 
     def arrange(self, work: str, base: Any, pages: Any):
-        return self.send("PUT", f"/api/works/{work}/pages", {"base": base, "pages": pages})
+        """As a client that shows what is on the pages now, unless ``base`` has another ``changed``."""
+        now = {page["asset_id"]: page["changed"] for page in self.pages(work)}
+        shown = [{"changed": now.get(page["asset_id"], 0), **page} if isinstance(page, dict) and "asset_id" in page else page
+                 for page in base] if isinstance(base, list) else base
+        return self.send("PUT", f"/api/works/{work}/pages", {"base": shown, "pages": pages})
 
     def image(self, path: str) -> Image.Image:
         answer = self.get(path)
@@ -224,7 +228,7 @@ class PagesTests(PicturesTestCase):
 
     def test_an_answer_tells_that_it_is_newer(self) -> None:
         work = self.add(RED, GREEN)
-        newest = lambda: max(page["placed"] for page in self.pages(work))
+        newest = lambda: max(page["changed"] for page in self.pages(work))
         before, base = newest(), [{"asset_id": page["asset_id"], "turn": 0} for page in self.pages(work)]
         self.ok(self.arrange(work, base, base[:1]))
         removed = newest()
@@ -273,7 +277,7 @@ class PagesTests(PicturesTestCase):
             scope, work, [("AS-" + "0" * 32, page)], mock.Mock())), commands.WORK_NOT_FOUND)
         self.assertEqual(self.ok(self.get(f"/api/works/{work}")), before)
         with self.assertRaises(pictures.NoSuchPictures):
-            pictures.arrange(self.db, other, work, base, base[:1])
+            pictures.arrange(self.db, other, work, [{**page, "changed": 1} for page in base], base[:1])
         self.assertEqual(len(self.pages(work)), 2)
 
 
@@ -361,6 +365,3 @@ class CopiesTests(PicturesTestCase):
         with mock.patch.object(restricted_process, "_memory_budget", lambda: restricted_process.MemoryBudget(160 * 2**20)):
             self.assertEqual(self.upload_pdf(picture(size=(6000, 6000)), "a", "image/jpeg", status=422)["code"], "PROCESSING_PICTURE_NO_MEMORY")
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.object_cleanup_claims")[0]["n"], 4)
-
-
-del PicturesTestCase

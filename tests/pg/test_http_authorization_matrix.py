@@ -111,6 +111,11 @@ ROWS: tuple[Row, ...] = (
     Row("pictures", READ, "GET", "/api/assets/{asset}/picture", allowed=(404,)),
     Row("pictures", READ, "GET", "/api/assets/{asset}/picture/small", allowed=(404,)),
     Row("pictures", READ, "GET", "/api/assets/{asset}/picture/0/0/0", allowed=(404,)),
+    Row("pictures", EDIT, "PUT", "/api/assets/{asset}/regions/RG-" + "0" * 32, {
+        "shape": "rect", "points": [0, 0, 1, 1], "color": "#ffcd45", "comment": "", "revision": None}, allowed=(404,)),
+    Row("pictures", EDIT, "DELETE", "/api/assets/{asset}/regions/RG-" + "0" * 32 + "?revision=1", allowed=(404,)),
+    Row("pictures", EDIT, "PUT", "/api/assets/{asset}/transcription", {"text": "a", "revision": 0}, allowed=(404,)),
+    Row("pictures", READ, "GET", "/api/works/{work}/transcriptions?pages=none"),
     Row("pictures", EDIT, "PUT", "/api/works/{work}/pages", {"base": [], "pages": []}, allowed=(400,)),
     Row("recordings", EDIT, "PUT", "/api/assets/{asset}/recording", {"duration_ms": 9}, allowed=(404,)),
     Row("recordings", EDIT, "DELETE", "/api/assets/{asset}/marks/MK-" + "0" * 32 + "?revision=1", allowed=(404,)),

@@ -1,4 +1,5 @@
-"""HTTP controller of the sources that are made of pictures (#2371): their pages, and the copies for the screen.
+"""HTTP controller of the sources that are made of pictures (#2371): their pages, what is
+marked and written on them, and the copies for the screen.
 
 ``GET /api/works/:id`` answers the pages with the Work, and ``/api/assets/:id/content`` sends the original. A copy
 is made in a restricted child (``backend.media.picture_tiles``). The domain module is imported when a route runs.
@@ -11,7 +12,18 @@ from typing import TYPE_CHECKING, BinaryIO, Optional
 from backend.api.common import objects
 from backend.api.thumbnails import image_answer
 from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, Param, body, error, ok
-from backend.api_contract.pictures import PicturePages, PicturePagesConflict, PicturePagesRequest, PictureSize
+from backend.api_contract.pictures import (
+    PageAnswer,
+    PageTranscriptions,
+    PicturePages,
+    PicturePagesConflict,
+    PicturePagesRequest,
+    PictureSize,
+    RegionConflict,
+    RegionDraft,
+    TranscriptionConflict,
+    TranscriptionDraft,
+)
 from backend.media import picture_cache, picture_tiles
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 from backend.web.http import Request, Response, json_response
@@ -82,7 +94,60 @@ def arrange(req: Request) -> Response:
         return json_response(req, 409, {"error": "The pages changed.", "code": "PAGES_CHANGED", "pages": changed.now})
 
 
+def _answer(req: Request, work: "Callable[[], object]") -> Response:
+    """The answer of a region or transcription command; ``work`` gives the body of a success."""
+    from backend.domain.works import picture_regions as regions
+
+    try:
+        return json_response(req, 200, work())
+    except regions.Invalid as refused:
+        return json_response(req, 400, {"error": str(refused)})
+    except regions.NoSuchPictures:
+        return json_response(req, 404, {"error": "Picture not found"})
+    except regions.TooManyRegions:
+        return json_response(req, 409, {
+            "error": f"A picture has at most {regions.REGIONS_MAX} regions.", "code": "TOO_MANY_REGIONS"})
+    except regions.RegionChanged as changed:
+        return json_response(req, 409, {"error": "The region changed.", "code": "REGION_CHANGED", "pages": changed.pages})
+    except regions.TextChanged as changed:
+        return json_response(req, 409, {"error": "The transcription changed.", "code": "TRANSCRIPTION_CHANGED",
+                                        **changed.now, "pages": changed.pages})
+
+
+def put_region(req: Request) -> Response:
+    from backend.domain.works import picture_regions as regions
+
+    return _answer(req, lambda: {"pages": regions.put_region(
+        *req.actor, req.params["asset_id"], req.params["region_id"], req.data)})
+
+
+def delete_region(req: Request) -> Response:
+    from backend.domain.works import picture_regions as regions
+
+    try:
+        revision = int(req.query_value("revision") or "")
+    except ValueError:
+        return json_response(req, 400, {"error": "revision must be a number."})
+    return _answer(req, lambda: {"pages": regions.delete_region(
+        *req.actor, req.params["asset_id"], req.params["region_id"], revision)})
+
+
+def write_transcription(req: Request) -> Response:
+    from backend.domain.works import picture_regions as regions
+
+    return _answer(req, lambda: {"pages": regions.write_text(
+        *req.actor, req.params["asset_id"], req.data.get("text"), req.data.get("revision"))})
+
+
+def read_transcriptions(req: Request) -> Response:
+    from backend.domain.works import picture_regions as regions
+
+    return _answer(req, lambda: {"transcriptions": regions.texts(
+        *req.actor, req.params["work_id"], [one for one in (req.query_value("pages") or "").split(",") if one])})
+
+
 _PICTURE = "/api/assets/{asset_id}/picture"
+_REGION = "/api/assets/{asset_id}/regions/{region_id}"
 _NOT_FOUND = error("The Library has no such picture.")
 _UNAVAILABLE = error("The server cannot decode pictures now.")
 _JPEG = {200: ok(BINARY, "A JPEG.", media_type=JPEG, headers=ATTACHMENT), 404: _NOT_FOUND, 503: _UNAVAILABLE}
@@ -104,4 +169,24 @@ ROUTES = (
          409: error("The pages are not ``base`` any more. Nothing is changed.", PicturePagesConflict)},
         request=body(PicturePagesRequest),
         description="New pages come through Files for Processing: import the item with ``work_id``.")),
+    route("PUT", _REGION, put_region, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "putPictureRegion", "Mark a region of a picture, or change one", "works",
+        {200: ok(PageAnswer, "The pages as they are now."), 400: error("The id or a field is not valid."), 404: _NOT_FOUND,
+         409: error("Another write came first (`REGION_CHANGED`), or the picture has too many regions "
+                    "(`TOO_MANY_REGIONS`). Nothing is changed.", RegionConflict)},
+        request=body(RegionDraft), description="The client makes the id of a region: `RG-` and 32 hexadecimal digits.")),
+    route("DELETE", _REGION, delete_region, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "deletePictureRegion", "Delete a region of a picture; deleting it again changes nothing", "works",
+        {200: ok(PageAnswer, "The pages as they are now."), 400: error("The revision is not a number."), 404: _NOT_FOUND,
+         409: error("The region was changed since that revision.", RegionConflict)},
+        params=(Param("revision", required=True, description="The revision that the client shows."),))),
+    route("PUT", "/api/assets/{asset_id}/transcription", write_transcription, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "putPictureTranscription", "Keep the text that a user typed from a picture", "works",
+        {200: ok(PageAnswer, "The pages as they are now."), 400: error("The text or the revision is not valid."), 404: _NOT_FOUND,
+         409: error("Another text came first. Nothing is changed.", TranscriptionConflict)},
+        request=body(TranscriptionDraft))),
+    route("GET", "/api/works/{work_id}/transcriptions", read_transcriptions, contract=Operation(
+        "listPictureTranscriptions", "The texts that users typed from the pages of a source of pictures", "works",
+        {200: ok(PageTranscriptions, "The texts."), 400: error("No pages, or too many."), 404: error("The Library has no such Work.")},
+        params=(Param("pages", required=True, description="The Asset ids of at most 100 pages, with commas."),))),
 )
