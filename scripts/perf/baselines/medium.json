@@ -570,7 +570,7 @@
    "n": 9
   }
  },
- "note": "Three complete master runs after #2923. The search numbers are from before #2829, which stores the names that search compares, so they are too slow and must be replaced after it.",
+ "note": "Three complete master runs after #2923. The search numbers are from before #2829, which stores the names that search compares, so they are too slow and must be replaced after it. The pages in the browser take about 1.6 to 2.1 times as long as on 8 December, not explained. Saved changes (offline:drain_10_ops) need 450 statements instead of 400 and about twice the database time: a changed publisher also refreshes the search row, since search reads that field.",
  "runs": [
   "abef2f02ba75",
   "abef2f02ba75",
