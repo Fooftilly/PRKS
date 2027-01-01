@@ -14,6 +14,9 @@ const SVG = 'http://www.w3.org/2000/svg'
 const XLINK = 'http://www.w3.org/1999/xlink'
 const MOST_TEXT = 32 * 1024 * 1024
 const MOST_PICTURE = 64 * 1024 * 1024
+/** A drawing of only these, none of them moved or cut, says nothing that its picture does not say. */
+const AROUND_PICTURE = new Set(['svg', 'g', 'title', 'desc', 'metadata', 'defs', 'image'])
+const CHANGES_PICTURE = ['transform', 'clip-path', 'mask', 'filter']
 
 const TAGS = new Set(('a abbr address article aside b bdi bdo blockquote br caption cite code col colgroup dd del dfn div dl dt em '
   + 'figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark nav ol p pre q rp rt ruby s samp section small '
@@ -25,7 +28,7 @@ const MATH_ATTRIBUTES = ['mathvariant', 'display', 'stretchy', 'fence', 'separat
 const HIDDEN = new Set(['head', 'script', 'style', 'template', 'noscript', 'iframe', 'object'])
 const ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   // The styles of the book name its elements also by id.
-  '*': ['id', 'class', 'lang', 'dir', 'title'], ol: ['start', 'reversed', 'type'], li: ['value'], img: ['alt'],
+  '*': ['id', 'class', 'lang', 'dir', 'title', 'hidden'], ol: ['start', 'reversed', 'type'], li: ['value'], img: ['alt'],
   td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan', 'scope'], col: ['span'], colgroup: ['span'],
 }
 const BLOCKS = new Set(('address article aside blockquote dd div dl dt figcaption figure footer h1 h2 h3 h4 h5 h6 header hr li main '
@@ -148,23 +151,39 @@ export async function openSection(book: Book, number: number, pictures = true): 
     urls.push(url)
     url.catch(() => image.classList.add('missing'))
   }
+  function pictureFile(address: string | null): { bytes: () => Promise<BlobPart>; type: string } | null {
+    const entry = address && pictures ? entryOf(name, address) : null
+    const type = entry ? book.mediaType(entry.name) || guessed(entry.name) : ''
+    return entry && PICTURES.test(type) ? { bytes: () => book.zip.bytes(entry.name, MOST_PICTURE), type } : null
+  }
   function pictureOf(address: string | null, alt: string): HTMLElement {
     const image = document.createElement('img')
     image.alt = alt
-    const entry = address && pictures ? entryOf(name, address) : null
-    const type = entry ? book.mediaType(entry.name) || guessed(entry.name) : ''
-    if (entry && PICTURES.test(type)) picture(image, book.zip.bytes(entry.name, MOST_PICTURE), type)
+    const file = pictureFile(address)
+    if (file) picture(image, file.bytes(), file.type)
     else image.classList.add('missing')
     return image
+  }
+  /** The text of a drawing with its pictures in it, as a picture loads no other file. */
+  async function whole(svg: Element): Promise<string> {
+    const made = svg.cloneNode(true) as Element
+    for (const one of made.getElementsByTagNameNS(SVG, 'image')) {
+      const file = pictureFile(addressOf(one))
+      const data = file && await file.bytes().then((bytes) => dataAddress(new Blob([bytes], { type: file.type }))).catch(() => null)
+      one.removeAttributeNS(XLINK, 'href')
+      if (data) one.setAttribute('href', data)
+      else one.removeAttribute('href')
+    }
+    return new XMLSerializer().serializeToString(made)
   }
   /** A drawing becomes a picture: in a picture no script runs and nothing loads. */
   function drawing(svg: Element): HTMLElement {
     const inner = [...svg.getElementsByTagNameNS(SVG, 'image')]
     const alt = svg.getAttribute('aria-label') ?? svg.getElementsByTagNameNS(SVG, 'title')[0]?.textContent ?? ''
-    if (inner.length === 1) return pictureOf(inner[0]!.getAttributeNS(XLINK, 'href') ?? inner[0]!.getAttribute('href'), alt)
+    if (inner.length === 1 && onlyAround(svg)) return pictureOf(addressOf(inner[0]!), alt)
     const image = document.createElement('img')
     image.alt = alt
-    if (pictures) picture(image, Promise.resolve(new XMLSerializer().serializeToString(svg)), 'image/svg+xml')
+    if (pictures) picture(image, whole(svg), 'image/svg+xml')
     return image
   }
   function link(from: Element, to: HTMLAnchorElement): void {
@@ -231,6 +250,8 @@ export async function openSection(book: Book, number: number, pictures = true): 
     if (inline) inlineStyles.push([made, inline])
     const role = ROLES.find(([type]) => isType(from, type))?.[1]
     if (role) made.setAttribute('role', role)
+    // A book hides its notes for readers that open them in a box of their own. Here the number leads to the note.
+    if (role === 'doc-footnote' || role === 'doc-endnote') made.removeAttribute('hidden')
     if (made instanceof HTMLAnchorElement) link(from, made)
     to.append(made)
     if (tag === 'br') broken = true
@@ -273,6 +294,16 @@ export async function openSection(book: Book, number: number, pictures = true): 
 
 /** The `style` attribute that an element of the book had. `styles.ts` takes the harmless part of it. */
 export const INLINE = new WeakMap<HTMLElement, string>()
+
+const addressOf = (image: Element) => image.getAttributeNS(XLINK, 'href') ?? image.getAttribute('href')
+const onlyAround = (svg: Element) => [svg, ...svg.querySelectorAll('*')].every((one) => one.namespaceURI !== SVG
+  || (AROUND_PICTURE.has(tagOf(one)) && !CHANGES_PICTURE.some((name) => one.hasAttribute(name))))
+const dataAddress = (data: Blob) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader()
+  reader.onload = () => { resolve(reader.result as string) }
+  reader.onerror = () => { reject(reader.error ?? new Error('The picture could not be read.')) }
+  reader.readAsDataURL(data)
+})
 
 const only = (...elements: Element[]) => ({ childNodes: elements as unknown as NodeListOf<ChildNode> }) as Node
 

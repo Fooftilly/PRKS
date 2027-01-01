@@ -101,6 +101,25 @@ describe('openSection', () => {
     await vi.waitFor(() => expect(dropped).toEqual(['blob:0']))
   })
 
+  it('shows a note that the book hides for readers with note boxes', async () => {
+    const { section } = await sectionOf('<p hidden="">gone</p><aside epub:type="footnote" id="n1" hidden="">The note.</aside>')
+    expect([...section.shown.querySelectorAll('p, aside')].map((one) => one.hasAttribute('hidden'))).toEqual([true, false])
+  })
+
+  it('keeps what a drawing adds to its picture', async () => {
+    const drawn: Blob[] = []
+    vi.mocked(URL.createObjectURL).mockImplementation((data) => `blob:${drawn.push(data as Blob)}`)
+    const svg = (around: string) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">${around}</svg>`
+    const map = '<image xlink:href="../images/map.png"/>'
+    const { section } = await sectionOf(svg(`<title>Cover</title><g>${map}</g>`) + svg(`${map}<image href="https://foreign.example/a.png"/><text>North</text>`) + svg(`<g transform="rotate(90)">${map}</g>`))
+    await vi.waitFor(() => expect([...section.shown.querySelectorAll('img')].filter((one) => one.src)).toHaveLength(3))
+    expect(drawn.map(({ type }) => type).sort()).toEqual(['image/png', 'image/svg+xml', 'image/svg+xml'])
+    const text = (await Promise.all(drawn.filter(({ type }) => type !== 'image/png').map((one) => one.text()))).join('')
+    expect(text).toContain('North')
+    expect(text.match(/href="data:image\/png;base64,/g)).toHaveLength(2)
+    expect(text).not.toContain('foreign')
+  })
+
   it('keeps links inside the book in the reader, and opens web links in a new tab', async () => {
     const { section } = await sectionOf('<a href="two.xhtml#x">In</a><a href="https://site.example/">Out</a><a href="gone.xhtml">Gone</a>')
     const [inside, out, gone] = section.shown.querySelectorAll('a')
@@ -160,7 +179,7 @@ describe('a marked text', () => {
   })
 
   it('leaves out of a quotation what the styles of the book hide, and finds it again', async () => {
-    const { section } = await sectionOf('<p>one <span style="display: none">omitted <i>words</i> </span>two three</p>')
+    const { section } = await sectionOf('<p>one <span style="display: none">omitted <i>words</i> </span><span hidden="">alternate </span>two three</p>')
     applyInlineStyles(section.shown)
     document.body.append(section.shown)
     const place = { start: section.text.indexOf('one'), end: section.text.indexOf('two') + 3 }
@@ -361,14 +380,14 @@ it('finds words over the end of a paragraph, and no word made of two', async () 
 })
 
 it('finds only words that the book shows, at their places in the whole text', async () => {
-  const book = await openBook(bookOf({ one: '<p>The one <span style="display: none">omitted</span>two</p><p style="display: none">unseen</p><p>three</p>' }))
+  const book = await openBook(bookOf({ one: '<p>The one <span style="display: none">omitted</span><span hidden="hidden">alternate</span>two</p><p style="display: none">unseen</p><p>three</p>' }))
   const { find, hits } = useBookSearch()
   for (const word of ['omitted', 'unseen']) {
     await find(book, [word])
     expect(hits.value).toEqual([])
   }
   await find(book, ['one two three'])
-  expect(hits.value.map(({ start, end, before, words }) => [start, end, before, words])).toEqual([[4, 29, 'The ', 'one two three']])
+  expect(hits.value.map(({ start, end, before, words }) => [start, end, before, words])).toEqual([[4, 38, 'The ', 'one two three']])
   expect(document.body.children).toHaveLength(0)
 })
 
