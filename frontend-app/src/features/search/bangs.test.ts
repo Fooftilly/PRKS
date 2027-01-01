@@ -27,10 +27,10 @@ it('removes the text or one clause and keeps the others', () => {
 
 it('opens the list for a "!" at the caret, outside quotation marks and words', () => {
   const kinds = (written: string, caret?: number) => bangChoices(written, caret)?.choices.map(({ kind }) => kind)
-  expect(kinds('!')).toHaveLength(9)
+  expect(kinds('!')).toHaveLength(10)
   expect(kinds('mind !t')).toEqual(['tag', 'type'])
   expect(kinds('mind !PD')).toEqual(['pdf'])
-  expect(kinds('! mind', 1)).toHaveLength(9)
+  expect(kinds('! mind', 1)).toHaveLength(10)
   for (const written of ['Yahoo!', '!a ', '!x', '"say !"', '']) expect(kinds(written)).toBeUndefined()
   expect(kinds('!a mind', 1)).toBeUndefined()
 })
