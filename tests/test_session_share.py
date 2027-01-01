@@ -128,6 +128,7 @@ class RouteCostTests(unittest.TestCase):
         self.assertEqual(costs, {
             ("GET", "/api/search"): Cost.SEARCH,
             ("GET", "/api/highlights"): Cost.SEARCH,
+            ("GET", "/api/search/notes"): Cost.SEARCH,
             ("GET", "/api/dictionaries/word"): Cost.SEARCH,
             ("POST", "/api/works/alike"): Cost.SEARCH,
             ("GET", "/api/notes"): Cost.SEARCH,

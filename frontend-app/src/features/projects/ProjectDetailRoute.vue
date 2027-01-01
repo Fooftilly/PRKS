@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import PrksPageState from '../../components/PrksPageState.vue'
+import { newDomId } from '../../components/dom-id'
+import NoteExport from '../note-export/NoteExport.vue'
 import PinButton from '../pins/PinButton.vue'
+import { projectDocument } from './document'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -53,6 +56,7 @@ watch(() => project.value?.id, (id) => {
 }, { immediate: true })
 
 const rootEl = ref<HTMLElement | null>(null)
+const documentPanelId = newDomId()
 const bibliographyParts = computed(() => (project.value ? projectBibliographyParts(project.value) : []))
 
 const sections = [
@@ -364,6 +368,12 @@ watch(project, refreshIcons, { flush: 'post' })
               data-prks-role="project-annotated-bibliography"
               @click="openAnnotatedBibliography({ title: project.title, parts: bibliographyParts })"
             />
+            <PrksButton
+              icon="file-down"
+              :compact-label="t('work.notes.export.title')"
+              data-prks-role="project-document"
+              :popovertarget="documentPanelId"
+            />
             <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-project-view-graph" @click="onViewGraph" />
             <PrksButton icon="palette" :compact-label="t('looks.title')" data-prks-edit data-prks-role="project-look" @click="chooseLook" />
             <PrksButton
@@ -379,6 +389,12 @@ watch(project, refreshIcons, { flush: 'post' })
           </div>
         </div>
       </div>
+      <NoteExport
+        :id="documentPanelId"
+        :source="(signal) => (project ? projectDocument(project, signal) : null)"
+        button="[data-prks-role='project-document']"
+        within="[data-prks-project-detail-view]"
+      />
       <PrksInlineMessage v-if="missingDestination">
         {{ t('projects.references.missing') }}
       </PrksInlineMessage>

@@ -440,6 +440,16 @@ class SearchHighlightsTests(unittest.TestCase):
         page.locator(".search-highlight").nth(2).wait_for()
         self.assertFalse(page.locator("[data-prks-search-failed]").is_visible())
 
+    def test_a_search_for_highlights_opens_their_tab(self):
+        page = self.start()
+        page.evaluate("() => { prksNavigate('#/search?any=1&q=!h%20page'); }")
+        page.wait_for_function("() => document.querySelector('[data-search-tab=highlights]')?.textContent.trim() === 'Highlights 3'")
+        self.assertEqual(page.locator("[data-search-tab][aria-selected=true]").get_attribute("data-search-tab"), "highlights")
+        self.assertEqual(page.locator("[data-search-tab=notes]").count(), 0)
+        self.assertEqual(page.locator(".search-highlight").count(), 3)
+        page.evaluate("() => { prksNavigate('#/search?any=1&q=!h%20page%20!y%201000'); }")
+        page.get_by_text("No highlight has these words in its text or its comment.").wait_for()
+
     def test_a_search_with_an_author_has_no_highlights(self):
         page = self.start()
         page.evaluate("() => { prksNavigate('#/search?q=page&author=Author'); }")

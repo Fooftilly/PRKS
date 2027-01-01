@@ -101,6 +101,7 @@ ROWS: tuple[Row, ...] = (
         allowed=(409,)),
     Row("passages", READ, "GET", "/api/works/{work}/passages"),
     Row("highlights", READ, "GET", "/api/highlights"),
+    Row("search", READ, "GET", "/api/search/notes"),
     Row("passages", READ, "GET", "/api/works/{work}/passage-ids"),
     Row("passages", READ, "GET", "/api/assets/{asset}/pages"),
     # A row of the caller alone: every member may write it.
