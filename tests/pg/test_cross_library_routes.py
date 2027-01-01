@@ -371,9 +371,9 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "POST /api/works/{work_id}/pdf/repair": Case(path={"work_id": "@pdfwork"},
                                                   body={"file_path": "@pdfwork.file_path"}),
     "PUT /api/works/{work_id}/files/{asset_id}": Case(
-        path={"work_id": "@more.work", "asset_id": "@more"}, body={"name": "Other.mp3"}),
+        path={"work_id": "@more.work", "asset_id": "@more"}, body={"name": "Other.mp3", "changed": "@more.changed"}),
     "DELETE /api/works/{work_id}/files/{asset_id}": Case(
-        path={"work_id": "@more.work", "asset_id": "@more"}, query={"changed": "@more.changed", "highlights": "0", "passages": "0"}),
+        path={"work_id": "@more.work", "asset_id": "@more"}, query={"changed": "@more.changed", "made": "@more.made"}),
     "PUT /api/works/{work_id}/main-file": Case(path={"work_id": "@more.work"}, body={"asset_id": "@more", "instead_of": None, "changed": "@more.changed"}),
     "GET /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
@@ -421,7 +421,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "PUT /api/assets/{asset_id}/regions/{region_id}/same": Case(
         path={"asset_id": "@picture", "region_id": "@picture.place"}, body={"region_id": "@picture.twin"}),
     "PUT /api/assets/{asset_id}/transcription": Case(path={"asset_id": "@picture"}, body={"text": "Other", "revision": 1}),
-    "GET /api/works/{work_id}/transcriptions": Case(path={"work_id": "@picture.work"}, shows="@picture.name"),
+    "GET /api/works/{work_id}/transcriptions": Case(path={"work_id": "@picture.work"}, query={"pages": "@picture"}, shows="@picture.name"),
     "PUT /api/works/{work_id}/pages": Case(path={"work_id": "@picture.work"}, body={
         "base": [{"asset_id": "@picture", "turn": 0}], "pages": [{"asset_id": "@picture", "turn": 90}]}),
     "PUT /api/activity": Case(body={"user_id": "@account", "opened": [
@@ -666,7 +666,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
         "path.level": "a number of a tile", "path.column": "a number of a tile", "path.row": "a number of a tile"},
     "DELETE /api/works/{work_id}/files/{asset_id}": {
         "query.changed": "a time compared with that of the Work's files",
-        "query.highlights": "a count compared with that of the file", "query.passages": "a count compared with that of the file"},
+        "query.made": "a digest compared with that of the file"},
     "GET /api/assets/{asset_id}/iiif-picture/small": {"query.turn": "degrees"},
     "GET /api/assets/{asset_id}/iiif-picture/{level}/{column}/{row}": {
         "path.level": "a number of a tile", "path.column": "a number of a tile", "path.row": "a number of a tile"},
@@ -680,11 +680,11 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
         "path.picture_id": "a client-made id: prks.remote_images is keyed by Library and URL"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
     "GET /api/file-uploads/{upload_id}": {"path.upload_id": _UPLOAD_ID, "query.check": "whether the answer has a checksum"},
-    "DELETE /api/file-uploads/{upload_id}": {"path.upload_id": _UPLOAD_ID},
+    "DELETE /api/file-uploads/{upload_id}": {"path.upload_id": _UPLOAD_ID, "query.generation": "random, and compared with that of the account's own upload"},
     "POST /api/file-uploads/{upload_id}/finish": {"path.upload_id": _UPLOAD_ID},
     "PUT /api/file-uploads/{upload_id}": {
         "path.upload_id": _UPLOAD_ID, "query.offset": "a number of bytes", "query.size": "a number of bytes",
-        "query.type": "a content type"},
+        "query.type": "a content type", "query.generation": "random, and compared with that of the account's own upload", "query.takes": "random, and compared with that of the account's own upload"},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
     "POST /api/works/{work_id}/pdf": {"query.materialized_annotation_set_revision": "a revision of the Work's own set",
                                       "query.asset_id": "compared with the Work's own file",
@@ -862,7 +862,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "body.region_id": (404, "The Library has no such record.")},
     "GET /api/map-places": {"query.id": (200, None)},
     "PUT /api/assets/{asset_id}/transcription": {"path.asset_id": (404, "Picture not found")},
-    "GET /api/works/{work_id}/transcriptions": {"path.work_id": (404, "Picture not found")},
+    "GET /api/works/{work_id}/transcriptions": {"path.work_id": (404, "Picture not found"), "query.pages": (200, None)},
     "PUT /api/works/{work_id}/pages": {"path.work_id": (404, "The Library has no such source of pictures."),
                                        "body.base[].asset_id": (400, _OTHER_PAGE), "body.pages[].asset_id": (400, _OTHER_PAGE)},
     "PUT /api/activity": {
@@ -1340,7 +1340,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
                       cookies=one.cookies, epoch=self.library_epoch(one.library), headers=[
                           ("Idempotency-Key", uuid.uuid4().hex), ("PRKS-Filename", "talk.mp3"), ("PRKS-Work-Id", made["work"])])
         shown = self.ok(side, "GET", f"/api/works/{made['work']}")["more_files"]
-        made["id"], made["changed"] = shown["files"][0]["asset_id"], shown["changed"]
+        made["id"], made["made"], made["changed"] = shown["files"][0]["asset_id"], shown["files"][0]["made"], shown["changed"]
 
     def _make_film(self, side: str, made: dict[str, Any]) -> None:
         """The video file of a new Work, and a saved picture."""

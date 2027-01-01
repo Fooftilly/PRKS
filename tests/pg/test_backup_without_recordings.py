@@ -261,6 +261,46 @@ class WithoutRecordingsTests(RestoreTestCase):
         self.objects.put_new(self.key, lambda stream: stream.write(SOUND + b"another"))
         self.refused(small.path, "object_conflict")
 
+    def test_other_bytes_never_take_the_place_of_a_file_that_was_left_out(self) -> None:
+        full, small = self.backup(), self.backup(without_recordings=True)
+        self.moved(small)
+        self.sql("UPDATE prks.left_out_objects SET sha256 = %s RETURNING name", ("0" * 64,))
+        self.refused(full.path, "object_conflict")
+        self.assertIsNone(self.objects.stat(self.key))
+        self.assertEqual(self.recorded(), [self.key.name])
+
+    def test_a_file_that_another_run_stores_before_the_commit_is_not_called_left_out(self) -> None:
+        small = self.backup(without_recordings=True)
+        staged_objects = bring_back.stage_objects
+
+        def store(data: bytes) -> None:
+            self.objects.put_new(self.key, lambda stream: stream.write(data))
+
+        def bring(data: bytes) -> None:
+            def stage_then_store(*args: Any) -> Any:
+                placed = staged_objects(*args)
+                store(data)
+                return placed
+
+            with mock.patch.object(bring_back, "stage_objects", stage_then_store):
+                bring_back.bring_back(self.db, self.ctx, self.objects, small.path, [("work", self.talk)],
+                                      staging_dir=self.staging_dir)
+
+        def whole(data: bytes) -> None:
+            result = self.restore(small.path, hooks={restore.HOOK_DRAINED: lambda: store(data)})
+            self.assertEqual(result.objects_left_out, 0)
+
+        for run in (bring, whole):
+            with self.subTest(run=run.__name__):
+                work_commands.delete(self.db, self.ctx, self.talk)
+                self.objects.delete(self.key)
+                with self.assertRaises(restore.RestoreFailed) as caught:
+                    run(SOUND + b"another")
+                self.assertEqual(caught.exception.reason, "object_conflict")
+                self.objects.delete(self.key)
+                run(SOUND)
+                self.assertEqual((self.recorded(), self.left_out_of(self.talk)), ([], False))
+
     def test_a_request_never_follows_a_backup_with_other_contents(self) -> None:
         library, lines = mock.Mock(database=self.db), []
         self.assertIsNotNone(backup_jobs.request_backup(self.db, self.ctx, without_recordings=True))

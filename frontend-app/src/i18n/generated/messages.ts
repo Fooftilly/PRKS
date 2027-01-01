@@ -108,6 +108,7 @@ export interface MessageParams {
   'addSource.kind.video': never
   'addSource.large.closeForm': never
   'addSource.large.created': { target: string | number }
+  'addSource.large.finishing': never
   'addSource.large.freeAfter': { free: string | number }
   'addSource.large.left': { time: string | number }
   'addSource.large.low': { free: string | number }
@@ -2435,6 +2436,7 @@ export interface MessageParams {
   'pictures.place.link': never
   'pictures.place.linkTitle': { name: string | number }
   'pictures.place.links': { name: string | number }
+  'pictures.place.more': { count: number }
   'pictures.place.move': never
   'pictures.place.name': never
   'pictures.place.named': { comment: string | number; name: string | number; number: string | number }
@@ -5294,6 +5296,7 @@ export interface MessageParams {
   'workMerge.targetSide': never
   'workMerge.thisFile': never
   'workMerge.title': never
+  'workMerge.tooManyFiles': never
   'workMerge.version': { id: string | number }
   'workMerge.versionCount': { count: number }
   'workspaces.allArchived': never

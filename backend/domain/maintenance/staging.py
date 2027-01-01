@@ -57,7 +57,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional
 
@@ -247,8 +247,6 @@ _IMAGE_SUFFIXES = {
     NAMESPACE_PORTRAITS: {suffix: subtype for subtype, suffix in portraits.SUFFIXES.items()},
     NAMESPACE_REMOTE_IMAGES: {suffix: subtype for subtype, suffix in remote_images.SUFFIXES.items()},
 }
-# Long enough for every signature below: WebP's is the longest (bytes 8 to 12).
-_HEAD_BYTES = 12
 
 
 def _declared_type_holds(obj_key: StorageKey, head: bytes) -> bool:
@@ -269,8 +267,8 @@ def _check_object_types(archive: Archive, renew: Callable[[], None]) -> None:
     for obj_key, member in archive.objects.items():
         head = b""
         with archive.open_member(member) as handle:
-            while len(head) < min(_HEAD_BYTES, member.size):
-                head += handle.read(_HEAD_BYTES - len(head))
+            while len(head) < min(media_files.HEAD_BYTES, member.size):
+                head += handle.read(media_files.HEAD_BYTES - len(head))
         if not _declared_type_holds(obj_key, head):
             wrong += 1
         renew()
@@ -470,6 +468,7 @@ def stage_objects(conn: psycopg.Connection[Any], archive: Archive, run_id: uuid.
                 raise StagingRefused(
                     "object_in_other_library",
                     "Another library here holds a stored object of this backup. Restore it over its own library.")
+            _same_as_recorded(conn, target_library_id, obj_key, member or archive.left_out[obj_key])
             conn.execute(_STAGE_OBJECT_SQL, (run_id, obj_key.namespace, obj_key.name))
         # The committed row is a reference cleanup's settle reads under the same
         # lock (lifecycle._STAGED_REFERENCES) while the run is running, so no
@@ -478,22 +477,55 @@ def stage_objects(conn: psycopg.Connection[Any], archive: Archive, run_id: uuid.
         # row goes only when the run commits (R4's rows then name the key) or
         # fails (recovery claims it), and the lease renewed per chunk stops a
         # run whose recovery has begun.
+        wrote = False
         if member is None:
             if storage.stat(obj_key) is None:
                 absent.add(obj_key)
             else:
                 _reuse(storage, obj_key, archive.left_out[obj_key], renew)
                 reused += 1
-        elif _place_object(archive, storage, obj_key, member, renew):
-            written += 1
         else:
-            reused += 1
+            wrote = _place_object(archive, storage, obj_key, member, renew)
+            written += wrote
+            reused += not wrote
         if obj_key not in absent:
             # Now, not when the run commits: the live records can name the object, and it stays when the run fails.
+            # Under the lock: :func:`still_absent` of another run either sees the object, or its row is deleted here.
             with conn.transaction(), enter_instance_scope(conn, InstanceScope.RESTORE):
+                conn.execute(OBJECT_LOCK_SQL, (str(obj_key),))
+                try:
+                    _same_as_recorded(conn, target_library_id, obj_key, member or archive.left_out[obj_key])
+                except StagingRefused:
+                    if wrote:
+                        storage.delete(obj_key)
+                    raise
                 left_out.forget(conn.execute, target_library_id, [obj_key])
         renew()
     return StagedObjects(written, reused, frozenset(absent))
+
+
+def _same_as_recorded(conn: psycopg.Connection[Any], library_id: str, obj_key: StorageKey,
+                      expected: Member | LeftOut) -> None:
+    """Refuse other bytes for a file that the live records name and do not have."""
+    recorded = left_out.recorded(conn.execute, library_id, [obj_key]).get(obj_key)
+    if recorded is not None and (recorded.size, recorded.sha256) != (expected.size, expected.sha256):
+        raise StagingRefused("object_conflict", "The Library names another file under the name of a stored object.")
+
+
+def still_absent(execute: Callable[[LiteralString, Any], Any], storage: StorageBackend,
+                 files: Mapping[StorageKey, LeftOut], renew: Callable[[], None]) -> dict[StorageKey, LeftOut]:
+    """The files that are not there, for the transaction that writes their rows.
+
+    Another run of the Library can have stored one since R1.
+    """
+    absent: dict[StorageKey, LeftOut] = {}
+    for key in sorted(files, key=str):
+        execute(OBJECT_LOCK_SQL, (str(key),))
+        if storage.stat(key) is None:
+            absent[key] = files[key]
+        else:
+            _reuse(storage, key, files[key], renew)
+    return absent
 
 
 def _place_object(archive: Archive, storage: StorageBackend, obj_key: StorageKey, member: Member,
