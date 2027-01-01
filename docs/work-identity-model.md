@@ -1135,6 +1135,9 @@ of them merges anything by itself**.
   ISBN-13 with hyphens removed; an arXiv ID is split into versionless and
   version parts; titles are NFC-normalized, case-folded, and have punctuation
   and whitespace collapsed.
+- `backend/domain/identifiers/schemes.json` is the only list of the outside
+  services and their numbers ([identifiers.md](identifiers.md)). A value of
+  `scheme` in `manifestation_identifiers` MUST be a `file` service of that list.
 - Candidates are computed on demand or by a bounded pass. They are **derived**,
   never canonical, and can be rebuilt.
 - A DOI match between a *preprint* and a *journal* Manifestation is the
