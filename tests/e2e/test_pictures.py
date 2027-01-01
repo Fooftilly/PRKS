@@ -483,6 +483,8 @@ class PictureTests(unittest.TestCase):
         for field, text in (("name", "State Archive"), ("collection", "Harbour Office Papers"), ("box", "4"), ("folder", "12")):
             page.locator(f"#meta-archive-{field}").fill(text)
         page.locator("#save-work-metadata-btn").click()
+        # A group without a change says "All changes synced" all the time.
+        expect(panel).not_to_contain_text(re.compile("Unsaved changes|Saving|Waiting to sync"))
         expect(panel).to_contain_text("All changes synced")
         panel.get_by_role("button", name="Close", exact=True).click()
         page.locator("details:has([data-prks-role='work-citation']) > summary").click()
